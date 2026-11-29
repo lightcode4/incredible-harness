@@ -1494,8 +1494,40 @@ export async function runAllTests(filter?: string): Promise<number> {
               { status: 200, headers: { "Content-Type": "application/json" } },
             );
           }
+          if (u.endsWith("/login/device/code")) {
+            return new Response(
+              JSON.stringify({
+                device_code: "dev_abc123",
+                user_code: "A7F2-9K4M",
+                verification_uri: "https://github.com/login/device",
+                expires_in: 900,
+                interval: 5,
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          if (u.endsWith("/login/oauth/access_token")) {
+            return new Response(
+              JSON.stringify({ access_token: "gho_device_verified_token_1234" }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            );
+          }
           return new Response("Not found", { status: 404 });
         });
+
+        // Device Flow generates user code, saves OAuth Client ID, and completes authorization
+        const started = await gh.startDeviceFlow("Ov23liTestClientId1234");
+        expect(started.ok).toBe(true);
+        expect(started.userCode).toBe("A7F2-9K4M");
+        expect(started.verificationUri).toBe("https://github.com/login/device");
+        expect((await gh.getStatus()).hasOAuthClientId).toBe(true);
+        const polled = await gh.pollDeviceFlow(undefined, started.deviceCode!);
+        expect(polled.status).toBe("connected");
+        expect(polled.user?.login).toBe("octocat");
+        await gh.logout();
+        const afterOut = await gh.getStatus();
+        expect(afterOut.connected).toBe(false);
+        expect(afterOut.hasOAuthClientId).toBe(true);
 
         const login = await gh.verifyAndSaveToken("ghp_1234567890abcdef");
         expect(login.ok).toBe(true);

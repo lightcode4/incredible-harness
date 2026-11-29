@@ -2975,10 +2975,22 @@
           <!-- Tab 2: Teams & Shared Projects -->
           <div id="tpane-groups" style="display:none">
             <div class="tm-add-card">
+              <div class="tm-add-head">
+                <div class="tm-add-title-wrap">
+                  <span class="tm-add-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg></span>
+                  <div>
+                    <strong style="font-size:13.5px;display:block">Create a Team</strong>
+                    <span style="font-size:11.5px;color:var(--text-3)">Group collaborators and assign shared projects, channels, and permissions</span>
+                  </div>
+                </div>
+              </div>
               <div class="tm-row-bar">
                 <input class="inp" id="newTeamName" placeholder="Team name (e.g. Frontend, Core AI, Mobile)" style="flex:1;min-width:170px" />
                 <input class="inp" id="newTeamDesc" placeholder="Short description (optional)" style="flex:1.3;min-width:180px" />
-                <button class="btn primary" id="createTeamBtn" type="button">Create Team</button>
+                <button class="btn primary" id="createTeamBtn" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  <span>Create Team</span>
+                </button>
               </div>
             </div>
             <div class="tm-card-grid" id="teamGroupsList"></div>
@@ -2988,14 +3000,25 @@
           <div id="tpane-feed" style="display:none">
             <div class="tm-feed-shell">
               <div class="tm-feed-top">
+                <span class="tm-add-ic" style="width:28px;height:28px;border-radius:8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg></span>
                 <span style="font-size:12px;font-weight:600;color:var(--text-2)">Channel</span>
-                <select class="inp" id="teamFeedChannel" style="min-width:210px;height:32px;padding:0 9px;font-size:12px"></select>
-                <button class="btn" id="shareThreadHandoffBtn" type="button" style="margin-left:auto;height:32px;padding:0 11px;font-size:11.5px">Share Active Thread Handoff</button>
+                <select class="inp" id="teamFeedChannel" style="min-width:210px;height:32px;padding:0 10px;font-size:12px;border-radius:8px"></select>
+                <span class="tm-status-txt on" style="margin-left:4px"><i></i>Live</span>
+                <button class="btn" id="shareThreadHandoffBtn" type="button" style="margin-left:auto;height:32px;padding:0 12px;font-size:11.5px;border-radius:8px;display:inline-flex;align-items:center;gap:6px">
+                  <svg style="width:13px;height:13px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                  <span>Share Active Thread Handoff</span>
+                </button>
               </div>
               <div class="tm-feed-body" id="teamFeedList"></div>
               <div class="tm-feed-foot">
-                <input class="inp" id="teamFeedInput" placeholder="Post a message or handoff update to your teammates..." style="flex:1;height:36px;padding:0 12px" />
-                <button class="btn primary" id="teamFeedSendBtn" type="button" style="height:36px;padding:0 16px">Send</button>
+                <div class="tm-search-wrap" style="min-width:0">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                  <input class="inp" id="teamFeedInput" placeholder="Post a message or handoff update to your teammates..." style="height:38px;border-radius:10px" />
+                </div>
+                <button class="btn primary" id="teamFeedSendBtn" type="button" style="height:38px;padding:0 16px;border-radius:10px;display:inline-flex;align-items:center;gap:6px">
+                  <svg style="width:13px;height:13px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                  <span>Send</span>
+                </button>
               </div>
             </div>
           </div>
@@ -3003,11 +3026,23 @@
           <!-- Tab 4: Shared Collaborative Tasks -->
           <div id="tpane-tasks" style="display:none">
             <div class="tm-add-card">
+              <div class="tm-add-head">
+                <div class="tm-add-title-wrap">
+                  <span class="tm-add-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+                  <div>
+                    <strong style="font-size:13.5px;display:block">Shared Tasks</strong>
+                    <span style="font-size:11.5px;color:var(--text-3)">Track action items across shared projects and assign teammates</span>
+                  </div>
+                </div>
+              </div>
               <div class="tm-row-bar">
                 <input class="inp" id="newTeamTaskTitle" placeholder="Add a shared task (e.g. Review checkout API PR)..." style="flex:1.5;min-width:190px" />
-                <select class="inp" id="newTeamTaskProject" style="min-width:140px"></select>
-                <select class="inp" id="newTeamTaskAssignee" style="min-width:130px"></select>
-                <button class="btn primary" id="addTeamTaskBtn" type="button">Add Task</button>
+                <select class="inp" id="newTeamTaskProject" style="min-width:145px"></select>
+                <select class="inp" id="newTeamTaskAssignee" style="min-width:135px"></select>
+                <button class="btn primary" id="addTeamTaskBtn" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  <span>Add Task</span>
+                </button>
               </div>
             </div>
             <div class="tm-roster-list" id="teamTasksList"></div>
@@ -3562,32 +3597,71 @@
     </div>
 
     <!-- Signed-out view -->
-    <div id="ghSignedOutPane" style="display:flex;flex-direction:column;gap:10px">
-      <div style="display:flex;gap:7px;flex-wrap:wrap">
-        <a class="btn primary" href="https://github.com/settings/tokens/new?description=LightCode4&scopes=repo,read:user,gist" target="_blank" rel="noopener" style="text-decoration:none">1. Open GitHub Token Page ↗</a>
-        <button class="btn" id="ghImportCliBtn" type="button" style="display:none">Import from gh CLI</button>
-        <button class="btn" id="ghImportEnvBtn" type="button" style="display:none">Import GITHUB_TOKEN</button>
+    <div id="ghSignedOutPane" style="display:flex;flex-direction:column;gap:12px">
+      <div class="seg" id="ghLoginModeSeg" style="align-self:flex-start">
+        <button type="button" class="active" data-ghmode="device" onclick="switchGhLoginMode('device')">Authorize in Browser (Code)</button>
+        <button type="button" data-ghmode="token" onclick="switchGhLoginMode('token')">Personal Access Token</button>
       </div>
-      <div style="display:flex;gap:6px">
-        <input class="inp mono" id="ghTokenInput" type="password" placeholder="2. Paste GitHub token (ghp_... or github_pat_...)" style="flex:1" />
-        <button class="btn primary" id="ghSignInBtn" type="button">Sign In</button>
-      </div>
-      <details class="step" style="margin-top:2px">
-        <summary>
-          <span>Or sign in with GitHub OAuth Device Flow</span>
-          <svg class="step-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
-        </summary>
-        <div style="margin-top:8px;display:flex;flex-direction:column;gap:7px">
-          <div style="display:flex;gap:6px">
-            <input class="inp mono" id="ghClientIdInput" placeholder="GitHub OAuth App Client ID (Ov23...)" style="flex:1;font-size:11.5px" />
-            <button class="btn" id="ghStartDeviceBtn" type="button">Get Code</button>
+
+      <!-- Mode 1 (Default): GitHub Device Code Authorization -->
+      <div id="ghPaneDevice" style="display:flex;flex-direction:column;gap:10px">
+        <!-- Saved Client ID 1-line bar (shown once configured) -->
+        <div id="ghClientIdSavedRow" style="display:none;align-items:center;justify-content:space-between;gap:8px;padding:7px 11px;border-radius:9px;background:var(--bg-elev);border:1px solid var(--border);font-size:11.5px">
+          <span style="color:var(--green)">✓ OAuth App ready <span id="ghClientIdHintText" style="font-family:var(--mono);color:var(--text-3)"></span></span>
+          <button type="button" class="btn" style="padding:2px 8px;font-size:11px" onclick="toggleGhClientIdEditor(true)">Change</button>
+        </div>
+
+        <!-- One-time OAuth App Client ID setup (auto-hidden once saved) -->
+        <div id="ghClientIdSetupBox" style="display:flex;flex-direction:column;gap:8px;padding:11px 13px;border-radius:11px;background:var(--bg-elev);border:1px solid var(--border)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong style="font-size:12px;color:var(--text)">One-time GitHub OAuth App Client ID</strong>
+            <a class="ap-getkey-link" href="https://github.com/settings/applications/new?oauth_application[name]=LightCode4&oauth_application[url]=http://127.0.0.1:4310&oauth_application[callback_url]=http://127.0.0.1:4310" target="_blank" rel="noopener">Create free OAuth App ↗</a>
           </div>
-          <div id="ghDeviceBox" style="display:none;padding:10px;border-radius:9px;background:var(--surface);border:1px solid var(--border);font-size:12px">
-            <div>Enter code <strong id="ghDeviceCode" style="font-family:var(--mono);font-size:15px;letter-spacing:.1em;color:var(--accent)"></strong> at <a id="ghDeviceLink" href="https://github.com/login/device" target="_blank" rel="noopener" style="color:var(--accent)">github.com/login/device ↗</a></div>
-            <div id="ghDevicePollStatus" style="font-size:11px;color:var(--text-3);margin-top:4px">Waiting for GitHub authorization...</div>
+          <div style="font-size:11px;color:var(--text-3);line-height:1.45">
+            On GitHub, check <strong>Enable Device Flow</strong> and paste your public Client ID (<code>Ov23...</code>) once — LightCode⁴ remembers it for all future 1-click code logins.
+          </div>
+          <input class="inp mono" id="ghClientIdInput" placeholder="Paste Client ID (e.g. Ov23li...)" style="font-size:12px" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('ghStartDeviceBtn').click();}" />
+        </div>
+
+        <button class="btn primary" id="ghStartDeviceBtn" type="button" style="height:38px;justify-content:center;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:8px">
+          <svg style="width:15px;height:15px" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.57 2.34 1.12 2.91.85.09-.66.35-1.12.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>
+          <span>Generate Authorization Code</span>
+        </button>
+
+        <!-- Big Prominent Generated Code Card -->
+        <div id="ghDeviceBox" style="display:none;flex-direction:column;gap:12px;padding:16px;border-radius:13px;background:linear-gradient(180deg, rgba(223,189,105,0.07) 0%, var(--bg-elev) 60%);border:1px solid var(--accent)">
+          <div style="text-align:center">
+            <div style="font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--text-3);font-weight:600;margin-bottom:6px">Your One-Time Authorization Code</div>
+            <div id="ghDeviceCode" style="font-family:var(--mono);font-size:28px;font-weight:700;letter-spacing:.22em;color:var(--accent);padding:10px 14px;border-radius:10px;background:var(--bg);border:1px solid var(--border-strong);user-select:all"></div>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+            <button type="button" class="btn" id="ghCopyCodeBtn" style="height:34px;padding:0 13px;font-size:12px" onclick="copyGhDeviceCode()">Copy Code</button>
+            <button type="button" class="btn primary" id="ghCopyOpenBtn" style="height:34px;padding:0 14px;font-size:12px;font-weight:600" onclick="copyAndOpenGhDevice()">Copy &amp; Open github.com/login/device ↗</button>
+          </div>
+          <a id="ghDeviceLink" href="https://github.com/login/device" target="_blank" rel="noopener" style="display:none">github.com/login/device</a>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:1px solid var(--border);font-size:11.5px">
+            <span style="display:inline-flex;align-items:center;gap:6px;color:var(--text-2)"><span class="tm-online-pulse"></span><span id="ghDevicePollStatus">Waiting for GitHub authorization...</span></span>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span id="ghDeviceCountdown" style="font-family:var(--mono);font-size:11px;color:var(--text-3)"></span>
+              <button type="button" class="btn" style="padding:2px 8px;font-size:11px" onclick="cancelGhDeviceFlow()">Cancel</button>
+            </div>
           </div>
         </div>
-      </details>
+      </div>
+
+      <!-- Mode 2: Personal Access Token / CLI / Env -->
+      <div id="ghPaneToken" style="display:none;flex-direction:column;gap:10px">
+        <div style="display:flex;gap:7px;flex-wrap:wrap">
+          <a class="btn primary" href="https://github.com/settings/tokens/new?description=LightCode4&scopes=repo,read:user,gist" target="_blank" rel="noopener" style="text-decoration:none">1. Open GitHub Token Page ↗</a>
+          <button class="btn" id="ghImportCliBtn" type="button" style="display:none">Import from gh CLI</button>
+          <button class="btn" id="ghImportEnvBtn" type="button" style="display:none">Import GITHUB_TOKEN</button>
+        </div>
+        <div style="display:flex;gap:6px">
+          <input class="inp mono" id="ghTokenInput" type="password" placeholder="2. Paste GitHub token (ghp_... or github_pat_...)" style="flex:1" />
+          <button class="btn primary" id="ghSignInBtn" type="button">Sign In</button>
+        </div>
+      </div>
+
       <div id="ghAuthMsg" style="font-size:11.5px;color:var(--text-2)"></div>
     </div>
 
@@ -8340,6 +8414,20 @@ function applyGitHubUi(status) {
   if (cliBtn) cliBtn.style.display = status?.ghCliAvailable ? "inline-flex" : "none";
   if (envBtn) envBtn.style.display = status?.hasEnvToken ? "inline-flex" : "none";
 
+  const savedRow = document.getElementById("ghClientIdSavedRow");
+  const setupBox = document.getElementById("ghClientIdSetupBox");
+  const hintTxt = document.getElementById("ghClientIdHintText");
+  if (savedRow && setupBox) {
+    if (status?.hasOAuthClientId) {
+      savedRow.style.display = "flex";
+      setupBox.style.display = "none";
+      if (hintTxt) hintTxt.textContent = status.oauthClientIdHint ? ("(" + status.oauthClientIdHint + ")") : "";
+    } else {
+      savedRow.style.display = "none";
+      setupBox.style.display = "flex";
+    }
+  }
+
   const outPane = document.getElementById("ghSignedOutPane");
   const inPane = document.getElementById("ghSignedInPane");
   if (ghCurrentUser) {
@@ -8453,40 +8541,148 @@ document.getElementById("ghSignOutBtn").onclick = async () => {
   const r = await fetch("/api/github/logout", { method: "POST" }).then(x => x.json());
   applyGitHubUi(r.status);
 };
-document.getElementById("ghStartDeviceBtn").onclick = async () => {
-  const clientId = document.getElementById("ghClientIdInput").value.trim();
-  const msg = document.getElementById("ghAuthMsg");
-  const r = await fetch("/api/github/device/start", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ clientId }),
-  }).then(x => x.json());
-  if (!r.ok) {
-    msg.style.color = "var(--red)";
-    msg.textContent = r.error || "Could not start device flow.";
-    return;
+let ghDeviceCountdownTimer = null;
+let ghDeviceExpiresAt = 0;
+let ghActiveDeviceCode = "";
+let ghActiveVerificationUri = "https://github.com/login/device";
+
+window.switchGhLoginMode = mode => {
+  const isToken = mode === "token";
+  document.querySelectorAll("#ghLoginModeSeg button").forEach(b => {
+    b.classList.toggle("active", b.dataset.ghmode === (isToken ? "token" : "device"));
+  });
+  document.getElementById("ghPaneDevice").style.display = isToken ? "none" : "flex";
+  document.getElementById("ghPaneToken").style.display = isToken ? "flex" : "none";
+};
+
+window.toggleGhClientIdEditor = show => {
+  const savedRow = document.getElementById("ghClientIdSavedRow");
+  const setupBox = document.getElementById("ghClientIdSetupBox");
+  if (savedRow) savedRow.style.display = show ? "none" : "flex";
+  if (setupBox) setupBox.style.display = show ? "flex" : "none";
+  if (show) setTimeout(() => document.getElementById("ghClientIdInput")?.focus(), 30);
+};
+
+window.copyGhDeviceCode = async () => {
+  const code = (document.getElementById("ghDeviceCode")?.textContent || "").trim();
+  if (!code) return;
+  try { await navigator.clipboard.writeText(code); } catch {}
+  const btn = document.getElementById("ghCopyCodeBtn");
+  if (btn) {
+    const orig = btn.textContent;
+    btn.textContent = "Copied ✓";
+    setTimeout(() => { btn.textContent = orig; }, 1600);
   }
-  document.getElementById("ghDeviceBox").style.display = "block";
-  document.getElementById("ghDeviceCode").textContent = r.userCode;
-  document.getElementById("ghDeviceLink").href = r.verificationUri;
-  document.getElementById("ghDevicePollStatus").textContent = "Waiting for you to authorize in GitHub...";
-  clearInterval(ghDevicePollTimer);
-  ghDevicePollTimer = setInterval(async () => {
-    const p = await fetch("/api/github/device/poll", {
+};
+
+window.copyAndOpenGhDevice = async () => {
+  const code = (document.getElementById("ghDeviceCode")?.textContent || "").trim();
+  if (code) {
+    try { await navigator.clipboard.writeText(code); } catch {}
+  }
+  const btn = document.getElementById("ghCopyOpenBtn");
+  if (btn) {
+    const orig = btn.textContent;
+    btn.textContent = "Code Copied · Opening GitHub...";
+    setTimeout(() => { btn.textContent = orig; }, 2200);
+  }
+  window.open(ghActiveVerificationUri || "https://github.com/login/device", "_blank", "noopener,noreferrer");
+};
+
+window.cancelGhDeviceFlow = () => {
+  clearTimeout(ghDevicePollTimer);
+  clearInterval(ghDeviceCountdownTimer);
+  ghDevicePollTimer = null;
+  ghDeviceCountdownTimer = null;
+  ghActiveDeviceCode = "";
+  const box = document.getElementById("ghDeviceBox");
+  if (box) box.style.display = "none";
+};
+
+document.getElementById("ghStartDeviceBtn").onclick = async () => {
+  const clientId = (document.getElementById("ghClientIdInput")?.value || "").trim();
+  const msg = document.getElementById("ghAuthMsg");
+  const btn = document.getElementById("ghStartDeviceBtn");
+  msg.textContent = "";
+  btn.disabled = true;
+  const origHtml = btn.innerHTML;
+  btn.textContent = "Generating code...";
+  try {
+    const r = await fetch("/api/github/device/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clientId, deviceCode: r.deviceCode }),
+      body: JSON.stringify({ clientId: clientId || undefined }),
     }).then(x => x.json());
-    if (p.status === "connected") {
-      clearInterval(ghDevicePollTimer);
-      document.getElementById("ghDeviceBox").style.display = "none";
-      applyGitHubUi(p.statusInfo);
-      loadGitHubRepos();
-    } else if (p.status === "expired" || p.status === "denied" || p.status === "error") {
-      clearInterval(ghDevicePollTimer);
-      document.getElementById("ghDevicePollStatus").textContent = p.error || "Device authorization stopped.";
+    if (!r.ok) {
+      msg.style.color = "var(--red)";
+      msg.textContent = r.error || "Could not start GitHub authorization.";
+      if (!clientId) toggleGhClientIdEditor(true);
+      return;
     }
-  }, Math.max(5000, (r.interval || 5) * 1000));
+    if (r.status) applyGitHubUi(r.status);
+    ghActiveDeviceCode = r.deviceCode;
+    ghActiveVerificationUri = r.verificationUri || "https://github.com/login/device";
+    document.getElementById("ghDeviceBox").style.display = "flex";
+    document.getElementById("ghDeviceCode").textContent = r.userCode;
+    document.getElementById("ghDeviceLink").href = ghActiveVerificationUri;
+    document.getElementById("ghDevicePollStatus").textContent = "Waiting for GitHub authorization...";
+
+    // Live countdown timer
+    ghDeviceExpiresAt = Date.now() + ((r.expiresIn || 900) * 1000);
+    clearInterval(ghDeviceCountdownTimer);
+    const updateCountdown = () => {
+      const rem = Math.max(0, Math.floor((ghDeviceExpiresAt - Date.now()) / 1000));
+      const mm = Math.floor(rem / 60);
+      const ss = String(rem % 60).padStart(2, "0");
+      const el = document.getElementById("ghDeviceCountdown");
+      if (el) el.textContent = rem > 0 ? ("Expires in " + mm + ":" + ss) : "Expired";
+      if (rem <= 0) cancelGhDeviceFlow();
+    };
+    updateCountdown();
+    ghDeviceCountdownTimer = setInterval(updateCountdown, 1000);
+
+    // RFC 8628 adaptive polling (supports slow_down backoff)
+    clearTimeout(ghDevicePollTimer);
+    let pollMs = Math.max(5000, (r.interval || 5) * 1000);
+    const schedulePoll = () => {
+      ghDevicePollTimer = setTimeout(async () => {
+        if (!ghActiveDeviceCode) return;
+        try {
+          const p = await fetch("/api/github/device/poll", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ clientId: clientId || undefined, deviceCode: ghActiveDeviceCode }),
+          }).then(x => x.json());
+          if (p.status === "connected") {
+            cancelGhDeviceFlow();
+            msg.style.color = "var(--green)";
+            msg.textContent = "✓ Authorized with GitHub!";
+            applyGitHubUi(p.statusInfo);
+            loadGitHubRepos();
+            return;
+          }
+          if (p.status === "slow_down") {
+            pollMs = p.interval ? Math.max(pollMs + 5000, p.interval * 1000) : (pollMs + 5000);
+            schedulePoll();
+            return;
+          }
+          if (p.status === "pending") {
+            schedulePoll();
+            return;
+          }
+          cancelGhDeviceFlow();
+          msg.style.color = "var(--red)";
+          msg.textContent = p.error || "GitHub authorization stopped.";
+        } catch {
+          schedulePoll();
+        }
+      }, pollMs);
+    };
+    schedulePoll();
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = origHtml;
+  }
 };
 
 /* First-Run 3-Step Welcome Setup Wizard (Pick Provider -> Paste Key / Local -> Choose Folder) */
@@ -9156,7 +9352,17 @@ function renderTeamUi() {
             : '<div style="font-size:11.5px;color:var(--text-3);margin-top:4px">Create a Project in the sidebar to assign it to this team.</div>') +
         '</div>' +
       '</div>';
-    }).join("") || '<div class="tm-empty" style="grid-column:1/-1"><span class="tm-empty-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg></span><strong style="font-size:13.5px;color:var(--text)">No teams yet</strong><span style="font-size:12px;color:var(--text-3);max-width:340px">Create your first team above to group collaborators and assign shared projects.</span></div>';
+    }).join("") ||
+      '<div class="tm-empty" style="grid-column:1/-1">' +
+        '<span class="tm-empty-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg></span>' +
+        '<strong style="font-size:14px;color:var(--text)">No teams created yet</strong>' +
+        '<span style="font-size:12px;color:var(--text-3);max-width:360px">Group people around shared repos and projects, or start quickly with a preset below.</span>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:6px">' +
+          ["Frontend", "Backend", "Core AI", "Security"].map(n =>
+            '<button type="button" class="btn" style="height:28px;padding:0 11px;font-size:11.5px;border-radius:999px" onclick="document.getElementById(\'newTeamName\').value=' + jarg(n) + ';document.getElementById(\'newTeamName\').focus()">+ ' + n + '</button>'
+          ).join("") +
+        '</div>' +
+      '</div>';
   }
 
   // Channel & Task dropdowns
@@ -9212,7 +9418,16 @@ function renderTeamFeed() {
         '<div style="font-size:12.5px;color:var(--text-2);white-space:pre-wrap;line-height:1.45">' + esc(m.text) + '</div>' +
       '</div>' +
     '</div>';
-  }).join("") || '<div style="color:var(--text-3);font-size:12.5px;padding:8px 2px">No messages in this channel yet. Post an update or share a thread handoff!</div>';
+  }).join("") ||
+    '<div class="tm-empty" style="margin:auto;border:none;background:transparent;padding:38px 20px">' +
+      '<span class="tm-empty-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>' +
+      '<strong style="font-size:14px;color:var(--text)">Start the conversation</strong>' +
+      '<span style="font-size:12px;color:var(--text-3);max-width:360px">Share live updates, review notes, or hand off your active AI thread so teammates can pick right up.</span>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px">' +
+        '<button type="button" class="btn" style="height:30px;padding:0 12px;font-size:11.5px;border-radius:999px" onclick="document.getElementById(\'teamFeedInput\').value=\'Hey team — workspace is live!\';document.getElementById(\'teamFeedInput\').focus()">Say hello</button>' +
+        '<button type="button" class="btn" style="height:30px;padding:0 12px;font-size:11.5px;border-radius:999px" onclick="document.getElementById(\'shareThreadHandoffBtn\').click()">Share active thread</button>' +
+      '</div>' +
+    '</div>';
   box.scrollTop = box.scrollHeight;
 }
 
@@ -9228,17 +9443,25 @@ function renderTeamTasks() {
     const nextStatus = t.status === "todo" ? "in_progress" : t.status === "in_progress" ? "done" : "todo";
     const statusLabel = t.status === "done" ? "Done" : t.status === "in_progress" ? "In Progress" : "To Do";
     const statusCls = t.status === "done" ? "green" : t.status === "in_progress" ? "amber" : "";
-    return '<div class="lm-row">' +
-      '<div style="display:flex;align-items:center;gap:9px;min-width:0;flex:1">' +
-        '<button type="button" class="tag ' + statusCls + '" style="cursor:pointer;border:1px solid var(--border)" title="Click to advance status" onclick="cycleTeamTask(' + jarg(t.id) + ',' + jarg(nextStatus) + ')">' + statusLabel + '</button>' +
+    return '<div class="tm-member-row">' +
+      '<div style="display:flex;align-items:center;gap:11px;min-width:0;flex:1">' +
+        '<button type="button" class="tag ' + statusCls + '" style="cursor:pointer;border:1px solid var(--border);padding:3px 9px;font-size:11px;flex-shrink:0" title="Click to advance status" onclick="cycleTeamTask(' + jarg(t.id) + ',' + jarg(nextStatus) + ')">' + statusLabel + '</button>' +
         '<div style="min-width:0">' +
-          '<div style="font-size:12.5px;font-weight:500;' + (t.status === "done" ? "text-decoration:line-through;opacity:.65" : "") + '">' + esc(t.title) + '</div>' +
-          '<div style="font-size:11px;color:var(--text-3)">' + (proj ? ("Project: " + esc(proj.name)) : "#general") + (assignee ? (" · Assigned to " + esc(assignee.name)) : " · Unassigned") + '</div>' +
+          '<div style="font-size:13px;font-weight:500;color:var(--text);' + (t.status === "done" ? "text-decoration:line-through;opacity:.6" : "") + '">' + esc(t.title) + '</div>' +
+          '<div class="tm-member-meta">' +
+            '<span class="tm-team-chip">' + (proj ? esc(proj.name) : "#general") + '</span>' +
+            '<span>' + (assignee ? ("Assigned to " + esc(assignee.name)) : "Unassigned") + '</span>' +
+          '</div>' +
         '</div>' +
       '</div>' +
-      '<button type="button" class="btn" style="padding:3px 7px;font-size:11px;color:var(--red)" onclick="deleteTeamTaskItem(' + jarg(t.id) + ')">×</button>' +
+      '<button type="button" class="ic-btn" style="width:28px;height:28px;color:var(--text-3)" title="Delete task" onclick="deleteTeamTaskItem(' + jarg(t.id) + ')">' + ACT_TRASH_SVG + '</button>' +
     '</div>';
-  }).join("") || '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">No shared tasks yet. Add one above and assign it to a teammate.</div>';
+  }).join("") ||
+    '<div class="tm-empty" style="border:none;border-radius:0;padding:34px 20px">' +
+      '<span class="tm-empty-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>' +
+      '<strong style="font-size:14px;color:var(--text)">No shared tasks yet</strong>' +
+      '<span style="font-size:12px;color:var(--text-3);max-width:340px">Add an action item above, link it to a project, and assign a teammate.</span>' +
+    '</div>';
 }
 
 async function loadTeam() {

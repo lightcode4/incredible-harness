@@ -1870,18 +1870,23 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "POST" && url.pathname === "/api/github/oauth-client") {
+        const body = await readJsonBody<{ clientId?: string }>(req);
+        await githubAuth.saveOAuthClientId(body.clientId || "");
+        sendJson(res, 200, { ok: true, status: await githubAuth.getStatus() });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/github/device/start") {
         const body = await readJsonBody<{ clientId?: string }>(req);
-        const cid = (body.clientId || process.env.GITHUB_OAUTH_CLIENT_ID || "").trim();
-        const result = await githubAuth.startDeviceFlow(cid);
-        sendJson(res, 200, result);
+        const result = await githubAuth.startDeviceFlow(body.clientId);
+        sendJson(res, 200, { ...result, status: await githubAuth.getStatus() });
         return;
       }
 
       if (req.method === "POST" && url.pathname === "/api/github/device/poll") {
         const body = await readJsonBody<{ clientId?: string; deviceCode?: string }>(req);
-        const cid = (body.clientId || process.env.GITHUB_OAUTH_CLIENT_ID || "").trim();
-        const result = await githubAuth.pollDeviceFlow(cid, body.deviceCode || "");
+        const result = await githubAuth.pollDeviceFlow(body.clientId, body.deviceCode || "");
         sendJson(res, 200, { ...result, statusInfo: await githubAuth.getStatus() });
         return;
       }

@@ -24,9 +24,10 @@ export interface GitHubRepoSummary {
 }
 
 interface StoredGitHubAuth {
-  token: string;
-  user: GitHubUserProfile;
-  savedAt: number;
+  token?: string;
+  user?: GitHubUserProfile;
+  savedAt?: number;
+  oauthClientId?: string;
 }
 
 export interface GitHubAuthStatus {
@@ -34,6 +35,8 @@ export interface GitHubAuthStatus {
   user: GitHubUserProfile | null;
   tokenHint?: string;
   hasEnvToken: boolean;
+  hasOAuthClientId: boolean;
+  oauthClientIdHint?: string;
 }
 
 function maskToken(token: string): string {
@@ -61,7 +64,7 @@ export class GitHubAuthStore {
     try {
       const raw = await readFile(this.filePath, "utf8");
       const parsed = JSON.parse(raw) as Partial<StoredGitHubAuth>;
-      if (parsed.token && parsed.user?.login) {
+      if (parsed && typeof parsed === "object") {
         return parsed as StoredGitHubAuth;
       }
       return null;
@@ -80,6 +83,21 @@ export class GitHubAuthStore {
     }
   }
 
+  async getOAuthClientId(): Promise<string | undefined> {
+    const stored = await this.readStored();
+    const cid = stored?.oauthClientId?.trim() || process.env.GITHUB_OAUTH_CLIENT_ID?.trim();
+    return cid || undefined;
+  }
+
+  async saveOAuthClientId(rawClientId: string): Promise<void> {
+    const cid = rawClientId.trim();
+    const cur = (await this.readStored()) ?? {};
+    const next: StoredGitHubAuth = { ...cur };
+    if (cid) next.oauthClientId = cid;
+    else delete next.oauthClientId;
+    await this.writeStored(next);
+  }
+
   async getToken(): Promise<string | undefined> {
     const stored = await this.readStored();
     if (stored?.token) return stored.token;
@@ -89,14 +107,25 @@ export class GitHubAuthStore {
   async getStatus(): Promise<GitHubAuthStatus> {
     const stored = await this.readStored();
     const hasEnvToken = Boolean(process.env.GITHUB_TOKEN || process.env.GH_TOKEN);
-    if (!stored) {
-      return { connected: false, user: null, hasEnvToken };
+    const effectiveClientId = stored?.oauthClientId?.trim() || process.env.GITHUB_OAUTH_CLIENT_ID?.trim() || "";
+    const hasOAuthClientId = Boolean(effectiveClientId);
+    const oauthClientIdHint = effectiveClientId ? maskToken(effectiveClientId) : undefined;
+    if (!stored?.token || !stored.user?.login) {
+      return {
+        connected: false,
+        user: null,
+        hasEnvToken,
+        hasOAuthClientId,
+        oauthClientIdHint,
+      };
     }
     return {
       connected: true,
       user: stored.user,
       tokenHint: maskToken(stored.token),
       hasEnvToken,
+      hasOAuthClientId,
+      oauthClientIdHint,
     };
   }
 
@@ -140,7 +169,8 @@ export class GitHubAuthStore {
         email: d.email || undefined,
         plan: d.plan?.name || undefined,
       };
-      await this.writeStored({ token, user, savedAt: Date.now() });
+      const existing = (await this.readStored()) ?? {};
+      await this.writeStored({ ...existing, token, user, savedAt: Date.now() });
       return { ok: true, user };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -194,7 +224,7 @@ export class GitHubAuthStore {
     }
   }
 
-  async startDeviceFlow(clientId: string): Promise<{
+  async startDeviceFlow(clientId?: string): Promise<{
     ok: boolean;
     deviceCode?: string;
     userCode?: string;
@@ -203,8 +233,14 @@ export class GitHubAuthStore {
     interval?: number;
     error?: string;
   }> {
-    const cid = clientId.trim();
-    if (!cid) return { ok: false, error: "GitHub OAuth App Client ID is required for Device Flow." };
+    const cid = (clientId?.trim() || (await this.getOAuthClientId()) || "").trim();
+    if (!cid) {
+      return {
+        ok: false,
+        error:
+          "Enter your GitHub OAuth App Client ID once (with Device Flow enabled) to generate login codes.",
+      };
+    }
     try {
       const res = await this.fetchImpl("https://github.com/login/device/code", {
         method: "POST",
@@ -230,6 +266,8 @@ export class GitHubAuthStore {
           error: data.error_description || data.error || `GitHub device flow error (${res.status})`,
         };
       }
+      // Remember the working OAuth Client ID so future logins are 1-click!
+      await this.saveOAuthClientId(cid);
       return {
         ok: true,
         deviceCode: data.device_code,
@@ -244,13 +282,16 @@ export class GitHubAuthStore {
   }
 
   async pollDeviceFlow(
-    clientId: string,
+    clientId: string | undefined,
     deviceCode: string,
   ): Promise<{
     status: "pending" | "slow_down" | "expired" | "denied" | "connected" | "error";
+    interval?: number;
     user?: GitHubUserProfile;
     error?: string;
   }> {
+    const cid = (clientId?.trim() || (await this.getOAuthClientId()) || "").trim();
+    if (!cid) return { status: "error", error: "Missing GitHub OAuth Client ID." };
     try {
       const res = await this.fetchImpl("https://github.com/login/oauth/access_token", {
         method: "POST",
@@ -260,7 +301,7 @@ export class GitHubAuthStore {
           "User-Agent": "LightCode4",
         },
         body: new URLSearchParams({
-          client_id: clientId.trim(),
+          client_id: cid,
           device_code: deviceCode.trim(),
           grant_type: "urn:ietf:params:oauth:grant-type:device_code",
         }).toString(),
@@ -269,6 +310,7 @@ export class GitHubAuthStore {
         access_token?: string;
         error?: string;
         error_description?: string;
+        interval?: number;
       };
       if (data.access_token) {
         const verified = await this.verifyAndSaveToken(data.access_token);
@@ -278,9 +320,11 @@ export class GitHubAuthStore {
         return { status: "error", error: verified.error || "Failed to verify GitHub token." };
       }
       if (data.error === "authorization_pending") return { status: "pending" };
-      if (data.error === "slow_down") return { status: "slow_down" };
-      if (data.error === "expired_token") return { status: "expired", error: "Device code expired." };
-      if (data.error === "access_denied") return { status: "denied", error: "Sign-in was cancelled." };
+      if (data.error === "slow_down") {
+        return { status: "slow_down", interval: typeof data.interval === "number" ? data.interval : undefined };
+      }
+      if (data.error === "expired_token") return { status: "expired", error: "Authorization code expired. Generate a new code." };
+      if (data.error === "access_denied") return { status: "denied", error: "Authorization was cancelled in GitHub." };
       return { status: "error", error: data.error_description || data.error || "OAuth error" };
     } catch (err) {
       return { status: "error", error: err instanceof Error ? err.message : String(err) };
@@ -288,7 +332,12 @@ export class GitHubAuthStore {
   }
 
   async logout(): Promise<void> {
-    await rm(this.filePath, { force: true });
+    const existing = await this.readStored();
+    if (existing?.oauthClientId) {
+      await this.writeStored({ oauthClientId: existing.oauthClientId });
+    } else {
+      await rm(this.filePath, { force: true });
+    }
   }
 
   private async authHeaders(): Promise<Record<string, string>> {
