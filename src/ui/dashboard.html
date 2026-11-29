@@ -433,38 +433,84 @@
   /* Perched Mascot sitting directly on top of the Composer Box during active threads */
   .composer-mascot-perch {
     position: absolute;
-    left: 24px;
+    left: 22px;
     bottom: calc(100% - 11px);
     display: inline-flex;
     align-items: flex-end;
-    gap: 6px;
+    gap: 10px;
     pointer-events: auto;
     cursor: pointer;
     z-index: 4;
     transition: transform 0.2s cubic-bezier(.22,1,.36,1);
   }
-  .composer-mascot-perch:hover { transform: translateY(-3px) scale(1.04); }
+  .composer-mascot-perch:hover { transform: translateY(-3px) scale(1.03); }
   .composer-mascot-perch.hop { animation: composerMascotHop 0.45s cubic-bezier(.22,1,.36,1); }
   .composer-mascot-svg { width: 64px; height: 52px; display: block; flex-shrink: 0; }
   .composer-mascot-status {
     display: none;
     align-items: center;
-    gap: 5px;
-    margin-bottom: 15px;
-    padding: 3px 9px;
+    gap: 6px;
+    margin-bottom: 14px;
+    padding: 5px 14px;
     border-radius: 99px;
-    background: var(--surface);
-    border: 1px solid var(--border);
+    background: var(--composer);
+    border: 1px solid var(--border-strong);
     color: var(--text-2);
-    font-size: 11px;
-    font-weight: 500;
+    font-size: 12.5px;
+    font-weight: 450;
+    letter-spacing: -0.01em;
     white-space: nowrap;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
   }
   .composer-mascot-perch.is-working .composer-mascot-status { display: inline-flex; }
   .chat-col.is-empty .composer-mascot-perch { display: none; }
-  .chat-col:not(.is-empty) .composer-dock { padding-top: 34px; }
+  .chat-col:not(.is-empty) .composer-dock { padding-top: 38px; }
   @keyframes composerMascotHop { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-10px) scale(1.05); } }
+
+  /* Floating Jump-to-Latest Button (appears when scrolled up in a chat thread) */
+  .jump-bottom-btn {
+    position: absolute;
+    left: 50%;
+    top: -12px;
+    transform: translate(-50%, 6px) scale(0.92);
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    z-index: 6;
+    opacity: 0;
+    pointer-events: none;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+    transition: opacity 0.18s var(--ease), transform 0.18s var(--ease), background 0.15s, border-color 0.15s;
+  }
+  .jump-bottom-btn.visible {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate(-50%, 0) scale(1);
+  }
+  .jump-bottom-btn:hover {
+    background: var(--bg-elev);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .jump-bottom-btn .jump-dot {
+    display: none;
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+  .jump-bottom-btn.has-live .jump-dot { display: block; }
+  .chat-col.is-empty .jump-bottom-btn { display: none; }
   .lc-mascot-inline {
     display: inline-flex;
     flex-direction: column;
@@ -2470,7 +2516,11 @@
             </div>
 
             <!-- Composer + Tucked-Under Sub-tray -->
-            <div class="composer-dock">
+            <div class="composer-dock" style="position:relative">
+              <button type="button" class="jump-bottom-btn" id="jumpBottomBtn" title="Jump to latest output" aria-label="Jump to latest">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+                <span class="jump-dot"></span>
+              </button>
               <div class="proj-pill" id="activeProjPill">
                 <span id="activeProjLabel">Project</span>
                 <div style="display:flex;gap:5px">
@@ -5585,7 +5635,36 @@ function renderActiveThread() {
   updateCostAndContext();
   const sc = document.getElementById("chatScroll");
   sc.scrollTop = sc.scrollHeight;
+  updateJumpBottomBtn();
 }
+
+let userScrolledUp = false;
+function updateJumpBottomBtn() {
+  const sc = document.getElementById("chatScroll");
+  const btn = document.getElementById("jumpBottomBtn");
+  if (!sc || !btn) return;
+  const distFromBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight;
+  userScrolledUp = distFromBottom > 80;
+  btn.classList.toggle("visible", userScrolledUp);
+  btn.classList.toggle("has-live", userScrolledUp && state.tabs.some(t => t.streaming));
+}
+function scrollChatToLatest(force) {
+  const sc = document.getElementById("chatScroll");
+  if (!sc) return;
+  if (force || !userScrolledUp) {
+    sc.scrollTop = sc.scrollHeight;
+    if (force) userScrolledUp = false;
+  }
+  updateJumpBottomBtn();
+}
+document.getElementById("chatScroll")?.addEventListener("scroll", updateJumpBottomBtn, { passive: true });
+document.getElementById("jumpBottomBtn")?.addEventListener("click", () => {
+  const sc = document.getElementById("chatScroll");
+  if (!sc) return;
+  userScrolledUp = false;
+  sc.scrollTo({ top: sc.scrollHeight, behavior: "smooth" });
+  document.getElementById("jumpBottomBtn")?.classList.remove("visible", "has-live");
+});
 
 /* Built-In Agent-Controlled Browser & Artifact Preview */
 let browserES = null;
@@ -6470,7 +6549,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
     }
   };
   syncMascotWorkingState();
-  sc.scrollTop = sc.scrollHeight;
+  scrollChatToLatest(true);
 
   try {
     const res = await fetch("/api/chat", {
@@ -6555,7 +6634,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
           clearRetryBanner();
           agentMsg.content += ev.text;
           renderMdPreservingOpen(proseEl, agentMsg.content);
-          sc.scrollTop = sc.scrollHeight;
+          scrollChatToLatest(false);
         } else if (ev.type === "tool_start") {
           clearRetryBanner();
           activeStepEl = document.createElement("details");
@@ -6565,7 +6644,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
             renderCmdBodyHtml({ toolName: ev.call.name, args: ev.call.arguments, running: true }) +
             '</div>';
           inner.appendChild(activeStepEl);
-          sc.scrollTop = sc.scrollHeight;
+          scrollChatToLatest(false);
         } else if (ev.type === "tool_end") {
           const diff = ev.record.output.metadata?.diff;
           tab.messages.push({ role: "tool", stepId: ev.record.call.id, toolName: ev.record.call.name, toolArgs: ev.record.call.arguments, durationMs: ev.record.durationMs, content: ev.record.output.content, diff, isError: ev.record.output.isError });
@@ -6642,6 +6721,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
     clearRetryBanner();
     tab.streaming = false;
     syncMascotWorkingState();
+    updateJumpBottomBtn();
     if (state.sessionStates[tab.id] === "running") delete state.sessionStates[tab.id];
     updateAttentionBadge();
     loadSavedHistory();
