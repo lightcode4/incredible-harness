@@ -120,6 +120,12 @@ export {
   type ShellRunResult,
 } from "./git.ts";
 export {
+  GitHubAuthStore,
+  type GitHubUserProfile,
+  type GitHubRepoSummary,
+  type GitHubAuthStatus,
+} from "./github.ts";
+export {
   AutomationEngine,
   type AutomationTrigger,
   type AutomationAction,

@@ -1,0 +1,293 @@
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+export interface GitHubUserProfile {
+  login: string;
+  name: string;
+  avatarUrl: string;
+  htmlUrl: string;
+  email?: string;
+  plan?: string;
+}
+
+export interface GitHubRepoSummary {
+  fullName: string;
+  name: string;
+  private: boolean;
+  htmlUrl: string;
+  cloneUrl: string;
+  defaultBranch: string;
+  description: string;
+  language: string;
+  updatedAt: string;
+}
+
+interface StoredGitHubAuth {
+  token: string;
+  user: GitHubUserProfile;
+  savedAt: number;
+}
+
+export interface GitHubAuthStatus {
+  connected: boolean;
+  user: GitHubUserProfile | null;
+  tokenHint?: string;
+  hasEnvToken: boolean;
+}
+
+function maskToken(token: string): string {
+  if (token.length <= 10) return "••••";
+  return `${token.slice(0, 4)}…${token.slice(-4)}`;
+}
+
+/**
+ * Private persistent GitHub authentication store (~/.harness/github.json, chmod 0600).
+ * Supports Personal Access Tokens, GitHub OAuth Device Flow, and env/gh CLI import.
+ */
+export class GitHubAuthStore {
+  private readonly filePath: string;
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(
+    filePath: string = path.join(os.homedir(), ".harness", "github.json"),
+    fetchImpl: typeof fetch = fetch,
+  ) {
+    this.filePath = filePath;
+    this.fetchImpl = fetchImpl;
+  }
+
+  private async readStored(): Promise<StoredGitHubAuth | null> {
+    try {
+      const raw = await readFile(this.filePath, "utf8");
+      const parsed = JSON.parse(raw) as Partial<StoredGitHubAuth>;
+      if (parsed.token && parsed.user?.login) {
+        return parsed as StoredGitHubAuth;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async writeStored(data: StoredGitHubAuth): Promise<void> {
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, JSON.stringify(data, null, 2), "utf8");
+    try {
+      await chmod(this.filePath, 0o600);
+    } catch {
+      // ignore chmod on unsupported filesystems
+    }
+  }
+
+  async getToken(): Promise<string | undefined> {
+    const stored = await this.readStored();
+    if (stored?.token) return stored.token;
+    return process.env.GITHUB_TOKEN || process.env.GH_TOKEN || undefined;
+  }
+
+  async getStatus(): Promise<GitHubAuthStatus> {
+    const stored = await this.readStored();
+    const hasEnvToken = Boolean(process.env.GITHUB_TOKEN || process.env.GH_TOKEN);
+    if (!stored) {
+      return { connected: false, user: null, hasEnvToken };
+    }
+    return {
+      connected: true,
+      user: stored.user,
+      tokenHint: maskToken(stored.token),
+      hasEnvToken,
+    };
+  }
+
+  async verifyAndSaveToken(
+    rawToken: string,
+  ): Promise<{ ok: boolean; user?: GitHubUserProfile; error?: string }> {
+    const token = rawToken.trim();
+    if (!token) return { ok: false, error: "Please paste a GitHub token." };
+
+    try {
+      const res = await this.fetchImpl("https://api.github.com/user", {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+          "User-Agent": "LightCode4",
+        },
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        return {
+          ok: false,
+          error: `GitHub rejected token (${res.status}): ${text.slice(0, 180) || res.statusText}`,
+        };
+      }
+      const d = (await res.json()) as {
+        login?: string;
+        name?: string | null;
+        avatar_url?: string;
+        html_url?: string;
+        email?: string | null;
+        plan?: { name?: string };
+      };
+      if (!d.login) {
+        return { ok: false, error: "Unexpected response from GitHub /user." };
+      }
+      const user: GitHubUserProfile = {
+        login: d.login,
+        name: (d.name && d.name.trim()) || d.login,
+        avatarUrl: d.avatar_url || "",
+        htmlUrl: d.html_url || `https://github.com/${d.login}`,
+        email: d.email || undefined,
+        plan: d.plan?.name || undefined,
+      };
+      await this.writeStored({ token, user, savedAt: Date.now() });
+      return { ok: true, user };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async listRepos(
+    limit = 20,
+  ): Promise<{ ok: boolean; repos: GitHubRepoSummary[]; error?: string }> {
+    const token = await this.getToken();
+    if (!token) return { ok: false, repos: [], error: "Not signed into GitHub." };
+    try {
+      const res = await this.fetchImpl(
+        `https://api.github.com/user/repos?sort=updated&per_page=${Math.min(50, Math.max(1, limit))}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+            "User-Agent": "LightCode4",
+          },
+        },
+      );
+      if (!res.ok) {
+        return { ok: false, repos: [], error: `GitHub repos error (${res.status})` };
+      }
+      const rows = (await res.json()) as Array<{
+        full_name?: string;
+        name?: string;
+        private?: boolean;
+        html_url?: string;
+        clone_url?: string;
+        default_branch?: string;
+        description?: string | null;
+        language?: string | null;
+        updated_at?: string;
+      }>;
+      const repos: GitHubRepoSummary[] = rows.map((r) => ({
+        fullName: r.full_name || r.name || "",
+        name: r.name || "",
+        private: Boolean(r.private),
+        htmlUrl: r.html_url || "",
+        cloneUrl: r.clone_url || "",
+        defaultBranch: r.default_branch || "main",
+        description: r.description || "",
+        language: r.language || "",
+        updatedAt: r.updated_at || "",
+      }));
+      return { ok: true, repos };
+    } catch (err) {
+      return { ok: false, repos: [], error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async startDeviceFlow(clientId: string): Promise<{
+    ok: boolean;
+    deviceCode?: string;
+    userCode?: string;
+    verificationUri?: string;
+    expiresIn?: number;
+    interval?: number;
+    error?: string;
+  }> {
+    const cid = clientId.trim();
+    if (!cid) return { ok: false, error: "GitHub OAuth App Client ID is required for Device Flow." };
+    try {
+      const res = await this.fetchImpl("https://github.com/login/device/code", {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": "LightCode4",
+        },
+        body: new URLSearchParams({ client_id: cid, scope: "repo read:user gist" }).toString(),
+      });
+      const data = (await res.json()) as {
+        device_code?: string;
+        user_code?: string;
+        verification_uri?: string;
+        expires_in?: number;
+        interval?: number;
+        error_description?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.device_code || !data.user_code) {
+        return {
+          ok: false,
+          error: data.error_description || data.error || `GitHub device flow error (${res.status})`,
+        };
+      }
+      return {
+        ok: true,
+        deviceCode: data.device_code,
+        userCode: data.user_code,
+        verificationUri: data.verification_uri || "https://github.com/login/device",
+        expiresIn: data.expires_in ?? 900,
+        interval: data.interval ?? 5,
+      };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async pollDeviceFlow(
+    clientId: string,
+    deviceCode: string,
+  ): Promise<{
+    status: "pending" | "slow_down" | "expired" | "denied" | "connected" | "error";
+    user?: GitHubUserProfile;
+    error?: string;
+  }> {
+    try {
+      const res = await this.fetchImpl("https://github.com/login/oauth/access_token", {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": "LightCode4",
+        },
+        body: new URLSearchParams({
+          client_id: clientId.trim(),
+          device_code: deviceCode.trim(),
+          grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+        }).toString(),
+      });
+      const data = (await res.json()) as {
+        access_token?: string;
+        error?: string;
+        error_description?: string;
+      };
+      if (data.access_token) {
+        const verified = await this.verifyAndSaveToken(data.access_token);
+        if (verified.ok && verified.user) {
+          return { status: "connected", user: verified.user };
+        }
+        return { status: "error", error: verified.error || "Failed to verify GitHub token." };
+      }
+      if (data.error === "authorization_pending") return { status: "pending" };
+      if (data.error === "slow_down") return { status: "slow_down" };
+      if (data.error === "expired_token") return { status: "expired", error: "Device code expired." };
+      if (data.error === "access_denied") return { status: "denied", error: "Sign-in was cancelled." };
+      return { status: "error", error: data.error_description || data.error || "OAuth error" };
+    } catch (err) {
+      return { status: "error", error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async logout(): Promise<void> {
+    await rm(this.filePath, { force: true });
+  }
+}

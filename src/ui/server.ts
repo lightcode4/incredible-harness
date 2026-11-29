@@ -17,6 +17,7 @@ import {
   GALLERY_CONNECTORS,
   GALLERY_SKILLS,
   GeminiProvider,
+  GitHubAuthStore,
   InteractiveTerminal,
   LocalGgufProvider,
   LocalProviders,
@@ -274,6 +275,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   let codeIndex = new CodebaseIndex(workspaceDir);
   const lspManager = new LspManager(workspaceDir);
   const providerKeys = new ProviderKeyStore();
+  const githubAuth = new GitHubAuthStore();
   const sessionChangedFiles = new Map<string, Set<string>>();
   const publishedArtifacts = new Map<string, { title: string; kind: string; content: string; createdAt: number }>();
   const extQueue: Array<{ id: string; action: string; url?: string; selector?: string; text?: string }> = [];
@@ -688,7 +690,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         let shareUrl = `http://${host}:${livePort}/shared/${id}`;
 
         // Optional: also publish to GitHub Gist if GITHUB_TOKEN is available
-        const ghToken = process.env.GITHUB_TOKEN || process.env.GITHUB_PERSONAL_ACCESS_TOKEN;
+        const ghToken = (await githubAuth.getToken()) || process.env.GITHUB_PERSONAL_ACCESS_TOKEN;
         if (ghToken) {
           try {
             const ext = item.kind === "svg" ? ".svg" : item.kind === "html" ? ".html" : ".md";
@@ -1317,6 +1319,133 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           activeRuns.clear();
           sendJson(res, 200, { stopped: true });
         }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/workspace/browse") {
+        if (process.platform !== "darwin") {
+          sendJson(res, 200, { ok: false, error: "Native folder picker is macOS-only; type a folder path instead." });
+          return;
+        }
+        const picked = await new Promise<{ ok: boolean; path?: string; cancelled?: boolean; error?: string }>((resolve) => {
+          execFile(
+            "osascript",
+            ["-e", 'POSIX path of (choose folder with prompt "Choose your LightCode⁴ workspace folder")'],
+            { timeout: 120_000 },
+            (err, stdout, stderr) => {
+              if (err) {
+                const msg = String(stderr || err.message || "");
+                if (msg.includes("-128") || msg.toLowerCase().includes("cancel")) {
+                  resolve({ ok: true, cancelled: true });
+                } else {
+                  resolve({ ok: false, error: msg.trim() || "Folder picker failed" });
+                }
+                return;
+              }
+              const chosen = stdout.trim().replace(/\/+$/, "");
+              resolve(chosen ? { ok: true, path: chosen } : { ok: true, cancelled: true });
+            },
+          );
+        });
+        if (picked.ok && !picked.cancelled && picked.path) {
+          try {
+            const switched = await switchWorkspace(picked.path);
+            sendJson(res, 200, { ok: true, workspaceDir: switched, folderName: path.basename(switched) });
+            return;
+          } catch (err) {
+            sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+            return;
+          }
+        }
+        sendJson(res, 200, picked);
+        return;
+      }
+
+      /* GitHub Account Connect & Sign-In (PAT, Device OAuth, gh CLI import, Repos & Clone) */
+      if (req.method === "GET" && url.pathname === "/api/github/status") {
+        const status = await githubAuth.getStatus();
+        const ghCliAvailable = await new Promise<boolean>((resolve) => {
+          execFile("gh", ["auth", "token"], { timeout: 2500 }, (err, out) => resolve(!err && Boolean(out.trim())));
+        });
+        sendJson(res, 200, { ...status, ghCliAvailable });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/github/login") {
+        const body = await readJsonBody<{ token?: string; useGhCli?: boolean; useEnv?: boolean }>(req);
+        let token = (body.token ?? "").trim();
+        if (!token && body.useGhCli) {
+          token = await new Promise<string>((resolve) => {
+            execFile("gh", ["auth", "token"], { timeout: 3000 }, (err, out) => resolve(err ? "" : out.trim()));
+          });
+        }
+        if (!token && body.useEnv) {
+          token = (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "").trim();
+        }
+        const resAuth = await githubAuth.verifyAndSaveToken(token);
+        sendJson(res, 200, { ...resAuth, status: await githubAuth.getStatus() });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/github/repos") {
+        const result = await githubAuth.listRepos(24);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/github/clone") {
+        const body = await readJsonBody<{ cloneUrl?: string; name?: string; targetParent?: string }>(req);
+        const cloneUrl = (body.cloneUrl ?? "").trim();
+        const repoName = (body.name ?? cloneUrl.split("/").pop()?.replace(/\.git$/, "") ?? "repo").replace(/[^a-zA-Z0-9._-]/g, "_");
+        if (!cloneUrl) {
+          sendJson(res, 400, { ok: false, error: "cloneUrl is required" });
+          return;
+        }
+        const parent = path.resolve(
+          body.targetParent?.trim()
+            ? body.targetParent.trim().replace(/^~(?=\/|$)/, os.homedir())
+            : path.dirname(workspaceDir),
+        );
+        const dest = path.join(parent, repoName);
+        const token = await githubAuth.getToken();
+        const authedUrl =
+          token && cloneUrl.startsWith("https://github.com/")
+            ? cloneUrl.replace("https://github.com/", `https://x-access-token:${token}@github.com/`)
+            : cloneUrl;
+        const cloned = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+          execFile("git", ["clone", authedUrl, dest], { timeout: 120_000 }, (err, _out, stderr) => {
+            if (err) resolve({ ok: false, error: (stderr || err.message).replace(token || "___", "***") });
+            else resolve({ ok: true });
+          });
+        });
+        if (!cloned.ok) {
+          sendJson(res, 500, cloned);
+          return;
+        }
+        const switched = await switchWorkspace(dest);
+        sendJson(res, 200, { ok: true, workspaceDir: switched, folderName: path.basename(switched) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/github/device/start") {
+        const body = await readJsonBody<{ clientId?: string }>(req);
+        const cid = (body.clientId || process.env.GITHUB_OAUTH_CLIENT_ID || "").trim();
+        const result = await githubAuth.startDeviceFlow(cid);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/github/device/poll") {
+        const body = await readJsonBody<{ clientId?: string; deviceCode?: string }>(req);
+        const cid = (body.clientId || process.env.GITHUB_OAUTH_CLIENT_ID || "").trim();
+        const result = await githubAuth.pollDeviceFlow(cid, body.deviceCode || "");
+        sendJson(res, 200, { ...result, statusInfo: await githubAuth.getStatus() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/github/logout") {
+        await githubAuth.logout();
+        sendJson(res, 200, { ok: true, status: await githubAuth.getStatus() });
         return;
       }
 

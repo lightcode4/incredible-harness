@@ -12,6 +12,7 @@ import {
   EvalRunner,
   GALLERY_CONNECTORS,
   GALLERY_SKILLS,
+  GitHubAuthStore,
   Graders,
   InteractiveTerminal,
   LspManager,
@@ -1412,6 +1413,64 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(tested.provider.hasKey).toBe(true);
         expect(tested.provider.keyHint).toContain("••••");
         expect(tested.provider.lastStatus).toBe("connected");
+      });
+    });
+
+    test("GitHubAuthStore verifies token, lists repos, logs out, and SessionStore.delete removes sessions", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const gh = new GitHubAuthStore(path.join(dir, "github.json"), async (url) => {
+          const u = String(url);
+          if (u.endsWith("/user")) {
+            return new Response(
+              JSON.stringify({
+                login: "octocat",
+                name: "Mona Octocat",
+                avatar_url: "https://avatars.githubusercontent.com/u/1",
+                html_url: "https://github.com/octocat",
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          if (u.includes("/user/repos")) {
+            return new Response(
+              JSON.stringify([
+                {
+                  full_name: "octocat/lightcode",
+                  name: "lightcode",
+                  private: false,
+                  html_url: "https://github.com/octocat/lightcode",
+                  clone_url: "https://github.com/octocat/lightcode.git",
+                  default_branch: "main",
+                  description: "A little light.",
+                  language: "TypeScript",
+                },
+              ]),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          return new Response("Not found", { status: 404 });
+        });
+
+        const login = await gh.verifyAndSaveToken("ghp_1234567890abcdef");
+        expect(login.ok).toBe(true);
+        expect(login.user?.login).toBe("octocat");
+        const status = await gh.getStatus();
+        expect(status.connected).toBe(true);
+        expect(status.user?.name).toBe("Mona Octocat");
+
+        const repos = await gh.listRepos(5);
+        expect(repos.ok).toBe(true);
+        expect(repos.repos[0]?.fullName).toBe("octocat/lightcode");
+
+        await gh.logout();
+        expect((await gh.getStatus()).connected).toBe(false);
+
+        const sessions = new SessionStore(path.join(dir, "sessions"));
+        await sessions.appendMessage("s-del", { role: "user", content: "temp" });
+        await sessions.updateMeta("s-del", { title: "Temporary", pinned: true });
+        await sessions.delete("s-del");
+        const remaining = await sessions.list();
+        expect(remaining.some((s) => s.sessionId === "s-del")).toBe(false);
       });
     });
   });
