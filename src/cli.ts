@@ -6,6 +6,7 @@ import { stdin as input, stdout as output } from "node:process";
 import {
   AgentHarness,
   AnthropicProvider,
+  AutomationEngine,
   CURATED_GGUF_MODELS,
   CheckpointManager,
   GeminiProvider,
@@ -249,6 +250,7 @@ Usage:
   harness ui [--port 4310]           Launch the local Web Dashboard (chat, models, sessions, evals)
   harness run "<prompt>" [flags]     Run a one-shot headless agent task
   harness swarm "<goal>" [flags]     Run a 3-agent parallel Swarm (Architect, Scout, Synthesizer)
+  harness watch "<command>" [flags]  Watch workspace files and auto-run a command on save
   harness eval [suite.ts] [flags]    Run an LLM evaluation suite & scorecard
   harness benchmark [--html out.html] Run the multi-model benchmark matrix
   harness test [filter]              Run the software test suite
@@ -779,6 +781,26 @@ async function main(): Promise<void> {
       } finally {
         cleanup();
       }
+      break;
+    }
+    case "watch": {
+      const cmd = positional.join(" ").trim() || "bun run tests/run.ts";
+      const engine = new AutomationEngine({
+        workspaceDir: flags.workspace,
+        onRun: (rec) => {
+          const badge = rec.status === "ok" ? ansi.green("PASS") : ansi.red("FAIL");
+          console.log(`\n[${badge}] ${rec.reason} (${rec.durationMs}ms)\n${rec.output}`);
+        },
+      });
+      await engine.addJob({
+        name: "cli-watch",
+        enabled: true,
+        trigger: { type: "watch", dir: ".", debounceMs: 800 },
+        action: { type: "command", command: cmd },
+      });
+      console.log(ansi.bold(ansi.cyan(`Watching ${flags.workspace} -> running: ${cmd}`)));
+      console.log(ansi.dim("Press Ctrl+C to stop."));
+      await new Promise(() => {});
       break;
     }
     case "eval":

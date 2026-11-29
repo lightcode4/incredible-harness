@@ -42,6 +42,24 @@ export {
   type RuleEntry,
   type MemoryItem,
 } from "./customization.ts";
+export {
+  getGitStatus,
+  getGitDiff,
+  generateAiCommitMessage,
+  gitCommit,
+  runWorkspaceCommand,
+  type GitCommitSummary,
+  type GitStatusReport,
+  type ShellRunResult,
+} from "./git.ts";
+export {
+  AutomationEngine,
+  type AutomationTrigger,
+  type AutomationAction,
+  type AutomationJob,
+  type AutomationRunRecord,
+  type AutomationEngineOptions,
+} from "./automation.ts";
 export { McpStdioClient, type McpServerConfig } from "./mcp.ts";
 export { ToolRegistry, validateArgs } from "./tools/registry.ts";
 export {

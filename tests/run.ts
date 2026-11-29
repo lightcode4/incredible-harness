@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
   AgentHarness,
+  AutomationEngine,
   BenchmarkRunner,
   CheckpointManager,
   ContextManager,
@@ -29,7 +30,9 @@ import {
   expectToolCalled,
   formatBenchmarkMatrix,
   formatColoredDiff,
+  generateAiCommitMessage,
   generateBenchmarkHtml,
+  getGitStatus,
   loadHarnessConfig,
   loadWorkspaceRules,
   loadWorkspaceSkills,
@@ -37,6 +40,7 @@ import {
   renderBanner,
   resolveCuratedOrUrl,
   resolveSafePath,
+  runWorkspaceCommand,
   validateArgs,
   withTempWorkspace,
   writeDefaultConfig,
@@ -677,6 +681,36 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(enriched.systemPrompt).toContain("pkg_manager: bun");
         },
       );
+    });
+
+    test("Git helpers, AI commit generator, Terminal runner, and AutomationEngine work end-to-end", async () => {
+      await withTempWorkspace({ "hello.txt": "v1\n" }, async (dir) => {
+        const init = await runWorkspaceCommand(dir, "git init -b main");
+        expect(init.exitCode).toBe(0);
+
+        const st = await getGitStatus(dir);
+        expect(st.isRepo).toBe(true);
+        expect(st.untracked).toContain("hello.txt");
+
+        const commitRes = await generateAiCommitMessage(
+          new MockProvider(() => ({ content: "feat: add hello.txt" })),
+          dir,
+        );
+        expect(commitRes.message).toBe("feat: add hello.txt");
+
+        const auto = new AutomationEngine({ workspaceDir: dir });
+        const job = await auto.addJob({
+          name: "echo-check",
+          enabled: false,
+          trigger: { type: "interval", intervalSeconds: 60 },
+          action: { type: "command", command: "echo automation-ok" },
+        });
+        const rec = await auto.runJob(job.id, "test-trigger");
+        expect(rec.status).toBe("ok");
+        expect(rec.output).toContain("automation-ok");
+        expect(auto.listHistory()).toHaveLength(1);
+        auto.stopAll();
+      });
     });
   });
 

@@ -5,8 +5,10 @@ import path from "node:path";
 import {
   AgentHarness,
   AnthropicProvider,
+  AutomationEngine,
   CURATED_GGUF_MODELS,
   CheckpointManager,
+  ContextManager,
   GeminiProvider,
   LocalGgufProvider,
   LocalProviders,
@@ -26,12 +28,19 @@ import {
   createSubagentTool,
   discoverLocalModelFiles,
   downloadGgufModel,
+  estimateTokens,
+  generateAiCommitMessage,
+  getGitDiff,
+  getGitStatus,
+  gitCommit,
   loadHarnessConfig,
   loadWorkspaceRules,
   loadWorkspaceSkills,
   probeLocalServers,
   resolveCuratedOrUrl,
   resolveSafePath,
+  runWorkspaceCommand,
+  type AutomationJob,
   type LLMProvider,
   type McpServerConfig,
 } from "../agent/index.ts";
@@ -173,6 +182,16 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
   const pendingApprovals = new Map<string, PendingApproval>();
   const sessionAlwaysAllow = new Map<string, Set<string>>();
+
+  const automations = new AutomationEngine({
+    workspaceDir,
+    createProvider: () =>
+      warmGguf?.provider ??
+      new MockProvider([
+        { content: "Automation agent check completed cleanly (load a local GGUF or configure a provider for live LLM reviews)." },
+      ]),
+  });
+  await automations.load();
 
   function resolveChatProvider(body: {
     provider?: string;
@@ -611,7 +630,124 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (req.method === "GET" && url.pathname.startsWith("/api/sessions/")) {
         const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
-        sendJson(res, 200, { sessionId: id, messages: await sessionStore.loadMessages(id) });
+        const messages = await sessionStore.loadMessages(id);
+        sendJson(res, 200, {
+          sessionId: id,
+          messages,
+          estimatedTokens: estimateTokens(messages),
+        });
+        return;
+      }
+
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/sessions/") &&
+        url.pathname.endsWith("/compact")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/sessions/".length, -"/compact".length),
+        );
+        const ctx = new ContextManager({ preserveRecent: 4 });
+        ctx.setMessages(await sessionStore.loadMessages(id));
+        const info = await ctx.compact(true);
+        await sessionStore.saveMessages(id, ctx.getMessages());
+        sendJson(res, 200, info);
+        return;
+      }
+
+      /* Live Git & Terminal Workbench */
+      if (req.method === "GET" && url.pathname === "/api/git/status") {
+        const [status, unstaged, staged] = await Promise.all([
+          getGitStatus(workspaceDir),
+          getGitDiff(workspaceDir, false),
+          getGitDiff(workspaceDir, true),
+        ]);
+        sendJson(res, 200, { status, diff: [staged, unstaged].filter(Boolean).join("\n") });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/git/ai-commit") {
+        const body = await readJsonBody<{
+          provider?: string;
+          model?: string;
+          modelPath?: string;
+          promptTools?: boolean;
+        }>(req);
+        const provider =
+          !body.modelPath && (!body.provider || body.provider === "mock")
+            ? new MockProvider(() => ({ content: "feat: update my-harness workspace modules" }))
+            : resolveChatProvider(body);
+        const generated = await generateAiCommitMessage(provider, workspaceDir, body.model);
+        sendJson(res, 200, generated);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/git/commit") {
+        const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
+        sendJson(res, 200, await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/terminal") {
+        const body = await readJsonBody<{ command: string; timeoutMs?: number }>(req);
+        if (!body.command?.trim()) {
+          sendJson(res, 400, { error: "Command cannot be empty" });
+          return;
+        }
+        sendJson(res, 200, await runWorkspaceCommand(workspaceDir, body.command, body.timeoutMs));
+        return;
+      }
+
+      /* Automations & File Watcher */
+      if (req.method === "GET" && url.pathname === "/api/automations") {
+        sendJson(res, 200, {
+          jobs: automations.listJobs(),
+          history: automations.listHistory(),
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/automations") {
+        const body = await readJsonBody<Omit<AutomationJob, "id" | "createdAt">>(req);
+        if (!body.name || !body.trigger || !body.action) {
+          sendJson(res, 400, { error: "name, trigger, and action are required" });
+          return;
+        }
+        const job = await automations.addJob({ ...body, enabled: body.enabled ?? true });
+        sendJson(res, 200, { job, jobs: automations.listJobs() });
+        return;
+      }
+
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/automations/") &&
+        url.pathname.endsWith("/toggle")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/automations/".length, -"/toggle".length),
+        );
+        const job = await automations.toggleJob(id);
+        sendJson(res, 200, { job, jobs: automations.listJobs() });
+        return;
+      }
+
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/automations/") &&
+        url.pathname.endsWith("/run")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/automations/".length, -"/run".length),
+        );
+        const record = await automations.runJob(id, "manual");
+        sendJson(res, 200, { record, history: automations.listHistory() });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/automations/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/automations/".length));
+        await automations.deleteJob(id);
+        sendJson(res, 200, { jobs: automations.listJobs() });
         return;
       }
 
@@ -768,6 +904,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const actualUrl = `http://${host}:${actualPort}`;
 
   const closeAll = (): Promise<void> => {
+    automations.stopAll();
     unloadWarmGguf();
     for (const [, p] of pendingApprovals) {
       clearTimeout(p.timer);

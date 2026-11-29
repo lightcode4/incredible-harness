@@ -677,6 +677,12 @@
     <button class="rail-btn" data-view="studio" title="MCP Servers, Skills, Rules & Memory">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
     </button>
+    <button class="rail-btn" data-view="git" title="Git & Terminal Workbench">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="12" r="3"/><path d="M6 9v6M9 6h3a6 6 0 0 1 6 6"/></svg>
+    </button>
+    <button class="rail-btn" data-view="auto" title="Automations & File Watcher">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+    </button>
     <div class="rail-spacer"></div>
     <div class="pulse-dot" title="Harness Engine Online"></div>
   </aside>
@@ -782,6 +788,20 @@
             <div class="metric-box"><div class="k">Turns</div><div class="v cyan" id="mTurns">0</div></div>
             <div class="metric-box"><div class="k">Tools</div><div class="v violet" id="mTools">0</div></div>
             <div class="metric-box"><div class="k">Tokens</div><div class="v emerald" id="mTokens">0</div></div>
+          </div>
+          <div style="padding:10px 14px;border-bottom:1px solid var(--border);background:rgba(11,16,30,0.55)">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;margin-bottom:4px">
+              <span style="color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em">Throughput & Savings</span>
+              <span style="font-family:var(--mono);color:var(--emerald)" id="mTps">0 tok/s · $0.00 saved</span>
+            </div>
+            <svg id="tpsSpark" viewBox="0 0 280 34" style="width:100%;height:34px;background:rgba(5,8,17,0.7);border:1px solid var(--border);border-radius:7px;display:block">
+              <polyline id="tpsLine" fill="none" stroke="#38bdf8" stroke-width="2" points="0,30 280,30" />
+            </svg>
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;margin-top:8px">
+              <span style="color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em">Context Gauge <span id="ctxPct" style="font-family:var(--mono);color:var(--cyan)">0%</span></span>
+              <button class="btn-ghost" id="compactBtn" style="padding:2px 7px;font-size:10px">Compact</button>
+            </div>
+            <div class="meter" style="margin:5px 0 0;height:6px"><span id="ctxBar" style="width:0%"></span></div>
           </div>
           <div class="trace-scroll" id="traceLog">
             <div style="color:var(--text-muted);font-size:12px;text-align:center;margin-top:24px">
@@ -952,6 +972,92 @@
         <div id="rulesSkillsGrid" class="cards-grid"></div>
       </div>
     </section>
+
+    <!-- VIEW 7: Git & Terminal Workbench -->
+    <section id="view-git" class="view">
+      <div class="page-scroll">
+        <div class="page-hdr">
+          <div>
+            <h2>Git & Terminal Workbench</h2>
+            <p>Inspect repository status and diffs, generate AI commit messages with your active model, and run workspace commands.</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span class="status-pill on" id="gitBranchPill">branch: ...</span>
+            <button class="btn-ghost" id="refreshGitBtn">Refresh</button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:16px">
+          <div class="glass-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <strong>AI Commit Assistant</strong>
+              <button class="btn-ghost" id="genCommitBtn">✨ Generate with Active Model</button>
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:12px">
+              <input id="commitMsgInput" placeholder="feat: describe your change..." style="flex:1;background:#050811;border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:var(--text);font-family:var(--mono);font-size:12px" />
+              <button class="btn-primary" id="doCommitBtn">Stage & Commit</button>
+            </div>
+            <div id="commitStatus" style="font-size:12px;color:var(--text-dim);margin-bottom:10px"></div>
+            <div class="section-label" style="margin-top:8px">Working Tree Changes</div>
+            <div id="gitChangesBox" class="trace-body" style="max-height:130px;margin-bottom:10px"></div>
+            <div class="section-label" style="margin-top:8px">Recent Commits</div>
+            <div id="gitCommitsBox" style="display:flex;flex-direction:column;gap:6px;font-family:var(--mono);font-size:11.5px"></div>
+          </div>
+
+          <div class="glass-card" style="display:flex;flex-direction:column">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <strong>Workspace Terminal</strong>
+              <div style="display:flex;gap:6px">
+                <button class="btn-ghost" style="padding:3px 8px;font-size:11px" onclick="runTermCmd('bun run tests/run.ts')">Test</button>
+                <button class="btn-ghost" style="padding:3px 8px;font-size:11px" onclick="runTermCmd('bun run demo')">Demo</button>
+                <button class="btn-ghost" style="padding:3px 8px;font-size:11px" onclick="runTermCmd('git status -sb')">Git</button>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:10px">
+              <input id="termInput" placeholder="Enter shell command (e.g. bun run test)..." style="flex:1;background:#050811;border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:var(--text);font-family:var(--mono);font-size:12px" />
+              <button class="btn-primary" id="runTermBtn">Run</button>
+            </div>
+            <div id="termMeta" style="font-family:var(--mono);font-size:11px;color:var(--text-muted);margin-bottom:6px">Ready in workspace.</div>
+            <pre id="termOutput" class="trace-body" style="flex:1;max-height:290px;margin:0;color:#cbd5e1"></pre>
+          </div>
+        </div>
+
+        <div class="section-label">Live Git Diff</div>
+        <div id="gitDiffBox" class="trace-body" style="max-height:260px"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 8: Automations & File Watcher -->
+    <section id="view-auto" class="view">
+      <div class="page-scroll">
+        <div class="page-hdr">
+          <div>
+            <h2>Automations & File Watcher</h2>
+            <p>Schedule recurring workspace jobs or watch folders to auto-run tests and AI reviews on file save.</p>
+          </div>
+          <button class="btn-ghost" id="refreshAutoBtn">Refresh</button>
+        </div>
+
+        <div class="glass-card" style="margin-bottom:16px">
+          <div style="display:grid;grid-template-columns:1.2fr 0.9fr 0.9fr 1.6fr auto;gap:10px;align-items:center">
+            <input id="autoName" placeholder="Job name (e.g. Auto-Test src/)" style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:var(--text);font-size:12.5px" />
+            <select id="autoTrigType" style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:8px;color:var(--text);font-size:12px">
+              <option value="watch">Watch folder</option>
+              <option value="interval">Every N seconds</option>
+            </select>
+            <input id="autoTrigVal" value="src" placeholder="src or 60" style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:var(--text);font-family:var(--mono);font-size:12px" />
+            <input id="autoCmd" placeholder="Shell command (e.g. bun run tests/run.ts)" style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:var(--text);font-family:var(--mono);font-size:12px" />
+            <button class="btn-primary" id="addAutoBtn">Add Job</button>
+          </div>
+        </div>
+
+        <div class="section-label">Configured Jobs (.harness/automations.json)</div>
+        <div id="autoJobsGrid" class="cards-grid"></div>
+
+        <div class="section-label">Recent Automation Runs</div>
+        <div id="autoHistoryList" style="display:flex;flex-direction:column;gap:8px"></div>
+      </div>
+    </section>
   </main>
 
   <div class="palette-backdrop" id="paletteBackdrop">
@@ -963,7 +1069,8 @@
 
 <script>
 let currentSessionId = "deck_" + Math.random().toString(36).slice(2, 8);
-let totals = { turns: 0, tools: 0, tokens: 0 };
+let totals = { turns: 0, tools: 0, tokens: 0, localSavedUsd: 0 };
+let tpsHistory = [];
 let allWorkspaceFiles = [];
 let selectedPreviewPath = "";
 document.getElementById("sessionTag").textContent = currentSessionId;
@@ -1054,6 +1161,8 @@ function switchView(name) {
   if (name === "sessions") loadSessions();
   if (name === "evals") loadCustomEvals();
   if (name === "studio") loadStudio();
+  if (name === "git") loadGit();
+  if (name === "auto") loadAutomations();
 }
 document.querySelectorAll(".rail-btn").forEach(btn => { btn.onclick = () => switchView(btn.dataset.view); });
 
@@ -1159,11 +1268,41 @@ function showApprovalPrompt(approvalId, req) {
   log.scrollTop = log.scrollHeight;
 }
 
-function updateMetrics() {
+function updateMetrics(lastTps) {
   document.getElementById("mTurns").textContent = totals.turns;
   document.getElementById("mTools").textContent = totals.tools;
   document.getElementById("mTokens").textContent = totals.tokens;
+  if (typeof lastTps === "number" && lastTps > 0) {
+    tpsHistory.push(lastTps);
+    if (tpsHistory.length > 20) tpsHistory.shift();
+  }
+  const latestTps = tpsHistory.length ? Math.round(tpsHistory[tpsHistory.length - 1]) : 0;
+  document.getElementById("mTps").textContent =
+    latestTps + " tok/s · $" + totals.localSavedUsd.toFixed(4) + " saved";
+
+  if (tpsHistory.length > 0) {
+    const maxV = Math.max(10, ...tpsHistory);
+    const pts = tpsHistory.map((v, i) => {
+      const x = tpsHistory.length === 1 ? 140 : (i / (tpsHistory.length - 1)) * 276 + 2;
+      const y = 31 - (v / maxV) * 26;
+      return x.toFixed(1) + "," + y.toFixed(1);
+    });
+    document.getElementById("tpsLine").setAttribute("points", pts.join(" "));
+  }
+
+  const ctxPct = Math.min(100, Math.round((totals.tokens / 32000) * 100));
+  document.getElementById("ctxPct").textContent = ctxPct + "%";
+  document.getElementById("ctxBar").style.width = ctxPct + "%";
 }
+
+document.getElementById("compactBtn").onclick = async () => {
+  const res = await fetch("/api/sessions/" + encodeURIComponent(currentSessionId) + "/compact", {
+    method: "POST",
+  }).then(r => r.json());
+  totals.tokens = res.estimatedTokens || 0;
+  updateMetrics();
+  addTrace("cp", "COMPACTED", res.beforeCount + " → " + res.afterCount + " msgs", "Context estimated at ~" + (res.estimatedTokens || 0) + " tokens.");
+};
 
 async function sendPrompt(overrideText) {
   const input = document.getElementById("promptInput");
@@ -1232,7 +1371,17 @@ async function sendPrompt(overrideText) {
         } else if (ev.type === "run_end") {
           totals.turns += ev.result.turns;
           totals.tokens += ev.result.usage.totalTokens;
-          updateMetrics();
+          const isLocal = Boolean(document.getElementById("modelPath").value.trim()) ||
+            ["ollama", "lmstudio", "mlx", "llamacpp", "mock"].includes(document.getElementById("provider").value);
+          if (isLocal) {
+            // Estimated equivalent frontier API cost (~$3/1M input + $15/1M output)
+            totals.localSavedUsd +=
+              (ev.result.usage.inputTokens * 3 + ev.result.usage.outputTokens * 15) / 1_000_000;
+          }
+          const tps = ev.result.durationMs > 0
+            ? (ev.result.usage.outputTokens / (ev.result.durationMs / 1000))
+            : 0;
+          updateMetrics(tps);
         } else if (ev.type === "error") {
           addTrace("err", "ERROR", "turn " + ev.turn, ev.error);
           if (!(agentBubble.dataset.raw || "").trim()) {
@@ -1720,6 +1869,146 @@ window.deleteMem = async (key) => {
 };
 document.getElementById("refreshStudioBtn").onclick = loadStudio;
 
+/* Git & Terminal Workbench */
+async function loadGit() {
+  const data = await fetch("/api/git/status").then(r => r.json());
+  const st = data.status;
+  document.getElementById("gitBranchPill").textContent = st.isRepo ? ("branch: " + st.branch) : "not a git repo";
+  const changes = [
+    ...st.staged.map(f => "[staged]   " + f),
+    ...st.modified.map(f => "[modified] " + f),
+    ...st.untracked.map(f => "[new]      " + f),
+  ];
+  document.getElementById("gitChangesBox").textContent = changes.length ? changes.join("\n") : "Working tree clean.";
+  document.getElementById("gitCommitsBox").innerHTML = (st.recentCommits || []).map(c =>
+    '<div><span style="color:var(--cyan)">' + esc(c.hash) + '</span> ' + esc(c.subject) + ' <span style="color:var(--text-muted)">(' + esc(c.relativeTime) + ')</span></div>'
+  ).join("") || '<span style="color:var(--text-muted)">No commits yet.</span>';
+
+  const diffEl = document.getElementById("gitDiffBox");
+  if (!data.diff) {
+    diffEl.innerHTML = '<span style="color:var(--text-muted)">No unstaged/staged diff.</span>';
+  } else {
+    diffEl.innerHTML = data.diff.slice(0, 12000).split("\n").map(l => {
+      if (l.startsWith("+")) return '<div class="diff-add">' + esc(l) + '</div>';
+      if (l.startsWith("-")) return '<div class="diff-del">' + esc(l) + '</div>';
+      return '<div>' + esc(l) + '</div>';
+    }).join("");
+  }
+}
+
+document.getElementById("refreshGitBtn").onclick = loadGit;
+document.getElementById("genCommitBtn").onclick = async () => {
+  const st = document.getElementById("commitStatus");
+  st.textContent = "Generating commit message with active model...";
+  const res = await fetch("/api/git/ai-commit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      provider: document.getElementById("provider").value,
+      model: document.getElementById("model").value.trim(),
+      modelPath: document.getElementById("modelPath").value.trim(),
+      promptTools: document.getElementById("promptTools").checked,
+    }),
+  }).then(r => r.json());
+  document.getElementById("commitMsgInput").value = res.message || "";
+  st.textContent = "Suggested commit message from " + (res.diffChars || 0) + " diff chars.";
+};
+
+document.getElementById("doCommitBtn").onclick = async () => {
+  const msg = document.getElementById("commitMsgInput").value.trim();
+  if (!msg) return;
+  const res = await fetch("/api/git/commit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: msg, stageAll: true }),
+  }).then(r => r.json());
+  document.getElementById("commitStatus").textContent = (res.ok ? "Committed: " : "Error: ") + res.output;
+  if (res.ok) {
+    document.getElementById("commitMsgInput").value = "";
+    await loadGit();
+  }
+};
+
+window.runTermCmd = async (cmdOverride) => {
+  const inp = document.getElementById("termInput");
+  const command = (cmdOverride ?? inp.value).trim();
+  if (!command) return;
+  if (cmdOverride) inp.value = cmdOverride;
+  document.getElementById("termMeta").textContent = "Running: " + command + "...";
+  const res = await fetch("/api/terminal", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ command }),
+  }).then(r => r.json());
+  document.getElementById("termMeta").textContent =
+    "exit=" + res.exitCode + " · " + res.durationMs + "ms · $ " + command;
+  document.getElementById("termOutput").textContent =
+    [res.stdout, res.stderr].filter(Boolean).join("\n") || "(no output)";
+};
+document.getElementById("runTermBtn").onclick = () => window.runTermCmd();
+document.getElementById("termInput").onkeydown = e => { if (e.key === "Enter") window.runTermCmd(); };
+
+/* Automations & File Watcher */
+async function loadAutomations() {
+  const data = await fetch("/api/automations").then(r => r.json());
+  document.getElementById("autoJobsGrid").innerHTML = (data.jobs || []).length ? data.jobs.map(j =>
+    '<div class="glass-card">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center">' +
+        '<strong>' + esc(j.name) + '</strong>' +
+        '<span class="status-pill ' + (j.enabled ? "on" : "off") + '">' + (j.enabled ? "ACTIVE" : "paused") + '</span>' +
+      '</div>' +
+      '<div style="font-family:var(--mono);font-size:11.5px;color:var(--text-muted);margin:8px 0">' +
+        (j.trigger.type === "watch" ? ("watch: " + esc(j.trigger.dir)) : ("every " + j.trigger.intervalSeconds + "s")) +
+        ' → ' + esc(j.action.type === "command" ? j.action.command : j.action.prompt) +
+      '</div>' +
+      '<div style="display:flex;gap:6px">' +
+        '<button class="btn-primary" style="padding:5px 10px;font-size:11.5px" onclick="runAutoNow(' + JSON.stringify(j.id) + ')">Run Now</button>' +
+        '<button class="btn-ghost" style="padding:5px 10px;font-size:11.5px" onclick="toggleAuto(' + JSON.stringify(j.id) + ')">' + (j.enabled ? "Pause" : "Enable") + '</button>' +
+        '<button class="btn-ghost" style="color:var(--rose);padding:5px 10px;font-size:11.5px" onclick="deleteAuto(' + JSON.stringify(j.id) + ')">Delete</button>' +
+      '</div>' +
+    '</div>'
+  ).join("") : '<div class="glass-card" style="color:var(--text-muted)">No automation jobs configured yet. Add a file-watcher or interval job above!</div>';
+
+  document.getElementById("autoHistoryList").innerHTML = (data.history || []).length ? data.history.map(h =>
+    '<div class="trace-card ' + (h.status === "ok" ? "ok" : "err") + '">' +
+      '<div class="trace-head"><span>' + esc(h.jobName) + ' · ' + esc(h.reason) + '</span><span>' + h.durationMs + 'ms · ' + new Date(h.timestamp).toLocaleTimeString() + '</span></div>' +
+      '<div class="trace-body">' + esc(h.output) + '</div>' +
+    '</div>'
+  ).join("") : '<div class="glass-card" style="color:var(--text-muted)">No automation runs yet.</div>';
+}
+
+document.getElementById("addAutoBtn").onclick = async () => {
+  const name = document.getElementById("autoName").value.trim();
+  const trigType = document.getElementById("autoTrigType").value;
+  const trigVal = document.getElementById("autoTrigVal").value.trim();
+  const cmd = document.getElementById("autoCmd").value.trim();
+  if (!name || !cmd) return;
+  const trigger = trigType === "watch"
+    ? { type: "watch", dir: trigVal || "src", debounceMs: 1200 }
+    : { type: "interval", intervalSeconds: Math.max(5, Number(trigVal) || 60) };
+  await fetch("/api/automations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, enabled: true, trigger, action: { type: "command", command: cmd } }),
+  });
+  document.getElementById("autoName").value = "";
+  document.getElementById("autoCmd").value = "";
+  await loadAutomations();
+};
+window.runAutoNow = async (id) => {
+  await fetch("/api/automations/" + encodeURIComponent(id) + "/run", { method: "POST" });
+  await loadAutomations();
+};
+window.toggleAuto = async (id) => {
+  await fetch("/api/automations/" + encodeURIComponent(id) + "/toggle", { method: "POST" });
+  await loadAutomations();
+};
+window.deleteAuto = async (id) => {
+  await fetch("/api/automations/" + encodeURIComponent(id), { method: "DELETE" });
+  await loadAutomations();
+};
+document.getElementById("refreshAutoBtn").onclick = loadAutomations;
+
 /* Command Palette */
 const commands = [
   { label: "Go to Flight Deck (Agent Chat)", key: "1", run: () => switchView("chat") },
@@ -1728,6 +2017,9 @@ const commands = [
   { label: "Go to Eval & Benchmark Arena", key: "4", run: () => switchView("evals") },
   { label: "Go to Multi-Agent Swarm Board", key: "5", run: () => switchView("swarm") },
   { label: "Go to MCP, Skills, Rules & Memory Studio", key: "6", run: () => switchView("studio") },
+  { label: "Go to Git & Terminal Workbench", key: "7", run: () => switchView("git") },
+  { label: "Go to Automations & File Watcher", key: "8", run: () => switchView("auto") },
+  { label: "Compact Active Session Context", key: "C", run: () => document.getElementById("compactBtn").click() },
   { label: "Toggle Workspace File Explorer", key: "F", run: () => { switchView("chat"); document.getElementById("toggleFilesBtn").click(); } },
   { label: "Run Multi-Model Benchmark Matrix", key: "B", run: () => { switchView("evals"); document.getElementById("runBenchBtn").click(); } },
   { label: "Run Core Eval Suite", key: "E", run: () => { switchView("evals"); document.getElementById("runEvalBtn").click(); } },
