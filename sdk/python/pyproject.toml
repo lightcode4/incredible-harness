@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lightcode4"
+version = "1.0.0"
+description = "Zero-dependency Python SDK for building custom agents on LightCode4 Mission Control, Artifacts, Browser Verification, and Local/Cloud Models."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["lightcode4*"]
