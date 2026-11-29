@@ -1,4 +1,5 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { access, readdir, readFile, stat } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 export type FindingSeverity = "high" | "medium" | "low" | "info";
@@ -177,6 +178,46 @@ const STATIC_RULES: StaticRule[] = [
     regex: /\b(?:jwt_?secret|api_?secret|db_?password|admin_?password)\s*[:=]\s*["'][^"']{6,}["']/i,
     redactSnippet: true,
   },
+  {
+    ruleId: "SEC-011",
+    category: "injection",
+    severity: "high",
+    title: "Potential SSRF via dynamic user-controlled URL in fetch/axios",
+    owasp: "A10:2021 Server-Side Request Forgery (SSRF)",
+    remediation: "Validate target URLs against an explicit host/scheme allowlist and block private/link-local IP ranges before fetching.",
+    regex: /\b(?:fetch|axios\.(?:get|post|request))\s*\(\s*(?:req\.(?:query|body|params)\b|`https?:\/\/\$\{)/,
+    extensions: [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"],
+  },
+  {
+    ruleId: "SEC-012",
+    category: "injection",
+    severity: "high",
+    title: "Unsafe deserialization (pickle.loads / yaml.load without SafeLoader)",
+    owasp: "A08:2021 Software and Data Integrity Failures",
+    remediation: "Use json.loads or yaml.safe_load instead of pickle.loads or unsafe yaml.load on untrusted data.",
+    regex: /\bpickle\.loads?\s*\(|\byaml\.load\s*\([^)]*(?!SafeLoader)/,
+    extensions: [".py"],
+  },
+  {
+    ruleId: "SEC-013",
+    category: "auth",
+    severity: "high",
+    title: "Direct prototype pollution sink (__proto__ / constructor.prototype)",
+    owasp: "A01:2021 Broken Access Control",
+    remediation: "Reject __proto__, prototype, and constructor keys during object merge/assignment, or use Object.create(null) / Map.",
+    regex: /\[["']__proto__["']\]|\.__proto__\s*=/,
+    extensions: [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"],
+  },
+  {
+    ruleId: "SEC-014",
+    category: "config",
+    severity: "medium",
+    title: "Insecure cookie flag (httpOnly: false or secure: false)",
+    owasp: "A05:2021 Security Misconfiguration",
+    remediation: "Set httpOnly: true, secure: true, and sameSite: 'lax' or 'strict' on session cookies.",
+    regex: /\b(?:httpOnly|secure)\s*:\s*false\b/,
+    extensions: [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"],
+  },
 ];
 
 function redactLine(line: string): string {
@@ -340,3 +381,140 @@ export const DEFENSIVE_SECURITY_GUARD_INSTRUCTION = [
   "- Validate and sanitize untrusted inputs at system boundaries and enforce least-privilege access controls.",
   "- Keep TLS verification enabled, use modern cryptography (SHA-256+, Argon2id/scrypt), and flag security risks defensively with concrete patches.",
 ].join("\n");
+
+/** Format a SecurityAuditReport as a clean, shareable Markdown defensive review report. */
+export function formatSecurityAuditMarkdown(report: SecurityAuditReport): string {
+  const lines: string[] = [
+    "# Defensive Security Review Report",
+    "",
+    `- **Workspace**: \`${report.workspaceDir}\``,
+    `- **Files Scanned**: ${report.scannedFiles} (${report.durationMs}ms)`,
+    `- **Hygiene Score**: **${report.score}/100**`,
+    `- **Findings**: ${report.counts.high} High · ${report.counts.medium} Medium · ${report.counts.low} Low`,
+    "",
+    "## Workspace Hygiene Checks",
+    ...report.hygieneChecks.map((h) => `- [${h.passed ? "x" : " "}] **${h.label}** — ${h.detail}`),
+    "",
+    "## Static Source Findings",
+  ];
+  if (report.findings.length === 0) {
+    lines.push("No static security findings detected.");
+  } else {
+    for (const f of report.findings) {
+      lines.push(
+        `### [${f.severity.toUpperCase()}] ${f.ruleId}: ${f.title}`,
+        `- **Location**: \`${f.file}:${f.line}\``,
+        `- **OWASP**: ${f.owasp}`,
+        `- **Snippet**: \`${f.snippet}\``,
+        `- **Remediation**: ${f.remediation}`,
+        "",
+      );
+    }
+  }
+  return lines.join("\n");
+}
+
+export interface DefensiveScannerInfo {
+  id: string;
+  name: string;
+  category: "SAST" | "Secrets" | "SCA / CVE" | "SBOM";
+  binary: string;
+  installed: boolean;
+  resolvedPath: string | null;
+  description: string;
+  installCmd: string;
+  sampleCmd: string;
+  repo: string;
+}
+
+const DEFENSIVE_SCANNER_CATALOG: Array<Omit<DefensiveScannerInfo, "installed" | "resolvedPath">> = [
+  {
+    id: "semgrep",
+    name: "Semgrep",
+    category: "SAST",
+    binary: "semgrep",
+    description: "Fast static code analysis (SAST) for JS/TS, Python, Go, Java, Ruby & OWASP rulesets.",
+    installCmd: "brew install semgrep",
+    sampleCmd: "semgrep --config auto --quiet .",
+    repo: "https://github.com/semgrep/semgrep",
+  },
+  {
+    id: "gitleaks",
+    name: "Gitleaks",
+    category: "Secrets",
+    binary: "gitleaks",
+    description: "Detects hardcoded API keys, tokens, and private keys across source files and git history.",
+    installCmd: "brew install gitleaks",
+    sampleCmd: "gitleaks detect --no-git --source .",
+    repo: "https://github.com/gitleaks/gitleaks",
+  },
+  {
+    id: "trivy",
+    name: "Trivy",
+    category: "SCA / CVE",
+    binary: "trivy",
+    description: "Scans lockfiles, Dockerfiles, Kubernetes YAML, and Terraform for known CVEs & misconfigs.",
+    installCmd: "brew install trivy",
+    sampleCmd: "trivy fs --scanners vuln,secret,misconfig .",
+    repo: "https://github.com/aquasecurity/trivy",
+  },
+  {
+    id: "osv-scanner",
+    name: "OSV-Scanner (Google)",
+    category: "SCA / CVE",
+    binary: "osv-scanner",
+    description: "Matches project lockfiles against the Open Source Vulnerabilities (OSV.dev) database.",
+    installCmd: "brew install osv-scanner",
+    sampleCmd: "osv-scanner scan -r .",
+    repo: "https://github.com/google/osv-scanner",
+  },
+  {
+    id: "bandit",
+    name: "Bandit",
+    category: "SAST",
+    binary: "bandit",
+    description: "Static security linter for Python codebases (AST-based checks for common pitfalls).",
+    installCmd: "uv tool install bandit",
+    sampleCmd: "bandit -r . -q",
+    repo: "https://github.com/PyCQA/bandit",
+  },
+  {
+    id: "grype",
+    name: "Grype + Syft",
+    category: "SBOM",
+    binary: "grype",
+    description: "Generates CycloneDX/SPDX SBOMs and audits package dependencies for known CVEs.",
+    installCmd: "brew install grype syft",
+    sampleCmd: "grype dir:.",
+    repo: "https://github.com/anchore/grype",
+  },
+];
+
+async function findScannerBin(binary: string): Promise<string | null> {
+  const dirs = Array.from(
+    new Set([
+      path.join(os.homedir(), ".local", "bin"),
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+      ...(process.env.PATH ?? "").split(path.delimiter).filter(Boolean),
+    ]),
+  );
+  for (const d of dirs) {
+    const p = path.join(d, binary);
+    try {
+      await access(p);
+      return p;
+    } catch {}
+  }
+  return null;
+}
+
+/** Detect locally installed strictly defensive SAST / SCA / secret-scanning tools. */
+export async function detectDefensiveScanners(): Promise<DefensiveScannerInfo[]> {
+  return Promise.all(
+    DEFENSIVE_SCANNER_CATALOG.map(async (item) => {
+      const resolvedPath = await findScannerBin(item.binary);
+      return { ...item, installed: Boolean(resolvedPath), resolvedPath };
+    }),
+  );
+}

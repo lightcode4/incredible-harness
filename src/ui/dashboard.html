@@ -3301,8 +3301,9 @@
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <label style="display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:9px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text);cursor:pointer" title="Enforce defensive secure-coding posture across all LightCode⁴ chats">
                 <input type="checkbox" id="secGuardToggle" style="accent-color:var(--accent)" />
-                <span>Harness Security Guard</span>
+                <span>Across the whole harness</span>
               </label>
+              <a class="btn" id="exportSecReportBtn" href="/api/security/report.md" download="security-review-report.md" style="text-decoration:none">Export Report (.md)</a>
               <button class="btn primary" id="runSecAuditBtn" type="button">Run Audit</button>
             </div>
           </div>
@@ -3310,7 +3311,8 @@
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
             <div class="seg" id="secTabs">
               <button class="active" data-stab="audit">Audit &amp; Findings</button>
-              <button data-stab="chat">Defensive Review Chat</button>
+              <button data-stab="chat">Workbench Chat</button>
+              <button data-stab="scanners">Defensive Scanners</button>
               <button data-stab="owasp">OWASP Checklist</button>
             </div>
             <span id="secAuditMeta" style="font-family:var(--mono);font-size:11px;color:var(--text-3)">Ready to scan workspace</span>
@@ -3343,14 +3345,26 @@
                 <select class="inp" id="secModelSource" style="min-width:240px;padding:5px 8px;font-size:12px"></select>
                 <span class="tag green" style="margin-left:auto">Read-Only Defensive Review</span>
               </div>
-              <div id="secChatLog" style="min-height:280px;max-height:420px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px">
-                <div style="color:var(--text-3);font-size:12.5px">Ask for a defensive code review, OWASP threat model, or patch guidance on your workspace using any offline local model or connected API provider.</div>
+              <div id="secChatLog" style="min-height:240px;max-height:400px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px">
+                <div style="color:var(--text-3);font-size:12.5px">Describe the code, routes, or config you want reviewed. LightCode⁴ runs a read-only defensive security review — tracing vulnerability classes, OWASP gaps, and concrete code patches.</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="lc-chip" onclick="useSecStarter('Audit authentication and authorization checks across API routes and flag any missing access guards with defensive fixes.')">Auth &amp; access control review</button>
+                <button type="button" class="lc-chip" onclick="useSecStarter('Trace user input handling across this codebase for SQLi, XSS, SSRF, and path traversal risks, and propose parameterized/sanitized patches.')">Input validation &amp; injection audit</button>
+                <button type="button" class="lc-chip" onclick="useSecStarter('Review CORS, cookie flags, TLS settings, and dependency hygiene against OWASP Top 10 and suggest hardening patches.')">Headers, cookies &amp; config hardening</button>
+                <button type="button" class="lc-chip" onclick="useSecStarter('Threat-model the trust boundaries of this application and produce a severity-ranked defensive remediation plan.')">Threat model &amp; remediation plan</button>
               </div>
               <div style="display:flex;gap:7px">
-                <input class="inp" id="secChatInput" placeholder="e.g. Review src/ui/server.ts for input validation & header hardening..." style="flex:1;padding:8px 11px" />
-                <button class="btn primary" id="secChatSendBtn" type="button">Review</button>
+                <input class="inp" id="secChatInput" placeholder="e.g. Review src/ui/server.ts for input validation, auth boundaries & header hardening..." style="flex:1;padding:8px 11px" />
+                <button class="btn primary" id="secChatSendBtn" type="button">Start Review</button>
               </div>
             </div>
+          </div>
+
+          <!-- Sub-pane 2B: Strictly Defensive Open-Source Scanners (SAST / SCA / Secrets / SBOM) -->
+          <div id="spane-scanners" style="display:none">
+            <div style="font-size:12px;color:var(--text-2);margin-bottom:10px">Read-only defensive SAST, secret-scanning, dependency CVE, and SBOM tools detected on your machine (no offensive or exploitation tooling).</div>
+            <div class="sk-grid" id="secScannersGrid"></div>
           </div>
 
           <!-- Sub-pane 3: OWASP Defensive Checklist -->
@@ -9805,11 +9819,38 @@ document.querySelectorAll("#secTabs button").forEach(btn => {
     document.querySelectorAll("#secTabs button").forEach(b => b.classList.toggle("active", b === btn));
     document.getElementById("spane-audit").style.display = t === "audit" ? "block" : "none";
     document.getElementById("spane-chat").style.display = t === "chat" ? "block" : "none";
+    document.getElementById("spane-scanners").style.display = t === "scanners" ? "block" : "none";
     document.getElementById("spane-owasp").style.display = t === "owasp" ? "block" : "none";
     if (t === "chat") populateSecModelSelect();
+    if (t === "scanners") loadSecScanners();
     if (t === "owasp") renderOwaspChecklist();
   };
 });
+window.useSecStarter = text => {
+  const inp = document.getElementById("secChatInput");
+  if (inp) { inp.value = text; inp.focus(); }
+};
+async function loadSecScanners() {
+  const grid = document.getElementById("secScannersGrid");
+  if (!grid) return;
+  const d = await fetch("/api/security/scanners").then(r => r.json()).catch(() => ({ scanners: [] }));
+  grid.innerHTML = (d.scanners || []).map(s =>
+    '<div class="sk-card">' +
+      '<div>' +
+        '<div class="sk-card-head"><span class="sk-card-title">' + esc(s.name) + '</span><span class="sk-tag">' + esc(s.category) + '</span></div>' +
+        '<p class="sk-card-desc" style="margin-top:6px">' + esc(s.description) + '</p>' +
+        '<div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:6px">' + esc(s.installed ? s.sampleCmd : s.installCmd) + '</div>' +
+      '</div>' +
+      '<div class="sk-card-foot">' +
+        '<span class="tag ' + (s.installed ? 'green' : '') + '">' + (s.installed ? 'Installed ✓' : 'Not installed') + '</span>' +
+        '<div style="display:flex;gap:5px">' +
+          '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="navigator.clipboard?.writeText(' + jarg(s.installed ? s.sampleCmd : s.installCmd) + ');this.textContent=\'Copied\';setTimeout(()=>this.textContent=\'Copy cmd\',1000)">Copy cmd</button>' +
+          '<a class="btn" href="' + esc(s.repo) + '" target="_blank" style="padding:3px 9px;font-size:11px;text-decoration:none">Repo ↗</a>' +
+        '</div>' +
+      '</div>' +
+    '</div>'
+  ).join("");
+}
 
 function syncSecGuardUi(enabled) {
   const cb = document.getElementById("secGuardToggle");

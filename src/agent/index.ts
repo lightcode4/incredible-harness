@@ -154,10 +154,13 @@ export {
 } from "./team.ts";
 export {
   runDefensiveSecurityAudit,
+  formatSecurityAuditMarkdown,
+  detectDefensiveScanners,
   DEFENSIVE_SECURITY_GUARD_INSTRUCTION,
   type FindingSeverity,
   type SecurityFinding,
   type SecurityAuditReport,
+  type DefensiveScannerInfo,
 } from "./security-audit.ts";
 export {
   SUPERPOWERS_SKILL_IDS,

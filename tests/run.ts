@@ -59,6 +59,7 @@ import {
   createSubagentTool,
   createTaskTool,
   discoverLocalModelFiles,
+  detectDefensiveScanners,
   detectEcosystemIntegrations,
   downloadGgufModel,
   estimateUsageCostUsd,
@@ -71,6 +72,7 @@ import {
   fetchMarketplaceCatalog,
   formatBenchmarkMatrix,
   formatColoredDiff,
+  formatSecurityAuditMarkdown,
   generateAiCommitMessage,
   generateBenchmarkHtml,
   getGitStatus,
@@ -1589,6 +1591,12 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(secretFinding).toBeTruthy();
           expect(secretFinding?.snippet).toContain("REDACTED");
           expect(report.hygieneChecks.every((h) => h.passed)).toBe(true);
+          const md = formatSecurityAuditMarkdown(report);
+          expect(md).toContain("# Defensive Security Review Report");
+          expect(md).toContain("SEC-001");
+          const scanners = await detectDefensiveScanners();
+          expect(scanners.some((s) => s.id === "semgrep")).toBe(true);
+          expect(scanners.some((s) => s.id === "gitleaks")).toBe(true);
         },
       );
     });

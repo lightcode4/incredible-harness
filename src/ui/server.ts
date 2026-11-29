@@ -61,6 +61,7 @@ import {
   createRichMediaTools,
   createSubagentTool,
   createTaskTool,
+  detectDefensiveScanners,
   discoverLocalModelFiles,
   detectEcosystemIntegrations,
   downloadGgufModel,
@@ -69,6 +70,7 @@ import {
   extractOfficeDocument,
   extractPdfPages,
   fetchMarketplaceCatalog,
+  formatSecurityAuditMarkdown,
   generateAiCommitMessage,
   getGitDiff,
   getGitStatus,
@@ -2957,7 +2959,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* Defensive Security Audit, Harness-Wide Guard Toggle & Read-Only Audit Chat */
+      /* Defensive Security Audit, Scanners, Markdown Report, Guard Toggle & Read-Only Audit Chat */
       if (req.method === "GET" && url.pathname === "/api/security/audit") {
         const [{ config }, report] = await Promise.all([
           loadHarnessConfig(workspaceDir),
@@ -2967,6 +2969,22 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           ...report,
           guardEnabled: Boolean(config.securityGuard),
         });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/security/scanners") {
+        sendJson(res, 200, { scanners: await detectDefensiveScanners() });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/security/report.md") {
+        const report = await runDefensiveSecurityAudit(workspaceDir);
+        const md = formatSecurityAuditMarkdown(report);
+        res.writeHead(200, {
+          "Content-Type": "text/markdown; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="security-review-report.md"',
+        });
+        res.end(md);
         return;
       }
 
