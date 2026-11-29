@@ -78,7 +78,7 @@
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; scrollbar-width: none; -ms-overflow-style: none; }
   html, body { height: 100%; margin: 0; overflow: hidden; }
   body {
     font-family: var(--sans);
@@ -88,9 +88,7 @@
     display: flex;
   }
 
-  ::-webkit-scrollbar { width: 6px; height: 6px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
+  ::-webkit-scrollbar { width: 0; height: 0; display: none; }
 
   svg.ic { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
   svg.ic-sm { width: 13px; height: 13px; }
@@ -355,6 +353,7 @@
   .chat-scroll {
     flex: 1;
     overflow-y: auto;
+    overflow-x: hidden;
     padding: 20px 24px 12px;
     display: flex;
     flex-direction: column;
@@ -367,6 +366,7 @@
     flex-direction: column;
     gap: 18px;
     flex: 1;
+    min-width: 0;
   }
 
   /* Centered New Thread Hero with Subtle Daybreak Sunrise Wash */
@@ -418,7 +418,7 @@
   .lc-mascot-perch {
     position: absolute;
     left: 50%;
-    bottom: calc(100% - 9px);
+    bottom: calc(100% - 11px);
     transform: translateX(-50%);
     width: 78px;
     height: 64px;
@@ -429,6 +429,42 @@
   }
   .lc-mascot-perch:hover { transform: translateX(-50%) translateY(-4px) scale(1.05); }
   .lc-mascot-perch.hop { animation: mascotHop 0.45s cubic-bezier(.22,1,.36,1); }
+
+  /* Perched Mascot sitting directly on top of the Composer Box during active threads */
+  .composer-mascot-perch {
+    position: absolute;
+    left: 24px;
+    bottom: calc(100% - 11px);
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 6px;
+    pointer-events: auto;
+    cursor: pointer;
+    z-index: 4;
+    transition: transform 0.2s cubic-bezier(.22,1,.36,1);
+  }
+  .composer-mascot-perch:hover { transform: translateY(-3px) scale(1.04); }
+  .composer-mascot-perch.hop { animation: composerMascotHop 0.45s cubic-bezier(.22,1,.36,1); }
+  .composer-mascot-svg { width: 64px; height: 52px; display: block; flex-shrink: 0; }
+  .composer-mascot-status {
+    display: none;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 15px;
+    padding: 3px 9px;
+    border-radius: 99px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+  }
+  .composer-mascot-perch.is-working .composer-mascot-status { display: inline-flex; }
+  .chat-col.is-empty .composer-mascot-perch { display: none; }
+  .chat-col:not(.is-empty) .composer-dock { padding-top: 34px; }
+  @keyframes composerMascotHop { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-10px) scale(1.05); } }
   .lc-mascot-inline {
     display: inline-flex;
     flex-direction: column;
@@ -884,7 +920,7 @@
   .tray-mono { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
 
   /* ── Messages, Reasoning, Tool Steps & Diff Approvals ──── */
-  .turn { display: flex; flex-direction: column; gap: 6px; }
+  .turn { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
   .turn.user { align-items: flex-end; }
   .turn.user .prose {
     max-width: 82%;
@@ -895,8 +931,18 @@
     font-size: 14px;
     line-height: 1.55;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
-  .turn.agent .prose { font-size: 14.5px; line-height: 1.68; color: var(--text); }
+  .turn.agent .prose {
+    font-size: 14.5px;
+    line-height: 1.68;
+    color: var(--text);
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
   .prose h1, .prose h2, .prose h3 { margin: 14px 0 6px; font-weight: 600; letter-spacing: -0.02em; }
   .prose h1 { font-size: 20px; } .prose h2 { font-size: 17px; } .prose h3 { font-size: 15px; }
   .prose p { margin: 7px 0; }
@@ -910,6 +956,9 @@
     background: var(--surface);
     border: 1px solid var(--border);
     color: var(--accent);
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    white-space: pre-wrap;
   }
   .code-block { margin: 10px 0; border-radius: 10px; overflow: hidden; background: var(--code-bg); border: 1px solid var(--border); color: #e5e5e5; }
   .code-hdr { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; border-bottom: 1px solid rgba(255,255,255,0.07); font-family: var(--mono); font-size: 11px; color: #888; }
@@ -2440,6 +2489,10 @@
               </div>
 
               <div class="composer-card">
+                <div class="composer-mascot-perch" id="composerMascot" title="LightCode⁴ Mascot — click to hop!" onclick="event.stopPropagation();hopMascot(this)">
+                  <span class="composer-mascot-svg" id="composerMascotSvg"></span>
+                  <span class="composer-mascot-status" id="composerMascotStatus">LightCode⁴ is working…</span>
+                </div>
                 <div class="slash-menu" id="slashMenu"></div>
                 <div class="attach-row" id="attachRow"></div>
                 <textarea id="promptInput" rows="2" placeholder="Ask for changes, type @ to attach files, / for commands, or drop images, PDFs &amp; Office docs"></textarea>
@@ -2487,8 +2540,8 @@
                         <input type="hidden" id="effortSelect" value="medium" />
                       </div>
                       <div class="mp-row">
-                        <span class="mp-lbl">Search Any Model (API &amp; Local)</span>
-                        <input class="model-input" id="popModelSearch" placeholder="Search sonnet, gpt-4o, gemini, deepseek..." />
+                        <span class="mp-lbl" id="popModelSearchLbl">Available Models for Provider</span>
+                        <input class="model-input" id="popModelSearch" placeholder="Search models in selected provider..." />
                         <div id="popModelResults" class="mp-results"></div>
                       </div>
                       <div class="mp-divider"></div>
@@ -5425,7 +5478,9 @@ window.hopMascot = el => {
 
 function syncMascotWorkingState() {
   const anyWorking = state.tabs.some(t => t.streaming);
-  document.querySelectorAll(".lc-mascot-perch, .lc-mascot-inline").forEach(el => {
+  const compSvg = document.getElementById("composerMascotSvg");
+  if (compSvg && !compSvg.innerHTML) compSvg.innerHTML = LIGHTCODE_MASCOT_SVG;
+  document.querySelectorAll(".lc-mascot-perch, .lc-mascot-inline, .composer-mascot-perch").forEach(el => {
     el.classList.toggle("is-working", anyWorking);
   });
 }
@@ -5521,6 +5576,7 @@ function renderActiveThread() {
       inner.appendChild(bar);
     }
   }
+  syncMascotWorkingState();
   if (state.sessionStates[tab.id] === "done_away") {
     delete state.sessionStates[tab.id];
     loadSavedHistory();
@@ -6406,10 +6462,13 @@ async function sendPrompt(overridePrompt, overrideMode) {
   let activeStepEl = null;
   let turnCheckpointId = null;
   const runStartMs = Date.now();
-  const workingMascotEl = document.createElement("div");
-  workingMascotEl.className = "mascot-working-bar is-working";
-  workingMascotEl.innerHTML = '<span class="mascot-working-icon">' + LIGHTCODE_MASCOT_SVG + '</span><span>LightCode⁴ is working…</span>';
-  inner.appendChild(workingMascotEl);
+  const clearRetryBanner = () => {
+    const rb = inner.querySelector(".live-retry-banner");
+    if (rb) {
+      if (rb._iv) clearInterval(rb._iv);
+      rb.remove();
+    }
+  };
   syncMascotWorkingState();
   sc.scrollTop = sc.scrollHeight;
 
@@ -6477,36 +6536,35 @@ async function sendPrompt(overridePrompt, overrideMode) {
           notice.textContent = "Auto-compacted context: " + ev.beforeCount + " → " + ev.afterCount + " msgs (~" + ev.estimatedTokens + " tok)";
           inner.appendChild(notice);
         } else if (ev.type === "retry_scheduled") {
-          let rb = inner.querySelector(".live-retry-banner");
-          if (!rb) {
-            rb = document.createElement("div");
-            rb.className = "retry-banner live-retry-banner";
-            inner.appendChild(rb);
-          }
+          clearRetryBanner();
+          const rb = document.createElement("div");
+          rb.className = "retry-banner live-retry-banner";
+          inner.appendChild(rb);
           let rem = Math.max(1, Math.round((ev.delayMs || 1000) / 1000));
           const updateLabel = () => {
             rb.innerHTML = '<span>Connection hiccup — Retrying in ' + rem + 's… (attempt ' + ev.attempt + '/' + ev.maxAttempts + ')</span><span style="font-size:11px;opacity:.75">Press Esc to stop</span>';
           };
           updateLabel();
-          const iv = setInterval(() => {
+          rb._iv = setInterval(() => {
             rem--;
-            if (rem <= 0 || !rb.isConnected) clearInterval(iv);
+            if (rem <= 0 || !rb.isConnected) clearInterval(rb._iv);
             else updateLabel();
           }, 1000);
           sc.scrollTop = sc.scrollHeight;
         } else if (ev.type === "text_delta") {
-          inner.querySelector(".live-retry-banner")?.remove();
+          clearRetryBanner();
           agentMsg.content += ev.text;
           renderMdPreservingOpen(proseEl, agentMsg.content);
           sc.scrollTop = sc.scrollHeight;
         } else if (ev.type === "tool_start") {
+          clearRetryBanner();
           activeStepEl = document.createElement("details");
           activeStepEl.className = "step step-cmd is-running";
           activeStepEl.dataset.stepId = ev.call.id;
           activeStepEl.innerHTML = '<summary>' + renderCmdSummaryHtml("running") + '</summary><div class="step-body">' +
             renderCmdBodyHtml({ toolName: ev.call.name, args: ev.call.arguments, running: true }) +
             '</div>';
-          inner.insertBefore(activeStepEl, workingMascotEl.isConnected ? workingMascotEl : null);
+          inner.appendChild(activeStepEl);
           sc.scrollTop = sc.scrollHeight;
         } else if (ev.type === "tool_end") {
           const diff = ev.record.output.metadata?.diff;
@@ -6538,9 +6596,10 @@ async function sendPrompt(overridePrompt, overrideMode) {
             turnEl = document.createElement("div"); turnEl.className = "turn agent";
             proseEl = document.createElement("div"); proseEl.className = "prose";
             turnEl.appendChild(proseEl);
-            inner.insertBefore(turnEl, workingMascotEl.isConnected ? workingMascotEl : null);
+            inner.appendChild(turnEl);
           }
         } else if (ev.type === "run_end") {
+          clearRetryBanner();
           if (turnCheckpointId && !agentMsg.checkpointId) agentMsg.checkpointId = turnCheckpointId;
           postRenderRichBlocks(proseEl);
           if (agentMsg.content.trim() || agentMsg.checkpointId) turnEl.appendChild(buildReplyActionsBar(agentMsg, agentMsgIdx));
@@ -6573,13 +6632,14 @@ async function sendPrompt(overridePrompt, overrideMode) {
             sc.scrollTop = sc.scrollHeight;
           }
         } else if (ev.type === "error") {
+          clearRetryBanner();
           agentMsg.content += "\n\n**Error:** `" + ev.error + "`";
           proseEl.innerHTML = renderMd(agentMsg.content);
         }
       }
     }
   } finally {
-    workingMascotEl.remove();
+    clearRetryBanner();
     tab.streaming = false;
     syncMascotWorkingState();
     if (state.sessionStates[tab.id] === "running") delete state.sessionStates[tab.id];
@@ -7267,27 +7327,62 @@ function renderGlobalModelSearch(q) {
 }
 document.getElementById("globalModelSearch").oninput = e => renderGlobalModelSearch(e.target.value);
 
+function getModelsForProvider(provId) {
+  const pid = (provId || "").toLowerCase();
+  const list = allSearchableModels.filter(x => x.providerId.toLowerCase() === pid);
+  const rank = m => (/^[@~]/.test(m.modelId) ? 2 : m.isLocal ? 1 : 0);
+  list.sort((a, b) => rank(a) - rank(b) || a.modelId.localeCompare(b.modelId));
+  return list;
+}
+
 function renderPopModelSearch(q) {
   const box = document.getElementById("popModelResults");
+  const lbl = document.getElementById("popModelSearchLbl");
+  const inp = document.getElementById("popModelSearch");
+  const provSel = document.getElementById("provider");
   if (!box) return;
-  const needle = q.trim().toLowerCase();
-  const curProv = (document.getElementById("provider")?.value || "").toLowerCase();
+  const needle = (q || "").trim().toLowerCase();
+  const curProv = (provSel?.value || "").toLowerCase();
+  const curProvLabel = provSel?.selectedOptions?.[0]?.textContent || curProv || "Provider";
   const curMod = (document.getElementById("modelInput")?.value || "").trim().toLowerCase();
-  const rawPool = allSearchableModels.filter(x => {
-    if (!needle) return x.hasKey; // Show connected/ready models by default
-    return x.modelId.toLowerCase().includes(needle) || x.providerName.toLowerCase().includes(needle) || x.providerId.toLowerCase().includes(needle);
-  });
-  // Keep standard provider/model IDs above synthetic @preset/ and ~ alias entries
-  const rank = m => (/^[@~]/.test(m.modelId) ? 2 : m.isLocal ? 1 : 0);
-  rawPool.sort((a, b) => rank(a) - rank(b) || a.modelId.localeCompare(b.modelId));
-  const pool = rawPool.slice(0, 24);
-  if (!pool.length) {
-    box.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:8px;text-align:center">' + (needle ? 'No models matching "' + esc(q) + '".' : "Add an API key in Models to browse live models here.") + '</div>';
+
+  if (lbl) lbl.textContent = "Models for " + curProvLabel;
+  if (inp) inp.placeholder = "Search models in " + curProvLabel + "...";
+
+  if (curProv === "mock") {
+    box.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:8px;text-align:center">Offline demo mode. Pick an API provider or Local GGUF below to browse real models.</div>';
     return;
   }
+
+  // Strictly scope results to ONLY the models connected to the currently selected provider
+  const providerModels = getModelsForProvider(curProv);
+  const pInfo = apiProvidersCache.find(x => x.id.toLowerCase() === curProv);
+  const isLocalProv = curProv === "gguf" || curProv === "ollama" || curProv === "lmstudio" || curProv === "mlx";
+
+  if (!isLocalProv && pInfo && !pInfo.hasKey && !pInfo.configured) {
+    box.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:8px;text-align:center">No API key connected for <strong>' + esc(curProvLabel) + '</strong>.<div style="margin-top:6px"><button type="button" class="btn primary" style="padding:3px 10px;font-size:11px" onclick="modelPopover.classList.remove(\'open\');switchView(\'models\')">Connect in Models</button></div></div>';
+    return;
+  }
+
+  const filtered = needle
+    ? providerModels.filter(x => x.modelId.toLowerCase().includes(needle))
+    : providerModels;
+  const pool = filtered.slice(0, 32);
+
+  if (!pool.length) {
+    box.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:8px;text-align:center">' +
+      (needle
+        ? 'No models in ' + esc(curProvLabel) + ' matching "' + esc(q) + '".'
+        : isLocalProv
+          ? 'No local models detected for ' + esc(curProvLabel) + ' yet. Add or download one in Models.'
+          : 'No models fetched yet for ' + esc(curProvLabel) + '. Click Test &amp; Fetch in Models.') +
+      '</div>';
+    return;
+  }
+
   box.innerHTML = pool.map(h => {
-    const isActive = h.providerId.toLowerCase() === curProv && h.modelId.toLowerCase() === curMod;
-    return '<button type="button" class="mp-model-row' + (isActive ? ' active' : '') + '" title="' + esc(h.modelId) + '" onclick="selectModelChoice(' + jarg(h.providerId) + ',' + jarg(h.modelId) + ',' + jarg(h.path || "") + ')">' +
+    const isActive = h.providerId.toLowerCase() === curProv && (h.modelId.toLowerCase() === curMod || (h.path && h.path.toLowerCase() === curMod));
+    return '<button type="button" class="mp-model-row' + (isActive ? ' active' : '') + '" title="' + esc(h.path || h.modelId) + '" onclick="selectModelChoice(' + jarg(h.providerId) + ',' + jarg(h.modelId) + ',' + jarg(h.path || "") + ')">' +
       '<span class="mp-model-name">' + (isActive ? '✓ ' : '') + esc(h.modelId) + '</span>' +
       '<span class="mp-model-badge">' + esc(h.providerName || h.providerId) + '</span>' +
     '</button>';
@@ -9577,7 +9672,33 @@ document.addEventListener("click", () => {
   modelPopover.classList.remove("open");
   modelPopBtn.classList.remove("open");
 });
-["provider", "modelInput", "effortSelect", "responseStyleSelect"].forEach(id => {
+document.getElementById("provider")?.addEventListener("change", () => {
+  const prov = (document.getElementById("provider")?.value || "").toLowerCase();
+  const searchEl = document.getElementById("popModelSearch");
+  if (searchEl) searchEl.value = "";
+  const models = getModelsForProvider(prov);
+  const curMod = (document.getElementById("modelInput")?.value || "").trim().toLowerCase();
+  const stillValid = models.some(m => m.modelId.toLowerCase() === curMod || (m.path && m.path.toLowerCase() === curMod));
+  if (prov === "mock") {
+    document.getElementById("modelInput").value = "";
+    document.getElementById("promptTools").checked = false;
+  } else if (!stillValid && models.length > 0) {
+    const first = models[0];
+    if (first.path) {
+      state.ggufPath = first.path;
+      document.getElementById("modelInput").value = first.path;
+      document.getElementById("promptTools").checked = true;
+    } else {
+      document.getElementById("modelInput").value = first.modelId;
+      document.getElementById("promptTools").checked = false;
+    }
+  } else if (prov !== "gguf") {
+    document.getElementById("promptTools").checked = false;
+  }
+  renderPopModelSearch("");
+  updateModelPillLabel();
+});
+["modelInput", "effortSelect", "responseStyleSelect"].forEach(id => {
   document.getElementById(id)?.addEventListener("change", updateModelPillLabel);
   document.getElementById(id)?.addEventListener("input", updateModelPillLabel);
 });

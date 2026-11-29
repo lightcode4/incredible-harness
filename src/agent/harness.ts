@@ -269,13 +269,18 @@ export class AgentHarness {
 
       await this.hooks.beforeTurn?.({ turn: turns, messages: this.context.getMessages() });
 
+      const isNonRetryableQuotaOrAuth = (msg: string): boolean =>
+        /all models exhausted|no candidate model|no key configured|insufficient_quota|quota exceeded|soonest reset|invalid api key|authentication_error|unauthorized|forbidden|billing|model.*not found|does not exist/i.test(
+          msg,
+        );
       const isRetryableError = (msg: string): boolean =>
+        !isNonRetryableQuotaOrAuth(msg) &&
         /fetch failed|network|econnreset|etimedout|enotfound|eai_again|socket|429|500|502|503|504|overloaded|rate limit/i.test(
           msg,
         );
 
       let response: ProviderResponse | undefined;
-      const maxRetries = 10;
+      const maxRetries = 4;
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
           const req = {

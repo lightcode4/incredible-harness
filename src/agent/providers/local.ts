@@ -36,19 +36,22 @@ export interface LocalServerStatus {
 export function buildPromptToolsInstruction(tools: ProviderToolSpec[]): string {
   if (tools.length === 0) return "";
   const specs = tools
-    .map(
-      (t) =>
-        `- ${t.name}: ${t.description}\n  parameters: ${JSON.stringify(t.parameters)}`,
-    )
+    .map((t) => {
+      const props = (t.parameters as { properties?: Record<string, { type?: string }>; required?: string[] })?.properties ?? {};
+      const req = new Set((t.parameters as { required?: string[] })?.required ?? []);
+      const sig = Object.entries(props)
+        .map(([k, v]) => `${k}${req.has(k) ? "" : "?"}:${v?.type ?? "any"}`)
+        .join(", ");
+      const desc = (t.description ?? "").split(".")[0]?.slice(0, 90) ?? "";
+      return `- ${t.name}(${sig}): ${desc}`;
+    })
     .join("\n");
 
   return [
-    "\n\nYou have access to the following tools:",
+    "\n\nAvailable tools:",
     specs,
-    "",
-    "To call a tool, output a block in this exact format:",
-    '<tool_call>{"name": "tool_name", "arguments": {"key": "value"}}</tool_call>',
-    "You may emit multiple <tool_call> blocks. If no tool is needed, reply normally.",
+    'To call a tool, output: <tool_call>{"name":"tool_name","arguments":{"key":"value"}}</tool_call>',
+    "If no tool is needed, reply directly in plain text.",
   ].join("\n");
 }
 
@@ -554,7 +557,7 @@ export class LocalGgufProvider implements LLMProvider {
           "--port",
           String(port),
           "-c",
-          String(this.options.contextSize ?? 4096),
+          String(this.options.contextSize ?? 8192),
           "-ngl",
           String(gpuLayers),
           ...(gpuLayers === 0 ? ["--device", "none"] : []),

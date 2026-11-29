@@ -1,4 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
 import type { JsonSchema, ToolDefinition } from "./types.ts";
 
 interface JsonRpcResponse {
@@ -35,10 +37,38 @@ export class McpStdioClient {
   }
 
   async connect(): Promise<void> {
+    const basePath = (this.config.env?.PATH ?? process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+    const enrichedPath = Array.from(
+      new Set([
+        ...basePath,
+        path.dirname(process.execPath),
+        path.join(os.homedir(), ".bun", "bin"),
+        path.join(os.homedir(), ".local", "bin"),
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/usr/bin",
+        "/bin",
+      ]),
+    ).join(path.delimiter);
+
     this.proc = spawn(this.config.command, this.config.args ?? [], {
-      env: { ...process.env, ...this.config.env },
+      env: { ...process.env, ...this.config.env, PATH: enrichedPath },
       stdio: ["pipe", "pipe", "pipe"],
     });
+
+    const rejectAll = (err: Error) => {
+      for (const [, waiter] of this.pending) {
+        waiter.reject(err);
+      }
+      this.pending.clear();
+    };
+
+    let spawnError: Error | null = null;
+    this.proc.on("error", (err) => {
+      spawnError = err instanceof Error ? err : new Error(String(err));
+      rejectAll(new Error(`MCP server "${this.config.name}" failed to start: ${spawnError.message}`));
+    });
+    this.proc.stdin?.on("error", () => {});
 
     this.proc.stdout.setEncoding("utf8");
     this.proc.stdout.on("data", (chunk: string) => {
@@ -67,11 +97,10 @@ export class McpStdioClient {
     });
 
     this.proc.on("exit", (code) => {
-      for (const [, waiter] of this.pending) {
-        waiter.reject(new Error(`MCP server "${this.config.name}" exited with code ${code}`));
-      }
-      this.pending.clear();
+      rejectAll(new Error(`MCP server "${this.config.name}" exited with code ${code}`));
     });
+
+    if (spawnError) throw spawnError;
 
     await this.request("initialize", {
       protocolVersion: "2024-11-05",
@@ -87,16 +116,33 @@ export class McpStdioClient {
     this.proc.stdin.write(payload);
   }
 
-  request<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  request<T = unknown>(method: string, params: Record<string, unknown> = {}, timeoutMs = 8000): Promise<T> {
     if (!this.proc) return Promise.reject(new Error("MCP client not connected"));
     const id = this.nextId++;
     const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n";
     return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) {
+          reject(new Error(`MCP request "${method}" on "${this.config.name}" timed out after ${timeoutMs}ms`));
+        }
+      }, timeoutMs);
       this.pending.set(id, {
-        resolve: resolve as (value: unknown) => void,
-        reject,
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value as T);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
       });
-      this.proc!.stdin.write(payload);
+      try {
+        this.proc!.stdin.write(payload);
+      } catch (err) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
     });
   }
 
