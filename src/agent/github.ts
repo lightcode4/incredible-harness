@@ -149,7 +149,7 @@ export class GhWebLoginManager {
         "--git-protocol",
         "https",
         "--scopes",
-        "repo,read:user,gist",
+        "repo,read:user,gist,workflow",
         "--web",
       ],
       {
