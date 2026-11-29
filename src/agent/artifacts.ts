@@ -31,6 +31,9 @@ export interface ArtifactComment {
   id: string;
   author: string;
   text: string;
+  /** Optional inline quote, section heading, or line reference (Google-Docs-style anchor). */
+  anchor?: string;
+  resolved?: boolean;
   replyTo?: string;
   createdAt: number;
 }
@@ -213,10 +216,10 @@ export class ArtifactStore {
     return { ...item.kv };
   }
 
-  /* Comments & Replies */
+  /* Comments, Inline Anchors, Resolution & Agent Feedback Dispatch */
   async addComment(
     id: string,
-    input: { author?: string; text: string; replyTo?: string },
+    input: { author?: string; text: string; anchor?: string; replyTo?: string },
   ): Promise<ArtifactComment | undefined> {
     const item = this.items.find((a) => a.id === id);
     if (!item) return undefined;
@@ -224,6 +227,8 @@ export class ArtifactStore {
       id: `cmt_${randomUUID().slice(0, 8)}`,
       author: input.author?.trim() || "User",
       text: input.text.trim(),
+      anchor: input.anchor?.trim() || undefined,
+      resolved: false,
       replyTo: input.replyTo?.trim() || undefined,
       createdAt: Date.now(),
     };
@@ -231,6 +236,56 @@ export class ArtifactStore {
     item.updatedAt = Date.now();
     await this.save();
     return comment;
+  }
+
+  async resolveComment(
+    id: string,
+    commentId: string,
+    resolved: boolean,
+  ): Promise<ArtifactComment | undefined> {
+    const item = this.items.find((a) => a.id === id);
+    if (!item) return undefined;
+    const cmt = item.comments.find((c) => c.id === commentId);
+    if (!cmt) return undefined;
+    cmt.resolved = Boolean(resolved);
+    item.updatedAt = Date.now();
+    await this.save();
+    return { ...cmt };
+  }
+
+  /**
+   * Build a structured revision prompt combining the Artifact's content and all unresolved
+   * inline comments so an agent (in Chat or Mission Control) can revise the deliverable cleanly.
+   */
+  buildFeedbackPrompt(
+    id: string,
+    extraInstruction?: string,
+  ): { prompt: string; unresolvedCount: number; artifact: StoredArtifact } | undefined {
+    const item = this.items.find((a) => a.id === id);
+    if (!item) return undefined;
+    const unresolved = item.comments.filter((c) => !c.resolved);
+    const commentLines = unresolved.length
+      ? unresolved.map(
+          (c, i) =>
+            `${i + 1}. ${c.anchor ? `[On "${c.anchor}"] ` : ""}${c.author}: ${c.text}`,
+        )
+      : ["(No open inline comments — review and refine the artifact as requested below.)"];
+    const excerpt = item.content.length > 6000 ? `${item.content.slice(0, 6000)}\n... [truncated]` : item.content;
+    const prompt = [
+      `Please review and address the inline feedback on Artifact **"${item.title}"** (\`${item.id}\`, kind: \`${item.kind}\`, v${item.version}).`,
+      "",
+      "### Unresolved Inline Review Comments",
+      ...commentLines,
+      ...(extraInstruction?.trim() ? ["", "### Additional Instructions", extraInstruction.trim()] : []),
+      "",
+      "### Current Artifact Content",
+      "```" + (item.kind === "markdown" ? "markdown" : item.kind === "svg" ? "svg" : "html"),
+      excerpt,
+      "```",
+      "",
+      "Apply every comment cleanly, update the implementation or produce an updated version via `create_artifact`, and summarize what you changed for each comment.",
+    ].join("\n");
+    return { prompt, unresolvedCount: unresolved.length, artifact: { ...item } };
   }
 
   /* Multi-format export (HTML, Markdown, CSV, SVG, JSON) */

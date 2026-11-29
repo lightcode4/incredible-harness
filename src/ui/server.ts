@@ -1124,7 +1124,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      const artMatch = url.pathname.match(/^\/api\/artifacts\/([^/]+)(?:\/(restore|data|comments|export))?$/);
+      const artMatch = url.pathname.match(/^\/api\/artifacts\/([^/]+)(?:\/(restore|data|comments|resolve-comment|feedback|export))?$/);
       if (artMatch && artMatch[1] !== "publish") {
         const artId = decodeURIComponent(artMatch[1]!);
         const sub = artMatch[2];
@@ -1177,11 +1177,45 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             return;
           }
         } else if (sub === "comments" && req.method === "POST") {
-          const body = await readJsonBody<{ author?: string; text: string; replyTo?: string }>(req);
+          const body = await readJsonBody<{ author?: string; text: string; anchor?: string; replyTo?: string }>(req);
           if (!body.text?.trim()) { sendJson(res, 400, { error: "text is required" }); return; }
           const comment = await artifactStore.addComment(artId, body);
           if (!comment) { sendJson(res, 404, { error: "Artifact not found" }); return; }
           sendJson(res, 200, { ok: true, comment, artifact: artifactStore.get(artId) });
+          return;
+        } else if (sub === "resolve-comment" && req.method === "POST") {
+          const body = await readJsonBody<{ commentId: string; resolved?: boolean }>(req);
+          if (!body.commentId) { sendJson(res, 400, { error: "commentId is required" }); return; }
+          const comment = await artifactStore.resolveComment(artId, body.commentId, body.resolved ?? true);
+          if (!comment) { sendJson(res, 404, { error: "Comment not found" }); return; }
+          sendJson(res, 200, { ok: true, comment, artifact: artifactStore.get(artId) });
+          return;
+        } else if (sub === "feedback" && req.method === "POST") {
+          const body = await readJsonBody<{
+            target?: "chat" | "mission";
+            role?: MissionRole;
+            autonomy?: AutonomyPolicy;
+            provider?: string;
+            model?: string;
+            modelPath?: string;
+            extraInstruction?: string;
+          }>(req);
+          const built = artifactStore.buildFeedbackPrompt(artId, body.extraInstruction);
+          if (!built) { sendJson(res, 404, { error: "Artifact not found" }); return; }
+          if (body.target === "mission") {
+            const mission = await missionControl.launch({
+              name: `Revise: ${built.artifact.title}`,
+              role: body.role || "frontend",
+              goal: built.prompt,
+              autonomy: body.autonomy || "smart",
+              provider: body.provider,
+              model: body.model,
+              modelPath: body.modelPath,
+            });
+            sendJson(res, 200, { ok: true, target: "mission", unresolvedCount: built.unresolvedCount, prompt: built.prompt, mission });
+            return;
+          }
+          sendJson(res, 200, { ok: true, target: "chat", unresolvedCount: built.unresolvedCount, prompt: built.prompt });
           return;
         } else if (sub === "export" && req.method === "GET") {
           const fmt = (url.searchParams.get("format") ?? "html") as "html" | "md" | "csv" | "svg" | "json";

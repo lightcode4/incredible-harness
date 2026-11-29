@@ -2758,14 +2758,19 @@
               </div>
               <iframe id="artFrame" style="flex:1;width:100%;border:none;background:#121212" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
               <pre class="code-view" id="artCodeBox" style="display:none"></pre>
-              <div style="border-top:1px solid var(--border);background:var(--surface);padding:7px 10px;max-height:170px;overflow:auto">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px">
-                  <span style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)">Comments &amp; Saved Artifacts</span>
-                  <button class="btn" id="artRefreshSavedBtn" type="button" style="padding:1px 6px;font-size:10px">↻ Saved</button>
+              <div style="border-top:1px solid var(--border);background:var(--surface);padding:7px 10px;max-height:210px;overflow:auto">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:5px;margin-bottom:5px;flex-wrap:wrap">
+                  <span style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)">Inline Comments &amp; Review</span>
+                  <div style="display:flex;gap:4px;align-items:center">
+                    <button class="btn" id="artSendChatBtn" type="button" style="padding:1px 7px;font-size:10px" title="Send unresolved inline comments to Chat to revise this Artifact">→ Chat</button>
+                    <button class="btn primary" id="artSendMissionBtn" type="button" style="padding:1px 7px;font-size:10px" title="Dispatch unresolved inline comments to an async Mission Control agent">→ Mission</button>
+                    <button class="btn" id="artRefreshSavedBtn" type="button" style="padding:1px 6px;font-size:10px">↻</button>
+                  </div>
                 </div>
                 <div id="artCommentsList" style="display:flex;flex-direction:column;gap:4px;font-size:11px;margin-bottom:6px"></div>
-                <div style="display:flex;gap:5px;margin-bottom:6px">
-                  <input class="inp" id="artCommentIn" placeholder="Add a comment on this artifact..." style="flex:1;padding:3px 7px;font-size:11px" />
+                <div style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap">
+                  <input class="inp" id="artCommentAnchor" placeholder="Section / line (optional)" style="width:130px;padding:3px 7px;font-size:10.5px" />
+                  <input class="inp" id="artCommentIn" placeholder="Leave inline feedback..." style="flex:1;min-width:130px;padding:3px 7px;font-size:11px" />
                   <button class="btn primary" id="artCommentBtn" type="button" style="padding:2px 8px;font-size:11px">Post</button>
                 </div>
                 <div id="artSavedList" style="display:flex;gap:5px;flex-wrap:wrap"></div>
@@ -5870,8 +5875,16 @@ async function loadSavedArtifactsPanel() {
   if (cmtEl) {
     const cmts = matched?.comments || [];
     cmtEl.innerHTML = cmts.length
-      ? cmts.map(c => '<div><strong>' + esc(c.author) + ':</strong> ' + esc(c.text) + '</div>').join("")
-      : '<span style="color:var(--text-3)">No comments yet.</span>';
+      ? cmts.map(c =>
+          '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;padding:3px 6px;border-radius:6px;background:var(--bg);' + (c.resolved ? 'opacity:.55;text-decoration:line-through' : '') + '">' +
+            '<div style="min-width:0;flex:1">' +
+              (c.anchor ? '<span class="tag" style="font-size:9.5px;padding:0 5px;margin-right:4px">' + esc(c.anchor) + '</span>' : '') +
+              '<strong>' + esc(c.author) + ':</strong> ' + esc(c.text) +
+            '</div>' +
+            '<button type="button" class="btn" style="padding:0 5px;font-size:9.5px;flex-shrink:0" onclick="toggleArtCommentResolve(' + jarg(matched.id) + ',' + jarg(c.id) + ',' + (!c.resolved) + ')">' + (c.resolved ? 'Reopen' : '✓') + '</button>' +
+          '</div>'
+        ).join("")
+      : '<span style="color:var(--text-3)">No inline comments yet.</span>';
   }
 }
 window.openSavedArtifact = async id => {
@@ -5901,24 +5914,75 @@ document.getElementById("artPinBtn").onclick = async () => {
   }
   loadSavedArtifactsPanel();
 };
-document.getElementById("artCommentBtn").onclick = async () => {
-  const inp = document.getElementById("artCommentIn");
-  const text = inp.value.trim();
+window.toggleArtCommentResolve = async (artId, commentId, resolved) => {
+  await fetch("/api/artifacts/" + encodeURIComponent(artId) + "/resolve-comment", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ commentId, resolved }),
+  });
+  loadSavedArtifactsPanel();
+};
+async function ensureActiveArtifactSaved() {
   const art = state.artifacts[state.activeArtifactIdx];
-  if (!text || !art) return;
+  if (!art) return null;
   if (!art.id) {
-    const saved = await fetch("/api/artifacts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: art.title, kind: art.kind, content: art.content }) }).then(r => r.json());
+    const saved = await fetch("/api/artifacts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: art.title, kind: art.kind, content: art.content }),
+    }).then(r => r.json());
     if (saved.artifact) art.id = saved.artifact.id;
   }
-  if (!art.id) return;
+  return art.id ? art : null;
+}
+document.getElementById("artCommentBtn").onclick = async () => {
+  const inp = document.getElementById("artCommentIn");
+  const anc = document.getElementById("artCommentAnchor");
+  const text = inp.value.trim();
+  if (!text) return;
+  const art = await ensureActiveArtifactSaved();
+  if (!art) return;
   await fetch("/api/artifacts/" + encodeURIComponent(art.id) + "/comments", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ author: "You", text }),
+    body: JSON.stringify({ author: "You", text, anchor: anc?.value.trim() || undefined }),
   });
   inp.value = "";
+  if (anc) anc.value = "";
   loadSavedArtifactsPanel();
 };
+document.getElementById("artSendChatBtn")?.addEventListener("click", async () => {
+  const art = await ensureActiveArtifactSaved();
+  if (!art) return;
+  const r = await fetch("/api/artifacts/" + encodeURIComponent(art.id) + "/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target: "chat" }),
+  }).then(x => x.json());
+  if (r.ok && r.prompt) {
+    switchView("chat");
+    sendPrompt(r.prompt);
+  }
+});
+document.getElementById("artSendMissionBtn")?.addEventListener("click", async () => {
+  const art = await ensureActiveArtifactSaved();
+  if (!art) return;
+  const btn = document.getElementById("artSendMissionBtn");
+  btn.disabled = true; btn.textContent = "Dispatching…";
+  try {
+    const r = await fetch("/api/artifacts/" + encodeURIComponent(art.id) + "/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target: "mission", role: "frontend", autonomy: "smart" }),
+    }).then(x => x.json());
+    if (r.ok && r.mission) {
+      switchView("swarm");
+      loadMissionControl();
+    }
+  } finally {
+    btn.disabled = false; btn.textContent = "→ Mission";
+  }
+});
 document.getElementById("artPublishBtn").onclick = async () => {
   const art = state.artifacts[state.activeArtifactIdx];
   if (!art) return;

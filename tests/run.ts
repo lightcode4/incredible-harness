@@ -2215,12 +2215,18 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(v2?.version).toBe(2);
         expect(v2?.versions).toHaveLength(2);
 
-        // Built-in KV DB + Comments
+        // Built-in KV DB + Inline Anchored Comments + Resolve + Feedback Prompt
         await store.setData(created.id, "lastViewer", "apple");
         expect(store.getData(created.id, "lastViewer")).toBe("apple");
-        const c1 = await store.addComment(created.id, { author: "Maya", text: "Looks great!" });
+        const c1 = await store.addComment(created.id, { author: "Maya", text: "Looks great!", anchor: "Summary" });
         expect(c1?.text).toBe("Looks great!");
-        await store.addComment(created.id, { author: "Agent", text: "Thanks!", replyTo: c1?.id });
+        expect(c1?.anchor).toBe("Summary");
+        const c2 = await store.addComment(created.id, { author: "You", text: "Add APAC column", anchor: "Row 2" });
+        await store.resolveComment(created.id, c1!.id, true);
+        const fb = store.buildFeedbackPrompt(created.id);
+        expect(fb?.unresolvedCount).toBe(1);
+        expect(fb?.prompt).toContain('[On "Row 2"] You: Add APAC column');
+        expect(fb?.prompt).not.toContain("Looks great!");
 
         // CSV & HTML export
         const csvExp = store.exportArtifact(created.id, "csv");
