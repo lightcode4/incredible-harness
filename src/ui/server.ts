@@ -819,9 +819,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${host}:${port}`);
 
+    const bundledResources = path.resolve(path.dirname(process.execPath), "..", "Resources");
     const resourcesRoot = process.env.LIGHTCODE_RESOURCES_DIR
       ? path.resolve(process.env.LIGHTCODE_RESOURCES_DIR)
-      : path.resolve(import.meta.dirname, "..", "..");
+      : import.meta.dirname.startsWith("/$bunfs")
+        ? bundledResources
+        : path.resolve(import.meta.dirname, "..", "..");
 
     const readFirstExisting = async (candidates: string[]): Promise<Buffer> => {
       let lastErr: unknown;
