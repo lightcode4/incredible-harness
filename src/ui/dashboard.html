@@ -972,6 +972,14 @@
   }
   .lc-orb:hover { transform: scale(1.07); box-shadow: 0 14px 34px rgba(85, 62, 24, 0.28), 0 0 0 4px rgba(223, 189, 105, 0.22); }
   .lc-orb:active { cursor: grabbing; transform: scale(0.98); }
+  [data-theme="dark"] .lc-orb {
+    background: #1f1a12;
+    border-color: rgba(223, 189, 105, 0.28);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 0 rgba(223, 189, 105, 0.25);
+  }
+  [data-theme="dark"] .lc-orb:hover {
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.65), 0 0 0 4px rgba(223, 189, 105, 0.18);
+  }
   .lc-orb img { width: 100%; height: 100%; border-radius: 11px; object-fit: cover; pointer-events: none; display: block; }
   .lc-orb-badge {
     position: absolute;
@@ -2100,18 +2108,35 @@ document.querySelectorAll("#workspaceModeSwitch button").forEach(b => {
   b.onclick = () => applyWorkspaceMode(b.dataset.wmode);
 });
 
-/* Theme (Default: LightCode⁴ Daybreak Light!) */
+/* Theme (Default: LightCode⁴ Daybreak Light!) + Theme-Matching Icons & Logo */
+const SUN_ICON_SVG = '<svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+const MOON_ICON_SVG = '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+let customUploadedLogoUrl = "";
+
+function syncThemeIcons() {
+  const isDark = document.documentElement.dataset.theme === "dark";
+  const btn = document.getElementById("themeBtn");
+  if (btn) {
+    btn.innerHTML = isDark ? SUN_ICON_SVG : MOON_ICON_SVG;
+    btn.title = isDark ? "Switch to Daybreak Light" : "Switch to Daybreak Dusk (Dark)";
+  }
+  applyAppLogo(customUploadedLogoUrl);
+}
+
 const savedTheme = localStorage.getItem("lightcode4-theme");
 if (savedTheme) document.documentElement.dataset.theme = savedTheme;
 document.getElementById("themeBtn").onclick = () => {
   const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = n;
   localStorage.setItem("lightcode4-theme", n);
+  syncThemeIcons();
 };
 
-/* Custom Logo Loader & Uploader (Defaults to official /logo.png!) */
+/* Custom Logo Loader & Uploader (Automatically matches Light / Dark theme!) */
 function applyAppLogo(dataUrl) {
-  const src = dataUrl || "/logo.png";
+  customUploadedLogoUrl = dataUrl || "";
+  const isDark = document.documentElement.dataset.theme === "dark";
+  const src = customUploadedLogoUrl || (isDark ? "/logo-dark.svg" : "/logo.png");
   const html = '<img src="' + src + '" alt="LightCode⁴" />';
   const b = document.getElementById("brandLogoSlot");
   const q = document.getElementById("quickLogoSlot");
@@ -2124,8 +2149,9 @@ function applyAppLogo(dataUrl) {
   const fav = document.getElementById("appFavicon");
   if (fav) fav.href = src;
   const st = document.getElementById("logoStatus");
-  if (st) st.textContent = dataUrl ? "Custom logo active" : "Showing LightCode⁴ Daybreak logo";
+  if (st) st.textContent = customUploadedLogoUrl ? "Custom logo active" : (isDark ? "Showing LightCode⁴ Dusk logo" : "Showing LightCode⁴ Daybreak logo");
 }
+syncThemeIcons();
 fetch("/api/logo").then(r => r.json()).then(d => { if (d?.dataUrl) applyAppLogo(d.dataUrl); }).catch(() => {});
 document.getElementById("uploadLogoBtn").onclick = () => document.getElementById("uploadLogoFile").click();
 document.getElementById("uploadLogoFile").onchange = e => {
@@ -2276,7 +2302,11 @@ function clampFloatPosition() {
   floatWrap.style.top = y + "px";
 }
 
+let overviewDragging = false;
+let overviewLeaveTimer = null;
+
 function expandOverview() {
+  clearTimeout(overviewLeaveTimer);
   floatWrap.classList.add("expanded");
   document.getElementById("openInspectorBtn")?.classList.add("active");
   loadRunOverview();
@@ -2285,6 +2315,7 @@ function expandOverview() {
 }
 
 window.shrinkOverview = function shrinkOverview() {
+  clearTimeout(overviewLeaveTimer);
   floatWrap.classList.remove("expanded");
   document.getElementById("openInspectorBtn")?.classList.remove("active");
   clampFloatPosition();
@@ -2295,6 +2326,22 @@ function toggleOverview() {
   else expandOverview();
 }
 
+/* Auto-shrink back to LightCode⁴ icon when mouse moves off the expanded Overview */
+floatWrap.addEventListener("pointerenter", () => {
+  clearTimeout(overviewLeaveTimer);
+});
+floatWrap.addEventListener("pointerleave", () => {
+  if (!floatWrap.classList.contains("expanded") || overviewDragging) return;
+  const activeEl = document.activeElement;
+  if (activeEl && floatWrap.contains(activeEl) && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA")) {
+    return;
+  }
+  clearTimeout(overviewLeaveTimer);
+  overviewLeaveTimer = setTimeout(() => {
+    if (!overviewDragging) window.shrinkOverview();
+  }, 300);
+});
+
 document.getElementById("lcShrinkBtn").onclick = e => { e.stopPropagation(); window.shrinkOverview(); };
 
 function attachDraggable(handleEl, onClick) {
@@ -2302,6 +2349,7 @@ function attachDraggable(handleEl, onClick) {
   handleEl.addEventListener("pointerdown", e => {
     if (e.button !== 0 || e.target.closest("button")) return;
     dragging = true;
+    overviewDragging = true;
     moved = false;
     startX = e.clientX;
     startY = e.clientY;
@@ -2326,6 +2374,7 @@ function attachDraggable(handleEl, onClick) {
   handleEl.addEventListener("pointerup", e => {
     if (!dragging) return;
     dragging = false;
+    overviewDragging = false;
     try { handleEl.releasePointerCapture(e.pointerId); } catch {}
     if (moved) {
       localStorage.setItem("lightcode4-orb-pos", JSON.stringify(orbPos));

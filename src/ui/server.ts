@@ -543,11 +543,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         }
       }
 
-      /* Official LightCode⁴ Logo PNG + Custom Logo Override (.harness/logo.json) */
+      /* Official LightCode⁴ Logos (Light PNG + Dark SVG) & Custom Logo Override */
       if (req.method === "GET" && url.pathname === "/logo.png") {
         const logoFile = path.resolve(import.meta.dirname, "..", "..", "assets", "lightcode4-logo.png");
         const buf = await readFile(logoFile);
         res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" });
+        res.end(buf);
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/logo-dark.svg") {
+        const logoFile = path.resolve(import.meta.dirname, "..", "..", "assets", "lightcode4-logo-dark.svg");
+        const buf = await readFile(logoFile);
+        res.writeHead(200, { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=3600" });
         res.end(buf);
         return;
       }
