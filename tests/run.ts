@@ -22,6 +22,7 @@ import {
   PermissionPresets,
   ProjectStore,
   PromptToolCallingAdapter,
+  ProviderKeyStore,
   SessionStore,
   SwarmCoordinator,
   TaskTracker,
@@ -1385,6 +1386,33 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(finalOut).toContain("Recovered cleanly");
         },
       );
+    });
+
+    test("ProviderKeyStore saves keys, supplies automatic official base URLs, and fetches live models", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const store = new ProviderKeyStore(path.join(dir, "providers.json"));
+        const initial = await store.listPublic();
+        expect(initial.some((p) => p.id === "anthropic" && p.defaultBaseUrl === "https://api.anthropic.com/v1")).toBe(true);
+        expect(initial.some((p) => p.id === "openrouter" && p.defaultBaseUrl === "https://openrouter.ai/api/v1")).toBe(true);
+
+        const tested = await store.testAndFetchModels("openrouter", {
+          apiKey: "sk-or-v1-testsecret1234",
+          fetchImpl: async (url) => {
+            expect(String(url)).toBe("https://openrouter.ai/api/v1/models");
+            return new Response(
+              JSON.stringify({
+                data: [{ id: "anthropic/claude-sonnet-4" }, { id: "openai/gpt-4.1" }],
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            );
+          },
+        });
+        expect(tested.ok).toBe(true);
+        expect(tested.models).toContain("anthropic/claude-sonnet-4");
+        expect(tested.provider.hasKey).toBe(true);
+        expect(tested.provider.keyHint).toContain("••••");
+        expect(tested.provider.lastStatus).toBe("connected");
+      });
     });
   });
 

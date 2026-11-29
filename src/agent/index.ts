@@ -201,6 +201,14 @@ export { OpenAIProvider, type OpenAIProviderOptions } from "./providers/openai.t
 export { AnthropicProvider, type AnthropicProviderOptions } from "./providers/anthropic.ts";
 export { GeminiProvider, type GeminiProviderOptions } from "./providers/gemini.ts";
 export {
+  API_PROVIDER_PRESETS,
+  ProviderKeyStore,
+  type ApiProviderId,
+  type ApiProviderPreset,
+  type SavedProviderConfig,
+  type ProviderPublicState,
+} from "./providers/registry.ts";
+export {
   OllamaProvider,
   LocalGgufProvider,
   LocalProviders,

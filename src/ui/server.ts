@@ -29,6 +29,7 @@ import {
   PermissionPresets,
   ProjectStore,
   PromptToolCallingAdapter,
+  ProviderKeyStore,
   RESPONSE_STYLES,
   SessionStore,
   SwarmCoordinator,
@@ -86,6 +87,7 @@ import {
   resolveSafePath,
   runConfiguredHooks,
   runWorkspaceCommand,
+  type ApiProviderId,
   type AutomationJob,
   type HarnessConfig,
   type HarnessConfigRule,
@@ -271,6 +273,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   let usageTracker = new UsageTracker(workspaceDir);
   let codeIndex = new CodebaseIndex(workspaceDir);
   const lspManager = new LspManager(workspaceDir);
+  const providerKeys = new ProviderKeyStore();
   const sessionChangedFiles = new Map<string, Set<string>>();
   const publishedArtifacts = new Map<string, { title: string; kind: string; content: string; createdAt: number }>();
   const extQueue: Array<{ id: string; action: string; url?: string; selector?: string; text?: string }> = [];
@@ -361,13 +364,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     return workspaceDir;
   };
 
-  function resolveChatProvider(body: {
+  async function resolveChatProvider(body: {
     provider?: string;
     model?: string;
     modelPath?: string;
     baseUrl?: string;
     promptTools?: boolean;
-  }): LLMProvider {
+  }): Promise<LLMProvider> {
     const promptTools = Boolean(body.promptTools);
     const wrap = (p: LLMProvider): LLMProvider =>
       promptTools ? new PromptToolCallingAdapter(p) : p;
@@ -393,7 +396,44 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       return warmGguf.provider;
     }
 
-    switch ((body.provider ?? "mock").toLowerCase()) {
+    const provKey = (body.provider ?? "mock").toLowerCase();
+    const apiPreset = providerKeys.getPreset(provKey);
+    if (apiPreset) {
+      const creds = await providerKeys.resolveCredentials(apiPreset.id);
+      const baseUrl = body.baseUrl || creds.baseUrl;
+      if (apiPreset.protocol === "anthropic") {
+        return wrap(
+          new AnthropicProvider({
+            apiKey: creds.apiKey,
+            baseUrl,
+            defaultModel: body.model || apiPreset.suggestedModels[0],
+          }),
+        );
+      }
+      if (apiPreset.protocol === "gemini") {
+        return wrap(
+          new GeminiProvider({
+            apiKey: creds.apiKey,
+            baseUrl,
+            defaultModel: body.model || apiPreset.suggestedModels[0],
+          }),
+        );
+      }
+      const extraHeaders: Record<string, string> | undefined =
+        apiPreset.id === "openrouter"
+          ? { "HTTP-Referer": "http://127.0.0.1:4310", "X-Title": "LightCode4" }
+          : undefined;
+      return wrap(
+        new OpenAIProvider({
+          apiKey: creds.apiKey,
+          baseUrl,
+          defaultModel: body.model || apiPreset.suggestedModels[0],
+          headers: extraHeaders,
+        }),
+      );
+    }
+
+    switch (provKey) {
       case "ollama":
         return LocalProviders.ollama({
           baseUrl: body.baseUrl,
@@ -424,12 +464,6 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           model: body.model,
           promptToolCalling: promptTools,
         });
-      case "openai":
-        return wrap(new OpenAIProvider({ baseUrl: body.baseUrl, defaultModel: body.model }));
-      case "anthropic":
-        return wrap(new AnthropicProvider({ baseUrl: body.baseUrl, defaultModel: body.model }));
-      case "gemini":
-        return wrap(new GeminiProvider({ baseUrl: body.baseUrl, defaultModel: body.model }));
       default:
         return wrap(
           new MockProvider((req, idx) => {
@@ -1366,6 +1400,35 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Major Cloud API Model Providers (Auto Base URL, Save Key Once, Live Test & Fetch Models) */
+      if (req.method === "GET" && url.pathname === "/api/providers") {
+        sendJson(res, 200, { providers: await providerKeys.listPublic() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/providers/save") {
+        const body = await readJsonBody<{
+          id: ApiProviderId;
+          apiKey?: string;
+          baseUrl?: string;
+          clearKey?: boolean;
+        }>(req);
+        const provider = await providerKeys.saveProvider(body.id, body);
+        sendJson(res, 200, { ok: true, provider, providers: await providerKeys.listPublic() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/providers/test") {
+        const body = await readJsonBody<{
+          id: ApiProviderId;
+          apiKey?: string;
+          baseUrl?: string;
+        }>(req);
+        const result = await providerKeys.testAndFetchModels(body.id, body);
+        sendJson(res, 200, { ...result, providers: await providerKeys.listPublic() });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/models") {
         const [servers, files] = await Promise.all([
           probeLocalServers(800),
@@ -1439,7 +1502,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
         try {
           const isMock = !body.modelPath && (!body.provider || body.provider === "mock");
-          const sharedProvider = isMock ? null : resolveChatProvider(body);
+          const sharedProvider = isMock ? null : await resolveChatProvider(body);
 
           const coordinator = new SwarmCoordinator({
             workspaceDir,
@@ -1830,7 +1893,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const provider =
           !body.modelPath && (!body.provider || body.provider === "mock")
             ? new MockProvider(() => ({ content: "feat: update my-harness workspace modules" }))
-            : resolveChatProvider(body);
+            : await resolveChatProvider(body);
         const generated = await generateAiCommitMessage(provider, workspaceDir, body.model);
         sendJson(res, 200, generated);
         return;
@@ -2207,7 +2270,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         }
 
         try {
-          const provider = resolveChatProvider(body);
+          const provider = await resolveChatProvider(body);
           if (warmGguf) {
             sendEvent({
               type: "warm_model",

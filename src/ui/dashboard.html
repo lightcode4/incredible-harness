@@ -136,6 +136,7 @@
     font-weight: 500;
     cursor: pointer;
     text-align: left;
+    outline: none;
     transition: background 0.12s, color 0.12s;
   }
   .sb-btn:hover { background: var(--hover); color: var(--text); }
@@ -1094,7 +1095,7 @@
       </button>
       <button class="sb-btn" data-view="models">
         <svg class="ic" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
-        Local Models
+        Models
       </button>
       <button class="sb-btn code-only-nav" data-view="swarm">
         <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M10.5 7.2 6.3 16.8M13.5 7.2l4.2 9.6M7.5 19h9"/></svg>
@@ -1270,18 +1271,31 @@
                       <svg class="ic ic-sm" style="opacity:.65" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
 
-                    <div class="model-popover" id="modelPopover">
+                    <div class="model-popover" id="modelPopover" style="width:320px">
+                      <div class="mp-row">
+                        <span class="mp-lbl">Search Any Model (API &amp; Local)</span>
+                        <input class="model-input" id="popModelSearch" placeholder="Type sonnet, gpt-4o, gemini, deepseek, qwen..." />
+                        <div id="popModelResults" style="max-height:130px;overflow-y:auto;display:flex;flex-direction:column;gap:2px"></div>
+                      </div>
                       <div class="mp-row">
                         <span class="mp-lbl">Provider</span>
                         <select class="inp" id="provider" style="width:100%;padding:6px 8px">
-                          <option value="mock">Mock (offline demo)</option>
+                          <option value="anthropic">Claude (Anthropic)</option>
+                          <option value="openai">OpenAI</option>
+                          <option value="openrouter">OpenRouter</option>
+                          <option value="gemini">Google Gemini</option>
+                          <option value="deepseek">DeepSeek</option>
+                          <option value="groq">Groq</option>
+                          <option value="xai">xAI (Grok)</option>
+                          <option value="mistral">Mistral AI</option>
+                          <option value="together">Together AI</option>
+                          <option value="fireworks">Fireworks AI</option>
+                          <option value="custom">Custom OpenAI-Compatible</option>
                           <option value="gguf">Local GGUF</option>
                           <option value="ollama">Ollama</option>
                           <option value="lmstudio">LM Studio</option>
                           <option value="mlx">MLX</option>
-                          <option value="anthropic">Claude (Anthropic)</option>
-                          <option value="openai">OpenAI</option>
-                          <option value="gemini">Gemini</option>
+                          <option value="mock" selected>Mock (offline demo)</option>
                         </select>
                       </div>
                       <div class="mp-row">
@@ -1514,27 +1528,52 @@
         </div></div>
       </section>
 
-      <!-- ── VIEW 2: LOCAL MODELS ────────────────────────── -->
+      <!-- ── VIEW 2: MODELS (API Providers + Local Models) ── -->
       <section id="view-models" class="view">
         <div class="page"><div class="page-wrap">
           <div class="page-head">
-            <div><h1>Local Models</h1><p>Download HuggingFace GGUFs to <code>~/models</code> or connect Ollama, LM Studio, and MLX.</p></div>
-            <button class="btn" id="refreshModelsBtn">Rescan</button>
+            <div><h1>Models</h1><p>Connect major API providers with one key (auto base URL + live model fetch) or run local GGUF / Ollama models.</p></div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <div class="seg" id="modelsSecTabs">
+                <button class="active" data-msec="api">API Providers</button>
+                <button data-msec="local">Local Models</button>
+              </div>
+              <button class="btn" id="refreshModelsBtn">Refresh</button>
+            </div>
           </div>
-          <div class="sec-lbl">Downloaded Weights on Disk</div>
-          <div class="grid" id="localFilesGrid"></div>
-          <div class="sec-lbl">Download GGUF → ~/models</div>
-          <div style="display:flex;gap:8px;margin-bottom:12px">
-            <input class="inp mono" id="customDlUrl" placeholder="HuggingFace .gguf URL or preset (e.g. qwen2.5-coder-3b)" style="flex:1" />
-            <button class="btn primary" id="customDlBtn">Download</button>
+
+          <!-- Unified Model Search across ALL connected API providers & Local weights -->
+          <div class="card" style="margin-bottom:14px;padding:12px">
+            <div style="display:flex;gap:8px;align-items:center">
+              <input class="inp" id="globalModelSearch" placeholder="Search all fetched API &amp; local models (e.g. claude-sonnet, gpt-4o, openrouter, deepseek, gemini, qwen)..." style="flex:1" />
+              <span class="tag" id="totalModelsCount">0 models</span>
+            </div>
+            <div id="globalModelMatches" style="display:none;margin-top:10px;max-height:220px;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px"></div>
           </div>
-          <div class="card" id="dlBox" style="display:none;margin-bottom:12px">
-            <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;margin-bottom:6px"><span id="dlTitle"></span><span id="dlStats"></span></div>
-            <div class="meter"><span id="dlBar" style="width:0%"></span></div>
+
+          <!-- Section A: Major API Model Providers -->
+          <div id="msec-api">
+            <div class="sec-lbl">API Model Providers (Paste key once · Automatic official URL · Live test &amp; fetch)</div>
+            <div class="grid" id="apiProvidersGrid" style="grid-template-columns:repeat(auto-fill,minmax(310px,1fr))"></div>
           </div>
-          <div class="grid" id="catalogGrid"></div>
-          <div class="sec-lbl">Local Inference Servers</div>
-          <div class="grid" id="serversGrid"></div>
+
+          <!-- Section B: Local Models -->
+          <div id="msec-local" style="display:none">
+            <div class="sec-lbl">Downloaded Weights on Disk (~/models)</div>
+            <div class="grid" id="localFilesGrid"></div>
+            <div class="sec-lbl">Download GGUF → ~/models</div>
+            <div style="display:flex;gap:8px;margin-bottom:12px">
+              <input class="inp mono" id="customDlUrl" placeholder="HuggingFace .gguf URL or preset (e.g. qwen2.5-coder-3b)" style="flex:1" />
+              <button class="btn primary" id="customDlBtn">Download</button>
+            </div>
+            <div class="card" id="dlBox" style="display:none;margin-bottom:12px">
+              <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;margin-bottom:6px"><span id="dlTitle"></span><span id="dlStats"></span></div>
+              <div class="meter"><span id="dlBar" style="width:0%"></span></div>
+            </div>
+            <div class="grid" id="catalogGrid"></div>
+            <div class="sec-lbl">Local Inference Servers (Ollama, LM Studio, llama.cpp, MLX, vLLM)</div>
+            <div class="grid" id="serversGrid"></div>
+          </div>
         </div></div>
       </section>
 
@@ -1892,17 +1931,6 @@
       </div>
 
       <div class="lc-panel-body">
-        <!-- Quick Jump Clickable Chips -->
-        <div class="lc-quick-chips">
-          <button class="lc-chip" onclick="shrinkOverview();switchView('chat');openDrawer('files')">Files</button>
-          <button class="lc-chip" onclick="shrinkOverview();switchView('chat');openDrawer('activity')">Activity</button>
-          <button class="lc-chip" onclick="shrinkOverview();switchView('chat');openDrawer('artifact')">Artifacts</button>
-          <button class="lc-chip" onclick="shrinkOverview();switchView('chat');openDrawer('terminal')">Terminal</button>
-          <button class="lc-chip" onclick="shrinkOverview();switchView('chat');openDrawer('preview')">Browser</button>
-          <button class="lc-chip" onclick="shrinkOverview();switchView('usage')">Usage</button>
-          <button class="lc-chip" onclick="shrinkOverview();switchView('git')">Git</button>
-        </div>
-
         <div class="card" style="padding:11px">
           <div style="display:flex;justify-content:space-between;align-items:baseline;font-family:var(--mono);font-size:12px">
             <strong id="ctxPct">0%</strong>
@@ -1963,18 +1991,6 @@
           </div>
           <div id="checkpointHistoryList" style="display:flex;flex-direction:column;gap:4px;max-height:120px;overflow-y:auto;margin-bottom:6px"></div>
           <pre class="diff-box" id="diffPreview" style="display:none;max-height:110px;margin:0"></pre>
-        </div>
-
-        <div class="card" style="padding:11px">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-            <strong style="font-size:11.5px">Background Jobs</strong>
-            <button class="btn" id="refreshBgBtn" style="padding:2px 6px;font-size:10.5px">↻</button>
-          </div>
-          <div style="display:flex;gap:5px;margin-bottom:6px">
-            <input class="inp mono" id="bgCmdInput" placeholder="e.g. bun run dev" style="flex:1;padding:4px 7px;font-size:11px" />
-            <button class="btn primary" id="startBgBtn" style="padding:3px 9px;font-size:11px">Start</button>
-          </div>
-          <div id="bgList" style="display:flex;flex-direction:column;gap:5px"></div>
         </div>
       </div>
     </div>
@@ -3893,19 +3909,22 @@ async function loadBgJobs() {
       (p.logTail ? '<pre style="margin:5px 0 0;font-family:var(--mono);font-size:10.5px;color:var(--text-2);max-height:70px;overflow:auto;white-space:pre-wrap">' + esc(p.logTail.slice(-400)) + '</pre>' : '') +
     '</div>'
   ).join("") : '<div style="font-size:11.5px;color:var(--text-3)">No background jobs running.</div>';
-  document.getElementById("bgList").innerHTML = html;
+  const bgEl = document.getElementById("bgList");
+  if (bgEl) bgEl.innerHTML = html;
   const termBg = document.getElementById("termBgList");
   if (termBg) termBg.innerHTML = html;
 }
-document.getElementById("refreshBgBtn").onclick = loadBgJobs;
+if (document.getElementById("refreshBgBtn")) document.getElementById("refreshBgBtn").onclick = loadBgJobs;
 document.getElementById("termRefreshBgBtn").onclick = loadBgJobs;
-document.getElementById("startBgBtn").onclick = async () => {
-  const cmd = document.getElementById("bgCmdInput").value.trim();
-  if (!cmd) return;
-  document.getElementById("bgCmdInput").value = "";
-  await fetch("/api/bg", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command: cmd }) });
-  setTimeout(loadBgJobs, 300);
-};
+if (document.getElementById("startBgBtn")) {
+  document.getElementById("startBgBtn").onclick = async () => {
+    const cmd = document.getElementById("bgCmdInput").value.trim();
+    if (!cmd) return;
+    document.getElementById("bgCmdInput").value = "";
+    await fetch("/api/bg", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command: cmd }) });
+    setTimeout(loadBgJobs, 300);
+  };
+}
 document.getElementById("termStartBgBtn").onclick = async () => {
   const cmd = document.getElementById("termBgCmd").value.trim();
   if (!cmd) return;
@@ -4147,8 +4166,186 @@ window.pullGguf = async v => {
 };
 document.getElementById("customDlBtn").onclick = () => { const v = document.getElementById("customDlUrl").value.trim(); if (v) window.pullGguf(v); };
 
+/* Unified Models Hub: API Providers (Auto Base URL + Live Test & Fetch) + Local Models + Live Search */
+let apiProvidersCache = [];
+let allSearchableModels = []; // { providerId, providerName, modelId, isLocal, path?, hasKey }
+
+document.querySelectorAll("#modelsSecTabs button").forEach(btn => {
+  btn.onclick = () => {
+    const sec = btn.dataset.msec;
+    document.querySelectorAll("#modelsSecTabs button").forEach(b => b.classList.toggle("active", b === btn));
+    document.getElementById("msec-api").style.display = sec === "api" ? "block" : "none";
+    document.getElementById("msec-local").style.display = sec === "local" ? "block" : "none";
+  };
+});
+
+window.selectModelChoice = (providerId, modelId, ggufPath) => {
+  if (ggufPath) {
+    state.ggufPath = ggufPath;
+    document.getElementById("provider").value = "gguf";
+    document.getElementById("modelInput").value = ggufPath;
+    document.getElementById("promptTools").checked = true;
+  } else {
+    document.getElementById("provider").value = providerId;
+    document.getElementById("modelInput").value = modelId;
+    document.getElementById("promptTools").checked = false;
+  }
+  updateModelPillLabel();
+  modelPopover.classList.remove("open");
+  modelPopBtn.classList.remove("open");
+  switchView("chat");
+};
+
+function rebuildSearchableModels(providers, localFiles, localServers) {
+  const list = [];
+  for (const p of providers || []) {
+    for (const m of p.models || []) {
+      list.push({
+        providerId: p.id,
+        providerName: p.name,
+        modelId: m,
+        isLocal: false,
+        hasKey: Boolean(p.hasKey),
+      });
+    }
+  }
+  for (const f of localFiles || []) {
+    if (f.source === "gguf-file" || f.source === "lmstudio") {
+      list.push({
+        providerId: "gguf",
+        providerName: "Local GGUF",
+        modelId: f.id,
+        isLocal: true,
+        path: f.path,
+        hasKey: true,
+      });
+    }
+  }
+  for (const s of localServers || []) {
+    if (s.online && Array.isArray(s.models)) {
+      const pid = s.name.toLowerCase().includes("ollama") ? "ollama" : s.name.toLowerCase().includes("lm") ? "lmstudio" : "mlx";
+      for (const m of s.models) {
+        list.push({ providerId: pid, providerName: s.name, modelId: m, isLocal: true, hasKey: true });
+      }
+    }
+  }
+  allSearchableModels = list;
+  const countEl = document.getElementById("totalModelsCount");
+  if (countEl) countEl.textContent = list.length + " models";
+  renderPopModelSearch(document.getElementById("popModelSearch")?.value || "");
+}
+
+function renderGlobalModelSearch(q) {
+  const box = document.getElementById("globalModelMatches");
+  if (!box) return;
+  const needle = q.trim().toLowerCase();
+  if (!needle) { box.style.display = "none"; return; }
+  const hits = allSearchableModels
+    .filter(x => x.modelId.toLowerCase().includes(needle) || x.providerName.toLowerCase().includes(needle) || x.providerId.toLowerCase().includes(needle))
+    .slice(0, 36);
+  box.style.display = "grid";
+  box.innerHTML = hits.map(h =>
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 9px;border:1px solid var(--border);border-radius:8px;background:var(--bg)">' +
+      '<div style="min-width:0"><div style="font-family:var(--mono);font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(h.modelId) + '</div>' +
+      '<div style="font-size:10.5px;color:var(--text-3)">' + esc(h.providerName) + (h.hasKey ? ' · ready' : ' · add key') + '</div></div>' +
+      '<button class="btn primary" style="padding:3px 9px;font-size:11px;flex-shrink:0" onclick="selectModelChoice(' + JSON.stringify(h.providerId) + ',' + JSON.stringify(h.modelId) + ',' + JSON.stringify(h.path || "") + ')">Use</button>' +
+    '</div>'
+  ).join("") || '<div style="font-size:12px;color:var(--text-3)">No models matching "' + esc(q) + '".</div>';
+}
+document.getElementById("globalModelSearch").oninput = e => renderGlobalModelSearch(e.target.value);
+
+function renderPopModelSearch(q) {
+  const box = document.getElementById("popModelResults");
+  if (!box) return;
+  const needle = q.trim().toLowerCase();
+  const pool = allSearchableModels.filter(x => {
+    if (!needle) return x.hasKey; // Show connected/ready models by default
+    return x.modelId.toLowerCase().includes(needle) || x.providerName.toLowerCase().includes(needle) || x.providerId.toLowerCase().includes(needle);
+  }).slice(0, 14);
+  if (!pool.length) {
+    box.innerHTML = '<div style="font-size:11px;color:var(--text-3);padding:3px 2px">' + (needle ? "No matches." : "Add an API key in Models to browse live models here.") + '</div>';
+    return;
+  }
+  box.innerHTML = pool.map(h =>
+    '<button type="button" class="pal-row" style="width:100%;border:none;background:transparent;text-align:left;padding:5px 7px;font-size:11.5px" onclick="selectModelChoice(' + JSON.stringify(h.providerId) + ',' + JSON.stringify(h.modelId) + ',' + JSON.stringify(h.path || "") + ')">' +
+      '<span style="font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(h.modelId) + '</span>' +
+      '<span class="tag" style="font-size:9.5px;flex-shrink:0">' + esc(h.providerId) + '</span>' +
+    '</button>'
+  ).join("");
+}
+document.getElementById("popModelSearch").oninput = e => renderPopModelSearch(e.target.value);
+
+function renderApiProviders(providers) {
+  apiProvidersCache = providers || [];
+  document.getElementById("apiProvidersGrid").innerHTML = apiProvidersCache.map(p => {
+    const statusTag = p.lastStatus === "connected"
+      ? '<span class="tag green">Connected · ' + (p.models?.length || 0) + '</span>'
+      : p.lastStatus === "error"
+        ? '<span class="tag red">Error</span>'
+        : p.hasKey
+          ? '<span class="tag amber">Key saved</span>'
+          : '<span class="tag">Not connected</span>';
+    const previewModels = (p.models || []).slice(0, 6);
+    return '<div class="card" data-pid="' + esc(p.id) + '" style="display:flex;flex-direction:column;gap:8px">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><strong>' + esc(p.name) + '</strong>' + statusTag + '</div>' +
+      '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(p.baseUrl) + '">Auto URL: ' + esc(p.baseUrl) + '</div>' +
+      (p.id === "custom" ? '<input class="inp mono pv-url" value="' + esc(p.baseUrl) + '" placeholder="https://your-endpoint/v1" style="padding:5px 8px;font-size:11.5px" />' : '') +
+      '<div style="display:flex;gap:5px">' +
+        '<input class="inp mono pv-key" type="password" placeholder="' + esc(p.hasKey ? ("Saved (" + p.keyHint + ") — paste to update") : p.keyPlaceholder) + '" style="flex:1;padding:5px 8px;font-size:11.5px" />' +
+        '<button class="btn" style="padding:4px 8px;font-size:11px" onclick="saveApiProvider(' + JSON.stringify(p.id) + ',this)">Save</button>' +
+        '<button class="btn primary" style="padding:4px 9px;font-size:11px" onclick="testApiProvider(' + JSON.stringify(p.id) + ',this)">Test &amp; Fetch</button>' +
+      '</div>' +
+      (p.lastError ? '<div style="font-size:11px;color:var(--red);word-break:break-word">' + esc(p.lastError) + '</div>' : '') +
+      '<div class="pv-msg" style="font-size:11px;color:var(--text-2)"></div>' +
+      (previewModels.length
+        ? '<div style="display:flex;flex-wrap:wrap;gap:4px">' +
+            previewModels.map(m => '<button class="lc-chip" style="font-family:var(--mono);font-size:10.5px;padding:2px 7px" onclick="selectModelChoice(' + JSON.stringify(p.id) + ',' + JSON.stringify(m) + ',\'\')">' + esc(m) + '</button>').join("") +
+            ((p.models?.length || 0) > 6 ? '<span style="font-size:10.5px;color:var(--text-3);padding:3px 4px">+' + (p.models.length - 6) + ' more (search above)</span>' : '') +
+          '</div>'
+        : '') +
+    '</div>';
+  }).join("");
+}
+
+window.saveApiProvider = async (id, btn) => {
+  const card = btn.closest(".card");
+  const apiKey = card.querySelector(".pv-key")?.value || "";
+  const baseUrl = card.querySelector(".pv-url")?.value;
+  const r = await fetch("/api/providers/save", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, apiKey, baseUrl }),
+  }).then(x => x.json());
+  if (r.providers) {
+    renderApiProviders(r.providers);
+    loadModels();
+  }
+};
+
+window.testApiProvider = async (id, btn) => {
+  const card = btn.closest(".card");
+  const apiKey = card.querySelector(".pv-key")?.value || "";
+  const baseUrl = card.querySelector(".pv-url")?.value;
+  const msgEl = card.querySelector(".pv-msg");
+  btn.disabled = true; btn.textContent = "Testing...";
+  if (msgEl) msgEl.textContent = "Connecting & fetching live models...";
+  const r = await fetch("/api/providers/test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, apiKey: apiKey || undefined, baseUrl }),
+  }).then(x => x.json());
+  if (r.providers) renderApiProviders(r.providers);
+  loadModels();
+};
+
 async function loadModels() {
-  const d = await fetch("/api/models").then(r => r.json());
+  const [d, pv] = await Promise.all([
+    fetch("/api/models").then(r => r.json()),
+    fetch("/api/providers").then(r => r.json()).catch(() => ({ providers: [] })),
+  ]);
+  renderApiProviders(pv.providers || []);
+  rebuildSearchableModels(pv.providers || [], d.files || [], d.servers || []);
+
   const have = new Set((d.files || []).map(f => f.id.toLowerCase()));
   document.getElementById("localFilesGrid").innerHTML = (d.files || []).map(f =>
     '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px"><strong style="word-break:break-word;font-size:13px">' + esc(f.id) + '</strong><span class="tag green">' + esc(f.source) + '</span></div>' +
@@ -4763,7 +4960,7 @@ window.addEventListener("keydown", e => {
 const modelPopBtn = document.getElementById("modelPopBtn");
 const modelPopover = document.getElementById("modelPopover");
 function updateModelPillLabel() {
-  const provMap = { mock: "Mock", gguf: "GGUF", ollama: "Ollama", lmstudio: "LM Studio", mlx: "MLX", anthropic: "Claude", openai: "OpenAI", gemini: "Gemini" };
+  const provMap = { mock: "Mock", gguf: "GGUF", ollama: "Ollama", lmstudio: "LM Studio", mlx: "MLX", anthropic: "Claude", openai: "OpenAI", openrouter: "OpenRouter", gemini: "Gemini", deepseek: "DeepSeek", groq: "Groq", xai: "xAI", mistral: "Mistral", together: "Together", fireworks: "Fireworks", custom: "Custom" };
   const prov = document.getElementById("provider").value;
   const rawModel = document.getElementById("modelInput").value.trim();
   const baseName = rawModel ? rawModel.split("/").pop().replace(/\.gguf$/i, "").slice(0, 20) : (provMap[prov] || prov);
@@ -4794,6 +4991,7 @@ applyWorkspaceMode(state.workspaceMode);
 renderTabs();
 renderActiveThread();
 initStatus();
+loadModels();
 </script>
 </body>
 </html>
