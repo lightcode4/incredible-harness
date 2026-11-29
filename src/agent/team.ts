@@ -13,6 +13,8 @@ export interface TeamMember {
   role: TeamRole;
   color: string;
   avatarUrl?: string;
+  githubLogin?: string;
+  githubUrl?: string;
   joinedAt: number;
 }
 
@@ -153,17 +155,32 @@ export class TeamStore {
     handle?: string;
     role?: TeamRole;
     avatarUrl?: string;
+    githubLogin?: string;
+    githubUrl?: string;
   }): Promise<TeamMember> {
     const data = await this.load();
-    const name = input.name.trim() || "Teammate";
+    const ghLogin = input.githubLogin?.trim().replace(/^@/, "") || undefined;
+    if (ghLogin) {
+      const existing = data.members.find((m) => m.githubLogin?.toLowerCase() === ghLogin.toLowerCase());
+      if (existing) {
+        if (input.avatarUrl) existing.avatarUrl = input.avatarUrl;
+        if (input.githubUrl) existing.githubUrl = input.githubUrl;
+        if (input.name?.trim()) existing.name = input.name.trim();
+        await this.save(data);
+        return existing;
+      }
+    }
+    const name = input.name.trim() || ghLogin || "Teammate";
     const member: TeamMember = {
       id: `mem_${randomUUID().slice(0, 8)}`,
       name,
-      handle: (input.handle?.trim() || toHandle(name)).replace(/^@/, ""),
+      handle: (input.handle?.trim() || ghLogin || toHandle(name)).replace(/^@/, ""),
       email: input.email?.trim() || undefined,
       role: input.role ?? "member",
       color: pickColor(name + Date.now()),
-      avatarUrl: input.avatarUrl,
+      avatarUrl: input.avatarUrl || undefined,
+      githubLogin: ghLogin,
+      githubUrl: input.githubUrl || (ghLogin ? `https://github.com/${ghLogin}` : undefined),
       joinedAt: Date.now(),
     };
     data.members.push(member);

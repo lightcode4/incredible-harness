@@ -1251,31 +1251,117 @@
   .lm-row + .lm-row { border-top: 1px solid var(--border); }
   .lm-row:hover { background: var(--surface-2); }
 
-  /* Multi-User Team & Live Presence */
+  /* Multi-User Team & Live Presence (Refined Daybreak Layout) */
   .presence-stack { display: inline-flex; align-items: center; margin-right: 4px; cursor: pointer; }
   .presence-av {
     width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 10.5px; font-weight: 700;
     display: grid; place-items: center; border: 2px solid var(--chrome); margin-left: -6px;
-    position: relative; transition: transform .12s;
+    position: relative; overflow: hidden; transition: transform .12s;
   }
+  .presence-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .presence-av:first-child { margin-left: 0; }
   .presence-av:hover { transform: translateY(-2px); z-index: 2; }
   .team-av {
-    width: 30px; height: 30px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700;
+    width: 32px; height: 32px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700;
     display: grid; place-items: center; flex-shrink: 0; position: relative;
   }
+  .team-av img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
   .team-av .online-dot {
     position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px;
     border-radius: 50%; background: var(--green); border: 2px solid var(--surface);
   }
-  .team-msg { display: flex; gap: 9px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; background: var(--bg-elev); border: 1px solid var(--border); }
+  .tm-add-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    margin-bottom: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .tm-add-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .tm-row-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .tm-row-bar .inp { height: 34px; padding: 0 10px; font-size: 12.5px; }
+  .tm-row-bar select.inp { padding-right: 24px; }
+  .tm-row-bar .btn { height: 34px; padding: 0 13px; font-size: 12px; }
+  .tm-gh-results {
+    display: none;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-elev);
+    overflow: hidden;
+    max-height: 240px;
+    overflow-y: auto;
+  }
+  .tm-gh-results.open { display: flex; }
+  .tm-gh-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 11px;
+    transition: background .12s;
+  }
+  .tm-gh-row + .tm-gh-row { border-top: 1px solid var(--border); }
+  .tm-gh-row:hover { background: var(--surface-2); }
+  .tm-gh-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-family: var(--mono); font-size: 11px; color: var(--text-3);
+    text-decoration: none; padding: 1px 6px; border-radius: 999px;
+    background: var(--bg-elev); border: 1px solid var(--border);
+    transition: color .12s, border-color .12s;
+  }
+  .tm-gh-badge:hover { color: var(--accent); border-color: var(--accent); }
+  .tm-gh-badge svg { width: 11px; height: 11px; flex-shrink: 0; }
+  .tm-role-sel {
+    height: 28px; padding: 0 8px; font-size: 11.5px; border-radius: 7px;
+    background: var(--bg-elev); border: 1px solid var(--border); color: var(--text-2);
+    outline: none; cursor: pointer;
+  }
+  .tm-role-sel:hover { border-color: var(--border-strong); color: var(--text); }
+  .tm-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+  .tm-team-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 11px;
+  }
+  .tm-feed-shell {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    overflow: hidden; display: flex; flex-direction: column;
+  }
+  .tm-feed-top {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--bg-elev);
+  }
+  .tm-feed-body {
+    min-height: 280px; max-height: 410px; overflow-y: auto;
+    padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .tm-feed-foot {
+    display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); background: var(--bg-elev);
+  }
+  .team-msg { display: flex; gap: 9px; align-items: flex-start; padding: 9px 11px; border-radius: 10px; background: var(--bg-elev); border: 1px solid var(--border); }
   .team-msg.system { background: transparent; border-style: dashed; padding: 6px 10px; font-size: 11.5px; color: var(--text-3); }
   .team-msg.handoff { border-color: var(--amber-border); background: var(--accent-soft); }
-  .team-check-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .team-check-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
   .team-check-pill {
-    display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
     border: 1px solid var(--border); background: var(--bg); font-size: 11.5px; color: var(--text-2); cursor: pointer;
+    transition: border-color .12s, background .12s;
   }
+  .team-check-pill:hover { border-color: var(--accent); }
   .team-check-pill input { accent-color: var(--accent); margin: 0; }
   .inp { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; color: var(--text); font-size: 12.5px; outline: none; }
   .inp:focus { border-color: var(--border-strong); }
@@ -2144,106 +2230,148 @@
       <!-- ── VIEW 2B: TEAM & PEOPLE COLLABORATION HUB ── -->
       <section id="view-team" class="view">
         <div class="page"><div class="page-wrap">
-          <div class="page-head">
+          <div class="page-head" style="align-items:center;margin-bottom:14px">
             <div>
-              <h1>Team &amp; People</h1>
-              <p>Add teammates, organize teams, collaborate live on shared projects, exchange handoff notes, and track shared tasks.</p>
-            </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <div style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2)">
-                <span>Acting as:</span>
-                <select class="inp" id="activeMemberSelect" style="padding:4px 8px;font-size:12px"></select>
+              <div style="display:flex;align-items:center;gap:10px">
+                <h1 style="margin:0">Team &amp; People</h1>
+                <span class="tag green" id="teamOnlineBadge" style="font-size:11px">1 online</span>
               </div>
-              <button class="btn" id="refreshTeamBtn" type="button">Refresh</button>
+              <p style="margin-top:4px">Add teammates from GitHub or invite links, organize teams, and work together on shared projects.</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <div style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-3);background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:4px 8px">
+                <span>Acting as</span>
+                <select id="activeMemberSelect" style="border:none;background:transparent;color:var(--text);font-size:12px;font-weight:600;outline:none;cursor:pointer"></select>
+              </div>
+              <button class="ic-btn" id="refreshTeamBtn" type="button" title="Refresh team">
+                <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+              </button>
             </div>
           </div>
 
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap">
             <div class="seg" id="teamTabs">
-              <button class="active" data-ttab="people">People &amp; Invites</button>
+              <button class="active" data-ttab="people">People</button>
               <button data-ttab="groups">Teams &amp; Projects</button>
               <button data-ttab="feed">Project Feed</button>
               <button data-ttab="tasks">Shared Tasks</button>
             </div>
-            <span class="tag green" id="teamOnlineBadge">1 online</span>
           </div>
 
-          <!-- Tab 1: People & Invites -->
+          <!-- Tab 1: People (Unified GitHub / Manual / Invite Card + Clean Roster) -->
           <div id="tpane-people">
-            <div class="sec-lbl">Add a Teammate</div>
-            <div class="lm-toolbar">
-              <input class="inp" id="newMemName" placeholder="Full name (e.g. Maya Chen)" style="flex:1.2;min-width:150px;padding:6px 10px" />
-              <input class="inp" id="newMemEmail" placeholder="Email or @handle (optional)" style="flex:1.2;min-width:150px;padding:6px 10px" />
-              <select class="inp" id="newMemRole" style="padding:6px 8px;font-size:12px">
-                <option value="member">Member</option>
-                <option value="admin">Admin</option>
-                <option value="viewer">Viewer</option>
-                <option value="owner">Owner</option>
-              </select>
-              <button class="btn primary" id="addMemberBtn" type="button">Add Person</button>
-            </div>
-
-            <div class="sec-lbl">Invite Teammates via Shareable Join Link</div>
-            <div class="card" style="margin-bottom:14px;display:flex;flex-direction:column;gap:9px;padding:12px">
-              <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
-                <select class="inp" id="invRoleSel" style="padding:5px 8px;font-size:12px">
-                  <option value="member">Join as Member</option>
-                  <option value="admin">Join as Admin</option>
-                  <option value="viewer">Join as Viewer</option>
-                </select>
-                <select class="inp" id="invTeamSel" style="padding:5px 8px;font-size:12px;min-width:150px">
-                  <option value="">Any team (optional)</option>
-                </select>
-                <button class="btn primary" id="createInviteBtn" type="button">Generate Invite Link</button>
-              </div>
-              <div id="inviteResultBox" style="display:none;flex-direction:column;gap:6px;padding:9px 11px;border-radius:9px;background:var(--bg-elev);border:1px solid var(--border)">
-                <div style="display:flex;gap:6px;align-items:center">
-                  <input class="inp mono" id="inviteUrlOut" readonly style="flex:1;font-size:11.5px;padding:5px 8px" />
-                  <button class="btn primary" id="copyInviteUrlBtn" type="button" style="padding:5px 10px;font-size:11.5px">Copy Link</button>
+            <div class="tm-add-card">
+              <div class="tm-add-head">
+                <strong style="font-size:13px">Add Teammates</strong>
+                <div class="seg" id="teamAddModes">
+                  <button type="button" class="active" data-amode="github">From GitHub</button>
+                  <button type="button" data-amode="manual">Name / Email</button>
+                  <button type="button" data-amode="invite">Invite Link</button>
                 </div>
-                <div id="inviteLanNote" style="font-size:11px;color:var(--text-3)"></div>
+              </div>
+
+              <!-- Mode A: Add from GitHub -->
+              <div id="amode-github" style="display:flex;flex-direction:column;gap:8px">
+                <div class="tm-row-bar">
+                  <input class="inp" id="ghUserSearchIn" placeholder="Search GitHub @username or name (e.g. octocat)..." style="flex:1;min-width:200px" />
+                  <select class="inp" id="ghAddRoleSel" style="width:116px">
+                    <option value="member">Member</option>
+                    <option value="admin">Admin</option>
+                    <option value="viewer">Viewer</option>
+                  </select>
+                  <button class="btn primary" id="ghUserSearchBtn" type="button">Find on GitHub</button>
+                  <button class="btn" id="ghRepoCollabBtn" type="button" title="Import collaborators from one of your GitHub repos">From Repo</button>
+                </div>
+                <div id="ghRepoCollabRow" style="display:none;gap:7px;align-items:center">
+                  <input class="inp mono" id="ghRepoCollabIn" placeholder="owner/repo (e.g. octocat/hello-world)" style="flex:1;height:32px;padding:0 10px;font-size:12px" />
+                  <button class="btn primary" id="ghLoadCollabBtn" type="button" style="height:32px;padding:0 12px;font-size:11.5px">Load Collaborators</button>
+                </div>
+                <div id="ghUserSearchMsg" style="font-size:11.5px;color:var(--text-3);display:none"></div>
+                <div class="tm-gh-results" id="ghUserResults"></div>
+              </div>
+
+              <!-- Mode B: Add Manually -->
+              <div id="amode-manual" style="display:none">
+                <div class="tm-row-bar">
+                  <input class="inp" id="newMemName" placeholder="Full name (e.g. Maya Chen)" style="flex:1.1;min-width:150px" />
+                  <input class="inp" id="newMemEmail" placeholder="Email or @handle (optional)" style="flex:1.1;min-width:150px" />
+                  <select class="inp" id="newMemRole" style="width:116px">
+                    <option value="member">Member</option>
+                    <option value="admin">Admin</option>
+                    <option value="viewer">Viewer</option>
+                    <option value="owner">Owner</option>
+                  </select>
+                  <button class="btn primary" id="addMemberBtn" type="button">Add Person</button>
+                </div>
+              </div>
+
+              <!-- Mode C: Shareable Invite Link -->
+              <div id="amode-invite" style="display:none;flex-direction:column;gap:8px">
+                <div class="tm-row-bar">
+                  <select class="inp" id="invRoleSel" style="width:145px">
+                    <option value="member">Join as Member</option>
+                    <option value="admin">Join as Admin</option>
+                    <option value="viewer">Join as Viewer</option>
+                  </select>
+                  <select class="inp" id="invTeamSel" style="flex:1;min-width:160px">
+                    <option value="">Any team (optional)</option>
+                  </select>
+                  <button class="btn primary" id="createInviteBtn" type="button">Generate Invite Link</button>
+                </div>
+                <div id="inviteResultBox" style="display:none;flex-direction:column;gap:6px;padding:9px 11px;border-radius:9px;background:var(--bg-elev);border:1px solid var(--border)">
+                  <div style="display:flex;gap:6px;align-items:center">
+                    <input class="inp mono" id="inviteUrlOut" readonly style="flex:1;font-size:11.5px;height:30px;padding:0 9px" />
+                    <button class="btn primary" id="copyInviteUrlBtn" type="button" style="height:30px;padding:0 11px;font-size:11.5px">Copy Link</button>
+                  </div>
+                  <div id="inviteLanNote" style="font-size:11px;color:var(--text-3)"></div>
+                </div>
               </div>
             </div>
 
-            <div class="sec-lbl">Workspace People</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+              <div class="sec-lbl" style="margin:0">People in Workspace</div>
+              <span id="teamMemberCountLabel" style="font-size:11px;color:var(--text-3)"></span>
+            </div>
             <div class="pv-list" id="teamMembersList"></div>
           </div>
 
           <!-- Tab 2: Teams & Shared Projects -->
           <div id="tpane-groups" style="display:none">
-            <div class="sec-lbl">Create a Team</div>
-            <div class="lm-toolbar">
-              <input class="inp" id="newTeamName" placeholder="Team name (e.g. Frontend, Core AI, Mobile)" style="flex:1;min-width:170px;padding:6px 10px" />
-              <input class="inp" id="newTeamDesc" placeholder="What this team works on..." style="flex:1.4;min-width:180px;padding:6px 10px" />
-              <button class="btn primary" id="createTeamBtn" type="button">Create Team</button>
+            <div class="tm-add-card">
+              <div class="tm-row-bar">
+                <input class="inp" id="newTeamName" placeholder="Team name (e.g. Frontend, Core AI, Mobile)" style="flex:1;min-width:170px" />
+                <input class="inp" id="newTeamDesc" placeholder="Short description (optional)" style="flex:1.3;min-width:180px" />
+                <button class="btn primary" id="createTeamBtn" type="button">Create Team</button>
+              </div>
             </div>
-            <div class="sec-lbl">Teams &amp; Assigned Projects</div>
-            <div class="pv-list" id="teamGroupsList"></div>
+            <div class="tm-card-grid" id="teamGroupsList"></div>
           </div>
 
           <!-- Tab 3: Live Shared Project Feed & Handoffs -->
           <div id="tpane-feed" style="display:none">
-            <div class="card" style="display:flex;flex-direction:column;gap:10px;padding:12px">
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid var(--border)">
-                <span style="font-size:12px;font-weight:600;color:var(--text-2)">Channel:</span>
-                <select class="inp" id="teamFeedChannel" style="min-width:200px;padding:5px 8px;font-size:12px"></select>
-                <button class="btn" id="shareThreadHandoffBtn" type="button" style="margin-left:auto;font-size:11.5px">Share Active Thread Handoff</button>
+            <div class="tm-feed-shell">
+              <div class="tm-feed-top">
+                <span style="font-size:12px;font-weight:600;color:var(--text-2)">Channel</span>
+                <select class="inp" id="teamFeedChannel" style="min-width:210px;height:30px;padding:0 8px;font-size:12px"></select>
+                <button class="btn" id="shareThreadHandoffBtn" type="button" style="margin-left:auto;height:30px;padding:0 10px;font-size:11.5px">Share Active Thread Handoff</button>
               </div>
-              <div id="teamFeedList" style="min-height:260px;max-height:400px;overflow-y:auto;display:flex;flex-direction:column;gap:8px"></div>
-              <div style="display:flex;gap:7px">
-                <input class="inp" id="teamFeedInput" placeholder="Post a message or handoff update to your teammates..." style="flex:1;padding:8px 11px" />
-                <button class="btn primary" id="teamFeedSendBtn" type="button">Send</button>
+              <div class="tm-feed-body" id="teamFeedList"></div>
+              <div class="tm-feed-foot">
+                <input class="inp" id="teamFeedInput" placeholder="Post a message or handoff update to your teammates..." style="flex:1;height:36px;padding:0 12px" />
+                <button class="btn primary" id="teamFeedSendBtn" type="button" style="height:36px;padding:0 15px">Send</button>
               </div>
             </div>
           </div>
 
           <!-- Tab 4: Shared Collaborative Tasks -->
           <div id="tpane-tasks" style="display:none">
-            <div class="lm-toolbar">
-              <input class="inp" id="newTeamTaskTitle" placeholder="Add a shared task (e.g. Review checkout API PR)..." style="flex:1.5;min-width:180px;padding:6px 10px" />
-              <select class="inp" id="newTeamTaskProject" style="padding:6px 8px;font-size:12px"></select>
-              <select class="inp" id="newTeamTaskAssignee" style="padding:6px 8px;font-size:12px"></select>
-              <button class="btn primary" id="addTeamTaskBtn" type="button">Add Task</button>
+            <div class="tm-add-card">
+              <div class="tm-row-bar">
+                <input class="inp" id="newTeamTaskTitle" placeholder="Add a shared task (e.g. Review checkout API PR)..." style="flex:1.5;min-width:190px" />
+                <select class="inp" id="newTeamTaskProject" style="min-width:140px"></select>
+                <select class="inp" id="newTeamTaskAssignee" style="min-width:130px"></select>
+                <button class="btn primary" id="addTeamTaskBtn" type="button">Add Task</button>
+              </div>
             </div>
             <div class="pv-list" id="teamTasksList"></div>
           </div>
@@ -7214,6 +7342,120 @@ function currentTeamMember() {
   return (teamDataCache.members || []).find(m => m.id === activeMemberId) || (teamDataCache.members || [])[0] || null;
 }
 
+function memberAvatarHtml(member, sizePx, showOnline) {
+  const s = sizePx ? 'width:' + sizePx + 'px;height:' + sizePx + 'px;' : '';
+  const inner = member?.avatarUrl
+    ? '<img src="' + esc(member.avatarUrl) + '" alt="' + esc(member.name || "") + '" />'
+    : esc(((member?.name || "?")[0] || "?").toUpperCase());
+  return '<span class="team-av" style="' + s + 'background:' + esc(member?.color || "#8b6c35") + '">' +
+    inner +
+    (showOnline ? '<span class="online-dot" title="Online now"></span>' : '') +
+  '</span>';
+}
+
+/* Add Teammate Mode Switcher (From GitHub | Name / Email | Invite Link) */
+document.querySelectorAll("#teamAddModes button").forEach(btn => {
+  btn.onclick = () => {
+    const mode = btn.dataset.amode;
+    document.querySelectorAll("#teamAddModes button").forEach(b => b.classList.toggle("active", b === btn));
+    document.getElementById("amode-github").style.display = mode === "github" ? "flex" : "none";
+    document.getElementById("amode-manual").style.display = mode === "manual" ? "block" : "none";
+    document.getElementById("amode-invite").style.display = mode === "invite" ? "flex" : "none";
+  };
+});
+
+function renderGitHubUserMatches(users, emptyText) {
+  const box = document.getElementById("ghUserResults");
+  if (!box) return;
+  const existingGh = new Set((teamDataCache.members || []).map(m => (m.githubLogin || "").toLowerCase()).filter(Boolean));
+  if (!users || users.length === 0) {
+    box.classList.remove("open");
+    box.innerHTML = "";
+    if (emptyText) {
+      const msg = document.getElementById("ghUserSearchMsg");
+      if (msg) { msg.style.display = "block"; msg.textContent = emptyText; }
+    }
+    return;
+  }
+  box.classList.add("open");
+  box.innerHTML = users.map(u => {
+    const added = existingGh.has(u.login.toLowerCase());
+    return '<div class="tm-gh-row">' +
+      '<div class="pv-left">' +
+        '<span class="team-av" style="width:30px;height:30px;background:var(--bg)">' +
+          (u.avatarUrl ? '<img src="' + esc(u.avatarUrl) + '" alt="' + esc(u.login) + '" />' : esc(u.login[0].toUpperCase())) +
+        '</span>' +
+        '<div style="min-width:0">' +
+          '<div style="display:flex;align-items:center;gap:6px">' +
+            '<span class="pv-title">' + esc(u.name || u.login) + '</span>' +
+            '<span style="font-family:var(--mono);font-size:11px;color:var(--text-3)">@' + esc(u.login) + '</span>' +
+          '</div>' +
+          (u.bio ? '<div class="pv-host">' + esc(u.bio) + '</div>' : '') +
+        '</div>' +
+      '</div>' +
+      '<button type="button" class="btn ' + (added ? '' : 'primary') + '" style="height:28px;padding:0 10px;font-size:11.5px;flex-shrink:0" ' + (added ? 'disabled' : '') + ' onclick="addGitHubTeammate(' + JSON.stringify(u) + ',this)">' + (added ? 'Added ✓' : '+ Add') + '</button>' +
+    '</div>';
+  }).join("");
+}
+
+window.addGitHubTeammate = async (user, btn) => {
+  const role = document.getElementById("ghAddRoleSel")?.value || "member";
+  if (btn) { btn.disabled = true; btn.textContent = "Adding..."; }
+  await fetch("/api/team/members", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: user.name || user.login,
+      handle: user.login,
+      email: user.email || "",
+      role,
+      avatarUrl: user.avatarUrl || "",
+      githubLogin: user.login,
+      githubUrl: user.htmlUrl || ("https://github.com/" + user.login),
+    }),
+  });
+  if (btn) btn.textContent = "Added ✓";
+  await loadTeam();
+};
+
+async function searchGitHubTeammates() {
+  const q = (document.getElementById("ghUserSearchIn")?.value || "").trim();
+  const msg = document.getElementById("ghUserSearchMsg");
+  if (!q) return;
+  if (msg) { msg.style.display = "block"; msg.style.color = "var(--text-3)"; msg.textContent = "Searching GitHub for " + q + "..."; }
+  const r = await fetch("/api/github/search-users?q=" + encodeURIComponent(q)).then(x => x.json()).catch(() => ({ ok: false, users: [], error: "Search failed." }));
+  if (!r.ok) {
+    if (msg) { msg.style.display = "block"; msg.style.color = "var(--red)"; msg.textContent = r.error || "GitHub search failed."; }
+    renderGitHubUserMatches([], "");
+    return;
+  }
+  if (msg) msg.style.display = r.users?.length ? "none" : "block";
+  renderGitHubUserMatches(r.users || [], 'No GitHub users found for "' + q + '".');
+}
+
+document.getElementById("ghUserSearchBtn")?.addEventListener("click", searchGitHubTeammates);
+document.getElementById("ghUserSearchIn")?.addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); searchGitHubTeammates(); }
+});
+document.getElementById("ghRepoCollabBtn")?.addEventListener("click", () => {
+  const row = document.getElementById("ghRepoCollabRow");
+  if (row) row.style.display = row.style.display === "flex" ? "none" : "flex";
+});
+document.getElementById("ghLoadCollabBtn")?.addEventListener("click", async () => {
+  const repo = (document.getElementById("ghRepoCollabIn")?.value || "").trim();
+  const msg = document.getElementById("ghUserSearchMsg");
+  if (!repo) return;
+  if (msg) { msg.style.display = "block"; msg.style.color = "var(--text-3)"; msg.textContent = "Loading collaborators from " + repo + "..."; }
+  const r = await fetch("/api/github/collaborators?repo=" + encodeURIComponent(repo)).then(x => x.json()).catch(() => ({ ok: false, users: [], error: "Request failed." }));
+  if (!r.ok) {
+    if (msg) { msg.style.display = "block"; msg.style.color = "var(--red)"; msg.textContent = r.error || "Could not load collaborators."; }
+    renderGitHubUserMatches([], "");
+    return;
+  }
+  if (msg) msg.style.display = "none";
+  renderGitHubUserMatches(r.users || [], "No collaborators returned for " + repo + ".");
+});
+
 function renderTopbarPresence(onlineList) {
   const stack = document.getElementById("topbarPresence");
   const badge = document.getElementById("teamOnlineBadge");
@@ -7223,7 +7465,7 @@ function renderTopbarPresence(onlineList) {
   const shown = online.slice(0, 5);
   stack.innerHTML = shown.map(p =>
     '<span class="presence-av" style="background:' + esc(p.color || "#8b6c35") + '" title="' + esc(p.name + " · online") + '">' +
-      esc((p.name || "?")[0].toUpperCase()) +
+      (p.avatarUrl ? '<img src="' + esc(p.avatarUrl) + '" alt="' + esc(p.name) + '" />' : esc((p.name || "?")[0].toUpperCase())) +
     '</span>'
   ).join("");
 }
@@ -7240,12 +7482,14 @@ function renderTeamUi() {
 
   const sbCount = document.getElementById("sbTeamCount");
   if (sbCount) sbCount.textContent = String(members.length);
+  const cntLbl = document.getElementById("teamMemberCountLabel");
+  if (cntLbl) cntLbl.textContent = members.length + (members.length === 1 ? " person" : " people");
 
   // Acting-as identity switcher
   const actSel = document.getElementById("activeMemberSelect");
   if (actSel) {
     actSel.innerHTML = members.map(m =>
-      '<option value="' + esc(m.id) + '">' + esc(m.name) + ' (' + esc(m.role) + ')</option>'
+      '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>'
     ).join("");
     actSel.value = activeMemberId;
   }
@@ -7259,60 +7503,67 @@ function renderTeamUi() {
     if (prev && teams.some(t => t.id === prev)) invTeamSel.value = prev;
   }
 
-  // Members roster
+  // Members roster (with real GitHub avatars & clickable @github badges)
   const memList = document.getElementById("teamMembersList");
   if (memList) {
     memList.innerHTML = members.map(m => {
       const isMe = m.id === activeMemberId;
       const isOnline = onlineIds.has(m.id);
+      const ghBadge = m.githubLogin
+        ? '<a class="tm-gh-badge" href="' + esc(m.githubUrl || ("https://github.com/" + m.githubLogin)) + '" target="_blank" rel="noopener" title="View GitHub profile">' + GH_OCTOCAT_SVG + '@' + esc(m.githubLogin) + '</a>'
+        : '<span style="font-family:var(--mono);font-size:11px;color:var(--text-3)">@' + esc(m.handle) + '</span>';
       return '<div class="lm-row">' +
         '<div class="pv-left">' +
-          '<span class="team-av" style="background:' + esc(m.color || "#8b6c35") + '">' +
-            esc((m.name || "?")[0].toUpperCase()) +
-            (isOnline ? '<span class="online-dot" title="Online now"></span>' : '') +
-          '</span>' +
+          memberAvatarHtml(m, 32, isOnline) +
           '<div style="min-width:0">' +
-            '<div style="display:flex;align-items:center;gap:6px">' +
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
               '<span class="pv-title">' + esc(m.name) + '</span>' +
               (isMe ? '<span class="tag green" style="font-size:9.5px">You</span>' : '') +
-              '<span style="font-family:var(--mono);font-size:11px;color:var(--text-3)">@' + esc(m.handle) + '</span>' +
+              ghBadge +
             '</div>' +
             (m.email ? '<div class="pv-host">' + esc(m.email) + '</div>' : '') +
           '</div>' +
         '</div>' +
         '<div class="pv-right">' +
-          '<select class="inp" style="padding:3px 7px;font-size:11.5px" onchange="changeMemberRole(' + JSON.stringify(m.id) + ',this.value)">' +
+          '<select class="tm-role-sel" onchange="changeMemberRole(' + JSON.stringify(m.id) + ',this.value)">' +
             ["owner", "admin", "member", "viewer"].map(r => '<option value="' + r + '"' + (m.role === r ? ' selected' : '') + '>' + r[0].toUpperCase() + r.slice(1) + '</option>').join("") +
           '</select>' +
-          (!isMe ? '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" onclick="switchActingMember(' + JSON.stringify(m.id) + ')">Act as</button>' : '') +
-          (members.length > 1 ? '<button type="button" class="btn" style="padding:3px 7px;font-size:11px;color:var(--red)" title="Remove person" onclick="removeTeamMember(' + JSON.stringify(m.id) + ')">×</button>' : '') +
+          (!isMe ? '<button type="button" class="btn" style="height:28px;padding:0 9px;font-size:11px" onclick="switchActingMember(' + JSON.stringify(m.id) + ')">Act as</button>' : '') +
+          (members.length > 1 ? '<button type="button" class="ic-btn" style="width:28px;height:28px;color:var(--text-3)" title="Remove person" onclick="removeTeamMember(' + JSON.stringify(m.id) + ')">' + ACT_TRASH_SVG + '</button>' : '') +
         '</div>' +
       '</div>';
     }).join("");
   }
 
-  // Teams & Shared Projects
+  // Teams & Shared Projects (clean card grid with overlapping avatars)
   const grpList = document.getElementById("teamGroupsList");
   if (grpList) {
     const projs = state.projects || [];
     grpList.innerHTML = teams.map(t => {
       const mSet = new Set(t.memberIds || []);
       const pSet = new Set(t.projectIds || []);
-      return '<div class="lm-row" style="flex-direction:column;align-items:stretch;gap:8px">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
-          '<div><strong style="font-size:13px">' + esc(t.name) + '</strong>' +
-            (t.description ? '<div style="font-size:11.5px;color:var(--text-3)">' + esc(t.description) + '</div>' : '') +
+      const teamMembers = members.filter(m => mSet.has(m.id));
+      const avStack = teamMembers.slice(0, 5).map(m =>
+        '<span class="presence-av" style="width:22px;height:22px;font-size:9.5px;border-color:var(--surface);background:' + esc(m.color || "#8b6c35") + '" title="' + esc(m.name) + '">' +
+          (m.avatarUrl ? '<img src="' + esc(m.avatarUrl) + '" alt="' + esc(m.name) + '" />' : esc(m.name[0].toUpperCase())) +
+        '</span>'
+      ).join("");
+      return '<div class="tm-team-card">' +
+        '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">' +
+          '<div>' +
+            '<div style="display:flex;align-items:center;gap:8px"><strong style="font-size:14px">' + esc(t.name) + '</strong><span class="presence-stack" style="cursor:default">' + avStack + '</span></div>' +
+            (t.description ? '<div style="font-size:11.5px;color:var(--text-3);margin-top:2px">' + esc(t.description) + '</div>' : '') +
           '</div>' +
-          '<button type="button" class="btn" style="padding:3px 8px;font-size:11px;color:var(--red)" onclick="deleteTeamGroup(' + JSON.stringify(t.id) + ')">Delete</button>' +
+          '<button type="button" class="ic-btn" style="width:26px;height:26px;color:var(--text-3)" title="Delete team" onclick="deleteTeamGroup(' + JSON.stringify(t.id) + ')">' + ACT_TRASH_SVG + '</button>' +
         '</div>' +
-        '<div><div style="font-size:10.5px;color:var(--text-3);text-transform:uppercase;letter-spacing:.04em">Members (' + mSet.size + ')</div>' +
+        '<div><div style="font-size:10.5px;color:var(--text-3);font-weight:600;text-transform:uppercase;letter-spacing:.05em">Members (' + mSet.size + ')</div>' +
           '<div class="team-check-wrap">' +
             members.map(m =>
               '<label class="team-check-pill"><input type="checkbox" ' + (mSet.has(m.id) ? "checked" : "") + ' onchange="toggleTeamGroupMember(' + JSON.stringify(t.id) + ',' + JSON.stringify(m.id) + ',this.checked)" /><span>' + esc(m.name) + '</span></label>'
             ).join("") +
           '</div>' +
         '</div>' +
-        '<div><div style="font-size:10.5px;color:var(--text-3);text-transform:uppercase;letter-spacing:.04em">Shared Projects (' + pSet.size + ')</div>' +
+        '<div><div style="font-size:10.5px;color:var(--text-3);font-weight:600;text-transform:uppercase;letter-spacing:.05em">Shared Projects (' + pSet.size + ')</div>' +
           (projs.length
             ? '<div class="team-check-wrap">' +
                 projs.map(p =>
@@ -7322,7 +7573,7 @@ function renderTeamUi() {
             : '<div style="font-size:11.5px;color:var(--text-3);margin-top:4px">Create a Project in the sidebar to assign it to this team.</div>') +
         '</div>' +
       '</div>';
-    }).join("") || '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">No teams created yet. Create a team above to group people and shared projects.</div>';
+    }).join("") || '<div class="card" style="color:var(--text-3);font-size:12.5px">No teams yet. Create a team above to group people and shared projects.</div>';
   }
 
   // Channel & Task dropdowns
@@ -7363,8 +7614,12 @@ function renderTeamFeed() {
     if (m.kind === "system") {
       return '<div class="team-msg system"><span>' + esc(m.text) + '</span><span style="margin-left:auto">' + tStr + '</span></div>';
     }
+    const authorMem = (teamDataCache.members || []).find(x => x.id === m.memberId);
+    const avHtml = authorMem?.avatarUrl
+      ? '<span class="team-av" style="width:26px;height:26px;font-size:11px;background:' + esc(m.authorColor || "#8b6c35") + '"><img src="' + esc(authorMem.avatarUrl) + '" alt="' + esc(m.authorName) + '" /></span>'
+      : '<span class="team-av" style="width:26px;height:26px;font-size:11px;background:' + esc(m.authorColor || "#8b6c35") + '">' + esc((m.authorName || "?")[0].toUpperCase()) + '</span>';
     return '<div class="team-msg ' + (m.kind === "handoff" ? "handoff" : "") + '">' +
-      '<span class="team-av" style="width:26px;height:26px;font-size:11px;background:' + esc(m.authorColor || "#8b6c35") + '">' + esc((m.authorName || "?")[0].toUpperCase()) + '</span>' +
+      avHtml +
       '<div style="min-width:0;flex:1">' +
         '<div style="display:flex;align-items:center;gap:6px;margin-bottom:2px">' +
           '<strong style="font-size:12px">' + esc(m.authorName) + '</strong>' +

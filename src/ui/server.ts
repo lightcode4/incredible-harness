@@ -366,7 +366,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const teamClients = new Set<ServerResponse>();
   const teamPresence = new Map<
     string,
-    { memberId: string; name: string; color: string; activeProjectId?: string; activeView?: string; lastSeen: number }
+    { memberId: string; name: string; color: string; avatarUrl?: string; activeProjectId?: string; activeView?: string; lastSeen: number }
   >();
   const broadcastTeam = (ev: unknown): void => {
     const payload = `data: ${JSON.stringify(ev)}\n\n`;
@@ -382,6 +382,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     memberId: string;
     name: string;
     color: string;
+    avatarUrl?: string;
     activeProjectId?: string;
     activeView?: string;
     lastSeen: number;
@@ -391,6 +392,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       memberId: string;
       name: string;
       color: string;
+      avatarUrl?: string;
       activeProjectId?: string;
       activeView?: string;
       lastSeen: number;
@@ -1048,6 +1050,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             memberId: member.id,
             name: member.name,
             color: member.color,
+            avatarUrl: member.avatarUrl,
             activeProjectId: body.activeProjectId || undefined,
             activeView: body.activeView || undefined,
             lastSeen: Date.now(),
@@ -1064,8 +1067,24 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           email?: string;
           handle?: string;
           role?: "owner" | "admin" | "member" | "viewer";
+          avatarUrl?: string;
+          githubLogin?: string;
+          githubUrl?: string;
         }>(req);
-        const member = await teamStore.addMember(body);
+        let payload = { ...body };
+        // If adding via GitHub username without avatar/name yet, enrich automatically from GitHub API!
+        if (payload.githubLogin && (!payload.avatarUrl || !payload.name)) {
+          const looked = await githubAuth.lookupUser(payload.githubLogin);
+          if (looked.ok && looked.user) {
+            payload.name = payload.name?.trim() || looked.user.name;
+            payload.handle = payload.handle?.trim() || looked.user.login;
+            payload.avatarUrl = payload.avatarUrl || looked.user.avatarUrl;
+            payload.githubLogin = looked.user.login;
+            payload.githubUrl = looked.user.htmlUrl;
+            payload.email = payload.email || looked.user.email;
+          }
+        }
+        const member = await teamStore.addMember(payload);
         broadcastTeam({ type: "team_updated" });
         sendJson(res, 200, { ok: true, member, ...(await teamStore.load()) });
         return;
@@ -1750,6 +1769,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (req.method === "GET" && url.pathname === "/api/github/repos") {
         const result = await githubAuth.listRepos(24);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/github/search-users") {
+        const q = url.searchParams.get("q") ?? "";
+        const result = await githubAuth.searchUsers(q, 8);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/github/collaborators") {
+        const repo = url.searchParams.get("repo") ?? "";
+        const result = await githubAuth.listRepoCollaborators(repo);
         sendJson(res, 200, result);
         return;
       }

@@ -290,4 +290,133 @@ export class GitHubAuthStore {
   async logout(): Promise<void> {
     await rm(this.filePath, { force: true });
   }
+
+  private async authHeaders(): Promise<Record<string, string>> {
+    const token = await this.getToken();
+    const h: Record<string, string> = {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "LightCode4",
+    };
+    if (token) h.Authorization = `Bearer ${token}`;
+    return h;
+  }
+
+  async lookupUser(
+    username: string,
+  ): Promise<{ ok: boolean; user?: GitHubUserProfile & { bio?: string }; error?: string }> {
+    const clean = username.trim().replace(/^@/, "");
+    if (!clean) return { ok: false, error: "Username is required." };
+    try {
+      const res = await this.fetchImpl(`https://api.github.com/users/${encodeURIComponent(clean)}`, {
+        headers: await this.authHeaders(),
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.status === 404 ? `GitHub user "@${clean}" not found.` : `GitHub error (${res.status})` };
+      }
+      const d = (await res.json()) as {
+        login?: string;
+        name?: string | null;
+        avatar_url?: string;
+        html_url?: string;
+        email?: string | null;
+        bio?: string | null;
+      };
+      if (!d.login) return { ok: false, error: "Unexpected GitHub user payload." };
+      return {
+        ok: true,
+        user: {
+          login: d.login,
+          name: (d.name && d.name.trim()) || d.login,
+          avatarUrl: d.avatar_url || "",
+          htmlUrl: d.html_url || `https://github.com/${d.login}`,
+          email: d.email || undefined,
+          bio: d.bio || undefined,
+        },
+      };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async searchUsers(
+    query: string,
+    limit = 8,
+  ): Promise<{ ok: boolean; users: Array<GitHubUserProfile & { bio?: string }>; error?: string }> {
+    const q = query.trim().replace(/^@/, "");
+    if (!q) return { ok: true, users: [] };
+    try {
+      const headers = await this.authHeaders();
+      const users: Array<GitHubUserProfile & { bio?: string }> = [];
+      const seen = new Set<string>();
+
+      // Try exact username lookup first when query looks like a single handle
+      if (/^[a-zA-Z0-9-]{1,39}$/.test(q)) {
+        const exact = await this.lookupUser(q);
+        if (exact.ok && exact.user) {
+          seen.add(exact.user.login.toLowerCase());
+          users.push(exact.user);
+        }
+      }
+
+      const res = await this.fetchImpl(
+        `https://api.github.com/search/users?q=${encodeURIComponent(q)}&per_page=${Math.min(12, Math.max(1, limit))}`,
+        { headers },
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          items?: Array<{ login?: string; avatar_url?: string; html_url?: string }>;
+        };
+        for (const item of data.items ?? []) {
+          if (!item.login || seen.has(item.login.toLowerCase())) continue;
+          seen.add(item.login.toLowerCase());
+          users.push({
+            login: item.login,
+            name: item.login,
+            avatarUrl: item.avatar_url || "",
+            htmlUrl: item.html_url || `https://github.com/${item.login}`,
+          });
+        }
+      } else if (users.length === 0) {
+        return { ok: false, users: [], error: `GitHub search error (${res.status})` };
+      }
+
+      return { ok: true, users: users.slice(0, limit) };
+    } catch (err) {
+      return { ok: false, users: [], error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async listRepoCollaborators(
+    fullName: string,
+  ): Promise<{ ok: boolean; users: GitHubUserProfile[]; error?: string }> {
+    const clean = fullName.trim().replace(/^\/+|\/+$/g, "");
+    if (!clean.includes("/")) return { ok: false, users: [], error: "Repository must be in owner/name format." };
+    try {
+      const res = await this.fetchImpl(
+        `https://api.github.com/repos/${clean}/collaborators?per_page=30`,
+        { headers: await this.authHeaders() },
+      );
+      if (!res.ok) {
+        return { ok: false, users: [], error: `Could not fetch collaborators (${res.status}). Sign into GitHub with repo scope.` };
+      }
+      const rows = (await res.json()) as Array<{
+        login?: string;
+        avatar_url?: string;
+        html_url?: string;
+      }>;
+      return {
+        ok: true,
+        users: rows
+          .filter((r) => Boolean(r.login))
+          .map((r) => ({
+            login: r.login!,
+            name: r.login!,
+            avatarUrl: r.avatar_url || "",
+            htmlUrl: r.html_url || `https://github.com/${r.login}`,
+          })),
+      };
+    } catch (err) {
+      return { ok: false, users: [], error: err instanceof Error ? err.message : String(err) };
+    }
+  }
 }
