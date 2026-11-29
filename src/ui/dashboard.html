@@ -2695,9 +2695,6 @@
             <svg viewBox="0 0 24 24"><polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/><line x1="13.5" y1="5" x2="10.5" y2="19"/></svg>
           </button>
         </div>
-        <button class="ic-btn" id="themeBtn" style="width:26px;height:26px" title="Toggle Daybreak Light / Dusk Dark">
-          <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-        </button>
       </div>
     </div>
 
@@ -2785,10 +2782,6 @@
       <button class="sb-btn" id="quickChatOpenBtn" style="justify-content:space-between">
         <span style="display:flex;align-items:center;gap:8px"><svg class="ic" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Quick Chat</span>
         <span class="kbd">⌥Space</span>
-      </button>
-      <button class="sb-btn" id="cmdKBtn" style="justify-content:space-between">
-        <span style="display:flex;align-items:center;gap:8px"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg> Command Palette</span>
-        <span class="kbd">⌘K</span>
       </button>
       <button class="sb-btn" id="openAppSettingsBtn" style="justify-content:space-between">
         <span style="display:flex;align-items:center;gap:8px"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Settings</span>
@@ -4372,6 +4365,16 @@
                   <button type="button" data-val="immediate">Send Immediately</button>
                 </div>
               </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Command Palette</div>
+                  <div class="st-row-desc">Jump to any view, drawer, or action quickly. Shortcut: <span class="st-kbd-chip">⌘K</span></div>
+                </div>
+                <button type="button" class="st-pill-btn" id="cmdKBtn" style="display:inline-flex;align-items:center;gap:6px">
+                  <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  <span>Open</span>
+                </button>
+              </div>
             </div>
 
             <div class="st-sec-title">Voice mode</div>
@@ -5248,7 +5251,7 @@ function syncThemeIcons() {
 
 const savedTheme = localStorage.getItem("lightcode4-theme");
 if (savedTheme) document.documentElement.dataset.theme = savedTheme;
-document.getElementById("themeBtn").onclick = () => {
+window.toggleLightDarkTheme = () => {
   const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = n;
   localStorage.setItem("lightcode4-theme", n);
@@ -5258,6 +5261,8 @@ document.getElementById("themeBtn").onclick = () => {
     syncThemeIcons();
   }
 };
+const themeBtnEl = document.getElementById("themeBtn");
+if (themeBtnEl) themeBtnEl.onclick = window.toggleLightDarkTheme;
 
 /* Custom Logo Loader & Uploader (Automatically matches Light / Dark theme!) */
 function applyAppLogo(dataUrl) {
@@ -10921,7 +10926,7 @@ const palCmds = [
   { l: "Hooks, Rules, MCP & Services", k: "R", run: () => switchView("studio") },
   { l: "Switch Workspace Folder", k: "W", run: openWsModal },
   { l: "Keyboard Shortcuts Cheat Sheet", k: "?", run: () => document.getElementById("helpBg").classList.add("open") },
-  { l: "Toggle Light / Dark Theme", k: "D", run: () => document.getElementById("themeBtn").click() },
+  { l: "Toggle Light / Dark Theme", k: "D", run: () => window.toggleLightDarkTheme && window.toggleLightDarkTheme() },
 ];
 function openPal() { document.getElementById("palBg").classList.add("open"); const i = document.getElementById("palInput"); i.value = ""; renderPal(""); i.focus(); }
 function renderPal(q) {
@@ -10929,7 +10934,8 @@ function renderPal(q) {
   document.getElementById("palList").innerHTML = f.map((c, i) => '<div class="pal-row" data-i="' + i + '"><span>' + esc(c.l) + '</span><span class="kbd">' + c.k + '</span></div>').join("");
   document.querySelectorAll("#palList .pal-row").forEach((el, i) => el.onclick = () => { document.getElementById("palBg").classList.remove("open"); f[i].run(); });
 }
-document.getElementById("cmdKBtn").onclick = openPal;
+const cmdKBtnEl = document.getElementById("cmdKBtn");
+if (cmdKBtnEl) cmdKBtnEl.onclick = () => { document.getElementById("appSettingsBg")?.classList.remove("open"); openPal(); };
 document.getElementById("palInput").oninput = e => renderPal(e.target.value);
 document.getElementById("palBg").onclick = e => { if (e.target.id === "palBg") e.target.classList.remove("open"); };
 window.addEventListener("keydown", e => {
