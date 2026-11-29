@@ -671,23 +671,83 @@
   .code-block pre { margin: 0; padding: 12px 14px; overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.52; }
 
   details.step {
-    border: 1px solid var(--border);
-    background: var(--surface);
-    border-radius: 10px;
-    padding: 7px 12px;
-    font-size: 12px;
-    color: var(--text-2);
+    border: none;
+    background: transparent;
+    border-radius: 8px;
+    padding: 1px 0;
+    margin: 3px 0;
+    font-size: 13px;
+    color: var(--text-3);
   }
   details.step summary {
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    list-style: none;
+    font-weight: 500;
+    color: var(--text-3);
+    padding: 4px 8px 4px 4px;
+    border-radius: 8px;
+    user-select: none;
+    transition: color .14s ease, background .14s ease;
+    outline: none;
+  }
+  details.step summary:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+  details.step summary::-webkit-details-marker { display: none; }
+  details.step .step-ico { width: 15px; height: 15px; flex-shrink: 0; opacity: 0.85; }
+  details.step .step-chev { width: 13px; height: 13px; flex-shrink: 0; opacity: 0.65; transition: transform .16s ease, opacity .14s ease; }
+  details.step summary:hover .step-chev { opacity: 1; }
+  details.step[open] > summary .step-chev { transform: rotate(90deg); opacity: 0.9; }
+  details.step.is-thinking .step-ico-brain { color: var(--accent); opacity: 1; animation: stepPulse 1.5s ease-in-out infinite; }
+  details.step.is-thinking > summary, details.step.is-running > summary { color: var(--text-2); }
+  details.step.is-error > summary { color: var(--red); }
+  .step-spinner {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 1.8px solid var(--border-2);
+    border-top-color: var(--accent);
+    animation: stepSpin .75s linear infinite;
+    flex-shrink: 0;
+  }
+  @keyframes stepSpin { to { transform: rotate(360deg); } }
+  @keyframes stepPulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+  .step-body {
+    margin: 5px 0 6px 10px;
+    padding: 8px 12px;
+    border-left: 2px solid var(--border-2);
+    background: var(--surface);
+    border-radius: 0 8px 8px 0;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--text-2);
+    white-space: pre-wrap;
+    max-height: 260px;
+    overflow: auto;
+  }
+  details.step.step-think .step-body {
+    font-family: var(--font);
+    font-size: 12.5px;
+    line-height: 1.6;
+    background: transparent;
+  }
+  .step-meta {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    list-style: none;
-    font-weight: 500;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-3);
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--border);
   }
-  details.step summary::-webkit-details-marker { display: none; }
-  .step-body { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; max-height: 220px; overflow: auto; }
+  .step-meta code { color: var(--text-2); font-weight: 600; }
   .diff-add { color: var(--green); }
   .diff-del { color: var(--red); }
 
@@ -2739,11 +2799,69 @@ function renderKatexSafe(tex, displayMode) {
   }
 }
 
+const STEP_BRAIN_SVG = '<svg class="step-ico step-ico-brain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/><path d="M17.599 6.5a3 3 0 0 0 .399-1.375"/><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"/><path d="M3.477 10.896a4 4 0 0 1 .585-.396"/><path d="M19.938 10.5a4 4 0 0 1 .585.396"/><path d="M6 18a4 4 0 0 1-1.967-.516"/><path d="M19.967 17.484A4 4 0 0 1 18 18"/></svg>';
+const STEP_CHEV_SVG = '<svg class="step-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+const STEP_CMD_SVG = '<svg class="step-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>';
+
+function renderThinkStepHtml(thought, isStreaming) {
+  return '<details class="step step-think' + (isStreaming ? ' is-thinking' : '') + '">' +
+    '<summary>' + STEP_BRAIN_SVG + '<span>Thought process</span>' + STEP_CHEV_SVG + '</summary>' +
+    '<div class="step-body">' + esc(thought || "Thinking...") + '</div>' +
+    '</details>';
+}
+
+function renderCmdSummaryHtml(status) {
+  if (status === "running") {
+    return '<span class="step-spinner" aria-hidden="true"></span><span>Running a command</span>' + STEP_CHEV_SVG;
+  }
+  if (status === "error") {
+    return STEP_CMD_SVG + '<span>Command failed</span>' + STEP_CHEV_SVG;
+  }
+  return STEP_CMD_SVG + '<span>Ran a command</span>' + STEP_CHEV_SVG;
+}
+
+function renderCmdBodyHtml(opts) {
+  const statusLabel = opts.running
+    ? "running..."
+    : (opts.durationMs != null ? opts.durationMs + "ms" : (opts.isError ? "error" : "done"));
+  let out = '<div class="step-meta"><code>' + esc(opts.toolName || "command") + '</code><span>' + esc(statusLabel) + '</span></div>';
+  if (opts.args && Object.keys(opts.args).length > 0 && opts.running) {
+    out += esc(JSON.stringify(opts.args, null, 2));
+  } else if (opts.diff) {
+    out += formatDiffHtml(opts.diff);
+  } else {
+    if (opts.args && Object.keys(opts.args).length > 0) {
+      const cmdPreview = opts.args.command || opts.args.path || opts.args.query || opts.args.url;
+      if (cmdPreview) out += '<div style="color:var(--text-3);margin-bottom:6px">$ ' + esc(String(cmdPreview)) + '</div>';
+    }
+    out += esc(String(opts.content || "").slice(0, 1600));
+  }
+  return out;
+}
+
+function renderMdPreservingOpen(el, md) {
+  const openSet = new Set();
+  el.querySelectorAll("details.step").forEach((d, idx) => {
+    if (d.open) openSet.add(idx);
+  });
+  el.innerHTML = renderMd(md);
+  if (openSet.size > 0) {
+    el.querySelectorAll("details.step").forEach((d, idx) => {
+      if (openSet.has(idx)) d.open = true;
+    });
+  }
+}
+
 function renderMd(md) {
   if (!md) return "";
   const thinks = [];
   let work = md.replace(/<think>([\s\S]*?)<\/think>/gi, (_m, inner) => {
-    thinks.push(inner.trim());
+    thinks.push({ text: inner.trim(), streaming: false });
+    return "\n%%TH_" + (thinks.length - 1) + "%%\n";
+  });
+  // Also fold in-progress unclosed <think> blocks while streaming so thoughts run quietly in the background
+  work = work.replace(/<think>([\s\S]*)$/i, (_m, inner) => {
+    thinks.push({ text: inner.trim(), streaming: true });
     return "\n%%TH_" + (thinks.length - 1) + "%%\n";
   });
   const codes = [];
@@ -2777,7 +2895,8 @@ function renderMd(md) {
     if (/^%%TH_(\d+)%%$/.test(line.trim())) {
       if (inList) { html += "</ul>"; inList = false; }
       const i = Number(line.trim().match(/\d+/)[0]);
-      html += '<details class="step"><summary><span>Thought process</span><span class="tag">reasoning</span></summary><div class="step-body">' + esc(thinks[i]) + '</div></details>';
+      const th = thinks[i] || { text: "", streaming: false };
+      html += renderThinkStepHtml(th.text, th.streaming);
       continue;
     }
     if (/^%%MB_(\d+)%%$/.test(line.trim())) {
@@ -2983,10 +3102,12 @@ function renderActiveThread() {
         if (m.content.trim()) d.appendChild(buildReplyActionsBar(m, idx));
         inner.appendChild(d);
       } else if (m.role === "tool") {
-        const d = document.createElement("details"); d.className = "step";
+        const d = document.createElement("details");
+        d.className = "step step-cmd" + (m.isError ? " is-error" : "");
         if (m.stepId) d.dataset.stepId = m.stepId;
-        const bodyHtml = m.diff ? formatDiffHtml(m.diff) : esc(m.content);
-        d.innerHTML = '<summary><span>' + esc(m.toolName || "tool") + '</span><span class="tag ' + (m.isError ? "red" : "green") + '">' + (m.isError ? "err" : "ok") + '</span></summary><div class="step-body">' + bodyHtml + '</div>';
+        d.innerHTML = '<summary>' + renderCmdSummaryHtml(m.isError ? "error" : "done") + '</summary><div class="step-body">' +
+          renderCmdBodyHtml({ toolName: m.toolName, args: m.toolArgs, durationMs: m.durationMs, content: m.content, diff: m.diff, isError: m.isError, running: false }) +
+          '</div>';
         inner.appendChild(d);
       }
     });
@@ -3748,23 +3869,37 @@ async function sendPrompt(overridePrompt, overrideMode) {
         } else if (ev.type === "text_delta") {
           inner.querySelector(".live-retry-banner")?.remove();
           agentMsg.content += ev.text;
-          proseEl.innerHTML = renderMd(agentMsg.content);
+          renderMdPreservingOpen(proseEl, agentMsg.content);
           sc.scrollTop = sc.scrollHeight;
         } else if (ev.type === "tool_start") {
           activeStepEl = document.createElement("details");
-          activeStepEl.className = "step";
+          activeStepEl.className = "step step-cmd is-running";
           activeStepEl.dataset.stepId = ev.call.id;
-          activeStepEl.innerHTML = '<summary><span>' + esc(ev.call.name) + '</span><span class="tag">running</span></summary><div class="step-body">' + esc(JSON.stringify(ev.call.arguments, null, 2)) + '</div>';
+          activeStepEl.innerHTML = '<summary>' + renderCmdSummaryHtml("running") + '</summary><div class="step-body">' +
+            renderCmdBodyHtml({ toolName: ev.call.name, args: ev.call.arguments, running: true }) +
+            '</div>';
           inner.appendChild(activeStepEl);
           sc.scrollTop = sc.scrollHeight;
         } else if (ev.type === "tool_end") {
           const diff = ev.record.output.metadata?.diff;
-          tab.messages.push({ role: "tool", stepId: ev.record.call.id, toolName: ev.record.call.name, content: ev.record.output.content, diff, isError: ev.record.output.isError });
-          if (activeStepEl) {
-            const tag = activeStepEl.querySelector(".tag");
-            tag.className = "tag " + (ev.record.output.isError ? "red" : "green");
-            tag.textContent = ev.record.durationMs + "ms";
-            activeStepEl.querySelector(".step-body").innerHTML = diff ? formatDiffHtml(diff) : esc(ev.record.output.content.slice(0, 1200));
+          tab.messages.push({ role: "tool", stepId: ev.record.call.id, toolName: ev.record.call.name, toolArgs: ev.record.call.arguments, durationMs: ev.record.durationMs, content: ev.record.output.content, diff, isError: ev.record.output.isError });
+          const stepEl = inner.querySelector('details.step[data-step-id="' + CSS.escape(ev.record.call.id) + '"]') || activeStepEl;
+          if (stepEl) {
+            stepEl.className = "step step-cmd" + (ev.record.output.isError ? " is-error" : "");
+            const sum = stepEl.querySelector("summary");
+            if (sum) sum.innerHTML = renderCmdSummaryHtml(ev.record.output.isError ? "error" : "done");
+            const body = stepEl.querySelector(".step-body");
+            if (body) {
+              body.innerHTML = renderCmdBodyHtml({
+                toolName: ev.record.call.name,
+                args: ev.record.call.arguments,
+                durationMs: ev.record.durationMs,
+                content: ev.record.output.content,
+                diff,
+                isError: ev.record.output.isError,
+                running: false
+              });
+            }
           }
           if (ev.record.call.name === "run_background") loadBgJobs();
           if (ev.record.call.name.startsWith("browser_")) openDrawer("preview");

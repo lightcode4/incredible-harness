@@ -332,13 +332,18 @@ export class OllamaProvider implements LLMProvider {
     const data = (await res.json()) as {
       message?: {
         content?: string;
+        thinking?: string;
         tool_calls?: Array<{ function: { name: string; arguments: Record<string, unknown> } }>;
       };
       prompt_eval_count?: number;
       eval_count?: number;
     };
 
-    const content = data.message?.content ?? "";
+    const rawContent = data.message?.content ?? "";
+    const thinking = data.message?.thinking ?? "";
+    const content = thinking && !rawContent.includes("<think>")
+      ? `<think>${thinking}</think>\n${rawContent}`
+      : rawContent;
     const toolCalls: ToolCall[] = (data.message?.tool_calls ?? []).map((tc, i) => ({
       id: `ollama_tc_${i + 1}`,
       name: tc.function.name,
@@ -376,6 +381,7 @@ export class OllamaProvider implements LLMProvider {
     const decoder = new TextDecoder();
     let buffer = "";
     let content = "";
+    let inThinking = false;
     const toolCalls: ToolCall[] = [];
     let inputTokens = 0;
     let outputTokens = 0;
@@ -393,6 +399,7 @@ export class OllamaProvider implements LLMProvider {
         let parsed: {
           message?: {
             content?: string;
+            thinking?: string;
             tool_calls?: Array<{
               function: { name: string; arguments: Record<string, unknown> };
             }>;
@@ -406,11 +413,30 @@ export class OllamaProvider implements LLMProvider {
           continue;
         }
 
+        if (parsed.message?.thinking) {
+          if (!inThinking) {
+            inThinking = true;
+            content += "<think>";
+            yield { type: "text_delta", text: "<think>" };
+          }
+          content += parsed.message.thinking;
+          yield { type: "text_delta", text: parsed.message.thinking };
+        }
         if (parsed.message?.content) {
+          if (inThinking) {
+            inThinking = false;
+            content += "</think>\n";
+            yield { type: "text_delta", text: "</think>\n" };
+          }
           content += parsed.message.content;
           yield { type: "text_delta", text: parsed.message.content };
         }
         if (parsed.message?.tool_calls) {
+          if (inThinking) {
+            inThinking = false;
+            content += "</think>\n";
+            yield { type: "text_delta", text: "</think>\n" };
+          }
           for (const tc of parsed.message.tool_calls) {
             const call: ToolCall = {
               id: `ollama_tc_${toolCalls.length + 1}`,
@@ -424,6 +450,11 @@ export class OllamaProvider implements LLMProvider {
         if (parsed.prompt_eval_count !== undefined) inputTokens = parsed.prompt_eval_count;
         if (parsed.eval_count !== undefined) outputTokens = parsed.eval_count;
       }
+    }
+    if (inThinking) {
+      inThinking = false;
+      content += "</think>\n";
+      yield { type: "text_delta", text: "</think>\n" };
     }
 
     const usage = { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens };

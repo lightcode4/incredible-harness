@@ -154,6 +154,8 @@ export class OpenAIProvider implements LLMProvider {
       choices?: Array<{
         message?: {
           content?: string | null;
+          reasoning_content?: string | null;
+          reasoning?: string | null;
           tool_calls?: Array<{
             id: string;
             function: { name: string; arguments: string };
@@ -165,7 +167,11 @@ export class OpenAIProvider implements LLMProvider {
     };
 
     const choice = data.choices?.[0];
-    const content = choice?.message?.content ?? "";
+    const reasoning = choice?.message?.reasoning_content ?? choice?.message?.reasoning ?? "";
+    const rawContent = choice?.message?.content ?? "";
+    const content = reasoning && !rawContent.includes("<think>")
+      ? `<think>${reasoning}</think>\n${rawContent}`
+      : rawContent;
     const toolCalls: ToolCall[] = (choice?.message?.tool_calls ?? []).map((tc) => ({
       id: tc.id,
       name: tc.function.name,
@@ -207,6 +213,7 @@ export class OpenAIProvider implements LLMProvider {
     const decoder = new TextDecoder();
     let buffer = "";
     let content = "";
+    let inReasoning = false;
     const partialTools = new Map<number, { id: string; name: string; args: string }>();
     let inputTokens = 0;
     let outputTokens = 0;
@@ -229,6 +236,8 @@ export class OpenAIProvider implements LLMProvider {
           choices?: Array<{
             delta?: {
               content?: string;
+              reasoning_content?: string;
+              reasoning?: string;
               tool_calls?: Array<{
                 index: number;
                 id?: string;
@@ -250,11 +259,31 @@ export class OpenAIProvider implements LLMProvider {
         }
 
         const delta = parsed.choices?.[0]?.delta;
+        const reasoningDelta = delta?.reasoning_content ?? delta?.reasoning;
+        if (reasoningDelta) {
+          if (!inReasoning) {
+            inReasoning = true;
+            content += "<think>";
+            yield { type: "text_delta", text: "<think>" };
+          }
+          content += reasoningDelta;
+          yield { type: "text_delta", text: reasoningDelta };
+        }
         if (delta?.content) {
+          if (inReasoning) {
+            inReasoning = false;
+            content += "</think>\n";
+            yield { type: "text_delta", text: "</think>\n" };
+          }
           content += delta.content;
           yield { type: "text_delta", text: delta.content };
         }
         if (delta?.tool_calls) {
+          if (inReasoning) {
+            inReasoning = false;
+            content += "</think>\n";
+            yield { type: "text_delta", text: "</think>\n" };
+          }
           for (const tc of delta.tool_calls) {
             const existing = partialTools.get(tc.index) ?? {
               id: tc.id ?? `call_${tc.index}`,
@@ -268,6 +297,11 @@ export class OpenAIProvider implements LLMProvider {
           }
         }
       }
+    }
+    if (inReasoning) {
+      inReasoning = false;
+      content += "</think>\n";
+      yield { type: "text_delta", text: "</think>\n" };
     }
 
     const toolCalls: ToolCall[] = Array.from(partialTools.entries())

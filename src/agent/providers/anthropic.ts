@@ -126,6 +126,7 @@ export class AnthropicProvider implements LLMProvider {
 
     const data = (await res.json()) as {
       content?: Array<
+        | { type: "thinking"; thinking?: string }
         | { type: "text"; text: string }
         | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
       >;
@@ -141,7 +142,9 @@ export class AnthropicProvider implements LLMProvider {
     const toolCalls: ToolCall[] = [];
 
     for (const block of data.content ?? []) {
-      if (block.type === "text") {
+      if (block.type === "thinking" && block.thinking) {
+        content += `<think>${block.thinking}</think>\n`;
+      } else if (block.type === "text") {
         content += block.text;
       } else if (block.type === "tool_use") {
         toolCalls.push({
