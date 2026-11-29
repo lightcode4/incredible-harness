@@ -3043,7 +3043,7 @@
     </div>
   </div></div>
 
-  <div class="modal-bg" id="helpBg"><div class="modal" style="padding:16px 18px">
+  <div class="modal-bg" id="helpBg" style="top:42px"><div class="modal" style="padding:16px 18px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
       <strong style="font-size:15px">Keyboard Shortcuts &amp; Slash Commands</strong>
       <button class="ic-btn" onclick="document.getElementById('helpBg').classList.remove('open')">×</button>
@@ -4121,7 +4121,8 @@ function updateCostAndContext() {
   document.getElementById("ctxPct").textContent = pct + "%";
   const orbB = document.getElementById("lcOrbBadge");
   if (orbB) orbB.textContent = pct + "%";
-  document.getElementById("ctxBar").style.width = pct + "%";
+  const ctxBar = document.getElementById("ctxBar");
+  if (ctxBar) ctxBar.style.width = pct + "%";
 }
 
 /* Animated LightCode⁴ Mascot (Lux) perched on LightCode⁴ typing on a glowing laptop */
@@ -5425,7 +5426,7 @@ async function loadRunOverview() {
       '<span style="width:' + ((ov.breakdown.tools / total) * 100) + '%;background:#a78bfa" title="Tools"></span>' +
       '<span style="width:' + ((ov.breakdown.connectors / total) * 100) + '%;background:#34d399" title="Connectors"></span>' +
       '<span style="width:' + ((ov.breakdown.skills / total) * 100) + '%;background:#fbbf24" title="Skills"></span>' +
-      '<span style="width:' + ((ov.breakdown.messages / total) * 100) + '%;background:var(--accent)" title="Messages"></span>';
+      '<span id="ctxBar" style="width:' + ((ov.breakdown.messages / total) * 100) + '%;background:var(--accent)" title="Messages"></span>';
   }
   const cpEl = document.getElementById("checkpointHistoryList");
   const list = cp.checkpoints || [];
