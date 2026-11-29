@@ -3100,6 +3100,45 @@
             <div><h1>Git &amp; Shell</h1><p>Inspect diffs, draft AI commits, and run workspace commands.</p></div>
             <div style="display:flex;gap:8px;align-items:center"><span class="tag green" id="gitBranch">...</span><button class="btn" id="refreshGitBtn">Refresh</button></div>
           </div>
+
+          <!-- Clean GitHub Connect Card (One-Click Code Authorization) -->
+          <div style="margin-bottom:18px" id="gitHubSection">
+            <div style="margin-bottom:10px">
+              <h2 style="margin:0;font-size:19px;font-weight:650;letter-spacing:-0.02em">GitHub</h2>
+              <p style="margin:4px 0 0;font-size:12.5px;color:var(--text-2)">Connect your account: open your repositories in one click, and let the agent push, open pull requests and manage issues.</p>
+            </div>
+            <div class="tm-add-card" id="gitGhSignedOutCard" style="margin-bottom:0;padding:18px 20px;gap:12px">
+              <div>
+                <button type="button" class="btn primary" style="height:38px;padding:0 18px;font-size:13px;font-weight:600;border-radius:10px;display:inline-flex;align-items:center;gap:8px" onclick="openGitHubModalAndStart()">
+                  <svg style="width:15px;height:15px" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.57 2.34 1.12 2.91.85.09-.66.35-1.12.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>
+                  <span>Sign in with GitHub</span>
+                </button>
+              </div>
+              <div style="font-size:12.5px;color:var(--text-2)">Opens GitHub: enter the code shown here and click Authorize. That's it.</div>
+              <div>
+                <button type="button" style="border:none;background:transparent;padding:0;color:var(--text-2);font-size:12.5px;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px" onclick="openGitHubModalToken()">
+                  <span style="font-size:10px;opacity:.75">▸</span>
+                  <span>Use a token instead</span>
+                </button>
+              </div>
+            </div>
+            <div class="tm-add-card" id="gitGhSignedInCard" style="display:none;margin-bottom:0;padding:14px 18px;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+              <div style="display:flex;align-items:center;gap:11px;min-width:0">
+                <span class="sb-acct-av" id="gitGhAvatar" style="width:34px;height:34px"></span>
+                <div style="min-width:0">
+                  <div style="display:flex;align-items:center;gap:7px">
+                    <strong id="gitGhName" style="font-size:13.5px"></strong>
+                    <span class="tag green" style="font-size:10px">Connected</span>
+                  </div>
+                  <div id="gitGhHandle" style="font-family:var(--mono);font-size:11.5px;color:var(--text-3)"></div>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <button type="button" class="btn primary" style="height:32px;padding:0 13px;font-size:12px" onclick="openGitHubModal()">Open Repositories</button>
+                <button type="button" class="btn" style="height:32px;padding:0 11px;font-size:11.5px;color:var(--red)" onclick="document.getElementById('ghSignOutBtn').click()">Sign Out</button>
+              </div>
+            </div>
+          </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
             <div class="card">
               <div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>AI Commit</strong><button class="btn" id="genCommitBtn">Generate</button></div>
@@ -3584,54 +3623,51 @@
 
   <!-- Keyboard Shortcuts Cheat Sheet Modal -->
   <!-- GitHub Account Sign-In & Repositories Modal -->
-  <div class="modal-bg" id="ghModalBg"><div class="modal" style="padding:18px 20px;width:520px;max-width:94vw">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-      <div style="display:flex;align-items:center;gap:9px">
-        <span class="pv-logo" style="background:rgba(148,163,184,.16);color:var(--text)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.57 2.34 1.12 2.91.85.09-.66.35-1.12.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg></span>
-        <div>
-          <strong style="font-size:15px">GitHub Account</strong>
-          <div style="font-size:11.5px;color:var(--text-3)">Sign in to browse/clone repos, create PRs, and publish Gists</div>
-        </div>
+  <div class="modal-bg" id="ghModalBg"><div class="modal" style="padding:22px 24px;width:540px;max-width:94vw">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px">
+      <div>
+        <strong style="font-size:19px;font-weight:650;letter-spacing:-0.02em;display:block">GitHub</strong>
+        <div style="font-size:12.5px;color:var(--text-2);margin-top:4px;line-height:1.45">Connect your account: open your repositories in one click, and let the agent push, open pull requests and manage issues.</div>
       </div>
       <button class="ic-btn" type="button" onclick="document.getElementById('ghModalBg').classList.remove('open')">✕</button>
     </div>
 
-    <!-- Signed-out view -->
+    <!-- Signed-out view (Clean, Zero-Clutter One-Click Code Auth) -->
     <div id="ghSignedOutPane" style="display:flex;flex-direction:column;gap:12px">
-      <div class="seg" id="ghLoginModeSeg" style="align-self:flex-start">
-        <button type="button" class="active" data-ghmode="device" onclick="switchGhLoginMode('device')">Authorize in Browser (Code)</button>
-        <button type="button" data-ghmode="token" onclick="switchGhLoginMode('token')">Personal Access Token</button>
-      </div>
-
-      <!-- Mode 1 (Default): GitHub Device Code Authorization -->
-      <div id="ghPaneDevice" style="display:flex;flex-direction:column;gap:10px">
-        <!-- Saved Client ID 1-line bar (shown once configured) -->
-        <div id="ghClientIdSavedRow" style="display:none;align-items:center;justify-content:space-between;gap:8px;padding:7px 11px;border-radius:9px;background:var(--bg-elev);border:1px solid var(--border);font-size:11.5px">
-          <span style="color:var(--green)">✓ OAuth App ready <span id="ghClientIdHintText" style="font-family:var(--mono);color:var(--text-3)"></span></span>
-          <button type="button" class="btn" style="padding:2px 8px;font-size:11px" onclick="toggleGhClientIdEditor(true)">Change</button>
+      <div class="tm-add-card" style="margin-bottom:0;padding:18px 18px;gap:12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <button class="btn primary" id="ghStartDeviceBtn" type="button" style="height:38px;padding:0 18px;font-size:13px;font-weight:600;border-radius:10px;display:inline-flex;align-items:center;gap:8px">
+            <svg style="width:15px;height:15px" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.57 2.34 1.12 2.91.85.09-.66.35-1.12.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>
+            <span>Sign in with GitHub</span>
+          </button>
+          <span id="ghClientIdSavedRow" style="display:none;align-items:center;gap:6px;font-size:11px;color:var(--text-3)">
+            <span style="color:var(--green)">✓</span>
+            <span id="ghClientIdHintText" style="font-family:var(--mono)"></span>
+            <button type="button" style="border:none;background:transparent;color:var(--text-2);font-size:11px;cursor:pointer;text-decoration:underline;padding:0" onclick="toggleGhClientIdEditor(true)">Change</button>
+          </span>
         </div>
 
-        <!-- One-time OAuth App Client ID setup (auto-hidden once saved) -->
-        <div id="ghClientIdSetupBox" style="display:flex;flex-direction:column;gap:8px;padding:11px 13px;border-radius:11px;background:var(--bg-elev);border:1px solid var(--border)">
+        <div style="font-size:12.5px;color:var(--text-2)">Opens GitHub: enter the code shown here and click Authorize. That's it.</div>
+
+        <!-- Inline one-time Client ID prompt (hidden by default; opens smoothly only if needed) -->
+        <div id="ghClientIdSetupBox" style="display:none;flex-direction:column;gap:8px;padding:11px 13px;border-radius:10px;background:var(--bg-elev);border:1px solid var(--border)">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-            <strong style="font-size:12px;color:var(--text)">One-time GitHub OAuth App Client ID</strong>
+            <strong style="font-size:12px;color:var(--text)">One-time GitHub OAuth Client ID</strong>
             <a class="ap-getkey-link" href="https://github.com/settings/applications/new?oauth_application[name]=LightCode4&oauth_application[url]=http://127.0.0.1:4310&oauth_application[callback_url]=http://127.0.0.1:4310" target="_blank" rel="noopener">Create free OAuth App ↗</a>
           </div>
           <div style="font-size:11px;color:var(--text-3);line-height:1.45">
-            On GitHub, check <strong>Enable Device Flow</strong> and paste your public Client ID (<code>Ov23...</code>) once — LightCode⁴ remembers it for all future 1-click code logins.
+            Check <strong>Enable Device Flow</strong> on GitHub, paste your public Client ID (<code>Ov23...</code>) once, and click <strong>Continue</strong>.
           </div>
-          <input class="inp mono" id="ghClientIdInput" placeholder="Paste Client ID (e.g. Ov23li...)" style="font-size:12px" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('ghStartDeviceBtn').click();}" />
+          <div style="display:flex;gap:6px">
+            <input class="inp mono" id="ghClientIdInput" placeholder="Paste Client ID (e.g. Ov23li...)" style="flex:1;font-size:12px" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('ghStartDeviceBtn').click();}" />
+            <button type="button" class="btn primary" style="padding:0 13px;font-size:12px" onclick="document.getElementById('ghStartDeviceBtn').click()">Continue</button>
+          </div>
         </div>
 
-        <button class="btn primary" id="ghStartDeviceBtn" type="button" style="height:38px;justify-content:center;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:8px">
-          <svg style="width:15px;height:15px" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.57 2.34 1.12 2.91.85.09-.66.35-1.12.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>
-          <span>Generate Authorization Code</span>
-        </button>
-
         <!-- Big Prominent Generated Code Card -->
-        <div id="ghDeviceBox" style="display:none;flex-direction:column;gap:12px;padding:16px;border-radius:13px;background:linear-gradient(180deg, rgba(223,189,105,0.07) 0%, var(--bg-elev) 60%);border:1px solid var(--accent)">
+        <div id="ghDeviceBox" style="display:none;flex-direction:column;gap:12px;padding:16px;border-radius:12px;background:linear-gradient(180deg, rgba(223,189,105,0.08) 0%, var(--bg-elev) 60%);border:1px solid var(--accent)">
           <div style="text-align:center">
-            <div style="font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--text-3);font-weight:600;margin-bottom:6px">Your One-Time Authorization Code</div>
+            <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;color:var(--text-3);font-weight:600;margin-bottom:6px">Enter this code on GitHub</div>
             <div id="ghDeviceCode" style="font-family:var(--mono);font-size:28px;font-weight:700;letter-spacing:.22em;color:var(--accent);padding:10px 14px;border-radius:10px;background:var(--bg);border:1px solid var(--border-strong);user-select:all"></div>
           </div>
           <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
@@ -3647,19 +3683,25 @@
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- Mode 2: Personal Access Token / CLI / Env -->
-      <div id="ghPaneToken" style="display:none;flex-direction:column;gap:10px">
-        <div style="display:flex;gap:7px;flex-wrap:wrap">
-          <a class="btn primary" href="https://github.com/settings/tokens/new?description=LightCode4&scopes=repo,read:user,gist" target="_blank" rel="noopener" style="text-decoration:none">1. Open GitHub Token Page ↗</a>
-          <button class="btn" id="ghImportCliBtn" type="button" style="display:none">Import from gh CLI</button>
-          <button class="btn" id="ghImportEnvBtn" type="button" style="display:none">Import GITHUB_TOKEN</button>
-        </div>
-        <div style="display:flex;gap:6px">
-          <input class="inp mono" id="ghTokenInput" type="password" placeholder="2. Paste GitHub token (ghp_... or github_pat_...)" style="flex:1" />
-          <button class="btn primary" id="ghSignInBtn" type="button">Sign In</button>
-        </div>
+        <!-- Subtle collapsible "Use a token instead" -->
+        <details id="ghTokenDetails" style="margin-top:2px">
+          <summary style="cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-2);user-select:none">
+            <span style="font-size:10px;opacity:.75">▸</span>
+            <span>Use a token instead</span>
+          </summary>
+          <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--border)">
+            <div style="display:flex;gap:7px;flex-wrap:wrap">
+              <a class="btn" href="https://github.com/settings/tokens/new?description=LightCode4&scopes=repo,read:user,gist" target="_blank" rel="noopener" style="text-decoration:none;font-size:11.5px">1. Open GitHub Token Page ↗</a>
+              <button class="btn" id="ghImportCliBtn" type="button" style="display:none;font-size:11.5px">Import from gh CLI</button>
+              <button class="btn" id="ghImportEnvBtn" type="button" style="display:none;font-size:11.5px">Import GITHUB_TOKEN</button>
+            </div>
+            <div style="display:flex;gap:6px">
+              <input class="inp mono" id="ghTokenInput" type="password" placeholder="2. Paste GitHub token (ghp_... or github_pat_...)" style="flex:1" />
+              <button class="btn primary" id="ghSignInBtn" type="button">Sign In</button>
+            </div>
+          </div>
+        </details>
       </div>
 
       <div id="ghAuthMsg" style="font-size:11.5px;color:var(--text-2)"></div>
@@ -8419,12 +8461,27 @@ function applyGitHubUi(status) {
   const hintTxt = document.getElementById("ghClientIdHintText");
   if (savedRow && setupBox) {
     if (status?.hasOAuthClientId) {
-      savedRow.style.display = "flex";
+      savedRow.style.display = "inline-flex";
       setupBox.style.display = "none";
-      if (hintTxt) hintTxt.textContent = status.oauthClientIdHint ? ("(" + status.oauthClientIdHint + ")") : "";
+      if (hintTxt) hintTxt.textContent = status.oauthClientIdHint || "";
     } else {
       savedRow.style.display = "none";
-      setupBox.style.display = "flex";
+      setupBox.style.display = "none";
+    }
+  }
+
+  const gitOut = document.getElementById("gitGhSignedOutCard");
+  const gitIn = document.getElementById("gitGhSignedInCard");
+  if (gitOut && gitIn) {
+    if (ghCurrentUser) {
+      gitOut.style.display = "none";
+      gitIn.style.display = "flex";
+      document.getElementById("gitGhAvatar").innerHTML = avEl.innerHTML;
+      document.getElementById("gitGhName").textContent = ghCurrentUser.name || ghCurrentUser.login;
+      document.getElementById("gitGhHandle").textContent = "@" + ghCurrentUser.login + (status.tokenHint ? (" · " + status.tokenHint) : "");
+    } else {
+      gitOut.style.display = "flex";
+      gitIn.style.display = "none";
     }
   }
 
@@ -8546,19 +8603,26 @@ let ghDeviceExpiresAt = 0;
 let ghActiveDeviceCode = "";
 let ghActiveVerificationUri = "https://github.com/login/device";
 
-window.switchGhLoginMode = mode => {
-  const isToken = mode === "token";
-  document.querySelectorAll("#ghLoginModeSeg button").forEach(b => {
-    b.classList.toggle("active", b.dataset.ghmode === (isToken ? "token" : "device"));
-  });
-  document.getElementById("ghPaneDevice").style.display = isToken ? "none" : "flex";
-  document.getElementById("ghPaneToken").style.display = isToken ? "flex" : "none";
+window.openGitHubModalAndStart = async () => {
+  await openGitHubModal();
+  const det = document.getElementById("ghTokenDetails");
+  if (det) det.open = false;
+  if (!ghCurrentUser) {
+    document.getElementById("ghStartDeviceBtn")?.click();
+  }
+};
+
+window.openGitHubModalToken = async () => {
+  await openGitHubModal();
+  const det = document.getElementById("ghTokenDetails");
+  if (det) det.open = true;
+  setTimeout(() => document.getElementById("ghTokenInput")?.focus(), 40);
 };
 
 window.toggleGhClientIdEditor = show => {
   const savedRow = document.getElementById("ghClientIdSavedRow");
   const setupBox = document.getElementById("ghClientIdSetupBox");
-  if (savedRow) savedRow.style.display = show ? "none" : "flex";
+  if (savedRow && show) savedRow.style.display = "none";
   if (setupBox) setupBox.style.display = show ? "flex" : "none";
   if (show) setTimeout(() => document.getElementById("ghClientIdInput")?.focus(), 30);
 };
@@ -8625,7 +8689,8 @@ document.getElementById("ghStartDeviceBtn").onclick = async () => {
     document.getElementById("ghDeviceBox").style.display = "flex";
     document.getElementById("ghDeviceCode").textContent = r.userCode;
     document.getElementById("ghDeviceLink").href = ghActiveVerificationUri;
-    document.getElementById("ghDevicePollStatus").textContent = "Waiting for GitHub authorization...";
+    try { await navigator.clipboard.writeText(r.userCode); } catch {}
+    document.getElementById("ghDevicePollStatus").textContent = "Code copied — enter it on GitHub and click Authorize...";
 
     // Live countdown timer
     ghDeviceExpiresAt = Date.now() + ((r.expiresIn || 900) * 1000);
