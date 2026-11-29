@@ -569,7 +569,7 @@ export class LocalGgufProvider implements LLMProvider {
         });
 
         const baseUrl = `http://127.0.0.1:${port}`;
-        const deadline = Date.now() + (this.options.startupTimeoutMs ?? 30_000);
+        const deadline = Date.now() + (this.options.startupTimeoutMs ?? 60_000);
 
         while (Date.now() < deadline) {
           if (this.proc.exitCode !== null) {
@@ -788,16 +788,27 @@ export async function discoverLocalModelFiles(
   }
   await scanOllama(ollamaRoot, []);
 
-  // 2. LM Studio & common GGUF model folders
-  const ggufRoots: Array<{ dir: string; source: LocalModelEntry["source"] }> = [
+  // 2. LM Studio & common GGUF model folders (deduplicated for case-insensitive macOS APFS)
+  const ggufRoots: Array<{ dir: string; source: LocalModelEntry["source"]; depth?: number }> = [
     { dir: path.join(home, ".lmstudio", "models"), source: "lmstudio" },
     { dir: path.join(home, ".cache", "lm-studio", "models"), source: "lmstudio" },
     { dir: path.join(home, "models"), source: "gguf-file" },
+    { dir: path.join(home, "Models"), source: "gguf-file" },
+    { dir: path.join(home, "Downloads"), source: "gguf-file", depth: 2 },
     ...extraDirs.map((dir) => ({ dir: path.resolve(dir), source: "gguf-file" as const })),
   ];
 
-  for (const { dir, source } of ggufRoots) {
-    entries.push(...(await walkForGguf(dir, source)));
+  const seenGguf = new Set<string>();
+  for (const { dir, source, depth } of ggufRoots) {
+    for (const item of await walkForGguf(dir, source, depth ?? 4)) {
+      const key = process.platform === "darwin"
+        ? (item.path ?? item.id).toLowerCase()
+        : (item.path ?? item.id);
+      if (!seenGguf.has(key)) {
+        seenGguf.add(key);
+        entries.push(item);
+      }
+    }
   }
 
   // 3. HuggingFace hub cache (~/.cache/huggingface/hub/models--<org>--<repo>)

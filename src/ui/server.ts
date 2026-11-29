@@ -1860,12 +1860,89 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      if (req.method === "POST" && url.pathname === "/api/workspace/browse") {
-        if (process.platform !== "darwin") {
-          sendJson(res, 200, { ok: false, error: "Native folder picker is macOS-only; type a folder path instead." });
+      const expandHome = (p: string): string =>
+        p.startsWith("~/") || p === "~" ? path.join(os.homedir(), p.slice(1)) : p;
+
+      if (req.method === "GET" && url.pathname === "/api/fs/browse") {
+        const rawDir = (url.searchParams.get("dir") ?? "").trim();
+        const kind = url.searchParams.get("kind") === "folder" ? "folder" : "file";
+        const extFilter = (url.searchParams.get("ext") ?? (kind === "file" ? ".gguf" : "")).toLowerCase();
+        const home = os.homedir();
+        const candidates = [
+          rawDir ? expandHome(rawDir) : "",
+          path.join(home, "Models"),
+          path.join(home, "models"),
+          home,
+        ].filter(Boolean);
+        let targetDir = home;
+        for (const c of candidates) {
+          try {
+            const st = await stat(path.resolve(c));
+            if (st.isDirectory()) {
+              targetDir = path.resolve(c);
+              break;
+            }
+          } catch {}
+        }
+
+        const items: Array<{ name: string; path: string; isDir: boolean; sizeBytes?: number }> = [];
+        try {
+          const dirents = await readdir(targetDir, { withFileTypes: true });
+          for (const d of dirents) {
+            if (d.name.startsWith(".") && d.name !== ".ollama" && d.name !== ".lmstudio") continue;
+            const full = path.join(targetDir, d.name);
+            if (d.isDirectory()) {
+              items.push({ name: d.name, path: full, isDir: true });
+            } else if (kind === "file" && (!extFilter || d.name.toLowerCase().endsWith(extFilter))) {
+              let sizeBytes = 0;
+              try { sizeBytes = (await stat(full)).size; } catch {}
+              items.push({ name: d.name, path: full, isDir: false, sizeBytes });
+            }
+          }
+        } catch (err) {
+          sendJson(res, 200, {
+            ok: false,
+            dir: targetDir,
+            parent: path.dirname(targetDir),
+            items: [],
+            error: err instanceof Error ? err.message : "Cannot read directory",
+          });
           return;
         }
-        const picked = await new Promise<{ ok: boolean; path?: string; cancelled?: boolean; error?: string }>((resolve) => {
+        items.sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name)));
+
+        const shortcuts: Array<{ label: string; path: string }> = [];
+        for (const [label, p] of [
+          ["Home", home],
+          ["Models", path.join(home, "Models")],
+          ["models", path.join(home, "models")],
+          ["Downloads", path.join(home, "Downloads")],
+          ["Workspace", workspaceDir],
+          ["Volumes", "/Volumes"],
+        ] as const) {
+          try {
+            if ((await stat(p)).isDirectory() && !shortcuts.some((s) => s.path.toLowerCase() === p.toLowerCase())) {
+              shortcuts.push({ label, path: p });
+            }
+          } catch {}
+        }
+
+        sendJson(res, 200, {
+          ok: true,
+          dir: targetDir,
+          parent: path.dirname(targetDir) !== targetDir ? path.dirname(targetDir) : null,
+          shortcuts,
+          items,
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/workspace/browse") {
+        if (process.platform !== "darwin") {
+          sendJson(res, 200, { ok: false, fallbackToModal: true, error: "Opened built-in folder browser." });
+          return;
+        }
+        const picked = await new Promise<{ ok: boolean; path?: string; cancelled?: boolean; fallbackToModal?: boolean; error?: string }>((resolve) => {
           execFile(
             "osascript",
             ["-e", 'POSIX path of (choose folder with prompt "Choose your LightCode⁴ workspace folder")'],
@@ -1876,7 +1953,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 if (msg.includes("-128") || msg.toLowerCase().includes("cancel")) {
                   resolve({ ok: true, cancelled: true });
                 } else {
-                  resolve({ ok: false, error: msg.trim() || "Folder picker failed" });
+                  resolve({ ok: false, fallbackToModal: true, error: "Native Finder dialog unavailable in this session." });
                 }
                 return;
               }
@@ -2172,9 +2249,6 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         await mkdir(path.dirname(localPathsFile), { recursive: true });
         await writeFile(localPathsFile, JSON.stringify(data, null, 2), "utf8");
       };
-      const expandHome = (p: string): string =>
-        p.startsWith("~/") || p === "~" ? path.join(os.homedir(), p.slice(1)) : p;
-
       if (req.method === "GET" && url.pathname === "/api/models") {
         const saved = await loadLocalModelPaths();
         const extraDirs = [...(options.modelsDirs ?? []), ...saved.folders];
@@ -2244,21 +2318,21 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const body = await readJsonBody<{ kind?: "file" | "folder" }>(req);
         const kind = body.kind === "folder" ? "folder" : "file";
         if (process.platform !== "darwin") {
-          sendJson(res, 200, { ok: false, error: "Native picker is macOS-only; paste a path in the field instead." });
+          sendJson(res, 200, { ok: false, fallbackToModal: true, error: "Opened built-in hard drive browser." });
           return;
         }
         const script =
           kind === "folder"
             ? 'POSIX path of (choose folder with prompt "Select a folder on your hard drive containing local models")'
             : 'POSIX path of (choose file with prompt "Select a local model (.gguf) from your hard drive")';
-        const picked = await new Promise<{ ok: boolean; path?: string; cancelled?: boolean; error?: string }>((resolve) => {
+        const picked = await new Promise<{ ok: boolean; path?: string; cancelled?: boolean; fallbackToModal?: boolean; error?: string }>((resolve) => {
           execFile("osascript", ["-e", script], { timeout: 120_000 }, (err, stdout, stderr) => {
             if (err) {
               const msg = String(stderr || err.message || "");
               if (msg.includes("-128") || msg.toLowerCase().includes("cancel")) {
                 resolve({ ok: true, cancelled: true });
               } else {
-                resolve({ ok: false, error: msg.trim() || "Picker failed" });
+                resolve({ ok: false, fallbackToModal: true, error: "Native Finder dialog unavailable in this session; using built-in drive browser." });
               }
               return;
             }
@@ -2326,6 +2400,52 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (req.method === "POST" && url.pathname === "/api/models/unload") {
         sendJson(res, 200, { unloaded: unloadWarmGguf() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/test") {
+        const body = await readJsonBody<{
+          modelPath?: string;
+          provider?: string;
+          model?: string;
+          prompt?: string;
+        }>(req);
+        const started = Date.now();
+        try {
+          const prov = await resolveChatProvider({
+            provider: body.modelPath ? "gguf" : (body.provider || "ollama"),
+            model: body.model,
+            modelPath: body.modelPath,
+            promptTools: false,
+          });
+          const resp = await prov.complete({
+            model: body.model || prov.defaultModel,
+            systemPrompt: "You are running a quick health check. Answer concisely.",
+            messages: [{ role: "user", content: body.prompt?.trim() || "Reply with exactly: OK" }],
+            tools: [],
+            maxTokens: 32,
+            temperature: 0,
+          });
+          const latencyMs = Math.max(1, Date.now() - started);
+          const outTok = resp.usage?.outputTokens || Math.max(1, Math.ceil((resp.content || "").length / 4));
+          const tokensPerSec = Number((outTok / (latencyMs / 1000)).toFixed(1));
+          sendJson(res, 200, {
+            ok: true,
+            model: body.modelPath ? path.basename(body.modelPath) : (body.model || prov.defaultModel),
+            modelPath: body.modelPath,
+            reply: (resp.content || "").trim().slice(0, 200),
+            latencyMs,
+            outputTokens: outTok,
+            tokensPerSec,
+            warm: Boolean(warmGguf),
+          });
+        } catch (err) {
+          sendJson(res, 200, {
+            ok: false,
+            latencyMs: Date.now() - started,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
         return;
       }
 

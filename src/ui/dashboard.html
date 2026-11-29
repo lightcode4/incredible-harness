@@ -3491,8 +3491,30 @@
   <div class="modal-bg" id="wsBg"><div class="modal" style="padding:16px">
     <div style="font-weight:600;font-size:15px;margin-bottom:4px">Switch Workspace Folder</div>
     <div style="font-size:11.5px;color:var(--text-3);margin-bottom:10px">Reads and edits stay strictly inside the active folder unless you switch or open a parallel git worktree.</div>
-    <div style="display:flex;gap:8px;margin-bottom:10px"><input class="inp mono" id="wsInput" style="flex:1" placeholder="/path/to/project" /><button class="btn" id="wsBrowseBtn" type="button" title="Choose a folder in Finder">Browse…</button><button class="btn primary" id="wsGoBtn">Open</button></div>
+    <div style="display:flex;gap:8px;margin-bottom:10px"><input class="inp mono" id="wsInput" style="flex:1" placeholder="/path/to/project" /><button class="btn" id="wsBrowseBtn" type="button" title="Choose a folder">Browse…</button><button class="btn primary" id="wsGoBtn">Open</button></div>
     <div id="recentWs" style="display:flex;flex-direction:column;gap:4px"></div>
+  </div></div>
+
+  <!-- Built-in Hard Drive Browser Modal (Zero osascript XPC errors!) -->
+  <div class="modal-bg" id="fsBrowserBg"><div class="modal" style="padding:16px 18px;width:580px;max-width:94vw">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <strong id="fsBrowserTitle" style="font-size:15px">Browse Hard Drive</strong>
+      <button class="ic-btn" type="button" onclick="document.getElementById('fsBrowserBg').classList.remove('open')">×</button>
+    </div>
+    <div id="fsShortcuts" style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px"></div>
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">
+      <button class="btn" id="fsUpBtn" type="button" style="padding:4px 9px;font-size:11.5px">↑ Up</button>
+      <input class="inp mono" id="fsCurrentDir" style="flex:1;font-size:11.5px;padding:5px 8px" />
+      <button class="btn" id="fsGoDirBtn" type="button" style="padding:4px 9px;font-size:11.5px">Go</button>
+    </div>
+    <div id="fsList" style="max-height:300px;overflow-y:auto;border:1px solid var(--border);border-radius:9px;padding:6px;display:flex;flex-direction:column;gap:3px"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">
+      <span id="fsStatus" style="font-size:11.5px;color:var(--text-3)"></span>
+      <div style="display:flex;gap:6px">
+        <button class="btn" type="button" onclick="document.getElementById('fsBrowserBg').classList.remove('open')">Cancel</button>
+        <button class="btn primary" id="fsSelectFolderBtn" type="button" style="display:none">Select This Folder</button>
+      </div>
+    </div>
   </div></div>
 
   <!-- Project Create/Edit Modal -->
@@ -7620,28 +7642,141 @@ function showLocalPathStatus(msg, isErr) {
   el.textContent = msg;
 }
 
+let fsBrowserCtx = { kind: "file", ext: ".gguf", onSelect: null, dir: "", parent: null };
+
+window.openFsBrowser = async (opts) => {
+  fsBrowserCtx = {
+    kind: opts.kind || "file",
+    ext: opts.ext ?? (opts.kind === "folder" ? "" : ".gguf"),
+    onSelect: opts.onSelect || null,
+    dir: opts.dir || "",
+    parent: null,
+  };
+  document.getElementById("fsBrowserTitle").textContent =
+    opts.title || (fsBrowserCtx.kind === "folder" ? "Choose Folder on Hard Drive" : "Select Local Model (.gguf)");
+  document.getElementById("fsSelectFolderBtn").style.display = fsBrowserCtx.kind === "folder" ? "inline-flex" : "none";
+  document.getElementById("fsBrowserBg").classList.add("open");
+  await loadFsBrowserDir(fsBrowserCtx.dir);
+};
+
+async function loadFsBrowserDir(dir) {
+  const listEl = document.getElementById("fsList");
+  const statusEl = document.getElementById("fsStatus");
+  listEl.innerHTML = '<div style="padding:10px;font-size:12px;color:var(--text-3)">Loading…</div>';
+  const qs = new URLSearchParams({ kind: fsBrowserCtx.kind, ext: fsBrowserCtx.ext || "" });
+  if (dir) qs.set("dir", dir);
+  const d = await fetch("/api/fs/browse?" + qs.toString()).then(r => r.json()).catch(e => ({ ok: false, error: String(e) }));
+  if (!d.ok && d.error) {
+    statusEl.textContent = d.error;
+    listEl.innerHTML = '<div style="padding:10px;font-size:12px;color:var(--red)">' + esc(d.error) + '</div>';
+    return;
+  }
+  fsBrowserCtx.dir = d.dir || dir;
+  fsBrowserCtx.parent = d.parent || null;
+  document.getElementById("fsCurrentDir").value = fsBrowserCtx.dir;
+  document.getElementById("fsUpBtn").disabled = !fsBrowserCtx.parent;
+  document.getElementById("fsShortcuts").innerHTML = (d.shortcuts || []).map(s =>
+    '<button type="button" class="btn" style="padding:2px 8px;font-size:11px" onclick="loadFsBrowserDir(' + jarg(s.path) + ')">' + esc(s.label) + '</button>'
+  ).join("");
+  const items = d.items || [];
+  statusEl.textContent = items.length + " item(s)";
+  listEl.innerHTML = items.length
+    ? items.map(it =>
+        it.isDir
+          ? '<div class="pal-row" onclick="loadFsBrowserDir(' + jarg(it.path) + ')"><span>📁 ' + esc(it.name) + '</span><span class="kbd">Open</span></div>'
+          : '<div class="pal-row" onclick="pickFsFile(' + jarg(it.path) + ')"><span>🧠 ' + esc(it.name) + '</span><span class="mono" style="font-size:11px;color:var(--text-3)">' + (it.sizeBytes ? fmtB(it.sizeBytes) : '') + '</span></div>'
+      ).join("")
+    : '<div style="padding:12px;font-size:12px;color:var(--text-3)">' + (fsBrowserCtx.kind === "file" ? 'No .gguf files in this folder. Click a subfolder or shortcut above.' : 'No subfolders here — click "Select This Folder" to use this folder.') + '</div>';
+}
+window.loadFsBrowserDir = loadFsBrowserDir;
+window.pickFsFile = async p => {
+  document.getElementById("fsBrowserBg").classList.remove("open");
+  if (fsBrowserCtx.onSelect) await fsBrowserCtx.onSelect(p);
+};
+document.getElementById("fsUpBtn").onclick = () => { if (fsBrowserCtx.parent) loadFsBrowserDir(fsBrowserCtx.parent); };
+document.getElementById("fsGoDirBtn").onclick = () => { const v = document.getElementById("fsCurrentDir").value.trim(); if (v) loadFsBrowserDir(v); };
+document.getElementById("fsCurrentDir").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); document.getElementById("fsGoDirBtn").click(); } });
+document.getElementById("fsSelectFolderBtn").onclick = async () => {
+  document.getElementById("fsBrowserBg").classList.remove("open");
+  if (fsBrowserCtx.onSelect && fsBrowserCtx.dir) await fsBrowserCtx.onSelect(fsBrowserCtx.dir);
+};
+document.getElementById("fsBrowserBg").onclick = e => { if (e.target.id === "fsBrowserBg") e.target.classList.remove("open"); };
+
 window.browseLocalModel = async (kind) => {
   const btn = document.getElementById(kind === "folder" ? "browseFolderBtn" : "browseGgufBtn");
   const orig = btn.textContent;
-  btn.disabled = true; btn.textContent = "Opening Finder...";
+  btn.disabled = true; btn.textContent = "Opening…";
+  const addChosenPath = async (chosenPath) => {
+    const r = await fetch("/api/models/local-paths", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "add", path: chosenPath }),
+    }).then(x => x.json());
+    if (!r.ok) {
+      showLocalPathStatus(r.error || "Could not add path.", true);
+      return;
+    }
+    await loadModels();
+    showLocalPathStatus("Added " + (r.kind === "folder" ? "folder" : "model") + ": " + (r.name || r.path) + " — ready to test & use!", false);
+  };
   try {
     const r = await fetch("/api/models/browse", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ kind }),
     }).then(x => x.json());
-    if (!r.ok) {
+    if (!r.ok && r.fallbackToModal) {
+      showLocalPathStatus("", false);
+      await openFsBrowser({
+        kind,
+        ext: kind === "folder" ? "" : ".gguf",
+        title: kind === "folder" ? "Add Local Models Folder" : "Select Local Model (.gguf)",
+        onSelect: addChosenPath,
+      });
+    } else if (!r.ok) {
       showLocalPathStatus(r.error || "Could not open picker.", true);
     } else if (!r.cancelled && r.path) {
       await loadModels();
       if (kind === "file") {
-        showLocalPathStatus("Added from hard drive: " + r.name + " — ready to use!", false);
+        showLocalPathStatus("Added from hard drive: " + r.name + " — ready to test & use!", false);
       } else {
         showLocalPathStatus("Added folder: " + r.path, false);
       }
     }
   } finally {
     btn.disabled = false; btn.textContent = orig;
+  }
+};
+
+window.testLocalModel = async (opts, btnEl, statusElId) => {
+  const statusEl = document.getElementById(statusElId);
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Testing…"; }
+  if (statusEl) { statusEl.style.display = "block"; statusEl.style.color = "var(--text-3)"; statusEl.textContent = "Loading model & running test prompt…"; }
+  try {
+    const r = await fetch("/api/models/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(opts),
+    }).then(x => x.json());
+    if (r.ok) {
+      if (statusEl) {
+        statusEl.style.color = "var(--green)";
+        statusEl.textContent = "✓ Working · " + r.latencyMs + "ms · " + r.tokensPerSec + " tok/s · Reply: \"" + (r.reply || "OK").slice(0, 80) + "\"";
+      }
+      if (r.warm) document.getElementById("warmInfo").textContent = "Warm: " + r.model;
+    } else {
+      if (statusEl) {
+        statusEl.style.color = "var(--red)";
+        statusEl.textContent = "✗ Failed (" + (r.latencyMs || 0) + "ms): " + (r.error || "Unknown error");
+      }
+    }
+  } catch (err) {
+    if (statusEl) {
+      statusEl.style.color = "var(--red)";
+      statusEl.textContent = "✗ Error: " + String(err);
+    }
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = "Test"; }
   }
 };
 
@@ -7706,32 +7841,42 @@ async function loadModels() {
   const activeMod = document.getElementById("modelInput")?.value || "";
   const have = new Set((d.files || []).map(f => f.id.toLowerCase()));
 
-  document.getElementById("localFilesGrid").innerHTML = (d.files || []).map(f => {
+  document.getElementById("localFilesGrid").innerHTML = (d.files || []).map((f, idx) => {
     const isGguf = f.source === "gguf-file" || f.source === "lmstudio";
     const isOllama = f.source === "ollama";
     const isSelected = (isGguf && activeProv === "gguf" && activeMod === f.path) || (isOllama && activeProv === "ollama" && activeMod === f.id);
     const srcLabel = f.pinned ? "Hard Drive" : f.source === "gguf-file" ? "GGUF" : f.source;
+    const statusId = "lmTestStatus_" + idx;
+    const testBtn = isGguf
+      ? '<button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="testLocalModel({modelPath:' + jarg(f.path) + '},this,' + jarg(statusId) + ')">Test</button>'
+      : isOllama
+        ? '<button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="testLocalModel({provider:\'ollama\',model:' + jarg(f.id) + '},this,' + jarg(statusId) + ')">Test</button>'
+        : '';
     const useBtn = isGguf
       ? '<button type="button" class="btn ' + (isSelected ? '' : 'primary') + '" style="padding:4px 11px;font-size:11.5px" onclick="useGguf(' + jarg(f.path) + ')">' + (isSelected ? 'Active' : 'Use') + '</button>'
       : isOllama
         ? '<button type="button" class="btn ' + (isSelected ? '' : 'primary') + '" style="padding:4px 11px;font-size:11.5px" onclick="selectModelChoice(\'ollama\',' + jarg(f.id) + ',\'\')">' + (isSelected ? 'Active' : 'Use') + '</button>'
         : '<span class="tag">' + esc(srcLabel) + '</span>';
-    return '<div class="lm-row">' +
-      '<div class="pv-left">' +
-        '<span class="pv-logo" style="background:var(--accent-soft);color:var(--accent)">' + LOCAL_DRIVE_SVG + '</span>' +
-        '<div style="min-width:0">' +
-          '<div style="display:flex;align-items:center;gap:7px">' +
-            '<span class="pv-title" style="overflow:hidden;text-overflow:ellipsis">' + esc(f.id) + '</span>' +
-            '<span class="tag" style="font-size:10px">' + esc(srcLabel) + '</span>' +
-            (f.sizeBytes ? '<span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">' + fmtB(f.sizeBytes) + '</span>' : '') +
+    return '<div class="lm-row" style="flex-direction:column;align-items:stretch;gap:6px">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
+        '<div class="pv-left">' +
+          '<span class="pv-logo" style="background:var(--accent-soft);color:var(--accent)">' + LOCAL_DRIVE_SVG + '</span>' +
+          '<div style="min-width:0">' +
+            '<div style="display:flex;align-items:center;gap:7px">' +
+              '<span class="pv-title" style="overflow:hidden;text-overflow:ellipsis">' + esc(f.id) + '</span>' +
+              '<span class="tag" style="font-size:10px">' + esc(srcLabel) + '</span>' +
+              (f.sizeBytes ? '<span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">' + fmtB(f.sizeBytes) + '</span>' : '') +
+            '</div>' +
+            '<div class="pv-host" title="' + esc(f.path) + '">' + esc(f.path) + '</div>' +
           '</div>' +
-          '<div class="pv-host" title="' + esc(f.path) + '">' + esc(f.path) + '</div>' +
+        '</div>' +
+        '<div class="pv-right">' +
+          testBtn +
+          useBtn +
+          (f.pinned ? '<button type="button" class="btn" style="padding:3px 7px;font-size:11px" title="Remove from list (file stays on disk)" onclick="removeLocalPath(\'remove_file\',' + jarg(f.path) + ')">×</button>' : '') +
         '</div>' +
       '</div>' +
-      '<div class="pv-right">' +
-        useBtn +
-        (f.pinned ? '<button type="button" class="btn" style="padding:3px 7px;font-size:11px" title="Remove from list (file stays on disk)" onclick="removeLocalPath(\'remove_file\',' + jarg(f.path) + ')">×</button>' : '') +
-      '</div>' +
+      '<div id="' + statusId + '" style="display:none;font-size:11.5px;font-family:var(--mono);padding:4px 8px;border-radius:6px;background:var(--bg)"></div>' +
     '</div>';
   }).join("") || '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">No local models found yet. Click <strong>Browse Hard Drive (.gguf)</strong> or <strong>Add Folder…</strong> above to select any downloaded model from your disk.</div>';
 
@@ -8339,7 +8484,15 @@ document.getElementById("wsBrowseBtn").onclick = async () => {
   btn.disabled = true; btn.textContent = "Choosing…";
   try {
     const r = await fetch("/api/workspace/browse", { method: "POST" }).then(x => x.json());
-    if (r.error) alert(r.error);
+    if (!r.ok && r.fallbackToModal) {
+      document.getElementById("wsBg").classList.remove("open");
+      await openFsBrowser({
+        kind: "folder",
+        dir: state.workspaceDir,
+        title: "Choose Workspace Folder",
+        onSelect: dir => window.doSwitchWs(dir),
+      });
+    } else if (r.error) alert(r.error);
     else if (r.ok && r.workspaceDir) {
       document.getElementById("wsBg").classList.remove("open");
       state.files = [];
@@ -8968,21 +9121,37 @@ document.getElementById("welTestKeyBtn").onclick = async () => {
 document.getElementById("welBrowseGgufBtn").onclick = async () => {
   const st = document.getElementById("welLocalStatus");
   st.style.color = "var(--text-2)";
-  st.textContent = "Opening Finder...";
+  st.textContent = "Opening drive browser...";
+  const applyPicked = async (pickedPath, pickedName) => {
+    await fetch("/api/models/local-paths", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "add", path: pickedPath }),
+    });
+    state.ggufPath = pickedPath;
+    document.getElementById("provider").value = "gguf";
+    document.getElementById("modelInput").value = pickedPath;
+    document.getElementById("promptTools").checked = true;
+    updateModelPillLabel();
+    st.style.color = "var(--green)";
+    st.textContent = "Selected " + (pickedName || pickedPath.split("/").pop()) + " from hard drive!";
+    loadModels();
+  };
   const r = await fetch("/api/models/browse", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ kind: "file" }),
   }).then(x => x.json());
   if (r.ok && !r.cancelled && r.path) {
-    state.ggufPath = r.path;
-    document.getElementById("provider").value = "gguf";
-    document.getElementById("modelInput").value = r.path;
-    document.getElementById("promptTools").checked = true;
-    updateModelPillLabel();
-    st.style.color = "var(--green)";
-    st.textContent = "Selected " + r.name + " from hard drive!";
-    loadModels();
+    await applyPicked(r.path, r.name);
+  } else if (!r.ok && r.fallbackToModal) {
+    st.textContent = "";
+    await openFsBrowser({
+      kind: "file",
+      ext: ".gguf",
+      title: "Select Local Model (.gguf)",
+      onSelect: p => applyPicked(p),
+    });
   } else {
     st.textContent = r.error || "";
   }
