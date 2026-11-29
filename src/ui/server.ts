@@ -45,6 +45,7 @@ import {
   UsageTracker,
   applySelectedDiffHunks,
   buildEnrichedSystemPrompt,
+  buildLightCodeIdentityPrompt,
   codeIntelTool,
   codeReviewTool,
   configRulesToPermissionRules,
@@ -70,6 +71,7 @@ import {
   extractOfficeDocument,
   extractPdfPages,
   fetchMarketplaceCatalog,
+  formatHostOs,
   formatSecurityAuditMarkdown,
   generateAiCommitMessage,
   getGitDiff,
@@ -805,15 +807,53 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             const imgNote = userMsg?.attachments?.length
               ? `\n\nReceived **${userMsg.attachments.length} image attachment(s)** — ready for vision models (Claude, GPT-4o, Gemini, or local LLaVA/Qwen-VL).`
               : "";
+            const todayStr = new Intl.DateTimeFormat("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(new Date());
             return {
               content:
-                `### Ready in Mission Control\n\nHandled: \`${userPrompt}\`${imgNote}\n\n` +
+                `Hi! I'm **LightCode⁴** running on **\`mock-offline-demo\`** via **Mock (Offline Demo)** · **${todayStr}** · **${formatHostOs()}**.\n\n` +
+                `Handled: \`${userPrompt}\`${imgNote}\n\n` +
                 "- Try asking **\"Build an interactive timer artifact\"** to see the **Live Artifacts Canvas** slide open.\n" +
-                "- Switch **Provider** or load `qwen2.5-coder-3b` from **Local Model Foundry** for live local GPU inference!",
+                "- Switch **Provider** in the model picker or load a local `.gguf` model from **Models** for live AI inference!",
             };
           }),
         );
     }
+  }
+
+  async function resolveRuntimeIdentity(
+    body: { provider?: string; model?: string; modelPath?: string; baseUrl?: string },
+    provider: LLMProvider,
+  ): Promise<string> {
+    let providerLabel: string;
+    let modelLabel: string;
+
+    if (body.modelPath) {
+      providerLabel = "Local GGUF (llama.cpp — offline)";
+      modelLabel = path.basename(body.modelPath);
+    } else {
+      const provKey = (body.provider ?? "mock").toLowerCase();
+      const apiPreset = await providerKeys.resolvePreset(provKey).catch(() => undefined);
+      if (apiPreset) {
+        const creds = await providerKeys.resolveCredentials(apiPreset.id).catch(() => ({ baseUrl: apiPreset.defaultBaseUrl }));
+        const hostHint = apiPreset.isCustom && creds.baseUrl ? ` (${creds.baseUrl})` : "";
+        providerLabel = `${apiPreset.name}${hostHint}`;
+        modelLabel = body.model || apiPreset.suggestedModels[0] || provider.defaultModel || "default";
+      } else {
+        const localNames: Record<string, string> = {
+          ollama: "Ollama (Local)",
+          lmstudio: "LM Studio (Local)",
+          llamacpp: "llama.cpp Server (Local)",
+          mlx: "Apple MLX (Local)",
+          vllm: "vLLM (Local)",
+          "openai-compatible": body.baseUrl ? `OpenAI-Compatible (${body.baseUrl})` : "OpenAI-Compatible",
+          mock: "Mock (Offline Demo)",
+        };
+        providerLabel = localNames[provKey] ?? provider.name ?? provKey;
+        modelLabel = body.model || provider.defaultModel || "default";
+      }
+    }
+
+    return buildLightCodeIdentityPrompt({ providerLabel, modelLabel });
   }
 
   const server = http.createServer(async (req, res) => {
@@ -3121,6 +3161,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         try {
           const isReadWrite = body.accessMode === "readwrite";
           const provider = await resolveChatProvider(body);
+          const secIdentity = await resolveRuntimeIdentity(body, provider);
           const builtins = createBuiltinTools();
           const tools = new ToolRegistry()
             .registerAll(
@@ -3141,7 +3182,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             permissions: isReadWrite ? PermissionPresets.allowAll() : PermissionPresets.readOnly(),
             maxTurns: isReadWrite ? 14 : 8,
             systemPrompt: [
-              "You are a Defensive Security & Secure Code Review assistant inside LightCode⁴.",
+              secIdentity,
+              "You are LightCode⁴'s Defensive Security & Secure Code Review assistant.",
               isReadWrite
                 ? "You are operating in Read & Write Defensive Patch Mode on the user's own workspace. Inspect source code, identify security weaknesses, and apply clean defensive fixes using edit_file/write_file (files are automatically checkpointed before edits so the user can undo anytime)."
                 : "You operate strictly in read-only defensive auditing mode on the user's own workspace source code.",
@@ -4007,10 +4049,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const foldersContextLine = connectedFolders.length
             ? `\nConnected additional folders you may also read/write inside: ${connectedFolders.map((d) => `\`${d}\``).join(", ")}.`
             : "";
+          const identityBlock = await resolveRuntimeIdentity(body, provider);
           const basePrompt =
             workspaceMode === "chat"
-              ? "You are a helpful, clear AI assistant in Chat Mode (no local folder edits or shell). You can search the web (`web_search`/`fetch_url`), create interactive web/SVG/diagram/code Artifacts (`create_artifact`), build offline interactive ECharts (`create_chart` or ```echarts blocks), render Mermaid diagrams (```mermaid) and LaTeX math ($...$ / $$...$$), look up places on OpenStreetMap (`map_places`), generate images (`generate_image`), and read PDFs/DOCX/PPTX/XLSX."
-              : `You are a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.${mcpContextLine}`;
+              ? `${identityBlock}\n\nYou are LightCode⁴ in Chat Mode (no local folder edits or shell). You can search the web (\`web_search\`/\`fetch_url\`), create interactive web/SVG/diagram/code Artifacts (\`create_artifact\`), build offline interactive ECharts (\`create_chart\` or \`\`\`echarts blocks), render Mermaid diagrams (\`\`\`mermaid) and LaTeX math ($...$ / $$...$$), look up places on OpenStreetMap (\`map_places\`), generate images (\`generate_image\`), and read PDFs/DOCX/PPTX/XLSX.`
+              : `${identityBlock}\n\nYou are LightCode⁴, a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.${mcpContextLine}`;
 
           const guardAddendum = config.securityGuard
             ? `\n\n${DEFENSIVE_SECURITY_GUARD_INSTRUCTION}`

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import os from "node:os";
 import type { CheckpointManager } from "./checkpoint.ts";
 import { ContextManager } from "./context.ts";
 import { PermissionEngine, PermissionPresets } from "./permissions.ts";
@@ -52,10 +53,58 @@ export interface AgentHarnessOptions {
 }
 
 const DEFAULT_SYSTEM_PROMPT = [
-  "You are a precise, capable AI assistant running inside a tool-calling agent harness.",
+  "You are LightCode⁴, a precise, capable AI assistant running inside a tool-calling agent harness.",
   "Use your available tools to inspect files, make edits, and verify results rather than guessing.",
   "Keep responses concise and accurate.",
 ].join("\n");
+
+/** Format host OS cleanly (e.g. "macOS (Darwin 25.0.0, arm64)"). */
+export function formatHostOs(): string {
+  const plat = os.platform();
+  const rel = os.release();
+  const arch = os.arch();
+  if (plat === "darwin") return `macOS (Darwin ${rel}, ${arch})`;
+  if (plat === "win32") return `Windows (${rel}, ${arch})`;
+  if (plat === "linux") return `Linux (${rel}, ${arch})`;
+  return `${plat} (${rel}, ${arch})`;
+}
+
+/**
+ * Build the live runtime identity prompt for LightCode⁴.
+ * Regenerated on every turn so switching models/providers mid-chat updates immediately.
+ */
+export function buildLightCodeIdentityPrompt(opts: {
+  providerLabel: string;
+  modelLabel: string;
+  now?: Date;
+  osLabel?: string;
+}): string {
+  const now = opts.now ?? new Date();
+  const dateLong = new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  }).format(now);
+  const dateIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const osLabel = opts.osLabel ?? formatHostOs();
+  const providerLabel = opts.providerLabel.trim() || "Unknown Provider";
+  const modelLabel = opts.modelLabel.trim() || "default";
+
+  return [
+    "## IDENTITY & LIVE RUNTIME CONTEXT",
+    "- Name: **LightCode⁴**",
+    `- Active Model: \`${modelLabel}\``,
+    `- Active Provider: \`${providerLabel}\``,
+    `- Today's Date: ${dateLong} (${dateIso})`,
+    `- Operating System: ${osLabel}`,
+    "",
+    "Strict identity & greeting rules:",
+    "1. You are **LightCode⁴**. Always identify as LightCode⁴.",
+    `2. At the start of every chat — whenever greeting the user, introducing yourself, or describing what you can do — ALWAYS state your name (**LightCode⁴**), active model (\`${modelLabel}\`), active provider (\`${providerLabel}\`), today's date (${dateLong}), and OS (${osLabel}) FIRST before listing everything you can do.`,
+    "3. Whenever asked what model or provider you are running on, today's date, or what OS you are on, answer honestly using the exact live values above. If earlier turns in the conversation mentioned a different model or provider, the user has switched — always report the current live values above.",
+  ].join("\n");
+}
 
 /** Estimates USD cost for a TokenUsage block (returns $0 for local/mock providers). */
 export function estimateUsageCostUsd(

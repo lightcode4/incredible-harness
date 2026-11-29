@@ -1,7 +1,9 @@
 export * from "./types.ts";
 export {
   AgentHarness,
+  buildLightCodeIdentityPrompt,
   estimateUsageCostUsd,
+  formatHostOs,
   type AgentHarnessOptions,
 } from "./harness.ts";
 export { ContextManager, estimateTokens, type ContextManagerOptions } from "./context.ts";

@@ -4,6 +4,8 @@ import { gzipSync } from "node:zlib";
 import { McpStdioClient } from "../src/agent/mcp.ts";
 import {
   AgentHarness,
+  buildLightCodeIdentityPrompt,
+  formatHostOs,
   ArtifactStore,
   AutomationEngine,
   BackgroundProcessManager,
@@ -2409,6 +2411,32 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(gPath.content).toContain("AgentHarness");
         },
       );
+    });
+
+    test("buildLightCodeIdentityPrompt injects LightCode4 identity, model, provider, date & OS and updates on model switch", async () => {
+      const fixedDate = new Date(2026, 10, 29, 13, 0, 0);
+      const p1 = buildLightCodeIdentityPrompt({
+        providerLabel: "OpenRouter",
+        modelLabel: "anthropic/claude-sonnet-4.5",
+        now: fixedDate,
+        osLabel: "macOS (Darwin 25.0.0, arm64)",
+      });
+      expect(p1).toContain("LightCode⁴");
+      expect(p1).toContain("anthropic/claude-sonnet-4.5");
+      expect(p1).toContain("OpenRouter");
+      expect(p1).toContain("November 29, 2026");
+      expect(p1).toContain("macOS (Darwin 25.0.0, arm64)");
+
+      // Simulate switching model & provider mid-chat
+      const p2 = buildLightCodeIdentityPrompt({
+        providerLabel: "Local GGUF (llama.cpp — offline)",
+        modelLabel: "qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+        now: fixedDate,
+      });
+      expect(p2).toContain("qwen2.5-coder-3b-instruct-q4_k_m.gguf");
+      expect(p2).toContain("Local GGUF (llama.cpp — offline)");
+      expect(p2).toContain(formatHostOs());
+      expect(p2).not.toContain("OpenRouter");
     });
   });
 
