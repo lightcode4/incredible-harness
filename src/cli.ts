@@ -9,6 +9,7 @@ import {
   AutomationEngine,
   CURATED_GGUF_MODELS,
   CheckpointManager,
+  CodebaseIndex,
   GeminiProvider,
   LocalGgufProvider,
   LocalProviders,
@@ -25,6 +26,8 @@ import {
   buildEnrichedSystemPrompt,
   configRulesToPermissionRules,
   createBuiltinTools,
+  createClaudeAppTools,
+  createCodeSearchTool,
   createMemoryTools,
   createSubagentTool,
   discoverLocalModelFiles,
@@ -34,6 +37,7 @@ import {
   loadWorkspaceSkills,
   probeLocalServers,
   resolveCuratedOrUrl,
+  startAgentGateway,
   writeDefaultConfig,
   type HarnessConfig,
   type LLMProvider,
@@ -248,6 +252,8 @@ Usage:
   harness pull <preset|url>          Download a HuggingFace GGUF model to ~/models
   harness chat [flags]               Start the rich interactive TUI agent REPL
   harness ui [--port 4310]           Launch the local Web Dashboard (chat, models, sessions, evals)
+  harness serve [--port 4320]        Start an OpenAI-compatible /v1/chat/completions Agent Gateway
+  harness index [query]              Build/search the local BM25 + symbol codebase RAG index
   harness run "<prompt>" [flags]     Run a one-shot headless agent task
   harness swarm "<goal>" [flags]     Run a 3-agent parallel Swarm (Architect, Scout, Synthesizer)
   harness watch "<command>" [flags]  Watch workspace files and auto-run a command on save
@@ -455,9 +461,12 @@ async function runChat(flags: CliFlags): Promise<void> {
   }
 
   const memoryStore = new MemoryStore(flags.workspace);
+  const codeIndex = new CodebaseIndex(flags.workspace);
   const tools = new ToolRegistry()
     .registerAll(createBuiltinTools())
-    .registerAll(createMemoryTools(memoryStore));
+    .registerAll(createMemoryTools(memoryStore))
+    .registerAll(createClaudeAppTools())
+    .register(createCodeSearchTool(codeIndex));
   tools.register(createSubagentTool({ parentTools: tools, createProvider: () => provider }));
   const mcpClients = await attachMcpServers(tools, config);
   const enriched = await buildEnrichedSystemPrompt(
@@ -742,6 +751,44 @@ async function main(): Promise<void> {
       });
       console.log(ansi.bold(ansi.cyan(`my-harness Web Dashboard running at ${srv.url}`)));
       console.log(ansi.dim("Press Ctrl+C to stop."));
+      break;
+    }
+    case "serve": {
+      const { config } = await loadHarnessConfig(flags.workspace);
+      const { provider, cleanup } = resolveProvider(flags, config);
+      const gwPort = flags.port === 4310 ? 4320 : flags.port;
+      const gw = await startAgentGateway({
+        workspaceDir: flags.workspace,
+        provider,
+        model: flags.model ?? config.model,
+        port: gwPort,
+        permissions: flags.autoApprove ? PermissionPresets.allowAll() : PermissionPresets.readOnly(),
+      });
+      console.log(ansi.bold(ansi.cyan(`my-harness OpenAI Gateway running at ${gw.url}/v1`)));
+      console.log(ansi.dim(`Example: OPENAI_BASE_URL=${gw.url}/v1  model=${flags.model ?? provider.defaultModel}`));
+      process.once("SIGINT", async () => {
+        await gw.close();
+        cleanup();
+        process.exit(0);
+      });
+      break;
+    }
+    case "index": {
+      const idx = new CodebaseIndex(flags.workspace);
+      const stats = await idx.indexWorkspace();
+      console.log(
+        `${ansi.green("Indexed")} ${stats.fileCount} files into ${stats.chunkCount} chunks (${stats.durationMs}ms)`,
+      );
+      const query = positional.join(" ").trim();
+      if (query) {
+        const hits = idx.search(query, 5);
+        console.log(`\nTop matches for "${query}":`);
+        for (const h of hits) {
+          console.log(
+            `  - ${ansi.cyan(`${h.path}:${h.startLine}-${h.endLine}`)} (score=${h.score}) ${h.symbols.join(", ")}`,
+          );
+        }
+      }
       break;
     }
     case "run": {

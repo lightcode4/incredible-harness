@@ -6,9 +6,16 @@ export interface ToolCall {
   arguments: Record<string, unknown>;
 }
 
+export interface ImageAttachment {
+  mimeType: string;
+  dataBase64: string;
+  name?: string;
+}
+
 export interface Message {
   role: Role;
   content: string;
+  attachments?: ImageAttachment[];
   toolCalls?: ToolCall[];
   toolCallId?: string;
   toolName?: string;
@@ -134,6 +141,16 @@ export type AgentEvent =
   | { type: "assistant_message"; turn: number; message: Message; usage: TokenUsage }
   | { type: "permission_check"; turn: number; request: PermissionRequest; result: PermissionResult }
   | { type: "checkpoint_created"; turn: number; checkpointId: string; label: string }
+  | {
+      type: "artifact_created";
+      artifact: {
+        id: string;
+        title: string;
+        kind: "html" | "svg" | "markdown" | "code";
+        language?: string;
+        content: string;
+      };
+    }
   | { type: "tool_start"; turn: number; call: ToolCall }
   | { type: "tool_end"; turn: number; record: ToolExecutionRecord }
   | { type: "context_compacted"; beforeCount: number; afterCount: number; estimatedTokens: number }

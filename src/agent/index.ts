@@ -60,6 +60,20 @@ export {
   type AutomationRunRecord,
   type AutomationEngineOptions,
 } from "./automation.ts";
+export {
+  CodebaseIndex,
+  createCodeSearchTool,
+  tokenizeCode,
+  type CodeChunk,
+  type CodeSearchHit,
+} from "./rag.ts";
+export { startAgentGateway, type AgentGatewayOptions } from "./gateway.ts";
+export {
+  fetchUrlTool,
+  webSearchTool,
+  createArtifactTool,
+  createClaudeAppTools,
+} from "./tools/web.ts";
 export { McpStdioClient, type McpServerConfig } from "./mcp.ts";
 export { ToolRegistry, validateArgs } from "./tools/registry.ts";
 export {

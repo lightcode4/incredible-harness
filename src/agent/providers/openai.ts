@@ -39,6 +39,17 @@ function toOpenAIMessages(systemPrompt: string | undefined, messages: Message[])
         tool_call_id: m.toolCallId ?? "unknown",
         content: m.content,
       });
+    } else if (m.role === "user" && m.attachments?.length) {
+      out.push({
+        role: "user",
+        content: [
+          { type: "text", text: m.content },
+          ...m.attachments.map((att) => ({
+            type: "image_url",
+            image_url: { url: `data:${att.mimeType};base64,${att.dataBase64}` },
+          })),
+        ],
+      });
     } else {
       out.push({ role: m.role, content: m.content });
     }

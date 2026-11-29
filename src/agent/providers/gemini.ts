@@ -38,7 +38,13 @@ function toGeminiContents(messages: Message[]): unknown[] {
         contents.push({ role: "user", parts: [part] });
       }
     } else {
-      contents.push({ role: "user", parts: [{ text: m.content }] });
+      const parts: unknown[] = [{ text: m.content }];
+      for (const att of m.attachments ?? []) {
+        parts.push({
+          inlineData: { mimeType: att.mimeType, data: att.dataBase64 },
+        });
+      }
+      contents.push({ role: "user", parts });
     }
   }
 

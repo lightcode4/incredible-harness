@@ -160,6 +160,104 @@
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 280px;
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .ws-chip:hover { border-color: var(--cyan); color: var(--cyan); }
+  /* Extended Thinking Accordion */
+  details.think-box {
+    margin: 0 0 10px;
+    background: rgba(167, 139, 250, 0.08);
+    border: 1px solid rgba(167, 139, 250, 0.25);
+    border-radius: 10px;
+    padding: 7px 11px;
+    font-size: 12.5px;
+    color: var(--text-dim);
+  }
+  details.think-box summary {
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--violet);
+    font-weight: 600;
+    user-select: none;
+  }
+  details.think-box .think-body {
+    margin-top: 6px;
+    white-space: pre-wrap;
+    line-height: 1.45;
+  }
+  /* Live Artifacts Canvas Pane */
+  .artifact-pane {
+    width: 0;
+    overflow: hidden;
+    background: rgba(7, 11, 22, 0.96);
+    border-left: 0 solid var(--border);
+    display: flex;
+    flex-direction: column;
+    transition: width 0.22s ease;
+    flex-shrink: 0;
+  }
+  .artifact-pane.open {
+    width: 460px;
+    border-left-width: 1px;
+  }
+  .artifact-frame {
+    flex: 1;
+    width: 100%;
+    border: none;
+    background: #fff;
+  }
+  .artifact-code {
+    flex: 1;
+    margin: 0;
+    padding: 14px;
+    overflow: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: #e2e8f0;
+    background: #050811;
+    display: none;
+    white-space: pre;
+  }
+  /* Composer attachments & voice mic */
+  .attach-strip {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .attach-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--card);
+    border: 1px solid var(--border-bright);
+    border-radius: 9px;
+    padding: 4px 8px;
+    font-size: 11.5px;
+  }
+  .attach-chip img { width: 28px; height: 28px; object-fit: cover; border-radius: 5px; }
+  .attach-chip button { background: transparent; border: none; color: var(--rose); cursor: pointer; font-weight: 700; }
+  .mic-live {
+    border-color: var(--rose) !important;
+    color: var(--rose) !important;
+    box-shadow: 0 0 14px rgba(251, 113, 133, 0.35);
+    animation: pulse 1.1s infinite;
+  }
+  .editor-area {
+    flex: 1;
+    width: 100%;
+    background: #050811;
+    color: #e2e8f0;
+    border: none;
+    padding: 10px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.45;
+    resize: none;
+    outline: none;
+    display: none;
   }
   .warm-pill {
     display: none;
@@ -706,20 +804,32 @@
     <!-- VIEW 1: Flight Deck -->
     <section id="view-chat" class="view active">
       <div class="flight-deck">
-        <!-- Workspace File Drawer -->
+        <!-- Workspace File Explorer & RAG Search Drawer -->
         <aside class="file-drawer" id="fileDrawer">
           <div class="panel-hdr">
-            <span>Workspace Files</span>
-            <button class="btn-ghost" id="refreshFilesBtn" style="padding:2px 7px;font-size:10px">↻</button>
+            <span>Workspace & RAG</span>
+            <div style="display:flex;gap:4px">
+              <button class="btn-ghost" id="indexRepoBtn" style="padding:2px 7px;font-size:10px" title="Build BM25 + symbol RAG index">Index</button>
+              <button class="btn-ghost" id="refreshFilesBtn" style="padding:2px 7px;font-size:10px">↻</button>
+            </div>
           </div>
-          <div class="file-search"><input id="fileFilter" placeholder="Filter files..." /></div>
+          <div class="file-search" style="display:flex;gap:6px">
+            <input id="fileFilter" placeholder="Filter files or RAG query..." />
+            <button class="btn-ghost" id="ragSearchBtn" style="padding:4px 8px;font-size:10.5px" title="Search indexed code chunks">RAG</button>
+          </div>
+          <div id="ragStatusLine" style="padding:4px 12px;font-family:var(--mono);font-size:10px;color:var(--text-muted);border-bottom:1px solid var(--border)">Index ready</div>
           <div class="file-tree" id="fileTree"></div>
           <div class="file-preview-box" id="filePreviewBox">
             <div class="file-preview-hdr">
-              <span id="previewFilename" style="overflow:hidden;text-overflow:ellipsis"></span>
-              <button class="code-copy" id="mentionFileBtn">Ask Agent</button>
+              <span id="previewFilename" style="overflow:hidden;text-overflow:ellipsis;max-width:110px"></span>
+              <div style="display:flex;gap:4px">
+                <button class="code-copy" id="editFileBtn">Edit</button>
+                <button class="code-copy" id="saveFileBtn" style="display:none;color:var(--emerald);border-color:var(--emerald)">Save</button>
+                <button class="code-copy" id="mentionFileBtn">Ask</button>
+              </div>
             </div>
             <pre class="file-preview-code" id="previewCode"></pre>
+            <textarea class="editor-area" id="fileEditorArea"></textarea>
           </div>
         </aside>
 
@@ -763,21 +873,40 @@
               <h1>Agent Flight Deck</h1>
               <p>Keep local GGUFs warm in GPU memory, approve mutating tools interactively, inspect workspace code live, and roll back edits with 1 click.</p>
               <div class="starter-chips">
+                <button class="chip" data-prompt="Build an interactive timer artifact for me.">✨ Build live Artifact</button>
                 <button class="chip" data-prompt="List the files in this project and summarize the architecture.">Inspect project files</button>
                 <button class="chip" data-prompt="Search for TODO or FIXME comments across src/.">Grep codebase</button>
-                <button class="chip" data-prompt="Explain how the AgentHarness loop executes tools in parallel.">Explain harness loop</button>
               </div>
             </div>
           </div>
 
           <div class="composer-dock">
+            <div class="attach-strip" id="attachStrip"></div>
             <div class="composer-box">
-              <input id="promptInput" placeholder="Command your agent... (Enter to send, ⌘K for actions)" />
+              <input type="file" id="imgFileInput" accept="image/*" multiple style="display:none" />
+              <button class="btn-ghost" id="attachImgBtn" title="Attach image(s) for vision models" style="padding:6px 9px">🖼</button>
+              <button class="btn-ghost" id="voiceBtn" title="Push-to-talk voice dictation" style="padding:6px 9px">🎙</button>
+              <input id="promptInput" placeholder="Ask anything, paste/drop an image, or click 🎙 to speak..." />
               <button class="btn-ghost" id="newSessionBtn" title="Start fresh session">New</button>
               <button class="btn-primary" id="sendBtn">Launch</button>
             </div>
           </div>
         </div>
+
+        <!-- Live Interactive Artifacts Canvas (Claude-style side preview) -->
+        <aside class="artifact-pane" id="artifactPane">
+          <div class="panel-hdr">
+            <span id="artifactTitle" style="color:var(--cyan);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px">Artifact</span>
+            <div style="display:flex;gap:5px">
+              <button class="btn-ghost active" id="artPreviewBtn" style="padding:3px 8px;font-size:10.5px">Preview</button>
+              <button class="btn-ghost" id="artCodeBtn" style="padding:3px 8px;font-size:10.5px">Code</button>
+              <button class="btn-ghost" id="artDlBtn" style="padding:3px 8px;font-size:10.5px">Download</button>
+              <button class="btn-ghost" id="artCloseBtn" style="padding:3px 8px;font-size:10.5px">✕</button>
+            </div>
+          </div>
+          <iframe class="artifact-frame" id="artifactFrame" sandbox="allow-scripts"></iframe>
+          <pre class="artifact-code" id="artifactCode"></pre>
+        </aside>
 
         <aside class="telemetry">
           <div class="panel-hdr">
@@ -1067,23 +1196,46 @@
     </div>
   </div>
 
+  <!-- Multi-Workspace Switcher Modal -->
+  <div class="palette-backdrop" id="wsBackdrop">
+    <div class="palette" style="padding:18px">
+      <h3 style="margin:0 0 10px;font-size:15px">Switch Active Project / Workspace</h3>
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <input id="wsDirInput" placeholder="/absolute/path/to/project" style="flex:1;background:#050811;border:1px solid var(--border);border-radius:8px;padding:9px 12px;font-family:var(--mono);font-size:12.5px" />
+        <button class="btn-primary" id="wsSwitchGo">Switch</button>
+      </div>
+      <div class="section-label" style="margin:8px 0">Recent Workspaces</div>
+      <div id="recentWsList" style="display:flex;flex-direction:column;gap:6px"></div>
+    </div>
+  </div>
+
 <script>
 let currentSessionId = "deck_" + Math.random().toString(36).slice(2, 8);
 let totals = { turns: 0, tools: 0, tokens: 0, localSavedUsd: 0 };
 let tpsHistory = [];
 let allWorkspaceFiles = [];
 let selectedPreviewPath = "";
+let pendingAttachments = [];
+let currentArtifact = null;
+let recentWorkspacesList = [];
 document.getElementById("sessionTag").textContent = currentSessionId;
 
 function esc(s) {
   return String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
 }
 
-/* Lightweight rich Markdown renderer with fenced code blocks + Copy button */
+/* Rich Markdown + Collapsible <think> Extended Thinking + Code Blocks with Live Artifact Preview */
 function renderMarkdown(md) {
   if (!md) return "";
+  const thinkBlocks = [];
+  let working = md.replace(/<think>([\s\S]*?)<\/think>/gi, (_m, inner) => {
+    const idx = thinkBlocks.length;
+    thinkBlocks.push(inner.trim());
+    return "\n%%THINK_" + idx + "%%\n";
+  });
+
   const codeBlocks = [];
-  const placeholderText = md.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
+  const placeholderText = working.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
     const idx = codeBlocks.length;
     codeBlocks.push({ lang: lang || "text", code });
     return "%%CODEBLOCK_" + idx + "%%";
@@ -1094,12 +1246,22 @@ function renderMarkdown(md) {
   let inList = false;
   for (const rawLine of lines) {
     const line = rawLine.trimEnd();
+    if (/^%%THINK_(\d+)%%$/.test(line.trim())) {
+      if (inList) { html += "</ul>"; inList = false; }
+      const idx = Number(line.trim().match(/\d+/)[0]);
+      html += '<details class="think-box"><summary>Thought Process</summary><div class="think-body">' +
+        esc(thinkBlocks[idx]) + '</div></details>';
+      continue;
+    }
     if (/^%%CODEBLOCK_(\d+)%%$/.test(line.trim())) {
       if (inList) { html += "</ul>"; inList = false; }
       const idx = Number(line.trim().match(/\d+/)[0]);
       const blk = codeBlocks[idx];
+      const canPreview = ["html", "svg", "xml"].includes(blk.lang.toLowerCase());
       html += '<div class="code-block"><div class="code-hdr"><span>' + esc(blk.lang) +
-        '</span><button class="code-copy" onclick="copyCode(this)">Copy</button></div><pre>' +
+        '</span><div style="display:flex;gap:5px">' +
+        (canPreview ? '<button class="code-copy" style="color:var(--cyan)" onclick="previewCodeBlock(this,' + JSON.stringify(blk.lang) + ')">Live Artifact</button>' : '') +
+        '<button class="code-copy" onclick="copyCode(this)">Copy</button></div></div><pre>' +
         esc(blk.code) + "</pre></div>";
       continue;
     }
@@ -1138,6 +1300,156 @@ window.copyCode = (btn) => {
   setTimeout(() => { btn.textContent = "Copy"; }, 1200);
 };
 
+/* Live Interactive Artifacts Canvas */
+function openArtifact(art) {
+  currentArtifact = art;
+  document.getElementById("artifactTitle").textContent = art.title || "Live Artifact";
+  document.getElementById("artifactCode").textContent = art.content || "";
+  const frame = document.getElementById("artifactFrame");
+  if (art.kind === "svg") {
+    frame.srcdoc = '<!doctype html><html><body style="margin:0;display:grid;place-items:center;min-height:100vh;background:#0b1120">' + art.content + '</body></html>';
+  } else if (art.kind === "html") {
+    frame.srcdoc = art.content;
+  } else {
+    frame.srcdoc = '<!doctype html><html><body style="margin:0;padding:24px;background:#0b1120;color:#e2e8f0;font-family:system-ui">' + renderMarkdown(art.content) + '</body></html>';
+  }
+  frame.style.display = "block";
+  document.getElementById("artifactCode").style.display = "none";
+  document.getElementById("artPreviewBtn").classList.add("active");
+  document.getElementById("artCodeBtn").classList.remove("active");
+  document.getElementById("artifactPane").classList.add("open");
+}
+
+window.previewCodeBlock = (btn, lang) => {
+  const code = btn.closest(".code-block").querySelector("pre").textContent || "";
+  openArtifact({ title: "Code Preview (" + lang + ")", kind: lang.toLowerCase() === "svg" ? "svg" : "html", content: code });
+};
+
+document.getElementById("artPreviewBtn").onclick = () => {
+  document.getElementById("artifactFrame").style.display = "block";
+  document.getElementById("artifactCode").style.display = "none";
+  document.getElementById("artPreviewBtn").classList.add("active");
+  document.getElementById("artCodeBtn").classList.remove("active");
+};
+document.getElementById("artCodeBtn").onclick = () => {
+  document.getElementById("artifactFrame").style.display = "none";
+  document.getElementById("artifactCode").style.display = "block";
+  document.getElementById("artCodeBtn").classList.add("active");
+  document.getElementById("artPreviewBtn").classList.remove("active");
+};
+document.getElementById("artCloseBtn").onclick = () => document.getElementById("artifactPane").classList.remove("open");
+document.getElementById("artDlBtn").onclick = () => {
+  if (!currentArtifact) return;
+  const ext = currentArtifact.kind === "svg" ? ".svg" : currentArtifact.kind === "html" ? ".html" : ".txt";
+  const blob = new Blob([currentArtifact.content], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = (currentArtifact.title || "artifact").replace(/[^a-zA-Z0-9_-]/g, "_") + ext;
+  a.click();
+};
+
+/* Multi-Workspace Switcher */
+function renderRecentWorkspaces() {
+  document.getElementById("recentWsList").innerHTML = recentWorkspacesList.map(dir =>
+    '<div class="palette-item" onclick="switchToWorkspace(' + JSON.stringify(dir) + ')">' +
+      '<span style="font-family:var(--mono);font-size:12px">' + esc(dir) + '</span>' +
+      '<span class="kbd">Open</span>' +
+    '</div>'
+  ).join("");
+}
+
+window.switchToWorkspace = async (dir) => {
+  const res = await fetch("/api/workspace", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dir }),
+  }).then(r => r.json());
+  if (res.error) { alert(res.error); return; }
+  document.getElementById("wsPath").textContent = res.workspaceDir;
+  recentWorkspacesList = res.recentWorkspaces || [res.workspaceDir];
+  document.getElementById("wsBackdrop").classList.remove("open");
+  allWorkspaceFiles = [];
+  if (document.getElementById("fileDrawer").classList.contains("open")) loadWorkspaceFiles();
+  addTrace("cp", "WORKSPACE SWITCHED", "active", res.workspaceDir);
+};
+
+document.getElementById("wsPath").onclick = () => {
+  document.getElementById("wsDirInput").value = document.getElementById("wsPath").textContent;
+  renderRecentWorkspaces();
+  document.getElementById("wsBackdrop").classList.add("open");
+  document.getElementById("wsDirInput").focus();
+};
+document.getElementById("wsBackdrop").onclick = e => { if (e.target.id === "wsBackdrop") e.target.classList.remove("open"); };
+document.getElementById("wsSwitchGo").onclick = () => {
+  const d = document.getElementById("wsDirInput").value.trim();
+  if (d) window.switchToWorkspace(d);
+};
+
+/* Vision Image Attachments & Push-to-Talk Voice Dictation */
+function renderAttachments() {
+  document.getElementById("attachStrip").innerHTML = pendingAttachments.map((att, i) =>
+    '<div class="attach-chip"><img src="data:' + esc(att.mimeType) + ';base64,' + att.dataBase64 + '" /><span>' + esc(att.name || "image") + '</span><button onclick="removeAttachment(' + i + ')">×</button></div>'
+  ).join("");
+}
+window.removeAttachment = (idx) => { pendingAttachments.splice(idx, 1); renderAttachments(); };
+
+function ingestImageFiles(fileList) {
+  for (const file of Array.from(fileList || [])) {
+    if (!file.type.startsWith("image/")) continue;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const m = result.match(/^data:([^;]+);base64,(.+)$/);
+      if (m) {
+        pendingAttachments.push({ mimeType: m[1], dataBase64: m[2], name: file.name || "pasted.png" });
+        renderAttachments();
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+}
+
+document.getElementById("attachImgBtn").onclick = () => document.getElementById("imgFileInput").click();
+document.getElementById("imgFileInput").onchange = e => { ingestImageFiles(e.target.files); e.target.value = ""; };
+document.getElementById("promptInput").addEventListener("paste", e => {
+  if (e.clipboardData?.files?.length) ingestImageFiles(e.clipboardData.files);
+});
+const chatCanvasEl = document.getElementById("chatLog");
+chatCanvasEl.addEventListener("dragover", e => e.preventDefault());
+chatCanvasEl.addEventListener("drop", e => {
+  e.preventDefault();
+  if (e.dataTransfer?.files?.length) ingestImageFiles(e.dataTransfer.files);
+});
+
+let speechRec = null;
+document.getElementById("voiceBtn").onclick = () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    addTrace("err", "VOICE", "unsupported", "Web Speech API is not supported in this browser.");
+    return;
+  }
+  const btn = document.getElementById("voiceBtn");
+  if (speechRec) {
+    speechRec.stop();
+    speechRec = null;
+    btn.classList.remove("mic-live");
+    return;
+  }
+  speechRec = new SR();
+  speechRec.lang = "en-US";
+  speechRec.interimResults = false;
+  btn.classList.add("mic-live");
+  speechRec.onresult = (ev) => {
+    const transcript = ev.results?.[0]?.[0]?.transcript || "";
+    const inp = document.getElementById("promptInput");
+    inp.value = (inp.value ? inp.value + " " : "") + transcript;
+    inp.focus();
+  };
+  speechRec.onend = () => { speechRec = null; btn.classList.remove("mic-live"); };
+  speechRec.onerror = () => { speechRec = null; btn.classList.remove("mic-live"); };
+  speechRec.start();
+};
+
 function setWarmBanner(warm) {
   const pill = document.getElementById("warmPill");
   if (warm && warm.name) {
@@ -1168,10 +1480,15 @@ document.querySelectorAll(".rail-btn").forEach(btn => { btn.onclick = () => swit
 
 fetch("/api/status").then(r => r.json()).then(d => {
   document.getElementById("wsPath").textContent = d.workspaceDir;
+  recentWorkspacesList = d.recentWorkspaces || [d.workspaceDir];
+  if (d.indexStats && d.indexStats.chunkCount) {
+    document.getElementById("ragStatusLine").textContent =
+      "Indexed " + d.indexStats.fileCount + " files (" + d.indexStats.chunkCount + " chunks)";
+  }
   setWarmBanner(d.warmModel);
 });
 
-/* Workspace File Explorer Drawer */
+/* Workspace File Explorer, Inline Editor & RAG Search */
 async function loadWorkspaceFiles() {
   const data = await fetch("/api/files").then(r => r.json());
   allWorkspaceFiles = data.files || [];
@@ -1186,13 +1503,68 @@ function renderFileTree(query = "") {
   ).join("") || '<div style="padding:12px;color:var(--text-muted)">No matching files</div>';
 }
 
+document.getElementById("indexRepoBtn").onclick = async () => {
+  const line = document.getElementById("ragStatusLine");
+  line.textContent = "Indexing workspace...";
+  const stats = await fetch("/api/index/rebuild", { method: "POST" }).then(r => r.json());
+  line.textContent = "Indexed " + stats.fileCount + " files (" + stats.chunkCount + " chunks, " + stats.durationMs + "ms)";
+};
+
+document.getElementById("ragSearchBtn").onclick = async () => {
+  const q = document.getElementById("fileFilter").value.trim();
+  if (!q) return;
+  const data = await fetch("/api/index/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query: q, topK: 8 }),
+  }).then(r => r.json());
+  const tree = document.getElementById("fileTree");
+  tree.innerHTML = (data.hits || []).map(h =>
+    '<div class="file-item" onclick="previewFile(' + JSON.stringify(h.path) + ')">' +
+      '<div style="color:var(--cyan)">' + esc(h.path) + ':' + h.startLine + '-' + h.endLine + '</div>' +
+      '<div style="font-size:10px;color:var(--text-muted)">score=' + h.score + (h.symbols.length ? ' · ' + esc(h.symbols.slice(0,2).join(', ')) : '') + '</div>' +
+    '</div>'
+  ).join("") || '<div style="padding:12px;color:var(--text-muted)">No RAG hits for "' + esc(q) + '"</div>';
+};
+
 window.previewFile = async (relPath) => {
   selectedPreviewPath = relPath;
   renderFileTree(document.getElementById("fileFilter").value);
   const data = await fetch("/api/file?path=" + encodeURIComponent(relPath)).then(r => r.json());
   document.getElementById("previewFilename").textContent = relPath;
   document.getElementById("previewCode").textContent = data.error ? ("Error: " + data.error) : data.content;
+  document.getElementById("fileEditorArea").value = data.error ? "" : data.content;
+  document.getElementById("previewCode").style.display = "block";
+  document.getElementById("fileEditorArea").style.display = "none";
+  document.getElementById("editFileBtn").style.display = "inline-block";
+  document.getElementById("saveFileBtn").style.display = "none";
   document.getElementById("filePreviewBox").classList.add("visible");
+};
+
+document.getElementById("editFileBtn").onclick = () => {
+  document.getElementById("previewCode").style.display = "none";
+  document.getElementById("fileEditorArea").style.display = "block";
+  document.getElementById("editFileBtn").style.display = "none";
+  document.getElementById("saveFileBtn").style.display = "inline-block";
+  document.getElementById("fileEditorArea").focus();
+};
+
+document.getElementById("saveFileBtn").onclick = async () => {
+  if (!selectedPreviewPath) return;
+  const content = document.getElementById("fileEditorArea").value;
+  const res = await fetch("/api/file", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: selectedPreviewPath, content }),
+  }).then(r => r.json());
+  if (res.ok) {
+    document.getElementById("previewCode").textContent = content;
+    document.getElementById("previewCode").style.display = "block";
+    document.getElementById("fileEditorArea").style.display = "none";
+    document.getElementById("editFileBtn").style.display = "inline-block";
+    document.getElementById("saveFileBtn").style.display = "none";
+    addTrace("cp", "SAVED FILE", res.checkpointId, "Saved " + selectedPreviewPath + " (undoable via checkpoint)");
+  }
 };
 
 document.getElementById("mentionFileBtn").onclick = () => {
@@ -1316,6 +1688,10 @@ async function sendPrompt(overrideText) {
   sendBtn.disabled = true;
   wave.classList.add("live");
 
+  const attachmentsToSend = pendingAttachments.slice();
+  pendingAttachments = [];
+  renderAttachments();
+
   let agentBubble = addMessage("agent", "");
   try {
     const res = await fetch("/api/chat", {
@@ -1323,6 +1699,7 @@ async function sendPrompt(overrideText) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         prompt,
+        attachments: attachmentsToSend,
         sessionId: currentSessionId,
         provider: document.getElementById("provider").value,
         model: document.getElementById("model").value.trim(),
@@ -1346,6 +1723,9 @@ async function sendPrompt(overrideText) {
         const ev = JSON.parse(part.slice(6));
         if (ev.type === "warm_model") {
           setWarmBanner(ev);
+        } else if (ev.type === "artifact_created") {
+          openArtifact(ev.artifact);
+          addTrace("ok", "ARTIFACT", ev.artifact.kind, ev.artifact.title);
         } else if (ev.type === "approval_request") {
           showApprovalPrompt(ev.approvalId, ev.request);
           addTrace("cp", "APPROVAL?", ev.request.toolName, JSON.stringify(ev.request.args));
@@ -1588,7 +1968,10 @@ window.inspectSession = async (id, el) => {
   pane.innerHTML =
     '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:10px">' +
       '<strong style="font-family:var(--mono)">' + esc(id) + '</strong>' +
-      '<button class="btn-primary" onclick="resumeSession(' + JSON.stringify(id) + ')">Resume in Flight Deck</button>' +
+      '<div style="display:flex;gap:8px">' +
+        '<button class="btn-ghost" onclick="forkSession(' + JSON.stringify(id) + ')">Fork Branch</button>' +
+        '<button class="btn-primary" onclick="resumeSession(' + JSON.stringify(id) + ')">Resume in Flight Deck</button>' +
+      '</div>' +
     '</div>' +
     data.messages.map(m =>
       '<div class="trace-card ' + (m.role === "tool" ? (m.isError ? "err" : "ok") : "") + '">' +
@@ -1602,6 +1985,12 @@ window.resumeSession = (id) => {
   document.getElementById("sessionTag").textContent = id;
   switchView("chat");
   addTrace("cp", "SESSION RESUMED", id, "Subsequent messages will append to this session.");
+};
+window.forkSession = async (id) => {
+  const res = await fetch("/api/sessions/" + encodeURIComponent(id) + "/fork", { method: "POST" }).then(r => r.json());
+  await loadSessions();
+  window.resumeSession(res.sessionId);
+  addTrace("cp", "SESSION FORKED", res.sessionId, "Branched from " + id + " (" + res.messageCount + " messages).");
 };
 document.getElementById("refreshSessions").onclick = loadSessions;
 

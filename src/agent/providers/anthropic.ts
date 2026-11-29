@@ -43,7 +43,14 @@ function toAnthropicMessages(messages: Message[]): unknown[] {
         out.push({ role: "user", content: [block] });
       }
     } else {
-      out.push({ role: "user", content: [{ type: "text", text: m.content }] });
+      const blocks: unknown[] = [{ type: "text", text: m.content }];
+      for (const att of m.attachments ?? []) {
+        blocks.push({
+          type: "image",
+          source: { type: "base64", media_type: att.mimeType, data: att.dataBase64 },
+        });
+      }
+      out.push({ role: "user", content: blocks });
     }
   }
 

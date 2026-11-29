@@ -8,6 +8,7 @@ import {
   AutomationEngine,
   CURATED_GGUF_MODELS,
   CheckpointManager,
+  CodebaseIndex,
   ContextManager,
   GeminiProvider,
   LocalGgufProvider,
@@ -24,6 +25,8 @@ import {
   ToolRegistry,
   buildEnrichedSystemPrompt,
   createBuiltinTools,
+  createClaudeAppTools,
+  createCodeSearchTool,
   createMemoryTools,
   createSubagentTool,
   discoverLocalModelFiles,
@@ -41,6 +44,7 @@ import {
   resolveSafePath,
   runWorkspaceCommand,
   type AutomationJob,
+  type ImageAttachment,
   type LLMProvider,
   type McpServerConfig,
 } from "../agent/index.ts";
@@ -159,10 +163,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   server: http.Server;
   close: () => Promise<void>;
 }> {
-  const workspaceDir = path.resolve(options.workspaceDir);
-  const sessionStore = new SessionStore(path.join(workspaceDir, ".harness", "sessions"));
-  const checkpoints = new CheckpointManager(workspaceDir);
-  const memoryStore = new MemoryStore(workspaceDir);
+  let workspaceDir = path.resolve(options.workspaceDir);
+  const recentWorkspaces = new Set<string>([workspaceDir]);
+  let sessionStore = new SessionStore(path.join(workspaceDir, ".harness", "sessions"));
+  let checkpoints = new CheckpointManager(workspaceDir);
+  let memoryStore = new MemoryStore(workspaceDir);
+  let codeIndex = new CodebaseIndex(workspaceDir);
+  await codeIndex.load();
   const host = options.host ?? "127.0.0.1";
   const port = options.port ?? 4310;
 
@@ -183,15 +190,38 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const pendingApprovals = new Map<string, PendingApproval>();
   const sessionAlwaysAllow = new Map<string, Set<string>>();
 
-  const automations = new AutomationEngine({
-    workspaceDir,
-    createProvider: () =>
-      warmGguf?.provider ??
-      new MockProvider([
-        { content: "Automation agent check completed cleanly (load a local GGUF or configure a provider for live LLM reviews)." },
-      ]),
-  });
+  const makeAutomations = (dir: string): AutomationEngine =>
+    new AutomationEngine({
+      workspaceDir: dir,
+      createProvider: () =>
+        warmGguf?.provider ??
+        new MockProvider([
+          {
+            content:
+              "Automation agent check completed cleanly (load a local GGUF or configure a provider for live LLM reviews).",
+          },
+        ]),
+    });
+
+  let automations = makeAutomations(workspaceDir);
   await automations.load();
+
+  const switchWorkspace = async (nextDir: string): Promise<string> => {
+    const resolved = path.resolve(nextDir);
+    const info = await stat(resolved);
+    if (!info.isDirectory()) throw new Error(`Not a directory: ${resolved}`);
+    automations.stopAll();
+    workspaceDir = resolved;
+    recentWorkspaces.add(workspaceDir);
+    sessionStore = new SessionStore(path.join(workspaceDir, ".harness", "sessions"));
+    checkpoints = new CheckpointManager(workspaceDir);
+    memoryStore = new MemoryStore(workspaceDir);
+    codeIndex = new CodebaseIndex(workspaceDir);
+    await codeIndex.load();
+    automations = makeAutomations(workspaceDir);
+    await automations.load();
+    return workspaceDir;
+  };
 
   function resolveChatProvider(body: {
     provider?: string;
@@ -265,18 +295,41 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       default:
         return wrap(
           new MockProvider((req, idx) => {
+            const userMsg = [...req.messages].reverse().find((m) => m.role === "user");
+            const userPrompt = userMsg?.content ?? "";
+            const wantsArtifact = /artifact|widget|app|dashboard|calculator|timer|diagram|chart|html|svg/i.test(
+              userPrompt,
+            );
+            if (idx === 0 && wantsArtifact) {
+              return {
+                content: "<think>The user asked for an interactive visual artifact. I will build a clean self-contained HTML widget and publish it using create_artifact.</think>Creating a live interactive Artifact for you...",
+                toolCalls: [
+                  {
+                    id: "ui_art_1",
+                    name: "create_artifact",
+                    arguments: {
+                      title: "Interactive Pomodoro & Focus Timer",
+                      kind: "html",
+                      content: `<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b1120;color:#f1f5f9;font-family:system-ui"><div style="text-align:center;background:#1e293b;padding:32px 44px;border-radius:18px;border:1px solid #334155"><div style="font-size:12px;letter-spacing:.12em;color:#38bdf8;text-transform:uppercase">Live Interactive Artifact</div><div id="t" style="font-size:56px;font-weight:800;font-variant-numeric:tabular-nums;margin:12px 0">25:00</div><div style="display:flex;gap:10px;justify-content:center"><button onclick="toggle()" id="b" style="background:#0ea5e9;color:#fff;border:none;padding:10px 22px;border-radius:10px;font-weight:700;cursor:pointer">Start</button><button onclick="reset()" style="background:#334155;color:#fff;border:none;padding:10px 18px;border-radius:10px;cursor:pointer">Reset</button></div></div><script>let s=1500,r=null;const u=()=>{t.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};function toggle(){if(r){clearInterval(r);r=null;b.textContent='Start'}else{b.textContent='Pause';r=setInterval(()=>{if(s>0){s--;u()}},1000)}}function reset(){clearInterval(r);r=null;s=1500;b.textContent='Start';u()}</script></body></html>`,
+                    },
+                  },
+                ],
+              };
+            }
             if (idx === 0) {
               return {
-                content: "Inspecting workspace files first...",
+                content: "<think>Let me inspect the workspace directory first so my answer is grounded in real files.</think>Inspecting workspace files first...",
                 toolCalls: [{ id: "ui_tc_1", name: "list_files", arguments: { maxDepth: 2 } }],
               };
             }
-            const userPrompt = req.messages.find((m) => m.role === "user")?.content ?? "";
+            const imgNote = userMsg?.attachments?.length
+              ? `\n\nReceived **${userMsg.attachments.length} image attachment(s)** — ready for vision models (Claude, GPT-4o, Gemini, or local LLaVA/Qwen-VL).`
+              : "";
             return {
               content:
-                `### Workspace Summary\n\nInspected your workspace for: \`${userPrompt}\`.\n\n` +
-                "- Switch **Provider** to `ollama`, `lmstudio`, `mlx`, or load a downloaded `.gguf` from **Local Model Foundry**.\n" +
-                "- Loaded `.gguf` models stay **warm in GPU/RAM** between turns!",
+                `### Ready in Mission Control\n\nHandled: \`${userPrompt}\`${imgNote}\n\n` +
+                "- Try asking **\"Build an interactive timer artifact\"** to see the **Live Artifacts Canvas** slide open.\n" +
+                "- Switch **Provider** or load `qwen2.5-coder-3b` from **Local Model Foundry** for live local GPU inference!",
             };
           }),
         );
@@ -300,7 +353,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "GET" && url.pathname === "/api/status") {
         sendJson(res, 200, {
           workspaceDir,
-          version: "0.3.0",
+          recentWorkspaces: Array.from(recentWorkspaces),
+          indexStats: codeIndex.stats(),
+          version: "0.4.0",
           warmModel: warmGguf
             ? {
                 modelPath: warmGguf.modelPath,
@@ -309,6 +364,38 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               }
             : null,
         });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/workspace") {
+        const body = await readJsonBody<{ dir: string }>(req);
+        if (!body.dir?.trim()) {
+          sendJson(res, 400, { error: "Directory path is required" });
+          return;
+        }
+        const active = await switchWorkspace(body.dir.trim());
+        sendJson(res, 200, {
+          workspaceDir: active,
+          recentWorkspaces: Array.from(recentWorkspaces),
+          indexStats: codeIndex.stats(),
+        });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/index") {
+        sendJson(res, 200, codeIndex.stats());
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/index/rebuild") {
+        sendJson(res, 200, await codeIndex.indexWorkspace());
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/index/search") {
+        const body = await readJsonBody<{ query: string; topK?: number }>(req);
+        if (codeIndex.stats().chunkCount === 0) await codeIndex.indexWorkspace();
+        sendJson(res, 200, { hits: codeIndex.search(body.query ?? "", body.topK ?? 8) });
         return;
       }
 
@@ -330,6 +417,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           return;
         }
         sendJson(res, 200, { path: relPath, content: await readFile(abs, "utf8"), size: info.size });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/file") {
+        const body = await readJsonBody<{ path: string; content: string }>(req);
+        if (!body.path) {
+          sendJson(res, 400, { error: "path is required" });
+          return;
+        }
+        const abs = resolveSafePath(workspaceDir, body.path);
+        const cp = await checkpoints.create(`manual edit: ${body.path}`);
+        await mkdir(path.dirname(abs), { recursive: true });
+        await writeFile(abs, body.content ?? "", "utf8");
+        sendJson(res, 200, { ok: true, path: body.path, checkpointId: cp.id });
         return;
       }
 
@@ -642,6 +743,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (
         req.method === "POST" &&
         url.pathname.startsWith("/api/sessions/") &&
+        url.pathname.endsWith("/fork")
+      ) {
+        const sourceId = decodeURIComponent(
+          url.pathname.slice("/api/sessions/".length, -"/fork".length),
+        );
+        const newId = `${sourceId}_fork_${randomUUID().slice(0, 4)}`;
+        const messages = await sessionStore.fork(sourceId, newId);
+        sendJson(res, 200, { sessionId: newId, messageCount: messages.length });
+        return;
+      }
+
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/sessions/") &&
         url.pathname.endsWith("/compact")
       ) {
         const id = decodeURIComponent(
@@ -786,6 +901,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/chat") {
         const body = await readJsonBody<{
           prompt: string;
+          attachments?: ImageAttachment[];
           sessionId?: string;
           provider?: string;
           model?: string;
@@ -854,13 +970,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
           const tools = new ToolRegistry()
             .registerAll(createBuiltinTools())
-            .registerAll(createMemoryTools(memoryStore));
+            .registerAll(createMemoryTools(memoryStore))
+            .registerAll(createClaudeAppTools())
+            .register(createCodeSearchTool(codeIndex));
           tools.register(
             createSubagentTool({ parentTools: tools, createProvider: () => provider }),
           );
 
           const enriched = await buildEnrichedSystemPrompt(
-            "You are a precise, capable AI assistant running inside my-harness Mission Control.",
+            "You are a precise, capable AI assistant running inside my-harness Mission Control. Use create_artifact for rich interactive HTML/SVG apps or diagrams, code_search for codebase RAG search, and web_search/fetch_url for web research.",
             workspaceDir,
           );
 
@@ -877,7 +995,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           });
           if (body.sessionId) await harness.resume();
 
-          for await (const ev of harness.stream(body.prompt)) {
+          for await (const ev of harness.stream(body.prompt, { attachments: body.attachments })) {
             sendEvent(ev);
           }
         } catch (err) {

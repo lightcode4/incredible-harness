@@ -5,6 +5,7 @@ import {
   AutomationEngine,
   BenchmarkRunner,
   CheckpointManager,
+  CodebaseIndex,
   ContextManager,
   EvalRunner,
   Graders,
@@ -21,6 +22,8 @@ import {
   buildEnrichedSystemPrompt,
   compareBaseline,
   createBuiltinTools,
+  createClaudeAppTools,
+  createCodeSearchTool,
   createMemoryTools,
   createSpy,
   createSubagentTool,
@@ -711,6 +714,69 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(auto.listHistory()).toHaveLength(1);
         auto.stopAll();
       });
+    });
+
+    test("CodebaseIndex builds BM25 + symbol index and serves code_search tool", async () => {
+      await withTempWorkspace(
+        {
+          "src/auth.ts":
+            "export function verifyJwtToken(token: string): boolean {\n  return token.startsWith('jwt_');\n}\n",
+          "src/math.ts":
+            "export function multiplyNumbers(a: number, b: number): number {\n  return a * b;\n}\n",
+        },
+        async (dir) => {
+          const idx = new CodebaseIndex(dir);
+          const stats = await idx.indexWorkspace();
+          expect(stats.fileCount).toBe(2);
+          expect(stats.chunkCount).toBeGreaterThan(1);
+
+          const reloaded = new CodebaseIndex(dir);
+          expect(await reloaded.load()).toBe(true);
+
+          const tools = new ToolRegistry().register(createCodeSearchTool(reloaded));
+          const res = await tools.execute(
+            "code_search",
+            { query: "verifyJwtToken jwt", topK: 3 },
+            { workspaceDir: dir, sessionId: "r1", depth: 0, emit: () => {} },
+          );
+          expect(res.isError).toBeFalsy();
+          expect(res.content).toContain("src/auth.ts");
+          expect(res.content).toContain("verifyJwtToken");
+        },
+      );
+    });
+
+    test("Live Artifacts tool emits artifact_created event and multimodal attachments flow through AgentHarness", async () => {
+      const provider = new MockProvider([
+        {
+          content: "<think>Creating an SVG badge.</think>",
+          toolCalls: [
+            {
+              id: "art1",
+              name: "create_artifact",
+              arguments: { title: "Badge", kind: "svg", content: "<svg></svg>" },
+            },
+          ],
+        },
+        { content: "Published your SVG artifact!" },
+      ]);
+
+      const tools = new ToolRegistry().registerAll(createClaudeAppTools());
+      const harness = new AgentHarness({
+        provider,
+        tools,
+        permissions: PermissionPresets.allowAll(),
+      });
+
+      const seenTypes: string[] = [];
+      for await (const ev of harness.stream("Make an SVG badge", {
+        attachments: [{ mimeType: "image/png", dataBase64: "iVBORw0KGgo=", name: "ref.png" }],
+      })) {
+        seenTypes.push(ev.type);
+      }
+
+      expect(seenTypes).toContain("artifact_created");
+      expect(provider.requests[0]?.messages[0]?.attachments).toHaveLength(1);
     });
   });
 

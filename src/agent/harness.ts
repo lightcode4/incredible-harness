@@ -9,6 +9,7 @@ import type {
   AgentEvent,
   AgentHooks,
   AgentRunResult,
+  ImageAttachment,
   LLMProvider,
   Message,
   ProviderResponse,
@@ -121,7 +122,10 @@ export class AgentHarness {
   }
 
   /** Run a prompt to completion and return the full result. */
-  async run(prompt: string, options?: { signal?: AbortSignal }): Promise<AgentRunResult> {
+  async run(
+    prompt: string,
+    options?: { signal?: AbortSignal; attachments?: ImageAttachment[] },
+  ): Promise<AgentRunResult> {
     const gen = this.stream(prompt, options);
     while (true) {
       const next = await gen.next();
@@ -135,7 +139,7 @@ export class AgentHarness {
    */
   async *stream(
     prompt: string,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; attachments?: ImageAttachment[] },
   ): AsyncGenerator<AgentEvent, AgentRunResult, void> {
     const startedAt = Date.now();
     const signal = options?.signal;
@@ -147,7 +151,12 @@ export class AgentHarness {
       return event;
     };
 
-    const userMsg: Message = { role: "user", content: prompt, timestamp: Date.now() };
+    const userMsg: Message = {
+      role: "user",
+      content: prompt,
+      attachments: options?.attachments?.length ? options.attachments : undefined,
+      timestamp: Date.now(),
+    };
     this.context.add(userMsg);
     if (this.sessionStore) {
       await this.sessionStore.appendMessage(this.sessionId, userMsg);
@@ -303,6 +312,7 @@ export class AgentHarness {
         });
       }
 
+      const toolEmittedEvents: AgentEvent[] = [];
       const runOneTool = async (item: (typeof preparedCalls)[number]): Promise<ToolExecutionRecord> => {
         const toolStart = Date.now();
         let output;
@@ -317,7 +327,10 @@ export class AgentHarness {
             sessionId: this.sessionId,
             depth: this.depth,
             signal,
-            emit: (ev) => this.hooks.onEvent?.(ev),
+            emit: (ev) => {
+              toolEmittedEvents.push(ev);
+              this.hooks.onEvent?.(ev);
+            },
           });
         }
         return {
@@ -366,6 +379,10 @@ export class AgentHarness {
 
         yield emitEvent({ type: "tool_end", turn: turns, record });
         await this.hooks.afterTool?.(record);
+      }
+
+      for (const extraEv of toolEmittedEvents) {
+        yield extraEv;
       }
 
       yield emitEvent({ type: "turn_end", turn: turns });
