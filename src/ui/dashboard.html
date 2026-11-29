@@ -730,21 +730,80 @@
     position: absolute;
     right: 0;
     bottom: calc(100% + 10px);
-    width: 286px;
+    width: 356px;
+    max-width: calc(100vw - 24px);
     background: var(--surface);
     border: 1px solid var(--border-strong);
-    border-radius: 13px;
+    border-radius: 14px;
     box-shadow: var(--shadow);
-    padding: 12px;
+    padding: 13px;
     display: none;
     flex-direction: column;
     gap: 10px;
     z-index: 40;
+    color: var(--text);
   }
   .model-popover.open { display: flex; }
-  .mp-row { display: flex; flex-direction: column; gap: 4px; }
+  .mp-row { display: flex; flex-direction: column; gap: 5px; }
   .mp-lbl { font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-3); }
-  .mp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .mp-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 8px; }
+  .mp-divider { height: 1px; background: var(--border); margin: 1px 0; }
+  .mp-results {
+    max-height: 162px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+  }
+  .mp-model-row {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 7px;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.1s ease;
+  }
+  .mp-model-row:hover { background: var(--hover); }
+  .mp-model-row.active { background: var(--accent-soft); }
+  .mp-model-name {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    flex: 1;
+  }
+  .mp-model-row.active .mp-model-name { color: var(--accent); font-weight: 600; }
+  .mp-model-badge {
+    font-size: 9.5px;
+    font-family: var(--mono);
+    line-height: 1;
+    padding: 3px 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    flex-shrink: 0;
+  }
+  .mp-model-row.active .mp-model-badge {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: transparent;
+  }
 
   .model-input {
     width: 100%;
@@ -1380,7 +1439,7 @@
   .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.62); backdrop-filter: blur(6px); display: none; place-items: start center; padding-top: 13vh; z-index: 90; }
   .modal-bg.open { display: grid; }
   .modal { width: 500px; max-width: 92vw; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
-  .pal-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  .pal-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--text); font-family: inherit; }
   .pal-row:hover { background: var(--hover); }
   .kbd { font-family: var(--mono); font-size: 10px; padding: 2px 5px; border-radius: 4px; background: var(--hover); color: var(--text-2); }
 
@@ -1898,7 +1957,7 @@
                       <svg class="ic ic-sm" style="opacity:.65" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
 
-                    <div class="model-popover" id="modelPopover" style="width:328px">
+                    <div class="model-popover" id="modelPopover">
                       <!-- Claude-only Effort Row at the Top (Low · Medium · High · Extra · Max) -->
                       <div class="effort-top-row" id="claudeEffortRow">
                         <div style="display:flex;justify-content:space-between;align-items:center">
@@ -1916,45 +1975,48 @@
                       </div>
                       <div class="mp-row">
                         <span class="mp-lbl">Search Any Model (API &amp; Local)</span>
-                        <input class="model-input" id="popModelSearch" placeholder="Type sonnet, gpt-4o, gemini, deepseek, qwen..." />
-                        <div id="popModelResults" style="max-height:130px;overflow-y:auto;display:flex;flex-direction:column;gap:2px"></div>
+                        <input class="model-input" id="popModelSearch" placeholder="Search sonnet, gpt-4o, gemini, deepseek..." />
+                        <div id="popModelResults" class="mp-results"></div>
                       </div>
-                      <div class="mp-row">
-                        <span class="mp-lbl">Provider</span>
-                        <select class="inp" id="provider" style="width:100%;padding:6px 8px">
-                          <option value="anthropic">Claude (Anthropic)</option>
-                          <option value="openai">OpenAI</option>
-                          <option value="openrouter">OpenRouter</option>
-                          <option value="gemini">Google Gemini</option>
-                          <option value="deepseek">DeepSeek</option>
-                          <option value="groq">Groq</option>
-                          <option value="xai">xAI (Grok)</option>
-                          <option value="mistral">Mistral AI</option>
-                          <option value="together">Together AI</option>
-                          <option value="fireworks">Fireworks AI</option>
-                          <option value="custom">Custom OpenAI-Compatible</option>
-                          <option value="gguf">Local GGUF</option>
-                          <option value="ollama">Ollama</option>
-                          <option value="lmstudio">LM Studio</option>
-                          <option value="mlx">MLX</option>
-                          <option value="mock" selected>Mock (offline demo)</option>
-                        </select>
+                      <div class="mp-divider"></div>
+                      <div class="mp-grid">
+                        <div class="mp-row">
+                          <span class="mp-lbl">Provider</span>
+                          <select class="inp" id="provider" style="width:100%;padding:6px 8px;font-size:12px">
+                            <option value="anthropic">Claude (Anthropic)</option>
+                            <option value="openai">OpenAI</option>
+                            <option value="openrouter">OpenRouter</option>
+                            <option value="gemini">Google Gemini</option>
+                            <option value="deepseek">DeepSeek</option>
+                            <option value="groq">Groq</option>
+                            <option value="xai">xAI (Grok)</option>
+                            <option value="mistral">Mistral AI</option>
+                            <option value="together">Together AI</option>
+                            <option value="fireworks">Fireworks AI</option>
+                            <option value="custom">Custom OpenAI-Compatible</option>
+                            <option value="gguf">Local GGUF</option>
+                            <option value="ollama">Ollama</option>
+                            <option value="lmstudio">LM Studio</option>
+                            <option value="mlx">MLX</option>
+                            <option value="mock" selected>Mock (offline demo)</option>
+                          </select>
+                        </div>
+                        <div class="mp-row">
+                          <span class="mp-lbl">Style</span>
+                          <select class="inp" id="responseStyleSelect" style="width:100%;padding:6px 8px;font-size:12px">
+                            <option value="normal">Normal</option>
+                            <option value="concise">Concise</option>
+                            <option value="formal">Formal</option>
+                            <option value="explanatory">Explanatory</option>
+                            <option value="bullets">Bullets</option>
+                          </select>
+                        </div>
                       </div>
                       <div class="mp-row">
                         <span class="mp-lbl">Model ID / .gguf Path</span>
                         <input class="model-input" id="modelInput" placeholder="default or path/to/model.gguf" />
                       </div>
-                      <div class="mp-row">
-                        <span class="mp-lbl">Style</span>
-                        <select class="inp" id="responseStyleSelect" style="width:100%;padding:5px 7px;font-size:12px">
-                          <option value="normal">Normal</option>
-                          <option value="concise">Concise</option>
-                          <option value="formal">Formal</option>
-                          <option value="explanatory">Explanatory</option>
-                          <option value="bullets">Bullets</option>
-                        </select>
-                      </div>
-                      <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);cursor:pointer;padding-top:2px">
+                      <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-2);cursor:pointer;padding-top:1px">
                         <input type="checkbox" id="promptTools" style="accent-color:var(--accent)" /> XML prompt tool fallback (local models)
                       </label>
                     </div>
@@ -5770,20 +5832,27 @@ function renderPopModelSearch(q) {
   const box = document.getElementById("popModelResults");
   if (!box) return;
   const needle = q.trim().toLowerCase();
-  const pool = allSearchableModels.filter(x => {
+  const curProv = (document.getElementById("provider")?.value || "").toLowerCase();
+  const curMod = (document.getElementById("modelInput")?.value || "").trim().toLowerCase();
+  const rawPool = allSearchableModels.filter(x => {
     if (!needle) return x.hasKey; // Show connected/ready models by default
     return x.modelId.toLowerCase().includes(needle) || x.providerName.toLowerCase().includes(needle) || x.providerId.toLowerCase().includes(needle);
-  }).slice(0, 14);
+  });
+  // Keep standard provider/model IDs above synthetic @preset/ and ~ alias entries
+  const rank = m => (/^[@~]/.test(m.modelId) ? 2 : m.isLocal ? 1 : 0);
+  rawPool.sort((a, b) => rank(a) - rank(b) || a.modelId.localeCompare(b.modelId));
+  const pool = rawPool.slice(0, 24);
   if (!pool.length) {
-    box.innerHTML = '<div style="font-size:11px;color:var(--text-3);padding:3px 2px">' + (needle ? "No matches." : "Add an API key in Models to browse live models here.") + '</div>';
+    box.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:8px;text-align:center">' + (needle ? 'No models matching "' + esc(q) + '".' : "Add an API key in Models to browse live models here.") + '</div>';
     return;
   }
-  box.innerHTML = pool.map(h =>
-    '<button type="button" class="pal-row" style="width:100%;border:none;background:transparent;text-align:left;padding:5px 7px;font-size:11.5px" onclick="selectModelChoice(' + jarg(h.providerId) + ',' + jarg(h.modelId) + ',' + jarg(h.path || "") + ')">' +
-      '<span style="font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(h.modelId) + '</span>' +
-      '<span class="tag" style="font-size:9.5px;flex-shrink:0">' + esc(h.providerId) + '</span>' +
-    '</button>'
-  ).join("");
+  box.innerHTML = pool.map(h => {
+    const isActive = h.providerId.toLowerCase() === curProv && h.modelId.toLowerCase() === curMod;
+    return '<button type="button" class="mp-model-row' + (isActive ? ' active' : '') + '" title="' + esc(h.modelId) + '" onclick="selectModelChoice(' + jarg(h.providerId) + ',' + jarg(h.modelId) + ',' + jarg(h.path || "") + ')">' +
+      '<span class="mp-model-name">' + (isActive ? '✓ ' : '') + esc(h.modelId) + '</span>' +
+      '<span class="mp-model-badge">' + esc(h.providerName || h.providerId) + '</span>' +
+    '</button>';
+  }).join("");
 }
 document.getElementById("popModelSearch").oninput = e => renderPopModelSearch(e.target.value);
 
@@ -7144,6 +7213,9 @@ modelPopBtn.onclick = e => {
   e.stopPropagation();
   const open = modelPopover.classList.toggle("open");
   modelPopBtn.classList.toggle("open", open);
+  if (open) {
+    renderPopModelSearch(document.getElementById("popModelSearch")?.value || "");
+  }
 };
 modelPopover.onclick = e => e.stopPropagation();
 document.addEventListener("click", () => {
