@@ -840,6 +840,106 @@
   .sec-lbl { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); margin: 22px 0 10px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 15px; }
+
+  /* Compact Smooth Providers & Local Models List */
+  .pv-list {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .pv-row + .pv-row { border-top: 1px solid var(--border); }
+  .pv-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    cursor: pointer;
+    transition: background .14s ease;
+    user-select: none;
+  }
+  .pv-head:hover { background: var(--surface-2); }
+  .pv-left { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1; }
+  .pv-logo {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+  }
+  .pv-logo svg { width: 17px; height: 17px; display: block; }
+  .pv-title { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; }
+  .pv-host { font-family: var(--mono); font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pv-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .pv-status { font-size: 11px; color: var(--text-3); display: inline-flex; align-items: center; gap: 5px; }
+  .pv-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border-2); flex-shrink: 0; }
+  .pv-dot.ok { background: var(--green); }
+  .pv-dot.saved { background: var(--amber); }
+  .pv-dot.err { background: var(--red); }
+  .pv-chev { width: 14px; height: 14px; color: var(--text-3); transition: transform .16s ease; flex-shrink: 0; }
+  .pv-row.open .pv-chev { transform: rotate(90deg); color: var(--text); }
+  .pv-drawer {
+    display: none;
+    padding: 0 14px 12px 55px;
+    background: var(--bg-elev);
+    border-top: 1px solid var(--border);
+  }
+  .pv-row.open .pv-drawer { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
+  .pv-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .pv-form .inp { flex: 1; min-width: 190px; padding: 6px 10px; font-size: 12px; }
+  .pv-models { display: flex; flex-wrap: wrap; gap: 5px; max-height: 128px; overflow-y: auto; padding-top: 2px; }
+  .pv-chip {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    border-radius: 7px;
+    padding: 3px 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    cursor: pointer;
+    transition: border-color .12s, color .12s, background .12s;
+  }
+  .pv-chip:hover { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+  .lm-toolbar {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    flex-wrap: wrap;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+  }
+  .lm-folders { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .lm-folder-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-2);
+  }
+  .lm-folder-chip button { background: none; border: none; color: var(--text-3); cursor: pointer; padding: 0 2px; font-size: 12px; line-height: 1; }
+  .lm-folder-chip button:hover { color: var(--red); }
+  .lm-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 14px;
+    transition: background .12s ease;
+  }
+  .lm-row + .lm-row { border-top: 1px solid var(--border); }
+  .lm-row:hover { background: var(--surface-2); }
   .inp { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; color: var(--text); font-size: 12.5px; outline: none; }
   .inp:focus { border-color: var(--border-strong); }
   .inp.mono { font-family: var(--mono); font-size: 12px; }
@@ -1603,36 +1703,54 @@
           </div>
 
           <!-- Unified Model Search across ALL connected API providers & Local weights -->
-          <div class="card" style="margin-bottom:14px;padding:12px">
-            <div style="display:flex;gap:8px;align-items:center">
-              <input class="inp" id="globalModelSearch" placeholder="Search all fetched API &amp; local models (e.g. claude-sonnet, gpt-4o, openrouter, deepseek, gemini, qwen)..." style="flex:1" />
-              <span class="tag" id="totalModelsCount">0 models</span>
-            </div>
-            <div id="globalModelMatches" style="display:none;margin-top:10px;max-height:220px;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px"></div>
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+            <input class="inp" id="globalModelSearch" placeholder="Search all fetched API &amp; local models (e.g. claude, gpt-4o, openrouter, gemini, deepseek, qwen)..." style="flex:1;padding:8px 12px;border-radius:10px" />
+            <span class="tag" id="totalModelsCount">0 models</span>
           </div>
+          <div id="globalModelMatches" style="display:none;margin-bottom:14px;max-height:220px;overflow-y:auto;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px"></div>
 
-          <!-- Section A: Major API Model Providers -->
+          <!-- Section A: Major API Model Providers (Compact Smooth Rows + Brand Logos) -->
           <div id="msec-api">
-            <div class="sec-lbl">API Model Providers (Paste key once · Automatic official URL · Live test &amp; fetch)</div>
-            <div class="grid" id="apiProvidersGrid" style="grid-template-columns:repeat(auto-fill,minmax(310px,1fr))"></div>
+            <div class="sec-lbl" style="margin-top:4px">API Providers · Click any provider to paste your key once, test &amp; fetch live models</div>
+            <div class="pv-list" id="apiProvidersGrid"></div>
           </div>
 
-          <!-- Section B: Local Models -->
+          <!-- Section B: Local Models (Hard Drive Picker + Downloaded Weights + Local Servers) -->
           <div id="msec-local" style="display:none">
-            <div class="sec-lbl">Downloaded Weights on Disk (~/models)</div>
-            <div class="grid" id="localFilesGrid"></div>
-            <div class="sec-lbl">Download GGUF → ~/models</div>
-            <div style="display:flex;gap:8px;margin-bottom:12px">
-              <input class="inp mono" id="customDlUrl" placeholder="HuggingFace .gguf URL or preset (e.g. qwen2.5-coder-3b)" style="flex:1" />
-              <button class="btn primary" id="customDlBtn">Download</button>
+            <div class="sec-lbl" style="margin-top:4px">Use a Model from Your Hard Drive</div>
+            <div class="lm-toolbar">
+              <button class="btn primary" id="browseGgufBtn" type="button">Browse Hard Drive (.gguf)</button>
+              <button class="btn" id="browseFolderBtn" type="button">Add Folder…</button>
+              <input class="inp mono" id="manualLocalPath" placeholder="Or paste /path/to/model.gguf or /Volumes/Drive/models" style="flex:1;min-width:200px;padding:6px 10px;font-size:11.5px" />
+              <button class="btn" id="addLocalPathBtn" type="button">Add</button>
             </div>
-            <div class="card" id="dlBox" style="display:none;margin-bottom:12px">
-              <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;margin-bottom:6px"><span id="dlTitle"></span><span id="dlStats"></span></div>
-              <div class="meter"><span id="dlBar" style="width:0%"></span></div>
-            </div>
-            <div class="grid" id="catalogGrid"></div>
-            <div class="sec-lbl">Local Inference Servers (Ollama, LM Studio, llama.cpp, MLX, vLLM)</div>
-            <div class="grid" id="serversGrid"></div>
+            <div id="localPathMsg" style="font-size:11.5px;color:var(--text-2);margin-bottom:8px;display:none"></div>
+            <div class="lm-folders" id="localFoldersBar" style="display:none"></div>
+
+            <div class="sec-lbl">Available Local Models on Disk</div>
+            <div class="pv-list" id="localFilesGrid"></div>
+
+            <div class="sec-lbl">Local Inference Servers</div>
+            <div class="pv-list" id="serversGrid"></div>
+
+            <details class="step" style="margin-top:14px">
+              <summary>
+                <svg class="step-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>Download a new GGUF model to ~/models</span>
+                <svg class="step-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+              </summary>
+              <div style="margin-top:10px">
+                <div style="display:flex;gap:8px;margin-bottom:10px">
+                  <input class="inp mono" id="customDlUrl" placeholder="HuggingFace .gguf URL or preset (e.g. qwen2.5-coder-3b)" style="flex:1" />
+                  <button class="btn primary" id="customDlBtn">Download</button>
+                </div>
+                <div class="card" id="dlBox" style="display:none;margin-bottom:10px">
+                  <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;margin-bottom:6px"><span id="dlTitle"></span><span id="dlStats"></span></div>
+                  <div class="meter"><span id="dlBar" style="width:0%"></span></div>
+                </div>
+                <div class="pv-list" id="catalogGrid"></div>
+              </div>
+            </details>
           </div>
         </div></div>
       </section>
@@ -4348,10 +4466,18 @@ function rebuildSearchableModels(providers, localFiles, localServers) {
     if (f.source === "gguf-file" || f.source === "lmstudio") {
       list.push({
         providerId: "gguf",
-        providerName: "Local GGUF",
+        providerName: f.pinned ? "Hard Drive GGUF" : "Local GGUF",
         modelId: f.id,
         isLocal: true,
         path: f.path,
+        hasKey: true,
+      });
+    } else if (f.source === "ollama") {
+      list.push({
+        providerId: "ollama",
+        providerName: "Ollama (Local)",
+        modelId: f.id,
+        isLocal: true,
         hasKey: true,
       });
     }
@@ -4379,13 +4505,17 @@ function renderGlobalModelSearch(q) {
     .filter(x => x.modelId.toLowerCase().includes(needle) || x.providerName.toLowerCase().includes(needle) || x.providerId.toLowerCase().includes(needle))
     .slice(0, 36);
   box.style.display = "grid";
-  box.innerHTML = hits.map(h =>
-    '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 9px;border:1px solid var(--border);border-radius:8px;background:var(--bg)">' +
+  box.innerHTML = hits.map(h => {
+    const miniLogo = h.isLocal
+      ? '<span class="pv-logo" style="width:24px;height:24px;border-radius:6px;background:var(--accent-soft);color:var(--accent)">' + LOCAL_DRIVE_SVG + '</span>'
+      : '<span style="transform:scale(.82);transform-origin:left center;display:inline-flex">' + providerLogoHtml(h.providerId) + '</span>';
+    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface)">' +
+      '<div style="display:flex;align-items:center;gap:7px;min-width:0">' + miniLogo +
       '<div style="min-width:0"><div style="font-family:var(--mono);font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(h.modelId) + '</div>' +
-      '<div style="font-size:10.5px;color:var(--text-3)">' + esc(h.providerName) + (h.hasKey ? ' · ready' : ' · add key') + '</div></div>' +
+      '<div style="font-size:10.5px;color:var(--text-3)">' + esc(h.providerName) + (h.hasKey ? ' · ready' : ' · add key') + '</div></div></div>' +
       '<button class="btn primary" style="padding:3px 9px;font-size:11px;flex-shrink:0" onclick="selectModelChoice(' + JSON.stringify(h.providerId) + ',' + JSON.stringify(h.modelId) + ',' + JSON.stringify(h.path || "") + ')">Use</button>' +
-    '</div>'
-  ).join("") || '<div style="font-size:12px;color:var(--text-3)">No models matching "' + esc(q) + '".</div>';
+    '</div>';
+  }).join("") || '<div style="font-size:12px;color:var(--text-3)">No models matching "' + esc(q) + '".</div>';
 }
 document.getElementById("globalModelSearch").oninput = e => renderGlobalModelSearch(e.target.value);
 
@@ -4410,42 +4540,154 @@ function renderPopModelSearch(q) {
 }
 document.getElementById("popModelSearch").oninput = e => renderPopModelSearch(e.target.value);
 
+const PROVIDER_LOGOS = {
+  // Claude / Anthropic warm terracotta spark burst
+  anthropic: {
+    bg: "rgba(217,119,87,.14)", color: "#d97757",
+    svg: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.2l1.35 6.45 5.15-4.1-3.35 5.65L21.8 11l-6.35 2.05 4.45 4.8-5.9-2.8L12 21.8l-1.95-6.75-5.9 2.8 4.45-4.8L2.2 11l6.65-.8L5.5 4.55l5.15 4.1L12 2.2z"/></svg>'
+  },
+  // OpenAI geometric hexagonal knot
+  openai: {
+    bg: "rgba(16,163,127,.13)", color: "#10a37f",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2a4.4 4.4 0 0 1 4.1 2.8 4.4 4.4 0 0 1 3.7 6.3 4.4 4.4 0 0 1-1.7 5.8 4.4 4.4 0 0 1-6.1 2.7 4.4 4.4 0 0 1-4.1-2.8 4.4 4.4 0 0 1-3.7-6.3 4.4 4.4 0 0 1 1.7-5.8A4.4 4.4 0 0 1 12 3.2z"/><polygon points="12 8.2 15.3 10.1 15.3 13.9 12 15.8 8.7 13.9 8.7 10.1"/></svg>'
+  },
+  // OpenRouter branching route emblem
+  openrouter: {
+    bg: "rgba(99,102,241,.13)", color: "#6366f1",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h6.5l4-5H20"/><path d="M10.5 12l4 5H20"/><polyline points="17 4 20 7 17 10"/><polyline points="17 14 20 17 17 20"/></svg>'
+  },
+  // Google Gemini 4-point sparkle star
+  gemini: {
+    bg: "rgba(66,133,244,.14)", color: "#4285f4",
+    svg: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.7 5.1 4.9 9.3 10 10-5.1.7-9.3 4.9-10 10-.7-5.1-4.9-9.3-10-10 5.1-.7 9.3-4.9 10-10z"/></svg>'
+  },
+  // DeepSeek ocean whale-fin mark
+  deepseek: {
+    bg: "rgba(59,130,246,.14)", color: "#3b82f6",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 15.5c2.2-5 6.4-8.5 11.4-8.5 3.1 0 5.6 1.9 6.6 4.7-2 .6-4 .7-5.8.1 1.1 2.2.3 5-2.1 6.2-3.4 1.7-7.7.4-10.1-2.5z"/><circle cx="15.2" cy="10.2" r="1" fill="currentColor" stroke="none"/></svg>'
+  },
+  // Groq crisp geometric G emblem
+  groq: {
+    bg: "rgba(245,80,54,.14)", color: "#f55036",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.5 8.5A7.5 7.5 0 1 0 19.5 12h-6.5"/></svg>'
+  },
+  // xAI diagonal slash X
+  xai: {
+    bg: "rgba(148,163,184,.16)", color: "var(--text)",
+    svg: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.2 4h3.5l4.4 6.2L16.8 4h3L13.5 12l6.5 8h-3.6l-4.7-6.6L6.6 20H3.6l6.7-8.4L4.2 4z"/></svg>'
+  },
+  // Mistral iconic stepped pixel M
+  mistral: {
+    bg: "rgba(245,158,11,.15)", color: "#f59e0b",
+    svg: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="4" width="3.6" height="3.2"/><rect x="17.4" y="4" width="3.6" height="3.2"/><rect x="3" y="7.8" width="7.2" height="3.2"/><rect x="13.8" y="7.8" width="7.2" height="3.2"/><rect x="3" y="11.6" width="18" height="3.2"/><rect x="3" y="15.4" width="3.6" height="3.6"/><rect x="10.2" y="15.4" width="3.6" height="3.6"/><rect x="17.4" y="15.4" width="3.6" height="3.6"/></svg>'
+  },
+  // Together AI orbital connected dots
+  together: {
+    bg: "rgba(14,165,233,.14)", color: "#0ea5e9",
+    svg: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.5" r="2.2"/><circle cx="17.8" cy="9" r="2.2"/><circle cx="17.8" cy="15" r="2.2"/><circle cx="12" cy="18.5" r="2.2"/><circle cx="6.2" cy="15" r="2.2"/><circle cx="6.2" cy="9" r="2.2"/><circle cx="12" cy="12" r="2.1" opacity=".55"/></svg>'
+  },
+  // Fireworks AI radial burst
+  fireworks: {
+    bg: "rgba(168,85,247,.14)", color: "#a855f7",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="3" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="21"/><line x1="3" y1="12" x2="8" y2="12"/><line x1="16" y1="12" x2="21" y2="12"/><line x1="5.6" y1="5.6" x2="9.1" y2="9.1"/><line x1="14.9" y1="14.9" x2="18.4" y2="18.4"/><line x1="18.4" y1="5.6" x2="14.9" y2="9.1"/><line x1="9.1" y1="14.9" x2="5.6" y2="18.4"/></svg>'
+  },
+  // Custom OpenAI-compatible endpoint
+  custom: {
+    bg: "var(--accent-soft)", color: "var(--accent)",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><circle cx="7.5" cy="7" r="1" fill="currentColor" stroke="none"/><circle cx="7.5" cy="17" r="1" fill="currentColor" stroke="none"/></svg>'
+  }
+};
+
+function providerLogoHtml(id) {
+  const logo = PROVIDER_LOGOS[id] || PROVIDER_LOGOS.custom;
+  return '<span class="pv-logo" style="background:' + logo.bg + ';color:' + logo.color + '">' + logo.svg + '</span>';
+}
+
+const LOCAL_DRIVE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg>';
+const PV_CHEV_SVG = '<svg class="pv-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+
+let expandedProviderId = null;
+
+window.toggleApiProviderRow = id => {
+  expandedProviderId = expandedProviderId === id ? null : id;
+  document.querySelectorAll("#apiProvidersGrid .pv-row").forEach(r => {
+    r.classList.toggle("open", r.dataset.pid === expandedProviderId);
+  });
+};
+
+window.filterProviderModels = (id, q) => {
+  const row = document.querySelector('#apiProvidersGrid .pv-row[data-pid="' + CSS.escape(id) + '"]');
+  if (!row) return;
+  const p = apiProvidersCache.find(x => x.id === id);
+  const box = row.querySelector(".pv-models");
+  if (!p || !box) return;
+  const needle = (q || "").trim().toLowerCase();
+  const list = (p.models || []).filter(m => !needle || m.toLowerCase().includes(needle)).slice(0, 48);
+  box.innerHTML = list.map(m =>
+    '<button type="button" class="pv-chip" onclick="selectModelChoice(' + JSON.stringify(p.id) + ',' + JSON.stringify(m) + ',\'\')">' + esc(m) + '</button>'
+  ).join("") || '<span style="font-size:11px;color:var(--text-3)">No models matching "' + esc(q) + '".</span>';
+};
+
 function renderApiProviders(providers) {
   apiProvidersCache = providers || [];
-  document.getElementById("apiProvidersGrid").innerHTML = apiProvidersCache.map(p => {
-    const statusTag = p.lastStatus === "connected"
-      ? '<span class="tag green">Connected · ' + (p.models?.length || 0) + '</span>'
+  const el = document.getElementById("apiProvidersGrid");
+  if (!el) return;
+  el.innerHTML = apiProvidersCache.map(p => {
+    const isOpen = expandedProviderId === p.id;
+    let hostLabel = p.baseUrl;
+    try { hostLabel = new URL(p.baseUrl).host; } catch {}
+    const dotClass = p.lastStatus === "connected" ? "ok" : p.lastStatus === "error" ? "err" : p.hasKey ? "saved" : "";
+    const statusText = p.lastStatus === "connected"
+      ? "Connected · " + (p.models?.length || 0)
       : p.lastStatus === "error"
-        ? '<span class="tag red">Error</span>'
+        ? "Error"
         : p.hasKey
-          ? '<span class="tag amber">Key saved</span>'
-          : '<span class="tag">Not connected</span>';
-    const previewModels = (p.models || []).slice(0, 6);
-    return '<div class="card" data-pid="' + esc(p.id) + '" style="display:flex;flex-direction:column;gap:8px">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><strong>' + esc(p.name) + '</strong>' + statusTag + '</div>' +
-      '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(p.baseUrl) + '">Auto URL: ' + esc(p.baseUrl) + '</div>' +
-      (p.id === "custom" ? '<input class="inp mono pv-url" value="' + esc(p.baseUrl) + '" placeholder="https://your-endpoint/v1" style="padding:5px 8px;font-size:11.5px" />' : '') +
-      '<div style="display:flex;gap:5px">' +
-        '<input class="inp mono pv-key" type="password" placeholder="' + esc(p.hasKey ? ("Saved (" + p.keyHint + ") — paste to update") : p.keyPlaceholder) + '" style="flex:1;padding:5px 8px;font-size:11.5px" />' +
-        '<button class="btn" style="padding:4px 8px;font-size:11px" onclick="saveApiProvider(' + JSON.stringify(p.id) + ',this)">Save</button>' +
-        '<button class="btn primary" style="padding:4px 9px;font-size:11px" onclick="testApiProvider(' + JSON.stringify(p.id) + ',this)">Test &amp; Fetch</button>' +
+          ? "Key saved"
+          : "Add key";
+    const models = p.models || [];
+    const shownModels = models.slice(0, 24);
+    return '<div class="pv-row' + (isOpen ? ' open' : '') + '" data-pid="' + esc(p.id) + '">' +
+      '<div class="pv-head" onclick="toggleApiProviderRow(' + JSON.stringify(p.id) + ')">' +
+        '<div class="pv-left">' +
+          providerLogoHtml(p.id) +
+          '<div style="min-width:0;display:flex;align-items:baseline;gap:8px">' +
+            '<span class="pv-title">' + esc(p.name) + '</span>' +
+            '<span class="pv-host">' + esc(hostLabel) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="pv-right">' +
+          '<span class="pv-status"><span class="pv-dot ' + dotClass + '"></span>' + esc(statusText) + '</span>' +
+          PV_CHEV_SVG +
+        '</div>' +
       '</div>' +
-      (p.lastError ? '<div style="font-size:11px;color:var(--red);word-break:break-word">' + esc(p.lastError) + '</div>' : '') +
-      '<div class="pv-msg" style="font-size:11px;color:var(--text-2)"></div>' +
-      (previewModels.length
-        ? '<div style="display:flex;flex-wrap:wrap;gap:4px">' +
-            previewModels.map(m => '<button class="lc-chip" style="font-family:var(--mono);font-size:10.5px;padding:2px 7px" onclick="selectModelChoice(' + JSON.stringify(p.id) + ',' + JSON.stringify(m) + ',\'\')">' + esc(m) + '</button>').join("") +
-            ((p.models?.length || 0) > 6 ? '<span style="font-size:10.5px;color:var(--text-3);padding:3px 4px">+' + (p.models.length - 6) + ' more (search above)</span>' : '') +
-          '</div>'
-        : '') +
+      '<div class="pv-drawer">' +
+        (p.id === "custom"
+          ? '<input class="inp mono pv-url" value="' + esc(p.baseUrl) + '" placeholder="https://your-endpoint/v1" style="padding:5px 9px;font-size:11.5px" />'
+          : '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">Automatic endpoint: ' + esc(p.baseUrl) + '</div>') +
+        '<div class="pv-form">' +
+          '<input class="inp mono pv-key" type="password" placeholder="' + esc(p.hasKey ? ("Saved (" + p.keyHint + ") — paste new key to replace") : ("Paste API key (" + p.keyPlaceholder + ")")) + '" />' +
+          '<button type="button" class="btn primary" style="padding:5px 11px;font-size:11.5px" onclick="testApiProvider(' + JSON.stringify(p.id) + ',this)">Test &amp; Fetch</button>' +
+          '<button type="button" class="btn" style="padding:5px 10px;font-size:11.5px" onclick="saveApiProvider(' + JSON.stringify(p.id) + ',this)">Save</button>' +
+        '</div>' +
+        (p.lastError ? '<div style="font-size:11px;color:var(--red);word-break:break-word">' + esc(p.lastError) + '</div>' : '') +
+        '<div class="pv-msg" style="font-size:11px;color:var(--text-2)"></div>' +
+        (models.length > 8 ? '<input class="inp" placeholder="Filter ' + models.length + ' ' + esc(p.name) + ' models..." style="padding:4px 9px;font-size:11.5px;max-width:300px" oninput="filterProviderModels(' + JSON.stringify(p.id) + ',this.value)" />' : '') +
+        (shownModels.length
+          ? '<div class="pv-models">' +
+              shownModels.map(m => '<button type="button" class="pv-chip" onclick="selectModelChoice(' + JSON.stringify(p.id) + ',' + JSON.stringify(m) + ',\'\')">' + esc(m) + '</button>').join("") +
+              (models.length > 24 ? '<span style="font-size:10.5px;color:var(--text-3);padding:4px">+' + (models.length - 24) + ' more · filter above</span>' : '') +
+            '</div>'
+          : '') +
+      '</div>' +
     '</div>';
   }).join("");
 }
 
 window.saveApiProvider = async (id, btn) => {
-  const card = btn.closest(".card");
-  const apiKey = card.querySelector(".pv-key")?.value || "";
-  const baseUrl = card.querySelector(".pv-url")?.value;
+  const row = btn.closest(".pv-row");
+  const apiKey = row.querySelector(".pv-key")?.value || "";
+  const baseUrl = row.querySelector(".pv-url")?.value;
+  expandedProviderId = id;
   const r = await fetch("/api/providers/save", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -4458,10 +4700,11 @@ window.saveApiProvider = async (id, btn) => {
 };
 
 window.testApiProvider = async (id, btn) => {
-  const card = btn.closest(".card");
-  const apiKey = card.querySelector(".pv-key")?.value || "";
-  const baseUrl = card.querySelector(".pv-url")?.value;
-  const msgEl = card.querySelector(".pv-msg");
+  const row = btn.closest(".pv-row");
+  const apiKey = row.querySelector(".pv-key")?.value || "";
+  const baseUrl = row.querySelector(".pv-url")?.value;
+  const msgEl = row.querySelector(".pv-msg");
+  expandedProviderId = id;
   btn.disabled = true; btn.textContent = "Testing...";
   if (msgEl) msgEl.textContent = "Connecting & fetching live models...";
   const r = await fetch("/api/providers/test", {
@@ -4473,6 +4716,74 @@ window.testApiProvider = async (id, btn) => {
   loadModels();
 };
 
+function showLocalPathStatus(msg, isErr) {
+  const el = document.getElementById("localPathMsg");
+  if (!el) return;
+  if (!msg) { el.style.display = "none"; return; }
+  el.style.display = "block";
+  el.style.color = isErr ? "var(--red)" : "var(--green)";
+  el.textContent = msg;
+}
+
+window.browseLocalModel = async (kind) => {
+  const btn = document.getElementById(kind === "folder" ? "browseFolderBtn" : "browseGgufBtn");
+  const orig = btn.textContent;
+  btn.disabled = true; btn.textContent = "Opening Finder...";
+  try {
+    const r = await fetch("/api/models/browse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind }),
+    }).then(x => x.json());
+    if (!r.ok) {
+      showLocalPathStatus(r.error || "Could not open picker.", true);
+    } else if (!r.cancelled && r.path) {
+      await loadModels();
+      if (kind === "file") {
+        showLocalPathStatus("Added from hard drive: " + r.name + " — ready to use!", false);
+      } else {
+        showLocalPathStatus("Added folder: " + r.path, false);
+      }
+    }
+  } finally {
+    btn.disabled = false; btn.textContent = orig;
+  }
+};
+
+window.addLocalPathManual = async () => {
+  const inp = document.getElementById("manualLocalPath");
+  const p = inp.value.trim();
+  if (!p) return;
+  const r = await fetch("/api/models/local-paths", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "add", path: p }),
+  }).then(x => x.json());
+  if (!r.ok) {
+    showLocalPathStatus(r.error || "Path not found.", true);
+    return;
+  }
+  inp.value = "";
+  showLocalPathStatus("Added " + (r.kind === "folder" ? "folder" : "model") + ": " + r.path, false);
+  await loadModels();
+};
+
+window.removeLocalPath = async (action, p) => {
+  await fetch("/api/models/local-paths", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, path: p }),
+  });
+  await loadModels();
+};
+
+document.getElementById("browseGgufBtn").onclick = () => browseLocalModel("file");
+document.getElementById("browseFolderBtn").onclick = () => browseLocalModel("folder");
+document.getElementById("addLocalPathBtn").onclick = () => addLocalPathManual();
+document.getElementById("manualLocalPath").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); addLocalPathManual(); }
+});
+
 async function loadModels() {
   const [d, pv] = await Promise.all([
     fetch("/api/models").then(r => r.json()),
@@ -4481,18 +4792,82 @@ async function loadModels() {
   renderApiProviders(pv.providers || []);
   rebuildSearchableModels(pv.providers || [], d.files || [], d.servers || []);
 
+  // Custom hard-drive folders bar
+  const foldersBar = document.getElementById("localFoldersBar");
+  const folders = d.customFolders || [];
+  if (foldersBar) {
+    if (folders.length) {
+      foldersBar.style.display = "flex";
+      foldersBar.innerHTML = folders.map(dir =>
+        '<span class="lm-folder-chip"><span>' + esc(dir) + '</span><button type="button" title="Remove folder" onclick="removeLocalPath(\'remove_folder\',' + JSON.stringify(dir) + ')">×</button></span>'
+      ).join("");
+    } else {
+      foldersBar.style.display = "none";
+      foldersBar.innerHTML = "";
+    }
+  }
+
+  const activeProv = document.getElementById("provider")?.value || "";
+  const activeMod = document.getElementById("modelInput")?.value || "";
   const have = new Set((d.files || []).map(f => f.id.toLowerCase()));
-  document.getElementById("localFilesGrid").innerHTML = (d.files || []).map(f =>
-    '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px"><strong style="word-break:break-word;font-size:13px">' + esc(f.id) + '</strong><span class="tag green">' + esc(f.source) + '</span></div>' +
-    '<div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-bottom:10px">' + fmtB(f.sizeBytes) + '</div>' +
-    ((f.source === "gguf-file" || f.source === "lmstudio") ? '<button class="btn primary" style="width:100%;justify-content:center" onclick="useGguf(' + JSON.stringify(f.path) + ')">Use in Active Tab</button>' : '') + '</div>'
-  ).join("") || '<div class="card">No local weights found yet.</div>';
+
+  document.getElementById("localFilesGrid").innerHTML = (d.files || []).map(f => {
+    const isGguf = f.source === "gguf-file" || f.source === "lmstudio";
+    const isOllama = f.source === "ollama";
+    const isSelected = (isGguf && activeProv === "gguf" && activeMod === f.path) || (isOllama && activeProv === "ollama" && activeMod === f.id);
+    const srcLabel = f.pinned ? "Hard Drive" : f.source === "gguf-file" ? "GGUF" : f.source;
+    const useBtn = isGguf
+      ? '<button type="button" class="btn ' + (isSelected ? '' : 'primary') + '" style="padding:4px 11px;font-size:11.5px" onclick="useGguf(' + JSON.stringify(f.path) + ')">' + (isSelected ? 'Active' : 'Use') + '</button>'
+      : isOllama
+        ? '<button type="button" class="btn ' + (isSelected ? '' : 'primary') + '" style="padding:4px 11px;font-size:11.5px" onclick="selectModelChoice(\'ollama\',' + JSON.stringify(f.id) + ',\'\')">' + (isSelected ? 'Active' : 'Use') + '</button>'
+        : '<span class="tag">' + esc(srcLabel) + '</span>';
+    return '<div class="lm-row">' +
+      '<div class="pv-left">' +
+        '<span class="pv-logo" style="background:var(--accent-soft);color:var(--accent)">' + LOCAL_DRIVE_SVG + '</span>' +
+        '<div style="min-width:0">' +
+          '<div style="display:flex;align-items:center;gap:7px">' +
+            '<span class="pv-title" style="overflow:hidden;text-overflow:ellipsis">' + esc(f.id) + '</span>' +
+            '<span class="tag" style="font-size:10px">' + esc(srcLabel) + '</span>' +
+            (f.sizeBytes ? '<span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">' + fmtB(f.sizeBytes) + '</span>' : '') +
+          '</div>' +
+          '<div class="pv-host" title="' + esc(f.path) + '">' + esc(f.path) + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="pv-right">' +
+        useBtn +
+        (f.pinned ? '<button type="button" class="btn" style="padding:3px 7px;font-size:11px" title="Remove from list (file stays on disk)" onclick="removeLocalPath(\'remove_file\',' + JSON.stringify(f.path) + ')">×</button>' : '') +
+      '</div>' +
+    '</div>';
+  }).join("") || '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">No local models found yet. Click <strong>Browse Hard Drive (.gguf)</strong> or <strong>Add Folder…</strong> above to select any downloaded model from your disk.</div>';
+
+  document.getElementById("serversGrid").innerHTML = (d.servers || []).map(s => {
+    const pid = s.name.toLowerCase().includes("ollama") ? "ollama" : s.name.toLowerCase().includes("lm") ? "lmstudio" : s.name.toLowerCase().includes("vllm") ? "vllm" : "mlx";
+    const sModels = (s.models || []).slice(0, 10);
+    return '<div class="lm-row" style="flex-direction:column;align-items:stretch;gap:6px">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
+        '<div style="display:flex;align-items:center;gap:8px;min-width:0">' +
+          '<span class="pv-dot ' + (s.online ? 'ok' : '') + '"></span>' +
+          '<span class="pv-title">' + esc(s.name) + '</span>' +
+          '<span class="pv-host">' + esc(s.baseUrl) + '</span>' +
+        '</div>' +
+        '<span class="pv-status">' + (s.online ? ('Online · ' + (s.models?.length || 0) + ' models') : 'Offline') + '</span>' +
+      '</div>' +
+      (sModels.length
+        ? '<div class="pv-models">' + sModels.map(m => '<button type="button" class="pv-chip" onclick="selectModelChoice(' + JSON.stringify(pid) + ',' + JSON.stringify(m) + ',\'\')">' + esc(m) + '</button>').join("") + '</div>'
+        : '') +
+    '</div>';
+  }).join("");
+
   document.getElementById("catalogGrid").innerHTML = (d.catalog || []).map(m =>
-    '<div class="card"><div style="display:flex;justify-content:space-between"><strong>' + esc(m.name) + '</strong><span class="tag">' + esc(m.params) + '</span></div><p style="font-size:12px;color:var(--text-2);margin:6px 0 10px">' + esc(m.description) + '</p>' +
-    (have.has(m.filename.toLowerCase()) ? '<span class="tag green">Downloaded</span>' : '<button class="btn" onclick="pullGguf(' + JSON.stringify(m.id) + ')">Download (' + esc(m.sizeLabel) + ')</button>') + '</div>'
-  ).join("");
-  document.getElementById("serversGrid").innerHTML = (d.servers || []).map(s =>
-    '<div class="card"><div style="display:flex;justify-content:space-between"><strong>' + esc(s.name) + '</strong><span class="tag ' + (s.online ? "green" : "") + '">' + (s.online ? "online" : "offline") + '</span></div><div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:6px">' + esc(s.baseUrl) + '</div></div>'
+    '<div class="lm-row">' +
+      '<div style="min-width:0">' +
+        '<div style="display:flex;align-items:center;gap:7px"><span class="pv-title">' + esc(m.name) + '</span><span class="tag" style="font-size:10px">' + esc(m.params) + '</span></div>' +
+        '<div style="font-size:11.5px;color:var(--text-3);margin-top:2px">' + esc(m.description) + '</div>' +
+      '</div>' +
+      '<div class="pv-right">' +
+        (have.has(m.filename.toLowerCase()) ? '<span class="tag green">Downloaded</span>' : '<button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="pullGguf(' + JSON.stringify(m.id) + ')">Download (' + esc(m.sizeLabel) + ')</button>') +
+      '</div>' +
+    '</div>'
   ).join("");
 }
 window.useGguf = p => { state.ggufPath = p; document.getElementById("provider").value = "gguf"; document.getElementById("modelInput").value = p; document.getElementById("promptTools").checked = true; updateModelPillLabel(); switchView("chat"); };

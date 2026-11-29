@@ -1429,14 +1429,80 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Local Hard-Drive Model Paths Persistence (~/.harness/local-models.json) */
+      const localPathsFile = path.join(os.homedir(), ".harness", "local-models.json");
+      const loadLocalModelPaths = async (): Promise<{ folders: string[]; files: string[] }> => {
+        try {
+          const raw = await readFile(localPathsFile, "utf8");
+          const parsed = JSON.parse(raw) as { folders?: string[]; files?: string[] };
+          return {
+            folders: Array.isArray(parsed.folders) ? parsed.folders.filter((x) => typeof x === "string") : [],
+            files: Array.isArray(parsed.files) ? parsed.files.filter((x) => typeof x === "string") : [],
+          };
+        } catch {
+          return { folders: [], files: [] };
+        }
+      };
+      const saveLocalModelPaths = async (data: { folders: string[]; files: string[] }): Promise<void> => {
+        await mkdir(path.dirname(localPathsFile), { recursive: true });
+        await writeFile(localPathsFile, JSON.stringify(data, null, 2), "utf8");
+      };
+      const expandHome = (p: string): string =>
+        p.startsWith("~/") || p === "~" ? path.join(os.homedir(), p.slice(1)) : p;
+
       if (req.method === "GET" && url.pathname === "/api/models") {
-        const [servers, files] = await Promise.all([
+        const saved = await loadLocalModelPaths();
+        const extraDirs = [...(options.modelsDirs ?? []), ...saved.folders];
+        const [servers, discovered] = await Promise.all([
           probeLocalServers(800),
-          discoverLocalModelFiles(options.modelsDirs ?? []),
+          discoverLocalModelFiles(extraDirs),
         ]);
+
+        const byPath = new Map<string, { id: string; source: string; path: string; sizeBytes?: number; pinned?: boolean }>();
+        for (const f of discovered) {
+          byPath.set(path.resolve(f.path), { ...f });
+        }
+
+        // Fast non-recursive check of ~/Downloads for directly downloaded .gguf files
+        try {
+          const dlDir = path.join(os.homedir(), "Downloads");
+          const dlEntries = await readdir(dlDir, { withFileTypes: true });
+          for (const entry of dlEntries) {
+            if (entry.isFile() && entry.name.toLowerCase().endsWith(".gguf")) {
+              const full = path.join(dlDir, entry.name);
+              const abs = path.resolve(full);
+              if (!byPath.has(abs)) {
+                try {
+                  const st = await stat(abs);
+                  byPath.set(abs, { id: entry.name, source: "gguf-file", path: abs, sizeBytes: st.size });
+                } catch {}
+              }
+            }
+          }
+        } catch {}
+
+        // Include explicitly picked hard-drive model files
+        for (const fp of saved.files) {
+          const abs = path.resolve(expandHome(fp));
+          try {
+            const st = await stat(abs);
+            if (st.isFile()) {
+              byPath.set(abs, {
+                id: path.basename(abs),
+                source: "gguf-file",
+                path: abs,
+                sizeBytes: st.size,
+                pinned: true,
+              });
+            }
+          } catch {}
+        }
+
         sendJson(res, 200, {
           servers,
-          files,
+          files: Array.from(byPath.values()),
+          customFolders: saved.folders,
+          pinnedFiles: saved.files,
           catalog: CURATED_GGUF_MODELS,
           warmModel: warmGguf
             ? {
@@ -1446,6 +1512,90 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               }
             : null,
         });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/browse") {
+        const body = await readJsonBody<{ kind?: "file" | "folder" }>(req);
+        const kind = body.kind === "folder" ? "folder" : "file";
+        if (process.platform !== "darwin") {
+          sendJson(res, 200, { ok: false, error: "Native picker is macOS-only; paste a path in the field instead." });
+          return;
+        }
+        const script =
+          kind === "folder"
+            ? 'POSIX path of (choose folder with prompt "Select a folder on your hard drive containing local models")'
+            : 'POSIX path of (choose file with prompt "Select a local model (.gguf) from your hard drive")';
+        const picked = await new Promise<{ ok: boolean; path?: string; cancelled?: boolean; error?: string }>((resolve) => {
+          execFile("osascript", ["-e", script], { timeout: 120_000 }, (err, stdout, stderr) => {
+            if (err) {
+              const msg = String(stderr || err.message || "");
+              if (msg.includes("-128") || msg.toLowerCase().includes("cancel")) {
+                resolve({ ok: true, cancelled: true });
+              } else {
+                resolve({ ok: false, error: msg.trim() || "Picker failed" });
+              }
+              return;
+            }
+            const chosen = stdout.trim().replace(/\/+$/, "");
+            resolve(chosen ? { ok: true, path: chosen } : { ok: true, cancelled: true });
+          });
+        });
+
+        if (!picked.ok || picked.cancelled || !picked.path) {
+          sendJson(res, 200, picked);
+          return;
+        }
+
+        const abs = path.resolve(picked.path);
+        const saved = await loadLocalModelPaths();
+        if (kind === "folder") {
+          if (!saved.folders.includes(abs)) saved.folders.push(abs);
+        } else {
+          if (!saved.files.includes(abs)) saved.files.push(abs);
+        }
+        await saveLocalModelPaths(saved);
+        sendJson(res, 200, { ok: true, kind, path: abs, name: path.basename(abs) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/local-paths") {
+        const body = await readJsonBody<{ action?: string; path?: string }>(req);
+        const rawPath = (body.path ?? "").trim();
+        if (!rawPath) {
+          sendJson(res, 400, { ok: false, error: "Path is required" });
+          return;
+        }
+        const abs = path.resolve(expandHome(rawPath));
+        const saved = await loadLocalModelPaths();
+        if (body.action === "remove_folder") {
+          saved.folders = saved.folders.filter((f) => path.resolve(f) !== abs);
+          await saveLocalModelPaths(saved);
+          sendJson(res, 200, { ok: true, ...saved });
+          return;
+        }
+        if (body.action === "remove_file") {
+          saved.files = saved.files.filter((f) => path.resolve(f) !== abs);
+          await saveLocalModelPaths(saved);
+          sendJson(res, 200, { ok: true, ...saved });
+          return;
+        }
+        try {
+          const st = await stat(abs);
+          if (st.isDirectory()) {
+            if (!saved.folders.includes(abs)) saved.folders.push(abs);
+            await saveLocalModelPaths(saved);
+            sendJson(res, 200, { ok: true, kind: "folder", path: abs });
+          } else if (st.isFile()) {
+            if (!saved.files.includes(abs)) saved.files.push(abs);
+            await saveLocalModelPaths(saved);
+            sendJson(res, 200, { ok: true, kind: "file", path: abs, name: path.basename(abs) });
+          } else {
+            sendJson(res, 400, { ok: false, error: "Not a regular file or directory." });
+          }
+        } catch {
+          sendJson(res, 404, { ok: false, error: `Path not found on disk: ${abs}` });
+        }
         return;
       }
 
