@@ -641,24 +641,47 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${host}:${port}`);
 
+    const resourcesRoot = process.env.LIGHTCODE_RESOURCES_DIR
+      ? path.resolve(process.env.LIGHTCODE_RESOURCES_DIR)
+      : path.resolve(import.meta.dirname, "..", "..");
+
+    const readFirstExisting = async (candidates: string[]): Promise<Buffer> => {
+      let lastErr: unknown;
+      for (const file of candidates) {
+        try {
+          return await readFile(file);
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr instanceof Error ? lastErr : new Error("Resource not found");
+    };
+
     try {
       if (req.method === "GET" && url.pathname === "/") {
-        const html = await readFile(path.join(import.meta.dirname, "dashboard.html"), "utf8");
+        const htmlBuf = await readFirstExisting([
+          path.join(resourcesRoot, "ui", "dashboard.html"),
+          path.join(resourcesRoot, "src", "ui", "dashboard.html"),
+          path.join(import.meta.dirname, "dashboard.html"),
+        ]);
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
         });
-        res.end(html);
+        res.end(htmlBuf);
         return;
       }
 
       /* Local vendor assets (xterm.js, KaTeX, Mermaid, ECharts — 100% offline!) */
       if (req.method === "GET" && url.pathname.startsWith("/vendor/")) {
-        const pkgRoot = path.resolve(import.meta.dirname, "..", "..", "node_modules");
+        const bundledVendor = path.join(resourcesRoot, "vendor");
+        const pkgRoot = path.join(resourcesRoot, "node_modules");
         if (url.pathname.startsWith("/vendor/fonts/")) {
           const fname = path.basename(url.pathname);
-          const fontFile = path.join(pkgRoot, "katex", "dist", "fonts", fname);
-          const buf = await readFile(fontFile);
+          const buf = await readFirstExisting([
+            path.join(bundledVendor, "fonts", fname),
+            path.join(pkgRoot, "katex", "dist", "fonts", fname),
+          ]);
           const mime = fname.endsWith(".woff2")
             ? "font/woff2"
             : fname.endsWith(".woff")
@@ -668,39 +691,60 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           res.end(buf);
           return;
         }
-        const vendorMap: Record<string, { file: string; type: string }> = {
+        const vendorMap: Record<string, { files: string[]; type: string }> = {
           "/vendor/xterm.js": {
-            file: path.join(pkgRoot, "@xterm", "xterm", "lib", "xterm.js"),
+            files: [
+              path.join(bundledVendor, "xterm.js"),
+              path.join(pkgRoot, "@xterm", "xterm", "lib", "xterm.js"),
+            ],
             type: "application/javascript; charset=utf-8",
           },
           "/vendor/xterm.css": {
-            file: path.join(pkgRoot, "@xterm", "xterm", "css", "xterm.css"),
+            files: [
+              path.join(bundledVendor, "xterm.css"),
+              path.join(pkgRoot, "@xterm", "xterm", "css", "xterm.css"),
+            ],
             type: "text/css; charset=utf-8",
           },
           "/vendor/xterm-addon-fit.js": {
-            file: path.join(pkgRoot, "@xterm", "addon-fit", "lib", "addon-fit.js"),
+            files: [
+              path.join(bundledVendor, "xterm-addon-fit.js"),
+              path.join(pkgRoot, "@xterm", "addon-fit", "lib", "addon-fit.js"),
+            ],
             type: "application/javascript; charset=utf-8",
           },
           "/vendor/katex.min.js": {
-            file: path.join(pkgRoot, "katex", "dist", "katex.min.js"),
+            files: [
+              path.join(bundledVendor, "katex.min.js"),
+              path.join(pkgRoot, "katex", "dist", "katex.min.js"),
+            ],
             type: "application/javascript; charset=utf-8",
           },
           "/vendor/katex.min.css": {
-            file: path.join(pkgRoot, "katex", "dist", "katex.min.css"),
+            files: [
+              path.join(bundledVendor, "katex.min.css"),
+              path.join(pkgRoot, "katex", "dist", "katex.min.css"),
+            ],
             type: "text/css; charset=utf-8",
           },
           "/vendor/mermaid.min.js": {
-            file: path.join(pkgRoot, "mermaid", "dist", "mermaid.min.js"),
+            files: [
+              path.join(bundledVendor, "mermaid.min.js"),
+              path.join(pkgRoot, "mermaid", "dist", "mermaid.min.js"),
+            ],
             type: "application/javascript; charset=utf-8",
           },
           "/vendor/echarts.min.js": {
-            file: path.join(pkgRoot, "echarts", "dist", "echarts.min.js"),
+            files: [
+              path.join(bundledVendor, "echarts.min.js"),
+              path.join(pkgRoot, "echarts", "dist", "echarts.min.js"),
+            ],
             type: "application/javascript; charset=utf-8",
           },
         };
         const entry = vendorMap[url.pathname];
         if (entry) {
-          const buf = await readFile(entry.file);
+          const buf = await readFirstExisting(entry.files);
           res.writeHead(200, { "Content-Type": entry.type, "Cache-Control": "public, max-age=3600" });
           res.end(buf);
           return;
@@ -709,16 +753,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       /* Official LightCode⁴ Logos (Light PNG + Dark SVG) & Custom Logo Override */
       if (req.method === "GET" && url.pathname === "/logo.png") {
-        const logoFile = path.resolve(import.meta.dirname, "..", "..", "assets", "lightcode4-logo.png");
-        const buf = await readFile(logoFile);
+        const buf = await readFirstExisting([
+          path.join(resourcesRoot, "assets", "lightcode4-logo.png"),
+        ]);
         res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" });
         res.end(buf);
         return;
       }
 
       if (req.method === "GET" && url.pathname === "/logo-dark.svg") {
-        const logoFile = path.resolve(import.meta.dirname, "..", "..", "assets", "lightcode4-logo-dark.svg");
-        const buf = await readFile(logoFile);
+        const buf = await readFirstExisting([
+          path.join(resourcesRoot, "assets", "lightcode4-logo-dark.svg"),
+        ]);
         res.writeHead(200, { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=3600" });
         res.end(buf);
         return;
@@ -868,7 +914,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (req.method === "GET" && url.pathname === "/api/ext/status") {
         const connected = Date.now() - extLastSeenAt < 6000;
-        const extDir = path.resolve(import.meta.dirname, "..", "..", "extensions", "chrome-bridge");
+        const extDir = path.join(resourcesRoot, "extensions", "chrome-bridge");
         sendJson(res, 200, { connected, extensionDir: extDir });
         return;
       }

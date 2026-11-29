@@ -24,6 +24,7 @@
     "eval": "bun run src/cli.ts eval",
     "benchmark": "bun run src/cli.ts benchmark",
     "build": "bun build --compile --external playwright-core src/cli.ts --outfile dist/harness",
+    "build:installer": "bun run scripts/build-installer.ts",
     "test": "bun run tests/run.ts",
     "test:node": "node tests/run.ts"
   },
