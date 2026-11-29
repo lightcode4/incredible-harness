@@ -18,6 +18,7 @@ import {
   DEFENSIVE_SECURITY_GUARD_INSTRUCTION,
   GALLERY_CONNECTORS,
   GALLERY_SKILLS,
+  SKILL_MARKETPLACE_CATEGORIES,
   GeminiProvider,
   GitHubAuthStore,
   InteractiveTerminal,
@@ -52,6 +53,7 @@ import {
   createBuiltinTools,
   createClaudeAppTools,
   createCodeSearchTool,
+  createCustomSkill,
   createMemoryTools,
   createNotebookTools,
   createReminderTools,
@@ -81,6 +83,8 @@ import {
   gitSwitchBranch,
   installGalleryConnector,
   installGallerySkill,
+  uninstallGalleryConnector,
+  uninstallGallerySkill,
   installLanguageServer,
   installMarketplacePlugin,
   isOfficeDocumentPath,
@@ -1618,16 +1622,34 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* Skills & Connectors Gallery API */
+      /* Skills & Connectors Marketplace API */
       if (req.method === "GET" && url.pathname === "/api/gallery") {
         const [installedSkills, { config }] = await Promise.all([
           loadWorkspaceSkills(workspaceDir),
           loadHarnessConfig(workspaceDir),
         ]);
         const skillNames = new Set(installedSkills.map((s) => s.name));
+        const builtInIds = new Set(GALLERY_SKILLS.map((s) => s.id));
+        const customSkills = installedSkills
+          .filter((s) => !builtInIds.has(s.name))
+          .map((s) => ({
+            id: s.name,
+            name: s.name,
+            category: "coding" as const,
+            recommended: false,
+            tags: ["Custom"],
+            description: s.description || "Custom workspace skill",
+            instructions: s.content,
+            installed: true,
+            custom: true,
+          }));
         const mcpNames = new Set((config.mcpServers ?? []).map((m) => m.name));
         sendJson(res, 200, {
-          skills: GALLERY_SKILLS.map((s) => ({ ...s, installed: skillNames.has(s.id) })),
+          categories: SKILL_MARKETPLACE_CATEGORIES,
+          skills: [
+            ...customSkills,
+            ...GALLERY_SKILLS.map((s) => ({ ...s, installed: skillNames.has(s.id) })),
+          ],
           connectors: GALLERY_CONNECTORS.map((c) => ({ ...c, installed: mcpNames.has(c.id) })),
         });
         return;
@@ -1639,9 +1661,33 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "POST" && url.pathname === "/api/gallery/skills/create") {
+        const body = await readJsonBody<{
+          id?: string;
+          name: string;
+          category?: "work-teams" | "new-media" | "internet" | "ecom-marketing" | "travel-lifestyle" | "coding" | "academia" | "finance" | "healthcare";
+          description: string;
+          instructions: string;
+        }>(req);
+        sendJson(res, 200, await createCustomSkill(workspaceDir, body));
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/gallery/skills/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/gallery/skills/".length));
+        sendJson(res, 200, await uninstallGallerySkill(workspaceDir, id));
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/gallery/install-connector") {
         const body = await readJsonBody<{ id: string }>(req);
         sendJson(res, 200, await installGalleryConnector(workspaceDir, body.id ?? ""));
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/gallery/connectors/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/gallery/connectors/".length));
+        sendJson(res, 200, await uninstallGalleryConnector(workspaceDir, id));
         return;
       }
 

@@ -2195,6 +2195,34 @@
     transition: background 0.12s, color 0.12s, border-color 0.12s;
   }
   .lc-chip:hover { background: var(--accent-soft); color: var(--text); border-color: var(--border-strong); }
+/* Skills & Connectors Marketplace */
+.sk-search-row { display:flex; align-items:center; gap:8px; margin-bottom:14px; flex-wrap:wrap; }
+.sk-search-wrap { position:relative; flex:1; min-width:220px; display:flex; align-items:center; }
+.sk-search-wrap svg { position:absolute; left:13px; width:15px; height:15px; color:var(--text-3); pointer-events:none; }
+.sk-search-inp { width:100%; padding:9px 14px 9px 37px; border-radius:12px; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:13px; outline:none; transition:border-color .15s, background .15s; }
+.sk-search-inp:focus { border-color:var(--accent); }
+.sk-pill-btn { display:inline-flex; align-items:center; gap:6px; padding:8px 14px; border-radius:12px; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:12.5px; font-weight:500; cursor:pointer; white-space:nowrap; transition:background .15s, border-color .15s; }
+.sk-pill-btn:hover { background:var(--surface-2); border-color:var(--border-strong); }
+.sk-pill-btn.active { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+.sk-cats { display:flex; align-items:center; gap:4px; flex-wrap:wrap; margin-bottom:16px; position:relative; }
+.sk-cat { display:inline-flex; align-items:center; gap:5px; padding:6px 13px; border-radius:11px; border:1px solid transparent; background:transparent; color:var(--text-2); font-size:13px; font-weight:500; cursor:pointer; transition:background .14s, color .14s; }
+.sk-cat:hover { color:var(--text); background:var(--surface); }
+.sk-cat.active { background:var(--surface-2); color:var(--text); border-color:var(--border); }
+.sk-more-wrap { position:relative; display:inline-flex; }
+.sk-more-pop { display:none; position:absolute; top:calc(100% + 6px); left:0; min-width:176px; padding:6px; border-radius:14px; background:var(--surface); border:1px solid var(--border-strong); box-shadow:0 14px 36px rgba(0,0,0,.42); z-index:80; flex-direction:column; gap:2px; }
+.sk-more-pop.open { display:flex; }
+.sk-more-item { width:100%; text-align:left; padding:9px 12px; border:none; border-radius:9px; background:transparent; color:var(--text); font-size:13.5px; font-weight:450; cursor:pointer; transition:background .12s; }
+.sk-more-item:hover, .sk-more-item.active { background:var(--surface-2); }
+.sk-more-item.active { color:var(--accent); font-weight:600; }
+.sk-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(275px, 1fr)); gap:12px; margin-bottom:16px; }
+.sk-card { display:flex; flex-direction:column; justify-content:space-between; gap:10px; padding:14px 15px; border-radius:13px; border:1px solid var(--border); background:var(--surface); transition:border-color .15s, transform .15s; }
+.sk-card:hover { border-color:var(--border-strong); transform:translateY(-1px); }
+.sk-card-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+.sk-card-title { font-weight:600; font-size:13.5px; color:var(--text); }
+.sk-card-desc { font-size:12px; line-height:1.48; color:var(--text-2); margin:0; }
+.sk-card-foot { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:2px; }
+.sk-tags { display:flex; gap:4px; flex-wrap:wrap; }
+.sk-tag { font-size:10px; padding:2px 7px; border-radius:999px; background:var(--surface-2); color:var(--text-3); border:1px solid var(--border); }
 </style>
 </head>
 <body>
@@ -2265,9 +2293,12 @@
         </span>
         <span class="tag green" id="sbSecGuardTag" style="display:none;font-size:9.5px;padding:1px 6px">Guard</span>
       </button>
-      <button class="sb-btn" data-view="studio">
-        <svg class="ic" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
-        Gallery, Services &amp; LSP
+      <button class="sb-btn" data-view="studio" style="justify-content:space-between">
+        <span style="display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Skills · Connectors</span>
+        </span>
+        <span class="kbd" style="font-size:10px;opacity:.75">⇧⌘S</span>
       </button>
     </nav>
 
@@ -3333,11 +3364,73 @@
         </div></div>
       </section>
 
-      <!-- ── VIEW 7: PERMISSION RULES, MCP, CLAUDE.MD & MEMORY ── -->
+      <!-- ── VIEW 7: SKILLS · CONNECTORS MARKETPLACE & STUDIO SETTINGS ── -->
       <section id="view-studio" class="view">
         <div class="page"><div class="page-wrap">
-          <div class="page-head"><div><h1>Rules, MCP &amp; Memory</h1><p>Per-folder permission rules, MCP connectors (GitHub, Slack, Postgres, Filesystem), <code>CLAUDE.md</code> instructions, and persistent memory.</p></div><button class="btn" id="refreshStudioBtn">Refresh</button></div>
+          <div class="page-head">
+            <div>
+              <h1>Skills &middot; Connectors</h1>
+              <p>Discover and install workspace skills, MCP connectors, community registries, and project rules.</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <div class="seg" id="studioTopSeg">
+                <button class="active" data-gal="skills">Skills</button>
+                <button data-gal="connectors">Connectors</button>
+                <button data-gal="marketplace">Registries</button>
+                <button data-gal="settings">Services &amp; LSP</button>
+              </div>
+              <button class="btn" id="refreshStudioBtn">Refresh</button>
+            </div>
+          </div>
 
+          <!-- Skills & Connectors Marketplace Surface -->
+          <div id="studioMarketplaceWrap">
+            <div class="sk-search-row">
+              <div class="sk-search-wrap">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input class="sk-search-inp" id="galleryFilterInput" placeholder="Search skills" />
+              </div>
+              <button type="button" class="sk-pill-btn" id="skManageBtn" title="Show & manage installed skills/connectors">
+                <svg class="ic ic-sm" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                <span>Manage</span>
+                <span class="tag" id="skInstalledCount" style="font-size:10px;padding:0 5px">0</span>
+              </button>
+              <button type="button" class="sk-pill-btn" id="skAddBtn" title="Create a custom skill or add a connector">
+                <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                <span>Add</span>
+              </button>
+            </div>
+
+            <div class="sk-cats" id="skCatsBar">
+              <button type="button" class="sk-cat active" data-skcat="recommended">Recommended</button>
+              <button type="button" class="sk-cat" data-skcat="work-teams">Work &amp; Teams</button>
+              <button type="button" class="sk-cat" data-skcat="new-media">New Media</button>
+              <button type="button" class="sk-cat" data-skcat="internet">Internet</button>
+              <button type="button" class="sk-cat" data-skcat="ecom-marketing">Ecom &amp; Marketing</button>
+              <button type="button" class="sk-cat" data-skcat="travel-lifestyle">Travel &amp; Lifestyle</button>
+              <button type="button" class="sk-cat" data-skcat="coding">Coding</button>
+              <div class="sk-more-wrap">
+                <button type="button" class="sk-cat" id="skMoreBtn">
+                  <span id="skMoreLabel">More</span>
+                  <svg class="ic ic-sm" viewBox="0 0 24 24" style="width:13px;height:13px"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div class="sk-more-pop" id="skMorePop">
+                  <button type="button" class="sk-more-item" data-skcat="academia">Academia</button>
+                  <button type="button" class="sk-more-item" data-skcat="finance">Finance</button>
+                  <button type="button" class="sk-more-item" data-skcat="healthcare">Healthcare</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="mpRegistryBar" style="display:none;gap:6px;margin-bottom:12px">
+              <input class="inp mono" id="mpRegistryUrl" placeholder="Add custom Marketplace registry JSON URL (https://.../plugins.json)" style="flex:1" />
+              <button class="btn primary" id="addMpRegistryBtn">Add Registry</button>
+            </div>
+
+            <div class="sk-grid" id="galleryGrid"></div>
+          </div>
+
+          <div id="studioSettingsWrap" style="display:none">
           <div class="sec-lbl">Per-Folder Permission Rules (harness.config.json)</div>
           <div class="card" style="margin-bottom:12px">
             <div style="display:grid;grid-template-columns:1fr 1.4fr 0.9fr auto;gap:8px">
@@ -3453,21 +3546,6 @@
             <span id="quickInstallStatus" style="font-size:11.5px;color:var(--text-2)"></span>
           </div>
 
-          <div class="sec-lbl">Plugin Marketplace (Dynamic Registries, Skills, Connectors &amp; Custom Sub-Agents)</div>
-          <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center;flex-wrap:wrap">
-            <input class="inp" id="galleryFilterInput" placeholder="Search marketplace (Data analysis, Research, Frontend design, Brand guidelines, File organizer, Internal comms, GitHub...)" style="flex:1;min-width:220px" />
-            <div class="seg">
-              <button class="active" data-gal="skills">Skills (14)</button>
-              <button data-gal="connectors">Connectors (12)</button>
-              <button data-gal="marketplace">Marketplace</button>
-            </div>
-          </div>
-          <div style="display:flex;gap:6px;margin-bottom:10px">
-            <input class="inp mono" id="mpRegistryUrl" placeholder="Add custom Marketplace registry JSON URL (https://.../plugins.json)" style="flex:1" />
-            <button class="btn" id="addMpRegistryBtn">Add Registry</button>
-          </div>
-          <div class="grid" id="galleryGrid" style="margin-bottom:14px"></div>
-
           <div class="sec-lbl">Custom Sub-Agents (.claude/agents/*.md) &amp; Chrome Browser Extension</div>
           <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:12px;margin-bottom:14px">
             <div class="card">
@@ -3519,6 +3597,7 @@
 
           <div class="sec-lbl">Project Instructions (CLAUDE.md / HARNESS.md / .harness/rules &amp; skills)</div>
           <div class="grid" id="rulesGrid"></div>
+          </div>
         </div></div>
       </section>
     </div>
@@ -3526,6 +3605,38 @@
 
   <!-- Command Palette -->
   <div class="modal-bg" id="palBg"><div class="modal"><input class="inp" id="palInput" placeholder="Jump to view or action..." style="width:100%;border:none;border-bottom:1px solid var(--border);border-radius:0;padding:14px 16px;font-size:14px" /><div id="palList" style="padding:8px;max-height:300px;overflow:auto"></div></div></div>
+
+  <!-- Add Custom Skill Modal -->
+  <div class="modal-bg" id="addSkillModalBg"><div class="modal" style="padding:18px 20px;width:520px;max-width:94vw">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <strong style="font-size:15px">Add Custom Skill</strong>
+      <button class="ic-btn" type="button" onclick="document.getElementById('addSkillModalBg').classList.remove('open')">×</button>
+    </div>
+    <p style="font-size:12px;color:var(--text-2);margin:0 0 10px">Saves a reusable skill to <code>.harness/skills/&lt;slug&gt;/SKILL.md</code> so your coding agent loads it automatically.</p>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:8px">
+        <input class="inp" id="newSkillName" placeholder="Skill name (e.g. Stripe Billing Helper)" />
+        <select class="inp" id="newSkillCat">
+          <option value="coding">Coding</option>
+          <option value="work-teams">Work &amp; Teams</option>
+          <option value="new-media">New Media</option>
+          <option value="internet">Internet</option>
+          <option value="ecom-marketing">Ecom &amp; Marketing</option>
+          <option value="travel-lifestyle">Travel &amp; Lifestyle</option>
+          <option value="academia">Academia</option>
+          <option value="finance">Finance</option>
+          <option value="healthcare">Healthcare</option>
+        </select>
+      </div>
+      <input class="inp" id="newSkillDesc" placeholder="Short description of when to use this skill" />
+      <textarea class="inp" id="newSkillInstr" rows="5" placeholder="Step-by-step instructions for the agent..."></textarea>
+      <div id="newSkillMsg" style="font-size:11.5px;color:var(--text-2)"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+        <button class="btn" type="button" onclick="document.getElementById('addSkillModalBg').classList.remove('open')">Cancel</button>
+        <button class="btn primary" type="button" id="saveCustomSkillBtn">Create &amp; Install Skill</button>
+      </div>
+    </div>
+  </div></div>
 
   <!-- Workspace Switcher -->
   <div class="modal-bg" id="wsBg"><div class="modal" style="padding:16px">
@@ -8285,37 +8396,214 @@ document.getElementById("refreshAutoBtn").onclick = loadAuto;
 /* Studio: Per-Folder Permission Rules, MCP Connectors, Memory, CLAUDE.md */
 window.fillMcp = (n, c, a) => { document.getElementById("mcpName").value = n; document.getElementById("mcpCmd").value = c; document.getElementById("mcpArgs").value = a; };
 let cachedSettingsConfig = {};
-let galleryData = { skills: [], connectors: [], marketplace: [] };
+let galleryData = { skills: [], connectors: [], marketplace: [], categories: [] };
 let galleryTab = "skills";
+let activeSkillCat = "recommended";
+let skillManageMode = false;
+
+const SK_CAT_LABELS = {
+  recommended: "Recommended",
+  "work-teams": "Work & Teams",
+  "new-media": "New Media",
+  internet: "Internet",
+  "ecom-marketing": "Ecom & Marketing",
+  "travel-lifestyle": "Travel & Lifestyle",
+  coding: "Coding",
+  academia: "Academia",
+  finance: "Finance",
+  healthcare: "Healthcare",
+};
+
+function syncSkillCategoryPills() {
+  const moreCats = ["academia", "finance", "healthcare"];
+  document.querySelectorAll("[data-skcat]").forEach(el => {
+    el.classList.toggle("active", !skillManageMode && el.dataset.skcat === activeSkillCat);
+  });
+  const moreBtn = document.getElementById("skMoreBtn");
+  const moreLbl = document.getElementById("skMoreLabel");
+  if (moreBtn && moreLbl) {
+    const inMore = !skillManageMode && moreCats.includes(activeSkillCat);
+    moreBtn.classList.toggle("active", inMore);
+    moreLbl.textContent = inMore ? (SK_CAT_LABELS[activeSkillCat] || "More") : "More";
+  }
+}
 
 function renderGallery() {
-  const q = (document.getElementById("galleryFilterInput")?.value || "").trim().toLowerCase();
+  const isSettings = galleryTab === "settings";
+  const mpWrap = document.getElementById("studioMarketplaceWrap");
+  const stWrap = document.getElementById("studioSettingsWrap");
+  if (mpWrap) mpWrap.style.display = isSettings ? "none" : "block";
+  if (stWrap) stWrap.style.display = isSettings ? "block" : "none";
+  if (isSettings) return;
+
+  const catsBar = document.getElementById("skCatsBar");
+  if (catsBar) catsBar.style.display = galleryTab === "skills" ? "flex" : "none";
+  const regBar = document.getElementById("mpRegistryBar");
+  if (regBar) regBar.style.display = galleryTab === "marketplace" ? "flex" : "none";
+  const searchInp = document.getElementById("galleryFilterInput");
+  if (searchInp) {
+    searchInp.placeholder = galleryTab === "connectors" ? "Search connectors" : galleryTab === "marketplace" ? "Search community registries" : "Search skills";
+  }
+
+  const installedCount =
+    galleryTab === "connectors"
+      ? (galleryData.connectors || []).filter(c => c.installed).length
+      : (galleryData.skills || []).filter(s => s.installed).length;
+  const cntEl = document.getElementById("skInstalledCount");
+  if (cntEl) cntEl.textContent = String(installedCount);
+  const manageBtn = document.getElementById("skManageBtn");
+  if (manageBtn) manageBtn.classList.toggle("active", skillManageMode);
+  syncSkillCategoryPills();
+
+  const q = (searchInp?.value || "").trim().toLowerCase();
   if (galleryTab === "marketplace") {
     const list = (galleryData.marketplace || []).filter(p =>
       !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q) || p.kind.toLowerCase().includes(q),
     );
     document.getElementById("galleryGrid").innerHTML = list.map((p, idx) =>
-      '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><strong>' + esc(p.name) + '</strong><span class="tag">' + esc(p.kind) + '</span></div>' +
-      '<p style="font-size:12px;color:var(--text-2);margin:6px 0 8px">' + esc(p.description) + '</p>' +
-      '<div style="display:flex;justify-content:space-between;align-items:center"><span style="font-family:var(--mono);font-size:10px;color:var(--text-3)">' + esc(p.source) + '</span>' +
-      '<button class="btn primary" onclick="installMpPlugin(' + idx + ',this)">Install</button></div></div>'
-    ).join("") || '<div class="card" style="color:var(--text-3)">No marketplace plugins match.</div>';
+      '<div class="sk-card">' +
+        '<div><div class="sk-card-head"><span class="sk-card-title">' + esc(p.name) + '</span><span class="sk-tag">' + esc(p.kind) + '</span></div>' +
+        '<p class="sk-card-desc" style="margin-top:6px">' + esc(p.description) + '</p></div>' +
+        '<div class="sk-card-foot"><span style="font-family:var(--mono);font-size:10px;color:var(--text-3)">' + esc(p.source) + '</span>' +
+        '<button class="btn primary" style="padding:4px 11px;font-size:11.5px" onclick="installMpPlugin(' + idx + ',this)">Install</button></div>' +
+      '</div>'
+    ).join("") || '<div class="sk-card" style="color:var(--text-3)">No marketplace plugins match. Add a JSON registry URL above.</div>';
     window._mpVisibleList = list;
     return;
   }
-  const list = (galleryTab === "skills" ? galleryData.skills : galleryData.connectors) || [];
-  const filtered = list.filter(item =>
-    !q || item.name.toLowerCase().includes(q) || item.description.toLowerCase().includes(q) || item.category.toLowerCase().includes(q),
-  );
-  document.getElementById("galleryGrid").innerHTML = filtered.map(item =>
-    '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><strong>' + esc(item.name) + '</strong><span class="tag">' + esc(item.category) + '</span></div>' +
-    '<p style="font-size:12px;color:var(--text-2);margin:6px 0 10px">' + esc(item.description) + '</p>' +
-    (item.installed
-      ? '<span class="tag green">Installed</span>'
-      : '<button class="btn primary" onclick="' + (galleryTab === "skills" ? "installGalSkill" : "installGalConn") + '(' + jarg(item.id) + ',this)">Install</button>') +
-    '</div>'
-  ).join("") || '<div class="card" style="color:var(--text-3)">No matching items.</div>';
+
+  if (galleryTab === "connectors") {
+    let list = (galleryData.connectors || []).slice();
+    if (skillManageMode) list = list.filter(c => c.installed);
+    if (q) list = list.filter(c => c.name.toLowerCase().includes(q) || c.description.toLowerCase().includes(q) || c.category.toLowerCase().includes(q));
+    document.getElementById("galleryGrid").innerHTML = list.map(item =>
+      '<div class="sk-card">' +
+        '<div><div class="sk-card-head"><span class="sk-card-title">' + esc(item.name) + '</span><span class="sk-tag">' + esc(item.category) + '</span></div>' +
+        '<p class="sk-card-desc" style="margin-top:6px">' + esc(item.description) + '</p></div>' +
+        '<div class="sk-card-foot">' +
+          '<div class="sk-tags">' + (item.requiresEnv?.length ? '<span class="sk-tag">Env key</span>' : '<span class="sk-tag">MCP</span>') + '</div>' +
+          (item.installed
+            ? (skillManageMode
+                ? '<button class="btn danger" style="padding:4px 10px;font-size:11.5px" onclick="uninstallGalConn(' + jarg(item.id) + ',this)">Remove</button>'
+                : '<span class="tag green">Connected</span>')
+            : '<button class="btn primary" style="padding:4px 11px;font-size:11.5px" onclick="installGalConn(' + jarg(item.id) + ',this)">Connect</button>') +
+        '</div>' +
+      '</div>'
+    ).join("") || '<div class="sk-card" style="color:var(--text-3)">' + (skillManageMode ? "No connectors installed yet." : "No matching connectors.") + '</div>';
+    return;
+  }
+
+  let list = (galleryData.skills || []).slice();
+  if (skillManageMode) {
+    list = list.filter(s => s.installed);
+  } else if (!q) {
+    if (activeSkillCat === "recommended") {
+      list = list.filter(s => s.recommended || s.custom);
+    } else {
+      list = list.filter(s => s.category === activeSkillCat);
+    }
+  } else {
+    list = list.filter(item =>
+      item.id.toLowerCase().includes(q) ||
+      item.name.toLowerCase().includes(q) ||
+      item.description.toLowerCase().includes(q) ||
+      (SK_CAT_LABELS[item.category] || item.category).toLowerCase().includes(q) ||
+      (item.tags || []).some(t => t.toLowerCase().includes(q)),
+    );
+  }
+
+  document.getElementById("galleryGrid").innerHTML = list.map(item => {
+    const catLabel = SK_CAT_LABELS[item.category] || item.category;
+    const tagsHtml = (item.tags || []).slice(0, 3).map(t => '<span class="sk-tag">' + esc(t) + '</span>').join("");
+    const actionBtn = item.installed
+      ? (skillManageMode
+          ? '<button class="btn danger" style="padding:4px 10px;font-size:11.5px" onclick="uninstallGalSkill(' + jarg(item.id) + ',this)">Uninstall</button>'
+          : '<button class="btn" style="padding:4px 10px;font-size:11.5px;color:var(--green);border-color:var(--green)" onclick="uninstallGalSkill(' + jarg(item.id) + ',this)" title="Click to uninstall">Installed ✓</button>')
+      : '<button class="btn primary" style="padding:4px 11px;font-size:11.5px" onclick="installGalSkill(' + jarg(item.id) + ',this)">Install</button>';
+    return '<div class="sk-card">' +
+      '<div>' +
+        '<div class="sk-card-head"><span class="sk-card-title">' + esc(item.name) + '</span><span class="sk-tag">' + esc(catLabel) + '</span></div>' +
+        '<p class="sk-card-desc" style="margin-top:6px">' + esc(item.description) + '</p>' +
+      '</div>' +
+      '<div class="sk-card-foot">' +
+        '<div class="sk-tags">' + tagsHtml + '</div>' +
+        actionBtn +
+      '</div>' +
+    '</div>';
+  }).join("") || '<div class="sk-card" style="color:var(--text-3)">' + (skillManageMode ? "No skills installed yet. Browse categories to install skills or click + Add to create your own." : "No matching skills in this category.") + '</div>';
 }
+
+document.getElementById("skManageBtn").onclick = () => {
+  skillManageMode = !skillManageMode;
+  renderGallery();
+};
+document.getElementById("skAddBtn").onclick = () => {
+  if (galleryTab === "connectors") {
+    galleryTab = "settings";
+    document.querySelectorAll("[data-gal]").forEach(b => b.classList.toggle("active", b.dataset.gal === "settings"));
+    renderGallery();
+    document.getElementById("mcpName")?.focus();
+    return;
+  }
+  document.getElementById("newSkillMsg").textContent = "";
+  document.getElementById("addSkillModalBg").classList.add("open");
+  document.getElementById("newSkillName").focus();
+};
+document.getElementById("addSkillModalBg").onclick = e => {
+  if (e.target.id === "addSkillModalBg") e.target.classList.remove("open");
+};
+document.getElementById("saveCustomSkillBtn").onclick = async () => {
+  const name = document.getElementById("newSkillName").value.trim();
+  const category = document.getElementById("newSkillCat").value;
+  const description = document.getElementById("newSkillDesc").value.trim();
+  const instructions = document.getElementById("newSkillInstr").value.trim();
+  const msgEl = document.getElementById("newSkillMsg");
+  if (!name) { msgEl.style.color = "var(--red)"; msgEl.textContent = "Please enter a skill name."; return; }
+  const r = await fetch("/api/gallery/skills/create", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, category, description, instructions }),
+  }).then(x => x.json());
+  if (!r.ok) {
+    msgEl.style.color = "var(--red)";
+    msgEl.textContent = r.error || "Failed to create skill.";
+    return;
+  }
+  document.getElementById("newSkillName").value = "";
+  document.getElementById("newSkillDesc").value = "";
+  document.getElementById("newSkillInstr").value = "";
+  document.getElementById("addSkillModalBg").classList.remove("open");
+  skillManageMode = true;
+  await loadStudio();
+};
+document.getElementById("skMoreBtn").onclick = e => {
+  e.stopPropagation();
+  document.getElementById("skMorePop").classList.toggle("open");
+};
+document.addEventListener("click", e => {
+  const pop = document.getElementById("skMorePop");
+  if (pop?.classList.contains("open") && !e.target.closest(".sk-more-wrap")) {
+    pop.classList.remove("open");
+  }
+});
+document.querySelectorAll("[data-skcat]").forEach(btn => {
+  btn.onclick = () => {
+    activeSkillCat = btn.dataset.skcat;
+    skillManageMode = false;
+    document.getElementById("skMorePop")?.classList.remove("open");
+    renderGallery();
+  };
+});
+window.uninstallGalSkill = async (id, btn) => {
+  if (btn) { btn.disabled = true; btn.textContent = "Removing…"; }
+  await fetch("/api/gallery/skills/" + encodeURIComponent(id), { method: "DELETE" });
+  loadStudio();
+};
+window.uninstallGalConn = async (id, btn) => {
+  if (btn) { btn.disabled = true; btn.textContent = "Removing…"; }
+  await fetch("/api/gallery/connectors/" + encodeURIComponent(id), { method: "DELETE" });
+  loadStudio();
+};
 
 window.installMpPlugin = async (idx, btn) => {
   const plugin = window._mpVisibleList?.[idx];
@@ -8367,6 +8655,7 @@ window.installLsp = async (id, btn) => {
 document.querySelectorAll("[data-gal]").forEach(btn => {
   btn.onclick = () => {
     galleryTab = btn.dataset.gal;
+    skillManageMode = false;
     document.querySelectorAll("[data-gal]").forEach(b => b.classList.toggle("active", b === btn));
     renderGallery();
   };
@@ -8764,6 +9053,7 @@ window.addEventListener("keydown", e => {
   }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { e.preventDefault(); toggleDrawer("terminal"); }
   else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "a") { e.preventDefault(); toggleDrawer("activity"); }
+  else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); switchView("studio"); setTimeout(() => document.getElementById("galleryFilterInput")?.focus(), 40); }
   else if (!inInput && e.key === "?") {
     e.preventDefault();
     const isOpen = document.getElementById("helpBg").classList.toggle("open");

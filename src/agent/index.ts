@@ -37,8 +37,14 @@ export {
 export {
   GALLERY_SKILLS,
   GALLERY_CONNECTORS,
+  SKILL_MARKETPLACE_CATEGORIES,
   installGallerySkill,
+  createCustomSkill,
+  uninstallGallerySkill,
   installGalleryConnector,
+  uninstallGalleryConnector,
+  type SkillMarketplaceCategory,
+  type SkillCategoryMeta,
   type GallerySkillItem,
   type GalleryConnectorItem,
 } from "./gallery.ts";

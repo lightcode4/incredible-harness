@@ -15,6 +15,7 @@ import {
   EvalRunner,
   GALLERY_CONNECTORS,
   GALLERY_SKILLS,
+  SKILL_MARKETPLACE_CATEGORIES,
   GitHubAuthStore,
   Graders,
   InteractiveTerminal,
@@ -48,6 +49,7 @@ import {
   createChartTool,
   createClaudeAppTools,
   createCodeSearchTool,
+  createCustomSkill,
   createMemoryTools,
   createNotebookTools,
   createReminderTools,
@@ -79,6 +81,7 @@ import {
   reviewGitChanges,
   installGalleryConnector,
   installGallerySkill,
+  uninstallGallerySkill,
   installMarketplacePlugin,
   loadCustomSubagents,
   loadHarnessConfig,
@@ -2211,6 +2214,33 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(report.markdown).toContain("# Deep Research: WebAssembly runtimes");
         expect(report.markdown).toContain("[1] Wasmtime Docs");
         expect(report.markdown).toContain("[3] Bytecode Alliance");
+      });
+    });
+
+    test("Skills Marketplace covers all 9 categories, creates custom skills on disk, and uninstalls cleanly", async () => {
+      const domainCats = SKILL_MARKETPLACE_CATEGORIES.filter((c) => c.id !== "recommended").map((c) => c.id);
+      expect(domainCats).toHaveLength(9);
+      for (const cat of domainCats) {
+        const count = GALLERY_SKILLS.filter((s) => s.category === cat).length;
+        expect(count).toBeGreaterThan(2);
+      }
+      await withTempWorkspace({}, async (dir) => {
+        const created = await createCustomSkill(dir, {
+          name: "Stripe Billing Helper",
+          category: "finance",
+          description: "Helps audit Stripe webhooks and billing cycles",
+          instructions: "Verify webhook signatures and idempotency keys.",
+        });
+        expect(created.ok).toBe(true);
+        expect(created.id).toBe("stripe-billing-helper");
+
+        const loaded = await loadWorkspaceSkills(dir);
+        expect(loaded.some((s) => s.name === "stripe-billing-helper")).toBe(true);
+
+        const removed = await uninstallGallerySkill(dir, "stripe-billing-helper");
+        expect(removed.ok).toBe(true);
+        const after = await loadWorkspaceSkills(dir);
+        expect(after.some((s) => s.name === "stripe-billing-helper")).toBe(false);
       });
     });
   });
