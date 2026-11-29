@@ -5,7 +5,10 @@ import type {
   PermissionRule,
 } from "./types.ts";
 
-export type ApprovalPrompter = (req: PermissionRequest) => Promise<boolean> | boolean;
+export type ApprovalPrompterResult = boolean | { allowed: boolean; reason?: string };
+export type ApprovalPrompter = (
+  req: PermissionRequest,
+) => Promise<ApprovalPrompterResult> | ApprovalPrompterResult;
 
 export interface PermissionEngineOptions {
   rules?: PermissionRule[];
@@ -91,10 +94,16 @@ export class PermissionEngine {
       };
     }
 
-    const approved = await this.prompter(req);
+    const outcome = await this.prompter(req);
+    if (typeof outcome === "object" && outcome !== null) {
+      return {
+        allowed: outcome.allowed,
+        reason: outcome.reason ?? (outcome.allowed ? "Approved by user" : "Denied by user"),
+      };
+    }
     return {
-      allowed: approved,
-      reason: approved ? "Approved by user" : "Denied by user",
+      allowed: outcome,
+      reason: outcome ? "Approved by user" : "Denied by user",
     };
   }
 }

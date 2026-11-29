@@ -113,9 +113,91 @@ export interface DashboardServerOptions {
   modelsDirs?: string[];
 }
 
+type ApproveDecision =
+  | "allow"
+  | "always"
+  | "allow_prefix_session"
+  | "allow_prefix_workspace"
+  | "allow_tool_session"
+  | "allow_all_session"
+  | "deny";
+
 interface PendingApproval {
-  resolve: (result: { decision: "allow" | "always" | "deny"; selectedHunks?: number[] }) => void;
+  resolve: (result: {
+    decision: ApproveDecision;
+    selectedHunks?: number[];
+    pattern?: string;
+    feedback?: string;
+  }) => void;
   timer: ReturnType<typeof setTimeout>;
+}
+
+interface SessionAllowRule {
+  tool: string;
+  pattern?: string;
+}
+
+function extractAllowMeta(
+  toolName: string,
+  args: Record<string, unknown>,
+): {
+  title: string;
+  prefix?: string;
+  prefixLabel?: string;
+  risk: "low" | "medium" | "high";
+} {
+  const cmd = typeof args.command === "string" ? args.command.trim() : "";
+  const filePath = typeof args.path === "string" ? args.path.trim() : "";
+
+  if (cmd) {
+    const highRisk =
+      /\b(rm\s+-rf|sudo|mkfs|dd\s+if=|shutdown|reboot|chmod\s+777|git\s+push\s+.*--force|git\s+reset\s+--hard)\b|\|\s*(sh|bash|zsh)\b/i.test(
+        cmd,
+      );
+    const hasShellChains = /[;&|`]|[$][(]|[$][{]|\n/.test(cmd);
+    let prefix: string;
+    if (hasShellChains) {
+      prefix = cmd;
+    } else {
+      const tokens = cmd.split(/\s+/).filter(Boolean);
+      const bin = tokens[0] || "";
+      const sub = tokens[1] && !tokens[1].startsWith("-") ? tokens[1] : "";
+      prefix = sub ? `${bin} ${sub}` : bin;
+    }
+    const shortPrefix = prefix.length > 36 ? `${prefix.slice(0, 34)}…` : prefix;
+    return {
+      title: toolName === "run_background" ? "Start background command" : "Run command",
+      prefix,
+      prefixLabel: `Always allow "${shortPrefix}${hasShellChains ? "" : " ..."}"`,
+      risk: highRisk ? "high" : "medium",
+    };
+  }
+
+  if (filePath) {
+    const norm = filePath.replace(/\\/g, "/");
+    const dir = norm.includes("/") ? `${norm.slice(0, norm.lastIndexOf("/") + 1)}` : norm;
+    const isWrite = toolName === "write_file" || toolName === "edit_file" || toolName === "multi_edit";
+    return {
+      title:
+        toolName === "write_file"
+          ? "Write file"
+          : toolName === "edit_file"
+            ? "Edit file"
+            : toolName === "multi_edit"
+              ? "Apply batch edit"
+              : toolName,
+      prefix: dir,
+      prefixLabel: isWrite ? `Always allow edits in "${dir}"` : `Always allow ${toolName} on "${dir}"`,
+      risk: /\.(env|pem|key|crt|npmrc|netrc)$/i.test(norm) ? "high" : "low",
+    };
+  }
+
+  return {
+    title: toolName.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()),
+    prefix: undefined,
+    prefixLabel: undefined,
+    risk: "low",
+  };
 }
 
 interface ActivityEntry {
@@ -300,7 +382,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   };
 
   const pendingApprovals = new Map<string, PendingApproval>();
-  const sessionAlwaysAllow = new Map<string, Set<string>>();
+  const sessionAllowRules = new Map<string, SessionAllowRule[]>();
   const activeRuns = new Map<string, AbortController>();
   const bgManager = new BackgroundProcessManager();
   const terminal = new InteractiveTerminal(workspaceDir);
@@ -1984,8 +2066,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/approve") {
         const body = await readJsonBody<{
           approvalId: string;
-          decision: "allow" | "always" | "deny";
+          decision: ApproveDecision;
           selectedHunks?: number[];
+          pattern?: string;
+          feedback?: string;
         }>(req);
         const pending = pendingApprovals.get(body.approvalId);
         if (!pending) {
@@ -1997,6 +2081,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         pending.resolve({
           decision: body.decision ?? "deny",
           selectedHunks: Array.isArray(body.selectedHunks) ? body.selectedHunks : undefined,
+          pattern: typeof body.pattern === "string" ? body.pattern : undefined,
+          feedback: typeof body.feedback === "string" ? body.feedback.trim() : undefined,
         });
         sendJson(res, 200, { ok: true });
         return;
@@ -2470,14 +2556,28 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             allowReadOnly: true,
           });
         } else {
-          const alwaysSet = sessionAlwaysAllow.get(sessionId) ?? new Set<string>();
-          sessionAlwaysAllow.set(sessionId, alwaysSet);
+          const rulesForSession = sessionAllowRules.get(sessionId) ?? [];
+          sessionAllowRules.set(sessionId, rulesForSession);
+          const matchesSessionRule = (toolName: string, args: Record<string, unknown>): boolean => {
+            const haystack =
+              typeof args.command === "string"
+                ? args.command.trim()
+                : typeof args.path === "string"
+                  ? args.path.trim()
+                  : JSON.stringify(args ?? {});
+            return rulesForSession.some((r) => {
+              if (r.tool !== "*" && r.tool !== toolName) return false;
+              if (!r.pattern) return true;
+              return haystack.toLowerCase().startsWith(r.pattern.toLowerCase()) ||
+                haystack.toLowerCase().includes(r.pattern.toLowerCase());
+            });
+          };
           permissions = new PermissionEngine({
             rules: folderRules,
             defaultAction: "ask",
             allowReadOnly: true,
             prompter: async (permReq) => {
-              if (alwaysSet.has(permReq.toolName)) return true;
+              if (matchesSessionRule(permReq.toolName, permReq.args)) return true;
               const approvalId = `apr_${randomUUID().slice(0, 8)}`;
               const diffPreview = await previewToolEditDiff(
                 workspaceDir,
@@ -2485,11 +2585,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 permReq.args,
               );
               const hunks = diffPreview ? parseDiffHunks(diffPreview.diff) : [];
+              const allowMeta = extractAllowMeta(permReq.toolName, permReq.args);
               pushActivity({
                 stepId: approvalId,
                 kind: classifyToolActivityKind(permReq.toolName),
-                title: `Waiting on you: ${permReq.toolName}`,
-                detail: diffPreview?.path || JSON.stringify(permReq.args).slice(0, 100),
+                title: `Waiting on you: ${allowMeta.title}`,
+                detail: diffPreview?.path || (typeof permReq.args.command === "string" ? permReq.args.command : JSON.stringify(permReq.args).slice(0, 100)),
                 status: "warn",
                 sessionId,
               });
@@ -2499,15 +2600,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 request: permReq,
                 diffPreview,
                 hunks,
+                allowMeta,
               });
 
-              const { decision, selectedHunks } = await new Promise<{
-                decision: "allow" | "always" | "deny";
+              const { decision, selectedHunks, pattern, feedback } = await new Promise<{
+                decision: ApproveDecision;
                 selectedHunks?: number[];
+                pattern?: string;
+                feedback?: string;
               }>((resolve) => {
                 const timer = setTimeout(() => {
                   pendingApprovals.delete(approvalId);
-                  resolve({ decision: "deny" });
+                  resolve({ decision: "deny", feedback: "Approval timed out" });
                 }, 120_000);
                 pendingApprovals.set(approvalId, { resolve, timer });
               });
@@ -2517,17 +2621,23 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 kind: classifyToolActivityKind(permReq.toolName),
                 title:
                   decision === "deny"
-                    ? `Blocked: ${permReq.toolName}`
-                    : `Approved (${decision}): ${permReq.toolName}`,
+                    ? `Rejected: ${allowMeta.title}`
+                    : `Allowed (${decision.replace(/_/g, " ")}): ${allowMeta.title}`,
                 detail:
-                  selectedHunks && hunks.length > 0
+                  feedback ||
+                  (selectedHunks && hunks.length > 0
                     ? `${selectedHunks.length}/${hunks.length} hunks approved`
-                    : diffPreview?.path,
+                    : diffPreview?.path || allowMeta.prefix),
                 status: decision === "deny" ? "error" : "ok",
                 sessionId,
               });
 
-              if (decision === "deny") return false;
+              if (decision === "deny") {
+                return {
+                  allowed: false,
+                  reason: feedback ? `Denied by user: ${feedback}` : "Denied by user",
+                };
+              }
               if (
                 diffPreview &&
                 selectedHunks &&
@@ -2546,9 +2656,44 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   permReq.args.__overrideContent = partial;
                 }
               }
-              if (decision === "always") {
-                alwaysSet.add(permReq.toolName);
-                return true;
+              if (decision === "always" || decision === "allow_tool_session") {
+                rulesForSession.push({ tool: permReq.toolName });
+              } else if (decision === "allow_all_session") {
+                rulesForSession.push({ tool: "*" });
+              } else if (decision === "allow_prefix_session") {
+                rulesForSession.push({ tool: permReq.toolName, pattern: pattern || allowMeta.prefix });
+              } else if (decision === "allow_prefix_workspace") {
+                const pat = pattern || allowMeta.prefix;
+                rulesForSession.push({ tool: permReq.toolName, pattern: pat });
+                try {
+                  const loaded = await loadHarnessConfig(workspaceDir);
+                  const nextCfg = { ...loaded.config };
+                  const prevRules = nextCfg.permissions?.rules ?? [];
+                  const exists = prevRules.some(
+                    (r) => r.tool === permReq.toolName && r.pattern === pat && r.action === "allow",
+                  );
+                  if (!exists) {
+                    nextCfg.permissions = {
+                      ...(nextCfg.permissions ?? { defaultAction: "ask", allowReadOnly: true }),
+                      rules: [
+                        ...prevRules,
+                        {
+                          tool: permReq.toolName,
+                          action: "allow",
+                          pattern: pat,
+                          reason: "Allowed via LightCode⁴ Allow Card",
+                        },
+                      ],
+                    };
+                    await writeFile(
+                      path.join(workspaceDir, "harness.config.json"),
+                      JSON.stringify(nextCfg, null, 2) + "\n",
+                      "utf8",
+                    );
+                  }
+                } catch {
+                  // Ignore workspace config save failure; session rule is already active
+                }
               }
               return true;
             },

@@ -939,17 +939,139 @@
   .diff-add { color: var(--green); }
   .diff-del { color: var(--red); }
 
-  /* Before/After Diff Approval Card */
+  /* Antigravity-Style Allow Card & Split Options Menu */
   .approval-card {
     border: 1px solid var(--amber-border);
     background: var(--surface);
     border-radius: 14px;
-    padding: 14px 16px;
+    padding: 13px 15px;
     display: flex;
     flex-direction: column;
     gap: 10px;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.08);
+    position: relative;
   }
-  .approval-hdr { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; color: var(--amber); }
+  .approval-card.risk-high { border-color: rgba(248, 113, 113, 0.55); }
+  .approval-card.resolved { padding: 8px 12px; gap: 0; opacity: 0.78; box-shadow: none; border-color: var(--border); }
+  .approval-hdr {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .ag-hdr-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .ag-hdr-ico {
+    width: 24px; height: 24px; border-radius: 7px;
+    background: var(--accent-soft); color: var(--accent);
+    display: grid; place-items: center; flex-shrink: 0;
+  }
+  .approval-card.risk-high .ag-hdr-ico { background: rgba(248, 113, 113, 0.14); color: var(--red); }
+  .ag-hdr-ico svg { width: 14px; height: 14px; }
+  .ag-risk-pill {
+    font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    background: var(--bg-elev); border: 1px solid var(--border); color: var(--text-3);
+  }
+  .ag-risk-pill.high { background: rgba(248, 113, 113, 0.14); border-color: rgba(248, 113, 113, 0.4); color: var(--red); }
+  .ag-cmd-box {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 12px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    color: #efe9dc;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .ag-cmd-box .ag-prompt { color: var(--accent); user-select: none; margin-right: 6px; }
+  .ag-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-top: 2px;
+  }
+  .ag-foot-left { display: flex; align-items: center; gap: 6px; }
+  .ag-split {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+    border-radius: 9px;
+  }
+  .ag-split-main {
+    border: none;
+    background: var(--accent);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 13px;
+    border-radius: 9px 0 0 9px;
+    cursor: pointer;
+    outline: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: filter .12s;
+  }
+  .ag-split-main:hover { filter: brightness(1.07); }
+  .ag-split-caret {
+    border: none;
+    border-left: 1px solid rgba(255, 255, 255, 0.24);
+    background: var(--accent);
+    color: #fff;
+    padding: 0 9px;
+    border-radius: 0 9px 9px 0;
+    cursor: pointer;
+    outline: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: filter .12s;
+  }
+  .ag-split-caret:hover { filter: brightness(1.1); }
+  .ag-split-caret svg { width: 13px; height: 13px; }
+  .ag-menu {
+    display: none;
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 6px);
+    min-width: 290px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 11px;
+    box-shadow: var(--shadow);
+    padding: 5px;
+    z-index: 60;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ag-menu.open { display: flex; }
+  .ag-menu-item {
+    border: none;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    padding: 7px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    outline: none;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    transition: background .12s;
+  }
+  .ag-menu-item:hover { background: var(--hover); }
+  .ag-menu-item strong { font-size: 12px; font-weight: 600; color: var(--text); }
+  .ag-menu-item span { font-size: 10.5px; color: var(--text-3); }
+  .ag-menu-div { height: 1px; background: var(--border); margin: 3px 6px; }
+  .ag-reject-box { display: none; gap: 6px; align-items: center; }
+  .ag-reject-box.open { display: flex; }
   .diff-box { background: var(--code-bg); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; line-height: 1.48; max-height: 240px; overflow: auto; white-space: pre-wrap; color: #d4d4d4; }
 
   .plan-approve-bar {
@@ -4132,14 +4254,28 @@ document.getElementById("termClearBtn").onclick = async () => {
   xtermInst?.clear();
 };
 
-/* Interactive Approval Card with Piece-by-Piece (Hunk-by-Hunk) Checkboxes */
-function showApprovalCard(approvalId, req, diffPreview, hunks = []) {
+/* Antigravity-Style Allow Card with Smart Prefix Allow Options, Workspace Rules & Reject-with-Feedback */
+function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = null) {
+  const meta = allowMeta || {
+    title: req.toolName,
+    prefix: undefined,
+    prefixLabel: undefined,
+    risk: "low",
+  };
   const card = document.createElement("div");
-  card.className = "approval-card";
+  card.className = "approval-card" + (meta.risk === "high" ? " risk-high" : "");
   card.dataset.stepId = approvalId;
+
+  const isCmd = typeof req.args?.command === "string" && req.args.command.trim();
+  const hdrIco = isCmd
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>'
+    : diffPreview
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';
+
   let bodyHtml = "";
   if (diffPreview && Array.isArray(hunks) && hunks.length > 1) {
-    bodyHtml = '<div style="font-family:var(--mono);font-size:11px;color:var(--text-2)">Piece-by-Piece Diff (' + hunks.length + ' hunks): ' + esc(diffPreview.path) + '</div>' +
+    bodyHtml = '<div style="font-family:var(--mono);font-size:11px;color:var(--text-2)">' + esc(diffPreview.path) + ' · ' + hunks.length + ' hunks</div>' +
       hunks.map(h =>
         '<div class="hunk-block">' +
           '<label class="hunk-hdr"><input type="checkbox" class="hunk-cb" value="' + h.index + '" checked style="accent-color:var(--accent)" /> Hunk #' + (h.index + 1) + ' · ' + esc(h.header) + '</label>' +
@@ -4147,40 +4283,145 @@ function showApprovalCard(approvalId, req, diffPreview, hunks = []) {
         '</div>'
       ).join("");
   } else if (diffPreview) {
-    bodyHtml = '<div style="font-family:var(--mono);font-size:11px;color:var(--text-2)">Before &amp; After Diff: ' + esc(diffPreview.path) + '</div><div class="diff-box">' + formatDiffHtml(diffPreview.diff) + '</div>';
+    bodyHtml = '<div style="font-family:var(--mono);font-size:11px;color:var(--text-2)">' + esc(diffPreview.path) + '</div><div class="diff-box">' + formatDiffHtml(diffPreview.diff) + '</div>';
+  } else if (isCmd) {
+    bodyHtml = '<div class="ag-cmd-box"><span class="ag-prompt">$</span>' + esc(req.args.command) + '</div>';
   } else {
     bodyHtml = '<div class="diff-box">' + esc(JSON.stringify(req.args, null, 2)) + '</div>';
   }
+
   const allowLabel = hunks.length > 1 ? "Allow Selected Hunks" : "Allow";
+  const riskLabel = meta.risk === "high" ? "High impact" : isCmd ? "Terminal" : "Workspace";
+
+  const prefixItemsHtml = meta.prefix
+    ? '<button type="button" class="ag-menu-item" data-d="allow_prefix_session">' +
+        '<strong>' + esc(meta.prefixLabel || ('Always allow "' + meta.prefix + '"')) + '</strong>' +
+        '<span>Auto-allow matching steps for this session</span>' +
+      '</button>' +
+      '<button type="button" class="ag-menu-item" data-d="allow_prefix_workspace">' +
+        '<strong>' + esc((meta.prefixLabel || ('Always allow "' + meta.prefix + '"')) + ' · Save to workspace') + '</strong>' +
+        '<span>Persist allow rule in harness.config.json</span>' +
+      '</button>' +
+      '<div class="ag-menu-div"></div>'
+    : '';
+
   card.innerHTML =
-    '<div class="approval-hdr"><span>Approve step · <code>' + esc(req.toolName) + '</code></span></div>' +
-    bodyHtml +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-      '<button class="btn primary" data-d="allow">' + allowLabel + '</button>' +
-      '<button class="btn" data-d="always">Always allow ' + esc(req.toolName) + '</button>' +
-      '<button class="btn danger" data-d="deny">Deny</button>' +
+    '<div class="approval-hdr">' +
+      '<div class="ag-hdr-left">' +
+        '<span class="ag-hdr-ico">' + hdrIco + '</span>' +
+        '<span>' + esc(meta.title || req.toolName) + '</span>' +
+        '<code style="font-size:11px;color:var(--text-3);font-weight:500">' + esc(req.toolName) + '</code>' +
+      '</div>' +
+      '<span class="ag-risk-pill ' + (meta.risk === "high" ? "high" : "") + '">' + esc(riskLabel) + '</span>' +
+    '</div>' +
+    '<div class="ag-card-body">' + bodyHtml + '</div>' +
+    '<div class="ag-reject-box" data-rbox>' +
+      '<input class="inp" data-rinput placeholder="Tell LightCode⁴ what to do instead..." style="flex:1;padding:6px 10px;font-size:12px" />' +
+      '<button type="button" class="btn danger" data-rsend style="padding:5px 10px;font-size:11.5px">Send &amp; Reject</button>' +
+    '</div>' +
+    '<div class="ag-foot">' +
+      '<div class="ag-foot-left">' +
+        '<button type="button" class="btn danger" data-d="deny" style="padding:6px 11px;font-size:12px">Reject</button>' +
+        '<button type="button" class="btn" data-rtoggle style="padding:6px 10px;font-size:11.5px;color:var(--text-2)">Tell agent instead…</button>' +
+      '</div>' +
+      '<div class="ag-split">' +
+        '<button type="button" class="ag-split-main" data-d="allow">' + esc(allowLabel) + '</button>' +
+        '<button type="button" class="ag-split-caret" data-mbtn title="More allow options" aria-label="More allow options">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>' +
+        '</button>' +
+        '<div class="ag-menu" data-menu>' +
+          '<button type="button" class="ag-menu-item" data-d="allow">' +
+            '<strong>' + esc(allowLabel) + ' (Once)</strong>' +
+            '<span>Approve only this single step</span>' +
+          '</button>' +
+          '<div class="ag-menu-div"></div>' +
+          prefixItemsHtml +
+          '<button type="button" class="ag-menu-item" data-d="allow_tool_session">' +
+            '<strong>Always allow <code>' + esc(req.toolName) + '</code> (This session)</strong>' +
+            '<span>Auto-approve this tool until the chat ends</span>' +
+          '</button>' +
+          '<button type="button" class="ag-menu-item" data-d="allow_all_session">' +
+            '<strong>Allow all steps (This session)</strong>' +
+            '<span>Switch this session to auto-approve</span>' +
+          '</button>' +
+        '</div>' +
+      '</div>' +
     '</div>';
-  card.querySelectorAll("button").forEach(btn => {
-    btn.onclick = async () => {
-      const decision = btn.dataset.d;
-      const cbs = Array.from(card.querySelectorAll(".hunk-cb"));
-      const selectedHunks = cbs.length ? cbs.filter(c => c.checked).map(c => Number(c.value)) : undefined;
-      card.querySelectorAll("button, input").forEach(b => b.disabled = true);
-      state.pendingApprovals = Math.max(0, state.pendingApprovals - 1);
-      if (state.sessionStates[state.activeTabId] === "waiting") state.sessionStates[state.activeTabId] = "running";
-      updateAttentionBadge();
-      loadSavedHistory();
-      await fetch("/api/approve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ approvalId, decision, selectedHunks }),
-      });
-      const hunkNote = selectedHunks && cbs.length ? (" · " + selectedHunks.length + "/" + cbs.length + " hunks") : "";
-      card.querySelector(".approval-hdr").innerHTML = '<span>Decision: ' + decision.toUpperCase() + ' (' + esc(req.toolName) + hunkNote + ')</span>';
-      card.style.opacity = "0.65";
+
+  const menu = card.querySelector("[data-menu]");
+  const menuBtn = card.querySelector("[data-mbtn]");
+  const rejectBox = card.querySelector("[data-rbox]");
+  const rejectInput = card.querySelector("[data-rinput]");
+
+  menuBtn.onclick = e => {
+    e.stopPropagation();
+    menu.classList.toggle("open");
+  };
+  card.querySelector("[data-rtoggle]").onclick = () => {
+    rejectBox.classList.toggle("open");
+    if (rejectBox.classList.contains("open")) rejectInput.focus();
+  };
+
+  let submitted = false;
+  const submitDecision = async (decision, feedback) => {
+    if (submitted) return;
+    submitted = true;
+    menu.classList.remove("open");
+    const cbs = Array.from(card.querySelectorAll(".hunk-cb"));
+    const selectedHunks = cbs.length ? cbs.filter(c => c.checked).map(c => Number(c.value)) : undefined;
+    card.querySelectorAll("button, input").forEach(b => b.disabled = true);
+    state.pendingApprovals = Math.max(0, state.pendingApprovals - 1);
+    if (state.sessionStates[state.activeTabId] === "waiting") state.sessionStates[state.activeTabId] = "running";
+    updateAttentionBadge();
+    loadSavedHistory();
+    await fetch("/api/approve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        approvalId,
+        decision,
+        selectedHunks,
+        pattern: meta.prefix,
+        feedback: feedback || undefined,
+      }),
+    });
+    const labels = {
+      allow: "Allowed once",
+      always: "Always allowed (" + req.toolName + ")",
+      allow_prefix_session: meta.prefixLabel ? meta.prefixLabel + " (session)" : "Allowed for session",
+      allow_prefix_workspace: meta.prefixLabel ? meta.prefixLabel + " (saved)" : "Saved to workspace",
+      allow_tool_session: "Always allowed " + req.toolName + " (session)",
+      allow_all_session: "Allowed all steps (session)",
+      deny: feedback ? ("Rejected · " + feedback) : "Rejected",
+    };
+    const hunkNote = selectedHunks && cbs.length ? (" · " + selectedHunks.length + "/" + cbs.length + " hunks") : "";
+    const ok = decision !== "deny";
+    card.classList.add("resolved");
+    card.innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--text-2)">' +
+        '<span style="display:inline-flex;align-items:center;gap:6px">' +
+          '<span style="color:' + (ok ? "var(--green)" : "var(--red)") + ';font-weight:700">' + (ok ? "✓" : "✕") + '</span>' +
+          '<strong>' + esc(meta.title || req.toolName) + '</strong>' +
+          '<span style="color:var(--text-3)">· ' + esc((labels[decision] || decision) + hunkNote) + '</span>' +
+        '</span>' +
+      '</div>';
+  };
+
+  card.querySelectorAll("[data-d]").forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation();
+      submitDecision(btn.dataset.d);
     };
   });
-  document.getElementById("chatInner").appendChild(card);
+  card.querySelector("[data-rsend]").onclick = () => submitDecision("deny", rejectInput.value.trim());
+  rejectInput.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); submitDecision("deny", rejectInput.value.trim()); }
+  });
+  document.addEventListener("click", () => menu.classList.remove("open"));
+
+  const chatInner = document.getElementById("chatInner");
+  const workingBar = chatInner.querySelector(".mascot-working-bar");
+  chatInner.insertBefore(card, workingBar || null);
   document.getElementById("chatScroll").scrollTop = document.getElementById("chatScroll").scrollHeight;
 }
 
@@ -4543,7 +4784,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
           state.sessionStates[tab.id] = "waiting";
           loadSavedHistory();
           notifyAttention(tab.id, "LightCode⁴ needs your approval", "Approve " + ev.request.toolName + " in " + tab.title, true);
-          showApprovalCard(ev.approvalId, ev.request, ev.diffPreview, ev.hunks || []);
+          showApprovalCard(ev.approvalId, ev.request, ev.diffPreview, ev.hunks || [], ev.allowMeta || null);
         } else if (ev.type === "context_compacted") {
           const notice = document.createElement("div");
           notice.className = "tag amber";
