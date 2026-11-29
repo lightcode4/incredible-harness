@@ -58,29 +58,101 @@ export function parsePromptToolCalls(text: string): {
 } {
   const toolCalls: ToolCall[] = [];
   let idx = 0;
-  const cleanContent = text
-    .replace(/<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g, (_match, inner: string) => {
+
+  const tryPush = (rawJson: string): boolean => {
+    const candidates = [
+      rawJson.trim(),
+      // Repair common local-LLM quirk: single-quoted JSON values like `"content": '{"a": 1}'`
+      rawJson.trim().replace(/:\s*'((?:\\'|[^'])*)'/g, (_m, inner: string) => `: ${JSON.stringify(inner.replace(/\\'/g, "'"))}`),
+    ];
+    for (const candidate of candidates) {
       try {
-        const parsed = JSON.parse(inner) as {
+        const parsed = JSON.parse(candidate) as {
           name?: string;
           arguments?: Record<string, unknown>;
+          args?: Record<string, unknown>;
+          parameters?: Record<string, unknown>;
         };
-        if (parsed.name) {
+        if (parsed.name && typeof parsed.name === "string") {
           toolCalls.push({
             id: `local_tc_${++idx}`,
             name: parsed.name,
-            arguments: parsed.arguments ?? {},
+            arguments: parsed.arguments ?? parsed.args ?? parsed.parameters ?? {},
           });
-          return "";
+          return true;
         }
       } catch {
-        // Leave malformed block in text so the caller can see it
+        // Try next repaired candidate
       }
-      return _match;
-    })
-    .trim();
+    }
+    return false;
+  };
 
-  return { cleanContent, toolCalls };
+  let cleanContent = text.replace(
+    /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g,
+    (match, inner: string) => (tryPush(inner) ? "" : match),
+  );
+
+  // Fallback 2: fenced JSON tool call objects
+  if (toolCalls.length === 0) {
+    cleanContent = cleanContent.replace(
+      /```(?:json)?\s*\n?(\{[\s\S]*?\})\s*\n?```/g,
+      (match, inner: string) => (tryPush(inner) ? "" : match),
+    );
+  }
+
+  // Fallback 3: bare JSON tool call objects like {"name": "edit_file", "arguments": {...}}
+  if (toolCalls.length === 0 && /"name"\s*:/.test(cleanContent)) {
+    const trimmed = cleanContent.trim();
+    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+      if (tryPush(trimmed)) {
+        cleanContent = "";
+      }
+    } else {
+      // Extract balanced top-level JSON objects containing "name"
+      let i = 0;
+      let rebuilt = "";
+      while (i < cleanContent.length) {
+        if (cleanContent[i] === "{") {
+          let depth = 0;
+          let inStr = false;
+          let escaped = false;
+          let j = i;
+          for (; j < cleanContent.length; j++) {
+            const ch = cleanContent[j]!;
+            if (escaped) {
+              escaped = false;
+              continue;
+            }
+            if (ch === "\\" && inStr) {
+              escaped = true;
+              continue;
+            }
+            if (ch === '"') inStr = !inStr;
+            else if (!inStr) {
+              if (ch === "{") depth++;
+              else if (ch === "}") {
+                depth--;
+                if (depth === 0) break;
+              }
+            }
+          }
+          if (depth === 0 && j < cleanContent.length) {
+            const candidate = cleanContent.slice(i, j + 1);
+            if (/"name"\s*:/.test(candidate) && tryPush(candidate)) {
+              i = j + 1;
+              continue;
+            }
+          }
+        }
+        rebuilt += cleanContent[i]!;
+        i++;
+      }
+      cleanContent = rebuilt;
+    }
+  }
+
+  return { cleanContent: cleanContent.trim(), toolCalls };
 }
 
 /**
