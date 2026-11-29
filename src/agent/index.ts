@@ -293,7 +293,15 @@ export { InteractiveTerminal, type TerminalListener } from "./terminal.ts";
 export {
   BrowserController,
   createBrowserTools,
+  type BrowserConsoleEntry,
+  type BrowserDiagnostics,
+  type BrowserNetworkError,
+  type BrowserRecordingResult,
+  type BrowserRecordingState,
   type BrowserStateSnapshot,
+  type BrowserVerificationReport,
+  type BrowserVerifyStep,
+  type BrowserVerifyStepResult,
 } from "./browser.ts";
 export { MockProvider, type MockTurn, type MockHandler } from "./providers/mock.ts";
 export { OpenAIProvider, type OpenAIProviderOptions } from "./providers/openai.ts";

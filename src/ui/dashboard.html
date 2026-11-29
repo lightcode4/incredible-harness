@@ -2803,7 +2803,9 @@
                 <input class="inp mono" id="previewUrlInput" placeholder="http://127.0.0.1:3000 or https://..." style="flex:1;min-width:130px;padding:5px 8px" />
                 <button class="btn primary" id="browserGoBtn" style="padding:4px 9px">Go</button>
                 <button class="btn" id="browserSnapBtn" style="padding:4px 8px" title="Capture live Playwright screenshot">Snap</button>
-                <button class="btn accent" id="browserSendShotBtn" style="padding:4px 8px" title="Attach current browser screenshot to chat for Claude to inspect">To Chat</button>
+                <button class="btn" id="browserRecBtn" style="padding:4px 8px" title="Record browser session as playable MP4 + visual storyboard Artifact">● Rec</button>
+                <button class="btn" id="browserVerifyBtn" style="padding:4px 8px" title="Run autonomous verification (console, page errors, layout overflow, before/after Artifact)">Verify</button>
+                <button class="btn accent" id="browserSendShotBtn" style="padding:4px 8px" title="Attach current browser screenshot to chat for visual inspection">To Chat</button>
               </div>
               <div style="padding:6px 10px;border-bottom:1px solid var(--border);display:flex;gap:5px;align-items:center;background:var(--bg);font-size:11px">
                 <div class="seg">
@@ -2811,6 +2813,7 @@
                   <button id="bmFrameBtn">Artifact Frame</button>
                   <button id="bmCodeBtn">Code</button>
                 </div>
+                <button type="button" class="tag green" id="browserDiagBadge" style="border:none;cursor:pointer;font-size:10px" title="Click to inspect live browser console, JS &amp; HTTP errors">0 errors</button>
                 <span id="browserStatusText" style="margin-left:auto;font-family:var(--mono);color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Click, type &amp; scroll directly</span>
               </div>
               <!-- Playwright Interactive Viewport (click, type & scroll directly!) -->
@@ -5768,6 +5771,17 @@ function renderBrowserSnapshot(snap) {
   }
   document.getElementById("browserStatusText").textContent =
     (snap.lastAction ? snap.lastAction + " · " : "") + (snap.title || snap.url || "ready");
+  const recBtn = document.getElementById("browserRecBtn");
+  if (recBtn && snap.recording) {
+    recBtn.dataset.recording = snap.recording.active ? "1" : "0";
+    recBtn.textContent = snap.recording.active ? ("■ Stop (" + (snap.recording.frameCount || 0) + ")") : "● Rec";
+    recBtn.classList.toggle("danger", Boolean(snap.recording.active));
+  }
+  const diagBadge = document.getElementById("browserDiagBadge");
+  if (diagBadge && typeof snap.errorCount === "number") {
+    diagBadge.textContent = snap.errorCount === 1 ? "1 error" : (snap.errorCount + " errors");
+    diagBadge.className = "tag " + (snap.errorCount > 0 ? "red" : "green");
+  }
   if (snap.screenshotBase64) {
     const img = document.getElementById("browserShotImg");
     img.src = "data:image/png;base64," + snap.screenshotBase64;
@@ -5964,6 +5978,76 @@ document.getElementById("browserSnapBtn").onclick = async () => {
   if (res.error) document.getElementById("browserStatusText").textContent = "Error: " + res.error;
   else { setBrowserViewMode("cdp"); renderBrowserSnapshot(res); }
 };
+
+document.getElementById("browserRecBtn")?.addEventListener("click", async () => {
+  const btn = document.getElementById("browserRecBtn");
+  const isRec = btn.dataset.recording === "1";
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/browser/record", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: isRec ? "stop" : "start", label: "session" }),
+    }).then(x => x.json());
+    if (!r.ok) {
+      document.getElementById("browserStatusText").textContent = "Record error: " + (r.error || "failed");
+    } else if (isRec) {
+      btn.dataset.recording = "0";
+      btn.textContent = "● Rec";
+      btn.classList.remove("danger");
+      document.getElementById("browserStatusText").textContent = "Saved recording (" + (r.recording?.frameCount || 0) + " frames)";
+      if (r.artifact) { showArtifact(r.artifact); loadSavedArtifactsPanel(); }
+    } else {
+      btn.dataset.recording = "1";
+      btn.textContent = "■ Stop (0)";
+      btn.classList.add("danger");
+      document.getElementById("browserStatusText").textContent = "Recording browser actions…";
+    }
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("browserVerifyBtn")?.addEventListener("click", async () => {
+  const btn = document.getElementById("browserVerifyBtn");
+  const url = document.getElementById("previewUrlInput")?.value.trim() || undefined;
+  btn.disabled = true; btn.textContent = "Verifying…";
+  document.getElementById("browserStatusText").textContent = "Running visual & runtime verification…";
+  try {
+    const r = await fetch("/api/browser/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: url && !url.startsWith("artifact://") ? url : undefined, record: true }),
+    }).then(x => x.json());
+    if (!r.ok) {
+      document.getElementById("browserStatusText").textContent = "Verify error: " + (r.error || "failed");
+    } else {
+      document.getElementById("browserStatusText").textContent = r.report?.passed ? "Verification PASSED ✓" : "Verification FAILED ✗ (see Artifact)";
+      if (r.artifact) { showArtifact(r.artifact); loadSavedArtifactsPanel(); }
+    }
+  } finally {
+    btn.disabled = false; btn.textContent = "Verify";
+  }
+});
+
+document.getElementById("browserDiagBadge")?.addEventListener("click", async () => {
+  const d = await fetch("/api/browser/diagnostics").then(r => r.json()).catch(() => ({ consoleErrors: [], pageErrors: [], failedRequests: [] }));
+  const total = (d.pageErrors?.length || 0) + (d.consoleErrors?.length || 0) + (d.failedRequests?.length || 0);
+  if (total === 0) {
+    document.getElementById("browserStatusText").textContent = "Diagnostics clean: 0 page, console, or HTTP errors";
+    return;
+  }
+  const summary = [
+    ...(d.pageErrors || []).map(e => "PageError: " + e.message),
+    ...(d.consoleErrors || []).map(e => "ConsoleError: " + e.text),
+    ...(d.failedRequests || []).map(e => "HTTP " + e.status + " " + e.method + " " + e.url),
+  ].slice(0, 6).join("\n");
+  const inp = document.getElementById("promptInput");
+  if (inp) {
+    inp.value = "Diagnose and fix these live browser errors, then re-verify with browser_verify:\n" + summary;
+    inp.focus();
+  }
+});
 
 document.getElementById("browserSendShotBtn").onclick = async () => {
   let snap = latestBrowserSnap;

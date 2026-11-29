@@ -119,6 +119,7 @@ import {
   type ApiProviderProtocol,
   type AutonomyPolicy,
   type AutomationJob,
+  type BrowserVerifyStep,
   type HarnessConfig,
   type HarnessConfigRule,
   type ImageAttachment,
@@ -879,7 +880,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     createTools: (_ws, autonomy) => {
       const base = createBuiltinTools();
       const filtered = autonomy === "ask" ? base.filter((t) => t.readOnly) : base;
-      return [...filtered, codeReviewTool, createCodeSearchTool(codeIndex)];
+      return [...filtered, ...createBrowserTools(browser), codeReviewTool, createCodeSearchTool(codeIndex)];
     },
   });
 
@@ -2079,6 +2080,108 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (req.method === "GET" && url.pathname === "/api/browser/inspect") {
         sendJson(res, 200, await browser.inspectPage());
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/browser/diagnostics") {
+        sendJson(res, 200, browser.getDiagnostics());
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/browser/diagnostics/clear") {
+        browser.clearDiagnostics();
+        sendJson(res, 200, { ok: true, diagnostics: browser.getDiagnostics() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/browser/record") {
+        const body = await readJsonBody<{ action: "start" | "stop"; label?: string }>(req);
+        try {
+          if (body.action === "start") {
+            const state = await browser.startRecording(body.label || "ui");
+            sendJson(res, 200, { ok: true, recording: state });
+          } else {
+            const rec = await browser.stopRecording();
+            const savedArtifact = await artifactStore.create({
+              title: `Browser Recording · ${rec.id}`,
+              kind: "html",
+              content: rec.storyboardHtml,
+              folder: "Recordings",
+            });
+            sendJson(res, 200, { ok: true, recording: rec, artifact: savedArtifact });
+          }
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      const recFileMatch = url.pathname.match(/^\/api\/browser\/recording\/([^/]+)$/);
+      if (req.method === "GET" && recFileMatch) {
+        const safeFile = path.basename(decodeURIComponent(recFileMatch[1]!)).replace(/[^a-zA-Z0-9._-]/g, "");
+        const recPath = path.join(workspaceDir, ".harness", "recordings", safeFile);
+        try {
+          const data = await readFile(recPath);
+          const ct = safeFile.endsWith(".mp4")
+            ? "video/mp4"
+            : safeFile.endsWith(".webm")
+              ? "video/webm"
+              : safeFile.endsWith(".png")
+                ? "image/png"
+                : "application/octet-stream";
+          res.writeHead(200, { "Content-Type": ct, "Cache-Control": "no-store" });
+          res.end(data);
+        } catch {
+          sendJson(res, 404, { error: "Recording file not found" });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/browser/verify") {
+        const body = await readJsonBody<{
+          url?: string;
+          steps?: BrowserVerifyStep[];
+          record?: boolean;
+        }>(req);
+        try {
+          const report = await browser.runVerification(body);
+          const compareHtml = [
+            "<!doctype html><html><head><meta charset='utf-8'><style>",
+            "body{margin:0;padding:18px;background:#12110e;color:#f3efe6;font-family:-apple-system,system-ui,sans-serif}",
+            ".hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}",
+            ".pill{padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700}",
+            ".ok{background:#123822;color:#6ee7b7}.fail{background:#3b1616;color:#fca5a5}",
+            ".grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}",
+            ".shot{background:#1b1914;border:1px solid #302b22;border-radius:10px;overflow:hidden}",
+            ".shot img{width:100%;display:block}.cap{padding:6px 10px;font-size:11.5px;color:#b8ae9c}",
+            "video{width:100%;max-height:360px;border-radius:10px;border:1px solid #302b22;margin:10px 0}",
+            ".step{padding:7px 10px;border-radius:8px;background:#1b1914;border:1px solid #302b22;margin-bottom:6px;font-size:12.5px}",
+            "</style></head><body>",
+            `<div class="hdr"><h2 style="margin:0;font-size:16px">Visual Verification · ${report.url.replace(/</g, "&lt;")}</h2><span class="pill ${report.passed ? "ok" : "fail"}">${report.passed ? "PASSED ✓" : "FAILED ✗"}</span></div>`,
+            `<div style="font-size:12px;color:#a89f8d;margin-bottom:10px">${report.durationMs}ms · Overflow: ${report.overflowX}px · Page errors: ${report.diagnostics.pageErrors.length} · Console errors: ${report.diagnostics.consoleErrors.length} · HTTP errors: ${report.diagnostics.failedRequests.length}</div>`,
+            report.recording?.videoFile
+              ? `<video controls playsinline src="/api/browser/recording/${encodeURIComponent(report.recording.videoFile)}"></video>`
+              : "",
+            '<div class="grid">',
+            report.beforeScreenshotBase64 ? `<div class="shot"><img src="data:image/png;base64,${report.beforeScreenshotBase64}" /><div class="cap">Before</div></div>` : "",
+            report.afterScreenshotBase64 ? `<div class="shot"><img src="data:image/png;base64,${report.afterScreenshotBase64}" /><div class="cap">After</div></div>` : "",
+            "</div>",
+            ...report.steps.map(
+              (s) =>
+                `<div class="step"><strong>${s.passed ? "✓" : "✗"} ${s.action}</strong> — ${s.target.replace(/</g, "&lt;")}: <span style="color:#b8ae9c">${s.detail.replace(/</g, "&lt;")}</span></div>`,
+            ),
+            "</body></html>",
+          ].join("\n");
+          const savedArtifact = await artifactStore.create({
+            title: `Browser Verify (${report.passed ? "PASS" : "FAIL"})`,
+            kind: "html",
+            content: compareHtml,
+            folder: "Verifications",
+          });
+          sendJson(res, 200, { ok: true, report, artifact: savedArtifact });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
         return;
       }
 

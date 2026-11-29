@@ -1029,6 +1029,10 @@ export async function runAllTests(filter?: string): Promise<number> {
         const browserTools = createBrowserTools(browser);
         expect(browserTools.map((t) => t.name)).toContain("browser_navigate");
         expect(browserTools.map((t) => t.name)).toContain("browser_screenshot");
+        expect(browserTools.map((t) => t.name)).toContain("browser_console");
+        expect(browserTools.map((t) => t.name)).toContain("browser_record");
+        expect(browserTools.map((t) => t.name)).toContain("browser_verify");
+        expect(browser.getDiagnostics().pageErrors).toHaveLength(0);
 
         // Verify AgentHarness forwards tool-captured screenshot attachments to the next LLM turn
         const mockShotTool = new ToolRegistry().register({
