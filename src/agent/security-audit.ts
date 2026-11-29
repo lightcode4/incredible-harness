@@ -421,7 +421,7 @@ export function formatSecurityAuditMarkdown(report: SecurityAuditReport): string
 export interface DefensiveScannerInfo {
   id: string;
   name: string;
-  category: "SAST" | "Secrets" | "SCA / CVE" | "SBOM" | "Audit Skills" | "LLM Guardrail" | "AI Eval" | "AI Infra";
+  category: "SAST" | "Secrets" | "SCA / CVE" | "SBOM" | "Audit Skills" | "LLM Guardrail" | "AI Eval" | "AI Infra" | "Browser QA";
   binary: string;
   installed: boolean;
   resolvedPath: string | null;
@@ -565,6 +565,16 @@ const DEFENSIVE_SCANNER_CATALOG: Array<Omit<DefensiveScannerInfo, "installed" | 
     installCmd: "uv pip install agentdojo",
     sampleCmd: 'python3 -c "import agentdojo; print(agentdojo.__name__)"',
     repo: "https://github.com/ethz-spylab/agentdojo",
+  },
+  {
+    id: "stillhunter",
+    name: "Stillhunter (AI Browser QA & Bug Verification)",
+    category: "Browser QA",
+    binary: "stillhunter",
+    description: "Playwright-based AI QA & regression bug verifier that proves web app bugs twice before reporting and preserves replayable tests (/stillhunter:keep, /stillhunter:replay).",
+    installCmd: "git clone https://github.com/stillhunter/stillhunter .harness/skills/stillhunter",
+    sampleCmd: "ls .harness/skills/stillhunter",
+    repo: "https://github.com/stillhunter/stillhunter",
   },
 ];
 

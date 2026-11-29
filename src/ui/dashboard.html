@@ -2406,9 +2406,17 @@
 
     <div class="sb-sec">
       <span id="savedChatsHeading">Sessions</span>
-      <button class="ic-btn" id="refreshHistoryBtn" style="width:20px;height:20px" title="Refresh history">
-        <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
-      </button>
+      <div style="display:flex;align-items:center;gap:4px">
+        <button class="btn" id="sessionMultiToggleBtn" type="button" style="padding:1px 6px;font-size:10px;border-radius:6px" title="Multi-select sessions to delete">Select</button>
+        <button class="ic-btn" id="refreshHistoryBtn" style="width:20px;height:20px" title="Refresh history">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="sessionBulkBar" style="display:none;padding:0 4px 6px;gap:5px;align-items:center;justify-content:space-between">
+      <button class="btn" id="sessionSelectAllBtn" type="button" style="padding:2px 7px;font-size:10.5px">All</button>
+      <button class="btn danger" id="sessionBulkDeleteBtn" type="button" style="padding:2px 8px;font-size:10.5px;flex:1" disabled>Delete (0)</button>
+      <button class="btn" id="sessionBulkCancelBtn" type="button" style="padding:2px 7px;font-size:10.5px">Done</button>
     </div>
     <div style="padding:0 4px 4px">
       <input class="inp" id="sessionSearchInput" placeholder="Search what was said..." style="width:100%;padding:5px 8px;font-size:11.5px" />
@@ -3573,7 +3581,7 @@
             <div class="pv-list" id="secHygieneList" style="margin-bottom:14px"></div>
 
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
-              <div class="sec-lbl" style="margin:0">Static Source Findings (Read-Only)</div>
+              <div class="sec-lbl" style="margin:0">Static Source Findings (Read-Only Scan · Auto-Checkpoint Patching Available)</div>
               <input class="inp" id="secFindingsFilter" placeholder="Filter by file, rule, or OWASP..." style="width:230px;padding:4px 9px;font-size:11.5px" />
             </div>
             <div class="pv-list" id="secFindingsList"></div>
@@ -3611,9 +3619,15 @@
             </div>
           </div>
 
-          <!-- Sub-pane 2B: Strictly Defensive Open-Source Scanners (SAST / SCA / Secrets / SBOM) -->
+          <!-- Sub-pane 2B: Defensive SAST / SCA / Secrets / SBOM / Browser QA Tools (Read-Only & Read-Write) -->
           <div id="spane-scanners" style="display:none">
-            <div style="font-size:12px;color:var(--text-2);margin-bottom:10px">Read-only defensive SAST, secret-scanning, dependency CVE, and SBOM tools detected on your machine (no offensive or exploitation tooling).</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+              <div style="font-size:12px;color:var(--text-2)">Read-Only &amp; Read &amp; Write defensive SAST, secret-scanning, dependency CVE, SBOM, LLM guardrail, and Browser QA (Stillhunter) tools — inspect or apply auto-checkpointed hardening patches locally.</div>
+              <div class="seg" id="secScannersModeSeg" title="Switch defensive review mode between Read-Only and Read & Write (auto-checkpointed)">
+                <button type="button" class="active" data-smode="readonly">Read-Only</button>
+                <button type="button" data-smode="readwrite">Read &amp; Write</button>
+              </div>
+            </div>
             <div class="sk-grid" id="secScannersGrid"></div>
           </div>
 
@@ -5094,6 +5108,81 @@ const ACT_REWIND_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 const ACT_RETRY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>';
 const ACT_SPEAK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
 
+let sessionMultiMode = false;
+let selectedSessionIds = new Set();
+let visibleSessionIds = [];
+
+function updateSessionBulkBar() {
+  const bar = document.getElementById("sessionBulkBar");
+  const delBtn = document.getElementById("sessionBulkDeleteBtn");
+  const togBtn = document.getElementById("sessionMultiToggleBtn");
+  const allBtn = document.getElementById("sessionSelectAllBtn");
+  if (bar) bar.style.display = sessionMultiMode ? "flex" : "none";
+  if (togBtn) togBtn.classList.toggle("active", sessionMultiMode);
+  if (delBtn) {
+    delBtn.textContent = "Delete (" + selectedSessionIds.size + ")";
+    delBtn.disabled = selectedSessionIds.size === 0;
+  }
+  if (allBtn) {
+    const allSelected = visibleSessionIds.length > 0 && visibleSessionIds.every(id => selectedSessionIds.has(id));
+    allBtn.textContent = allSelected ? "None" : "All";
+  }
+}
+
+window.toggleSessionSelect = (id) => {
+  if (selectedSessionIds.has(id)) selectedSessionIds.delete(id);
+  else selectedSessionIds.add(id);
+  loadSavedHistory();
+};
+
+document.getElementById("sessionMultiToggleBtn")?.addEventListener("click", () => {
+  sessionMultiMode = !sessionMultiMode;
+  if (!sessionMultiMode) selectedSessionIds.clear();
+  updateSessionBulkBar();
+  loadSavedHistory();
+});
+document.getElementById("sessionBulkCancelBtn")?.addEventListener("click", () => {
+  sessionMultiMode = false;
+  selectedSessionIds.clear();
+  updateSessionBulkBar();
+  loadSavedHistory();
+});
+document.getElementById("sessionSelectAllBtn")?.addEventListener("click", () => {
+  const allSelected = visibleSessionIds.length > 0 && visibleSessionIds.every(id => selectedSessionIds.has(id));
+  if (allSelected) selectedSessionIds.clear();
+  else visibleSessionIds.forEach(id => selectedSessionIds.add(id));
+  updateSessionBulkBar();
+  loadSavedHistory();
+});
+document.getElementById("sessionBulkDeleteBtn")?.addEventListener("click", async () => {
+  const ids = Array.from(selectedSessionIds);
+  if (!ids.length) return;
+  if (!confirm("Delete " + ids.length + " selected session(s)? This cannot be undone.")) return;
+  const r = await fetch("/api/sessions/bulk-delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  }).then(x => x.json());
+  if (r.ok) {
+    const removed = new Set(ids);
+    for (const id of ids) delete state.sessionStates[id];
+    state.tabs = state.tabs.filter(t => !removed.has(t.id));
+    if (state.tabs.length === 0) {
+      const fresh = makeNewTab();
+      state.tabs.push(fresh);
+      state.activeTabId = fresh.id;
+    } else if (removed.has(state.activeTabId)) {
+      state.activeTabId = state.tabs[0].id;
+    }
+    selectedSessionIds.clear();
+    sessionMultiMode = false;
+    renderTabs();
+    renderActiveThread();
+    updateSessionBulkBar();
+    loadSavedHistory();
+  }
+});
+
 async function loadSavedHistory() {
   const q = (document.getElementById("sessionSearchInput")?.value || "").trim();
   const list = document.getElementById("savedChatsList");
@@ -5115,8 +5204,19 @@ async function loadSavedHistory() {
     const projMatch = !state.activeProjectId || s.projectId === state.activeProjectId;
     return modeMatch && projMatch;
   });
-  list.innerHTML = sessions.slice(0, 40).map(s =>
-    '<div class="sb-thread ' + (s.sessionId === state.activeTabId ? "active" : "") + '" onclick="openSavedInTab(' + jarg(s.sessionId) + ')">' +
+  const shown = sessions.slice(0, 40);
+  visibleSessionIds = shown.map(s => s.sessionId);
+  updateSessionBulkBar();
+
+  list.innerHTML = shown.map(s => {
+    const checked = selectedSessionIds.has(s.sessionId);
+    if (sessionMultiMode) {
+      return '<div class="sb-thread ' + (checked ? "active" : "") + '" onclick="toggleSessionSelect(' + jarg(s.sessionId) + ')">' +
+        '<input type="checkbox" ' + (checked ? "checked" : "") + ' style="accent-color:var(--accent);flex-shrink:0;pointer-events:none" />' +
+        '<span title="' + esc(s.title || s.sessionId) + '">' + esc(s.title || s.sessionId) + '</span>' +
+      '</div>';
+    }
+    return '<div class="sb-thread ' + (s.sessionId === state.activeTabId ? "active" : "") + '" onclick="openSavedInTab(' + jarg(s.sessionId) + ')">' +
       statusMarkHtml(s.sessionId) +
       (s.pinned ? '<span class="pin-ic" title="Pinned">★</span>' : '') +
       '<span title="' + esc(s.title || s.sessionId) + '">' + esc(s.title || s.sessionId) + '</span>' +
@@ -5124,8 +5224,8 @@ async function loadSavedHistory() {
       '<button title="Rename" onclick="event.stopPropagation();renameSession(' + jarg(s.sessionId) + ',' + jarg(s.title || s.sessionId) + ')">' + ACT_EDIT_SVG + '</button>' +
       '<button title="Fork branch" onclick="event.stopPropagation();forkSaved(' + jarg(s.sessionId) + ')">' + ACT_FORK_SVG + '</button>' +
       '<button class="sb-del" title="Delete session" onclick="event.stopPropagation();deleteSession(' + jarg(s.sessionId) + ',' + jarg(s.title || s.sessionId) + ')">' + ACT_TRASH_SVG + '</button>' +
-    '</div>'
-  ).join("") || '<div style="padding:6px 10px;font-size:11.5px;color:var(--text-3)">No ' + (state.workspaceMode === "chat" ? "chats" : "sessions") + ' yet</div>';
+    '</div>';
+  }).join("") || '<div style="padding:6px 10px;font-size:11.5px;color:var(--text-3)">No ' + (state.workspaceMode === "chat" ? "chats" : "sessions") + ' yet</div>';
 }
 
 window.deleteSession = async (id, title) => {
@@ -10908,17 +11008,23 @@ function renderSecFindings(filter) {
         '<div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(f.snippet) + '</div>' +
         '<div style="font-size:11.5px;color:var(--text-2);margin-top:4px">Fix: ' + esc(f.remediation) + '</div>' +
       '</div>' +
-      '<button type="button" class="btn" style="padding:4px 9px;font-size:11px;flex-shrink:0" onclick="askSecReviewFinding(' + jarg(f.file + ":" + f.line + " — " + f.title) + ')">Review Fix</button>' +
+      '<div style="display:flex;gap:5px;flex-shrink:0">' +
+        '<button type="button" class="btn" style="padding:4px 9px;font-size:11px" onclick="askSecReviewFinding(' + jarg(f.file + ":" + f.line + " — " + f.title) + ',false)">Review</button>' +
+        '<button type="button" class="btn primary" style="padding:4px 9px;font-size:11px" onclick="askSecReviewFinding(' + jarg(f.file + ":" + f.line + " — " + f.title) + ',true)">Fix (R/W)</button>' +
+      '</div>' +
     '</div>';
   }).join("") || '<div class="lm-row" style="color:var(--green);font-size:12.5px">No static findings matching the current filter.</div>';
 }
 document.getElementById("secFindingsFilter")?.addEventListener("input", e => renderSecFindings(e.target.value));
 
-window.askSecReviewFinding = summary => {
+window.askSecReviewFinding = (summary, autoWrite) => {
+  setSecAccessMode(autoWrite ? "readwrite" : "readonly");
   document.querySelector('#secTabs button[data-stab="chat"]')?.click();
   const inp = document.getElementById("secChatInput");
   if (inp) {
-    inp.value = "Inspect " + summary + " and recommend a safe defensive code patch.";
+    inp.value = autoWrite
+      ? ("Inspect " + summary + " and apply a safe, minimal defensive hardening patch using edit_file.")
+      : ("Inspect " + summary + " and recommend a safe defensive code patch.");
     inp.focus();
   }
 };
@@ -10953,22 +11059,26 @@ document.getElementById("runSecAuditBtn")?.addEventListener("click", loadSecurit
 
 let secAccessMode = "readonly";
 
-document.querySelectorAll("#secAccessModeSeg button").forEach(btn => {
-  btn.onclick = () => {
-    secAccessMode = btn.dataset.smode === "readwrite" ? "readwrite" : "readonly";
-    document.querySelectorAll("#secAccessModeSeg button").forEach(b => b.classList.toggle("active", b === btn));
-    const badge = document.getElementById("secModeBadge");
-    if (badge) {
-      badge.textContent = secAccessMode === "readwrite" ? "Read & Write · Auto-Checkpoint" : "Offline-Ready · Read-Only";
-      badge.className = "tag " + (secAccessMode === "readwrite" ? "amber" : "green");
-    }
-    const intro = document.getElementById("secChatIntro");
-    if (intro) {
-      intro.textContent = secAccessMode === "readwrite"
-        ? "Read & Write Defensive Patch Mode active (auto-checkpointed with one-click Undo). Works 100% offline with your local downloaded .gguf/Ollama models."
-        : "Describe the code, routes, or config you want reviewed. LightCode⁴ runs a read-only defensive security review (100% offline with local .gguf/Ollama models) — or switch to Read & Write to apply auto-checkpointed hardening patches.";
-    }
-  };
+function setSecAccessMode(mode) {
+  secAccessMode = mode === "readwrite" ? "readwrite" : "readonly";
+  document.querySelectorAll("#secAccessModeSeg button, #secScannersModeSeg button").forEach(b => {
+    b.classList.toggle("active", b.dataset.smode === secAccessMode);
+  });
+  const badge = document.getElementById("secModeBadge");
+  if (badge) {
+    badge.textContent = secAccessMode === "readwrite" ? "Read & Write · Auto-Checkpoint" : "Offline-Ready · Read-Only";
+    badge.className = "tag " + (secAccessMode === "readwrite" ? "amber" : "green");
+  }
+  const intro = document.getElementById("secChatIntro");
+  if (intro) {
+    intro.textContent = secAccessMode === "readwrite"
+      ? "Read & Write Defensive Patch Mode active (auto-checkpointed with one-click Undo). Works 100% offline with your local downloaded .gguf/Ollama models."
+      : "Describe the code, routes, or config you want reviewed. LightCode⁴ runs a read-only defensive security review (100% offline with local .gguf/Ollama models) — or switch to Read & Write to apply auto-checkpointed hardening patches.";
+  }
+}
+
+document.querySelectorAll("#secAccessModeSeg button, #secScannersModeSeg button").forEach(btn => {
+  btn.onclick = () => setSecAccessMode(btn.dataset.smode);
 });
 
 document.getElementById("secBrowseGgufBtn")?.addEventListener("click", () => {

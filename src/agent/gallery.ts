@@ -558,9 +558,345 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
     instructions:
       "Check for PHI leaks in logs, URLs, analytics, and error traces; verify encryption in transit/at rest, audit logging, and least-privilege RBAC.",
   },
+  // ── Community & Official Skills, Workflows & Agent Packs ──
+  {
+    id: "gsd-get-shit-done",
+    name: "GSD (Get Shit Done)",
+    category: "coding",
+    tags: ["Workflow", "Planning", "Execution"],
+    featured: true,
+    description: "Structured spec-driven engineering workflow from gsd-build/get-shit-done for shipping complete milestones.",
+    instructions:
+      "Follow the GSD (https://github.com/gsd-build/get-shit-done) spec-driven workflow: capture requirements, break into atomic executable milestones, verify each step before advancing, and track progress in clean markdown specs.",
+  },
+  {
+    id: "bmad-method",
+    name: "BMAD Method",
+    category: "coding",
+    tags: ["Agile", "Agents", "Architecture"],
+    featured: true,
+    description: "Breakthrough Method of Agile AI-Driven Development (bmad-code-org/BMAD-METHOD) with Analyst, PM, Architect & Dev roles.",
+    instructions:
+      "Apply the BMAD-METHOD (https://github.com/bmad-code-org/BMAD-METHOD): produce a concise PRD and Architecture spec first, slice stories with clear acceptance criteria, then implement and QA each story sequentially.",
+  },
+  {
+    id: "anthropics-official-skills",
+    name: "Anthropic Official Skills Pack",
+    category: "coding",
+    tags: ["Official", "Skills", "Best Practices"],
+    featured: true,
+    description: "Official skill patterns & document/code workflows from anthropics/skills and claude-code-setup.",
+    instructions:
+      "Apply official Anthropic Skills patterns (https://github.com/anthropics/skills & https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-code-setup): concise SKILL.md triggers, verified tool pipelines, clean project hooks, and CLAUDE.md conventions.",
+  },
+  {
+    id: "vercel-labs-skills",
+    name: "Vercel Labs Agent Skills",
+    category: "coding",
+    tags: ["Next.js", "React", "Web Perf"],
+    featured: true,
+    description: "Frontend, React/Next.js performance, and web engineering skills from vercel-labs/skills.",
+    instructions:
+      "Follow vercel-labs/skills (https://github.com/vercel-labs/skills): optimize Core Web Vitals, eliminate client waterfalls, prefer Server Components where appropriate, and keep bundles lean and accessible.",
+  },
+  {
+    id: "addyosmani-agent-skills",
+    name: "Addy Osmani Web & Perf Skills",
+    category: "coding",
+    tags: ["Performance", "Architecture", "Web"],
+    description: "Production web performance, architecture, and engineering discipline skills from addyosmani/agent-skills.",
+    instructions:
+      "Apply addyosmani/agent-skills (https://github.com/addyosmani/agent-skills): plan before coding, audit LCP/INP/CLS, enforce clean modular boundaries, and verify every change with real metrics and tests.",
+  },
+  {
+    id: "wshobson-agents",
+    name: "Wshobson Specialist Agents Pack",
+    category: "coding",
+    tags: ["Sub-agents", "Multi-Agent"],
+    description: "Curated multi-role specialist agent prompts and playbooks from wshobson/agents.",
+    instructions:
+      "Use role-specialized sub-agent workflows inspired by wshobson/agents (https://github.com/wshobson/agents): separate research, architecture, implementation, security review, and verification into focused passes.",
+  },
+  {
+    id: "planning-with-files",
+    name: "Planning With Files",
+    category: "work",
+    tags: ["Planning", "Markdown", "Memory"],
+    description: "Persistent file-based task planning (task_plan.md, notes.md, deliverable.md) from OthmanAdi/planning-with-files.",
+    instructions:
+      "Use file-backed planning (https://github.com/OthmanAdi/planning-with-files): keep an explicit checklist plan, record key discoveries/decisions in notes, and update status as each step completes.",
+  },
+  {
+    id: "alibaba-open-code-review",
+    name: "Open Code Review (Alibaba)",
+    category: "coding",
+    tags: ["Code Review", "PR", "Quality"],
+    description: "Structured severity-ranked pull request & code review methodology from alibaba/open-code-review.",
+    instructions:
+      "Perform thorough diff-focused code reviews (https://github.com/alibaba/open-code-review): check correctness, concurrency, edge cases, security boundaries, and maintainability; provide exact file:line fixes.",
+  },
+  {
+    id: "microsoft-skills-pack",
+    name: "Microsoft Skills & SkillOpt",
+    category: "coding",
+    tags: ["Microsoft", "Azure", "Optimization"],
+    description: "Official engineering skills and skill optimization practices from microsoft/skills and microsoft/SkillOpt.",
+    instructions:
+      "Apply microsoft/skills & SkillOpt (https://github.com/microsoft/skills, https://github.com/microsoft/SkillOpt): keep skill instructions crisp, measurable, and validated against concrete test cases.",
+  },
+  {
+    id: "dotnet-skills",
+    name: ".NET & C# Official Skills",
+    category: "coding",
+    tags: [".NET", "C#", "ASP.NET"],
+    description: "Official .NET, C#, and ASP.NET Core coding & migration skills from dotnet/skills.",
+    instructions:
+      "Follow dotnet/skills (https://github.com/dotnet/skills): idiomatic modern C#, async/await best practices, minimal APIs, dependency injection, and xUnit/NUnit verification.",
+  },
+  {
+    id: "nvidia-skills",
+    name: "NVIDIA AI & GPU Skills",
+    category: "coding",
+    tags: ["GPU", "CUDA", "Inference"],
+    description: "GPU acceleration, inference optimization, and AI engineering skills from NVIDIA/skills.",
+    instructions:
+      "Apply NVIDIA/skills (https://github.com/NVIDIA/skills) guidance for GPU workloads, quantization, batching, profiling, and reproducible ML/inference pipelines.",
+  },
+  {
+    id: "antfu-skills",
+    name: "Anthony Fu (antfu) TS/Vue/Vite Skills",
+    category: "coding",
+    tags: ["TypeScript", "Vite", "Vue"],
+    description: "Clean TypeScript, Vite, Vitest, UnoCSS, and open-source DX conventions from antfu/skills.",
+    instructions:
+      "Follow antfu/skills (https://github.com/antfu/skills): minimal dependencies, crisp ESM TypeScript, fast Vite/Vitest tooling, and ergonomic API design.",
+  },
+  {
+    id: "golang-cc-skills",
+    name: "Go (Golang) Engineering Skills",
+    category: "coding",
+    tags: ["Go", "Backend", "Concurrency"],
+    description: "Idiomatic Go architecture, error wrapping, concurrency, and testing skills from samber/cc-skills-golang.",
+    instructions:
+      "Follow samber/cc-skills-golang (https://github.com/samber/cc-skills-golang): explicit error handling with %w, context propagation, table-driven tests, and race-detector verification (`go test -race`).",
+  },
+  {
+    id: "playwright-skill",
+    name: "Playwright E2E Testing Skill",
+    category: "coding",
+    tags: ["Playwright", "E2E", "QA"],
+    description: "Reliable Playwright browser testing, locator strategies, and visual regression from lackeyjb/playwright-skill.",
+    instructions:
+      "Apply lackeyjb/playwright-skill (https://github.com/lackeyjb/playwright-skill): prefer accessible role/label locators, deterministic waits, console/pageerror assertions, and `browser_verify` recordings.",
+  },
+  {
+    id: "stillhunter-qa",
+    name: "Stillhunter (Bug Verification QA)",
+    category: "coding",
+    tags: ["QA", "Playwright", "Regression"],
+    featured: true,
+    description: "Double-verified real-browser bug hunting & permanent regression replay from stillhunter/stillhunter.",
+    instructions:
+      "Follow stillhunter/stillhunter (https://github.com/stillhunter/stillhunter): verify every suspected UI/functional bug twice in a real browser (`browser_verify`), capture reproduction evidence, fix root cause, and preserve a regression test.",
+  },
+  {
+    id: "pr-lens-review",
+    name: "PR Lens Reviewer",
+    category: "coding",
+    tags: ["PR", "Diff", "Review"],
+    description: "Focused pull-request risk, impact, and regression review skill from coldteadotai/pr-lens.",
+    instructions:
+      "Inspect PR diffs using coldteadotai/pr-lens (https://github.com/coldteadotai/pr-lens): summarize behavioral impact, highlight breaking changes and edge cases, and suggest minimal high-signal fixes.",
+  },
+  {
+    id: "pstack-workflow",
+    name: "PStack Stacked PR Workflow",
+    category: "coding",
+    tags: ["Git", "Stacked PRs"],
+    description: "Stacked branch & incremental PR workflow from backnotprop/pstack and michael-denyer/pstack-claude.",
+    instructions:
+      "Organize large changes into small, reviewable stacked commits/branches (https://github.com/backnotprop/pstack): keep each slice buildable, tested, and easy to rebase.",
+  },
+  {
+    id: "autoharness-skill",
+    name: "AutoHarness Agent Eval Skill",
+    category: "coding",
+    tags: ["Harness", "Evals", "Testing"],
+    description: "Automated harness engineering and self-checking eval loops from tigerless-labs/autoharness.",
+    instructions:
+      "Apply tigerless-labs/autoharness (https://github.com/tigerless-labs/autoharness): pair every agent task with deterministic verification checks, clear rubrics, and iterative self-correction.",
+  },
+  {
+    id: "gentle-ai-toolkit",
+    name: "Gentle AI & Softaworks Toolkit",
+    category: "coding",
+    tags: ["DX", "Architecture", "Toolkit"],
+    description: "Clean code, architecture, and developer workflow skills from Gentleman-Programming/gentle-ai & softaworks/agent-toolkit.",
+    instructions:
+      "Follow clean architecture and pragmatic engineering patterns from https://github.com/Gentleman-Programming/gentle-ai and https://github.com/softaworks/agent-toolkit.",
+  },
+  {
+    id: "community-skills-hub",
+    name: "Community Agent Skills Bundle",
+    category: "coding",
+    tags: ["Community", "Skills", "Rules"],
+    description: "Curated workflows from alirezarezvani/claude-skills, wondelai/skills, Vibe-Skills, superpowers-zh, Waza, agentskills & agent-rules-books.",
+    instructions:
+      "Apply structured community skill workflows (alirezarezvani/claude-skills, wondelai/skills, Vibe-Skills, jnMetaCode/superpowers-zh, tw93/Waza, agentskills/agentskills, rebelytics/one-skill-to-rule-them-all, cc-wf-studio, anbeime/skill, AlephAITech/WorkBuddyGuide, ciembor/agent-rules-books): clarify scope, inspect before editing, verify with tests, and keep outputs concise.",
+  },
+  {
+    id: "taste-impeccable-design",
+    name: "Taste & Impeccable UI Design",
+    category: "new-media",
+    tags: ["UI Design", "Typography", "Craft"],
+    featured: true,
+    description: "High-craft visual hierarchy, typography, spacing & anti-generic UI skills from Leonxlnx/taste-skill, pbakaus/impeccable & nexu-io/open-design.",
+    instructions:
+      "Apply Leonxlnx/taste-skill, pbakaus/impeccable, nexu-io/open-design, alchaincyf/huashu-design, and Jakeschincariol/replica-skill: use intentional typography, cohesive color systems, generous whitespace, crisp micro-interactions, and avoid generic boilerplate layouts.",
+  },
+  {
+    id: "html-scroll-effective",
+    name: "HTML Anything & Scroll Craft",
+    category: "new-media",
+    tags: ["HTML", "Interactive", "Motion"],
+    description: "Self-contained interactive HTML pages, scrollytelling & visual artifacts from nexu-io/html-anything, nateherkai/scroll-craft & plannotator/effective-html.",
+    instructions:
+      "Create responsive, zero-dependency interactive HTML artifacts (nexu-io/html-anything, nateherkai/scroll-craft, plannotator/effective-html, larashero3-dotcom/lieflat-charts): smooth scroll choreography, clean semantic markup, and accessible contrast.",
+  },
+  {
+    id: "diagrams-archify-drawio",
+    name: "Archify, Diagram Design & Draw.io",
+    category: "new-media",
+    tags: ["Diagrams", "Architecture", "Draw.io"],
+    description: "Clean system architecture diagrams, Mermaid, SVG & Draw.io XML from tt-a1i/archify, cathrynlavery/diagram-design & Agents365-ai/drawio-skill.",
+    instructions:
+      "Produce legible, publication-grade architecture diagrams (https://github.com/tt-a1i/archify, cathrynlavery/diagram-design, Agents365-ai/drawio-skill): clear visual grouping, directional data flows, consistent labels, and valid Mermaid/SVG/Draw.io XML.",
+  },
+  {
+    id: "openmontage-hyperframes-ffmpeg",
+    name: "OpenMontage, Hyperframes & FFmpeg Video",
+    category: "new-media",
+    tags: ["Video", "FFmpeg", "Motion"],
+    description: "Programmatic video assembly, motion graphics & FFmpeg pipelines from calesthio/OpenMontage, heygen-com/hyperframes, kajisho5/ffmpeg-skill & NarratorAI.",
+    instructions:
+      "Build reproducible video & media pipelines (calesthio/OpenMontage, heygen-com/hyperframes, kajisho5/ffmpeg-skill, NarratorAI-Studio/narrator-ai-cli-skill): verify codecs/resolutions with ffprobe, script clean cuts/overlays, and preview outputs.",
+  },
+  {
+    id: "brand-logo-image-design",
+    name: "Logo, Baoyu & GPT-Image2 Design",
+    category: "new-media",
+    tags: ["Logo", "Brand", "Images"],
+    description: "Logo craft, visual essays & AI image prompting from kaankiziltug/logo-design-skill, JimLiu/baoyu-design, wuyoscar/GPT-Image2-Skill & Nanako0129/sepia.",
+    instructions:
+      "Design crisp brand marks, SVG logos, and structured image prompts (kaankiziltug/logo-design-skill, JimLiu/baoyu-design, JimLiu/baoyu-skills, wuyoscar/GPT-Image2-Skill, Nanako0129/sepia) with balanced geometry and clear visual hierarchy.",
+  },
+  {
+    id: "story-drama-writing",
+    name: "Drama & Story Studio Skills",
+    category: "new-media",
+    tags: ["Storytelling", "Scripts", "Narrative"],
+    description: "Structured narrative, scene pacing, and script writing from zenstory-ai/drama-skills & oh-story-claudecode.",
+    instructions:
+      "Craft compelling scenes and character arcs (zenstory-ai/drama-skills, zenstory-ai/oh-story-claudecode): establish clear stakes, tight dialogue, sensory detail, and consistent continuity.",
+  },
+  {
+    id: "humanizer-anti-slop",
+    name: "Humanizer & Anti-Slop Writing",
+    category: "work",
+    tags: ["Writing", "Clarity", "Editing"],
+    featured: true,
+    description: "Removes robotic AI phrasing and clichés using blader/humanizer, KKKKhazix/human-writing, miqdadbadjuber/anti-slop & epoko77-ai/im-not-ai.",
+    instructions:
+      "Rewrite drafts into natural, direct human prose (https://github.com/blader/humanizer, miqdadbadjuber/anti-slop, epoko77-ai/im-not-ai, KKKKhazix/human-writing): cut filler intros, vague buzzwords, and repetitive triad patterns; use concrete verbs and varied sentence rhythm.",
+  },
+  {
+    id: "adhd-focus-serenity",
+    name: "ADHD Focus & Serenity Coach",
+    category: "travel",
+    tags: ["Focus", "ADHD", "Productivity"],
+    description: "Low-friction task breakdown, momentum nudges & calm focus workflows from ayghri/i-have-adhd & muxuuu/serenity-skill.",
+    instructions:
+      "Apply ayghri/i-have-adhd & muxuuu/serenity-skill: break overwhelming tasks into tiny 5-minute first steps, keep responses short and scannable, highlight one next action at a time, and reduce cognitive clutter.",
+  },
+  {
+    id: "firecrawl-anydoc",
+    name: "Firecrawl AnyDoc Extractor",
+    category: "internet",
+    tags: ["Docs", "Extraction", "Markdown"],
+    description: "Converts websites, PDFs, and documentation portals into clean structured LLM-ready Markdown (firecrawl/anydoc).",
+    instructions:
+      "Extract clean, structured documentation (https://github.com/firecrawl/anydoc): preserve code blocks, tables, and headings while stripping navigation boilerplate.",
+  },
+  {
+    id: "pm-career-brag-skills",
+    name: "PM, Career Ops & Brag Doc Skills",
+    category: "work",
+    tags: ["PM", "Career", "Docs"],
+    description: "Product specs, career ops, brag docs & knowledge distillation from phuryn/pm-skills, career-ops-hq/career-ops, latent-spaces/brag, titanwings/distilly, book-to-skill & obsidian-wiki.",
+    instructions:
+      "Apply phuryn/pm-skills, career-ops-hq/career-ops, latent-spaces/brag, titanwings/distilly, virgiliojr94/book-to-skill, Ar9av/obsidian-wiki, and KKKKhazix/khazix-skills to produce measurable impact logs, crisp PRDs, distilled notes, and linked Obsidian markdown.",
+  },
+  {
+    id: "marketing-ads-social-skills",
+    name: "Marketing, Ads & LinkedIn Skills",
+    category: "ecom",
+    tags: ["Marketing", "Ads", "LinkedIn"],
+    featured: true,
+    description: "Growth marketing, ad copy, LinkedIn content & social research from coreyhaines31/marketingskills, AgriciDaniel/claude-ads, sergebulaev/linkedin-skills & ScrapeCreators.",
+    instructions:
+      "Apply coreyhaines31/marketingskills, AgriciDaniel/claude-ads, sergebulaev/linkedin-skills, and ScrapeCreators/social-media-research-skills: sharpen positioning, lead with customer outcomes, test clear hooks/CTAs, and ground messaging in audience research.",
+  },
+  {
+    id: "scientific-empirical-research",
+    name: "Scientific & Empirical Research Skills",
+    category: "academia",
+    tags: ["Science", "Research", "Data"],
+    featured: true,
+    description: "Scientific analysis, open science & empirical research workflows from K-Dense-AI/scientific-agent-skills, aipoch/open-science & Auto-Empirical-Research-Skills.",
+    instructions:
+      "Follow rigorous research workflows (K-Dense-AI/scientific-agent-skills, aipoch/open-science, brycewang-stanford/Auto-Empirical-Research-Skills): state hypotheses clearly, check statistical assumptions, document methodology reproducibly, and cite primary sources.",
+  },
+  {
+    id: "himself65-finance-skills",
+    name: "Finance & Quant Analysis Skills",
+    category: "finance",
+    tags: ["Finance", "Valuation", "Modeling"],
+    description: "Financial statement analysis, valuation frameworks & risk review from himself65/finance-skills.",
+    instructions:
+      "Apply himself65/finance-skills (https://github.com/himself65/finance-skills): break down unit economics, cash flow drivers, ratios, and key assumptions transparently with clear disclaimers that output is analytical, not investment advice.",
+  },
 ];
 
 export const GALLERY_CONNECTORS: GalleryConnectorItem[] = [
+  {
+    id: "claude-mem",
+    name: "Claude-Mem (Persistent Memory MCP)",
+    category: "productivity",
+    description: "thedotmack/claude-mem MCP server for cross-session observation memory, timeline recall & smart search.",
+    config: { name: "claude-mem", command: "npx", args: ["-y", "claude-mem"] },
+  },
+  {
+    id: "firecrawl-mcp",
+    name: "Firecrawl MCP",
+    category: "web",
+    description: "Official firecrawl/firecrawl-mcp-server for crawling, scraping & extracting structured web data.",
+    requiresEnv: ["FIRECRAWL_API_KEY"],
+    config: { name: "firecrawl", command: "npx", args: ["-y", "firecrawl-mcp"] },
+  },
+  {
+    id: "cognee",
+    name: "Cognee Knowledge Graph MCP",
+    category: "productivity",
+    description: "topoteretes/cognee MCP server turning workspace docs into a queryable AI memory graph.",
+    config: { name: "cognee", command: "uvx", args: ["cognee-mcp"] },
+  },
+  {
+    id: "headroom",
+    name: "Headroom Context MCP",
+    category: "productivity",
+    description: "headroomlabs-ai/headroom context compression & token-efficiency layer for long agent sessions.",
+    config: { name: "headroom", command: "npx", args: ["-y", "@headroomlabs/headroom"] },
+  },
   {
     id: "graphify",
     name: "Graphify Knowledge Graph",

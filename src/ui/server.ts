@@ -3675,6 +3675,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "POST" && url.pathname === "/api/sessions/bulk-delete") {
+        const body = await readJsonBody<{ ids: string[] }>(req);
+        const ids = Array.isArray(body.ids) ? body.ids.map(String).filter(Boolean) : [];
+        const deleted: string[] = [];
+        for (const id of ids) {
+          await sessionStore.delete(id);
+          deleted.push(id);
+        }
+        sendJson(res, 200, { ok: true, deleted, count: deleted.length });
+        return;
+      }
+
       if (req.method === "DELETE" && url.pathname.startsWith("/api/sessions/")) {
         const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
         await sessionStore.delete(id);

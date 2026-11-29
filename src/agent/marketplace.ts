@@ -71,6 +71,27 @@ export async function fetchMarketplaceCatalog(
       agentSystemPrompt:
         "You are a Root-Cause Debugger. Reproduce bugs first, isolate the smallest failing test case, fix the root cause, and verify with tests.",
     },
+    {
+      id: "agent:stillhunter-qa",
+      name: "Stillhunter QA Verifier Agent",
+      kind: "agent",
+      category: "agents",
+      description: "Playwright bug-hunting & regression verification sub-agent (stillhunter/stillhunter).",
+      source: "https://github.com/stillhunter/stillhunter",
+      agentReadOnly: false,
+      agentSystemPrompt:
+        "You are a Stillhunter Browser QA Verifier. Test live web app changes with browser_verify, reproduce suspected bugs twice to eliminate false positives, diagnose root cause, fix cleanly, and save a regression test.",
+    },
+    {
+      id: "skill:awesome-claude-skills-registry",
+      name: "Awesome Claude & Agent Skills Registries",
+      kind: "bundle",
+      category: "registries",
+      description: "Curated index of ComposioHQ/awesome-claude-skills, hesreallyhim/awesome-claude-code, VoltAgent/awesome-agent-skills, VoltAgent/awesome-openclaw-skills, sickn33/agentic-awesome-skills, github/awesome-copilot, gamedev-skills, heilcheng/awesome-agent-skills, ikaijua/Awesome-AITools, bergside/awesome-design-skills & 0xNyk/awesome-hermes-agent.",
+      source: "https://github.com/ComposioHQ/awesome-claude-skills",
+      skillInstructions:
+        "Curated awesome-skills directories indexed for LightCode⁴:\n- https://github.com/ComposioHQ/awesome-claude-skills\n- https://github.com/hesreallyhim/awesome-claude-code\n- https://github.com/VoltAgent/awesome-agent-skills\n- https://github.com/VoltAgent/awesome-openclaw-skills\n- https://github.com/sickn33/agentic-awesome-skills\n- https://github.com/github/awesome-copilot\n- https://github.com/gamedev-skills/awesome-gamedev-agent-skills\n- https://github.com/heilcheng/awesome-agent-skills\n- https://github.com/ikaijua/Awesome-AITools\n- https://github.com/bergside/awesome-design-skills\n- https://github.com/0xNyk/awesome-hermes-agent",
+    },
   ];
 
   const errors: string[] = [];
