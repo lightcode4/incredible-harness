@@ -93,6 +93,7 @@ import {
   installLanguageServer,
   installMarketplacePlugin,
   isOfficeDocumentPath,
+  listHuggingFaceRepoFiles,
   loadCustomSubagents,
   loadHarnessConfig,
   loadWorkspaceRules,
@@ -105,10 +106,12 @@ import {
   readMediaTool,
   readPdfTool,
   resolveCuratedOrUrl,
+  resolveDefaultModelsDir,
   resolveSafePath,
   runConfiguredHooks,
   runDefensiveSecurityAudit,
   runWorkspaceCommand,
+  searchHuggingFaceGguf,
   type ApiProviderId,
   type ApiProviderProtocol,
   type AutomationJob,
@@ -2711,23 +2714,114 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/models/hf/search") {
+        const query = url.searchParams.get("q") ?? "";
+        const rawSort = url.searchParams.get("sort") ?? "downloads";
+        const sort =
+          rawSort === "likes" || rawSort === "trendingScore" || rawSort === "lastModified"
+            ? rawSort
+            : "downloads";
+        const limit = Number(url.searchParams.get("limit") ?? 24) || 24;
+        const onlyLlm = url.searchParams.get("all") !== "1";
+        let hfToken = process.env.HF_TOKEN ?? "";
+        try {
+          const creds = await providerKeys.resolveCredentials("huggingface");
+          if (creds.apiKey) hfToken = creds.apiKey;
+        } catch {}
+        try {
+          const models = await searchHuggingFaceGguf({
+            query,
+            sort,
+            limit,
+            onlyLlm,
+            hfToken: hfToken || undefined,
+          });
+          sendJson(res, 200, {
+            ok: true,
+            models,
+            hasToken: Boolean(hfToken),
+            destDir: resolveDefaultModelsDir(),
+            curatedFallback: CURATED_GGUF_MODELS,
+          });
+        } catch (err) {
+          sendJson(res, 200, {
+            ok: false,
+            offline: true,
+            error: err instanceof Error ? err.message : String(err),
+            models: [],
+            hasToken: Boolean(hfToken),
+            destDir: resolveDefaultModelsDir(),
+            curatedFallback: CURATED_GGUF_MODELS,
+          });
+        }
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/models/hf/files") {
+        const repo = url.searchParams.get("repo") ?? "";
+        const revision = url.searchParams.get("revision") ?? "main";
+        let hfToken = process.env.HF_TOKEN ?? "";
+        try {
+          const creds = await providerKeys.resolveCredentials("huggingface");
+          if (creds.apiKey) hfToken = creds.apiKey;
+        } catch {}
+        try {
+          const files = await listHuggingFaceRepoFiles({
+            repo,
+            revision,
+            hfToken: hfToken || undefined,
+          });
+          sendJson(res, 200, { ok: true, repo, revision, files, hasToken: Boolean(hfToken) });
+        } catch (err) {
+          sendJson(res, 200, {
+            ok: false,
+            repo,
+            files: [],
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/models/download") {
-        const body = await readJsonBody<{ presetOrUrl: string; filename?: string }>(req);
+        const body = await readJsonBody<{
+          presetOrUrl?: string;
+          repo?: string;
+          filePath?: string;
+          revision?: string;
+          filename?: string;
+        }>(req);
         res.writeHead(200, {
           "Content-Type": "text/event-stream; charset=utf-8",
           "Cache-Control": "no-cache",
           Connection: "keep-alive",
         });
-        const send = (ev: unknown) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
+        const send = (ev: unknown) => {
+          if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
+        };
         const controller = new AbortController();
         req.on("close", () => controller.abort());
 
         try {
-          const target = resolveCuratedOrUrl(body.presetOrUrl ?? "");
+          let hfToken = process.env.HF_TOKEN ?? "";
+          try {
+            const creds = await providerKeys.resolveCredentials("huggingface");
+            if (creds.apiKey) hfToken = creds.apiKey;
+          } catch {}
+          const rawTarget =
+            body.presetOrUrl?.trim() ||
+            (body.repo && body.filePath
+              ? `https://huggingface.co/${body.repo.trim()}/resolve/${encodeURIComponent(body.revision || "main")}/${body.filePath
+                  .split("/")
+                  .map(encodeURIComponent)
+                  .join("/")}`
+              : "");
+          const target = resolveCuratedOrUrl(rawTarget);
           send({ type: "start", filename: body.filename || target.filename, url: target.url });
           const done = await downloadGgufModel({
             url: target.url,
             filename: body.filename || target.filename,
+            hfToken: hfToken || undefined,
             signal: controller.signal,
             onProgress: (p) => send({ type: "progress", ...p }),
           });
@@ -2735,7 +2829,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         } catch (err) {
           send({ type: "error", error: err instanceof Error ? err.message : String(err) });
         } finally {
-          res.end();
+          if (!res.writableEnded) res.end();
         }
         return;
       }

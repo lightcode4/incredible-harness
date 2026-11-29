@@ -2763,6 +2763,7 @@
               <div class="seg" id="modelsSecTabs">
                 <button class="active" data-msec="api">API Providers</button>
                 <button data-msec="local">Local Models</button>
+                <button data-msec="hf">Hugging Face Hub</button>
               </div>
               <button class="btn" id="refreshModelsBtn">Refresh</button>
             </div>
@@ -2807,6 +2808,7 @@
             <div class="lm-toolbar">
               <button class="btn primary" id="browseGgufBtn" type="button">Browse Hard Drive (.gguf)</button>
               <button class="btn" id="browseFolderBtn" type="button">Add Folder…</button>
+              <button class="btn" type="button" onclick="openHuggingFaceTab()">Download from Hugging Face</button>
               <input class="inp mono" id="manualLocalPath" placeholder="Or paste /path/to/model.gguf or /Volumes/Drive/models" style="flex:1;min-width:200px;padding:6px 10px;font-size:11.5px" />
               <button class="btn" id="addLocalPathBtn" type="button">Add</button>
             </div>
@@ -2837,6 +2839,59 @@
                 <div class="pv-list" id="catalogGrid"></div>
               </div>
             </details>
+          </div>
+
+          <!-- Section C: Hugging Face Hub (Live Search, Quantization Picker & Direct Offline GGUF Download) -->
+          <div id="msec-hf" style="display:none">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 10px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <div class="sec-lbl" style="margin:0">Hugging Face Hub · GGUF Models</div>
+                <span class="tag green" id="hfTokenStatus">Public Hub · No key needed</span>
+                <span style="font-family:var(--mono);font-size:11px;color:var(--text-3)" id="hfDestHint">Saves to ~/Models</span>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="openAddProviderModal('huggingface', 'provider')" title="Optional: add a Hugging Face token to access gated repos like Llama or Gemma">HF Token (Gated Repos)</button>
+                <button type="button" class="btn" id="hfRefreshBtn" style="padding:4px 10px;font-size:11.5px">Reload</button>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+              <input class="inp" id="hfSearchInput" placeholder="Search Hugging Face GGUF models (e.g. qwen2.5-coder, llama-3.2, deepseek, gemma, smollm, phi-4)..." style="flex:1;min-width:240px;padding:8px 12px;border-radius:10px" />
+              <select class="inp" id="hfSortSelect" style="width:auto;padding:7px 10px;font-size:12px">
+                <option value="downloads">Most Downloaded</option>
+                <option value="trendingScore">Trending</option>
+                <option value="likes">Most Liked</option>
+                <option value="lastModified">Recently Updated</option>
+              </select>
+              <button type="button" class="btn primary" id="hfSearchBtn" style="padding:7px 14px">Search</button>
+            </div>
+
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px" id="hfQuickChips">
+              <button type="button" class="lc-chip" data-hfq="">Popular GGUF</button>
+              <button type="button" class="lc-chip" data-hfq="coder">Coding</button>
+              <button type="button" class="lc-chip" data-hfq="deepseek r1">Reasoning</button>
+              <button type="button" class="lc-chip" data-hfq="1.5b">Lightweight (&lt;3B)</button>
+              <button type="button" class="lc-chip" data-hfq="qwen">Qwen</button>
+              <button type="button" class="lc-chip" data-hfq="llama">Llama</button>
+              <button type="button" class="lc-chip" data-hfq="gemma">Gemma</button>
+              <button type="button" class="lc-chip" data-hfq="smollm2">Tiny / Fast</button>
+            </div>
+
+            <!-- Live Download Progress Card -->
+            <div class="card" id="hfDlBox" style="display:none;margin-bottom:12px;padding:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
+                <span id="hfDlTitle" style="font-family:var(--mono);font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis"></span>
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span id="hfDlStats" style="font-family:var(--mono);font-size:11.5px;color:var(--text-2)"></span>
+                  <button type="button" class="btn" id="hfDlCancelBtn" style="padding:2px 9px;font-size:11px;display:none">Cancel</button>
+                  <button type="button" class="btn primary" id="hfDlUseBtn" style="padding:2px 10px;font-size:11px;display:none">Use Model Now</button>
+                </div>
+              </div>
+              <div class="meter"><span id="hfDlBar" style="width:0%"></span></div>
+            </div>
+
+            <div id="hfStatusBanner" style="display:none;margin-bottom:10px;padding:8px 11px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text-2)"></div>
+            <div class="pv-list" id="hfResultsGrid"></div>
           </div>
         </div></div>
       </section>
@@ -3344,6 +3399,7 @@
                 <span style="font-size:11.5px;font-weight:600;color:var(--text-2)">Model:</span>
                 <select class="inp" id="secModelSource" style="min-width:250px;padding:5px 8px;font-size:12px"></select>
                 <button class="btn" id="secBrowseGgufBtn" type="button" style="padding:4px 9px;font-size:11.5px" title="Pick a local downloaded .gguf model from your hard drive for 100% offline review">Browse .gguf…</button>
+                <button class="btn" type="button" style="padding:4px 9px;font-size:11.5px" onclick="openHuggingFaceTab()" title="Search &amp; download a new GGUF model from Hugging Face Hub">Hugging Face ↗</button>
                 <div style="display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap">
                   <div class="seg" id="secAccessModeSeg" title="Switch between Read-Only audit and Read & Write defensive patching (auto-checkpointed)">
                     <button type="button" class="active" data-smode="readonly">Read-Only</button>
@@ -6851,37 +6907,267 @@ async function loadUsage() {
 }
 document.getElementById("refreshUsageBtn").onclick = loadUsage;
 
-/* Local Models, Swarm, Evals, Git, Automations, Studio (Permission Rules + MCP + Memory) */
+/* Local Models, Hugging Face Hub, Swarm, Evals, Git, Automations, Studio */
 const fmtB = b => !b ? "" : b >= 1e9 ? (b / (1024**3)).toFixed(2) + " GB" : (b / (1024**2)).toFixed(0) + " MB";
-window.pullGguf = async v => {
-  document.getElementById("dlBox").style.display = "block";
-  document.getElementById("dlTitle").textContent = v;
-  const res = await fetch("/api/models/download", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ presetOrUrl: v }) });
-  const r = res.body.getReader(), dec = new TextDecoder(); let buf = "";
-  while (true) {
-    const { value, done } = await r.read(); if (done) break;
-    buf += dec.decode(value, { stream: true }); const parts = buf.split("\n\n"); buf = parts.pop() || "";
-    for (const p of parts) {
-      if (!p.startsWith("data: ")) continue;
-      const ev = JSON.parse(p.slice(6));
-      if (ev.type === "progress") { document.getElementById("dlBar").style.width = ev.percent.toFixed(1) + "%"; document.getElementById("dlStats").textContent = ev.percent.toFixed(1) + "%"; }
-      else if (ev.type === "done") { document.getElementById("dlBar").style.width = "100%"; document.getElementById("dlStats").textContent = "Saved"; loadModels(); }
-      else if (ev.type === "error") document.getElementById("dlStats").textContent = ev.error;
+const fmtCount = n => !n ? "0" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(n);
+let activeDownloadAbort = null;
+let localDownloadedByName = new Map(); // lower filename -> full path
+
+window.pullGguf = async (v, filenameHint) => {
+  if (activeDownloadAbort) { try { activeDownloadAbort.abort(); } catch {} }
+  activeDownloadAbort = new AbortController();
+  const label = filenameHint || v;
+
+  const setBox = (idPrefix, title, stats, pct, showCancel, donePath) => {
+    const box = document.getElementById(idPrefix + "Box");
+    if (!box) return;
+    box.style.display = "block";
+    const tEl = document.getElementById(idPrefix + "Title");
+    const sEl = document.getElementById(idPrefix + "Stats");
+    const bEl = document.getElementById(idPrefix + "Bar");
+    const cEl = document.getElementById(idPrefix + "CancelBtn");
+    const uEl = document.getElementById(idPrefix + "UseBtn");
+    if (tEl && title !== null) tEl.textContent = title;
+    if (sEl && stats !== null) sEl.textContent = stats;
+    if (bEl && pct !== null) bEl.style.width = pct.toFixed(1) + "%";
+    if (cEl) cEl.style.display = showCancel ? "inline-flex" : "none";
+    if (uEl) {
+      uEl.style.display = donePath ? "inline-flex" : "none";
+      if (donePath) uEl.onclick = () => window.useGguf(donePath);
     }
+  };
+  setBox("dl", label, "Connecting…", 0, false, "");
+  setBox("hfDl", label, "Connecting…", 0, true, "");
+
+  try {
+    const res = await fetch("/api/models/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ presetOrUrl: v, filename: filenameHint || undefined }),
+      signal: activeDownloadAbort.signal,
+    });
+    const r = res.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const { value, done } = await r.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split("\n\n");
+      buf = parts.pop() || "";
+      for (const p of parts) {
+        if (!p.startsWith("data: ")) continue;
+        const ev = JSON.parse(p.slice(6));
+        if (ev.type === "start") {
+          setBox("dl", ev.filename || label, "Starting download…", 0, false, "");
+          setBox("hfDl", ev.filename || label, "Starting download…", 0, true, "");
+        } else if (ev.type === "progress") {
+          const spd = ev.bytesPerSec ? (" · " + (ev.bytesPerSec / (1024 * 1024)).toFixed(1) + " MB/s") : "";
+          const prog = ev.totalBytes
+            ? (fmtB(ev.downloadedBytes) + " / " + fmtB(ev.totalBytes) + " (" + ev.percent.toFixed(1) + "%)" + spd)
+            : (fmtB(ev.downloadedBytes) + spd);
+          setBox("dl", null, prog, ev.percent || 0, false, "");
+          setBox("hfDl", null, prog, ev.percent || 0, true, "");
+        } else if (ev.type === "done") {
+          const msg = "Saved (" + fmtB(ev.bytes) + ")";
+          setBox("dl", ev.filename || label, msg, 100, false, ev.path || "");
+          setBox("hfDl", ev.filename || label, "✓ " + msg, 100, false, ev.path || "");
+          await loadModels();
+          if (typeof populateSecModelSelect === "function") populateSecModelSelect(ev.path || "");
+        } else if (ev.type === "error") {
+          setBox("dl", null, "Error: " + ev.error, null, false, "");
+          setBox("hfDl", null, "Error: " + ev.error, null, false, "");
+        }
+      }
+    }
+  } catch (err) {
+    const cancelled = err && err.name === "AbortError";
+    const msg = cancelled ? "Download cancelled" : ("Error: " + String(err));
+    setBox("dl", null, msg, null, false, "");
+    setBox("hfDl", null, msg, null, false, "");
+  } finally {
+    activeDownloadAbort = null;
   }
 };
+document.getElementById("hfDlCancelBtn")?.addEventListener("click", () => {
+  if (activeDownloadAbort) activeDownloadAbort.abort();
+});
 document.getElementById("customDlBtn").onclick = () => { const v = document.getElementById("customDlUrl").value.trim(); if (v) window.pullGguf(v); };
 
-/* Unified Models Hub: API Providers (Auto Base URL + Live Test & Fetch) + Local Models + Live Search */
+/* Unified Models Hub: API Providers + Local Models + Hugging Face Hub */
 let apiProvidersCache = [];
 let allSearchableModels = []; // { providerId, providerName, modelId, isLocal, path?, hasKey }
+let hfLoadedOnce = false;
+let hfSearchTimer = null;
+const hfFilesCache = new Map();
+
+function setModelsSubTab(sec) {
+  document.querySelectorAll("#modelsSecTabs button").forEach(b => b.classList.toggle("active", b.dataset.msec === sec));
+  document.getElementById("msec-api").style.display = sec === "api" ? "block" : "none";
+  document.getElementById("msec-local").style.display = sec === "local" ? "block" : "none";
+  document.getElementById("msec-hf").style.display = sec === "hf" ? "block" : "none";
+  if (sec === "hf" && !hfLoadedOnce) loadHuggingFaceModels();
+}
+
+window.openHuggingFaceTab = (query) => {
+  switchView("models");
+  setModelsSubTab("hf");
+  if (typeof query === "string") {
+    const inp = document.getElementById("hfSearchInput");
+    if (inp) inp.value = query;
+    loadHuggingFaceModels(query);
+  }
+};
 
 document.querySelectorAll("#modelsSecTabs button").forEach(btn => {
+  btn.onclick = () => setModelsSubTab(btn.dataset.msec);
+});
+
+async function loadHuggingFaceModels(overrideQuery) {
+  const grid = document.getElementById("hfResultsGrid");
+  const banner = document.getElementById("hfStatusBanner");
+  const inp = document.getElementById("hfSearchInput");
+  const sortEl = document.getElementById("hfSortSelect");
+  if (!grid) return;
+  const q = typeof overrideQuery === "string" ? overrideQuery : (inp?.value || "").trim();
+  const sort = sortEl?.value || "downloads";
+  hfLoadedOnce = true;
+
+  grid.innerHTML = '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">Loading Hugging Face GGUF models…</div>';
+  if (banner) banner.style.display = "none";
+
+  try {
+    const qs = new URLSearchParams({ q, sort, limit: "24" });
+    const d = await fetch("/api/models/hf/search?" + qs.toString()).then(r => r.json());
+    const tokBadge = document.getElementById("hfTokenStatus");
+    if (tokBadge) {
+      tokBadge.textContent = d.hasToken ? "HF Token connected ✓" : "Public Hub · No key needed";
+      tokBadge.className = "tag " + (d.hasToken ? "green" : "");
+    }
+    const destEl = document.getElementById("hfDestHint");
+    if (destEl && d.destDir) destEl.textContent = "Saves to " + d.destDir;
+
+    if (!d.ok && d.offline) {
+      if (banner) {
+        banner.style.display = "block";
+        banner.innerHTML = '<strong>Offline mode:</strong> Could not reach Hugging Face Hub (' + esc(d.error || "no internet") + '). Showing curated GGUF catalog below.';
+      }
+      const fallback = d.curatedFallback || [];
+      grid.innerHTML = fallback.map(m => {
+        const existingPath = localDownloadedByName.get(m.filename.toLowerCase());
+        return '<div class="lm-row">' +
+          '<div style="min-width:0">' +
+            '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap"><span class="pv-title">' + esc(m.name) + '</span><span class="tag" style="font-size:10px">' + esc(m.params) + '</span></div>' +
+            '<div style="font-size:11.5px;color:var(--text-3);margin-top:2px">' + esc(m.repo) + ' · ' + esc(m.description) + '</div>' +
+          '</div>' +
+          '<div class="pv-right">' +
+            (existingPath
+              ? '<button type="button" class="btn primary" style="padding:4px 10px;font-size:11.5px" onclick="useGguf(' + jarg(existingPath) + ')">Use</button>'
+              : '<button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="pullGguf(' + jarg(m.url) + ',' + jarg(m.filename) + ')">Download (' + esc(m.sizeLabel) + ')</button>') +
+          '</div>' +
+        '</div>';
+      }).join("");
+      return;
+    }
+
+    const models = d.models || [];
+    if (!models.length) {
+      grid.innerHTML = '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">No GGUF repositories matched "' + esc(q) + '". Try searching for <code>qwen</code>, <code>llama</code>, <code>deepseek</code>, <code>gemma</code>, or <code>coder</code>.</div>';
+      return;
+    }
+
+    grid.innerHTML = models.map((m, i) => {
+      const filesBoxId = "hfRepoFiles_" + i;
+      const tagsHtml = (m.tags || []).slice(0, 4).map(t => '<span class="tag" style="font-size:10px">' + esc(t) + '</span>').join("");
+      const gatedTag = m.gated ? '<span class="tag amber" style="font-size:10px" title="Requires a free Hugging Face token with access accepted on huggingface.co">Gated</span>' : '';
+      return '<div class="lm-row" style="flex-direction:column;align-items:stretch;gap:8px">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +
+          '<div style="min-width:0;flex:1">' +
+            '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">' +
+              '<span class="pv-title">' + esc(m.id) + '</span>' +
+              gatedTag +
+              '<span style="font-family:var(--mono);font-size:11px;color:var(--text-3)">↓ ' + fmtCount(m.downloads) + ' · ♥ ' + fmtCount(m.likes) + '</span>' +
+            '</div>' +
+            '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px">' + tagsHtml + '</div>' +
+          '</div>' +
+          '<div class="pv-right">' +
+            '<a class="btn" href="' + esc(m.url) + '" target="_blank" style="padding:4px 9px;font-size:11px;text-decoration:none">HF ↗</a>' +
+            '<button type="button" class="btn primary" style="padding:4px 11px;font-size:11.5px" onclick="toggleHfRepoFiles(' + jarg(m.id) + ',' + jarg(filesBoxId) + ',this)">Select .gguf ▾</button>' +
+          '</div>' +
+        '</div>' +
+        '<div id="' + filesBoxId + '" style="display:none;border-top:1px solid var(--border);padding-top:8px"></div>' +
+      '</div>';
+    }).join("");
+  } catch (err) {
+    grid.innerHTML = '<div class="lm-row" style="color:var(--red);font-size:12px">Failed to query Hugging Face: ' + esc(String(err)) + '</div>';
+  }
+}
+
+window.toggleHfRepoFiles = async (repo, boxId, btnEl) => {
+  const box = document.getElementById(boxId);
+  if (!box) return;
+  if (box.style.display === "block") {
+    box.style.display = "none";
+    if (btnEl) btnEl.textContent = "Select .gguf ▾";
+    return;
+  }
+  box.style.display = "block";
+  if (btnEl) btnEl.textContent = "Hide .gguf ▴";
+  box.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:4px 2px">Fetching available .gguf quantizations…</div>';
+
+  try {
+    let files = hfFilesCache.get(repo);
+    if (!files) {
+      const d = await fetch("/api/models/hf/files?repo=" + encodeURIComponent(repo)).then(r => r.json());
+      if (!d.ok) {
+        box.innerHTML = '<div style="font-size:11.5px;color:var(--red)">' + esc(d.error || "Could not load files (if gated, add your HF Token above).") + '</div>';
+        return;
+      }
+      files = d.files || [];
+      hfFilesCache.set(repo, files);
+    }
+    if (!files.length) {
+      box.innerHTML = '<div style="font-size:11.5px;color:var(--text-3)">No .gguf files found in main branch of ' + esc(repo) + '.</div>';
+      return;
+    }
+    box.innerHTML = '<div style="display:flex;flex-direction:column;gap:5px">' +
+      files.slice(0, 24).map(f => {
+        const existingPath = localDownloadedByName.get(f.filename.toLowerCase());
+        return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:7px;background:var(--bg);border:1px solid var(--border);flex-wrap:wrap">' +
+          '<div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1">' +
+            '<span class="tag ' + (f.recommended ? 'green' : '') + '" style="font-size:10px;flex-shrink:0">' + esc(f.quantization) + (f.recommended ? ' · Rec' : '') + '</span>' +
+            '<span class="mono" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(f.path) + '">' + esc(f.filename) + '</span>' +
+            '<span class="mono" style="font-size:11px;color:var(--text-3);flex-shrink:0">' + (f.sizeBytes ? fmtB(f.sizeBytes) : '') + '</span>' +
+          '</div>' +
+          '<div style="display:flex;gap:5px;flex-shrink:0">' +
+            (existingPath
+              ? '<span class="tag green" style="font-size:10px">Downloaded ✓</span><button type="button" class="btn primary" style="padding:3px 9px;font-size:11px" onclick="useGguf(' + jarg(existingPath) + ')">Use</button>'
+              : '<button type="button" class="btn primary" style="padding:3px 10px;font-size:11px" onclick="pullGguf(' + jarg(f.url) + ',' + jarg(f.filename) + ')">Download</button>') +
+          '</div>' +
+        '</div>';
+      }).join("") +
+      (files.length > 24 ? '<div style="font-size:11px;color:var(--text-3);padding:2px 4px">Showing first 24 of ' + files.length + ' .gguf files.</div>' : '') +
+    '</div>';
+  } catch (err) {
+    box.innerHTML = '<div style="font-size:11.5px;color:var(--red)">Error: ' + esc(String(err)) + '</div>';
+  }
+};
+
+document.getElementById("hfSearchBtn")?.addEventListener("click", () => loadHuggingFaceModels());
+document.getElementById("hfRefreshBtn")?.addEventListener("click", () => { hfFilesCache.clear(); loadHuggingFaceModels(); });
+document.getElementById("hfSortSelect")?.addEventListener("change", () => loadHuggingFaceModels());
+document.getElementById("hfSearchInput")?.addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); loadHuggingFaceModels(); }
+});
+document.getElementById("hfSearchInput")?.addEventListener("input", () => {
+  clearTimeout(hfSearchTimer);
+  hfSearchTimer = setTimeout(() => loadHuggingFaceModels(), 450);
+});
+document.querySelectorAll("#hfQuickChips button").forEach(btn => {
   btn.onclick = () => {
-    const sec = btn.dataset.msec;
-    document.querySelectorAll("#modelsSecTabs button").forEach(b => b.classList.toggle("active", b === btn));
-    document.getElementById("msec-api").style.display = sec === "api" ? "block" : "none";
-    document.getElementById("msec-local").style.display = sec === "local" ? "block" : "none";
+    const q = btn.dataset.hfq || "";
+    const inp = document.getElementById("hfSearchInput");
+    if (inp) inp.value = q;
+    loadHuggingFaceModels(q);
   };
 });
 
@@ -8115,6 +8401,11 @@ async function loadModels() {
   const activeProv = document.getElementById("provider")?.value || "";
   const activeMod = document.getElementById("modelInput")?.value || "";
   const have = new Set((d.files || []).map(f => f.id.toLowerCase()));
+  localDownloadedByName = new Map();
+  for (const f of d.files || []) {
+    if (f.id && f.path) localDownloadedByName.set(String(f.id).toLowerCase(), f.path);
+  }
+  if (!hfLoadedOnce) loadHuggingFaceModels();
 
   document.getElementById("localFilesGrid").innerHTML = (d.files || []).map((f, idx) => {
     const isGguf = f.source === "gguf-file" || f.source === "lmstudio";

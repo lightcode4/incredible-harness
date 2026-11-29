@@ -62,6 +62,9 @@ import {
   detectDefensiveScanners,
   detectEcosystemIntegrations,
   downloadGgufModel,
+  extractQuantization,
+  searchHuggingFaceGguf,
+  listHuggingFaceRepoFiles,
   estimateUsageCostUsd,
   expect,
   expectToolCalled,
@@ -506,6 +509,68 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(progressEvents[progressEvents.length - 1]).toBe(100);
         expect(await readFile(done.path, "utf8")).toBe(payload);
       });
+    });
+
+    test("Hugging Face Hub search & repo GGUF listing filter non-LLM models and rank quantizations", async () => {
+      expect(extractQuantization("qwen2.5-coder-3b-instruct-q4_k_m.gguf")).toBe("Q4_K_M");
+      expect(extractQuantization("Llama-3.2-3B-Instruct-IQ4_XS.gguf")).toBe("IQ4_XS");
+      expect(extractQuantization("mmproj-model-f16.gguf")).toBe("MMPROJ");
+
+      let sawAuthHeader = "";
+      const mockSearchFetch = (async (_url: string, init?: RequestInit) => {
+        sawAuthHeader = String((init?.headers as Record<string, string>)?.Authorization ?? "");
+        return new Response(
+          JSON.stringify([
+            {
+              id: "audio-cpp/audio.cpp-gguf",
+              downloads: 9999999,
+              likes: 100,
+              pipeline_tag: "text-to-speech",
+              tags: ["gguf", "text-to-speech"],
+            },
+            {
+              id: "Qwen/Qwen2.5-Coder-3B-Instruct-GGUF",
+              downloads: 500000,
+              likes: 420,
+              gated: false,
+              tags: ["gguf", "qwen2", "coding"],
+            },
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }) as unknown as typeof fetch;
+
+      const models = await searchHuggingFaceGguf({
+        query: "qwen",
+        hfToken: "hf_test_token_123",
+        fetchImpl: mockSearchFetch,
+      });
+      expect(sawAuthHeader).toBe("Bearer hf_test_token_123");
+      expect(models).toHaveLength(1);
+      expect(models[0]?.id).toBe("Qwen/Qwen2.5-Coder-3B-Instruct-GGUF");
+
+      const mockTreeFetch = (async () =>
+        new Response(
+          JSON.stringify([
+            { type: "file", path: "README.md", size: 1200 },
+            { type: "file", path: "model-Q8_0.gguf", lfs: { size: 3_500_000_000 } },
+            { type: "file", path: "model-Q4_K_M.gguf", lfs: { size: 1_960_000_000 } },
+            { type: "file", path: "mmproj-f16.gguf", lfs: { size: 500_000_000 } },
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } },
+        )) as unknown as typeof fetch;
+
+      const files = await listHuggingFaceRepoFiles({
+        repo: "Qwen/Qwen2.5-Coder-3B-Instruct-GGUF",
+        fetchImpl: mockTreeFetch,
+      });
+      expect(files).toHaveLength(3);
+      expect(files[0]?.quantization).toBe("Q4_K_M");
+      expect(files[0]?.recommended).toBe(true);
+      expect(files[0]?.url).toBe(
+        "https://huggingface.co/Qwen/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/model-Q4_K_M.gguf",
+      );
+      expect(files[2]?.isMmproj).toBe(true);
     });
   });
 

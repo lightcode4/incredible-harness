@@ -309,7 +309,13 @@ export {
   CURATED_GGUF_MODELS,
   resolveCuratedOrUrl,
   downloadGgufModel,
+  extractQuantization,
+  resolveDefaultModelsDir,
+  searchHuggingFaceGguf,
+  listHuggingFaceRepoFiles,
   type CuratedGgufModel,
   type DownloadProgress,
   type DownloadGgufOptions,
+  type HfModelSummary,
+  type HfGgufFile,
 } from "./providers/downloader.ts";

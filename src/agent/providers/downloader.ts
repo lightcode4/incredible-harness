@@ -1,7 +1,31 @@
-import { createWriteStream } from "node:fs";
+import { createWriteStream, existsSync } from "node:fs";
 import { mkdir, rename, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+
+export interface HfModelSummary {
+  id: string;
+  author: string;
+  name: string;
+  downloads: number;
+  likes: number;
+  gated: boolean;
+  isPrivate: boolean;
+  pipelineTag: string;
+  lastModified: string;
+  tags: string[];
+  url: string;
+}
+
+export interface HfGgufFile {
+  path: string;
+  filename: string;
+  sizeBytes: number;
+  quantization: string;
+  recommended: boolean;
+  isMmproj: boolean;
+  url: string;
+}
 
 export interface CuratedGgufModel {
   id: string;
@@ -27,9 +51,197 @@ export interface DownloadGgufOptions {
   url: string;
   filename?: string;
   destDir?: string;
+  hfToken?: string;
   signal?: AbortSignal;
   onProgress?: (progress: DownloadProgress) => void;
   fetchImpl?: typeof fetch;
+}
+
+const NON_LLM_PIPELINES = new Set([
+  "text-to-speech",
+  "automatic-speech-recognition",
+  "text-to-audio",
+  "audio-to-audio",
+  "text-to-image",
+  "image-to-image",
+  "image-to-video",
+  "text-to-video",
+  "feature-extraction",
+  "sentence-similarity",
+]);
+
+const QUANT_PRIORITY: Record<string, number> = {
+  Q4_K_M: 1,
+  Q4_K_S: 2,
+  IQ4_XS: 3,
+  Q5_K_M: 4,
+  Q5_K_S: 5,
+  Q6_K: 6,
+  Q8_0: 7,
+  Q4_0: 8,
+  Q3_K_M: 9,
+  Q3_K_L: 10,
+  Q2_K: 11,
+  F16: 20,
+  BF16: 21,
+  F32: 22,
+};
+
+/** Extract GGUF quantization label (e.g. Q4_K_M, IQ4_XS, Q8_0) from a filename. */
+export function extractQuantization(filename: string): string {
+  const base = path.basename(filename);
+  if (/mmproj/i.test(base)) return "MMPROJ";
+  const m = base.match(/(?:^|[-_.])((?:UD-)?I?Q[1-8](?:_[01K])?(?:_(?:XXS|XS|XL|NL|[SML]))?|B?F(?:16|32)|FP16|MXFP4)(?:[-_.]|\.gguf$)/i);
+  return m?.[1] ? m[1].toUpperCase() : "GGUF";
+}
+
+export function resolveDefaultModelsDir(): string {
+  const home = os.homedir();
+  const cap = path.join(home, "Models");
+  if (existsSync(cap)) return cap;
+  return path.join(home, "models");
+}
+
+/**
+ * Search Hugging Face Hub for downloadable GGUF models (no API key needed for public repos;
+ * pass `hfToken` or `process.env.HF_TOKEN` for gated/private repos).
+ */
+export async function searchHuggingFaceGguf(options: {
+  query?: string;
+  sort?: "downloads" | "likes" | "trendingScore" | "lastModified";
+  limit?: number;
+  onlyLlm?: boolean;
+  hfToken?: string;
+  fetchImpl?: typeof fetch;
+} = {}): Promise<HfModelSummary[]> {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const limit = Math.max(1, Math.min(options.limit ?? 24, 60));
+  const sort = options.sort ?? "downloads";
+  const onlyLlm = options.onlyLlm ?? true;
+
+  const params = new URLSearchParams({
+    filter: "gguf",
+    sort,
+    direction: "-1",
+    limit: String(onlyLlm ? Math.min(80, limit + 16) : limit),
+  });
+  if (options.query?.trim()) {
+    params.set("search", options.query.trim());
+  }
+
+  const headers: Record<string, string> = { Accept: "application/json" };
+  const token = options.hfToken || process.env.HF_TOKEN;
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetchImpl(`https://huggingface.co/api/models?${params.toString()}`, {
+    headers,
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!res.ok) {
+    throw new Error(`Hugging Face search failed (${res.status} ${res.statusText})`);
+  }
+  const raw = (await res.json()) as Array<Record<string, unknown>>;
+  const out: HfModelSummary[] = [];
+
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const id = String(item.id ?? item.modelId ?? "");
+    if (!id || !id.includes("/")) continue;
+    const pipelineTag = String(item.pipeline_tag ?? "");
+    const tags = Array.isArray(item.tags) ? item.tags.map(String) : [];
+    if (onlyLlm && pipelineTag && NON_LLM_PIPELINES.has(pipelineTag)) continue;
+    if (onlyLlm && tags.some((t) => t === "text-to-speech" || t === "text-to-image" || t === "audio.cpp")) continue;
+
+    const [author = "", ...rest] = id.split("/");
+    out.push({
+      id,
+      author,
+      name: rest.join("/") || id,
+      downloads: Number(item.downloads ?? 0),
+      likes: Number(item.likes ?? 0),
+      gated: Boolean(item.gated && item.gated !== false),
+      isPrivate: Boolean(item.private),
+      pipelineTag,
+      lastModified: String(item.lastModified ?? item.createdAt ?? ""),
+      tags: tags.filter((t) => !t.startsWith("base_model:") && !t.startsWith("region:") && !t.startsWith("arxiv:")).slice(0, 8),
+      url: `https://huggingface.co/${id}`,
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/**
+ * List downloadable `.gguf` files (with exact byte sizes & quantizations) inside a Hugging Face repo.
+ */
+export async function listHuggingFaceRepoFiles(options: {
+  repo: string;
+  revision?: string;
+  hfToken?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<HfGgufFile[]> {
+  const repo = options.repo.trim();
+  if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repo)) {
+    throw new Error(`Invalid Hugging Face repository ID: "${repo}"`);
+  }
+  const revision = (options.revision ?? "main").trim() || "main";
+  if (!/^[a-zA-Z0-9._/-]+$/.test(revision)) {
+    throw new Error(`Invalid revision: "${revision}"`);
+  }
+
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  const token = options.hfToken || process.env.HF_TOKEN;
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetchImpl(
+    `https://huggingface.co/api/models/${repo}/tree/${encodeURIComponent(revision)}?recursive=true`,
+    { headers, signal: AbortSignal.timeout(12_000) },
+  );
+  if (!res.ok) {
+    throw new Error(`Failed to list files for ${repo} (${res.status} ${res.statusText})`);
+  }
+  const raw = (await res.json()) as Array<Record<string, unknown>>;
+  const files: HfGgufFile[] = [];
+
+  for (const entry of Array.isArray(raw) ? raw : []) {
+    if (entry.type !== "file") continue;
+    const relPath = String(entry.path ?? "");
+    if (!relPath.toLowerCase().endsWith(".gguf")) continue;
+    const lfs = entry.lfs as Record<string, unknown> | undefined;
+    const sizeBytes = Number(lfs?.size ?? entry.size ?? 0);
+    const filename = path.basename(relPath);
+    const isMmproj = /mmproj/i.test(filename);
+    const quantization = extractQuantization(filename);
+    const encodedPath = relPath.split("/").map(encodeURIComponent).join("/");
+    files.push({
+      path: relPath,
+      filename,
+      sizeBytes,
+      quantization,
+      recommended: !isMmproj && quantization === "Q4_K_M",
+      isMmproj,
+      url: `https://huggingface.co/${repo}/resolve/${encodeURIComponent(revision)}/${encodedPath}`,
+    });
+  }
+
+  // If no Q4_K_M exists, mark the highest-priority non-mmproj quantization as recommended
+  if (files.length > 0 && !files.some((f) => f.recommended)) {
+    const best = files
+      .filter((f) => !f.isMmproj)
+      .sort((a, b) => (QUANT_PRIORITY[a.quantization] ?? 99) - (QUANT_PRIORITY[b.quantization] ?? 99))[0];
+    if (best) best.recommended = true;
+  }
+
+  files.sort((a, b) => {
+    if (a.isMmproj !== b.isMmproj) return a.isMmproj ? 1 : -1;
+    if (a.recommended !== b.recommended) return a.recommended ? -1 : 1;
+    const pa = QUANT_PRIORITY[a.quantization] ?? 50;
+    const pb = QUANT_PRIORITY[b.quantization] ?? 50;
+    if (pa !== pb) return pa - pb;
+    return a.sizeBytes - b.sizeBytes;
+  });
+
+  return files;
 }
 
 export const CURATED_GGUF_MODELS: CuratedGgufModel[] = [
@@ -134,7 +346,7 @@ export async function downloadGgufModel(
   options: DownloadGgufOptions,
 ): Promise<{ path: string; filename: string; bytes: number }> {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const destDir = path.resolve(options.destDir ?? path.join(os.homedir(), "models"));
+  const destDir = path.resolve(options.destDir ?? resolveDefaultModelsDir());
   const rawFilename =
     options.filename ?? path.basename(new URL(options.url).pathname) ?? "model.gguf";
   const safeName = rawFilename.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -147,8 +359,9 @@ export async function downloadGgufModel(
   const partPath = `${finalPath}.part`;
 
   const headers: Record<string, string> = {};
-  if (process.env.HF_TOKEN) {
-    headers.Authorization = `Bearer ${process.env.HF_TOKEN}`;
+  const hfToken = options.hfToken || process.env.HF_TOKEN;
+  if (hfToken) {
+    headers.Authorization = `Bearer ${hfToken}`;
   }
 
   const res = await fetchImpl(options.url, {
