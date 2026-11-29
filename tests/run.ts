@@ -2263,22 +2263,26 @@ export async function runAllTests(filter?: string): Promise<number> {
         },
         async (dir) => {
           const detected = await detectEcosystemIntegrations(dir);
-          expect(detected).toHaveLength(5);
+          expect(detected).toHaveLength(6);
           expect(detected.map((d) => d.id)).toContain("rea");
           expect(detected.map((d) => d.id)).toContain("remotion");
           expect(detected.map((d) => d.id)).toContain("claude-video");
           expect(detected.map((d) => d.id)).toContain("agent-reach");
           expect(detected.map((d) => d.id)).toContain("superpowers");
+          expect(detected.map((d) => d.id)).toContain("graphify");
 
           // Install obra/superpowers 6-skill pack in one click
           const spInstall = await installEcosystemIntegration(dir, "superpowers");
           expect(spInstall.ok).toBe(true);
           expect(spInstall.installedSkills).toHaveLength(6);
 
-          // Install REA skill + MCP connector
+          // Install REA + Graphify skills & MCP connectors
           const reaInstall = await installEcosystemIntegration(dir, "rea");
           expect(reaInstall.ok).toBe(true);
           expect(reaInstall.connectorAdded).toBe("rea");
+          const grInstall = await installEcosystemIntegration(dir, "graphify");
+          expect(grInstall.ok).toBe(true);
+          expect(grInstall.connectorAdded).toBe("graphify");
 
           const reg = new ToolRegistry().registerAll(createEcosystemTools());
           const ctx = { workspaceDir: dir, sessionId: "eco1", depth: 0, emit: () => {} };
@@ -2302,6 +2306,31 @@ export async function runAllTests(filter?: string): Promise<number> {
           const arRes = await reg.execute("agent_reach", { action: "doctor" }, ctx);
           expect(arRes.isError).toBeFalsy();
           expect(arRes.content.length).toBeGreaterThan(10);
+
+          // 4) Graphify tool queries stats, god_nodes, search, explain & shortest path over graphify-out/graph.json
+          const gDir = path.join(dir, "graphify-out");
+          await runWorkspaceCommand(dir, `mkdir -p "${gDir}"`);
+          await writeFile(
+            path.join(gDir, "graph.json"),
+            JSON.stringify({
+              nodes: [
+                { id: "n_server", label: "DashboardServer", source_file: "src/ui/server.ts", community: 0 },
+                { id: "n_harness", label: "AgentHarness", source_file: "src/agent/harness.ts", community: 0 },
+                { id: "n_tools", label: "ToolRegistry", source_file: "src/agent/tools/registry.ts", community: 1 },
+              ],
+              links: [
+                { source: "n_server", target: "n_harness", relation: "calls" },
+                { source: "n_harness", target: "n_tools", relation: "executes" },
+              ],
+            }),
+            "utf8",
+          );
+          const gStats = await reg.execute("graphify_graph", { action: "god_nodes" }, ctx);
+          expect(gStats.isError).toBeFalsy();
+          expect(gStats.content).toContain("AgentHarness");
+          const gPath = await reg.execute("graphify_graph", { action: "path", from: "DashboardServer", to: "ToolRegistry" }, ctx);
+          expect(gPath.isError).toBeFalsy();
+          expect(gPath.content).toContain("AgentHarness");
         },
       );
     });

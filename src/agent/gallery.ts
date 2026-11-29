@@ -160,6 +160,16 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
       "Use `rea_analyze` (backed by `rea-agents` CLI/MCP) on authorized targets to inspect JavaScript/Electron bundles, `.har` network captures, or local binaries. Always ground claims in concrete extracted evidence (symbols, module boundaries, request logs) rather than guessing.",
   },
   {
+    id: "graphify-knowledge-graph",
+    name: "Graphify Knowledge Graph",
+    category: "coding",
+    recommended: true,
+    tags: ["Graphify", "AST", "Architecture", "MCP"],
+    description: "Build & query codebase AST knowledge graphs — god nodes, shortest paths & architecture explanations (Graphify-Labs/graphify).",
+    instructions:
+      "For architectural navigation on medium-to-large repos, call `graphify_graph` (`action: 'build'` if `graphify-out/graph.json` is absent, then `stats`, `god_nodes`, `query`, `explain`, or `path`) to orient quickly before reading raw files.",
+  },
+  {
     id: "superpowers-brainstorming",
     name: "Superpowers: Brainstorming",
     category: "coding",
@@ -533,6 +543,13 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
 ];
 
 export const GALLERY_CONNECTORS: GalleryConnectorItem[] = [
+  {
+    id: "graphify",
+    name: "Graphify Knowledge Graph",
+    category: "code",
+    description: "Graphify-Labs/graphify MCP server serving graphify-out/graph.json (query_graph, god_nodes, shortest_path).",
+    config: { name: "graphify", command: "python3", args: ["-m", "graphify.serve", "graphify-out/graph.json"] },
+  },
   {
     id: "rea",
     name: "REA (Reverse Engineer Anything)",

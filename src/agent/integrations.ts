@@ -14,7 +14,8 @@ export type EcosystemIntegrationId =
   | "remotion"
   | "claude-video"
   | "agent-reach"
-  | "superpowers";
+  | "superpowers"
+  | "graphify";
 
 export interface EcosystemIntegrationStatus {
   id: EcosystemIntegrationId;
@@ -112,6 +113,7 @@ export async function detectEcosystemIntegrations(
     npxBin,
     otoolBin,
     fridaBin,
+    graphifyBin,
   ] = await Promise.all([
     loadWorkspaceSkills(workspaceDir),
     loadHarnessConfig(workspaceDir),
@@ -124,7 +126,14 @@ export async function detectEcosystemIntegrations(
     resolveExecutable("npx"),
     resolveExecutable("otool"),
     resolveExecutable("frida"),
+    resolveExecutable("graphify"),
   ]);
+
+  let hasGraphJson = false;
+  try {
+    await access(path.join(path.resolve(workspaceDir), "graphify-out", "graph.json"));
+    hasGraphJson = true;
+  } catch {}
 
   const skillSet = new Set(installedSkills.map((s) => s.name));
   const mcpSet = new Set((config.mcpServers ?? []).map((m) => m.name));
@@ -213,6 +222,22 @@ export async function detectEcosystemIntegrations(
       installHint: "1-click installs all 6 Superpowers workflow skills into .harness/skills/",
       tools: ["spawn_subagent", "task_write"],
     },
+    {
+      id: "graphify",
+      name: "Graphify — Codebase Knowledge Graph",
+      repo: "https://github.com/Graphify-Labs/graphify",
+      category: "coding",
+      description:
+        "Builds a queryable AST + documentation knowledge graph (graphify-out/graph.json) with god nodes, shortest paths, explanations & MCP server.",
+      installed: Boolean(graphifyBin) || skillSet.has("graphify-knowledge-graph") || mcpSet.has("graphify"),
+      skillsInstalled: skillSet.has("graphify-knowledge-graph") ? ["graphify-knowledge-graph"] : [],
+      skillsTotal: 1,
+      binaries: { graphify: graphifyBin, uv: uvBin },
+      installHint: graphifyBin
+        ? (hasGraphJson ? `CLI ready at ${graphifyBin} · graph.json present` : `CLI ready at ${graphifyBin} · run /graphify build`)
+        : 'uv tool install "graphifyy[mcp]"',
+      tools: ["graphify_graph"],
+    },
   ];
 }
 
@@ -241,6 +266,7 @@ export async function installEcosystemIntegration(
     remotion: { skill: "remotion-video" },
     "claude-video": { skill: "claude-video-watch" },
     "agent-reach": { skill: "agent-reach" },
+    graphify: { skill: "graphify-knowledge-graph", connector: "graphify" },
   };
   const entry = map[id];
   if (!entry) {
@@ -249,8 +275,36 @@ export async function installEcosystemIntegration(
   const sRes = await installGallerySkill(workspaceDir, entry.skill);
   if (sRes.ok) installedSkills.push(entry.skill);
   if (entry.connector) {
-    const cRes = await installGalleryConnector(workspaceDir, entry.connector);
-    if (cRes.ok) connectorAdded = entry.connector;
+    if (id === "graphify") {
+      // Auto-detect exact graphify venv python from shebang so `python -m graphify.serve` works with zero ModuleNotFoundError
+      let pyCmd = "python3";
+      const gBin = await resolveExecutable("graphify");
+      if (gBin) {
+        try {
+          const head = (await readFile(gBin, "utf8")).split("\n")[0] ?? "";
+          if (head.startsWith("#!")) {
+            const shebangBin = head.slice(2).trim().split(/\s+/)[0];
+            if (shebangBin) pyCmd = shebangBin;
+          }
+        } catch {}
+      }
+      const { config } = await loadHarnessConfig(workspaceDir);
+      const existing = (config.mcpServers ?? []).filter((s) => s.name !== "graphify");
+      existing.push({
+        name: "graphify",
+        command: pyCmd,
+        args: ["-m", "graphify.serve", "graphify-out/graph.json"],
+      });
+      await writeFile(
+        path.join(path.resolve(workspaceDir), "harness.config.json"),
+        JSON.stringify({ ...config, mcpServers: existing }, null, 2) + "\n",
+        "utf8",
+      );
+      connectorAdded = "graphify";
+    } else {
+      const cRes = await installGalleryConnector(workspaceDir, entry.connector);
+      if (cRes.ok) connectorAdded = entry.connector;
+    }
   }
   return {
     ok: installedSkills.length > 0,
@@ -763,11 +817,253 @@ export const agentReachTool: ToolDefinition<{
   },
 };
 
+/* ── Tool 5: Graphify (Graphify-Labs/graphify) ──────────────────────── */
+
+interface GraphifyNode {
+  id: string;
+  label?: string;
+  source_file?: string;
+  file_type?: string;
+  community?: number;
+}
+
+interface GraphifyEdge {
+  source: string;
+  target: string;
+  relation?: string;
+}
+
+async function loadGraphJson(
+  workspaceDir: string,
+  graphPath?: string,
+  allowedDirs?: string[],
+): Promise<{ abs: string; nodes: GraphifyNode[]; links: GraphifyEdge[] } | null> {
+  const rel = graphPath?.trim() || path.join("graphify-out", "graph.json");
+  const abs = resolveSafePath(workspaceDir, rel, allowedDirs);
+  try {
+    const raw = await readFile(abs, "utf8");
+    const parsed = JSON.parse(raw) as { nodes?: GraphifyNode[]; links?: GraphifyEdge[]; edges?: GraphifyEdge[] };
+    return {
+      abs,
+      nodes: Array.isArray(parsed.nodes) ? parsed.nodes : [],
+      links: Array.isArray(parsed.links) ? parsed.links : Array.isArray(parsed.edges) ? parsed.edges : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export const graphifyGraphTool: ToolDefinition<{
+  action: "build" | "stats" | "god_nodes" | "query" | "explain" | "path";
+  targetPath?: string;
+  graphPath?: string;
+  query?: string;
+  node?: string;
+  from?: string;
+  to?: string;
+  topK?: number;
+}> = {
+  name: "graphify_graph",
+  description:
+    "Build or query a Graphify codebase knowledge graph (github.com/Graphify-Labs/graphify — graphify-out/graph.json): build/update AST graph, inspect stats & god_nodes, search nodes, explain neighbors, or compute shortest path between two symbols.",
+  readOnly: false,
+  timeoutMs: 90_000,
+  parameters: {
+    type: "object",
+    properties: {
+      action: {
+        type: "string",
+        enum: ["build", "stats", "god_nodes", "query", "explain", "path"],
+        description: "Graphify action to perform.",
+      },
+      targetPath: { type: "string", description: "Target folder to index when action='build' (default '.')." },
+      graphPath: { type: "string", description: "Path to graph.json (default 'graphify-out/graph.json')." },
+      query: { type: "string", description: "Search term when action='query'." },
+      node: { type: "string", description: "Node label or ID when action='explain'." },
+      from: { type: "string", description: "Start node label/ID when action='path'." },
+      to: { type: "string", description: "Target node label/ID when action='path'." },
+      topK: { type: "integer", description: "Max results to return (default 10)." },
+    },
+    required: ["action"],
+  },
+  async execute(args, ctx) {
+    const gBin = await resolveExecutable("graphify");
+    const limit = Math.max(1, Math.min(args.topK ?? 10, 50));
+
+    if (args.action === "build") {
+      if (!gBin) {
+        return {
+          content: 'Graphify CLI is not installed yet. Install with: `uv tool install "graphifyy[mcp]"`',
+          isError: true,
+        };
+      }
+      const target = args.targetPath?.trim() || ".";
+      const absTarget = resolveSafePath(ctx.workspaceDir, target, ctx.allowedDirs);
+      const res = await execBin(gBin, ["update", absTarget, "--force"], {
+        cwd: ctx.workspaceDir,
+        timeoutMs: 85_000,
+      });
+      const loaded = await loadGraphJson(ctx.workspaceDir, args.graphPath, ctx.allowedDirs);
+      if (loaded) {
+        return {
+          content: `Graphify updated ${path.relative(ctx.workspaceDir, loaded.abs)}: ${loaded.nodes.length} nodes, ${loaded.links.length} edges.\n${(res.stdout || res.stderr).slice(0, 2000)}`,
+          metadata: { nodes: loaded.nodes.length, edges: loaded.links.length },
+        };
+      }
+      return {
+        content: res.ok
+          ? (res.stdout || "Graphify build completed.").slice(0, 4000)
+          : `Graphify build failed (exit ${res.code}): ${(res.stderr || res.stdout).slice(0, 2000)}`,
+        isError: !res.ok,
+      };
+    }
+
+    const loaded = await loadGraphJson(ctx.workspaceDir, args.graphPath, ctx.allowedDirs);
+    if (!loaded) {
+      return {
+        content: `No Graphify graph found at "${args.graphPath || "graphify-out/graph.json"}". Run \`graphify_graph\` with \`action: "build"\` first.`,
+        isError: true,
+      };
+    }
+
+    const degree = new Map<string, number>();
+    const adj = new Map<string, Array<{ neighbor: string; relation: string }>>();
+    for (const n of loaded.nodes) {
+      degree.set(n.id, 0);
+      adj.set(n.id, []);
+    }
+    for (const e of loaded.links) {
+      degree.set(e.source, (degree.get(e.source) ?? 0) + 1);
+      degree.set(e.target, (degree.get(e.target) ?? 0) + 1);
+      adj.get(e.source)?.push({ neighbor: e.target, relation: e.relation ?? "related" });
+      adj.get(e.target)?.push({ neighbor: e.source, relation: e.relation ?? "related" });
+    }
+    const byId = new Map(loaded.nodes.map((n) => [n.id, n]));
+    const findNode = (term: string): GraphifyNode | undefined => {
+      const q = term.trim().toLowerCase();
+      return (
+        loaded.nodes.find((n) => n.id.toLowerCase() === q || (n.label ?? "").toLowerCase() === q) ??
+        loaded.nodes.find((n) => (n.label ?? "").toLowerCase().includes(q) || n.id.toLowerCase().includes(q))
+      );
+    };
+
+    if (args.action === "stats" || args.action === "god_nodes") {
+      const communities = new Set(loaded.nodes.map((n) => n.community).filter((c) => c !== undefined));
+      const ranked = loaded.nodes
+        .slice()
+        .sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0))
+        .slice(0, limit);
+      const hubLines = ranked.map(
+        (n, i) =>
+          `${i + 1}. ${n.label || n.id} (degree=${degree.get(n.id) ?? 0}${n.source_file ? `, file=${n.source_file}` : ""})`,
+      );
+      return {
+        content: [
+          `Graphify Knowledge Graph (${loaded.nodes.length} nodes, ${loaded.links.length} edges, ${communities.size} communities):`,
+          "Top hub / god nodes:",
+          ...hubLines,
+        ].join("\n"),
+        metadata: { nodes: loaded.nodes.length, edges: loaded.links.length, communities: communities.size, topNodes: ranked },
+      };
+    }
+
+    if (args.action === "query") {
+      const q = (args.query ?? "").trim().toLowerCase();
+      if (!q) return { content: "query is required for action='query'.", isError: true };
+      const matches = loaded.nodes
+        .filter(
+          (n) =>
+            (n.label ?? "").toLowerCase().includes(q) ||
+            n.id.toLowerCase().includes(q) ||
+            (n.source_file ?? "").toLowerCase().includes(q),
+        )
+        .sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0))
+        .slice(0, limit);
+      return {
+        content: matches.length
+          ? `Graphify query "${args.query}" (${matches.length} match(es)):\n` +
+            matches
+              .map(
+                (n) =>
+                  `- ${n.label || n.id} [deg=${degree.get(n.id) ?? 0}]${n.source_file ? ` (${n.source_file})` : ""}`,
+              )
+              .join("\n")
+          : `No nodes matching "${args.query}" in graph.json.`,
+        metadata: { matches },
+      };
+    }
+
+    if (args.action === "explain") {
+      const target = args.node?.trim() || args.query?.trim() || "";
+      if (!target) return { content: "node is required for action='explain'.", isError: true };
+      if (gBin) {
+        const res = await execBin(gBin, ["explain", target, "--graph", loaded.abs], { cwd: ctx.workspaceDir });
+        if (res.ok && res.stdout.trim()) return { content: res.stdout.slice(0, 8000) };
+      }
+      const n = findNode(target);
+      if (!n) return { content: `Node "${target}" not found in graph.json.`, isError: true };
+      const neigh = (adj.get(n.id) ?? []).slice(0, 20);
+      return {
+        content: [
+          `Node: ${n.label || n.id}${n.source_file ? ` (${n.source_file})` : ""}`,
+          `Connections (${neigh.length}):`,
+          ...neigh.map((x) => {
+            const nb = byId.get(x.neighbor);
+            return `  - [${x.relation}] ${nb?.label || x.neighbor}${nb?.source_file ? ` (${nb.source_file})` : ""}`;
+          }),
+        ].join("\n"),
+      };
+    }
+
+    // action === "path" (BFS shortest path over graph.json)
+    const fromTerm = args.from?.trim() || "";
+    const toTerm = args.to?.trim() || "";
+    if (!fromTerm || !toTerm) return { content: "from and to are required for action='path'.", isError: true };
+    const startNode = findNode(fromTerm);
+    const endNode = findNode(toTerm);
+    if (!startNode || !endNode) {
+      return { content: `Could not locate nodes "${fromTerm}" / "${toTerm}" in graph.json.`, isError: true };
+    }
+    const visited = new Set<string>([startNode.id]);
+    const prev = new Map<string, { id: string; rel: string }>();
+    const queue: string[] = [startNode.id];
+    let found = false;
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      if (cur === endNode.id) {
+        found = true;
+        break;
+      }
+      for (const edge of adj.get(cur) ?? []) {
+        if (!visited.has(edge.neighbor)) {
+          visited.add(edge.neighbor);
+          prev.set(edge.neighbor, { id: cur, rel: edge.relation });
+          queue.push(edge.neighbor);
+        }
+      }
+    }
+    if (!found) {
+      return { content: `No path found between "${startNode.label || startNode.id}" and "${endNode.label || endNode.id}".` };
+    }
+    const chain: string[] = [];
+    let cursor = endNode.id;
+    while (cursor !== startNode.id) {
+      const step = prev.get(cursor)!;
+      const curLabel = byId.get(cursor)?.label || cursor;
+      chain.unshift(`--[${step.rel}]--> ${curLabel}`);
+      cursor = step.id;
+    }
+    chain.unshift(startNode.label || startNode.id);
+    return { content: `Shortest path (${chain.length - 1} hop(s)):\n${chain.join(" ")}` };
+  },
+};
+
 export function createEcosystemTools(): ToolDefinition[] {
   return [
     reaAnalyzeTool as ToolDefinition,
     remotionStudioTool as ToolDefinition,
     watchVideoTool as ToolDefinition,
     agentReachTool as ToolDefinition,
+    graphifyGraphTool as ToolDefinition,
   ];
 }

@@ -168,6 +168,7 @@ export {
   remotionStudioTool,
   watchVideoTool,
   agentReachTool,
+  graphifyGraphTool,
   createEcosystemTools,
   type EcosystemIntegrationId,
   type EcosystemIntegrationStatus,

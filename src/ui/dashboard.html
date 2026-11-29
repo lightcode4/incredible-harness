@@ -6152,6 +6152,12 @@ async function handleSlashCommand(raw) {
       : "Activate the obra/superpowers workflow: start by brainstorming requirements, clarifying questions, and trade-offs before writing any code.");
     return true;
   }
+  if (cmd === "/graphify") {
+    sendPrompt(arg
+      ? "Use `graphify_graph` to answer or run this Graphify knowledge graph task: " + arg
+      : "Use `graphify_graph` (`action: 'build'` if needed, then `action: 'god_nodes'`) to map this codebase's knowledge graph and summarize the key architectural hubs.");
+    return true;
+  }
   if (cmd === "/compact") {
     await document.getElementById("compactBtn").click();
     tab.messages.push({ role: "assistant", content: "Compacted conversation context. Open **Inspector** to view updated token usage." });

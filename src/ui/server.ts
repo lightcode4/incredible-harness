@@ -1632,7 +1632,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (req.method === "POST" && url.pathname === "/api/integrations/install") {
-        const body = await readJsonBody<{ id: "rea" | "remotion" | "claude-video" | "agent-reach" | "superpowers" }>(req);
+        const body = await readJsonBody<{ id: "rea" | "remotion" | "claude-video" | "agent-reach" | "superpowers" | "graphify" }>(req);
         const out = await installEcosystemIntegration(workspaceDir, body.id);
         sendJson(res, out.ok ? 200 : 400, {
           ...out,
