@@ -3342,11 +3342,18 @@
             <div class="card" style="display:flex;flex-direction:column;gap:10px;padding:12px">
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid var(--border)">
                 <span style="font-size:11.5px;font-weight:600;color:var(--text-2)">Model:</span>
-                <select class="inp" id="secModelSource" style="min-width:240px;padding:5px 8px;font-size:12px"></select>
-                <span class="tag green" style="margin-left:auto">Read-Only Defensive Review</span>
+                <select class="inp" id="secModelSource" style="min-width:250px;padding:5px 8px;font-size:12px"></select>
+                <button class="btn" id="secBrowseGgufBtn" type="button" style="padding:4px 9px;font-size:11.5px" title="Pick a local downloaded .gguf model from your hard drive for 100% offline review">Browse .gguf…</button>
+                <div style="display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap">
+                  <div class="seg" id="secAccessModeSeg" title="Switch between Read-Only audit and Read & Write defensive patching (auto-checkpointed)">
+                    <button type="button" class="active" data-smode="readonly">Read-Only</button>
+                    <button type="button" data-smode="readwrite">Read &amp; Write</button>
+                  </div>
+                  <span class="tag green" id="secModeBadge">Offline-Ready · Read-Only</span>
+                </div>
               </div>
               <div id="secChatLog" style="min-height:240px;max-height:400px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px">
-                <div style="color:var(--text-3);font-size:12.5px">Describe the code, routes, or config you want reviewed. LightCode⁴ runs a read-only defensive security review — tracing vulnerability classes, OWASP gaps, and concrete code patches.</div>
+                <div id="secChatIntro" style="color:var(--text-3);font-size:12.5px">Describe the code, routes, or config you want reviewed. LightCode⁴ runs a read-only defensive security review (100% offline with local .gguf/Ollama models) — or switch to Read &amp; Write to apply auto-checkpointed hardening patches.</div>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
                 <button type="button" class="lc-chip" onclick="useSecStarter('Audit authentication and authorization checks across API routes and flag any missing access guards with defensive fixes.')">Auth &amp; access control review</button>
@@ -9936,21 +9943,104 @@ async function loadSecurityAudit() {
 }
 document.getElementById("runSecAuditBtn")?.addEventListener("click", loadSecurityAudit);
 
-function populateSecModelSelect() {
+let secAccessMode = "readonly";
+
+document.querySelectorAll("#secAccessModeSeg button").forEach(btn => {
+  btn.onclick = () => {
+    secAccessMode = btn.dataset.smode === "readwrite" ? "readwrite" : "readonly";
+    document.querySelectorAll("#secAccessModeSeg button").forEach(b => b.classList.toggle("active", b === btn));
+    const badge = document.getElementById("secModeBadge");
+    if (badge) {
+      badge.textContent = secAccessMode === "readwrite" ? "Read & Write · Auto-Checkpoint" : "Offline-Ready · Read-Only";
+      badge.className = "tag " + (secAccessMode === "readwrite" ? "amber" : "green");
+    }
+    const intro = document.getElementById("secChatIntro");
+    if (intro) {
+      intro.textContent = secAccessMode === "readwrite"
+        ? "Read & Write Defensive Patch Mode active (auto-checkpointed with one-click Undo). Works 100% offline with your local downloaded .gguf/Ollama models."
+        : "Describe the code, routes, or config you want reviewed. LightCode⁴ runs a read-only defensive security review (100% offline with local .gguf/Ollama models) — or switch to Read & Write to apply auto-checkpointed hardening patches.";
+    }
+  };
+});
+
+document.getElementById("secBrowseGgufBtn")?.addEventListener("click", () => {
+  openFsBrowser({
+    kind: "file",
+    ext: ".gguf",
+    dir: "~/Models",
+    title: "Select Local Offline Model (.gguf) for Security Review",
+    onSelect: async chosenPath => {
+      await fetch("/api/models/local-paths", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "add", path: chosenPath }),
+      });
+      await populateSecModelSelect(chosenPath);
+    },
+  });
+});
+
+async function populateSecModelSelect(selectPath) {
   const sel = document.getElementById("secModelSource");
   if (!sel) return;
   const cur = sel.value;
   const opts = [];
+  const seen = new Set();
+
+  // 1) Always fetch local downloaded .gguf & Ollama/LM Studio models directly so offline review works without visiting Models tab first!
+  try {
+    const localData = await fetch("/api/models").then(r => r.json());
+    for (const f of localData.files || []) {
+      const isGguf = f.source === "gguf-file" || f.source === "lmstudio" || String(f.path || "").toLowerCase().endsWith(".gguf");
+      if (isGguf && f.path) {
+        const val = JSON.stringify({ provider: "gguf", model: "", modelPath: f.path, promptTools: true });
+        if (!seen.has(val)) {
+          seen.add(val);
+          opts.push({ v: val, label: "[Offline GGUF] " + f.id + (f.sizeBytes ? (" (" + fmtB(f.sizeBytes) + ")") : ""), path: f.path });
+        }
+      } else if (f.source === "ollama") {
+        const val = JSON.stringify({ provider: "ollama", model: f.id, modelPath: "", promptTools: false });
+        if (!seen.has(val)) {
+          seen.add(val);
+          opts.push({ v: val, label: "[Offline Ollama] " + f.id });
+        }
+      }
+    }
+    for (const s of localData.servers || []) {
+      if (!s.online) continue;
+      const pid = s.name.toLowerCase().includes("ollama") ? "ollama" : s.name.toLowerCase().includes("lm") ? "lmstudio" : s.name.toLowerCase().includes("vllm") ? "vllm" : "mlx";
+      for (const m of (s.models || []).slice(0, 10)) {
+        const val = JSON.stringify({ provider: pid, model: m, modelPath: "", promptTools: false });
+        if (!seen.has(val)) {
+          seen.add(val);
+          opts.push({ v: val, label: "[Local " + s.name + "] " + m });
+        }
+      }
+    }
+  } catch {}
+
   const mainProv = document.getElementById("provider")?.value || "mock";
   const mainMod = document.getElementById("modelInput")?.value || "";
-  opts.push({ v: JSON.stringify({ provider: mainProv, model: mainMod, modelPath: mainProv === "gguf" ? mainMod : "" }), label: "Current active model (" + (mainMod || mainProv) + ")" });
+  const activeVal = JSON.stringify({ provider: mainProv, model: mainProv === "gguf" ? "" : mainMod, modelPath: mainProv === "gguf" ? mainMod : "", promptTools: mainProv === "gguf" });
+  if (!seen.has(activeVal)) {
+    seen.add(activeVal);
+    opts.push({ v: activeVal, label: "Current active model (" + (mainMod || mainProv) + ")" });
+  }
   for (const m of allSearchableModels) {
     if (!m.hasKey) continue;
     const val = JSON.stringify({ provider: m.providerId, model: m.isLocal && m.path ? "" : m.modelId, modelPath: m.path || "", promptTools: Boolean(m.path) });
-    opts.push({ v: val, label: (m.isLocal ? "[Local] " : "[" + m.providerName + "] ") + m.modelId });
+    if (!seen.has(val)) {
+      seen.add(val);
+      opts.push({ v: val, label: (m.isLocal ? "[Local] " : "[" + m.providerName + "] ") + m.modelId });
+    }
   }
-  sel.innerHTML = opts.slice(0, 60).map(o => '<option value="' + esc(o.v) + '">' + esc(o.label) + '</option>').join("");
-  if (cur && opts.some(o => o.v === cur)) sel.value = cur;
+  sel.innerHTML = opts.slice(0, 80).map(o => '<option value="' + esc(o.v) + '">' + esc(o.label) + '</option>').join("");
+  if (selectPath) {
+    const hit = opts.find(o => o.path === selectPath);
+    if (hit) sel.value = hit.v;
+  } else if (cur && opts.some(o => o.v === cur)) {
+    sel.value = cur;
+  }
 }
 
 async function sendSecChat() {
@@ -9980,11 +10070,12 @@ async function sendSecChat() {
   try { chosen = JSON.parse(document.getElementById("secModelSource").value || "{}"); } catch {}
 
   let reply = "";
+  let secCheckpointId = "";
   try {
     const res = await fetch("/api/security/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...chosen, prompt, history: secChatHistory.slice(0, -1) }),
+      body: JSON.stringify({ ...chosen, accessMode: secAccessMode, prompt, history: secChatHistory.slice(0, -1) }),
     });
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = "";
@@ -9997,7 +10088,14 @@ async function sendSecChat() {
       for (const part of parts) {
         if (!part.startsWith("data: ")) continue;
         const ev = JSON.parse(part.slice(6));
-        if (ev.type === "text_delta") {
+        if (ev.type === "checkpoint_created" && ev.checkpointId) {
+          secCheckpointId = ev.checkpointId;
+        } else if (ev.type === "tool_end" && ev.record?.call?.name) {
+          const note = document.createElement("div");
+          note.style.cssText = "font-family:var(--mono);font-size:11px;color:var(--text-3);margin:4px 0";
+          note.textContent = "↳ " + ev.record.call.name + (ev.record.output?.isError ? " (error)" : " ✓");
+          aEl.insertBefore(note, pEl);
+        } else if (ev.type === "text_delta") {
           reply += ev.text;
           renderMdPreservingOpen(pEl, reply);
           log.scrollTop = log.scrollHeight;
@@ -10006,6 +10104,16 @@ async function sendSecChat() {
           renderMdPreservingOpen(pEl, reply);
         }
       }
+    }
+    if (secCheckpointId) {
+      const undoBtn = document.createElement("button");
+      undoBtn.type = "button";
+      undoBtn.className = "btn";
+      undoBtn.style.cssText = "margin-top:6px;padding:2px 9px;font-size:11px";
+      undoBtn.textContent = "↺ Undo defensive patch";
+      undoBtn.onclick = () => window.undoTurnCheckpoint(secCheckpointId, undoBtn);
+      aEl.appendChild(undoBtn);
+      loadSecurityAudit();
     }
     secChatHistory.push({ role: "assistant", content: reply });
   } finally {

@@ -3008,7 +3008,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           provider?: string;
           model?: string;
           modelPath?: string;
+          baseUrl?: string;
           promptTools?: boolean;
+          accessMode?: "readonly" | "readwrite";
           history?: Array<{ role: "user" | "assistant"; content: string }>;
         }>(req);
         res.writeHead(200, {
@@ -3020,21 +3022,33 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
         };
         try {
+          const isReadWrite = body.accessMode === "readwrite";
           const provider = await resolveChatProvider(body);
+          const builtins = createBuiltinTools();
           const tools = new ToolRegistry()
-            .registerAll(createBuiltinTools().filter((t) => t.readOnly))
+            .registerAll(
+              builtins.filter((t) =>
+                isReadWrite
+                  ? t.readOnly || t.name === "edit_file" || t.name === "write_file" || t.name === "multi_edit"
+                  : t.readOnly,
+              ),
+            )
+            .register(codeReviewTool)
             .register(createCodeSearchTool(codeIndex));
           const harness = new AgentHarness({
             provider,
             model: body.model || undefined,
             workspaceDir,
             tools,
-            permissions: PermissionPresets.readOnly(),
-            maxTurns: 8,
+            checkpoints: isReadWrite ? checkpoints : undefined,
+            permissions: isReadWrite ? PermissionPresets.allowAll() : PermissionPresets.readOnly(),
+            maxTurns: isReadWrite ? 14 : 8,
             systemPrompt: [
               "You are a Defensive Security & Secure Code Review assistant inside LightCode⁴.",
-              "You operate strictly in read-only defensive auditing mode on the user's own workspace source code.",
-              "Help trace root causes, explain OWASP security principles, review configurations and dependencies, and propose concrete defensive code fixes and hardening patches.",
+              isReadWrite
+                ? "You are operating in Read & Write Defensive Patch Mode on the user's own workspace. Inspect source code, identify security weaknesses, and apply clean defensive fixes using edit_file/write_file (files are automatically checkpointed before edits so the user can undo anytime)."
+                : "You operate strictly in read-only defensive auditing mode on the user's own workspace source code.",
+              "Help trace root causes, explain OWASP security principles, review configurations and dependencies, and propose or apply concrete defensive code fixes and hardening patches.",
               "Never generate exploit payloads, weaponized scripts, or offensive attack instructions.",
               DEFENSIVE_SECURITY_GUARD_INSTRUCTION,
             ].join("\n\n"),
@@ -3045,7 +3059,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             .join("\n\n");
           const fullPrompt = histText ? `Previous review context:\n${histText}\n\nNew request:\n${body.prompt}` : body.prompt;
           for await (const ev of harness.stream(fullPrompt)) {
-            if (ev.type === "text_delta" || ev.type === "tool_start" || ev.type === "tool_end" || ev.type === "run_end") {
+            if (
+              ev.type === "text_delta" ||
+              ev.type === "tool_start" ||
+              ev.type === "tool_end" ||
+              ev.type === "checkpoint_created" ||
+              ev.type === "run_end"
+            ) {
               sendEv(ev);
             }
           }

@@ -85,6 +85,24 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
       "Scan inputs, auth checks, file paths, shell invocations, and dependency configs for vulnerabilities. Report severity, exploit path, and concrete remediation.",
   },
   {
+    id: "trailofbits-code-audit",
+    name: "Defensive Code Audit (Trail of Bits Style)",
+    category: "coding",
+    tags: ["SAST", "Audit", "Crypto"],
+    description: "Structured defensive source-code audit methodology inspired by trailofbits/skills: invariants, trust boundaries & patches.",
+    instructions:
+      "Map trust boundaries and entry points first, verify authorization invariants, check cryptography/serialization/input-validation pitfalls, and deliver severity-ranked findings with concrete defensive patches.",
+  },
+  {
+    id: "llm-guardrails-defense",
+    name: "LLM Guardrails & AI Safety Defense",
+    category: "coding",
+    tags: ["LLM Guard", "PurpleLlama", "Promptfoo"],
+    description: "Hardens LLM apps with input/output sanitization, PII/secret redaction, and regression evals (LLM Guard / PurpleLlama / Promptfoo).",
+    instructions:
+      "Review LLM system prompts, tool permissions, and output sinks; enforce least-privilege tool schemas, PII/secret redaction, strict structured output validation, and automated defensive regression evals.",
+  },
+  {
     id: "frontend",
     name: "Frontend Design",
     category: "coding",

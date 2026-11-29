@@ -1597,6 +1597,9 @@ export async function runAllTests(filter?: string): Promise<number> {
           const scanners = await detectDefensiveScanners();
           expect(scanners.some((s) => s.id === "semgrep")).toBe(true);
           expect(scanners.some((s) => s.id === "gitleaks")).toBe(true);
+          expect(scanners.some((s) => s.id === "trailofbits-skills")).toBe(true);
+          expect(scanners.some((s) => s.id === "llm-guard")).toBe(true);
+          expect(scanners.some((s) => s.id === "promptfoo")).toBe(true);
         },
       );
     });

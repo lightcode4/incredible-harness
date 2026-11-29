@@ -1,6 +1,10 @@
+import { execFile } from "node:child_process";
 import { access, readdir, readFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 export type FindingSeverity = "high" | "medium" | "low" | "info";
 
@@ -417,7 +421,7 @@ export function formatSecurityAuditMarkdown(report: SecurityAuditReport): string
 export interface DefensiveScannerInfo {
   id: string;
   name: string;
-  category: "SAST" | "Secrets" | "SCA / CVE" | "SBOM";
+  category: "SAST" | "Secrets" | "SCA / CVE" | "SBOM" | "Audit Skills" | "LLM Guardrail" | "AI Eval" | "AI Infra";
   binary: string;
   installed: boolean;
   resolvedPath: string | null;
@@ -427,7 +431,7 @@ export interface DefensiveScannerInfo {
   repo: string;
 }
 
-const DEFENSIVE_SCANNER_CATALOG: Array<Omit<DefensiveScannerInfo, "installed" | "resolvedPath">> = [
+const DEFENSIVE_SCANNER_CATALOG: Array<Omit<DefensiveScannerInfo, "installed" | "resolvedPath"> & { pythonModule?: string }> = [
   {
     id: "semgrep",
     name: "Semgrep",
@@ -488,6 +492,80 @@ const DEFENSIVE_SCANNER_CATALOG: Array<Omit<DefensiveScannerInfo, "installed" | 
     sampleCmd: "grype dir:.",
     repo: "https://github.com/anchore/grype",
   },
+  {
+    id: "trailofbits-skills",
+    name: "Trail of Bits Security Skills",
+    category: "Audit Skills",
+    binary: "trailofbits-skills",
+    description: "Defensive static code auditing, secure-coding patterns, and vulnerability review skills from Trail of Bits.",
+    installCmd: "git clone https://github.com/trailofbits/skills .harness/skills/trailofbits",
+    sampleCmd: "ls .harness/skills/trailofbits",
+    repo: "https://github.com/trailofbits/skills",
+  },
+  {
+    id: "llm-guard",
+    name: "LLM Guard (ProtectAI)",
+    category: "LLM Guardrail",
+    binary: "llm-guard-api",
+    pythonModule: "llm_guard",
+    description: "Defensive input/output firewall for LLM apps — redacts PII/secrets and detects prompt injection.",
+    installCmd: "uv pip install llm-guard",
+    sampleCmd: 'python3 -c "import llm_guard; print(llm_guard.__name__)"',
+    repo: "https://github.com/protectai/llm-guard",
+  },
+  {
+    id: "purple-llama",
+    name: "Meta PurpleLlama (Code Shield)",
+    category: "LLM Guardrail",
+    binary: "codeshield",
+    pythonModule: "codeshield",
+    description: "Defensive Code Shield static insecure-code filter and Llama Guard safety classifier for LLM apps.",
+    installCmd: "uv pip install codeshield",
+    sampleCmd: 'python3 -c "import codeshield; print(codeshield.__name__)"',
+    repo: "https://github.com/meta-llama/PurpleLlama",
+  },
+  {
+    id: "promptfoo",
+    name: "Promptfoo",
+    category: "AI Eval",
+    binary: "promptfoo",
+    description: "Declarative LLM evaluation, regression testing, and defensive policy-compliance test harness.",
+    installCmd: "npm install -g promptfoo",
+    sampleCmd: "promptfoo eval",
+    repo: "https://github.com/promptfoo/promptfoo",
+  },
+  {
+    id: "giskard",
+    name: "Giskard OSS",
+    category: "AI Eval",
+    binary: "giskard",
+    pythonModule: "giskard",
+    description: "Defensive ML & LLM testing suite checking hallucinations, bias, robustness, and data leakage.",
+    installCmd: "uv pip install giskard",
+    sampleCmd: 'python3 -c "import giskard; print(giskard.__version__)"',
+    repo: "https://github.com/Giskard-AI/giskard-oss",
+  },
+  {
+    id: "ai-infra-guard",
+    name: "AI-Infra-Guard",
+    category: "AI Infra",
+    binary: "ai-infra-guard",
+    description: "Defensive scanner auditing local AI inference servers and frameworks for known CVEs & misconfigs.",
+    installCmd: "git clone https://github.com/Tencent/AI-Infra-Guard",
+    sampleCmd: "ai-infra-guard --help",
+    repo: "https://github.com/Tencent/AI-Infra-Guard",
+  },
+  {
+    id: "agentdojo",
+    name: "AgentDojo (ETH Spylab)",
+    category: "AI Eval",
+    binary: "agentdojo",
+    pythonModule: "agentdojo",
+    description: "Academic defensive benchmark measuring AI agent resilience and defense-in-depth against prompt injection.",
+    installCmd: "uv pip install agentdojo",
+    sampleCmd: 'python3 -c "import agentdojo; print(agentdojo.__name__)"',
+    repo: "https://github.com/ethz-spylab/agentdojo",
+  },
 ];
 
 async function findScannerBin(binary: string): Promise<string | null> {
@@ -509,12 +587,31 @@ async function findScannerBin(binary: string): Promise<string | null> {
   return null;
 }
 
+async function hasPythonModule(moduleName: string): Promise<boolean> {
+  try {
+    await execFileAsync(
+      "python3",
+      ["-c", "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec(sys.argv[1]) else 1)", moduleName],
+      { timeout: 1500 },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Detect locally installed strictly defensive SAST / SCA / secret-scanning tools. */
 export async function detectDefensiveScanners(): Promise<DefensiveScannerInfo[]> {
   return Promise.all(
     DEFENSIVE_SCANNER_CATALOG.map(async (item) => {
-      const resolvedPath = await findScannerBin(item.binary);
-      return { ...item, installed: Boolean(resolvedPath), resolvedPath };
+      let resolvedPath = await findScannerBin(item.binary);
+      if (!resolvedPath && item.pythonModule) {
+        if (await hasPythonModule(item.pythonModule)) {
+          resolvedPath = `python3 -m ${item.pythonModule}`;
+        }
+      }
+      const { pythonModule: _pm, ...publicItem } = item;
+      return { ...publicItem, installed: Boolean(resolvedPath), resolvedPath };
     }),
   );
 }
