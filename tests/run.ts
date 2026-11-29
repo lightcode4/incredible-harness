@@ -1450,6 +1450,15 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(resolved?.name).toBe("My LiteLLM");
         await store.deleteCustomProvider(c2.id);
         expect((await store.listPublic()).some((p) => p.id === c2.id)).toBe(false);
+
+        // Step 4: Directory presets (25+), docsUrl ("Get API key"), keyless enabling, and key-prefix auto-detection
+        const pubAfter = await store.listPublic();
+        const cerebras = pubAfter.find((p) => p.id === "cerebras");
+        expect(cerebras?.docsUrl).toContain("cerebras");
+        const pollinations = pubAfter.find((p) => p.id === "pollinations");
+        expect(pollinations?.keyless).toBe(true);
+        const enabledKeyless = await store.saveProvider("pollinations", {});
+        expect(enabledKeyless.configured).toBe(true);
       });
     });
 

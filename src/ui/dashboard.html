@@ -1243,6 +1243,131 @@
   .pv-logo svg { width: 17px; height: 17px; display: block; }
   .pv-title { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; }
   .pv-host { font-family: var(--mono); font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pv-tier { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); white-space: nowrap; }
+  .pv-tier.free { background: var(--green-soft); color: var(--green); border-color: transparent; }
+
+  /* FreeLLMAPI-style Provider Checklist Coverage Strip & Searchable Add-Provider Combobox */
+  .pv-checklist-bar { margin: 2px 0 10px; }
+  .pv-checklist-toggle {
+    background: transparent;
+    border: none;
+    padding: 2px 0;
+    color: var(--text-2);
+    font-size: 12px;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    transition: color 0.12s;
+  }
+  .pv-checklist-toggle:hover { color: var(--text); }
+  .pv-checklist-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .pv-check-pill {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    overflow: hidden;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .pv-check-pill:hover { border-color: var(--border-strong); background: var(--surface-2); }
+  .pv-check-btn {
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 11.5px;
+    font-family: inherit;
+    padding: 4px 8px 4px 9px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+  }
+  .pv-check-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 8px 4px 4px;
+    color: var(--text-3);
+    text-decoration: none;
+    font-size: 11px;
+    border-left: 1px solid var(--border);
+  }
+  .pv-check-link:hover { color: var(--accent); }
+
+  .ap-combo-box {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .ap-combo-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .ap-combo-list {
+    max-height: 196px;
+    overflow-y: auto;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ap-combo-row {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .ap-combo-row:hover { background: var(--hover); }
+  .ap-combo-row.selected { background: var(--accent-soft); }
+  .ap-getkey-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .ap-getkey-link:hover { text-decoration: underline; }
+  .ap-model-pick-list {
+    max-height: 165px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg);
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ap-model-pick-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .ap-model-pick-item:hover { background: var(--hover); }
   .pv-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
   .pv-status { font-size: 11px; color: var(--text-3); display: inline-flex; align-items: center; gap: 5px; }
   .pv-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border-2); flex-shrink: 0; }
@@ -2243,40 +2368,29 @@
           </div>
           <div id="globalModelMatches" style="display:none;margin-bottom:14px;max-height:220px;overflow-y:auto;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px"></div>
 
-          <!-- Section A: Major API Model Providers (Compact Smooth Rows + Brand Logos) -->
+          <!-- Section A: Major API Model Providers (FreeLLMAPI-style Directory + Checklist + Rows) -->
           <div id="msec-api">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 8px">
-              <div class="sec-lbl" style="margin:0">API Providers · Click any provider to paste your key, test &amp; fetch live models, then save</div>
-              <button type="button" class="btn primary" id="openAddCustomProvBtn" style="padding:4px 10px;font-size:11.5px;flex-shrink:0" onclick="toggleAddCustomProvider(true)">+ Add Custom Provider</button>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 8px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <div class="sec-lbl" style="margin:0">API Providers</div>
+                <div class="seg" id="pvFilterSeg">
+                  <button type="button" class="active" data-pvf="all" onclick="setProviderListFilter('all')">All</button>
+                  <button type="button" data-pvf="configured" onclick="setProviderListFilter('configured')">Configured</button>
+                  <button type="button" data-pvf="free" onclick="setProviderListFilter('free')">Free / Keyless</button>
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <button type="button" class="btn primary" id="openAddProviderModalBtn" style="padding:5px 12px;font-size:12px" onclick="openAddProviderModal('', 'provider')">+ Add Provider</button>
+                <button type="button" class="btn" id="openAddCustomProvBtn" style="padding:5px 10px;font-size:11.5px" onclick="openAddProviderModal('', 'custom')">+ Custom Endpoint</button>
+              </div>
             </div>
-            <div class="card" id="addCustomProviderCard" style="display:none;margin-bottom:12px;padding:14px 15px;border-color:var(--accent)">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-                <strong style="font-size:13px">Add Custom API Provider</strong>
-                <button type="button" class="ic-btn" style="width:24px;height:24px" onclick="toggleAddCustomProvider(false)" title="Close">✕</button>
-              </div>
-              <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:8px;margin-bottom:8px">
-                <input class="inp" id="newCustomProvName" placeholder="Provider name (e.g. LiteLLM, vLLM, Cerebras, NVIDIA NIM)" style="padding:6px 10px;font-size:12px" />
-                <select class="inp" id="newCustomProvProto" style="padding:6px 10px;font-size:12px">
-                  <option value="openai">OpenAI-Compatible (/v1)</option>
-                  <option value="anthropic">Anthropic-Compatible</option>
-                  <option value="gemini">Gemini-Compatible</option>
-                </select>
-              </div>
-              <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:8px;margin-bottom:8px">
-                <input class="inp mono" id="newCustomProvUrl" placeholder="Base URL (e.g. http://127.0.0.1:8000/v1 or https://api.example.com/v1)" style="padding:6px 10px;font-size:12px" />
-                <input class="inp mono" id="newCustomProvKey" type="password" placeholder="API Key (optional for local)" style="padding:6px 10px;font-size:12px" onkeydown="if(event.key==='Enter'){event.preventDefault();testNewCustomProvider();}" />
-              </div>
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                <button type="button" class="btn primary" id="testNewCustomProvBtn" style="padding:5px 12px;font-size:11.5px" onclick="testNewCustomProvider()">Test &amp; Fetch</button>
-                <button type="button" class="btn" id="saveNewCustomProvBtn" style="padding:5px 12px;font-size:11.5px" onclick="saveNewCustomProvider()">Save Provider</button>
-                <button type="button" class="btn" style="padding:5px 10px;font-size:11.5px;margin-left:auto" onclick="toggleAddCustomProvider(false)">Cancel</button>
-              </div>
-              <div id="newCustomProvMsg" style="font-size:11.5px;color:var(--text-2);margin-top:8px"></div>
-              <div id="newCustomProvModels" class="pv-models" style="margin-top:8px"></div>
-            </div>
+
+            <!-- Slim Coverage Strip (like FreeLLMAPI ProviderChecklistSection) -->
+            <div class="pv-checklist-bar" id="providerChecklistBar"></div>
+
             <div class="pv-list" id="apiProvidersGrid"></div>
-            <div style="margin-top:10px;display:flex;justify-content:flex-start">
-              <button type="button" class="btn" id="addAnotherCustomProvBtn" style="padding:5px 12px;font-size:11.5px" onclick="toggleAddCustomProvider(true)">+ Add Another Custom Provider</button>
+            <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn" id="addAnotherCustomProvBtn" style="padding:5px 12px;font-size:11.5px" onclick="openAddProviderModal('', 'custom')">+ Add Another Custom Provider</button>
             </div>
           </div>
 
@@ -3133,6 +3247,126 @@
         <button class="btn" type="button" onclick="setWelcomeStep(2)">← Back</button>
         <button class="btn primary" id="welFinishBtn" type="button">Start Building →</button>
       </div>
+    </div>
+  </div></div>
+
+  <div class="modal-bg" id="addProviderBg"><div class="modal" style="padding:18px 20px;width:580px;max-width:95vw;max-height:86vh;overflow-y:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px">
+      <div>
+        <strong style="font-size:15px">Add Model Provider</strong>
+        <div style="font-size:11.5px;color:var(--text-2);margin-top:2px">Search any provider by name to auto-fill its endpoint &amp; grab its API key, or add a custom URL.</div>
+      </div>
+      <button class="ic-btn" type="button" onclick="closeAddProviderModal()" title="Close">✕</button>
+    </div>
+
+    <div class="seg" id="addProvPaneSeg" style="margin-bottom:14px">
+      <button type="button" class="active" data-appane="provider" onclick="switchAddProviderPane('provider')">Search Provider Directory</button>
+      <button type="button" data-appane="custom" onclick="switchAddProviderPane('custom')">Custom Endpoint</button>
+    </div>
+
+    <!-- PANE 1: Search Provider Name First -> Auto Endpoint + Get API Key -> Test & Fetch -> Save -->
+    <div id="apPaneProvider" style="display:flex;flex-direction:column;gap:12px">
+      <div class="ap-combo-box">
+        <div class="ap-combo-head">
+          <input class="inp" id="apSearchInput" placeholder="Search provider name (e.g. OpenRouter, Groq, Cerebras, NVIDIA, Gemini, Kimi, Pollinations...)" style="flex:1;border:none;background:transparent;padding:2px 4px;font-size:12.5px" oninput="renderAddProviderList()" />
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-2);cursor:pointer;white-space:nowrap">
+            <input type="checkbox" id="apHideAdded" onchange="renderAddProviderList()" style="accent-color:var(--accent)" /> Hide added
+          </label>
+        </div>
+        <div class="ap-combo-list" id="apProviderList"></div>
+      </div>
+
+      <!-- Selected provider auto-config card -->
+      <div id="apSelectedCard" class="card" style="padding:12px 14px;display:none;flex-direction:column;gap:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:9px;min-width:0">
+            <span id="apSelLogo"></span>
+            <div style="min-width:0">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <strong id="apSelName" style="font-size:13.5px"></strong>
+                <span id="apSelTier" class="pv-tier"></span>
+              </div>
+              <div id="apSelEndpoint" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);margin-top:2px"></div>
+            </div>
+          </div>
+          <a id="apGetKeyLink" class="ap-getkey-link" href="#" target="_blank" rel="noopener noreferrer" style="display:none">Get API key ↗</a>
+        </div>
+
+        <div id="apKeylessHint" style="display:none;font-size:11.5px;color:var(--green);background:var(--green-soft);padding:6px 9px;border-radius:8px">
+          No API key required — works out of the box anonymously, or paste an optional key for higher limits.
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:5px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <label for="apKeyInput" style="font-size:11px;font-weight:600;color:var(--text-2);text-transform:uppercase;letter-spacing:0.04em">API Key</label>
+            <span id="apAutoDetectHint" style="font-size:11px;color:var(--green)"></span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input class="inp mono" id="apKeyInput" type="password" placeholder="Paste your API key..." style="flex:1;padding:7px 10px;font-size:12px" oninput="onApKeyTyped(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();testSelectedDirectoryProvider();}" />
+            <button type="button" class="btn primary" id="apTestBtn" style="padding:7px 12px;font-size:12px" onclick="testSelectedDirectoryProvider()">Test &amp; Fetch</button>
+          </div>
+        </div>
+
+        <div id="apStatusMsg" style="font-size:11.5px;color:var(--text-2)"></div>
+
+        <!-- Fetched live models preview + checkbox picker before saving -->
+        <div id="apDiscoveredWrap" style="display:none;flex-direction:column;gap:6px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:500;cursor:pointer">
+              <input type="checkbox" id="apSelectAllModels" checked onchange="toggleAllApModels(this.checked)" style="accent-color:var(--accent)" />
+              <span id="apDiscoveredCount">Models</span>
+            </label>
+            <input class="inp" id="apModelFilterInput" placeholder="Filter fetched models..." style="padding:4px 8px;font-size:11px;width:190px" oninput="renderApDiscoveredModels()" />
+          </div>
+          <div class="ap-model-pick-list" id="apDiscoveredList"></div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px;border-top:1px solid var(--border)">
+          <button type="button" class="btn" onclick="closeAddProviderModal()">Cancel</button>
+          <button type="button" class="btn" id="apSaveBtn" onclick="saveSelectedDirectoryProvider()">Save Provider</button>
+        </div>
+      </div>
+
+      <!-- Quick paste-any-key auto-detection hint when no provider selected yet -->
+      <div id="apPasteAnyKeyBox" style="display:flex;flex-direction:column;gap:5px;padding:10px 12px;border:1px dashed var(--border-strong);border-radius:10px">
+        <div style="font-size:11.5px;color:var(--text-2)">Already have a key? Paste it here and LightCode⁴ will auto-detect the provider:</div>
+        <input class="inp mono" id="apQuickDetectKey" type="password" placeholder="Paste sk-or-..., gsk_..., AIza..., nvapi-..., csk-..., sk-ant-..., hf_..." style="padding:6px 10px;font-size:11.5px" oninput="autoDetectFromQuickPaste(this.value)" />
+      </div>
+    </div>
+
+    <!-- PANE 2: Unlimited Custom Endpoints -->
+    <div id="apPaneCustom" style="display:none;flex-direction:column;gap:10px">
+      <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:8px">
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <label class="mp-lbl">Provider Name</label>
+          <input class="inp" id="newCustomProvName" placeholder="e.g. LiteLLM, My vLLM, Corporate Gateway" style="padding:7px 10px;font-size:12px" />
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <label class="mp-lbl">API Format</label>
+          <select class="inp" id="newCustomProvProto" style="padding:7px 10px;font-size:12px">
+            <option value="openai">OpenAI-Compatible (/v1)</option>
+            <option value="anthropic">Anthropic-Compatible</option>
+            <option value="gemini">Gemini-Compatible</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:8px">
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <label class="mp-lbl">Base URL</label>
+          <input class="inp mono" id="newCustomProvUrl" placeholder="http://127.0.0.1:8000/v1 or https://api.example.com/v1" style="padding:7px 10px;font-size:12px" />
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <label class="mp-lbl">API Key (Optional for local)</label>
+          <input class="inp mono" id="newCustomProvKey" type="password" placeholder="sk-... (optional)" style="padding:7px 10px;font-size:12px" onkeydown="if(event.key==='Enter'){event.preventDefault();testNewCustomProvider();}" />
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button type="button" class="btn primary" id="testNewCustomProvBtn" style="padding:6px 12px;font-size:12px" onclick="testNewCustomProvider()">Test &amp; Fetch Models</button>
+        <button type="button" class="btn" id="saveNewCustomProvBtn" style="padding:6px 12px;font-size:12px" onclick="saveNewCustomProvider()">Save Custom Provider</button>
+        <button type="button" class="btn" style="padding:6px 10px;font-size:12px;margin-left:auto" onclick="closeAddProviderModal()">Cancel</button>
+      </div>
+      <div id="newCustomProvMsg" style="font-size:11.5px;color:var(--text-2)"></div>
+      <div id="newCustomProvModels" class="pv-models"></div>
     </div>
   </div></div>
 
@@ -5767,7 +6001,7 @@ function rebuildSearchableModels(providers, localFiles, localServers) {
         providerName: p.name,
         modelId: m,
         isLocal: false,
-        hasKey: Boolean(p.hasKey),
+        hasKey: Boolean(p.hasKey || p.configured),
       });
     }
   }
@@ -5907,6 +6141,66 @@ const PROVIDER_LOGOS = {
     bg: "rgba(168,85,247,.14)", color: "#a855f7",
     svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="3" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="21"/><line x1="3" y1="12" x2="8" y2="12"/><line x1="16" y1="12" x2="21" y2="12"/><line x1="5.6" y1="5.6" x2="9.1" y2="9.1"/><line x1="14.9" y1="14.9" x2="18.4" y2="18.4"/><line x1="18.4" y1="5.6" x2="14.9" y2="9.1"/><line x1="9.1" y1="14.9" x2="5.6" y2="18.4"/></svg>'
   },
+  cerebras: {
+    bg: "rgba(249,115,22,.14)", color: "#f97316",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>'
+  },
+  nvidia: {
+    bg: "rgba(118,185,0,.15)", color: "#76b900",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12c3.5-5 10.5-6.5 17-3-3.5 5-10.5 6.5-17 3z"/><circle cx="12" cy="11.5" r="2.2" fill="currentColor" stroke="none"/></svg>'
+  },
+  cohere: {
+    bg: "rgba(57,89,77,.18)", color: "#39a87c",
+    svg: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9.5" cy="9" r="3.5"/><circle cx="15.5" cy="14.5" r="3.5"/><circle cx="9" cy="15.5" r="2.2"/></svg>'
+  },
+  huggingface: {
+    bg: "rgba(250,204,21,.16)", color: "#eab308",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/><path d="M8.5 14.2c1 1.3 2.2 1.8 3.5 1.8s2.5-.5 3.5-1.8"/></svg>'
+  },
+  "github-models": {
+    bg: "rgba(148,163,184,.16)", color: "var(--text)",
+    svg: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.57 2.34 1.12 2.91.85.09-.66.35-1.12.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>'
+  },
+  sambanova: {
+    bg: "rgba(236,72,153,.14)", color: "#ec4899",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 8c3-3 11-3 14 0"/><path d="M5 12c3-3 11-3 14 0"/><path d="M5 16c3-3 11-3 14 0"/></svg>'
+  },
+  siliconflow: {
+    bg: "rgba(99,102,241,.14)", color: "#818cf8",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 7h12M4 12h16M6 17h12"/></svg>'
+  },
+  perplexity: {
+    bg: "rgba(20,184,166,.14)", color: "#14b8a6",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/></svg>'
+  },
+  zhipu: {
+    bg: "rgba(59,130,246,.14)", color: "#60a5fa",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6h12L6 18h12"/></svg>'
+  },
+  moonshot: {
+    bg: "rgba(139,92,246,.14)", color: "#a78bfa",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>'
+  },
+  qwen: {
+    bg: "rgba(124,58,237,.14)", color: "#8b5cf6",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11.5" cy="11.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg>'
+  },
+  requesty: {
+    bg: "rgba(16,185,129,.14)", color: "#10b981",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12h16"/><path d="m14 6 6 6-6 6"/></svg>'
+  },
+  pollinations: {
+    bg: "rgba(34,197,94,.14)", color: "#22c55e",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="5.5" r="2"/><circle cx="12" cy="18.5" r="2"/><circle cx="5.5" cy="12" r="2"/><circle cx="18.5" cy="12" r="2"/></svg>'
+  },
+  ovh: {
+    bg: "rgba(37,99,235,.14)", color: "#3b82f6",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 17 10 7h4l-5 10z"/><path d="M13 17 18 7h2l-5 10z"/></svg>'
+  },
+  llm7: {
+    bg: "rgba(234,179,8,.15)", color: "#eab308",
+    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 6h10l-6 12"/></svg>'
+  },
   // Custom OpenAI-compatible endpoint
   custom: {
     bg: "var(--accent-soft)", color: "var(--accent)",
@@ -5924,47 +6218,388 @@ const PV_CHEV_SVG = '<svg class="pv-chev" viewBox="0 0 24 24" fill="none" stroke
 
 let expandedProviderId = null;
 let providerOpenedAt = 0;
-let newCustomProvOpenedAt = 0;
 let newCustomProvDraft = null;
+let providerListFilter = "all";
+let checklistExpanded = false;
+let apSelectedId = null;
+let apDiscoveredModels = [];
+let apSelectedModelsSet = new Set();
+let apLastTestOk = false;
 const pendingProviderDrafts = {};
 const savedProviderNotice = {};
 
-function syncCustomProvidersToSelect(providers) {
+function syncProvidersToSelect(providers) {
   const sel = document.getElementById("provider");
   if (!sel) return;
   const currentVal = sel.value;
-  sel.querySelectorAll('option[data-custom-provider="1"]').forEach(o => o.remove());
+  const existing = new Set(Array.from(sel.options).map(o => o.value));
+  sel.querySelectorAll('option[data-dynamic-provider="1"]').forEach(o => {
+    existing.delete(o.value);
+    o.remove();
+  });
   for (const p of providers || []) {
-    if (!p.isCustom || p.id === "custom") continue;
+    if (existing.has(p.id)) continue;
     const opt = document.createElement("option");
     opt.value = p.id;
-    opt.textContent = p.name + " (Custom)";
-    opt.dataset.customProvider = "1";
+    opt.textContent = p.isCustom && p.id !== "custom" ? (p.name + " (Custom)") : p.name;
+    opt.dataset.dynamicProvider = "1";
     sel.appendChild(opt);
+    existing.add(p.id);
   }
   if (Array.from(sel.options).some(o => o.value === currentVal)) {
     sel.value = currentVal;
   }
 }
 
-window.toggleAddCustomProvider = (open) => {
-  const card = document.getElementById("addCustomProviderCard");
-  if (!card) return;
-  const shouldOpen = typeof open === "boolean" ? open : card.style.display === "none";
-  card.style.display = shouldOpen ? "block" : "none";
-  if (shouldOpen) {
-    newCustomProvOpenedAt = Date.now();
-    window.closeExpandedProviderRow();
+window.setProviderListFilter = mode => {
+  providerListFilter = mode || "all";
+  document.querySelectorAll("#pvFilterSeg button").forEach(b => {
+    b.classList.toggle("active", b.dataset.pvf === providerListFilter);
+  });
+  renderApiProviders(apiProvidersCache);
+};
+
+window.toggleProviderChecklist = () => {
+  checklistExpanded = !checklistExpanded;
+  renderProviderChecklist(apiProvidersCache);
+};
+
+function renderProviderChecklist(providers) {
+  const bar = document.getElementById("providerChecklistBar");
+  if (!bar) return;
+  const directory = (providers || []).filter(p => !p.isCustom);
+  if (!directory.length) { bar.innerHTML = ""; return; }
+  const configured = directory.filter(p => p.configured || p.hasKey);
+  const unconfigured = directory.filter(p => !p.configured && !p.hasKey);
+  const summaryText = configured.length + " of " + directory.length + " directory providers configured";
+  if (!unconfigured.length) {
+    bar.innerHTML = '<div style="font-size:12px;color:var(--green)">✓ ' + esc(summaryText) + '</div>';
+    return;
+  }
+  bar.innerHTML =
+    '<button type="button" class="pv-checklist-toggle" onclick="toggleProviderChecklist()" aria-expanded="' + (checklistExpanded ? 'true' : 'false') + '">' +
+      '<span>' + esc(summaryText) + ' · ' + unconfigured.length + ' available to add</span>' +
+      '<span style="font-size:10px;opacity:.75">' + (checklistExpanded ? '▾' : '▸') + '</span>' +
+    '</button>' +
+    (checklistExpanded
+      ? '<div class="pv-checklist-chips">' +
+          unconfigured.map(p =>
+            '<span class="pv-check-pill">' +
+              '<button type="button" class="pv-check-btn" onclick="openAddProviderModal(' + jarg(p.id) + ',\'provider\')" title="Add ' + esc(p.name) + '">' +
+                '<span style="opacity:.6">+</span>' +
+                '<span>' + esc(p.name) + '</span>' +
+                (p.keyless ? '<span style="font-size:10px;color:var(--green)">free</span>' : '') +
+              '</button>' +
+              (p.docsUrl
+                ? '<a class="pv-check-link" href="' + esc(p.docsUrl) + '" target="_blank" rel="noopener noreferrer" title="Get ' + esc(p.name) + ' API key">↗</a>'
+                : '') +
+            '</span>'
+          ).join("") +
+        '</div>'
+      : '');
+}
+
+function detectProviderIdFromKey(key) {
+  const clean = (key || "").trim();
+  if (!clean) return null;
+  for (const p of apiProvidersCache) {
+    if (Array.isArray(p.keyPrefixes) && p.keyPrefixes.some(pfx => clean.startsWith(pfx))) {
+      return p.id;
+    }
+  }
+  return null;
+}
+
+window.openAddProviderModal = (preselectId, pane) => {
+  const bg = document.getElementById("addProviderBg");
+  if (!bg) return;
+  window.closeExpandedProviderRow();
+  bg.classList.add("open");
+  switchAddProviderPane(pane === "custom" ? "custom" : "provider");
+  apDiscoveredModels = [];
+  apSelectedModelsSet = new Set();
+  apLastTestOk = false;
+  const searchEl = document.getElementById("apSearchInput");
+  const keyEl = document.getElementById("apKeyInput");
+  const quickKeyEl = document.getElementById("apQuickDetectKey");
+  if (searchEl) searchEl.value = "";
+  if (keyEl) keyEl.value = "";
+  if (quickKeyEl) quickKeyEl.value = "";
+  document.getElementById("apStatusMsg").textContent = "";
+  document.getElementById("apAutoDetectHint").textContent = "";
+  document.getElementById("apDiscoveredWrap").style.display = "none";
+  if (preselectId) {
+    apSelectedId = preselectId;
+    selectDirectoryProvider(preselectId);
+  } else {
+    apSelectedId = null;
+    document.getElementById("apSelectedCard").style.display = "none";
+    document.getElementById("apPasteAnyKeyBox").style.display = "flex";
+  }
+  renderAddProviderList();
+  if (pane === "custom") {
     newCustomProvDraft = null;
     document.getElementById("newCustomProvMsg").textContent = "";
     document.getElementById("newCustomProvModels").innerHTML = "";
     const saveBtn = document.getElementById("saveNewCustomProvBtn");
     const testBtn = document.getElementById("testNewCustomProvBtn");
-    if (saveBtn) { saveBtn.className = "btn"; saveBtn.textContent = "Save Provider"; }
-    if (testBtn) { testBtn.className = "btn primary"; testBtn.textContent = "Test & Fetch"; }
-    card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (saveBtn) { saveBtn.className = "btn"; saveBtn.textContent = "Save Custom Provider"; }
+    if (testBtn) { testBtn.className = "btn primary"; testBtn.textContent = "Test & Fetch Models"; }
     setTimeout(() => document.getElementById("newCustomProvName")?.focus(), 40);
+  } else {
+    setTimeout(() => (preselectId ? keyEl : searchEl)?.focus(), 40);
   }
+};
+
+window.closeAddProviderModal = () => {
+  document.getElementById("addProviderBg")?.classList.remove("open");
+};
+
+window.switchAddProviderPane = pane => {
+  const isCustom = pane === "custom";
+  document.querySelectorAll("#addProvPaneSeg button").forEach(b => {
+    b.classList.toggle("active", b.dataset.appane === (isCustom ? "custom" : "provider"));
+  });
+  document.getElementById("apPaneProvider").style.display = isCustom ? "none" : "flex";
+  document.getElementById("apPaneCustom").style.display = isCustom ? "flex" : "none";
+};
+
+window.renderAddProviderList = () => {
+  const listEl = document.getElementById("apProviderList");
+  if (!listEl) return;
+  const q = (document.getElementById("apSearchInput")?.value || "").trim().toLowerCase();
+  const hideAdded = Boolean(document.getElementById("apHideAdded")?.checked);
+  const items = apiProvidersCache.filter(p => {
+    if (p.isCustom) return false;
+    if (hideAdded && (p.configured || p.hasKey) && p.id !== apSelectedId) return false;
+    if (!q) return true;
+    const hay = [p.name, p.id, p.baseUrl, p.tierHint || "", ...(p.aliases || [])].join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+  if (!items.length) {
+    listEl.innerHTML =
+      '<div style="padding:12px;text-align:center;font-size:12px;color:var(--text-3)">' +
+        'No built-in provider matching "' + esc(q) + '". ' +
+        '<button type="button" class="btn" style="padding:3px 9px;font-size:11px;margin-left:6px" onclick="switchAddProviderPane(\'custom\')">Add Custom Endpoint</button>' +
+      '</div>';
+    return;
+  }
+  listEl.innerHTML = items.map(p => {
+    const isSel = p.id === apSelectedId;
+    const isAdded = Boolean(p.configured || p.hasKey);
+    const tierCls = p.keyless || /free/i.test(p.tierHint || "") ? "pv-tier free" : "pv-tier";
+    return '<button type="button" class="ap-combo-row' + (isSel ? ' selected' : '') + '" onclick="selectDirectoryProvider(' + jarg(p.id) + ')">' +
+      '<div style="display:flex;align-items:center;gap:8px;min-width:0">' +
+        '<span style="transform:scale(.82);transform-origin:left center;display:inline-flex">' + providerLogoHtml(p.id) + '</span>' +
+        '<div style="min-width:0">' +
+          '<div style="font-size:12.5px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(p.name) + '</div>' +
+          '<div style="font-family:var(--mono);font-size:10px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(p.baseUrl) + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div style="display:flex;align-items:center;gap:5px;flex-shrink:0">' +
+        (p.tierHint ? '<span class="' + tierCls + '">' + esc(p.tierHint) + '</span>' : '') +
+        (isAdded ? '<span class="pv-tier free">Added ✓</span>' : '') +
+      '</div>' +
+    '</button>';
+  }).join("");
+};
+
+window.selectDirectoryProvider = (id, autoHint) => {
+  const p = apiProvidersCache.find(x => x.id === id);
+  if (!p) return;
+  apSelectedId = p.id;
+  apDiscoveredModels = [];
+  apSelectedModelsSet = new Set();
+  apLastTestOk = false;
+  document.getElementById("apSelectedCard").style.display = "flex";
+  document.getElementById("apPasteAnyKeyBox").style.display = "none";
+  document.getElementById("apSelLogo").innerHTML = providerLogoHtml(p.id);
+  document.getElementById("apSelName").textContent = p.name;
+  const tierEl = document.getElementById("apSelTier");
+  tierEl.textContent = p.tierHint || "";
+  tierEl.style.display = p.tierHint ? "inline-flex" : "none";
+  tierEl.className = p.keyless || /free/i.test(p.tierHint || "") ? "pv-tier free" : "pv-tier";
+  document.getElementById("apSelEndpoint").textContent = "Auto endpoint: " + p.baseUrl;
+  const linkEl = document.getElementById("apGetKeyLink");
+  if (p.docsUrl) {
+    linkEl.href = p.docsUrl;
+    linkEl.style.display = "inline-flex";
+  } else {
+    linkEl.style.display = "none";
+  }
+  document.getElementById("apKeylessHint").style.display = p.keyless ? "block" : "none";
+  const keyEl = document.getElementById("apKeyInput");
+  keyEl.placeholder = p.hasKey
+    ? ("Saved (" + p.keyHint + ") — paste new key to replace")
+    : (p.keyless ? "Optional API key (leave blank for free anonymous access)" : ("Paste API key (" + p.keyPlaceholder + ")"));
+  document.getElementById("apAutoDetectHint").textContent = autoHint || "";
+  document.getElementById("apStatusMsg").textContent = "";
+  document.getElementById("apDiscoveredWrap").style.display = "none";
+  const testBtn = document.getElementById("apTestBtn");
+  const saveBtn = document.getElementById("apSaveBtn");
+  testBtn.className = "btn primary";
+  testBtn.textContent = "Test & Fetch";
+  saveBtn.className = "btn";
+  saveBtn.textContent = p.keyless ? "Enable & Save" : "Save Provider";
+  renderAddProviderList();
+  setTimeout(() => keyEl.focus(), 30);
+};
+
+window.autoDetectFromQuickPaste = val => {
+  const detected = detectProviderIdFromKey(val);
+  if (!detected) return;
+  const p = apiProvidersCache.find(x => x.id === detected);
+  selectDirectoryProvider(detected, "Auto-detected " + (p?.name || detected) + " from key!");
+  document.getElementById("apKeyInput").value = val.trim();
+};
+
+window.onApKeyTyped = val => {
+  const detected = detectProviderIdFromKey(val);
+  if (detected && detected !== apSelectedId) {
+    const p = apiProvidersCache.find(x => x.id === detected);
+    const curVal = val.trim();
+    selectDirectoryProvider(detected, "Switched to " + (p?.name || detected) + " (matched key prefix)");
+    document.getElementById("apKeyInput").value = curVal;
+  }
+};
+
+window.renderApDiscoveredModels = () => {
+  const listEl = document.getElementById("apDiscoveredList");
+  const countEl = document.getElementById("apDiscoveredCount");
+  const saveBtn = document.getElementById("apSaveBtn");
+  const filter = (document.getElementById("apModelFilterInput")?.value || "").trim().toLowerCase();
+  const filtered = apDiscoveredModels.filter(m => !filter || m.toLowerCase().includes(filter));
+  const shown = filtered.slice(0, 80);
+  if (countEl) {
+    countEl.textContent = "Selected " + apSelectedModelsSet.size + " of " + apDiscoveredModels.length + " live models";
+  }
+  const selAll = document.getElementById("apSelectAllModels");
+  if (selAll) selAll.checked = apDiscoveredModels.length > 0 && apSelectedModelsSet.size === apDiscoveredModels.length;
+  if (saveBtn && apLastTestOk) {
+    saveBtn.className = "btn primary";
+    saveBtn.textContent = "Save Provider (" + apSelectedModelsSet.size + " models)";
+  }
+  listEl.innerHTML = shown.map(m => {
+    const chk = apSelectedModelsSet.has(m);
+    return '<label class="ap-model-pick-item">' +
+      '<input type="checkbox" ' + (chk ? 'checked' : '') + ' onchange="toggleApModel(' + jarg(m) + ',this.checked)" style="accent-color:var(--accent)" />' +
+      '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(m) + '</span>' +
+    '</label>';
+  }).join("") + (filtered.length > 80 ? '<div style="font-size:10.5px;color:var(--text-3);padding:5px 8px">+' + (filtered.length - 80) + ' more — use filter above</div>' : '');
+};
+
+window.toggleAllApModels = checked => {
+  apSelectedModelsSet = checked ? new Set(apDiscoveredModels) : new Set();
+  renderApDiscoveredModels();
+};
+
+window.toggleApModel = (m, checked) => {
+  if (checked) apSelectedModelsSet.add(m);
+  else apSelectedModelsSet.delete(m);
+  renderApDiscoveredModels();
+};
+
+window.testSelectedDirectoryProvider = async () => {
+  if (!apSelectedId) return;
+  const p = apiProvidersCache.find(x => x.id === apSelectedId);
+  const apiKey = (document.getElementById("apKeyInput")?.value || "").trim();
+  const msgEl = document.getElementById("apStatusMsg");
+  const testBtn = document.getElementById("apTestBtn");
+  const saveBtn = document.getElementById("apSaveBtn");
+  testBtn.disabled = true;
+  testBtn.textContent = "Testing...";
+  msgEl.style.color = "var(--text-2)";
+  msgEl.textContent = "Connecting to " + (p?.name || apSelectedId) + " & fetching live models...";
+  try {
+    const r = await fetch("/api/providers/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: apSelectedId, apiKey: apiKey || undefined, persist: false }),
+    }).then(x => x.json());
+    if (r.ok) {
+      apLastTestOk = true;
+      apDiscoveredModels = r.models || [];
+      apSelectedModelsSet = new Set(apDiscoveredModels);
+      msgEl.style.color = "var(--green)";
+      msgEl.textContent = "✓ Verified in " + (r.latencyMs || 0) + "ms · Found " + apDiscoveredModels.length + " live models — click Save Provider to keep.";
+      document.getElementById("apDiscoveredWrap").style.display = apDiscoveredModels.length ? "flex" : "none";
+      document.getElementById("apModelFilterInput").value = "";
+      testBtn.className = "btn";
+      renderApDiscoveredModels();
+    } else {
+      apLastTestOk = false;
+      apDiscoveredModels = [];
+      apSelectedModelsSet = new Set();
+      document.getElementById("apDiscoveredWrap").style.display = "none";
+      msgEl.style.color = "var(--red)";
+      msgEl.textContent = "✕ " + (r.error || "Connection failed.");
+      saveBtn.className = "btn";
+      saveBtn.textContent = "Save Provider";
+    }
+  } catch (err) {
+    apLastTestOk = false;
+    msgEl.style.color = "var(--red)";
+    msgEl.textContent = "✕ Request failed: " + String(err);
+  } finally {
+    testBtn.disabled = false;
+    testBtn.textContent = "Test & Fetch";
+  }
+};
+
+window.saveSelectedDirectoryProvider = async () => {
+  if (!apSelectedId) return;
+  const p = apiProvidersCache.find(x => x.id === apSelectedId);
+  const apiKey = (document.getElementById("apKeyInput")?.value || "").trim();
+  const msgEl = document.getElementById("apStatusMsg");
+  const saveBtn = document.getElementById("apSaveBtn");
+  if (!apiKey && !p?.hasKey && !p?.keyless) {
+    msgEl.style.color = "var(--red)";
+    msgEl.textContent = "Paste your " + (p?.name || "") + " API key first (or click Get API key ↗).";
+    return;
+  }
+  saveBtn.disabled = true;
+  saveBtn.textContent = "Saving...";
+  try {
+    const pickedModels = apLastTestOk && apSelectedModelsSet.size ? Array.from(apSelectedModelsSet) : undefined;
+    const r = await fetch("/api/providers/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: apSelectedId,
+        apiKey: apiKey || undefined,
+        models: pickedModels,
+        lastStatus: apLastTestOk ? "connected" : undefined,
+      }),
+    }).then(x => x.json());
+    if (r.ok && r.providers) {
+      const savedId = apSelectedId;
+      delete pendingProviderDrafts[savedId];
+      savedProviderNotice[savedId] = {
+        text: pickedModels?.length
+          ? ("✓ Saved " + (p?.name || savedId) + " & " + pickedModels.length + " live models! Ready to chat.")
+          : ("✓ Saved " + (p?.name || savedId) + "!"),
+        isErr: false,
+      };
+      closeAddProviderModal();
+      expandedProviderId = savedId;
+      providerOpenedAt = Date.now();
+      renderApiProviders(r.providers);
+      loadModels();
+    } else {
+      msgEl.style.color = "var(--red)";
+      msgEl.textContent = r.error || "Could not save provider.";
+    }
+  } catch (err) {
+    msgEl.style.color = "var(--red)";
+    msgEl.textContent = "Save failed: " + String(err);
+  } finally {
+    saveBtn.disabled = false;
+  }
+};
+
+window.toggleAddCustomProvider = (open) => {
+  if (open === false) closeAddProviderModal();
+  else openAddProviderModal("", "custom");
 };
 
 window.testNewCustomProvider = async () => {
@@ -6119,10 +6754,20 @@ window.filterProviderModels = (id, q) => {
 
 function renderApiProviders(providers) {
   apiProvidersCache = providers || [];
-  syncCustomProvidersToSelect(apiProvidersCache);
+  syncProvidersToSelect(apiProvidersCache);
+  renderProviderChecklist(apiProvidersCache);
   const el = document.getElementById("apiProvidersGrid");
   if (!el) return;
-  el.innerHTML = apiProvidersCache.map(p => {
+  const visible = apiProvidersCache.filter(p => {
+    if (providerListFilter === "configured") return Boolean(p.configured || p.hasKey);
+    if (providerListFilter === "free") return Boolean(p.keyless || /free/i.test(p.tierHint || ""));
+    return true;
+  });
+  if (!visible.length) {
+    el.innerHTML = '<div style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-3)">No providers in this filter yet. Click <strong>+ Add Provider</strong> above to connect one.</div>';
+    return;
+  }
+  el.innerHTML = visible.map(p => {
     const isOpen = expandedProviderId === p.id;
     const isCustom = Boolean(p.isCustom || p.id === "custom");
     const isAddedCustom = isCustom && p.id !== "custom";
@@ -6143,7 +6788,7 @@ function renderApiProviders(providers) {
           ? "ok"
           : p.lastStatus === "error"
             ? "err"
-            : p.hasKey
+            : (p.hasKey || p.configured)
               ? "saved"
               : "";
     const statusText = hasPendingSave
@@ -6156,7 +6801,11 @@ function renderApiProviders(providers) {
             ? "Error"
             : p.hasKey
               ? "Key saved"
-              : "Add key";
+              : p.configured && p.keyless
+                ? "Enabled (keyless)"
+                : p.keyless
+                  ? "No key needed"
+                  : "Add key";
     const shownModels = models.slice(0, 24);
     const draftKeyVal = draft && draft.apiKey ? draft.apiKey : "";
     const statusMsgHtml = hasPendingSave
@@ -6170,7 +6819,10 @@ function renderApiProviders(providers) {
             : '<div class="pv-msg" style="font-size:11px;color:var(--text-2)"></div>');
     const testBtnCls = hasPendingSave ? "btn" : "btn primary";
     const saveBtnCls = hasPendingSave ? "btn primary" : "btn";
-    const saveBtnLabel = hasPendingSave ? ("Save (" + models.length + " models)") : "Save";
+    const saveBtnLabel = hasPendingSave ? ("Save (" + models.length + " models)") : (p.keyless && !p.hasKey ? "Enable & Save" : "Save");
+    const tierPillHtml = p.tierHint
+      ? '<span class="pv-tier' + (p.keyless || /free/i.test(p.tierHint) ? ' free' : '') + '">' + esc(p.tierHint) + '</span>'
+      : '';
     const customFieldsHtml = isCustom
       ? '<div style="display:grid;grid-template-columns:' + (isAddedCustom ? '1.1fr 0.9fr 1.4fr' : '0.9fr 1.6fr') + ';gap:6px">' +
           (isAddedCustom ? '<input class="inp pv-name" value="' + esc(effectiveName) + '" placeholder="Provider name" style="padding:5px 9px;font-size:11.5px" />' : '') +
@@ -6181,14 +6833,18 @@ function renderApiProviders(providers) {
           '</select>' +
           '<input class="inp mono pv-url" value="' + esc(effectiveUrl) + '" placeholder="https://your-endpoint/v1" style="padding:5px 9px;font-size:11.5px" />' +
         '</div>'
-      : '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">Automatic endpoint: ' + esc(p.baseUrl) + '</div>';
+      : '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
+          '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">Automatic endpoint: ' + esc(p.baseUrl) + '</div>' +
+          (p.docsUrl ? '<a class="ap-getkey-link" href="' + esc(p.docsUrl) + '" target="_blank" rel="noopener noreferrer">Get API key ↗</a>' : '') +
+        '</div>';
     return '<div class="pv-row' + (isOpen ? ' open' : '') + '" data-pid="' + esc(p.id) + '">' +
       '<div class="pv-head" onclick="toggleApiProviderRow(' + jarg(p.id) + ')">' +
         '<div class="pv-left">' +
           providerLogoHtml(p.id) +
-          '<div style="min-width:0;display:flex;align-items:baseline;gap:8px">' +
+          '<div style="min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
             '<span class="pv-title">' + esc(p.name) + '</span>' +
             '<span class="pv-host">' + esc(hostLabel) + '</span>' +
+            tierPillHtml +
           '</div>' +
         '</div>' +
         '<div class="pv-right">' +
@@ -6222,13 +6878,14 @@ window.saveApiProvider = async (id, btn) => {
   const draft = pendingProviderDrafts[id];
   const cur = apiProvidersCache.find(x => x.id === id);
   const isCustom = Boolean(cur?.isCustom || id === "custom" || id.startsWith("custom-"));
+  const isKeyless = Boolean(cur?.keyless) || isCustom;
   const typedKey = (row.querySelector(".pv-key")?.value || "").trim();
   const apiKey = typedKey || (draft && draft.apiKey ? draft.apiKey : "");
   const baseUrl = row.querySelector(".pv-url")?.value;
   const name = row.querySelector(".pv-name")?.value;
   const protocol = row.querySelector(".pv-proto")?.value;
-  if (!apiKey && !cur?.hasKey && !isCustom) {
-    savedProviderNotice[id] = { text: "Paste your API key first (or click Test & Fetch).", isErr: true };
+  if (!apiKey && !cur?.hasKey && !isKeyless) {
+    savedProviderNotice[id] = { text: "Paste your API key first (or click Get API key ↗).", isErr: true };
     expandedProviderId = id;
     renderApiProviders(apiProvidersCache);
     return;
@@ -7072,11 +7729,9 @@ window.addEventListener("keydown", e => {
     if (tab.streaming) {
       fetch("/api/chat/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: tab.id }) });
     }
-    const addCustomOpen = document.getElementById("addCustomProviderCard")?.style.display === "block";
     const hadOpenOverlay = Boolean(
       document.querySelector(".modal-bg.open") ||
       expandedProviderId ||
-      addCustomOpen ||
       document.getElementById("rightDrawer")?.classList.contains("open") ||
       floatWrap.classList.contains("expanded") ||
       modelPopover.classList.contains("open") ||
@@ -7089,7 +7744,6 @@ window.addEventListener("keydown", e => {
     modelPopover.classList.remove("open");
     modelPopBtn.classList.remove("open");
     if (expandedProviderId) window.closeExpandedProviderRow();
-    if (addCustomOpen) toggleAddCustomProvider(false);
     if (document.getElementById("rightDrawer")?.classList.contains("open")) closeDrawer();
     if (floatWrap.classList.contains("expanded")) window.shrinkOverview();
     clearChatFindHighlights();
@@ -7120,18 +7774,6 @@ document.addEventListener("click", e => {
   // 1. Click anywhere outside an expanded API provider setting drawer (e.g. OpenRouter) -> close it
   if (expandedProviderId && (now - providerOpenedAt > 80) && !target.closest("#apiProvidersGrid .pv-row")) {
     window.closeExpandedProviderRow();
-  }
-
-  // 1b. Click anywhere outside the "+ Add Custom Provider" form -> close it
-  const addCustomCard = document.getElementById("addCustomProviderCard");
-  if (
-    addCustomCard &&
-    addCustomCard.style.display === "block" &&
-    (now - newCustomProvOpenedAt > 80) &&
-    !target.closest("#addCustomProviderCard") &&
-    !target.closest("#openAddCustomProvBtn, #addAnotherCustomProvBtn")
-  ) {
-    toggleAddCustomProvider(false);
   }
 
   // 2. Click anywhere outside the slide-over Right Drawer -> close it

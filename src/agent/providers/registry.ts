@@ -9,10 +9,25 @@ export type BuiltInApiProviderId =
   | "gemini"
   | "deepseek"
   | "groq"
+  | "cerebras"
+  | "nvidia"
   | "xai"
   | "mistral"
+  | "cohere"
   | "together"
   | "fireworks"
+  | "huggingface"
+  | "github-models"
+  | "sambanova"
+  | "siliconflow"
+  | "perplexity"
+  | "zhipu"
+  | "moonshot"
+  | "qwen"
+  | "requesty"
+  | "pollinations"
+  | "ovh"
+  | "llm7"
   | "custom";
 
 export type ApiProviderId = BuiltInApiProviderId | (string & {});
@@ -28,6 +43,10 @@ export interface ApiProviderPreset {
   keyPlaceholder: string;
   docsUrl: string;
   suggestedModels: string[];
+  tierHint?: string;
+  keyless?: boolean;
+  keyPrefixes?: string[];
+  aliases?: string[];
   isCustom?: boolean;
 }
 
@@ -35,6 +54,7 @@ export interface SavedProviderConfig {
   name?: string;
   protocol?: ApiProviderProtocol;
   isCustom?: boolean;
+  enabled?: boolean;
   apiKey?: string;
   baseUrl?: string;
   models?: string[];
@@ -49,7 +69,13 @@ export interface ProviderPublicState {
   protocol: ApiProviderProtocol;
   baseUrl: string;
   defaultBaseUrl: string;
+  docsUrl: string;
+  tierHint?: string;
+  keyless?: boolean;
+  keyPrefixes?: string[];
+  aliases?: string[];
   hasKey: boolean;
+  configured: boolean;
   keyHint: string;
   models: string[];
   suggestedModels: string[];
@@ -68,7 +94,10 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     defaultBaseUrl: "https://api.anthropic.com/v1",
     envVar: "ANTHROPIC_API_KEY",
     keyPlaceholder: "sk-ant-...",
-    docsUrl: "https://console.anthropic.com/",
+    docsUrl: "https://console.anthropic.com/settings/keys",
+    tierHint: "API key",
+    keyPrefixes: ["sk-ant-"],
+    aliases: ["claude", "anthropic", "sonnet", "opus"],
     suggestedModels: [
       "claude-sonnet-4-20250514",
       "claude-opus-4-20250514",
@@ -82,8 +111,11 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     protocol: "openai",
     defaultBaseUrl: "https://api.openai.com/v1",
     envVar: "OPENAI_API_KEY",
-    keyPlaceholder: "sk-...",
+    keyPlaceholder: "sk-proj-...",
     docsUrl: "https://platform.openai.com/api-keys",
+    tierHint: "API key",
+    keyPrefixes: ["sk-proj-", "sk-svcacct-"],
+    aliases: ["chatgpt", "gpt", "gpt-4o", "o3", "o4"],
     suggestedModels: ["gpt-4.1", "gpt-4o", "gpt-4o-mini", "o3-mini", "o4-mini"],
   },
   {
@@ -94,6 +126,9 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     envVar: "OPENROUTER_API_KEY",
     keyPlaceholder: "sk-or-v1-...",
     docsUrl: "https://openrouter.ai/keys",
+    tierHint: "Free models + paid",
+    keyPrefixes: ["sk-or-v1-", "sk-or-"],
+    aliases: ["or", "router", "free"],
     suggestedModels: [
       "anthropic/claude-sonnet-4",
       "openai/gpt-4.1",
@@ -104,23 +139,16 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
   },
   {
     id: "gemini",
-    name: "Google Gemini",
+    name: "Google AI Studio (Gemini)",
     protocol: "gemini",
     defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta",
     envVar: "GEMINI_API_KEY",
     keyPlaceholder: "AIza...",
     docsUrl: "https://aistudio.google.com/apikey",
+    tierHint: "Free tier",
+    keyPrefixes: ["AIza"],
+    aliases: ["google", "aistudio", "gemini"],
     suggestedModels: ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash"],
-  },
-  {
-    id: "deepseek",
-    name: "DeepSeek",
-    protocol: "openai",
-    defaultBaseUrl: "https://api.deepseek.com/v1",
-    envVar: "DEEPSEEK_API_KEY",
-    keyPlaceholder: "sk-...",
-    docsUrl: "https://platform.deepseek.com/api_keys",
-    suggestedModels: ["deepseek-chat", "deepseek-reasoner"],
   },
   {
     id: "groq",
@@ -130,7 +158,52 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     envVar: "GROQ_API_KEY",
     keyPlaceholder: "gsk_...",
     docsUrl: "https://console.groq.com/keys",
+    tierHint: "Free tier · fast",
+    keyPrefixes: ["gsk_"],
+    aliases: ["groq", "llama", "fast"],
     suggestedModels: ["llama-3.3-70b-versatile", "qwen-qwq-32b", "mixtral-8x7b-32768"],
+  },
+  {
+    id: "cerebras",
+    name: "Cerebras",
+    protocol: "openai",
+    defaultBaseUrl: "https://api.cerebras.ai/v1",
+    envVar: "CEREBRAS_API_KEY",
+    keyPlaceholder: "csk-...",
+    docsUrl: "https://cloud.cerebras.ai",
+    tierHint: "Free tier · ultra-fast",
+    keyPrefixes: ["csk-"],
+    aliases: ["cerebras", "wafer", "fast"],
+    suggestedModels: ["llama-3.3-70b", "qwen-3-32b", "llama3.1-8b"],
+  },
+  {
+    id: "nvidia",
+    name: "NVIDIA NIM",
+    protocol: "openai",
+    defaultBaseUrl: "https://integrate.api.nvidia.com/v1",
+    envVar: "NVIDIA_API_KEY",
+    keyPlaceholder: "nvapi-...",
+    docsUrl: "https://build.nvidia.com/settings/api-keys",
+    tierHint: "Free credits",
+    keyPrefixes: ["nvapi-"],
+    aliases: ["nvidia", "nim", "nemotron"],
+    suggestedModels: [
+      "meta/llama-3.3-70b-instruct",
+      "deepseek-ai/deepseek-r1",
+      "nvidia/llama-3.1-nemotron-70b-instruct",
+    ],
+  },
+  {
+    id: "deepseek",
+    name: "DeepSeek",
+    protocol: "openai",
+    defaultBaseUrl: "https://api.deepseek.com/v1",
+    envVar: "DEEPSEEK_API_KEY",
+    keyPlaceholder: "sk-...",
+    docsUrl: "https://platform.deepseek.com/api_keys",
+    tierHint: "API key",
+    aliases: ["deepseek", "r1", "v3"],
+    suggestedModels: ["deepseek-chat", "deepseek-reasoner"],
   },
   {
     id: "xai",
@@ -140,6 +213,9 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     envVar: "XAI_API_KEY",
     keyPlaceholder: "xai-...",
     docsUrl: "https://console.x.ai/",
+    tierHint: "API key",
+    keyPrefixes: ["xai-"],
+    aliases: ["grok", "xai", "twitter"],
     suggestedModels: ["grok-3", "grok-3-mini", "grok-2-latest"],
   },
   {
@@ -150,7 +226,63 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     envVar: "MISTRAL_API_KEY",
     keyPlaceholder: "...",
     docsUrl: "https://console.mistral.ai/api-keys/",
+    tierHint: "Free tier",
+    aliases: ["mistral", "codestral", "devstral"],
     suggestedModels: ["mistral-large-latest", "codestral-latest", "mistral-small-latest"],
+  },
+  {
+    id: "cohere",
+    name: "Cohere",
+    protocol: "openai",
+    defaultBaseUrl: "https://api.cohere.ai/compatibility/v1",
+    envVar: "COHERE_API_KEY",
+    keyPlaceholder: "...",
+    docsUrl: "https://dashboard.cohere.com/api-keys",
+    tierHint: "Free trial key",
+    aliases: ["cohere", "command-r", "command-a"],
+    suggestedModels: ["command-a-03-2025", "command-r-plus", "command-r"],
+  },
+  {
+    id: "huggingface",
+    name: "HuggingFace Router",
+    protocol: "openai",
+    defaultBaseUrl: "https://router.huggingface.co/v1",
+    envVar: "HF_TOKEN",
+    keyPlaceholder: "hf_...",
+    docsUrl: "https://huggingface.co/settings/tokens",
+    tierHint: "Free tier",
+    keyPrefixes: ["hf_"],
+    aliases: ["hf", "huggingface", "hugging face"],
+    suggestedModels: [
+      "meta-llama/Llama-3.3-70B-Instruct",
+      "Qwen/Qwen2.5-Coder-32B-Instruct",
+      "deepseek-ai/DeepSeek-R1",
+    ],
+  },
+  {
+    id: "github-models",
+    name: "GitHub Models",
+    protocol: "openai",
+    defaultBaseUrl: "https://models.inference.ai.azure.com",
+    envVar: "GITHUB_TOKEN",
+    keyPlaceholder: "ghp_... or github_pat_...",
+    docsUrl: "https://github.com/settings/tokens",
+    tierHint: "Free with GitHub PAT",
+    keyPrefixes: ["ghp_", "github_pat_"],
+    aliases: ["github", "azure", "gh"],
+    suggestedModels: ["gpt-4o", "gpt-4o-mini", "DeepSeek-R1", "Llama-3.3-70B-Instruct"],
+  },
+  {
+    id: "sambanova",
+    name: "SambaNova Cloud",
+    protocol: "openai",
+    defaultBaseUrl: "https://api.sambanova.ai/v1",
+    envVar: "SAMBANOVA_API_KEY",
+    keyPlaceholder: "...",
+    docsUrl: "https://cloud.sambanova.ai/apis",
+    tierHint: "Free tier · fast",
+    aliases: ["sambanova", "samba"],
+    suggestedModels: ["Meta-Llama-3.3-70B-Instruct", "DeepSeek-R1", "Qwen2.5-Coder-32B-Instruct"],
   },
   {
     id: "together",
@@ -160,6 +292,8 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     envVar: "TOGETHER_API_KEY",
     keyPlaceholder: "...",
     docsUrl: "https://api.together.xyz/settings/api-keys",
+    tierHint: "API key",
+    aliases: ["together"],
     suggestedModels: [
       "meta-llama/Llama-3.3-70B-Instruct-Turbo",
       "Qwen/Qwen2.5-Coder-32B-Instruct",
@@ -174,10 +308,126 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     envVar: "FIREWORKS_API_KEY",
     keyPlaceholder: "fw_...",
     docsUrl: "https://fireworks.ai/account/api-keys",
+    tierHint: "API key",
+    keyPrefixes: ["fw_"],
+    aliases: ["fireworks"],
     suggestedModels: [
       "accounts/fireworks/models/deepseek-v3",
       "accounts/fireworks/models/llama-v3p3-70b-instruct",
     ],
+  },
+  {
+    id: "siliconflow",
+    name: "SiliconFlow",
+    protocol: "openai",
+    defaultBaseUrl: "https://api.siliconflow.cn/v1",
+    envVar: "SILICONFLOW_API_KEY",
+    keyPlaceholder: "sk-...",
+    docsUrl: "https://siliconflow.com",
+    tierHint: "Free tier",
+    aliases: ["siliconflow", "sf"],
+    suggestedModels: ["deepseek-ai/DeepSeek-V3", "Qwen/Qwen2.5-Coder-32B-Instruct"],
+  },
+  {
+    id: "perplexity",
+    name: "Perplexity",
+    protocol: "openai",
+    defaultBaseUrl: "https://api.perplexity.ai",
+    envVar: "PERPLEXITY_API_KEY",
+    keyPlaceholder: "pplx-...",
+    docsUrl: "https://www.perplexity.ai/settings/api",
+    tierHint: "Web search models",
+    keyPrefixes: ["pplx-"],
+    aliases: ["perplexity", "sonar"],
+    suggestedModels: ["sonar-pro", "sonar", "sonar-reasoning-pro"],
+  },
+  {
+    id: "zhipu",
+    name: "Zhipu AI (Z.ai / GLM)",
+    protocol: "openai",
+    defaultBaseUrl: "https://open.bigmodel.cn/api/paas/v4",
+    envVar: "ZHIPU_API_KEY",
+    keyPlaceholder: "...",
+    docsUrl: "https://z.ai/manage-apikey/apikey-list",
+    tierHint: "Free GLM-4-Flash",
+    aliases: ["zhipu", "zai", "z.ai", "glm"],
+    suggestedModels: ["glm-4-flash", "glm-4-plus"],
+  },
+  {
+    id: "moonshot",
+    name: "Moonshot AI (Kimi)",
+    protocol: "openai",
+    defaultBaseUrl: "https://api.moonshot.ai/v1",
+    envVar: "MOONSHOT_API_KEY",
+    keyPlaceholder: "sk-...",
+    docsUrl: "https://platform.moonshot.ai/console/api-keys",
+    tierHint: "API key",
+    aliases: ["kimi", "moonshot"],
+    suggestedModels: ["kimi-k2-0711-preview", "moonshot-v1-128k"],
+  },
+  {
+    id: "qwen",
+    name: "Qwen / DashScope",
+    protocol: "openai",
+    defaultBaseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    envVar: "DASHSCOPE_API_KEY",
+    keyPlaceholder: "sk-...",
+    docsUrl: "https://dashscope.console.aliyun.com/apiKey",
+    tierHint: "Free quota",
+    aliases: ["qwen", "alibaba", "dashscope"],
+    suggestedModels: ["qwen-max", "qwen-plus", "qwen-coder-plus"],
+  },
+  {
+    id: "requesty",
+    name: "Requesty",
+    protocol: "openai",
+    defaultBaseUrl: "https://router.requesty.ai/v1",
+    envVar: "REQUESTY_API_KEY",
+    keyPlaceholder: "rqsty-...",
+    docsUrl: "https://www.requesty.ai",
+    tierHint: "Free router key",
+    keyPrefixes: ["rqsty-"],
+    aliases: ["requesty", "router"],
+    suggestedModels: ["openai/gpt-4o", "anthropic/claude-sonnet-4"],
+  },
+  {
+    id: "pollinations",
+    name: "Pollinations",
+    protocol: "openai",
+    defaultBaseUrl: "https://text.pollinations.ai/openai",
+    envVar: "POLLINATIONS_API_KEY",
+    keyPlaceholder: "Optional — works without a key",
+    docsUrl: "https://enter.pollinations.ai",
+    tierHint: "No key needed",
+    keyless: true,
+    aliases: ["pollinations", "free", "keyless"],
+    suggestedModels: ["openai", "mistral", "deepseek"],
+  },
+  {
+    id: "ovh",
+    name: "OVH AI Endpoints",
+    protocol: "openai",
+    defaultBaseUrl: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+    envVar: "OVH_AI_ENDPOINTS_ACCESS_TOKEN",
+    keyPlaceholder: "Optional — works without a key",
+    docsUrl: "https://endpoints.ai.cloud.ovh.net",
+    tierHint: "No key needed",
+    keyless: true,
+    aliases: ["ovh", "free", "keyless"],
+    suggestedModels: ["Meta-Llama-3_3-70B-Instruct", "Qwen2.5-Coder-32B-Instruct"],
+  },
+  {
+    id: "llm7",
+    name: "LLM7",
+    protocol: "openai",
+    defaultBaseUrl: "https://api.llm7.io/v1",
+    envVar: "LLM7_API_KEY",
+    keyPlaceholder: "Optional — works without a key",
+    docsUrl: "https://llm7.io",
+    tierHint: "No key needed",
+    keyless: true,
+    aliases: ["llm7", "free", "keyless"],
+    suggestedModels: ["gpt-4.1-mini", "deepseek-r1"],
   },
   {
     id: "custom",
@@ -187,9 +437,25 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     envVar: "CUSTOM_OPENAI_API_KEY",
     keyPlaceholder: "sk-... (optional for local)",
     docsUrl: "",
+    tierHint: "Custom URL",
+    keyless: true,
+    aliases: ["custom", "local", "vllm", "litellm", "llama.cpp"],
     suggestedModels: [],
+    isCustom: true,
   },
 ];
+
+export function detectProviderFromKey(apiKey: string): BuiltInApiProviderId | undefined {
+  const clean = apiKey.trim();
+  if (!clean) return undefined;
+  for (const preset of API_PROVIDER_PRESETS) {
+    if (!preset.keyPrefixes?.length) continue;
+    if (preset.keyPrefixes.some((pfx) => clean.startsWith(pfx))) {
+      return preset.id as BuiltInApiProviderId;
+    }
+  }
+  return undefined;
+}
 
 function maskKey(key: string): string {
   if (!key) return "";
@@ -295,6 +561,7 @@ export class ProviderKeyStore {
       name,
       protocol,
       isCustom: true,
+      enabled: true,
       baseUrl,
     };
     if (input.apiKey?.trim()) next.apiKey = input.apiKey.trim();
@@ -353,11 +620,17 @@ export class ProviderKeyStore {
     }
     if (patch.clearKey) {
       delete next.apiKey;
+      next.enabled = false;
       next.lastStatus = undefined;
       next.lastError = undefined;
       next.models = undefined;
-    } else if (patch.apiKey !== undefined && patch.apiKey.trim()) {
-      next.apiKey = patch.apiKey.trim();
+    } else {
+      if (patch.apiKey !== undefined && patch.apiKey.trim()) {
+        next.apiKey = patch.apiKey.trim();
+      }
+      if (next.apiKey || preset.keyless || preset.isCustom) {
+        next.enabled = true;
+      }
     }
     if (patch.baseUrl !== undefined) {
       next.baseUrl = patch.baseUrl.trim().replace(/\/+$/, "") || undefined;
@@ -385,13 +658,21 @@ export class ProviderKeyStore {
     const list: ProviderPublicState[] = API_PROVIDER_PRESETS.map((preset) => {
       const saved = all[preset.id];
       const effectiveKey = saved?.apiKey || process.env[preset.envVar] || "";
+      const hasKey = Boolean(effectiveKey);
+      const configured = hasKey || Boolean(saved?.enabled) || saved?.lastStatus === "connected";
       return {
         id: preset.id,
         name: saved?.name || preset.name,
         protocol: saved?.protocol || preset.protocol,
         baseUrl: saved?.baseUrl || preset.defaultBaseUrl,
         defaultBaseUrl: preset.defaultBaseUrl,
-        hasKey: Boolean(effectiveKey),
+        docsUrl: preset.docsUrl,
+        tierHint: preset.tierHint,
+        keyless: Boolean(preset.keyless),
+        keyPrefixes: preset.keyPrefixes,
+        aliases: preset.aliases,
+        hasKey,
+        configured,
         keyHint: maskKey(effectiveKey),
         models: saved?.models?.length ? saved.models : preset.suggestedModels,
         suggestedModels: preset.suggestedModels,
@@ -412,7 +693,11 @@ export class ProviderKeyStore {
         protocol: saved.protocol || "openai",
         baseUrl: saved.baseUrl || "http://127.0.0.1:8000/v1",
         defaultBaseUrl: saved.baseUrl || "http://127.0.0.1:8000/v1",
+        docsUrl: "",
+        tierHint: "Custom endpoint",
+        keyless: true,
         hasKey: Boolean(effectiveKey),
+        configured: true,
         keyHint: maskKey(effectiveKey),
         models: saved.models?.length ? saved.models : [],
         suggestedModels: [],
@@ -463,8 +748,9 @@ export class ProviderKeyStore {
     const fetchFn = override?.fetchImpl ?? globalThis.fetch;
     const started = Date.now();
     const isCustom = cleanId === "custom" || Boolean(preset.isCustom);
+    const isKeyless = Boolean(preset.keyless) || isCustom;
 
-    if (!apiKey && !isCustom) {
+    if (!apiKey && !isKeyless) {
       return {
         ok: false,
         latencyMs: 0,
