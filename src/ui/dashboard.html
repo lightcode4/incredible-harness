@@ -3102,8 +3102,8 @@
       <section id="view-git" class="view">
         <div class="page"><div class="page-wrap">
           <div class="page-head">
-            <div><h1>Git &amp; Shell</h1><p>Inspect diffs, draft AI commits, and run workspace commands.</p></div>
-            <div style="display:flex;gap:8px;align-items:center"><span class="tag green" id="gitBranch">...</span><button class="btn" id="refreshGitBtn">Refresh</button></div>
+            <div><h1>Git &amp; Shell</h1><p>Inspect diffs, review changes by severity, draft AI commits, and run workspace commands.</p></div>
+            <div style="display:flex;gap:8px;align-items:center"><span class="tag green" id="gitBranch">...</span><button class="btn primary" id="reviewChangesBtn">Review Changes</button><button class="btn" id="refreshGitBtn">Refresh</button></div>
           </div>
 
           <!-- Clean GitHub Connect Card (One-Click Code Authorization) -->
@@ -3185,6 +3185,14 @@
               </div>
               <div id="wtList" style="display:flex;flex-direction:column;gap:5px;font-family:var(--mono);font-size:11px"></div>
             </div>
+          </div>
+
+          <div id="gitReviewCard" class="card" style="display:none;margin-bottom:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+              <strong>Severity-Ranked Code Review</strong>
+              <span id="gitReviewSummary" style="font-size:11.5px;color:var(--text-3)"></span>
+            </div>
+            <div id="gitReviewList" style="display:flex;flex-direction:column;gap:6px"></div>
           </div>
 
           <div class="sec-lbl">Diff</div>
@@ -7834,6 +7842,36 @@ async function loadGit() {
   }
 }
 document.getElementById("refreshGitBtn").onclick = loadGit;
+document.getElementById("reviewChangesBtn").onclick = async () => {
+  const btn = document.getElementById("reviewChangesBtn");
+  btn.disabled = true; btn.textContent = "Reviewing…";
+  try {
+    const r = await fetch("/api/git/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(x => x.json());
+    const card = document.getElementById("gitReviewCard");
+    card.style.display = "block";
+    document.getElementById("gitReviewSummary").textContent = r.summary || r.error || "";
+    const listEl = document.getElementById("gitReviewList");
+    if (!r.findings?.length) {
+      listEl.innerHTML = '<div style="font-size:12px;color:var(--text-2)">No severity findings in current diff.</div>';
+    } else {
+      const sevColor = s => s === "critical" || s === "high" ? "red" : s === "medium" ? "amber" : "green";
+      listEl.innerHTML = r.findings.map(f =>
+        '<div style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:12px">' +
+          '<div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">' +
+            '<span class="tag ' + sevColor(f.severity) + '" style="text-transform:uppercase;font-size:10px">' + esc(f.severity) + '</span>' +
+            '<strong>' + esc(f.title) + '</strong>' +
+            '<span class="mono" style="margin-left:auto;font-size:11px;color:var(--text-3)">' + esc(f.file + (f.line ? ":" + f.line : "")) + '</span>' +
+          '</div>' +
+          '<div style="color:var(--text-2)">' + esc(f.detail) + '</div>' +
+          (f.snippet ? '<pre class="mono" style="margin:5px 0 0;padding:4px 7px;background:var(--bg);border-radius:5px;font-size:11px;overflow:auto">' + esc(f.snippet) + '</pre>' : '') +
+          '<div style="color:var(--text-3);margin-top:4px;font-size:11.5px">Fix: ' + esc(f.suggestion) + '</div>' +
+        '</div>'
+      ).join("");
+    }
+  } finally {
+    btn.disabled = false; btn.textContent = "Review Changes";
+  }
+};
 document.getElementById("gitCheckoutBtn").onclick = async () => {
   const name = document.getElementById("gitBranchSelect").value;
   if (!name) return;

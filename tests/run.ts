@@ -1,5 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import { McpStdioClient } from "../src/agent/mcp.ts";
 import {
   AgentHarness,
@@ -35,6 +36,7 @@ import {
   applySelectedDiffHunks,
   buildEnrichedSystemPrompt,
   codeIntelTool,
+  codeReviewTool,
   compareBaseline,
   computeUnifiedDiff,
   createBackgroundTools,
@@ -70,6 +72,7 @@ import {
   gitListBranches,
   gitListWorktrees,
   gitRemoveWorktree,
+  reviewGitChanges,
   installGalleryConnector,
   installGallerySkill,
   installMarketplacePlugin,
@@ -81,7 +84,9 @@ import {
   parsePageRange,
   parsePromptToolCalls,
   previewToolEditDiff,
+  readArchiveTool,
   readDocumentTool,
+  readMediaTool,
   readPdfTool,
   renderBanner,
   resolveCuratedOrUrl,
@@ -1743,6 +1748,254 @@ export async function runAllTests(filter?: string): Promise<number> {
         const restored = await cp.restore(checkpointId);
         expect(restored.restoredFiles).toBeGreaterThan(0);
         expect(await readFile(path.join(dir, "calc.js"), "utf8")).toBe("console.log(2 + 2);\n");
+      });
+    });
+
+    test("Universal file reader handles images (with vision attachment), tar.gz archives, WAV audio, and bg_monitor watches background jobs", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        // 1) Minimal valid 16x12 PNG header
+        const png = Buffer.alloc(33);
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png, 0);
+        png.writeUInt32BE(13, 8);
+        png.write("IHDR", 12, "ascii");
+        png.writeUInt32BE(16, 16);
+        png.writeUInt32BE(12, 20);
+        await writeFile(path.join(dir, "mock.png"), png);
+
+        // 2) Minimal valid POSIX TAR + .tar.gz archive containing hello.txt
+        const fileData = Buffer.from("hello from archive\n", "utf8");
+        const header = Buffer.alloc(512);
+        header.write("docs/hello.txt", 0, "utf8");
+        header.write("0000644\0", 100, "ascii");
+        header.write("0000000\0", 108, "ascii");
+        header.write("0000000\0", 116, "ascii");
+        header.write(fileData.length.toString(8).padStart(11, "0") + "\0", 124, "ascii");
+        header.write("00000000000\0", 136, "ascii");
+        header.write("        ", 148, "ascii");
+        header.write("0", 156, "ascii");
+        header.write("ustar\0", 257, "ascii");
+        let chksum = 0;
+        for (let i = 0; i < 512; i++) chksum += header[i]!;
+        header.write(chksum.toString(8).padStart(6, "0") + "\0 ", 148, "ascii");
+        const paddedData = Buffer.alloc(512);
+        fileData.copy(paddedData, 0);
+        const tarBuf = Buffer.concat([header, paddedData, Buffer.alloc(1024)]);
+        await writeFile(path.join(dir, "bundle.tar.gz"), gzipSync(tarBuf));
+
+        // 3) Minimal valid WAV (44100 Hz, 2ch, 16-bit, 1.0s dataSize = 176400 bytes)
+        const wav = Buffer.alloc(44);
+        wav.write("RIFF", 0, "ascii");
+        wav.writeUInt32LE(36 + 176400, 4);
+        wav.write("WAVE", 8, "ascii");
+        wav.write("fmt ", 12, "ascii");
+        wav.writeUInt32LE(16, 16);
+        wav.writeUInt16LE(1, 20);
+        wav.writeUInt16LE(2, 22);
+        wav.writeUInt32LE(44100, 24);
+        wav.writeUInt32LE(176400, 28);
+        wav.writeUInt16LE(4, 32);
+        wav.writeUInt16LE(16, 34);
+        wav.write("data", 36, "ascii");
+        wav.writeUInt32LE(176400, 40);
+        await writeFile(path.join(dir, "clip.wav"), wav);
+
+        const bg = new BackgroundProcessManager();
+        const reg = new ToolRegistry()
+          .registerAll(createBuiltinTools())
+          .register(readArchiveTool)
+          .register(readMediaTool)
+          .registerAll(createBackgroundTools(bg));
+        const ctx = { workspaceDir: dir, sessionId: "u1", depth: 0, emit: () => {} };
+
+        const imgRes = await reg.execute("read_file", { path: "mock.png" }, ctx);
+        expect(imgRes.isError).toBeFalsy();
+        expect(imgRes.content).toContain("16x12");
+        expect((imgRes.metadata?.attachment as { mimeType?: string })?.mimeType).toBe("image/png");
+
+        const arcList = await reg.execute("read_file", { path: "bundle.tar.gz" }, ctx);
+        expect(arcList.isError).toBeFalsy();
+        expect(arcList.content).toContain("docs/hello.txt");
+
+        const arcEntry = await reg.execute("read_archive", { path: "bundle.tar.gz", entry: "docs/hello.txt" }, ctx);
+        expect(arcEntry.isError).toBeFalsy();
+        expect(arcEntry.content).toContain("hello from archive");
+
+        const wavRes = await reg.execute("read_file", { path: "clip.wav" }, ctx);
+        expect(wavRes.isError).toBeFalsy();
+        expect(wavRes.content).toContain("44100 Hz");
+        expect(wavRes.content).toContain("duration 1s");
+
+        // 4) bg_monitor waits for readiness pattern on a real background command
+        const started = await reg.execute(
+          "run_background",
+          { command: `${process.execPath} -e "setTimeout(()=>console.log('SERVER_READY_999'),80);setTimeout(()=>{},4000)"` },
+          ctx,
+        );
+        const id = (started.metadata?.process as { id: string }).id;
+        try {
+          const mon = await reg.execute(
+            "bg_monitor",
+            { id, waitForPattern: "SERVER_READY_\\d+", timeoutMs: 4000 },
+            ctx,
+          );
+          expect(mon.isError).toBeFalsy();
+          expect(mon.content).toContain("pattern_matched");
+          expect(mon.content).toContain("SERVER_READY_999");
+        } finally {
+          bg.stopAll();
+        }
+      });
+    });
+
+    test("Specialized subagents (explore, plan, fork, worktree) enforce read-only, clone parent context, and isolate git worktrees", async () => {
+      await withTempWorkspace({ "app.ts": "export const v = 1;\n" }, async (dir) => {
+        await runWorkspaceCommand(dir, "git init -b main");
+        await runWorkspaceCommand(dir, 'git config user.email "t@test.local"');
+        await runWorkspaceCommand(dir, 'git config user.name "Test"');
+        await runWorkspaceCommand(dir, "git add . && git commit -m init");
+
+        const seenForkPrompts: string[] = [];
+        const baseTools = new ToolRegistry().registerAll(createBuiltinTools());
+        let parentRef: AgentHarness | null = null;
+        const subTool = createSubagentTool({
+          parentTools: baseTools,
+          getParentMessages: () => parentRef?.getMessages() ?? [],
+          createProvider: (role) => {
+            if (role === "explore") {
+              return new MockProvider([
+                { content: "", toolCalls: [{ id: "e1", name: "write_file", arguments: { path: "app.ts", content: "hacked" } }] },
+                { content: "Explore found app.ts (read-only)." },
+              ]);
+            }
+            if (role === "fork") {
+              return new MockProvider((req) => {
+                seenForkPrompts.push(req.messages.map((m) => m.content).join(" | "));
+                return { content: "Fork recalled SECRET_PROJECT_CODE_77." };
+              });
+            }
+            return new MockProvider([
+              { content: "", toolCalls: [{ id: "w1", name: "edit_file", arguments: { path: "app.ts", target: "v = 1", replacement: "v = 99" } }] },
+              { content: "Updated app.ts inside isolated worktree." },
+            ]);
+          },
+        });
+        baseTools.register(subTool);
+
+        const parentProvider = new MockProvider([
+          { content: "Remembering SECRET_PROJECT_CODE_77." },
+          { content: "", toolCalls: [{ id: "f1", name: "spawn_subagent", arguments: { role: "fork", agentType: "fork", task: "What code did we discuss?" } }] },
+          { content: "Fork confirmed." },
+        ]);
+        const parent = new AgentHarness({
+          provider: parentProvider,
+          workspaceDir: dir,
+          tools: baseTools,
+          permissions: PermissionPresets.allowAll(),
+        });
+        parentRef = parent;
+
+        // 1) Seed parent conversation, then spawn fork subagent -> must inherit conversation history
+        await parent.run("Remember SECRET_PROJECT_CODE_77 for later.");
+        await parent.run("Ask a fork subagent what code we discussed.");
+        expect(seenForkPrompts[0] ?? "").toContain("SECRET_PROJECT_CODE_77");
+
+        // 2) Explore subagent blocks write_file automatically (readOnly default)
+        const exploreRes = await baseTools.execute(
+          "spawn_subagent",
+          { role: "explore", agentType: "explore", task: "Inspect app.ts" },
+          { workspaceDir: dir, sessionId: "s-exp", depth: 0, emit: () => {} },
+        );
+        expect(exploreRes.isError).toBeFalsy();
+        expect(await readFile(path.join(dir, "app.ts"), "utf8")).toContain("v = 1");
+
+        // 3) General-purpose subagent with worktree=true edits isolated branch without touching main checkout
+        const wtRes = await baseTools.execute(
+          "spawn_subagent",
+          { role: "general-purpose", agentType: "general-purpose", task: "Bump v to 99", worktree: true, branch: "sub/test-wt" },
+          { workspaceDir: dir, sessionId: "s-wt", depth: 0, emit: () => {} },
+        );
+        expect(wtRes.isError).toBeFalsy();
+        const wtPath = String((wtRes.metadata as { worktreePath?: string })?.worktreePath ?? "");
+        expect(wtPath.length).toBeGreaterThan(0);
+        expect(await readFile(path.join(wtPath, "app.ts"), "utf8")).toContain("v = 99");
+        expect(await readFile(path.join(dir, "app.ts"), "utf8")).toContain("v = 1");
+        await gitRemoveWorktree(dir, wtPath);
+      });
+    });
+
+    test("reviewGitChanges and code_review tool rank findings by severity (critical -> high -> medium -> low) and redact secrets", async () => {
+      await withTempWorkspace({ "service.ts": "export function run() { return 1; }\n" }, async (dir) => {
+        await runWorkspaceCommand(dir, "git init -b main");
+        await runWorkspaceCommand(dir, 'git config user.email "t@test.local"');
+        await runWorkspaceCommand(dir, 'git config user.name "Test"');
+        await runWorkspaceCommand(dir, "git add . && git commit -m init");
+
+        // Introduce low, medium, high, and critical issues in reverse order to test severity sorting
+        await writeFile(
+          path.join(dir, "service.ts"),
+          [
+            "export function run(x: string) {",
+            "  console.log(x); // TODO clean up",
+            "  debugger;",
+            "  try { document.body.innerHTML = x; } catch {}",
+            '  const key = "sk-syntheticreviewtoken1234567890";',
+            "  return eval(x);",
+            "}",
+          ].join("\n") + "\n",
+          "utf8",
+        );
+
+        const report = await reviewGitChanges(dir);
+        expect(report.counts.critical).toBeGreaterThan(1);
+        expect(report.counts.high).toBeGreaterThan(1);
+        expect(report.counts.medium).toBeGreaterThan(0);
+        expect(report.counts.low).toBeGreaterThan(0);
+        // Critical findings must appear strictly before high/medium/low
+        expect(report.findings[0]?.severity).toBe("critical");
+        expect(report.findings[report.findings.length - 1]?.severity).toBe("low");
+        const secret = report.findings.find((f) => f.ruleId === "CR-001");
+        expect(secret?.snippet).toContain("REDACTED");
+
+        const reg = new ToolRegistry().register(codeReviewTool);
+        const toolRes = await reg.execute("code_review", {}, { workspaceDir: dir, sessionId: "cr1", depth: 0, emit: () => {} });
+        expect(toolRes.isError).toBeFalsy();
+        expect(toolRes.content).toContain("[CRITICAL]");
+        expect(toolRes.content).toContain("service.ts");
+      });
+    });
+
+    test("Safe delete (delete_file) moves files to _to_delete/ by default and blocks permanent deletion without approval", async () => {
+      await withTempWorkspace({ "notes/draft.txt": "keep me safe\n", "temp.txt": "bye\n" }, async (dir) => {
+        const reg = new ToolRegistry().registerAll(createBuiltinTools());
+        const ctx = { workspaceDir: dir, sessionId: "sd1", depth: 0, emit: () => {} };
+
+        // 1) Default safe delete moves to _to_delete/ instead of destroying data
+        const safeRes = await reg.execute("delete_file", { path: "notes/draft.txt" }, ctx);
+        expect(safeRes.isError).toBeFalsy();
+        const movedTo = String((safeRes.metadata as { movedTo?: string })?.movedTo ?? "");
+        expect(movedTo).toContain("_to_delete/");
+        expect(await readFile(path.join(dir, movedTo), "utf8")).toBe("keep me safe\n");
+
+        // 2) In ask mode without approval, permanent delete is blocked by PermissionEngine
+        const perms = new PermissionEngine({
+          defaultAction: "ask",
+          prompter: async () => false,
+        });
+        const check = await perms.check({
+          toolName: "delete_file",
+          args: { path: "temp.txt", permanent: true },
+          readOnly: false,
+          dangerous: true,
+          workspaceDir: dir,
+        });
+        expect(check.allowed).toBe(false);
+        expect(await readFile(path.join(dir, "temp.txt"), "utf8")).toBe("bye\n");
+
+        // 3) Rejects workspace root or path-traversal deletion
+        const rootRes = await reg.execute("delete_file", { path: "." }, ctx);
+        expect(rootRes.isError).toBe(true);
+        const escRes = await reg.execute("delete_file", { path: "../outside.txt" }, ctx);
+        expect(escRes.isError).toBe(true);
       });
     });
   });

@@ -1,9 +1,18 @@
 import { exec } from "node:child_process";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { computeUnifiedDiff } from "../checkpoint.ts";
 import { runPostEditDiagnostics } from "../diagnostics.ts";
-import { extractOfficeDocument, isOfficeDocumentPath } from "./documents.ts";
+import {
+  buildImageReadResult,
+  extractOfficeDocument,
+  inspectArchiveBuffer,
+  inspectAudioVideoFile,
+  isArchivePath,
+  isAudioVideoPath,
+  isImagePath,
+  isOfficeDocumentPath,
+} from "./documents.ts";
 import { extractPdfPages } from "./pdf.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
 
@@ -63,6 +72,20 @@ export const readFileTool: ToolDefinition<{
         content: `Document "${args.path}":\n\n${docText.slice(0, 20_000)}`,
         metadata: { chars: docText.length },
       };
+    }
+    if (isImagePath(args.path)) {
+      const buf = await readFile(abs);
+      return buildImageReadResult(args.path, buf);
+    }
+    if (isArchivePath(args.path)) {
+      const buf = await readFile(abs);
+      const out = inspectArchiveBuffer(args.path, buf);
+      return { content: out.summary, metadata: { entryCount: out.entryCount, entries: out.entries.slice(0, 100) } };
+    }
+    if (isAudioVideoPath(args.path)) {
+      const buf = await readFile(abs);
+      const out = await inspectAudioVideoFile(args.path, abs, buf);
+      return { content: out.summary, metadata: out.metadata };
     }
     const text = await readFile(abs, "utf8");
     const lines = text.split("\n");
@@ -501,11 +524,54 @@ export const runShellTool: ToolDefinition<{ command: string; timeoutMs?: number 
   },
 };
 
+export const deleteFileTool: ToolDefinition<{ path: string; permanent?: boolean }> = {
+  name: "delete_file",
+  description:
+    "Safely delete a file inside the workspace. By default (permanent=false), moves the file into `_to_delete/` so nothing is lost. Only permanently removes the file when permanent=true and approved.",
+  readOnly: false,
+  dangerous: true,
+  parameters: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "Relative workspace path to delete." },
+      permanent: {
+        type: "boolean",
+        description: "If true (requires approval), permanently remove instead of moving to `_to_delete/`.",
+      },
+    },
+    required: ["path"],
+  },
+  async execute(args, ctx) {
+    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const root = path.resolve(ctx.workspaceDir);
+    if (abs === root) {
+      return { content: "Refusing to delete workspace root directory.", isError: true };
+    }
+    const rel = path.relative(root, abs);
+    if (args.permanent) {
+      await rm(abs, { recursive: true, force: false });
+      return {
+        content: `Permanently deleted "${rel}".`,
+        metadata: { path: rel, mode: "permanent" },
+      };
+    }
+    const trashRel = path.join("_to_delete", `${Date.now()}_${rel}`);
+    const trashAbs = resolveSafePath(ctx.workspaceDir, trashRel);
+    await mkdir(path.dirname(trashAbs), { recursive: true });
+    await rename(abs, trashAbs);
+    return {
+      content: `Safe-deleted "${rel}" -> moved to "${trashRel}" (reversible).`,
+      metadata: { path: rel, movedTo: trashRel, mode: "trash" },
+    };
+  },
+};
+
 export function createBuiltinTools(): ToolDefinition[] {
   return [
     readFileTool as ToolDefinition,
     writeFileTool as ToolDefinition,
     editFileTool as ToolDefinition,
+    deleteFileTool as ToolDefinition,
     listDirTool as ToolDefinition,
     runShellTool as ToolDefinition,
     multiEditFileTool as ToolDefinition,

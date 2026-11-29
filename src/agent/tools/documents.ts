@@ -1,8 +1,9 @@
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { inflateRawSync } from "node:zlib";
+import { gunzipSync, inflateRawSync } from "node:zlib";
 import { resolveSafePath } from "./builtins.ts";
-import type { ToolDefinition } from "../types.ts";
+import type { ImageAttachment, ToolDefinition } from "../types.ts";
 
 /**
  * Zero-dependency pure-TypeScript ZIP archive reader using built-in `node:zlib`.
@@ -224,5 +225,328 @@ export const readDocumentTool: ToolDefinition<{ path: string; maxChars?: number 
       content: `Document "${args.path}":\n\n${text.slice(0, limit)}${text.length > limit ? "\n... [truncated]" : ""}`,
       metadata: { chars: text.length },
     };
+  },
+};
+
+/* ── Archives (.zip, .tar, .tar.gz, .tgz, .gz) ──────────────────────── */
+
+export function isArchivePath(filePath: string): boolean {
+  return /\.(zip|tar|tgz|tar\.gz|gz)$/i.test(filePath);
+}
+
+/** Zero-dependency POSIX/USTAR `.tar` reader. */
+export function readTarEntries(buf: Buffer): Map<string, Buffer> {
+  const entries = new Map<string, Buffer>();
+  let pos = 0;
+  while (pos + 512 <= buf.length) {
+    const header = buf.subarray(pos, pos + 512);
+    // Two consecutive zero blocks mark end-of-archive
+    let allZero = true;
+    for (let i = 0; i < 512; i++) {
+      if (header[i] !== 0) {
+        allZero = false;
+        break;
+      }
+    }
+    if (allZero) break;
+
+    const rawName = header.subarray(0, 100).toString("utf8").replace(/\0.*$/, "");
+    const rawPrefix = header.subarray(345, 500).toString("utf8").replace(/\0.*$/, "");
+    const fullName = rawPrefix ? `${rawPrefix}/${rawName}` : rawName;
+    const sizeOctal = header.subarray(124, 136).toString("utf8").replace(/\0.*$/, "").trim();
+    const size = parseInt(sizeOctal || "0", 8) || 0;
+    const typeFlag = String.fromCharCode(header[156] ?? 0);
+
+    pos += 512;
+    const dataEnd = Math.min(pos + size, buf.length);
+    if (fullName && (typeFlag === "0" || typeFlag === "\0" || typeFlag === "")) {
+      entries.set(fullName, Buffer.from(buf.subarray(pos, dataEnd)));
+    }
+    const blocks = Math.ceil(size / 512);
+    pos += blocks * 512;
+  }
+  return entries;
+}
+
+export function extractArchiveEntries(filePath: string, buf: Buffer): Map<string, Buffer> {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith(".zip")) return readZipEntries(buf);
+  if (lower.endsWith(".tar.gz") || lower.endsWith(".tgz")) {
+    return readTarEntries(gunzipSync(buf));
+  }
+  if (lower.endsWith(".tar")) return readTarEntries(buf);
+  if (lower.endsWith(".gz")) {
+    const innerName = path.basename(filePath).replace(/\.gz$/i, "") || "content";
+    const entries = new Map<string, Buffer>();
+    entries.set(innerName, gunzipSync(buf));
+    return entries;
+  }
+  return new Map();
+}
+
+export function inspectArchiveBuffer(
+  filePath: string,
+  buf: Buffer,
+  entryName?: string,
+  maxChars = 16_000,
+): { summary: string; entryCount: number; entries: Array<{ name: string; bytes: number }> } {
+  const map = extractArchiveEntries(filePath, buf);
+  const list = Array.from(map.entries()).map(([name, data]) => ({ name, bytes: data.byteLength }));
+  if (entryName) {
+    const exact = map.get(entryName) ?? map.get(entryName.replace(/^\.?\//, ""));
+    if (!exact) {
+      return {
+        summary: `Entry "${entryName}" not found in "${filePath}". Available (${list.length}):\n${list.slice(0, 60).map((e) => `  ${e.name} (${e.bytes} B)`).join("\n")}`,
+        entryCount: list.length,
+        entries: list,
+      };
+    }
+    const text = exact.toString("utf8");
+    return {
+      summary: `Archive "${filePath}" -> ${entryName} (${exact.byteLength} bytes):\n\n${text.slice(0, maxChars)}${text.length > maxChars ? "\n... [truncated]" : ""}`,
+      entryCount: list.length,
+      entries: list,
+    };
+  }
+  const listing = list
+    .slice(0, 200)
+    .map((e) => `  ${e.name} (${e.bytes} B)`)
+    .join("\n");
+  return {
+    summary: `Archive "${filePath}" (${list.length} file(s), ${buf.byteLength} bytes):\n${listing || "  (empty archive)"}${list.length > 200 ? `\n  ... (+${list.length - 200} more)` : ""}\n\nTip: call read_archive with entry="<path>" to read a specific file inside.`,
+    entryCount: list.length,
+    entries: list,
+  };
+}
+
+export const readArchiveTool: ToolDefinition<{
+  path: string;
+  entry?: string;
+  maxChars?: number;
+}> = {
+  name: "read_archive",
+  description:
+    "List entries inside a .zip, .tar, .tar.gz, .tgz, or .gz archive, or read a specific file entry from it (zero external dependencies).",
+  readOnly: true,
+  parameters: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "Workspace path to the archive." },
+      entry: { type: "string", description: "Optional entry path inside the archive to read." },
+      maxChars: { type: "integer", description: "Max characters when reading an entry (default 16000)." },
+    },
+    required: ["path"],
+  },
+  async execute(args, ctx) {
+    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const buf = await readFile(abs);
+    const out = inspectArchiveBuffer(args.path, buf, args.entry, Math.min(args.maxChars ?? 16_000, 64_000));
+    return { content: out.summary, metadata: { entryCount: out.entryCount, entries: out.entries.slice(0, 100) } };
+  },
+};
+
+/* ── Images (.png, .jpg, .jpeg, .webp, .gif, .bmp) ──────────────────── */
+
+export function isImagePath(filePath: string): boolean {
+  return /\.(png|jpe?g|webp|gif|bmp)$/i.test(filePath);
+}
+
+export function detectImageMetadata(
+  filePath: string,
+  buf: Buffer,
+): { mimeType: string; width?: number; height?: number; bytes: number } {
+  const ext = path.extname(filePath).toLowerCase();
+  const mimeMap: Record<string, string> = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".bmp": "image/bmp",
+  };
+  let mimeType = mimeMap[ext] ?? "application/octet-stream";
+  let width: number | undefined;
+  let height: number | undefined;
+
+  // PNG: 8-byte signature + IHDR width/height at offsets 16..24
+  if (buf.length >= 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    mimeType = "image/png";
+    width = buf.readUInt32BE(16);
+    height = buf.readUInt32BE(20);
+  } else if (buf.length >= 10 && buf.subarray(0, 3).toString("ascii") === "GIF") {
+    mimeType = "image/gif";
+    width = buf.readUInt16LE(6);
+    height = buf.readUInt16LE(8);
+  } else if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    mimeType = "image/jpeg";
+    let offset = 2;
+    while (offset + 9 < buf.length) {
+      if (buf[offset] !== 0xff) break;
+      const marker = buf[offset + 1]!;
+      const len = buf.readUInt16BE(offset + 2);
+      if (marker >= 0xc0 && marker <= 0xc3 && offset + 9 < buf.length) {
+        height = buf.readUInt16BE(offset + 5);
+        width = buf.readUInt16BE(offset + 7);
+        break;
+      }
+      if (len < 2) break;
+      offset += 2 + len;
+    }
+  } else if (buf.length >= 26 && buf.subarray(0, 2).toString("ascii") === "BM") {
+    mimeType = "image/bmp";
+    width = buf.readInt32LE(18);
+    height = Math.abs(buf.readInt32LE(22));
+  }
+  return { mimeType, width, height, bytes: buf.byteLength };
+}
+
+export function buildImageReadResult(
+  filePath: string,
+  buf: Buffer,
+): { content: string; metadata: Record<string, unknown> } {
+  const info = detectImageMetadata(filePath, buf);
+  const dims = info.width && info.height ? `${info.width}x${info.height}` : "unknown dimensions";
+  const attachment: ImageAttachment | undefined =
+    buf.byteLength <= 10 * 1024 * 1024
+      ? {
+          kind: "image",
+          mimeType: info.mimeType,
+          dataBase64: buf.toString("base64"),
+          name: filePath,
+        }
+      : undefined;
+  return {
+    content: `Image "${filePath}" (${info.mimeType}, ${dims}, ${info.bytes} bytes)${attachment ? " — attached for visual inspection." : " — too large (>10MB) to attach inline."}`,
+    metadata: { ...info, attachment },
+  };
+}
+
+/* ── Audio & Video (.wav, .mp3, .m4a, .ogg, .flac, .aac, .mp4, .mov, .webm, .mkv) ── */
+
+export function isAudioVideoPath(filePath: string): boolean {
+  return /\.(wav|mp3|m4a|ogg|flac|aac|mp4|mov|webm|mkv)$/i.test(filePath);
+}
+
+function runProbeCmd(cmd: string, args: string[]): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 5_000, maxBuffer: 512 * 1024 }, (err, stdout) => {
+      if (err || !stdout.trim()) resolve(null);
+      else resolve(stdout.trim());
+    });
+  });
+}
+
+export async function inspectAudioVideoFile(
+  filePath: string,
+  absPath: string,
+  buf: Buffer,
+): Promise<{ summary: string; metadata: Record<string, unknown> }> {
+  const ext = path.extname(filePath).toLowerCase();
+  const isVideo = /\.(mp4|mov|webm|mkv)$/i.test(ext);
+  const kind = isVideo ? "Video" : "Audio";
+  const meta: Record<string, unknown> = { kind: kind.toLowerCase(), ext, bytes: buf.byteLength };
+  const details: string[] = [`${kind} "${filePath}" (${ext.slice(1).toUpperCase()}, ${buf.byteLength} bytes)`];
+
+  // Zero-dependency WAV (RIFF/WAVE) header parser
+  if (
+    buf.length >= 44 &&
+    buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buf.subarray(8, 12).toString("ascii") === "WAVE"
+  ) {
+    let pos = 12;
+    let channels = 0;
+    let sampleRate = 0;
+    let bitsPerSample = 0;
+    let dataSize = 0;
+    while (pos + 8 <= buf.length) {
+      const chunkId = buf.subarray(pos, pos + 4).toString("ascii");
+      const chunkSize = buf.readUInt32LE(pos + 4);
+      if (chunkId === "fmt " && pos + 24 <= buf.length) {
+        channels = buf.readUInt16LE(pos + 10);
+        sampleRate = buf.readUInt32LE(pos + 12);
+        bitsPerSample = buf.readUInt16LE(pos + 22);
+      } else if (chunkId === "data") {
+        dataSize = chunkSize;
+      }
+      pos += 8 + chunkSize + (chunkSize % 2);
+    }
+    if (sampleRate > 0 && channels > 0 && bitsPerSample > 0) {
+      const bytesPerSec = sampleRate * channels * (bitsPerSample / 8);
+      const durationSec = bytesPerSec > 0 ? Number((dataSize / bytesPerSec).toFixed(3)) : 0;
+      meta.channels = channels;
+      meta.sampleRate = sampleRate;
+      meta.bitsPerSample = bitsPerSample;
+      meta.durationSec = durationSec;
+      details.push(`WAV PCM: ${sampleRate} Hz, ${channels} ch, ${bitsPerSample}-bit, duration ${durationSec}s`);
+    }
+  } else if (buf.length >= 12 && buf.subarray(4, 8).toString("ascii") === "ftyp") {
+    const brand = buf.subarray(8, 12).toString("ascii").trim();
+    meta.containerBrand = brand;
+    details.push(`ISO BMFF container (brand: ${brand})`);
+  } else if (buf.length >= 4 && buf.subarray(0, 4).toString("ascii") === "fLaC") {
+    meta.codec = "flac";
+    details.push("FLAC lossless audio stream");
+  } else if (buf.length >= 4 && buf.subarray(0, 4).toString("ascii") === "OggS") {
+    meta.codec = "ogg";
+    details.push("Ogg container stream");
+  } else if (buf.length >= 3 && buf.subarray(0, 3).toString("ascii") === "ID3") {
+    meta.codec = "mp3";
+    details.push("MP3 audio with ID3 tag");
+  }
+
+  // Optional native OS / ffprobe enrichment (non-fatal if absent)
+  const ffprobeOut = await runProbeCmd("ffprobe", [
+    "-v",
+    "error",
+    "-show_entries",
+    "format=duration,bit_rate,format_name:stream=codec_type,codec_name,width,height,sample_rate,channels",
+    "-of",
+    "json",
+    absPath,
+  ]);
+  if (ffprobeOut) {
+    try {
+      const parsed = JSON.parse(ffprobeOut) as { format?: Record<string, unknown>; streams?: Array<Record<string, unknown>> };
+      meta.ffprobe = parsed;
+      if (parsed.format?.duration) details.push(`Duration: ${Number(parsed.format.duration).toFixed(2)}s`);
+      for (const s of parsed.streams ?? []) {
+        if (s.codec_type === "video") details.push(`Video stream: ${s.codec_name} ${s.width}x${s.height}`);
+        if (s.codec_type === "audio") details.push(`Audio stream: ${s.codec_name} ${s.sample_rate}Hz ${s.channels}ch`);
+      }
+    } catch {}
+  } else if (!isVideo && process.platform === "darwin" && !meta.durationSec) {
+    const af = await runProbeCmd("afinfo", [absPath]);
+    if (af) {
+      const lines = af.split("\n").filter((l) => /duration|bit rate|data format/i.test(l)).slice(0, 4);
+      if (lines.length) details.push(lines.join("\n"));
+    }
+  }
+
+  return { summary: details.join("\n"), metadata: meta };
+}
+
+export const readMediaTool: ToolDefinition<{ path: string }> = {
+  name: "read_media",
+  description:
+    "Inspect an image (.png, .jpg, .webp, .gif, .bmp) with visual attachment for vision models, or inspect audio/video (.wav, .mp3, .m4a, .flac, .ogg, .mp4, .mov, .webm, .mkv) metadata.",
+  readOnly: true,
+  parameters: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "Workspace path to the image, audio, or video file." },
+    },
+    required: ["path"],
+  },
+  async execute(args, ctx) {
+    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const buf = await readFile(abs);
+    if (isImagePath(args.path)) {
+      return buildImageReadResult(args.path, buf);
+    }
+    if (isAudioVideoPath(args.path)) {
+      const out = await inspectAudioVideoFile(args.path, abs, buf);
+      return { content: out.summary, metadata: out.metadata };
+    }
+    return { content: `Unsupported media file type: ${args.path}`, isError: true };
   },
 };

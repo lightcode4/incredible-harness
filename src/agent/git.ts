@@ -1,6 +1,6 @@
 import { exec, execFile } from "node:child_process";
 import path from "node:path";
-import type { LLMProvider } from "./types.ts";
+import type { LLMProvider, ToolDefinition } from "./types.ts";
 
 export interface GitCommitSummary {
   hash: string;
@@ -324,3 +324,272 @@ export function runWorkspaceCommand(
     );
   });
 }
+
+/* ── Severity-Ranked Code Review ────────────────────────────────────── */
+
+export type ReviewSeverity = "critical" | "high" | "medium" | "low" | "info";
+
+export interface CodeReviewFinding {
+  severity: ReviewSeverity;
+  file: string;
+  line?: number;
+  ruleId: string;
+  title: string;
+  detail: string;
+  snippet?: string;
+  suggestion: string;
+}
+
+export interface CodeReviewReport {
+  branch: string;
+  baseRef?: string;
+  changedFiles: string[];
+  addedLines: number;
+  removedLines: number;
+  counts: Record<ReviewSeverity, number>;
+  findings: CodeReviewFinding[];
+  summary: string;
+}
+
+const SEVERITY_RANK: Record<ReviewSeverity, number> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+  info: 4,
+};
+
+interface DiffRule {
+  id: string;
+  severity: ReviewSeverity;
+  pattern: RegExp;
+  title: string;
+  detail: string;
+  suggestion: string;
+  redact?: boolean;
+}
+
+const CODE_REVIEW_RULES: DiffRule[] = [
+  {
+    id: "CR-001",
+    severity: "critical",
+    pattern: /(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/,
+    title: "Hard-coded secret or private key in diff",
+    detail: "A secret token, API key, or private key was added to tracked code.",
+    suggestion: "Remove the secret immediately, rotate it if exposed, and load from environment variables or a secret store.",
+    redact: true,
+  },
+  {
+    id: "CR-002",
+    severity: "critical",
+    pattern: /\b(?:eval\s*\(|new\s+Function\s*\()/,
+    title: "Dynamic code execution (eval / new Function)",
+    detail: "Executing dynamic strings as code risks remote code execution if untrusted input reaches it.",
+    suggestion: "Replace with a safe parser, explicit dispatch table, or JSON.parse.",
+  },
+  {
+    id: "CR-003",
+    severity: "critical",
+    pattern: /rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0/,
+    title: "TLS certificate verification disabled",
+    detail: "Disabling TLS verification exposes HTTPS connections to man-in-the-middle interception.",
+    suggestion: "Remove rejectUnauthorized: false and configure trusted CA certificates instead.",
+  },
+  {
+    id: "CR-004",
+    severity: "high",
+    pattern: /\.innerHTML\s*=|dangerouslySetInnerHTML/,
+    title: "Unescaped HTML injection sink",
+    detail: "Direct innerHTML / dangerouslySetInnerHTML assignment can introduce XSS if input is not sanitized.",
+    suggestion: "Use textContent, DOM element creation, or a strict HTML sanitizer.",
+  },
+  {
+    id: "CR-005",
+    severity: "high",
+    pattern: /(?:SELECT|INSERT|UPDATE|DELETE)\b[^`'";\n]*\$\{/i,
+    title: "Possible SQL injection via template interpolation",
+    detail: "Interpolating variables directly into a SQL string can allow SQL injection.",
+    suggestion: "Use parameterized queries / prepared statements instead of string interpolation.",
+  },
+  {
+    id: "CR-006",
+    severity: "high",
+    pattern: /catch\s*(?:\([^)]*\))?\s*\{\s*\}/,
+    title: "Empty catch block silently swallows errors",
+    detail: "Swallowing exceptions without handling or logging hides failures and complicates debugging.",
+    suggestion: "Handle the expected error explicitly or log/rethrow unexpected failures.",
+  },
+  {
+    id: "CR-007",
+    severity: "medium",
+    pattern: /@ts-ignore|@ts-nocheck/,
+    title: "TypeScript safety check suppressed",
+    detail: "Suppressing type checks can mask real null/type bugs at runtime.",
+    suggestion: "Fix the underlying type mismatch or narrow with a runtime guard instead of @ts-ignore.",
+  },
+  {
+    id: "CR-008",
+    severity: "medium",
+    pattern: /\bdebugger\b/,
+    title: "Leftover debugger statement",
+    detail: "A debugger breakpoint statement was introduced in the diff.",
+    suggestion: "Remove the debugger statement before merging.",
+  },
+  {
+    id: "CR-009",
+    severity: "low",
+    pattern: /\b(?:TODO|FIXME|HACK|XXX)\b/,
+    title: "Unresolved TODO / FIXME marker added",
+    detail: "New code introduces an unfinished TODO/FIXME note.",
+    suggestion: "Resolve before merge or track with a linked issue.",
+  },
+  {
+    id: "CR-010",
+    severity: "low",
+    pattern: /\bconsole\.log\s*\(/,
+    title: "Debug console.log added",
+    detail: "Temporary console.log statements can clutter production logs.",
+    suggestion: "Remove debug logging or replace with structured logger if intentional.",
+  },
+];
+
+function redactSnippet(line: string, redact?: boolean): string {
+  const trimmed = line.trim().slice(0, 140);
+  if (!redact) return trimmed;
+  return trimmed.replace(/(sk-[A-Za-z0-9_-]{4})[A-Za-z0-9_-]+/g, "$1***REDACTED***")
+    .replace(/(ghp_[A-Za-z0-9]{4})[A-Za-z0-9]+/g, "$1***REDACTED***")
+    .replace(/(AKIA[0-9A-Z]{4})[0-9A-Z]+/g, "$1***REDACTED***");
+}
+
+/**
+ * Reviews uncommitted workspace changes (or diff against `baseRef`) and returns
+ * severity-ranked findings (`critical` -> `high` -> `medium` -> `low` -> `info`).
+ */
+export async function reviewGitChanges(
+  workspaceDir: string,
+  opts?: { baseRef?: string },
+): Promise<CodeReviewReport> {
+  const cwd = path.resolve(workspaceDir);
+  const status = await getGitStatus(cwd);
+  let diffText = "";
+  if (opts?.baseRef?.trim()) {
+    const res = await execGit(cwd, ["diff", "--unified=0", `${opts.baseRef.trim()}...HEAD`]);
+    diffText = res.stdout;
+  } else {
+    const unstaged = await execGit(cwd, ["diff", "--unified=0"]);
+    const staged = await execGit(cwd, ["diff", "--cached", "--unified=0"]);
+    diffText = [staged.stdout, unstaged.stdout].filter(Boolean).join("\n");
+  }
+
+  const findings: CodeReviewFinding[] = [];
+  const changedFilesSet = new Set<string>();
+  const addedPerFile = new Map<string, number>();
+  let currentFile = "";
+  let currentLine = 0;
+  let addedLines = 0;
+  let removedLines = 0;
+
+  for (const rawLine of diffText.split("\n")) {
+    if (rawLine.startsWith("+++ b/")) {
+      currentFile = rawLine.slice(6).trim();
+      if (currentFile) changedFilesSet.add(currentFile);
+      continue;
+    }
+    if (rawLine.startsWith("@@ ")) {
+      const m = rawLine.match(/\+(\d+)/);
+      currentLine = m ? Number(m[1]) : 1;
+      continue;
+    }
+    if (rawLine.startsWith("+") && !rawLine.startsWith("+++")) {
+      const code = rawLine.slice(1);
+      addedLines++;
+      if (currentFile) {
+        addedPerFile.set(currentFile, (addedPerFile.get(currentFile) ?? 0) + 1);
+      }
+      for (const rule of CODE_REVIEW_RULES) {
+        if (rule.pattern.test(code)) {
+          findings.push({
+            severity: rule.severity,
+            file: currentFile || "(unknown)",
+            line: currentLine,
+            ruleId: rule.id,
+            title: rule.title,
+            detail: rule.detail,
+            snippet: redactSnippet(code, rule.redact),
+            suggestion: rule.suggestion,
+          });
+        }
+      }
+      currentLine++;
+    } else if (rawLine.startsWith("-") && !rawLine.startsWith("---")) {
+      removedLines++;
+    }
+  }
+
+  for (const [file, count] of addedPerFile.entries()) {
+    if (count > 400) {
+      findings.push({
+        severity: "medium",
+        file,
+        ruleId: "CR-SIZE",
+        title: `Large diff in single file (+${count} lines)`,
+        detail: `${file} adds ${count} lines in a single change, increasing review risk.`,
+        suggestion: "Consider splitting into smaller, focused commits or modules.",
+      });
+    }
+  }
+
+  findings.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+  const counts: Record<ReviewSeverity, number> = {
+    critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+    info: 0,
+  };
+  for (const f of findings) counts[f.severity]++;
+
+  const changedFiles = Array.from(changedFilesSet);
+  const summary =
+    changedFiles.length === 0
+      ? "No diff changes to review."
+      : `Reviewed ${changedFiles.length} file(s) (+${addedLines}/-${removedLines}): ${counts.critical} critical, ${counts.high} high, ${counts.medium} medium, ${counts.low} low.`;
+
+  return {
+    branch: status.branch,
+    baseRef: opts?.baseRef,
+    changedFiles,
+    addedLines,
+    removedLines,
+    counts,
+    findings,
+    summary,
+  };
+}
+
+export const codeReviewTool: ToolDefinition<{ baseRef?: string }> = {
+  name: "code_review",
+  description:
+    "Review current git changes (or diff against an optional baseRef) and report code/security findings ranked by severity (critical -> high -> medium -> low).",
+  readOnly: true,
+  parameters: {
+    type: "object",
+    properties: {
+      baseRef: { type: "string", description: "Optional git base branch/ref (e.g. 'main') to diff against HEAD." },
+    },
+  },
+  async execute(args, ctx) {
+    const report = await reviewGitChanges(ctx.workspaceDir, { baseRef: args.baseRef });
+    if (report.findings.length === 0) {
+      return { content: `${report.summary}\nNo issues found.`, metadata: { report } };
+    }
+    const lines = report.findings.map(
+      (f) =>
+        `[${f.severity.toUpperCase()}] ${f.file}${f.line ? `:${f.line}` : ""} (${f.ruleId}) — ${f.title}\n  ${f.detail}\n  Fix: ${f.suggestion}${f.snippet ? `\n  Code: ${f.snippet}` : ""}`,
+    );
+    return {
+      content: `${report.summary}\n\n${lines.join("\n\n")}`,
+      metadata: { report },
+    };
+  },
+};

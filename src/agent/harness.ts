@@ -43,6 +43,8 @@ export interface AgentHarnessOptions {
   maxTokens?: number;
   /** Optional reasoning/thinking effort ("low" | "medium" | "high" | "extra" | "max"). */
   effort?: "low" | "medium" | "high" | "extra" | "max";
+  /** Optional initial conversation messages (used by forked subagents). */
+  initialMessages?: Message[];
   /** Nesting depth for subagents (0 = root agent). */
   depth?: number;
 }
@@ -132,6 +134,9 @@ export class AgentHarness {
     this.effort = options.effort;
     this.parallelTools = options.parallelTools ?? true;
     this.depth = options.depth ?? 0;
+    if (options.initialMessages?.length) {
+      this.context.setMessages(options.initialMessages.map((m) => ({ ...m })));
+    }
 
     if (options.tools instanceof ToolRegistry) {
       this.tools = options.tools;
@@ -152,6 +157,11 @@ export class AgentHarness {
 
   setModel(model: string): void {
     this.model = model;
+  }
+
+  /** Return a snapshot of the conversation messages so far (used for forked subagents). */
+  getMessages(): Message[] {
+    return this.context.getMessages().map((m) => ({ ...m }));
   }
 
   /** Load prior messages from SessionStore into ContextManager to resume a session. */

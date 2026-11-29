@@ -42,6 +42,7 @@ import {
   applySelectedDiffHunks,
   buildEnrichedSystemPrompt,
   codeIntelTool,
+  codeReviewTool,
   configRulesToPermissionRules,
   createBackgroundTools,
   createBrowserTools,
@@ -72,6 +73,7 @@ import {
   gitListBranches,
   gitListWorktrees,
   gitRemoveWorktree,
+  reviewGitChanges,
   gitSwitchBranch,
   installGalleryConnector,
   installGallerySkill,
@@ -85,7 +87,9 @@ import {
   parseDiffHunks,
   previewToolEditDiff,
   probeLocalServers,
+  readArchiveTool,
   readDocumentTool,
+  readMediaTool,
   readPdfTool,
   resolveCuratedOrUrl,
   resolveSafePath,
@@ -2945,6 +2949,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "POST" && url.pathname === "/api/git/review") {
+        const body = await readJsonBody<{ baseRef?: string; workspaceDir?: string }>(req).catch(
+          () => ({} as { baseRef?: string; workspaceDir?: string }),
+        );
+        try {
+          const target = await resolveSessionWorkspace(body.workspaceDir);
+          sendJson(res, 200, await reviewGitChanges(target.dir, { baseRef: body.baseRef }));
+        } catch (err) {
+          sendJson(res, 403, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/terminal") {
         const body = await readJsonBody<{ command: string; timeoutMs?: number }>(req);
         if (!body.command?.trim()) {
@@ -3337,8 +3354,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             .registerAll(createRichMediaTools())
             .register(readPdfTool)
             .register(readDocumentTool)
+            .register(readArchiveTool)
+            .register(readMediaTool)
             .register(createTaskTool(taskTracker));
 
+          let activeHarness: AgentHarness | null = null;
           let mcpTools: ToolDefinition[] = [];
           if (workspaceMode === "code") {
             tools
@@ -3347,6 +3367,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               .registerAll(createBrowserTools(browser))
               .registerAll(createNotebookTools())
               .register(codeIntelTool)
+              .register(codeReviewTool)
               .register(createCodeSearchTool(codeIndex));
             mcpTools = await loadConnectedMcpTools(config.mcpServers);
             if (mcpTools.length > 0) {
@@ -3364,6 +3385,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 parentTools: tools,
                 model: config.subagentModel || undefined,
                 createProvider: () => provider,
+                getParentMessages: () => activeHarness?.getMessages() ?? [],
               }),
             );
           }
@@ -3487,6 +3509,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               },
             },
           });
+          activeHarness = harness;
           if (body.sessionId) await harness.resume();
 
           for await (const ev of harness.stream(body.prompt, {
