@@ -45,6 +45,8 @@ export interface ToolOutput {
 
 export interface ToolContext {
   workspaceDir: string;
+  /** Additional user-approved connected folders the agent may read/write inside. */
+  allowedDirs?: string[];
   sessionId: string;
   depth: number;
   signal?: AbortSignal;

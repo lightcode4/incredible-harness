@@ -469,3 +469,231 @@ export class GitHubAuthStore {
     }
   }
 }
+
+/* ── GitHub Pull Request Activity Watcher & Notifications ────────────── */
+
+export interface WatchedPr {
+  id: string;
+  repo: string;
+  number: number;
+  title?: string;
+  htmlUrl?: string;
+  state?: string;
+  merged?: boolean;
+  draft?: boolean;
+  headSha?: string;
+  commentsCount?: number;
+  reviewCommentsCount?: number;
+  reviewsCount?: number;
+  lastCheckedAt?: number;
+  addedAt: number;
+}
+
+export interface PrNotification {
+  id: string;
+  watchId: string;
+  repo: string;
+  number: number;
+  kind: "state_change" | "new_commit" | "new_comment" | "new_review";
+  summary: string;
+  htmlUrl?: string;
+  ts: number;
+}
+
+/**
+ * Watches GitHub Pull Requests (`owner/repo#123`) and emits structured activity notifications
+ * whenever PR state, commits, comments, or reviews change. Persisted in `.harness/pr-watches.json`.
+ */
+export class PrWatcher {
+  private readonly filePath: string;
+  private readonly auth: GitHubAuthStore;
+  private readonly apiBase: string;
+  private readonly fetchImpl: typeof fetch;
+  private readonly onNotification?: (n: PrNotification) => void;
+  private watches: WatchedPr[] = [];
+  private notifications: PrNotification[] = [];
+
+  constructor(opts: {
+    workspaceDir: string;
+    auth: GitHubAuthStore;
+    apiBase?: string;
+    fetchImpl?: typeof fetch;
+    onNotification?: (n: PrNotification) => void;
+  }) {
+    this.filePath = path.join(path.resolve(opts.workspaceDir), ".harness", "pr-watches.json");
+    this.auth = opts.auth;
+    this.apiBase = (opts.apiBase ?? "https://api.github.com").replace(/\/+$/, "");
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.onNotification = opts.onNotification;
+  }
+
+  async load(): Promise<void> {
+    try {
+      const raw = await readFile(this.filePath, "utf8");
+      const parsed = JSON.parse(raw) as { watches?: WatchedPr[]; notifications?: PrNotification[] };
+      this.watches = Array.isArray(parsed.watches) ? parsed.watches : [];
+      this.notifications = Array.isArray(parsed.notifications) ? parsed.notifications : [];
+    } catch {
+      this.watches = [];
+      this.notifications = [];
+    }
+  }
+
+  private async save(): Promise<void> {
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    await writeFile(
+      this.filePath,
+      JSON.stringify({ watches: this.watches, notifications: this.notifications.slice(0, 100) }, null, 2) + "\n",
+      "utf8",
+    );
+  }
+
+  listWatches(): WatchedPr[] {
+    return this.watches.map((w) => ({ ...w }));
+  }
+
+  listNotifications(): PrNotification[] {
+    return this.notifications.map((n) => ({ ...n }));
+  }
+
+  static parsePrRef(input: string): { repo: string; number: number } | null {
+    const s = input.trim();
+    const urlMatch = s.match(/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)/i);
+    if (urlMatch) return { repo: urlMatch[1]!, number: Number(urlMatch[2]) };
+    const hashMatch = s.match(/^([^/\s#]+\/[^/\s#]+)#(\d+)$/);
+    if (hashMatch) return { repo: hashMatch[1]!, number: Number(hashMatch[2]) };
+    return null;
+  }
+
+  async addWatch(refOrRepo: string, prNumber?: number): Promise<{ ok: boolean; watch?: WatchedPr; error?: string }> {
+    let repo = refOrRepo.trim();
+    let num = prNumber ?? 0;
+    if (!num) {
+      const parsed = PrWatcher.parsePrRef(refOrRepo);
+      if (!parsed) {
+        return { ok: false, error: "Pass 'owner/repo#123' or a GitHub PR URL." };
+      }
+      repo = parsed.repo;
+      num = parsed.number;
+    }
+    const id = `${repo.toLowerCase()}#${num}`;
+    const existing = this.watches.find((w) => w.id === id);
+    if (existing) return { ok: true, watch: existing };
+    const watch: WatchedPr = { id, repo, number: num, addedAt: Date.now() };
+    this.watches.push(watch);
+    await this.save();
+    await this.pollWatch(id).catch(() => {});
+    return { ok: true, watch: this.watches.find((w) => w.id === id) ?? watch };
+  }
+
+  async removeWatch(id: string): Promise<boolean> {
+    const before = this.watches.length;
+    this.watches = this.watches.filter((w) => w.id !== id);
+    if (this.watches.length !== before) {
+      await this.save();
+      return true;
+    }
+    return false;
+  }
+
+  private async headers(): Promise<Record<string, string>> {
+    const token = await this.auth.getToken();
+    return {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "LightCode4",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+  }
+
+  async pollWatch(id: string): Promise<{ ok: boolean; newNotifications: PrNotification[]; error?: string }> {
+    const watch = this.watches.find((w) => w.id === id);
+    if (!watch) return { ok: false, newNotifications: [], error: `Watch "${id}" not found.` };
+    const headers = await this.headers();
+    try {
+      const [prRes, revRes] = await Promise.all([
+        this.fetchImpl(`${this.apiBase}/repos/${watch.repo}/pulls/${watch.number}`, { headers }),
+        this.fetchImpl(`${this.apiBase}/repos/${watch.repo}/pulls/${watch.number}/reviews`, { headers }).catch(() => null),
+      ]);
+      if (!prRes.ok) {
+        return { ok: false, newNotifications: [], error: `GitHub API returned ${prRes.status} for ${watch.repo}#${watch.number}` };
+      }
+      const pr = (await prRes.json()) as {
+        title?: string;
+        html_url?: string;
+        state?: string;
+        merged?: boolean;
+        draft?: boolean;
+        comments?: number;
+        review_comments?: number;
+        head?: { sha?: string };
+      };
+      let reviewsCount = watch.reviewsCount ?? 0;
+      if (revRes && revRes.ok) {
+        const revs = (await revRes.json()) as unknown[];
+        if (Array.isArray(revs)) reviewsCount = revs.length;
+      }
+
+      const nextState = pr.merged ? "merged" : (pr.state ?? "open");
+      const nextSha = pr.head?.sha ?? "";
+      const nextComments = (pr.comments ?? 0) + (pr.review_comments ?? 0);
+      const emitted: PrNotification[] = [];
+
+      const pushNotif = (kind: PrNotification["kind"], summary: string) => {
+        const n: PrNotification = {
+          id: `prn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          watchId: watch.id,
+          repo: watch.repo,
+          number: watch.number,
+          kind,
+          summary,
+          htmlUrl: pr.html_url ?? watch.htmlUrl,
+          ts: Date.now(),
+        };
+        emitted.push(n);
+        this.notifications.unshift(n);
+        this.onNotification?.(n);
+      };
+
+      if (watch.lastCheckedAt) {
+        if (watch.state && watch.state !== nextState) {
+          pushNotif("state_change", `${watch.repo}#${watch.number} changed state: ${watch.state} -> ${nextState}`);
+        }
+        if (watch.headSha && nextSha && watch.headSha !== nextSha) {
+          pushNotif("new_commit", `${watch.repo}#${watch.number} received new commit ${nextSha.slice(0, 7)}`);
+        }
+        if (typeof watch.commentsCount === "number" && nextComments > watch.commentsCount) {
+          const delta = nextComments - watch.commentsCount;
+          pushNotif("new_comment", `${watch.repo}#${watch.number} has ${delta} new comment(s)`);
+        }
+        if (typeof watch.reviewsCount === "number" && reviewsCount > watch.reviewsCount) {
+          const delta = reviewsCount - watch.reviewsCount;
+          pushNotif("new_review", `${watch.repo}#${watch.number} received ${delta} new review(s)`);
+        }
+      }
+
+      watch.title = pr.title ?? watch.title;
+      watch.htmlUrl = pr.html_url ?? watch.htmlUrl;
+      watch.state = nextState;
+      watch.merged = Boolean(pr.merged);
+      watch.draft = Boolean(pr.draft);
+      watch.headSha = nextSha;
+      watch.commentsCount = nextComments;
+      watch.reviewCommentsCount = pr.review_comments ?? 0;
+      watch.reviewsCount = reviewsCount;
+      watch.lastCheckedAt = Date.now();
+      await this.save();
+      return { ok: true, newNotifications: emitted };
+    } catch (err) {
+      return { ok: false, newNotifications: [], error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async pollAll(): Promise<{ checked: number; newNotifications: PrNotification[] }> {
+    const all: PrNotification[] = [];
+    for (const w of this.watches) {
+      const r = await this.pollWatch(w.id);
+      all.push(...r.newNotifications);
+    }
+    return { checked: this.watches.length, newNotifications: all };
+  }
+}

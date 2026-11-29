@@ -3187,6 +3187,18 @@
             </div>
           </div>
 
+          <div class="card" style="margin-bottom:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+              <strong>Watched Pull Requests &amp; Notifications</strong>
+              <button class="btn" id="pollPrWatchBtn" style="padding:2px 8px;font-size:11px">Check Activity</button>
+            </div>
+            <div style="display:flex;gap:6px;margin-bottom:8px">
+              <input class="inp mono" id="prWatchInput" placeholder="owner/repo#123 or GitHub PR URL..." style="flex:1" />
+              <button class="btn primary" id="addPrWatchBtn">Watch PR</button>
+            </div>
+            <div id="prWatchList" style="display:flex;flex-direction:column;gap:5px;font-size:11.5px"></div>
+          </div>
+
           <div id="gitReviewCard" class="card" style="display:none;margin-bottom:12px">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
               <strong>Severity-Ranked Code Review</strong>
@@ -3490,8 +3502,14 @@
   <!-- Workspace Switcher -->
   <div class="modal-bg" id="wsBg"><div class="modal" style="padding:16px">
     <div style="font-weight:600;font-size:15px;margin-bottom:4px">Switch Workspace Folder</div>
-    <div style="font-size:11.5px;color:var(--text-3);margin-bottom:10px">Reads and edits stay strictly inside the active folder unless you switch or open a parallel git worktree.</div>
+    <div style="font-size:11.5px;color:var(--text-3);margin-bottom:10px">Reads and edits stay strictly inside the active folder (and any connected folders below).</div>
     <div style="display:flex;gap:8px;margin-bottom:10px"><input class="inp mono" id="wsInput" style="flex:1" placeholder="/path/to/project" /><button class="btn" id="wsBrowseBtn" type="button" title="Choose a folder">Browse…</button><button class="btn primary" id="wsGoBtn">Open</button></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px">
+      <span style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3)">Connected Extra Folders</span>
+      <button class="btn" id="addConnectedFolderBtn" type="button" style="padding:2px 8px;font-size:11px">+ Add Folder</button>
+    </div>
+    <div id="connectedFoldersList" style="display:flex;flex-direction:column;gap:4px;margin-bottom:10px"></div>
+    <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3);margin-bottom:6px">Recent Workspaces</div>
     <div id="recentWs" style="display:flex;flex-direction:column;gap:4px"></div>
   </div></div>
 
@@ -7985,7 +8003,46 @@ async function loadGit() {
       '</div>'
     ).join("") || '<span style="color:var(--text-3)">No worktrees.</span>';
   }
+  loadPrWatches();
 }
+
+async function loadPrWatches() {
+  const el = document.getElementById("prWatchList");
+  if (!el) return;
+  const d = await fetch("/api/github/watches").then(r => r.json()).catch(() => ({ watches: [], notifications: [] }));
+  const watches = d.watches || [];
+  const notifs = (d.notifications || []).slice(0, 5);
+  if (!watches.length) {
+    el.innerHTML = '<span style="color:var(--text-3)">No PRs watched yet. Enter owner/repo#123 above to watch PR activity.</span>';
+    return;
+  }
+  el.innerHTML = watches.map(w =>
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:5px 8px;border:1px solid var(--border);border-radius:7px">' +
+      '<span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(w.repo + "#" + w.number) + (w.title ? (" · " + esc(w.title)) : "") + '</span>' +
+      '<div style="display:flex;align-items:center;gap:6px">' +
+        '<span class="tag ' + (w.state === "merged" ? "green" : w.state === "closed" ? "red" : "amber") + '" style="font-size:10px">' + esc(w.state || "watching") + '</span>' +
+        '<button class="btn danger" style="padding:1px 6px;font-size:10px" onclick="removePrWatch(' + jarg(w.id) + ')">Unwatch</button>' +
+      '</div>' +
+    '</div>'
+  ).join("") + (notifs.length ? ('<div style="margin-top:4px;font-size:11px;color:var(--text-2)">' + notifs.map(n => '<div>• ' + esc(n.summary) + '</div>').join("") + '</div>') : "");
+}
+window.removePrWatch = async id => {
+  await fetch("/api/github/watches", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+  loadPrWatches();
+};
+document.getElementById("addPrWatchBtn").onclick = async () => {
+  const inp = document.getElementById("prWatchInput");
+  const ref = inp.value.trim(); if (!ref) return;
+  const r = await fetch("/api/github/watches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref }) }).then(x => x.json());
+  if (!r.ok && r.error) alert(r.error);
+  else { inp.value = ""; loadPrWatches(); }
+};
+document.getElementById("pollPrWatchBtn").onclick = async () => {
+  const btn = document.getElementById("pollPrWatchBtn");
+  btn.disabled = true; btn.textContent = "Checking…";
+  try { await fetch("/api/github/watches/poll", { method: "POST" }); await loadPrWatches(); }
+  finally { btn.disabled = false; btn.textContent = "Check Activity"; }
+};
 document.getElementById("refreshGitBtn").onclick = loadGit;
 document.getElementById("reviewChangesBtn").onclick = async () => {
   const btn = document.getElementById("reviewChangesBtn");
@@ -8464,9 +8521,38 @@ window.delMem = async k => { await fetch("/api/memory/" + encodeURIComponent(k),
 document.getElementById("refreshStudioBtn").onclick = loadStudio;
 
 /* Workspace Switcher & Command Palette */
+async function loadConnectedFolders() {
+  const el = document.getElementById("connectedFoldersList");
+  if (!el) return;
+  const d = await fetch("/api/workspace/folders").then(r => r.json()).catch(() => ({ connectedFolders: [] }));
+  const list = d.connectedFolders || [];
+  el.innerHTML = list.length
+    ? list.map(dir =>
+        '<div class="pal-row"><span style="font-family:var(--mono);font-size:11.5px;overflow:hidden;text-overflow:ellipsis">' + esc(dir) + '</span><button class="btn danger" style="padding:1px 6px;font-size:10px" onclick="removeConnectedFolder(' + jarg(dir) + ')">Remove</button></div>'
+      ).join("")
+    : '<div style="font-size:11.5px;color:var(--text-3);padding:2px 0">No extra folders connected.</div>';
+}
+window.removeConnectedFolder = async dir => {
+  await fetch("/api/workspace/folders", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir }) });
+  loadConnectedFolders();
+};
+document.getElementById("addConnectedFolderBtn").onclick = () => {
+  document.getElementById("wsBg").classList.remove("open");
+  openFsBrowser({
+    kind: "folder",
+    dir: state.workspaceDir,
+    title: "Connect Additional Folder",
+    onSelect: async dir => {
+      await fetch("/api/workspace/folders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir }) });
+      openWsModal();
+    },
+  });
+};
+
 function openWsModal() {
   document.getElementById("wsInput").value = state.workspaceDir;
   document.getElementById("recentWs").innerHTML = state.recentWs.map(d => '<div class="pal-row" onclick="doSwitchWs(' + jarg(d) + ')"><span style="font-family:var(--mono);font-size:12px">' + esc(d) + '</span><span class="kbd">Open</span></div>').join("");
+  loadConnectedFolders();
   document.getElementById("wsBg").classList.add("open");
 }
 window.doSwitchWs = async dir => {

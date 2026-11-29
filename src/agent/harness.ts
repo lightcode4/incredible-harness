@@ -24,6 +24,8 @@ export interface AgentHarnessOptions {
   model?: string;
   systemPrompt?: string;
   workspaceDir?: string;
+  /** Extra user-approved connected folders the agent may access alongside workspaceDir. */
+  allowedDirs?: string[];
   tools?: ToolRegistry | ToolDefinition[];
   /** Include built-in filesystem & shell tools when `tools` is omitted (default: true). */
   includeBuiltins?: boolean;
@@ -96,6 +98,7 @@ export function estimateUsageCostUsd(
 export class AgentHarness {
   readonly sessionId: string;
   readonly workspaceDir: string;
+  readonly allowedDirs: string[];
   readonly provider: LLMProvider;
   readonly tools: ToolRegistry;
   readonly permissions: PermissionEngine;
@@ -120,6 +123,7 @@ export class AgentHarness {
     this.model = options.model;
     this.systemPrompt = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
     this.workspaceDir = options.workspaceDir ?? process.cwd();
+    this.allowedDirs = (options.allowedDirs ?? []).map((d) => path.resolve(d));
     this.sessionId = options.sessionId ?? `sess_${randomUUID().slice(0, 8)}`;
     this.permissions = options.permissions ?? PermissionPresets.allowAll();
     this.context = options.context ?? new ContextManager();
@@ -440,6 +444,7 @@ export class AgentHarness {
         } else {
           output = await this.tools.execute(item.call.name, item.call.arguments, {
             workspaceDir: this.workspaceDir,
+            allowedDirs: this.allowedDirs.length ? this.allowedDirs : undefined,
             sessionId: this.sessionId,
             depth: this.depth,
             signal,

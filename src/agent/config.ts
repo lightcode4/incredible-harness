@@ -22,6 +22,10 @@ export interface HarnessConfig {
   replyLanguage?: string;
   responseStyle?: string;
   sandboxCommands?: boolean;
+  /** Whether shell commands may access the network when sandboxing is configured. */
+  allowShellNetwork?: boolean;
+  /** Extra user-approved folders on disk the agent may read/write alongside the active workspace. */
+  connectedFolders?: string[];
   /** When true, enforces defensive secure-coding posture across all harness sessions. */
   securityGuard?: boolean;
   thinkingEffort?: "low" | "medium" | "high" | "extra" | "max";

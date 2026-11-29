@@ -23,6 +23,7 @@ import {
   OllamaProvider,
   PermissionEngine,
   PermissionPresets,
+  PrWatcher,
   ProjectStore,
   PromptToolCallingAdapter,
   ProviderKeyStore,
@@ -1996,6 +1997,105 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(rootRes.isError).toBe(true);
         const escRes = await reg.execute("delete_file", { path: "../outside.txt" }, ctx);
         expect(escRes.isError).toBe(true);
+      });
+    });
+
+    test("PrWatcher watches GitHub PRs, persists state, and emits notifications on new comments, reviews, commits & state changes", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        let phase = 1;
+        const fakeFetch = (async (url: string | URL) => {
+          const u = String(url);
+          if (u.endsWith("/reviews")) {
+            const reviews = phase === 1 ? [{ id: 1 }] : [{ id: 1 }, { id: 2 }];
+            return new Response(JSON.stringify(reviews), { status: 200, headers: { "Content-Type": "application/json" } });
+          }
+          const pr =
+            phase === 1
+              ? {
+                  title: "Add PR watcher",
+                  html_url: "https://github.com/acme/app/pull/42",
+                  state: "open",
+                  merged: false,
+                  comments: 1,
+                  review_comments: 0,
+                  head: { sha: "aaaa1111" },
+                }
+              : {
+                  title: "Add PR watcher",
+                  html_url: "https://github.com/acme/app/pull/42",
+                  state: "closed",
+                  merged: true,
+                  comments: 3,
+                  review_comments: 1,
+                  head: { sha: "bbbb2222" },
+                };
+          return new Response(JSON.stringify(pr), { status: 200, headers: { "Content-Type": "application/json" } });
+        }) as typeof fetch;
+
+        const emitted: string[] = [];
+        const auth = new GitHubAuthStore(path.join(dir, ".harness", "gh-test.json"), fakeFetch);
+        const watcher = new PrWatcher({
+          workspaceDir: dir,
+          auth,
+          fetchImpl: fakeFetch,
+          onNotification: (n) => emitted.push(n.kind),
+        });
+        await watcher.load();
+
+        const added = await watcher.addWatch("acme/app#42");
+        expect(added.ok).toBe(true);
+        expect(added.watch?.state).toBe("open");
+        expect(emitted).toHaveLength(0);
+
+        // Phase 2: new commit + new comments + new review + merged state
+        phase = 2;
+        const polled = await watcher.pollAll();
+        expect(polled.checked).toBe(1);
+        expect(polled.newNotifications.length).toBe(4);
+        expect(emitted).toContain("state_change");
+        expect(emitted).toContain("new_commit");
+        expect(emitted).toContain("new_comment");
+        expect(emitted).toContain("new_review");
+
+        // Reload from disk -> persisted watches & notifications survive restart
+        const reloaded = new PrWatcher({ workspaceDir: dir, auth, fetchImpl: fakeFetch });
+        await reloaded.load();
+        expect(reloaded.listWatches()).toHaveLength(1);
+        expect(reloaded.listNotifications().length).toBe(4);
+        expect(await reloaded.removeWatch("acme/app#42")).toBe(true);
+        expect(reloaded.listWatches()).toHaveLength(0);
+      });
+    });
+
+    test("Connected folders (allowedDirs) allow read/write in user-approved extra folders while blocking unapproved folders", async () => {
+      await withTempWorkspace({ "main.txt": "main\n" }, async (wsDir) => {
+        await withTempWorkspace({ "shared.txt": "hello from connected folder\n" }, async (extraDir) => {
+          await withTempWorkspace({ "secret.txt": "blocked\n" }, async (blockedDir) => {
+            const reg = new ToolRegistry().registerAll(createBuiltinTools());
+            const ctx = {
+              workspaceDir: wsDir,
+              allowedDirs: [extraDir],
+              sessionId: "cf1",
+              depth: 0,
+              emit: () => {},
+            };
+
+            const okRead = await reg.execute("read_file", { path: path.join(extraDir, "shared.txt") }, ctx);
+            expect(okRead.isError).toBeFalsy();
+            expect(okRead.content).toContain("hello from connected folder");
+
+            const okWrite = await reg.execute(
+              "write_file",
+              { path: path.join(extraDir, "out.txt"), content: "written-ok\n" },
+              ctx,
+            );
+            expect(okWrite.isError).toBeFalsy();
+            expect(await readFile(path.join(extraDir, "out.txt"), "utf8")).toBe("written-ok\n");
+
+            const denied = await reg.execute("read_file", { path: path.join(blockedDir, "secret.txt") }, ctx);
+            expect(denied.isError).toBe(true);
+          });
+        });
       });
     });
   });

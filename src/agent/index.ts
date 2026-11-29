@@ -155,9 +155,12 @@ export {
 } from "./security-audit.ts";
 export {
   GitHubAuthStore,
+  PrWatcher,
   type GitHubUserProfile,
   type GitHubRepoSummary,
   type GitHubAuthStatus,
+  type WatchedPr,
+  type PrNotification,
 } from "./github.ts";
 export {
   AutomationEngine,

@@ -29,6 +29,7 @@ import {
   OpenAIProvider,
   PermissionEngine,
   PermissionPresets,
+  PrWatcher,
   ProjectStore,
   PromptToolCallingAdapter,
   ProviderKeyStore,
@@ -371,6 +372,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const lspManager = new LspManager(workspaceDir);
   const providerKeys = new ProviderKeyStore();
   const githubAuth = new GitHubAuthStore();
+  let prWatcher = new PrWatcher({
+    workspaceDir,
+    auth: githubAuth,
+    onNotification: (n) => {
+      pushActivity({
+        kind: "git",
+        title: `PR Activity: ${n.repo}#${n.number}`,
+        detail: n.summary,
+        status: "ok",
+      });
+    },
+  });
+  await prWatcher.load();
 
   // Warm MCP stdio tool pool so connected local MCP servers expose their tools directly to the coding agent loop
   const mcpPool = new Map<
@@ -593,6 +607,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     await codeIndex.load();
     automations = makeAutomations(workspaceDir);
     await automations.load();
+    prWatcher = new PrWatcher({
+      workspaceDir,
+      auth: githubAuth,
+      onNotification: (n) => {
+        pushActivity({
+          kind: "git",
+          title: `PR Activity: ${n.repo}#${n.number}`,
+          detail: n.summary,
+          status: "ok",
+        });
+      },
+    });
+    await prWatcher.load();
     terminal.switchWorkspace(workspaceDir);
     browser.setWorkspace(workspaceDir);
     return workspaceDir;
@@ -1937,6 +1964,49 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/workspace/folders") {
+        const { config } = await loadHarnessConfig(workspaceDir);
+        sendJson(res, 200, {
+          workspaceDir,
+          connectedFolders: config.connectedFolders ?? [],
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/workspace/folders") {
+        const body = await readJsonBody<{ dir?: string }>(req);
+        const raw = (body.dir ?? "").trim();
+        if (!raw) {
+          sendJson(res, 400, { ok: false, error: "Folder path is required" });
+          return;
+        }
+        const resolved = path.resolve(expandHome(raw));
+        try {
+          const st = await stat(resolved);
+          if (!st.isDirectory()) throw new Error("Not a directory");
+        } catch {
+          sendJson(res, 404, { ok: false, error: `Folder not found: ${resolved}` });
+          return;
+        }
+        const { config } = await loadHarnessConfig(workspaceDir);
+        const list = Array.from(new Set([...(config.connectedFolders ?? []), resolved]));
+        config.connectedFolders = list;
+        await writeFile(path.join(workspaceDir, "harness.config.json"), JSON.stringify(config, null, 2) + "\n", "utf8");
+        sendJson(res, 200, { ok: true, connectedFolders: list });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname === "/api/workspace/folders") {
+        const body = await readJsonBody<{ dir?: string }>(req);
+        const target = path.resolve(expandHome((body.dir ?? "").trim()));
+        const { config } = await loadHarnessConfig(workspaceDir);
+        const next = (config.connectedFolders ?? []).filter((d) => path.resolve(d) !== target);
+        config.connectedFolders = next;
+        await writeFile(path.join(workspaceDir, "harness.config.json"), JSON.stringify(config, null, 2) + "\n", "utf8");
+        sendJson(res, 200, { ok: true, connectedFolders: next });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/workspace/browse") {
         if (process.platform !== "darwin") {
           sendJson(res, 200, { ok: false, fallbackToModal: true, error: "Opened built-in folder browser." });
@@ -3069,6 +3139,46 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/github/watches") {
+        sendJson(res, 200, {
+          watches: prWatcher.listWatches(),
+          notifications: prWatcher.listNotifications(),
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/github/watches") {
+        const body = await readJsonBody<{ ref?: string; repo?: string; number?: number }>(req);
+        const resAdd = await prWatcher.addWatch(body.ref || body.repo || "", body.number);
+        sendJson(res, resAdd.ok ? 200 : 400, {
+          ...resAdd,
+          watches: prWatcher.listWatches(),
+          notifications: prWatcher.listNotifications(),
+        });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname === "/api/github/watches") {
+        const body = await readJsonBody<{ id?: string }>(req);
+        const removed = await prWatcher.removeWatch(body.id ?? "");
+        sendJson(res, 200, {
+          removed,
+          watches: prWatcher.listWatches(),
+          notifications: prWatcher.listNotifications(),
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/github/watches/poll") {
+        const polled = await prWatcher.pollAll();
+        sendJson(res, 200, {
+          ...polled,
+          watches: prWatcher.listWatches(),
+          notifications: prWatcher.listNotifications(),
+        });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/review") {
         const body = await readJsonBody<{ baseRef?: string; workspaceDir?: string }>(req).catch(
           () => ({} as { baseRef?: string; workspaceDir?: string }),
@@ -3537,10 +3647,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             ? await projectStore.buildPromptContext(body.projectId)
             : "";
 
+          const connectedFolders = config.connectedFolders ?? [];
+          const foldersContextLine = connectedFolders.length
+            ? `\nConnected additional folders you may also read/write inside: ${connectedFolders.map((d) => `\`${d}\``).join(", ")}.`
+            : "";
           const basePrompt =
             workspaceMode === "chat"
               ? "You are a helpful, clear AI assistant in Chat Mode (no local folder edits or shell). You can search the web (`web_search`/`fetch_url`), create interactive web/SVG/diagram/code Artifacts (`create_artifact`), build offline interactive ECharts (`create_chart` or ```echarts blocks), render Mermaid diagrams (```mermaid) and LaTeX math ($...$ / $$...$$), look up places on OpenStreetMap (`map_places`), generate images (`generate_image`), and read PDFs/DOCX/PPTX/XLSX."
-              : `You are a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder.${gitContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`task_write\`, \`remember\`/\`recall\`, \`run_background\`, \`browser_*\`, \`create_artifact\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.${mcpContextLine}`;
+              : `You are a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.${mcpContextLine}`;
 
           const guardAddendum = config.securityGuard
             ? `\n\n${DEFENSIVE_SECURITY_GUARD_INSTRUCTION}`
@@ -3557,6 +3671,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             effort: body.effort || config.thinkingEffort,
             systemPrompt: enriched.systemPrompt,
             workspaceDir: sessionWorkspaceDir,
+            allowedDirs: config.connectedFolders,
             tools,
             sessionStore,
             sessionId,

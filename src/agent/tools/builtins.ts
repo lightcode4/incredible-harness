@@ -17,15 +17,27 @@ import { extractPdfPages } from "./pdf.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
 
 /**
- * Resolves a path relative to workspaceDir and blocks path-traversal escapes.
+ * Resolves a path relative to workspaceDir (or an absolute path inside an explicitly
+ * connected folder in `allowedDirs`) and blocks path-traversal escapes.
  */
-export function resolveSafePath(workspaceDir: string, targetPath: string): string {
+export function resolveSafePath(
+  workspaceDir: string,
+  targetPath: string,
+  allowedDirs?: string[],
+): string {
   const root = path.resolve(workspaceDir);
-  const resolved = path.resolve(root, targetPath);
-  if (resolved !== root && !resolved.startsWith(root + path.sep)) {
-    throw new Error(`Path "${targetPath}" escapes workspace root "${root}"`);
+  const resolved = path.isAbsolute(targetPath)
+    ? path.resolve(targetPath)
+    : path.resolve(root, targetPath);
+  const roots = [root, ...(allowedDirs ?? []).map((d) => path.resolve(d))];
+  for (const allowed of roots) {
+    if (resolved === allowed || resolved.startsWith(allowed + path.sep)) {
+      return resolved;
+    }
   }
-  return resolved;
+  throw new Error(
+    `Path "${targetPath}" escapes workspace root "${root}"${allowedDirs?.length ? " and connected folders" : ""}`,
+  );
 }
 
 export const readFileTool: ToolDefinition<{
@@ -46,7 +58,7 @@ export const readFileTool: ToolDefinition<{
     required: ["path"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const abs = resolveSafePath(ctx.workspaceDir, args.path, ctx.allowedDirs);
     if (args.path.toLowerCase().endsWith(".pdf")) {
       const buf = await readFile(abs);
       const parsed = await extractPdfPages(buf);
@@ -112,7 +124,7 @@ export const writeFileTool: ToolDefinition<{ path: string; content: string }> = 
     required: ["path", "content"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const abs = resolveSafePath(ctx.workspaceDir, args.path, ctx.allowedDirs);
     let before = "";
     try {
       before = await readFile(abs, "utf8");
@@ -149,7 +161,7 @@ export const editFileTool: ToolDefinition<{
     required: ["path", "target", "replacement"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const abs = resolveSafePath(ctx.workspaceDir, args.path, ctx.allowedDirs);
     const content = await readFile(abs, "utf8");
     const override = (args as Record<string, unknown>).__overrideContent;
     let updated: string;
@@ -202,7 +214,7 @@ export const multiEditFileTool: ToolDefinition<{
     required: ["path", "edits"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const abs = resolveSafePath(ctx.workspaceDir, args.path, ctx.allowedDirs);
     const before = await readFile(abs, "utf8");
     const override = (args as Record<string, unknown>).__overrideContent;
     let current = before;
@@ -351,7 +363,7 @@ export const listFilesTool: ToolDefinition<{ dir?: string; maxDepth?: number }> 
     },
   },
   async execute(args, ctx) {
-    const root = resolveSafePath(ctx.workspaceDir, args.dir ?? ".");
+    const root = resolveSafePath(ctx.workspaceDir, args.dir ?? ".", ctx.allowedDirs);
     const maxDepth = args.maxDepth ?? 4;
     const results: string[] = [];
 
@@ -395,7 +407,7 @@ export const grepTool: ToolDefinition<{
     required: ["pattern"],
   },
   async execute(args, ctx) {
-    const root = resolveSafePath(ctx.workspaceDir, args.dir ?? ".");
+    const root = resolveSafePath(ctx.workspaceDir, args.dir ?? ".", ctx.allowedDirs);
     const regex = new RegExp(args.pattern);
     const maxResults = args.maxResults ?? 50;
     const matches: string[] = [];
@@ -542,7 +554,7 @@ export const deleteFileTool: ToolDefinition<{ path: string; permanent?: boolean 
     required: ["path"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const abs = resolveSafePath(ctx.workspaceDir, args.path, ctx.allowedDirs);
     const root = path.resolve(ctx.workspaceDir);
     if (abs === root) {
       return { content: "Refusing to delete workspace root directory.", isError: true };
