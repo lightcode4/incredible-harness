@@ -110,8 +110,8 @@ async function main(): Promise<void> {
   const icnsBuf = buildIcnsFrom1024Png(logoPng);
   await writeFile(path.join(RESOURCES_DIR, "AppIcon.icns"), icnsBuf);
 
-  // 4. Write Info.plist + Native App Launcher Script
-  console.log("  [4/6] Writing Info.plist & macOS App launcher...");
+  // 4. Write Info.plist + Compile Real Native macOS Cocoa/WKWebView Desktop App Binary
+  console.log("  [4/6] Writing Info.plist & compiling native macOS Cocoa app (swiftc)...");
   const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -142,60 +142,28 @@ async function main(): Promise<void> {
   <true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key>
   <true/>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
 </dict>
 </plist>
 `;
   await writeFile(path.join(CONTENTS, "Info.plist"), infoPlist, "utf8");
 
-  const launcherScript = `#!/bin/bash
-set -euo pipefail
-
-APP_MACOS_DIR="$(cd "$(dirname "$0")" && pwd)"
-APP_CONTENTS_DIR="$(cd "$APP_MACOS_DIR/.." && pwd)"
-RESOURCES_DIR="$APP_CONTENTS_DIR/Resources"
-ENGINE="$APP_MACOS_DIR/lightcode-engine"
-PORT="\${LIGHTCODE_PORT:-4310}"
-HOST="\${LIGHTCODE_HOST:-127.0.0.1}"
-URL="http://\${HOST}:\${PORT}"
-LOG_DIR="$HOME/Library/Logs"
-LOG_FILE="$LOG_DIR/LightCode4.log"
-mkdir -p "$LOG_DIR"
-
-export LIGHTCODE_RESOURCES_DIR="$RESOURCES_DIR"
-export PATH="/usr/local/bin:/opt/homebrew/bin:$HOME/.bun/bin:$PATH"
-
-# Pick last workspace or default to $HOME
-DEFAULT_WS="$HOME"
-if [ -d "$HOME/Projects" ]; then
-  DEFAULT_WS="$HOME/Projects"
-fi
-WS="\${LIGHTCODE_WORKSPACE:-$DEFAULT_WS}"
-
-# Start engine if not already listening on port
-if ! curl -fsS --max-time 1 "$URL/api/providers" >/dev/null 2>&1; then
-  nohup "$ENGINE" ui --workspace "$WS" --host "$HOST" --port "$PORT" >>"$LOG_FILE" 2>&1 </dev/null &
-  for _ in $(seq 1 40); do
-    if curl -fsS --max-time 1 "$URL/api/providers" >/dev/null 2>&1; then
-      break
-    fi
-    sleep 0.15
-  done
-fi
-
-# Open in a clean standalone desktop app window if Chrome/Brave/Edge is installed, else default browser
-if [ -d "/Applications/Google Chrome.app" ]; then
-  open -na "Google Chrome" --args --app="$URL"
-elif [ -d "/Applications/Brave Browser.app" ]; then
-  open -na "Brave Browser" --args --app="$URL"
-elif [ -d "/Applications/Microsoft Edge.app" ]; then
-  open -na "Microsoft Edge" --args --app="$URL"
-else
-  open "$URL"
-fi
-`;
-  const launcherPath = path.join(MACOS_DIR, APP_NAME);
-  await writeFile(launcherPath, launcherScript, "utf8");
-  await chmod(launcherPath, 0o755);
+  const nativeBinOut = path.join(MACOS_DIR, APP_NAME);
+  await run("/usr/bin/swiftc", [
+    "-O",
+    path.join(ROOT, "native", "LightCode4App.swift"),
+    "-framework",
+    "Cocoa",
+    "-framework",
+    "WebKit",
+    "-o",
+    nativeBinOut,
+  ]);
+  await chmod(nativeBinOut, 0o755);
 
   // Ad-hoc sign the .app bundle so macOS Gatekeeper accepts local launch cleanly
   try {

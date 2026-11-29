@@ -5375,22 +5375,10 @@ async function loadBgJobs() {
       (p.logTail ? '<pre style="margin:5px 0 0;font-family:var(--mono);font-size:10.5px;color:var(--text-2);max-height:70px;overflow:auto;white-space:pre-wrap">' + esc(p.logTail.slice(-400)) + '</pre>' : '') +
     '</div>'
   ).join("") : '<div style="font-size:11.5px;color:var(--text-3)">No background jobs running.</div>';
-  const bgEl = document.getElementById("bgList");
-  if (bgEl) bgEl.innerHTML = html;
   const termBg = document.getElementById("termBgList");
   if (termBg) termBg.innerHTML = html;
 }
-if (document.getElementById("refreshBgBtn")) document.getElementById("refreshBgBtn").onclick = loadBgJobs;
 document.getElementById("termRefreshBgBtn").onclick = loadBgJobs;
-if (document.getElementById("startBgBtn")) {
-  document.getElementById("startBgBtn").onclick = async () => {
-    const cmd = document.getElementById("bgCmdInput").value.trim();
-    if (!cmd) return;
-    document.getElementById("bgCmdInput").value = "";
-    await fetch("/api/bg", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command: cmd }) });
-    setTimeout(loadBgJobs, 300);
-  };
-}
 document.getElementById("termStartBgBtn").onclick = async () => {
   const cmd = document.getElementById("termBgCmd").value.trim();
   if (!cmd) return;

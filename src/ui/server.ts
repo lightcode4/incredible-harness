@@ -109,6 +109,8 @@ import {
   type EvalSuite,
   type Grader,
 } from "../eval/index.ts";
+import defaultEvalSuite from "../../examples/eval-suite.ts";
+import { benchmarkCases, benchmarkTargets } from "../../examples/benchmark-matrix.ts";
 
 export interface DashboardServerOptions {
   workspaceDir: string;
@@ -2870,20 +2872,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (req.method === "POST" && url.pathname === "/api/eval") {
-        const mod = (await import("../../examples/eval-suite.ts")) as { default: EvalSuite };
-        sendJson(res, 200, await new EvalRunner().run(mod.default, { trials: 1, concurrency: 2 }));
+        sendJson(res, 200, await new EvalRunner().run(defaultEvalSuite, { trials: 1, concurrency: 2 }));
         return;
       }
 
       if (req.method === "POST" && url.pathname === "/api/benchmark") {
-        const mod = (await import("../../examples/benchmark-matrix.ts")) as {
-          benchmarkCases: Parameters<BenchmarkRunner["run"]>[1];
-          benchmarkTargets: Parameters<BenchmarkRunner["run"]>[2];
-        };
         sendJson(
           res,
           200,
-          await new BenchmarkRunner().run("local-vs-frontier", mod.benchmarkCases, mod.benchmarkTargets),
+          await new BenchmarkRunner().run("local-vs-frontier", benchmarkCases, benchmarkTargets),
         );
         return;
       }
