@@ -133,6 +133,46 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
     instructions:
       "Lead with the TL;DR, highlight risks/blockers and owners clearly, and keep updates concise and action-oriented.",
   },
+  {
+    id: "skill-creator",
+    name: "Skill Creator",
+    category: "engineering",
+    description: "Builds, validates, and tests new workspace skills under .harness/skills/<name>/SKILL.md.",
+    instructions:
+      "When creating a skill, inspect existing `.harness/skills/*/SKILL.md` files, write a focused YAML frontmatter (`name`, `description`) and clear actionable steps, then verify the skill loads cleanly.",
+  },
+  {
+    id: "plugin-authoring",
+    name: "Plugin Authoring",
+    category: "engineering",
+    description: "Creates reusable plugins bundling skills, custom sub-agents, hooks, and MCP connectors.",
+    instructions:
+      "Structure plugins cleanly with manifest metadata, documented hooks/skills/connectors, least-privilege permissions, and unit self-checks.",
+  },
+  {
+    id: "dataviz",
+    name: "Data Visualization",
+    category: "analysis",
+    description: "Builds publication-grade interactive charts and dashboards using ECharts and SVG.",
+    instructions:
+      "Choose chart types that match the data semantics, label units/axes clearly, avoid clutter, and publish interactive charts via `create_chart` or HTML artifacts.",
+  },
+  {
+    id: "deep-research",
+    name: "Deep Research",
+    category: "analysis",
+    description: "Runs multi-angle parallel searches via `deep_research` and synthesizes cited reports.",
+    instructions:
+      "Decompose complex research questions into 3-5 orthogonal sub-queries, call `deep_research`, verify primary sources, and present structured findings with numbered citations.",
+  },
+  {
+    id: "office-docs",
+    name: "Office & PDF Docs",
+    category: "productivity",
+    description: "Reads and transforms Word (.docx), Excel (.xlsx), PowerPoint (.pptx), and PDF files.",
+    instructions:
+      "Use `read_file`, `read_document`, and `read_pdf` to extract structured text, tables, and slides, and export clean reports or CSV/Markdown artifacts.",
+  },
 ];
 
 export const GALLERY_CONNECTORS: GalleryConnectorItem[] = [

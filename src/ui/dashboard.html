@@ -2607,7 +2607,14 @@
                   <button id="artCodeBtn">Code</button>
                 </div>
                 <button class="btn" id="artCopyBtn" style="padding:3px 7px;font-size:11px">Copy</button>
-                <button class="btn" id="artDlBtn" style="padding:3px 7px;font-size:11px">Download</button>
+                <button class="btn" id="artPinBtn" style="padding:3px 7px;font-size:11px" title="Pin or unpin artifact">Pin</button>
+                <select class="inp" id="artExportFmt" style="padding:2px 5px;font-size:11px;width:auto">
+                  <option value="html">HTML</option>
+                  <option value="md">MD</option>
+                  <option value="csv">CSV</option>
+                  <option value="json">JSON</option>
+                </select>
+                <button class="btn" id="artDlBtn" style="padding:3px 7px;font-size:11px">Export</button>
                 <button class="btn accent" id="artPublishBtn" style="padding:3px 8px;font-size:11px" title="Publish as a shareable link">Publish</button>
               </div>
               <div id="artShareBar" style="display:none;padding:6px 10px;background:var(--green-soft);border-bottom:1px solid var(--border);font-family:var(--mono);font-size:11px;justify-content:space-between;align-items:center;gap:8px">
@@ -2616,6 +2623,18 @@
               </div>
               <iframe id="artFrame" style="flex:1;width:100%;border:none;background:#121212" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
               <pre class="code-view" id="artCodeBox" style="display:none"></pre>
+              <div style="border-top:1px solid var(--border);background:var(--surface);padding:7px 10px;max-height:170px;overflow:auto">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px">
+                  <span style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)">Comments &amp; Saved Artifacts</span>
+                  <button class="btn" id="artRefreshSavedBtn" type="button" style="padding:1px 6px;font-size:10px">↻ Saved</button>
+                </div>
+                <div id="artCommentsList" style="display:flex;flex-direction:column;gap:4px;font-size:11px;margin-bottom:6px"></div>
+                <div style="display:flex;gap:5px;margin-bottom:6px">
+                  <input class="inp" id="artCommentIn" placeholder="Add a comment on this artifact..." style="flex:1;padding:3px 7px;font-size:11px" />
+                  <button class="btn primary" id="artCommentBtn" type="button" style="padding:2px 8px;font-size:11px">Post</button>
+                </div>
+                <div id="artSavedList" style="display:flex;gap:5px;flex-wrap:wrap"></div>
+              </div>
             </div>
 
             <!-- Pane 1B: Real xterm.js PTY Terminal + Agent Background Jobs -->
@@ -3226,6 +3245,15 @@
             </div>
           </div>
           <div class="grid" id="autoGrid"></div>
+          <div class="sec-lbl">In-Chat Reminders</div>
+          <div class="card" style="margin-bottom:12px">
+            <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+              <input class="inp" id="remMsgIn" placeholder="Remind me to check tests / PR / deploy..." style="flex:1;min-width:220px" />
+              <input class="inp mono" id="remDelayIn" type="number" value="60" min="5" style="width:95px" title="Delay in seconds" />
+              <button class="btn primary" id="addRemBtn" type="button">Set Reminder (s)</button>
+            </div>
+            <div id="remList" style="display:flex;flex-direction:column;gap:5px;font-size:12px"></div>
+          </div>
           <div class="sec-lbl">Recent Runs</div>
           <div id="autoHistory" style="display:flex;flex-direction:column;gap:8px"></div>
         </div></div>
@@ -4295,6 +4323,7 @@ function openDrawer(pane) {
   document.getElementById("openPreviewBtn").classList.toggle("active", pane === "preview");
   if (pane === "files" && state.files.length === 0) loadFiles();
   if (pane === "activity") { connectActivityStream(); renderActivityFeed(); }
+  if (pane === "artifact") loadSavedArtifactsPanel();
   if (pane === "terminal") { connectLiveTerminal(); loadBgJobs(); setTimeout(() => { fitXterm(); xtermInst?.focus(); }, 160); }
   if (pane === "preview") connectBrowserStream();
 }
@@ -5394,12 +5423,86 @@ document.getElementById("artCopyBtn").onclick = () => {
 document.getElementById("artDlBtn").onclick = () => {
   const art = state.artifacts[state.activeArtifactIdx];
   if (!art) return;
-  const ext = art.kind === "svg" ? ".svg" : art.kind === "html" ? ".html" : ".md";
+  const fmt = document.getElementById("artExportFmt")?.value || "html";
+  if (art.id) {
+    window.open("/api/artifacts/" + encodeURIComponent(art.id) + "/export?format=" + encodeURIComponent(fmt), "_blank");
+    return;
+  }
+  const ext = fmt === "md" ? ".md" : fmt === "csv" ? ".csv" : fmt === "json" ? ".json" : art.kind === "svg" ? ".svg" : ".html";
   const blob = new Blob([art.content || ""], { type: "text/plain" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = (art.title || "artifact").toLowerCase().replace(/[^a-z0-9_-]+/g, "-") + ext;
   a.click();
+};
+
+async function loadSavedArtifactsPanel() {
+  const d = await fetch("/api/artifacts").then(r => r.json()).catch(() => ({ artifacts: [] }));
+  const list = d.artifacts || [];
+  const savedEl = document.getElementById("artSavedList");
+  if (savedEl) {
+    savedEl.innerHTML = list.slice(0, 12).map(a =>
+      '<button type="button" class="lc-chip" style="font-size:10.5px;padding:2px 7px" onclick="openSavedArtifact(' + jarg(a.id) + ')">' +
+        (a.pinned ? "📌 " : "") + esc(a.title) + ' <span style="opacity:.65">v' + (a.version || 1) + '</span>' +
+      '</button>'
+    ).join("") || '<span style="font-size:11px;color:var(--text-3)">No saved artifacts yet.</span>';
+  }
+  const active = state.artifacts[state.activeArtifactIdx];
+  const matched = active?.id ? list.find(a => a.id === active.id) : null;
+  const pinBtn = document.getElementById("artPinBtn");
+  if (pinBtn) pinBtn.textContent = matched?.pinned ? "Unpin" : "Pin";
+  const cmtEl = document.getElementById("artCommentsList");
+  if (cmtEl) {
+    const cmts = matched?.comments || [];
+    cmtEl.innerHTML = cmts.length
+      ? cmts.map(c => '<div><strong>' + esc(c.author) + ':</strong> ' + esc(c.text) + '</div>').join("")
+      : '<span style="color:var(--text-3)">No comments yet.</span>';
+  }
+}
+window.openSavedArtifact = async id => {
+  const d = await fetch("/api/artifacts/" + encodeURIComponent(id)).then(r => r.json()).catch(() => null);
+  if (!d?.artifact) return;
+  const idx = state.artifacts.findIndex(a => a.id === d.artifact.id);
+  if (idx >= 0) {
+    state.artifacts[idx] = d.artifact;
+    selectArtifactIndex(idx);
+  } else {
+    showArtifact(d.artifact);
+  }
+  loadSavedArtifactsPanel();
+};
+document.getElementById("artRefreshSavedBtn").onclick = loadSavedArtifactsPanel;
+document.getElementById("artPinBtn").onclick = async () => {
+  const art = state.artifacts[state.activeArtifactIdx];
+  if (!art) return;
+  let id = art.id;
+  if (!id) {
+    const saved = await fetch("/api/artifacts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: art.title, kind: art.kind, content: art.content, pinned: true }) }).then(r => r.json());
+    if (saved.artifact) { art.id = saved.artifact.id; art.pinned = true; }
+  } else {
+    const cur = await fetch("/api/artifacts/" + encodeURIComponent(id)).then(r => r.json()).catch(() => null);
+    const nextPin = !cur?.artifact?.pinned;
+    await fetch("/api/artifacts/" + encodeURIComponent(id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pinned: nextPin }) });
+  }
+  loadSavedArtifactsPanel();
+};
+document.getElementById("artCommentBtn").onclick = async () => {
+  const inp = document.getElementById("artCommentIn");
+  const text = inp.value.trim();
+  const art = state.artifacts[state.activeArtifactIdx];
+  if (!text || !art) return;
+  if (!art.id) {
+    const saved = await fetch("/api/artifacts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: art.title, kind: art.kind, content: art.content }) }).then(r => r.json());
+    if (saved.artifact) art.id = saved.artifact.id;
+  }
+  if (!art.id) return;
+  await fetch("/api/artifacts/" + encodeURIComponent(art.id) + "/comments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ author: "You", text }),
+  });
+  inp.value = "";
+  loadSavedArtifactsPanel();
 };
 document.getElementById("artPublishBtn").onclick = async () => {
   const art = state.artifacts[state.activeArtifactIdx];
@@ -8133,7 +8236,41 @@ async function loadAuto() {
     '<div style="display:flex;gap:6px"><button class="btn primary" onclick="runAuto(' + jarg(j.id) + ')">Run</button><button class="btn" onclick="togAuto(' + jarg(j.id) + ')">Toggle</button><button class="btn danger" onclick="delAuto(' + jarg(j.id) + ')">Delete</button></div></div>'
   ).join("") || '<div class="card">No jobs yet.</div>';
   document.getElementById("autoHistory").innerHTML = (d.history || []).map(h => '<div class="card"><strong>' + esc(h.jobName) + '</strong> (' + h.durationMs + 'ms)<pre class="diff-box" style="margin-top:6px;max-height:90px">' + esc(h.output) + '</pre></div>').join("");
+  loadReminders();
 }
+async function loadReminders() {
+  const el = document.getElementById("remList");
+  if (!el) return;
+  const d = await fetch("/api/reminders").then(r => r.json()).catch(() => ({ reminders: [] }));
+  const list = d.reminders || [];
+  el.innerHTML = list.length
+    ? list.map(r =>
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:7px">' +
+          '<span><strong>' + esc(r.message) + '</strong> <span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">· ' + new Date(r.dueAt).toLocaleTimeString() + '</span></span>' +
+          '<div style="display:flex;align-items:center;gap:6px">' +
+            '<span class="tag ' + (r.status === "fired" ? "green" : r.status === "pending" ? "amber" : "") + '" style="font-size:10px">' + esc(r.status) + '</span>' +
+            (r.status === "pending" ? '<button class="btn danger" style="padding:1px 6px;font-size:10px" onclick="cancelReminder(' + jarg(r.id) + ')">Cancel</button>' : '') +
+          '</div>' +
+        '</div>'
+      ).join("")
+    : '<span style="color:var(--text-3)">No reminders scheduled yet.</span>';
+}
+window.cancelReminder = async id => {
+  await fetch("/api/reminders", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+  loadReminders();
+};
+document.getElementById("addRemBtn").onclick = async () => {
+  const msgEl = document.getElementById("remMsgIn");
+  const msg = msgEl.value.trim(); if (!msg) return;
+  const delaySeconds = Math.max(5, Number(document.getElementById("remDelayIn").value) || 60);
+  await fetch("/api/reminders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId: state.activeTabId || "default", message: msg, delaySeconds }),
+  });
+  msgEl.value = "";
+  loadReminders();
+};
 document.getElementById("addAutoBtn").onclick = async () => {
   const name = document.getElementById("autoName").value.trim(), cmd = document.getElementById("autoCmd").value.trim(); if (!name || !cmd) return;
   const t = document.getElementById("autoType").value, val = document.getElementById("autoTarget").value.trim();
