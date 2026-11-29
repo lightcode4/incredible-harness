@@ -417,6 +417,7 @@ export class AgentHarness {
         }
       }
 
+      const visualAttachments: ImageAttachment[] = [];
       for (const record of batchRecords) {
         toolRecords.push(record);
 
@@ -433,8 +434,23 @@ export class AgentHarness {
           await this.sessionStore.appendMessage(this.sessionId, toolMsg);
         }
 
+        const maybeAtt = record.output.metadata?.attachment as ImageAttachment | undefined;
+        if (maybeAtt?.dataBase64 && maybeAtt?.mimeType) {
+          visualAttachments.push(maybeAtt);
+        }
+
         yield emitEvent({ type: "tool_end", turn: turns, record });
         await this.hooks.afterTool?.(record);
+      }
+
+      // Feed any tool-captured screenshots directly to vision-capable models on the next turn
+      if (visualAttachments.length > 0) {
+        this.context.add({
+          role: "user",
+          content: `[Attached ${visualAttachments.length} browser screenshot(s) for visual inspection]`,
+          attachments: visualAttachments,
+          timestamp: Date.now(),
+        });
       }
 
       for (const extraEv of toolEmittedEvents) {

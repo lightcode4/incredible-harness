@@ -7,11 +7,13 @@ import {
   AnthropicProvider,
   AutomationEngine,
   BackgroundProcessManager,
+  BrowserController,
   CURATED_GGUF_MODELS,
   CheckpointManager,
   CodebaseIndex,
   ContextManager,
   GeminiProvider,
+  InteractiveTerminal,
   LocalGgufProvider,
   LocalProviders,
   McpStdioClient,
@@ -28,6 +30,7 @@ import {
   buildEnrichedSystemPrompt,
   configRulesToPermissionRules,
   createBackgroundTools,
+  createBrowserTools,
   createBuiltinTools,
   createClaudeAppTools,
   createCodeSearchTool,
@@ -199,6 +202,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const sessionAlwaysAllow = new Map<string, Set<string>>();
   const activeRuns = new Map<string, AbortController>();
   const bgManager = new BackgroundProcessManager();
+  const terminal = new InteractiveTerminal(workspaceDir);
+  const browser = new BrowserController(workspaceDir);
 
   const makeAutomations = (dir: string): AutomationEngine =>
     new AutomationEngine({
@@ -230,6 +235,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     await codeIndex.load();
     automations = makeAutomations(workspaceDir);
     await automations.load();
+    terminal.switchWorkspace(workspaceDir);
+    browser.setWorkspace(workspaceDir);
     return workspaceDir;
   };
 
@@ -388,6 +395,99 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       /* Background Commands API */
       if (req.method === "GET" && url.pathname === "/api/bg") {
         sendJson(res, 200, { processes: bgManager.list() });
+        return;
+      }
+
+      /* Real Interactive Terminal Panel API (SSE + stdin + Ctrl+C) */
+      if (req.method === "GET" && url.pathname === "/api/term/stream") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const send = (ev: unknown) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
+        terminal.ensureStarted();
+        send({ type: "init", buffer: terminal.getBuffer(), cwd: workspaceDir });
+        const unsub = terminal.subscribe((chunk) => send({ type: "chunk", chunk }));
+        req.on("close", () => unsub());
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/term/input") {
+        const body = await readJsonBody<{ command: string }>(req);
+        if (typeof body.command === "string") {
+          terminal.writeCommand(body.command);
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/term/signal") {
+        terminal.interrupt();
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/term/clear") {
+        terminal.clear();
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      /* Built-In Agent-Controlled Browser API (CDP over WebSocket) */
+      if (req.method === "GET" && url.pathname === "/api/browser/stream") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const send = (snap: unknown) => res.write(`data: ${JSON.stringify(snap)}\n\n`);
+        send(browser.getState());
+        const unsub = browser.subscribe((snap) => send(snap));
+        req.on("close", () => unsub());
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/browser/state") {
+        sendJson(res, 200, browser.getState());
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/browser/navigate") {
+        const body = await readJsonBody<{ url: string }>(req);
+        if (!body.url?.trim()) {
+          sendJson(res, 400, { error: "url is required" });
+          return;
+        }
+        sendJson(res, 200, await browser.navigate(body.url.trim()));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/browser/click") {
+        const body = await readJsonBody<{ selector?: string; x?: number; y?: number }>(req);
+        if (typeof body.x === "number" && typeof body.y === "number") {
+          sendJson(res, 200, await browser.clickAt(body.x, body.y));
+        } else if (body.selector) {
+          sendJson(res, 200, await browser.click(body.selector));
+        } else {
+          sendJson(res, 400, { error: "Provide selector or {x, y}" });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/browser/type") {
+        const body = await readJsonBody<{ selector: string; text: string; submit?: boolean }>(req);
+        sendJson(res, 200, await browser.type(body.selector, body.text ?? "", body.submit));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/browser/screenshot") {
+        sendJson(res, 200, await browser.screenshot("manual_screenshot"));
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/browser/inspect") {
+        sendJson(res, 200, await browser.inspectPage());
         return;
       }
 
@@ -1099,6 +1199,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             .registerAll(createMemoryTools(memoryStore))
             .registerAll(createClaudeAppTools())
             .registerAll(createBackgroundTools(bgManager))
+            .registerAll(createBrowserTools(browser))
             .register(createTaskTool(taskTracker))
             .register(createCodeSearchTool(codeIndex));
           tools.register(
@@ -1171,6 +1272,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const closeAll = (): Promise<void> => {
     automations.stopAll();
     bgManager.stopAll();
+    terminal.close();
+    void browser.close();
     unloadWarmGguf();
     for (const [, p] of pendingApprovals) {
       clearTimeout(p.timer);

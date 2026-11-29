@@ -5,11 +5,13 @@ import {
   AutomationEngine,
   BackgroundProcessManager,
   BenchmarkRunner,
+  BrowserController,
   CheckpointManager,
   CodebaseIndex,
   ContextManager,
   EvalRunner,
   Graders,
+  InteractiveTerminal,
   MemoryStore,
   MockProvider,
   OllamaProvider,
@@ -24,6 +26,7 @@ import {
   buildEnrichedSystemPrompt,
   compareBaseline,
   createBackgroundTools,
+  createBrowserTools,
   createBuiltinTools,
   createClaudeAppTools,
   createCodeSearchTool,
@@ -876,6 +879,71 @@ export async function runAllTests(filter?: string): Promise<number> {
         );
         expect(cost).toBeGreaterThan(2);
         expect(estimateUsageCostUsd({ inputTokens: 1000, outputTokens: 1000, totalTokens: 2000 }, "local-gguf")).toBe(0);
+      });
+    });
+
+    test("InteractiveTerminal runs stateful shell commands in workspace and streams output", async () => {
+      await withTempWorkspace({ "sub/marker.txt": "ok\n" }, async (dir) => {
+        const term = new InteractiveTerminal(dir);
+        let received = "";
+        const unsub = term.subscribe((chunk) => {
+          received += chunk;
+        });
+
+        term.writeCommand("cd sub && ls");
+        await new Promise((r) => setTimeout(r, 250));
+        expect(received).toContain("marker.txt");
+
+        unsub();
+        term.close();
+      });
+    });
+
+    test("Browser tools register cleanly and AgentHarness forwards tool screenshots to vision models", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const browser = new BrowserController(dir);
+        const browserTools = createBrowserTools(browser);
+        expect(browserTools.map((t) => t.name)).toContain("browser_navigate");
+        expect(browserTools.map((t) => t.name)).toContain("browser_screenshot");
+
+        // Verify AgentHarness forwards tool-captured screenshot attachments to the next LLM turn
+        const mockShotTool = new ToolRegistry().register({
+          name: "browser_screenshot",
+          description: "Mock screenshot",
+          readOnly: true,
+          parameters: { type: "object", properties: {} },
+          execute() {
+            return {
+              content: "Captured screenshot",
+              metadata: {
+                attachment: {
+                  kind: "image",
+                  mimeType: "image/png",
+                  dataBase64: "iVBORw0KGgo=",
+                  name: "browser.png",
+                },
+              },
+            };
+          },
+        });
+
+        const provider = new MockProvider([
+          { toolCalls: [{ id: "b1", name: "browser_screenshot", arguments: {} }] },
+          { content: "I see the rendered page clearly!" },
+        ]);
+
+        const harness = new AgentHarness({
+          provider,
+          tools: mockShotTool,
+          permissions: PermissionPresets.allowAll(),
+        });
+        const res = await harness.run("Check the browser page visually");
+        expect(res.output).toContain("rendered page");
+        // Second LLM call should contain the injected screenshot attachment!
+        const secondReqMsgs = provider.requests[1]?.messages ?? [];
+        const imgMsg = secondReqMsgs.find((m) => m.attachments && m.attachments.length > 0);
+        expect(imgMsg).toBeTruthy();
+        expect(imgMsg?.attachments?.[0]?.mimeType).toBe("image/png");
       });
     });
   });

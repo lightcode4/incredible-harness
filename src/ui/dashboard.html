@@ -795,10 +795,13 @@
         <button class="ic-btn" id="openFilesBtn" title="Files, Editor & RAG Search">
           <svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
         </button>
-        <button class="ic-btn" id="openPreviewBtn" title="Web App & Artifact Preview">
-          <svg class="ic" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        <button class="ic-btn" id="openTerminalBtn" title="Interactive Terminal & Background Jobs">
+          <svg class="ic" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
         </button>
-        <button class="ic-btn" id="openInspectorBtn" title="Cost, Cache, Checkpoints & Background Commands">
+        <button class="ic-btn" id="openPreviewBtn" title="Built-In Agent Browser & Artifact Preview">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        </button>
+        <button class="ic-btn" id="openInspectorBtn" title="Cost, Cache, Spending Cap & Undo Checkpoints">
           <svg class="ic" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
         </button>
       </div>
@@ -912,12 +915,13 @@
             </div>
           </div>
 
-          <!-- Right Contextual Drawer: Files & RAG | Preview & Artifacts | Inspector (Cost/Cache/BG/Undo) -->
+          <!-- Right Contextual Drawer: Files | Terminal | Browser | Inspector -->
           <aside class="drawer" id="rightDrawer">
             <div class="drawer-top">
               <div class="seg">
                 <button class="active" data-dp="files">Files</button>
-                <button data-dp="preview">Preview</button>
+                <button data-dp="terminal">Terminal</button>
+                <button data-dp="preview">Browser</button>
                 <button data-dp="inspector">Inspector</button>
               </div>
               <button class="ic-btn" id="closeDrawerBtn">×</button>
@@ -945,15 +949,65 @@
               </div>
             </div>
 
-            <!-- Pane 2: Live Web App & Artifact Preview -->
-            <div class="dpane" id="dp-preview">
-              <div style="padding:8px 10px;border-bottom:1px solid var(--border);display:flex;gap:6px;align-items:center;background:var(--surface)">
-                <input class="inp mono" id="previewUrlInput" placeholder="http://localhost:3000 (or live Artifact)" style="flex:1;padding:5px 8px" />
-                <button class="btn" id="previewLoadBtn" style="padding:4px 8px">Go</button>
-                <button class="btn" id="previewCodeToggle" style="padding:4px 8px">Code</button>
-                <button class="btn" id="previewDlBtn" style="padding:4px 8px">Export</button>
+            <!-- Pane 1B: Real Interactive Terminal + Agent Background Jobs -->
+            <div class="dpane" id="dp-terminal">
+              <div style="padding:7px 10px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;background:var(--surface)">
+                <span style="font-family:var(--mono);font-size:11px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" id="liveTermCwd">zsh · workspace</span>
+                <div style="display:flex;gap:5px">
+                  <button class="btn danger" id="termCtrlCBtn" style="padding:2px 8px;font-size:11px">Ctrl+C</button>
+                  <button class="btn" id="termClearBtn" style="padding:2px 8px;font-size:11px">Clear</button>
+                </div>
               </div>
-              <iframe id="previewFrame" style="flex:1;width:100%;border:none;background:#fff" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
+              <pre id="liveTermScreen" style="flex:1;margin:0;padding:12px;background:#0a0a0a;color:#e5e5e5;font-family:var(--mono);font-size:12px;line-height:1.5;overflow:auto;white-space:pre-wrap;word-break:break-word"></pre>
+              <div style="display:flex;align-items:center;gap:6px;padding:8px 10px;background:#111;border-top:1px solid var(--border)">
+                <span style="font-family:var(--mono);color:var(--accent);font-weight:700">$</span>
+                <input id="liveTermInput" placeholder="Type any shell command (↑/↓ history)..." style="flex:1;background:transparent;border:none;color:#f3f3f3;font-family:var(--mono);font-size:12px;outline:none" />
+                <button class="btn primary" id="liveTermSendBtn" style="padding:3px 9px;font-size:11px">Run</button>
+              </div>
+              <div style="border-top:1px solid var(--border);background:var(--surface);padding:9px 10px;max-height:36%;overflow:auto">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+                  <span style="font-size:10.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-3)">Agent Background Jobs</span>
+                  <div style="display:flex;gap:4px">
+                    <input class="inp mono" id="termBgCmd" placeholder="Start bg job..." style="width:140px;padding:2px 7px;font-size:11px" />
+                    <button class="btn" id="termStartBgBtn" style="padding:2px 7px;font-size:10.5px">Start</button>
+                    <button class="btn" id="termRefreshBgBtn" style="padding:2px 6px;font-size:10.5px">↻</button>
+                  </div>
+                </div>
+                <div id="termBgList" style="display:flex;flex-direction:column;gap:5px"></div>
+              </div>
+            </div>
+
+            <!-- Pane 2: Built-In Agent-Controlled Browser & Live Artifact Preview -->
+            <div class="dpane" id="dp-preview">
+              <div style="padding:8px 10px;border-bottom:1px solid var(--border);display:flex;gap:5px;align-items:center;background:var(--surface);flex-wrap:wrap">
+                <input class="inp mono" id="previewUrlInput" placeholder="http://127.0.0.1:3000 or https://..." style="flex:1;min-width:150px;padding:5px 8px" />
+                <button class="btn primary" id="browserGoBtn" style="padding:4px 9px">Go</button>
+                <button class="btn" id="browserSnapBtn" style="padding:4px 8px" title="Capture live CDP PNG screenshot">Snap</button>
+                <button class="btn accent" id="browserSendShotBtn" style="padding:4px 8px" title="Attach current browser screenshot to chat for Claude to inspect">Send to Chat</button>
+              </div>
+              <div style="padding:6px 10px;border-bottom:1px solid var(--border);display:flex;gap:5px;align-items:center;background:var(--bg);font-size:11px">
+                <div class="seg">
+                  <button class="active" id="bmCdpBtn">Agent View (CDP)</button>
+                  <button id="bmFrameBtn">Live Frame</button>
+                  <button id="bmCodeBtn">Code</button>
+                </div>
+                <span id="browserStatusText" style="margin-left:auto;font-family:var(--mono);color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Click screenshot to interact</span>
+              </div>
+              <!-- CDP Interactive Screenshot Canvas (click directly on screenshot to click in Chromium!) -->
+              <div id="browserCdpWrap" style="flex:1;overflow:auto;background:#0a0a0a;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px">
+                <img id="browserShotImg" style="display:none;max-width:100%;height:auto;border:1px solid var(--border);border-radius:8px;cursor:crosshair" title="Click anywhere on the screenshot to click that element in the headless browser" />
+                <div id="browserEmptyHint" style="text-align:center;color:var(--text-3);font-size:12.5px;max-width:290px;line-height:1.5">
+                  Enter a URL above or ask the agent to call <code>browser_navigate</code>. Live Chromium screenshots appear here and can be inspected directly by Claude.
+                </div>
+              </div>
+              <!-- Quick Selector Control Strip -->
+              <div id="browserControlBar" style="padding:7px 10px;border-top:1px solid var(--border);background:var(--surface);display:flex;gap:5px">
+                <input class="inp mono" id="brSelector" placeholder="CSS selector (e.g. input, #btn)" style="width:140px;padding:4px 7px;font-size:11px" />
+                <input class="inp" id="brTypeText" placeholder="Text to type..." style="flex:1;padding:4px 7px;font-size:11.5px" />
+                <button class="btn" id="brClickBtn" style="padding:3px 8px;font-size:11px">Click</button>
+                <button class="btn" id="brTypeBtn" style="padding:3px 8px;font-size:11px">Type</button>
+              </div>
+              <iframe id="previewFrame" style="display:none;flex:1;width:100%;border:none;background:#fff" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
               <pre class="code-view" id="previewCodeBox" style="display:none"></pre>
             </div>
 
@@ -1286,26 +1340,31 @@ document.querySelectorAll(".sb-btn[data-view]").forEach(b => b.onclick = () => s
 function openDrawer(pane) {
   const d = document.getElementById("rightDrawer");
   d.classList.add("open");
-  d.classList.toggle("wide", pane === "preview");
+  d.classList.toggle("wide", pane === "preview" || pane === "terminal");
   document.querySelectorAll("[data-dp]").forEach(b => b.classList.toggle("active", b.dataset.dp === pane));
   document.querySelectorAll(".dpane").forEach(p => p.classList.toggle("active", p.id === "dp-" + pane));
   document.getElementById("openFilesBtn").classList.toggle("active", pane === "files");
+  document.getElementById("openTerminalBtn").classList.toggle("active", pane === "terminal");
   document.getElementById("openPreviewBtn").classList.toggle("active", pane === "preview");
   document.getElementById("openInspectorBtn").classList.toggle("active", pane === "inspector");
   if (pane === "files" && state.files.length === 0) loadFiles();
+  if (pane === "terminal") { connectLiveTerminal(); loadBgJobs(); setTimeout(() => document.getElementById("liveTermInput")?.focus(), 100); }
+  if (pane === "preview") connectBrowserStream();
   if (pane === "inspector") loadBgJobs();
 }
 function closeDrawer() {
   document.getElementById("rightDrawer").classList.remove("open", "wide");
   document.getElementById("openFilesBtn").classList.remove("active");
+  document.getElementById("openTerminalBtn").classList.remove("active");
   document.getElementById("openPreviewBtn").classList.remove("active");
   document.getElementById("openInspectorBtn").classList.remove("active");
 }
 document.getElementById("openFilesBtn").onclick = () => openDrawer("files");
+document.getElementById("openTerminalBtn").onclick = () => openDrawer("terminal");
 document.getElementById("openPreviewBtn").onclick = () => openDrawer("preview");
 document.getElementById("openInspectorBtn").onclick = () => openDrawer("inspector");
 document.getElementById("costTrayBtn").onclick = () => openDrawer("inspector");
-document.getElementById("bgTrayBtn").onclick = () => openDrawer("inspector");
+document.getElementById("bgTrayBtn").onclick = () => openDrawer("terminal");
 document.getElementById("closeDrawerBtn").onclick = closeDrawer;
 document.querySelectorAll("[data-dp]").forEach(b => b.onclick = () => openDrawer(b.dataset.dp));
 
@@ -1494,7 +1553,48 @@ function renderActiveThread() {
   sc.scrollTop = sc.scrollHeight;
 }
 
-/* Preview / Artifact Pane */
+/* Built-In Agent-Controlled Browser & Artifact Preview */
+let browserES = null;
+let latestBrowserSnap = null;
+
+function setBrowserViewMode(mode) {
+  document.getElementById("bmCdpBtn").classList.toggle("active", mode === "cdp");
+  document.getElementById("bmFrameBtn").classList.toggle("active", mode === "frame");
+  document.getElementById("bmCodeBtn").classList.toggle("active", mode === "code");
+  document.getElementById("browserCdpWrap").style.display = mode === "cdp" ? "flex" : "none";
+  document.getElementById("browserControlBar").style.display = mode === "cdp" ? "flex" : "none";
+  document.getElementById("previewFrame").style.display = mode === "frame" ? "block" : "none";
+  document.getElementById("previewCodeBox").style.display = mode === "code" ? "block" : "none";
+}
+document.getElementById("bmCdpBtn").onclick = () => setBrowserViewMode("cdp");
+document.getElementById("bmFrameBtn").onclick = () => setBrowserViewMode("frame");
+document.getElementById("bmCodeBtn").onclick = () => setBrowserViewMode("code");
+
+function renderBrowserSnapshot(snap) {
+  if (!snap) return;
+  latestBrowserSnap = snap;
+  if (snap.url && snap.url !== "about:blank") {
+    document.getElementById("previewUrlInput").value = snap.url;
+  }
+  document.getElementById("browserStatusText").textContent =
+    (snap.lastAction ? snap.lastAction + " · " : "") + (snap.title || snap.url || "ready");
+  if (snap.screenshotBase64) {
+    const img = document.getElementById("browserShotImg");
+    img.src = "data:image/png;base64," + snap.screenshotBase64;
+    img.style.display = "block";
+    document.getElementById("browserEmptyHint").style.display = "none";
+  }
+}
+
+function connectBrowserStream() {
+  if (browserES) return;
+  browserES = new EventSource("/api/browser/stream");
+  browserES.onmessage = e => {
+    try { renderBrowserSnapshot(JSON.parse(e.data)); } catch {}
+  };
+}
+connectBrowserStream();
+
 function showArtifact(art) {
   state.artifact = art;
   document.getElementById("previewUrlInput").value = "artifact://" + (art.title || "preview");
@@ -1505,31 +1605,151 @@ function showArtifact(art) {
     ? '<!doctype html><html><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#121212">' + art.content + '</body></html>'
     : art.kind === "html" ? art.content
     : '<!doctype html><html><body style="margin:0;padding:24px;font-family:system-ui;background:#121212;color:#ececec">' + renderMd(art.content) + '</body></html>';
-  frame.style.display = "block";
-  document.getElementById("previewCodeBox").style.display = "none";
+  setBrowserViewMode("frame");
   openDrawer("preview");
 }
-document.getElementById("previewLoadBtn").onclick = () => {
+
+document.getElementById("browserGoBtn").onclick = async () => {
   const url = document.getElementById("previewUrlInput").value.trim();
   if (!url || url.startsWith("artifact://")) return;
-  const frame = document.getElementById("previewFrame");
-  frame.removeAttribute("srcdoc");
-  frame.src = url;
-  frame.style.display = "block";
-  document.getElementById("previewCodeBox").style.display = "none";
+  document.getElementById("browserStatusText").textContent = "Navigating...";
+  const isFrame = document.getElementById("bmFrameBtn").classList.contains("active");
+  if (isFrame) {
+    const frame = document.getElementById("previewFrame");
+    frame.removeAttribute("srcdoc");
+    frame.src = /^https?:\/\//i.test(url) ? url : ("http://" + url);
+    return;
+  }
+  const res = await fetch("/api/browser/navigate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  }).then(r => r.json());
+  if (res.error) document.getElementById("browserStatusText").textContent = "Error: " + res.error;
+  else { setBrowserViewMode("cdp"); renderBrowserSnapshot(res); }
 };
-document.getElementById("previewCodeToggle").onclick = () => {
-  const f = document.getElementById("previewFrame"), c = document.getElementById("previewCodeBox");
-  const showCode = c.style.display === "none";
-  c.style.display = showCode ? "block" : "none";
-  f.style.display = showCode ? "none" : "block";
+document.getElementById("previewUrlInput").onkeydown = e => { if (e.key === "Enter") document.getElementById("browserGoBtn").click(); };
+
+document.getElementById("browserSnapBtn").onclick = async () => {
+  document.getElementById("browserStatusText").textContent = "Capturing screenshot...";
+  const res = await fetch("/api/browser/screenshot", { method: "POST" }).then(r => r.json());
+  if (res.error) document.getElementById("browserStatusText").textContent = "Error: " + res.error;
+  else { setBrowserViewMode("cdp"); renderBrowserSnapshot(res); }
 };
-document.getElementById("previewDlBtn").onclick = () => {
-  if (!state.artifact) return;
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([state.artifact.content], { type: "text/plain" }));
-  a.download = (state.artifact.title || "artifact").replace(/[^a-zA-Z0-9_-]/g, "_") + (state.artifact.kind === "svg" ? ".svg" : ".html");
-  a.click();
+
+document.getElementById("browserSendShotBtn").onclick = async () => {
+  let snap = latestBrowserSnap;
+  if (!snap?.screenshotBase64) {
+    snap = await fetch("/api/browser/screenshot", { method: "POST" }).then(r => r.json());
+    if (snap?.screenshotBase64) renderBrowserSnapshot(snap);
+  }
+  if (!snap?.screenshotBase64) return;
+  state.attachments.push({
+    kind: "image",
+    mimeType: "image/png",
+    dataBase64: snap.screenshotBase64,
+    name: "browser-screenshot.png",
+  });
+  renderAttachments();
+  const inp = document.getElementById("promptInput");
+  if (!inp.value.trim()) inp.value = "Inspect this screenshot of the browser and check for any layout or UI issues.";
+  inp.focus();
+};
+
+/* Click directly on the CDP screenshot to click that coordinate in headless Chromium */
+document.getElementById("browserShotImg").onclick = async e => {
+  const img = e.currentTarget;
+  const rect = img.getBoundingClientRect();
+  const scaleX = (img.naturalWidth || 1280) / rect.width;
+  const scaleY = (img.naturalHeight || 820) / rect.height;
+  const x = (e.clientX - rect.left) * scaleX;
+  const y = (e.clientY - rect.top) * scaleY;
+  document.getElementById("browserStatusText").textContent = "Clicking (" + Math.round(x) + ", " + Math.round(y) + ")...";
+  const res = await fetch("/api/browser/click", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ x, y }),
+  }).then(r => r.json());
+  if (!res.error) renderBrowserSnapshot(res);
+};
+
+document.getElementById("brClickBtn").onclick = async () => {
+  const selector = document.getElementById("brSelector").value.trim();
+  if (!selector) return;
+  const res = await fetch("/api/browser/click", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ selector }) }).then(r => r.json());
+  if (res.error) document.getElementById("browserStatusText").textContent = res.error;
+  else renderBrowserSnapshot(res);
+};
+document.getElementById("brTypeBtn").onclick = async () => {
+  const selector = document.getElementById("brSelector").value.trim();
+  const text = document.getElementById("brTypeText").value;
+  if (!selector) return;
+  const res = await fetch("/api/browser/type", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ selector, text, submit: true }) }).then(r => r.json());
+  if (res.error) document.getElementById("browserStatusText").textContent = res.error;
+  else renderBrowserSnapshot(res);
+};
+
+/* Real Interactive Terminal Panel (Persistent Shell + ANSI Colors + History) */
+let termES = null;
+const termHistory = [];
+let termHistIdx = -1;
+
+function ansiToHtml(raw) {
+  let out = esc(raw);
+  out = out.replace(/\x1b\[90m([\s\S]*?)\x1b\[0m/g, '<span style="color:#6f6f6f">$1</span>');
+  out = out.replace(/\x1b\[36m([\s\S]*?)\x1b\[0m/g, '<span style="color:#38bdf8">$1</span>');
+  out = out.replace(/\x1b\[32m([\s\S]*?)\x1b\[0m/g, '<span style="color:#4ade80">$1</span>');
+  out = out.replace(/\x1b\[31m([\s\S]*?)\x1b\[0m/g, '<span style="color:#f87171">$1</span>');
+  out = out.replace(/\x1b\[33m([\s\S]*?)\x1b\[0m/g, '<span style="color:#fbbf24">$1</span>');
+  return out.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
+}
+
+function connectLiveTerminal() {
+  if (termES) return;
+  const screen = document.getElementById("liveTermScreen");
+  termES = new EventSource("/api/term/stream");
+  termES.onmessage = e => {
+    const ev = JSON.parse(e.data);
+    if (ev.type === "init") {
+      document.getElementById("liveTermCwd").textContent = "zsh · " + ev.cwd;
+      screen.innerHTML = ansiToHtml(ev.buffer || "");
+    } else if (ev.type === "chunk") {
+      screen.insertAdjacentHTML("beforeend", ansiToHtml(ev.chunk || ""));
+    }
+    screen.scrollTop = screen.scrollHeight;
+  };
+}
+
+async function sendLiveTermCmd() {
+  const inp = document.getElementById("liveTermInput");
+  const cmd = inp.value;
+  if (!cmd.trim()) return;
+  termHistory.push(cmd);
+  termHistIdx = termHistory.length;
+  inp.value = "";
+  await fetch("/api/term/input", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ command: cmd }),
+  });
+}
+document.getElementById("liveTermSendBtn").onclick = sendLiveTermCmd;
+document.getElementById("liveTermInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); sendLiveTermCmd(); }
+  else if (e.key === "ArrowUp" && termHistory.length) {
+    e.preventDefault();
+    termHistIdx = Math.max(0, termHistIdx - 1);
+    e.currentTarget.value = termHistory[termHistIdx] || "";
+  } else if (e.key === "ArrowDown" && termHistory.length) {
+    e.preventDefault();
+    termHistIdx = Math.min(termHistory.length, termHistIdx + 1);
+    e.currentTarget.value = termHistory[termHistIdx] || "";
+  }
+});
+document.getElementById("termCtrlCBtn").onclick = () => fetch("/api/term/signal", { method: "POST" });
+document.getElementById("termClearBtn").onclick = async () => {
+  await fetch("/api/term/clear", { method: "POST" });
+  document.getElementById("liveTermScreen").innerHTML = "";
 };
 
 /* Interactive Approval Card with Real Before & After Diff */
@@ -1664,6 +1884,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
             activeStepEl.querySelector(".step-body").innerHTML = diff ? formatDiffHtml(diff) : esc(ev.record.output.content.slice(0, 1200));
           }
           if (ev.record.call.name === "run_background") loadBgJobs();
+          if (ev.record.call.name.startsWith("browser_")) openDrawer("preview");
           if (agentMsg.content.trim()) {
             agentMsg = { role: "assistant", content: "" };
             tab.messages.push(agentMsg);
@@ -1764,28 +1985,39 @@ document.getElementById("micBtn").onclick = () => {
   speech.start();
 };
 
-/* Background Commands Manager */
+/* Background Commands Manager (Synced in both Terminal Panel & Inspector) */
 async function loadBgJobs() {
   const d = await fetch("/api/bg").then(r => r.json());
   const procs = d.processes || [];
   const running = procs.filter(p => p.status === "running").length;
   document.getElementById("bgMeter").textContent = "BG: " + running;
-  document.getElementById("bgList").innerHTML = procs.length ? procs.map(p =>
-    '<div style="border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--bg)">' +
+  const html = procs.length ? procs.map(p =>
+    '<div style="border:1px solid var(--border);border-radius:8px;padding:7px 8px;background:var(--bg)">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:11px">' +
-        '<span>' + esc(p.id) + ' · ' + esc(p.command.slice(0, 26)) + '</span>' +
+        '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.id) + ' · ' + esc(p.command.slice(0, 32)) + '</span>' +
         '<div style="display:flex;gap:4px;align-items:center"><span class="tag ' + (p.status === "running" ? "green" : "") + '">' + p.status + '</span>' +
         (p.status === "running" ? '<button class="btn danger" style="padding:1px 6px;font-size:10px" onclick="stopBg(' + JSON.stringify(p.id) + ')">Stop</button>' : '') + '</div>' +
       '</div>' +
-      (p.logTail ? '<pre style="margin:6px 0 0;font-family:var(--mono);font-size:10.5px;color:var(--text-2);max-height:70px;overflow:auto;white-space:pre-wrap">' + esc(p.logTail.slice(-400)) + '</pre>' : '') +
+      (p.logTail ? '<pre style="margin:5px 0 0;font-family:var(--mono);font-size:10.5px;color:var(--text-2);max-height:70px;overflow:auto;white-space:pre-wrap">' + esc(p.logTail.slice(-400)) + '</pre>' : '') +
     '</div>'
-  ).join("") : '<div style="font-size:11.5px;color:var(--text-3)">No background commands running.</div>';
+  ).join("") : '<div style="font-size:11.5px;color:var(--text-3)">No background jobs running.</div>';
+  document.getElementById("bgList").innerHTML = html;
+  const termBg = document.getElementById("termBgList");
+  if (termBg) termBg.innerHTML = html;
 }
 document.getElementById("refreshBgBtn").onclick = loadBgJobs;
+document.getElementById("termRefreshBgBtn").onclick = loadBgJobs;
 document.getElementById("startBgBtn").onclick = async () => {
   const cmd = document.getElementById("bgCmdInput").value.trim();
   if (!cmd) return;
   document.getElementById("bgCmdInput").value = "";
+  await fetch("/api/bg", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command: cmd }) });
+  setTimeout(loadBgJobs, 300);
+};
+document.getElementById("termStartBgBtn").onclick = async () => {
+  const cmd = document.getElementById("termBgCmd").value.trim();
+  if (!cmd) return;
+  document.getElementById("termBgCmd").value = "";
   await fetch("/api/bg", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command: cmd }) });
   setTimeout(loadBgJobs, 300);
 };
@@ -2060,7 +2292,8 @@ const palCmds = [
   { l: "New Thread Tab", k: "T", run: openNewThreadTab },
   { l: "Switch to Plan Mode", k: "P", run: () => { switchView("chat"); document.getElementById("approvalMode").value = "plan"; } },
   { l: "Open Files & RAG Drawer", k: "F", run: () => { switchView("chat"); openDrawer("files"); } },
-  { l: "Open Web & Artifact Preview", k: "V", run: () => { switchView("chat"); openDrawer("preview"); } },
+  { l: "Open Interactive Terminal & Background Jobs", k: "J", run: () => { switchView("chat"); openDrawer("terminal"); } },
+  { l: "Open Built-In Agent Browser", k: "V", run: () => { switchView("chat"); openDrawer("preview"); } },
   { l: "Open Cost, Cache & Background Jobs", k: "I", run: () => { switchView("chat"); openDrawer("inspector"); } },
   { l: "Local Models & GGUF Downloader", k: "M", run: () => switchView("models") },
   { l: "Permission Rules & MCP Connectors", k: "R", run: () => switchView("studio") },

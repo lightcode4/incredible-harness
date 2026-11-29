@@ -3,6 +3,7 @@ dist/
 .harness/sessions/
 .harness/checkpoints/
 .harness/index.json
+.harness/screenshots/
 local-benchmark-report.html
 *.part
 *.log

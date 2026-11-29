@@ -103,6 +103,12 @@ export {
   createBackgroundTools,
   type BackgroundProcessInfo,
 } from "./bg-process.ts";
+export { InteractiveTerminal, type TerminalListener } from "./terminal.ts";
+export {
+  BrowserController,
+  createBrowserTools,
+  type BrowserStateSnapshot,
+} from "./browser.ts";
 export { MockProvider, type MockTurn, type MockHandler } from "./providers/mock.ts";
 export { OpenAIProvider, type OpenAIProviderOptions } from "./providers/openai.ts";
 export { AnthropicProvider, type AnthropicProviderOptions } from "./providers/anthropic.ts";
