@@ -1,5 +1,6 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -13,21 +14,27 @@ import {
   CheckpointManager,
   CodebaseIndex,
   ContextManager,
+  GALLERY_CONNECTORS,
+  GALLERY_SKILLS,
   GeminiProvider,
   InteractiveTerminal,
   LocalGgufProvider,
   LocalProviders,
+  LspManager,
   McpStdioClient,
   MemoryStore,
   MockProvider,
   OpenAIProvider,
   PermissionEngine,
   PermissionPresets,
+  ProjectStore,
   PromptToolCallingAdapter,
+  RESPONSE_STYLES,
   SessionStore,
   SwarmCoordinator,
   TaskTracker,
   ToolRegistry,
+  UsageTracker,
   applySelectedDiffHunks,
   buildEnrichedSystemPrompt,
   codeIntelTool,
@@ -39,16 +46,20 @@ import {
   createCodeSearchTool,
   createMemoryTools,
   createNotebookTools,
+  createRichMediaTools,
   createSubagentTool,
   createTaskTool,
   discoverLocalModelFiles,
   downloadGgufModel,
   estimateTokens,
   estimateUsageCostUsd,
+  extractOfficeDocument,
   extractPdfPages,
+  fetchMarketplaceCatalog,
   generateAiCommitMessage,
   getGitDiff,
   getGitStatus,
+  getLspStatus,
   gitCommit,
   gitCreateBranch,
   gitCreatePr,
@@ -57,12 +68,19 @@ import {
   gitListWorktrees,
   gitRemoveWorktree,
   gitSwitchBranch,
+  installGalleryConnector,
+  installGallerySkill,
+  installLanguageServer,
+  installMarketplacePlugin,
+  isOfficeDocumentPath,
+  loadCustomSubagents,
   loadHarnessConfig,
   loadWorkspaceRules,
   loadWorkspaceSkills,
   parseDiffHunks,
   previewToolEditDiff,
   probeLocalServers,
+  readDocumentTool,
   readPdfTool,
   resolveCuratedOrUrl,
   resolveSafePath,
@@ -73,6 +91,7 @@ import {
   type HarnessConfigRule,
   type ImageAttachment,
   type LLMProvider,
+  type MarketplacePlugin,
   type McpServerConfig,
 } from "../agent/index.ts";
 import {
@@ -248,7 +267,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   let sessionStore = new SessionStore(path.join(workspaceDir, ".harness", "sessions"));
   let checkpoints = new CheckpointManager(workspaceDir);
   let memoryStore = new MemoryStore(workspaceDir);
+  let projectStore = new ProjectStore(workspaceDir);
+  let usageTracker = new UsageTracker(workspaceDir);
   let codeIndex = new CodebaseIndex(workspaceDir);
+  const lspManager = new LspManager(workspaceDir);
+  const sessionChangedFiles = new Map<string, Set<string>>();
+  const publishedArtifacts = new Map<string, { title: string; kind: string; content: string; createdAt: number }>();
+  const extQueue: Array<{ id: string; action: string; url?: string; selector?: string; text?: string }> = [];
+  const extWaiters = new Map<string, (result: unknown) => void>();
+  let extLastSeenAt = 0;
   await codeIndex.load();
   const host = options.host ?? "127.0.0.1";
   const port = options.port ?? 4310;
@@ -322,7 +349,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     sessionStore = new SessionStore(path.join(workspaceDir, ".harness", "sessions"));
     checkpoints = new CheckpointManager(workspaceDir);
     memoryStore = new MemoryStore(workspaceDir);
+    projectStore = new ProjectStore(workspaceDir);
+    usageTracker = new UsageTracker(workspaceDir);
     codeIndex = new CodebaseIndex(workspaceDir);
+    lspManager.setWorkspace(workspaceDir);
     await codeIndex.load();
     automations = makeAutomations(workspaceDir);
     await automations.load();
@@ -458,9 +488,22 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* Local vendor assets for xterm.js (zero external CDN dependency) */
+      /* Local vendor assets (xterm.js, KaTeX, Mermaid, ECharts — 100% offline!) */
       if (req.method === "GET" && url.pathname.startsWith("/vendor/")) {
         const pkgRoot = path.resolve(import.meta.dirname, "..", "..", "node_modules");
+        if (url.pathname.startsWith("/vendor/fonts/")) {
+          const fname = path.basename(url.pathname);
+          const fontFile = path.join(pkgRoot, "katex", "dist", "fonts", fname);
+          const buf = await readFile(fontFile);
+          const mime = fname.endsWith(".woff2")
+            ? "font/woff2"
+            : fname.endsWith(".woff")
+              ? "font/woff"
+              : "font/ttf";
+          res.writeHead(200, { "Content-Type": mime, "Cache-Control": "public, max-age=86400" });
+          res.end(buf);
+          return;
+        }
         const vendorMap: Record<string, { file: string; type: string }> = {
           "/vendor/xterm.js": {
             file: path.join(pkgRoot, "@xterm", "xterm", "lib", "xterm.js"),
@@ -474,6 +517,22 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             file: path.join(pkgRoot, "@xterm", "addon-fit", "lib", "addon-fit.js"),
             type: "application/javascript; charset=utf-8",
           },
+          "/vendor/katex.min.js": {
+            file: path.join(pkgRoot, "katex", "dist", "katex.min.js"),
+            type: "application/javascript; charset=utf-8",
+          },
+          "/vendor/katex.min.css": {
+            file: path.join(pkgRoot, "katex", "dist", "katex.min.css"),
+            type: "text/css; charset=utf-8",
+          },
+          "/vendor/mermaid.min.js": {
+            file: path.join(pkgRoot, "mermaid", "dist", "mermaid.min.js"),
+            type: "application/javascript; charset=utf-8",
+          },
+          "/vendor/echarts.min.js": {
+            file: path.join(pkgRoot, "echarts", "dist", "echarts.min.js"),
+            type: "application/javascript; charset=utf-8",
+          },
         };
         const entry = vendorMap[url.pathname];
         if (entry) {
@@ -482,6 +541,346 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           res.end(buf);
           return;
         }
+      }
+
+      /* Floating Spotlight-Style Quick Chat Micro-App (for ⌥Space global launcher!) */
+      if (req.method === "GET" && url.pathname === "/quick") {
+        const quickHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Harness Quick Chat</title><style>*{box-sizing:border-box}body{margin:0;background:#141414;color:#ececec;font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;display:flex;flex-direction:column;height:100vh}.bar{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.1);background:#1c1c1c}.logo{width:20px;height:20px;border-radius:6px;background:#e07a5f;color:#fff;display:grid;place-items:center;font-weight:700;font-size:11px}input,select{background:#252525;border:1px solid rgba(255,255,255,.12);color:#ececec;border-radius:8px;padding:8px 11px;font-size:13.5px;outline:none}input{flex:1}button{background:#ececec;color:#141414;border:none;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:12.5px}button.sec{background:#2a2a2a;color:#ececec}#out{flex:1;overflow:auto;padding:14px 16px;font-size:13.5px;line-height:1.6;white-space:pre-wrap}</style></head><body><div class="bar"><span class="logo">H</span><input id="q" placeholder="Ask Harness anything from anywhere... (Enter)" autofocus /><select id="m"><option value="chat">Chat</option><option value="code">Code</option></select><button id="go">Ask</button><button class="sec" onclick="window.open('/','_blank')">Full App</button></div><div id="out" style="color:#888">Tip: bind ⌥Space to Harness Quick Chat in macOS Keyboard Shortcuts.</div><script>const sid='quick_'+Math.random().toString(36).slice(2,7);async function ask(){const p=q.value.trim();if(!p)return;q.value='';out.style.color='#ececec';out.textContent='';const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:p,sessionId:sid,workspaceMode:m.value,provider:'mock',approvalMode:'ask'})});const rd=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\\n\\n');buf=parts.pop()||'';for(const pt of parts){if(!pt.startsWith('data: '))continue;const ev=JSON.parse(pt.slice(6));if(ev.type==='text_delta')out.textContent+=ev.text;}}}go.onclick=ask;q.onkeydown=e=>{if(e.key==='Enter')ask();if(e.key==='Escape')window.close();};</script></body></html>`;
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(quickHtml);
+        return;
+      }
+
+      /* System Helpers: Native macOS Notification & Quick Chat Global Shortcut Installer */
+      if (req.method === "POST" && url.pathname === "/api/system/notify") {
+        const body = await readJsonBody<{ title?: string; message?: string }>(req);
+        if (process.platform === "darwin") {
+          const title = (body.title || "Harness").replace(/"/g, '\\"');
+          const msg = (body.message || "Needs your attention").replace(/"/g, '\\"');
+          execFile("osascript", ["-e", `display notification "${msg}" with title "${title}" sound name "Glass"`], () => {});
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/system/install-quick-chat") {
+        if (process.platform !== "darwin") {
+          sendJson(res, 200, { ok: false, message: "macOS Quick Action installer is macOS-only; use ⌥Space inside the app." });
+          return;
+        }
+        const wfDir = path.join(os.homedir(), "Library", "Services", "Harness Quick Chat.workflow", "Contents");
+        await mkdir(wfDir, { recursive: true });
+        const livePort = (server.address() as { port?: number } | null)?.port ?? port;
+        const script = `open -a "Brave Browser" --args --app="http://127.0.0.1:${livePort}/quick" --window-size=680,440 2>/dev/null || open "http://127.0.0.1:${livePort}/quick"`;
+        const infoPlist = `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>NSServices</key><array><dict><key>NSMenuItem</key><dict><key>default</key><string>Harness Quick Chat</string></dict><key>NSMessage</key><string>runWorkflowAsService</string></dict></array></dict></plist>`;
+        const docWflow = `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>AMApplicationBuild</key><string>523</string><key>AMApplicationVersion</key><string>2.10</string><key>AMDocumentVersion</key><string>2</string><key>actions</key><array><dict><key>action</key><dict><key>AMAccepts</key><dict><key>Container</key><string>List</string><key>Optional</key><true/><key>Types</key><array><string>com.apple.cocoa.string</string></array></dict><key>AMActionVersion</key><string>2.0.3</string><key>AMBundleIdentifier</key><string>com.apple.RunShellScript</string><key>ActionBundlePath</key><string>/System/Library/Automator/Run Shell Script.action</string><key>ActionName</key><string>Run Shell Script</string><key>ActionParameters</key><dict><key>COMMAND_STRING</key><string>${script.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</string><key>CheckedForUserDefaultShell</key><true/><key>inputMethod</key><integer>0</integer><key>shell</key><string>/bin/zsh</string><key>source</key><string></string></dict><key>Class Name</key><string>RunShellScriptAction</string></dict></dict></array><key>workflowMetaData</key><dict><key>serviceInputTypeIdentifier</key><string>com.apple.Automator.nothing</string><key>workflowTypeIdentifier</key><string>com.apple.Automator.servicesMenu</string></dict></dict></plist>`;
+        await writeFile(path.join(wfDir, "Info.plist"), infoPlist, "utf8");
+        await writeFile(path.join(wfDir, "document.wflow"), docWflow, "utf8");
+        sendJson(res, 200, {
+          ok: true,
+          path: path.dirname(wfDir),
+          message: "Installed macOS Quick Action! Bind ⌥Space in System Settings -> Keyboard -> Keyboard Shortcuts -> Services -> General -> Harness Quick Chat.",
+        });
+        return;
+      }
+
+      /* Published Shareable Artifacts (/shared/:id + /api/artifacts/publish) */
+      if (req.method === "GET" && url.pathname.startsWith("/shared/")) {
+        const id = decodeURIComponent(url.pathname.slice("/shared/".length));
+        const item = publishedArtifacts.get(id);
+        if (!item) {
+          res.writeHead(404, { "Content-Type": "text/plain" });
+          res.end("Published artifact not found.");
+          return;
+        }
+        const html =
+          item.kind === "html"
+            ? item.content
+            : item.kind === "svg"
+              ? `<!doctype html><html><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#121212">${item.content}</body></html>`
+              : `<!doctype html><html><body style="margin:0;padding:32px;font-family:system-ui;background:#121212;color:#ececec"><pre style="white-space:pre-wrap">${item.content.replace(/</g, "&lt;")}</pre></body></html>`;
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(html);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/artifacts/publish") {
+        const body = await readJsonBody<{ title: string; kind: string; content: string }>(req);
+        const id = randomUUID().slice(0, 10);
+        const item = {
+          title: body.title || "Shared Artifact",
+          kind: body.kind || "html",
+          content: body.content || "",
+          createdAt: Date.now(),
+        };
+        publishedArtifacts.set(id, item);
+        const livePort = (server.address() as { port?: number } | null)?.port ?? port;
+        let shareUrl = `http://${host}:${livePort}/shared/${id}`;
+
+        // Optional: also publish to GitHub Gist if GITHUB_TOKEN is available
+        const ghToken = process.env.GITHUB_TOKEN || process.env.GITHUB_PERSONAL_ACCESS_TOKEN;
+        if (ghToken) {
+          try {
+            const ext = item.kind === "svg" ? ".svg" : item.kind === "html" ? ".html" : ".md";
+            const gRes = await fetch("https://api.github.com/gists", {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${ghToken}`,
+                "Content-Type": "application/json",
+                Accept: "application/vnd.github+json",
+              },
+              body: JSON.stringify({
+                description: item.title,
+                public: false,
+                files: { [`artifact${ext}`]: { content: item.content } },
+              }),
+            });
+            if (gRes.ok) {
+              const gData = (await gRes.json()) as { html_url?: string };
+              if (gData.html_url) shareUrl = gData.html_url;
+            }
+          } catch {
+            // Keep local shareable URL
+          }
+        }
+        sendJson(res, 200, { ok: true, id, url: shareUrl });
+        return;
+      }
+
+      /* Chrome Browser Extension Bridge (/api/ext/*) */
+      if (req.method === "GET" && url.pathname === "/api/ext/poll") {
+        extLastSeenAt = Date.now();
+        const next = extQueue.shift() ?? null;
+        sendJson(res, 200, { command: next });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/ext/result") {
+        const body = await readJsonBody<{ id: string; result: unknown }>(req);
+        const resolve = extWaiters.get(body.id);
+        if (resolve) {
+          extWaiters.delete(body.id);
+          resolve(body.result);
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/ext/status") {
+        const connected = Date.now() - extLastSeenAt < 6000;
+        const extDir = path.resolve(import.meta.dirname, "..", "..", "extensions", "chrome-bridge");
+        sendJson(res, 200, { connected, extensionDir: extDir });
+        return;
+      }
+
+      /* Dynamic Plugin Marketplace API */
+      if (req.method === "GET" && url.pathname === "/api/marketplace") {
+        sendJson(res, 200, await fetchMarketplaceCatalog(workspaceDir));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/marketplace/registries") {
+        const body = await readJsonBody<{ url: string }>(req);
+        if (!body.url?.trim()) {
+          sendJson(res, 400, { error: "Registry URL is required" });
+          return;
+        }
+        const { config } = await loadHarnessConfig(workspaceDir);
+        const urls = Array.from(new Set([...(config.marketplaceUrls ?? []), body.url.trim()]));
+        await writeFile(
+          path.join(workspaceDir, "harness.config.json"),
+          JSON.stringify({ ...config, marketplaceUrls: urls }, null, 2) + "\n",
+          "utf8",
+        );
+        sendJson(res, 200, await fetchMarketplaceCatalog(workspaceDir));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/marketplace/install") {
+        const plugin = await readJsonBody<MarketplacePlugin>(req);
+        sendJson(res, 200, await installMarketplacePlugin(workspaceDir, plugin));
+        return;
+      }
+
+      /* Custom File-Defined Sub-Agents (.claude/agents/*.md & .harness/agents/*.md) */
+      if (req.method === "GET" && url.pathname === "/api/agents") {
+        sendJson(res, 200, { agents: await loadCustomSubagents(workspaceDir) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/agents") {
+        const body = await readJsonBody<{
+          name: string;
+          description?: string;
+          model?: string;
+          readOnly?: boolean;
+          systemPrompt: string;
+        }>(req);
+        const slug = (body.name || "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+        if (!slug) {
+          sendJson(res, 400, { error: "Agent name is required" });
+          return;
+        }
+        const dir = path.join(workspaceDir, ".claude", "agents");
+        await mkdir(dir, { recursive: true });
+        const file = path.join(dir, `${slug}.md`);
+        const md = [
+          "---",
+          `name: ${slug}`,
+          `description: ${body.description || `Custom sub-agent ${slug}`}`,
+          ...(body.model ? [`model: ${body.model}`] : []),
+          `readOnly: ${Boolean(body.readOnly)}`,
+          "---",
+          "",
+          body.systemPrompt || `You are ${slug}.`,
+          "",
+        ].join("\n");
+        await writeFile(file, md, "utf8");
+        sendJson(res, 200, { ok: true, path: `.claude/agents/${slug}.md`, agents: await loadCustomSubagents(workspaceDir) });
+        return;
+      }
+
+      /* Projects API (Claude-Style Projects + Team Shared Projects + Export Whole Project) */
+      if (req.method === "GET" && url.pathname === "/api/projects") {
+        sendJson(res, 200, { projects: await projectStore.list() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/projects") {
+        const body = await readJsonBody<{
+          name: string;
+          description?: string;
+          instructions?: string;
+          referenceFiles?: string[];
+          shared?: boolean;
+        }>(req);
+        const project = await projectStore.create(body);
+        sendJson(res, 200, { project, projects: await projectStore.list() });
+        return;
+      }
+
+      if (
+        req.method === "GET" &&
+        url.pathname.startsWith("/api/projects/") &&
+        url.pathname.endsWith("/export")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/projects/".length, -"/export".length),
+        );
+        const exported = await projectStore.exportMarkdown(id, sessionStore);
+        sendJson(res, 200, exported);
+        return;
+      }
+
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/projects/") &&
+        url.pathname.endsWith("/sessions")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/projects/".length, -"/sessions".length),
+        );
+        const body = await readJsonBody<{ sessionId: string }>(req);
+        const project = await projectStore.attachSession(id, body.sessionId);
+        await sessionStore.updateMeta(body.sessionId, { projectId: id });
+        sendJson(res, 200, { project, projects: await projectStore.list() });
+        return;
+      }
+
+      if (req.method === "PATCH" && url.pathname.startsWith("/api/projects/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/projects/".length));
+        const body = await readJsonBody<{
+          name?: string;
+          description?: string;
+          instructions?: string;
+          referenceFiles?: string[];
+          shared?: boolean;
+        }>(req);
+        const project = await projectStore.update(id, body);
+        sendJson(res, 200, { project, projects: await projectStore.list() });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/projects/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/projects/".length));
+        await projectStore.delete(id);
+        sendJson(res, 200, { ok: true, projects: await projectStore.list() });
+        return;
+      }
+
+      /* Usage Over Time API (Day, Week, Model across ALL chats) */
+      if (req.method === "GET" && url.pathname === "/api/usage") {
+        sendJson(res, 200, await usageTracker.getSummary());
+        return;
+      }
+
+      /* Full LSP Code Intelligence & One-Click Language Server Installer */
+      if (req.method === "GET" && url.pathname === "/api/lsp/status") {
+        sendJson(res, 200, { servers: await getLspStatus(workspaceDir) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/lsp/install") {
+        const body = await readJsonBody<{ id: "typescript" | "python" }>(req);
+        if (body.id !== "typescript" && body.id !== "python") {
+          sendJson(res, 400, { error: "id must be 'typescript' or 'python'" });
+          return;
+        }
+        const out = await installLanguageServer(body.id);
+        sendJson(res, 200, { ...out, servers: await getLspStatus(workspaceDir) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/lsp/diagnostics") {
+        const body = await readJsonBody<{ path: string; content?: string }>(req);
+        if (!body.path) {
+          sendJson(res, 400, { error: "path is required" });
+          return;
+        }
+        sendJson(res, 200, await lspManager.diagnostics(body.path, body.content));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/lsp/definition") {
+        const body = await readJsonBody<{
+          path: string;
+          line: number;
+          character: number;
+          symbol?: string;
+        }>(req);
+        sendJson(
+          res,
+          200,
+          await lspManager.definition(body.path, body.line ?? 1, body.character ?? 1, body.symbol),
+        );
+        return;
+      }
+
+      /* Skills & Connectors Gallery API */
+      if (req.method === "GET" && url.pathname === "/api/gallery") {
+        const [installedSkills, { config }] = await Promise.all([
+          loadWorkspaceSkills(workspaceDir),
+          loadHarnessConfig(workspaceDir),
+        ]);
+        const skillNames = new Set(installedSkills.map((s) => s.name));
+        const mcpNames = new Set((config.mcpServers ?? []).map((m) => m.name));
+        sendJson(res, 200, {
+          skills: GALLERY_SKILLS.map((s) => ({ ...s, installed: skillNames.has(s.id) })),
+          connectors: GALLERY_CONNECTORS.map((c) => ({ ...c, installed: mcpNames.has(c.id) })),
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/gallery/install-skill") {
+        const body = await readJsonBody<{ id: string }>(req);
+        sendJson(res, 200, await installGallerySkill(workspaceDir, body.id ?? ""));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/gallery/install-connector") {
+        const body = await readJsonBody<{ id: string }>(req);
+        sendJson(res, 200, await installGalleryConnector(workspaceDir, body.id ?? ""));
+        return;
       }
 
       /* Live Activity Panel API (SSE + snapshot + clear) */
@@ -918,6 +1317,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "DELETE" && url.pathname === "/api/file") {
+        const relPath = url.searchParams.get("path") ?? "";
+        if (!relPath) {
+          sendJson(res, 400, { error: "Missing ?path= query param" });
+          return;
+        }
+        const abs = resolveSafePath(workspaceDir, relPath);
+        await checkpoints.create(`delete file: ${relPath}`);
+        await rm(abs, { force: true });
+        sendJson(res, 200, { ok: true, path: relPath });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/models") {
         const [servers, files] = await Promise.all([
           probeLocalServers(800),
@@ -1217,6 +1629,85 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/sessions/search") {
+        const q = url.searchParams.get("q") ?? "";
+        sendJson(res, 200, { hits: await sessionStore.search(q) });
+        return;
+      }
+
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/sessions/") &&
+        url.pathname.endsWith("/meta")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/sessions/".length, -"/meta".length),
+        );
+        const body = await readJsonBody<{
+          title?: string;
+          pinned?: boolean;
+          mode?: "chat" | "code";
+          projectId?: string;
+        }>(req);
+        const meta = await sessionStore.updateMeta(id, body);
+        sendJson(res, 200, { sessionId: id, meta, sessions: await sessionStore.list() });
+        return;
+      }
+
+      if (
+        req.method === "GET" &&
+        url.pathname.startsWith("/api/sessions/") &&
+        url.pathname.endsWith("/context-overview")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/sessions/".length, -"/context-overview".length),
+        );
+        const [messages, rules, skills, { config }, git] = await Promise.all([
+          sessionStore.loadMessages(id),
+          loadWorkspaceRules(workspaceDir),
+          loadWorkspaceSkills(workspaceDir),
+          loadHarnessConfig(workspaceDir),
+          getGitStatus(workspaceDir),
+        ]);
+        const maxContextTokens = 200_000;
+        const msgTokens = estimateTokens(messages.filter((m) => m.role !== "tool"));
+        const toolTokens = estimateTokens(messages.filter((m) => m.role === "tool"));
+        const sysTokens = Math.ceil(
+          (rules.reduce((s, r) => s + r.content.length, 0) + 1200) / 4,
+        );
+        const skillsTokens = Math.ceil(
+          skills.reduce((s, sk) => s + sk.description.length + sk.content.length, 0) / 4,
+        );
+        const connectorTokens = (config.mcpServers ?? []).length * 380;
+        const usedTokens = msgTokens + toolTokens + sysTokens + skillsTokens + connectorTokens;
+        const freeTokens = Math.max(0, maxContextTokens - usedTokens);
+        const pct = Math.min(100, Math.round((usedTokens / maxContextTokens) * 100));
+        const compactThreshold = Math.round(maxContextTokens * 0.78);
+        const tokensUntilCompact = Math.max(0, compactThreshold - usedTokens);
+        const msgsUntilCompact = Math.max(1, Math.round(tokensUntilCompact / 1200));
+
+        sendJson(res, 200, {
+          sessionId: id,
+          usedTokens,
+          maxContextTokens,
+          percent: pct,
+          breakdown: {
+            messages: msgTokens,
+            tools: toolTokens,
+            connectors: connectorTokens,
+            systemPrompt: sysTokens,
+            skills: skillsTokens,
+            free: freeTokens,
+          },
+          msgsUntilCompact,
+          outputs: Array.from(sessionChangedFiles.get(id) ?? []),
+          branch: git.isRepo ? git.branch : "",
+          connectorCount: (config.mcpServers ?? []).length,
+          skillCount: skills.length,
+        });
+        return;
+      }
+
       if (
         req.method === "POST" &&
         url.pathname.startsWith("/api/sessions/") &&
@@ -1491,6 +1982,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           prompt: string;
           attachments?: ImageAttachment[];
           sessionId?: string;
+          projectId?: string;
+          workspaceMode?: "chat" | "code";
+          effort?: "low" | "medium" | "high";
+          responseStyle?: string;
           provider?: string;
           model?: string;
           modelPath?: string;
@@ -1512,8 +2007,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         };
 
         const sessionId = body.sessionId || `thread_${randomUUID().slice(0, 6)}`;
-        const mode = body.approvalMode ?? (body.readOnly ? "readonly" : "ask");
-        const isPlanMode = mode === "plan";
+        const workspaceMode = body.workspaceMode === "chat" ? "chat" : "code";
+        const mode =
+          workspaceMode === "chat"
+            ? "allow"
+            : (body.approvalMode ?? (body.readOnly ? "readonly" : "ask"));
+        const isPlanMode = workspaceMode === "code" && mode === "plan";
+
+        await sessionStore.updateMeta(sessionId, {
+          mode: workspaceMode,
+          ...(body.projectId ? { projectId: body.projectId } : {}),
+        });
+        if (body.projectId) {
+          await projectStore.attachSession(body.projectId, sessionId);
+        }
 
         const controller = new AbortController();
         activeRuns.set(sessionId, controller);
@@ -1526,7 +2033,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const folderRules = configRulesToPermissionRules(config.permissions?.rules);
         process.env.HARNESS_SANDBOX_COMMANDS = config.sandboxCommands ? "1" : "0";
 
-        // Automatically extract readable text from attached PDFs so OpenAI & local models read them too
+        // Automatically extract readable text from attached PDFs and Office docs (DOCX/PPTX/XLSX)
         const processedAttachments: ImageAttachment[] | undefined = body.attachments?.length
           ? await Promise.all(
               body.attachments.map(async (att) => {
@@ -1538,6 +2045,23 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   try {
                     const parsed = await extractPdfPages(Buffer.from(att.dataBase64, "base64"));
                     return { ...att, kind: "pdf" as const, textContent: parsed.text.slice(0, 20_000) };
+                  } catch {
+                    return att;
+                  }
+                }
+                if (att.name && isOfficeDocumentPath(att.name) && att.dataBase64 && !att.textContent) {
+                  try {
+                    const docText = extractOfficeDocument(
+                      att.name,
+                      Buffer.from(att.dataBase64, "base64"),
+                    );
+                    return {
+                      ...att,
+                      kind: "text" as const,
+                      mimeType: "text/plain",
+                      dataBase64: "",
+                      textContent: docText.slice(0, 20_000),
+                    };
                   } catch {
                     return att;
                   }
@@ -1677,23 +2201,29 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
           const taskTracker = new TaskTracker();
           const tools = new ToolRegistry()
-            .registerAll(createBuiltinTools())
             .registerAll(createMemoryTools(memoryStore))
             .registerAll(createClaudeAppTools())
-            .registerAll(createBackgroundTools(bgManager))
-            .registerAll(createBrowserTools(browser))
-            .registerAll(createNotebookTools())
+            .registerAll(createRichMediaTools())
             .register(readPdfTool)
-            .register(codeIntelTool)
-            .register(createTaskTool(taskTracker))
-            .register(createCodeSearchTool(codeIndex));
-          tools.register(
-            createSubagentTool({
-              parentTools: tools,
-              model: config.subagentModel || undefined,
-              createProvider: () => provider,
-            }),
-          );
+            .register(readDocumentTool)
+            .register(createTaskTool(taskTracker));
+
+          if (workspaceMode === "code") {
+            tools
+              .registerAll(createBuiltinTools())
+              .registerAll(createBackgroundTools(bgManager))
+              .registerAll(createBrowserTools(browser))
+              .registerAll(createNotebookTools())
+              .register(codeIntelTool)
+              .register(createCodeSearchTool(codeIndex));
+            tools.register(
+              createSubagentTool({
+                parentTools: tools,
+                model: config.subagentModel || undefined,
+                createProvider: () => provider,
+              }),
+            );
+          }
 
           const planAddendum = isPlanMode
             ? "\n\n## PLAN MODE ACTIVE\nYou are in READ-ONLY Plan Mode. Do NOT attempt to edit files or run mutating commands. Explore the codebase, call `task_write` to produce a clear checklist, and propose your step-by-step plan for user approval."
@@ -1701,23 +2231,37 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const langAddendum = config.replyLanguage
             ? `\n\n## REPLY LANGUAGE\nAlways reply in ${config.replyLanguage}.`
             : "";
+          const styleKey = (body.responseStyle || config.responseStyle || "normal").toLowerCase();
+          const styleInstr = RESPONSE_STYLES[styleKey]?.instruction || "";
+          const styleAddendum = styleInstr ? `\n\n## RESPONSE STYLE (${styleKey})\n${styleInstr}` : "";
+          const customSubagents = await loadCustomSubagents(workspaceDir);
+          const customAgentsAddendum = customSubagents.length
+            ? `\n\n## CUSTOM SUB-AGENTS (.claude/agents)\nYou can call \`spawn_subagent\` with any of these specialized roles:\n${customSubagents.map((a) => `- \`${a.name}\`: ${a.description}`).join("\n")}`
+            : "";
+          const projectAddendum = body.projectId
+            ? await projectStore.buildPromptContext(body.projectId)
+            : "";
+
+          const basePrompt =
+            workspaceMode === "chat"
+              ? "You are a helpful, clear AI assistant in Chat Mode (no local folder edits or shell). You can search the web (`web_search`/`fetch_url`), create interactive web/SVG/diagram/code Artifacts (`create_artifact`), build offline interactive ECharts (`create_chart` or ```echarts blocks), render Mermaid diagrams (```mermaid) and LaTeX math ($...$ / $$...$$), look up places on OpenStreetMap (`map_places`), generate images (`generate_image`), and read PDFs/DOCX/PPTX/XLSX."
+              : "You are a precise, capable AI assistant running inside Harness Studio (Code Mode). Use `task_write` for plans, `multi_edit` for batch edits, `read_pdf`/`read_document` for PDF/DOCX/PPTX/XLSX, `notebook_*` for Jupyter notebooks, `code_intel` for go-to-definition/references, `create_artifact`/`create_chart`/`map_places` for interactive visuals, `code_search` for RAG search, `run_background` for dev servers/builds, `browser_*` to inspect live pages, and `web_search`/`fetch_url` for web lookup.";
 
           const enriched = await buildEnrichedSystemPrompt(
-            "You are a precise, capable AI assistant running inside Harness Studio. Use `task_write` for multi-step plans, `multi_edit` for batch file edits, `read_pdf` for PDFs (local or URL, with page ranges), `notebook_read`/`notebook_edit`/`notebook_run` for `.ipynb` notebooks, `code_intel` for go-to-definition/references, `create_artifact` for live HTML/SVG apps, `code_search` for RAG search, `run_background` for dev servers/builds, `browser_*` tools to inspect live pages, and `web_search`/`fetch_url` for web lookup." +
-              planAddendum +
-              langAddendum,
+            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum,
             workspaceDir,
           );
 
           const harness = new AgentHarness({
             provider,
             model: body.model || undefined,
+            effort: body.effort || config.thinkingEffort,
             systemPrompt: enriched.systemPrompt,
             workspaceDir,
             tools,
             sessionStore,
             sessionId,
-            checkpoints,
+            checkpoints: workspaceMode === "code" ? checkpoints : undefined,
             permissions,
             maxSpendUsd: body.maxSpendUsd,
             hooks: {
@@ -1748,6 +2292,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   record.call.name === "multi_edit";
                 const filePath =
                   typeof record.call.arguments.path === "string" ? record.call.arguments.path : "";
+                if (isEdit && record.approved && filePath) {
+                  const set = sessionChangedFiles.get(sessionId) ?? new Set<string>();
+                  set.add(filePath);
+                  sessionChangedFiles.set(sessionId, set);
+                }
                 const diag = record.output.metadata?.diagnostic as
                   | { ok: boolean; checker: string; output: string; file: string }
                   | undefined;
@@ -1854,6 +2403,21 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 provider.name,
                 harness.getModel(),
               );
+              await usageTracker
+                .record({
+                  ts: Date.now(),
+                  sessionId,
+                  projectId: body.projectId,
+                  mode: workspaceMode,
+                  provider: provider.name,
+                  model: harness.getModel(),
+                  inputTokens: ev.result.usage.inputTokens,
+                  outputTokens: ev.result.usage.outputTokens,
+                  cacheReadTokens: ev.result.usage.cacheReadTokens ?? 0,
+                  totalTokens: ev.result.usage.totalTokens,
+                  costUsd,
+                })
+                .catch(() => {});
               sendEvent({ ...ev, costUsd, planMode: isPlanMode });
             } else {
               sendEvent(ev);
@@ -1887,6 +2451,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     automations.stopAll();
     bgManager.stopAll();
     terminal.close();
+    lspManager.closeAll();
     void browser.close();
     unloadWarmGguf();
     for (const [, p] of pendingApprovals) {

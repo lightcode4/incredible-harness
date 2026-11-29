@@ -20,7 +20,24 @@ export interface HarnessConfig {
   promptToolCalling?: boolean;
   systemPrompt?: string;
   replyLanguage?: string;
+  responseStyle?: string;
   sandboxCommands?: boolean;
+  thinkingEffort?: "low" | "medium" | "high";
+  marketplaceUrls?: string[];
+  /** Web search service: duckduckgo (free default), tavily, brave, exa, or searxng (free self-hosted). */
+  searchProvider?: "duckduckgo" | "tavily" | "brave" | "exa" | "searxng";
+  searchApiKey?: string;
+  searxngUrl?: string;
+  /** Image generation service: openai, replicate, or fal. */
+  imageProvider?: "openai" | "replicate" | "fal";
+  imageApiKey?: string;
+  /** Cloud file hosting (S3 / Cloudflare R2). */
+  s3Endpoint?: string;
+  s3Bucket?: string;
+  s3Region?: string;
+  s3AccessKeyId?: string;
+  s3SecretAccessKey?: string;
+  s3PublicBaseUrl?: string;
   maxTurns?: number;
   maxTokenBudget?: number;
   parallelTools?: boolean;

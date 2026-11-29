@@ -84,6 +84,8 @@ export interface ProviderRequest {
   tools: ProviderToolSpec[];
   temperature?: number;
   maxTokens?: number;
+  /** Reasoning/thinking effort hint: low, medium, or high. */
+  effort?: "low" | "medium" | "high";
   signal?: AbortSignal;
 }
 
@@ -166,6 +168,7 @@ export type AgentEvent =
   | { type: "tool_start"; turn: number; call: ToolCall }
   | { type: "tool_end"; turn: number; record: ToolExecutionRecord }
   | { type: "context_compacted"; beforeCount: number; afterCount: number; estimatedTokens: number }
+  | { type: "retry_scheduled"; turn: number; attempt: number; maxAttempts: number; delayMs: number; reason: string }
   | { type: "turn_end"; turn: number }
   | { type: "error"; turn: number; error: string }
   | { type: "run_end"; result: AgentRunResult };

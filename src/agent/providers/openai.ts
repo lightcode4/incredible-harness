@@ -107,6 +107,9 @@ export class OpenAIProvider implements LLMProvider {
     };
     if (request.temperature !== undefined) body.temperature = request.temperature;
     if (request.maxTokens !== undefined) body.max_tokens = request.maxTokens;
+    if (request.effort && /^(o1|o3|o4|gpt-5)/i.test(String(body.model))) {
+      body.reasoning_effort = request.effort;
+    }
     if (request.tools.length > 0) {
       body.tools = request.tools.map((t) => ({
         type: "function",

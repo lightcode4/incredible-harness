@@ -11,7 +11,54 @@ export {
   type ApprovalPrompter,
   type PermissionEngineOptions,
 } from "./permissions.ts";
-export { SessionStore, type SessionEntry, type SessionSummary } from "./session.ts";
+export {
+  SessionStore,
+  type SessionEntry,
+  type SessionSummary,
+  type SessionMetaRecord,
+  type SessionSearchHit,
+} from "./session.ts";
+export { ProjectStore, type HarnessProject } from "./projects.ts";
+export {
+  UsageTracker,
+  type UsageRecord,
+  type UsageBucket,
+  type UsageSummary,
+} from "./usage.ts";
+export {
+  LspClient,
+  LspManager,
+  getLspStatus,
+  installLanguageServer,
+  type LspDiagnostic,
+  type LspLocation,
+  type LspServerStatus,
+} from "./lsp.ts";
+export {
+  GALLERY_SKILLS,
+  GALLERY_CONNECTORS,
+  installGallerySkill,
+  installGalleryConnector,
+  type GallerySkillItem,
+  type GalleryConnectorItem,
+} from "./gallery.ts";
+export {
+  readZipEntries,
+  extractDocxText,
+  extractPptxText,
+  extractXlsxText,
+  extractOfficeDocument,
+  isOfficeDocumentPath,
+  readDocumentTool,
+} from "./tools/documents.ts";
+export {
+  createChartTool,
+  mapPlacesTool,
+  generateImageTool,
+  uploadCloudFileTool,
+  analyzeMediaTool,
+  createRichMediaTools,
+} from "./tools/media.ts";
 export {
   CheckpointManager,
   computeUnifiedDiff,
@@ -38,14 +85,22 @@ export {
 } from "./swarm.ts";
 export {
   MemoryStore,
+  RESPONSE_STYLES,
   loadWorkspaceRules,
   loadWorkspaceSkills,
+  loadCustomSubagents,
   createMemoryTools,
   buildEnrichedSystemPrompt,
   type SkillEntry,
   type RuleEntry,
   type MemoryItem,
+  type CustomSubagentEntry,
 } from "./customization.ts";
+export {
+  fetchMarketplaceCatalog,
+  installMarketplacePlugin,
+  type MarketplacePlugin,
+} from "./marketplace.ts";
 export {
   getGitStatus,
   getGitDiff,

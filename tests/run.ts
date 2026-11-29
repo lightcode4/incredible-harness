@@ -10,19 +10,24 @@ import {
   CodebaseIndex,
   ContextManager,
   EvalRunner,
+  GALLERY_CONNECTORS,
+  GALLERY_SKILLS,
   Graders,
   InteractiveTerminal,
+  LspManager,
   MemoryStore,
   MockProvider,
   OllamaProvider,
   PermissionEngine,
   PermissionPresets,
+  ProjectStore,
   PromptToolCallingAdapter,
   SessionStore,
   SwarmCoordinator,
   TaskTracker,
   TestHarness,
   ToolRegistry,
+  UsageTracker,
   applySelectedDiffHunks,
   buildEnrichedSystemPrompt,
   codeIntelTool,
@@ -31,10 +36,12 @@ import {
   createBackgroundTools,
   createBrowserTools,
   createBuiltinTools,
+  createChartTool,
   createClaudeAppTools,
   createCodeSearchTool,
   createMemoryTools,
   createNotebookTools,
+  createRichMediaTools,
   createSpy,
   createSubagentTool,
   createTaskTool,
@@ -43,17 +50,26 @@ import {
   estimateUsageCostUsd,
   expect,
   expectToolCalled,
+  extractDocxText,
   extractPdfPages,
+  extractPptxText,
+  extractXlsxText,
+  fetchMarketplaceCatalog,
   formatBenchmarkMatrix,
   formatColoredDiff,
   generateAiCommitMessage,
   generateBenchmarkHtml,
   getGitStatus,
+  getLspStatus,
   gitCreateBranch,
   gitCreateWorktree,
   gitListBranches,
   gitListWorktrees,
   gitRemoveWorktree,
+  installGalleryConnector,
+  installGallerySkill,
+  installMarketplacePlugin,
+  loadCustomSubagents,
   loadHarnessConfig,
   loadWorkspaceRules,
   loadWorkspaceSkills,
@@ -61,6 +77,7 @@ import {
   parsePageRange,
   parsePromptToolCalls,
   previewToolEditDiff,
+  readDocumentTool,
   readPdfTool,
   renderBanner,
   resolveCuratedOrUrl,
@@ -1113,6 +1130,261 @@ export async function runAllTests(filter?: string): Promise<number> {
         const removed = await gitRemoveWorktree(dir, wtPath);
         expect(removed.ok).toBe(true);
       });
+    });
+
+    test("Projects group chats with shared instructions/files and export entire project to Markdown", async () => {
+      await withTempWorkspace({ "docs/spec.md": "Use strict mode everywhere.\n" }, async (dir) => {
+        const projects = new ProjectStore(dir);
+        const sessions = new SessionStore(path.join(dir, ".harness", "sessions"));
+
+        const p = await projects.create({
+          name: "Payments V2",
+          description: "Stripe migration",
+          instructions: "Never log card numbers.",
+          referenceFiles: ["docs/spec.md"],
+        });
+        await sessions.appendMessage("chat_pay_1", { role: "user", content: "Design webhook retry logic" });
+        await sessions.appendMessage("chat_pay_1", { role: "assistant", content: "Use exponential backoff with idempotency keys." });
+        await projects.attachSession(p.id, "chat_pay_1");
+
+        const promptCtx = await projects.buildPromptContext(p.id);
+        expect(promptCtx).toContain("Payments V2");
+        expect(promptCtx).toContain("Never log card numbers.");
+        expect(promptCtx).toContain("Use strict mode everywhere.");
+
+        const exp = await projects.exportMarkdown(p.id, sessions);
+        expect(exp.chatCount).toBe(1);
+        expect(exp.markdown).toContain("Design webhook retry logic");
+        expect(exp.markdown).toContain("idempotency keys");
+      });
+    });
+
+    test("SessionStore supports rename, pin sorting, Chat/Code modes, and full-text message search", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const store = new SessionStore(path.join(dir, ".harness", "sessions"));
+        await store.appendMessage("s1", { role: "user", content: "How does WebAuthn passkey verification work?", timestamp: 1000 });
+        await store.appendMessage("s2", { role: "user", content: "Fix CSS grid gap", timestamp: 2000 });
+        await store.updateMeta("s1", { title: "Auth Deep Dive", pinned: true, mode: "chat" });
+        await store.updateMeta("s2", { title: "Grid Tweaks", pinned: false, mode: "code" });
+
+        const list = await store.list();
+        expect(list[0]?.sessionId).toBe("s1"); // Pinned stays first despite older timestamp!
+        expect(list[0]?.title).toBe("Auth Deep Dive");
+        expect(list[0]?.mode).toBe("chat");
+
+        const hits = await store.search("passkey verification");
+        expect(hits).toHaveLength(1);
+        expect(hits[0]?.sessionId).toBe("s1");
+        expect(hits[0]?.snippet).toContain("passkey verification");
+      });
+    });
+
+    test("UsageTracker aggregates cost & tokens across all chats by day, week, and model", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const tracker = new UsageTracker(dir);
+        const now = Date.now();
+        await tracker.record({
+          ts: now - 1000,
+          sessionId: "s1",
+          provider: "anthropic",
+          model: "claude-sonnet-4",
+          inputTokens: 1000,
+          outputTokens: 500,
+          cacheReadTokens: 200,
+          totalTokens: 1500,
+          costUsd: 0.012,
+        });
+        await tracker.record({
+          ts: now - 2 * 86_400_000,
+          sessionId: "s2",
+          provider: "openai",
+          model: "gpt-4o",
+          inputTokens: 2000,
+          outputTokens: 1000,
+          cacheReadTokens: 0,
+          totalTokens: 3000,
+          costUsd: 0.025,
+        });
+
+        const summary = await tracker.getSummary(now);
+        expect(summary.totalRuns).toBe(2);
+        expect(summary.totalTokens).toBe(4500);
+        expect(summary.todayTokens).toBe(1500);
+        expect(summary.weekTokens).toBe(4500);
+        expect(summary.byDay).toHaveLength(14);
+        expect(summary.byModel).toHaveLength(2);
+      });
+    });
+
+    test("Zero-dependency Office parser reads Word (.docx), PowerPoint (.pptx), and Excel (.xlsx)", async () => {
+      const { deflateRawSync } = await import("node:zlib");
+      const { writeFile } = await import("node:fs/promises");
+
+      // Minimal valid ZIP builder (Store/Deflate) using Node built-in zlib
+      const makeZip = (files: Record<string, string>): Buffer => {
+        const locals: Buffer[] = [];
+        const centrals: Buffer[] = [];
+        let offset = 0;
+        for (const [name, content] of Object.entries(files)) {
+          const nameBuf = Buffer.from(name, "utf8");
+          const raw = Buffer.from(content, "utf8");
+          const comp = deflateRawSync(raw);
+          const lh = Buffer.alloc(30);
+          lh.writeUInt32LE(0x04034b50, 0);
+          lh.writeUInt16LE(20, 4);
+          lh.writeUInt16LE(8, 8);
+          lh.writeUInt32LE(comp.length, 18);
+          lh.writeUInt32LE(raw.length, 22);
+          lh.writeUInt16LE(nameBuf.length, 26);
+          locals.push(lh, nameBuf, comp);
+
+          const ch = Buffer.alloc(46);
+          ch.writeUInt32LE(0x02014b50, 0);
+          ch.writeUInt16LE(20, 4);
+          ch.writeUInt16LE(20, 6);
+          ch.writeUInt16LE(8, 10);
+          ch.writeUInt32LE(comp.length, 20);
+          ch.writeUInt32LE(raw.length, 24);
+          ch.writeUInt16LE(nameBuf.length, 28);
+          ch.writeUInt32LE(offset, 42);
+          centrals.push(ch, nameBuf);
+
+          offset += lh.length + nameBuf.length + comp.length;
+        }
+        const cdBuf = Buffer.concat(centrals);
+        const eocd = Buffer.alloc(22);
+        eocd.writeUInt32LE(0x06054b50, 0);
+        const count = Object.keys(files).length;
+        eocd.writeUInt16LE(count, 8);
+        eocd.writeUInt16LE(count, 10);
+        eocd.writeUInt32LE(cdBuf.length, 12);
+        eocd.writeUInt32LE(offset, 16);
+        return Buffer.concat([...locals, cdBuf, eocd]);
+      };
+
+      const docx = makeZip({
+        "word/document.xml":
+          "<w:document><w:body><w:p><w:r><w:t>Quarterly Roadmap</w:t></w:r></w:p><w:p><w:r><w:t>Ship Offline ECharts</w:t></w:r></w:p></w:body></w:document>",
+      });
+      const pptx = makeZip({
+        "ppt/slides/slide1.xml": "<p:sld><a:p><a:r><a:t>Welcome Deck</a:t></a:r></a:p></p:sld>",
+        "ppt/slides/slide2.xml": "<p:sld><a:p><a:r><a:t>Revenue Up 42%</a:t></a:r></a:p></p:sld>",
+      });
+      const xlsx = makeZip({
+        "xl/workbook.xml": '<workbook><sheets><sheet name="Sales"/></sheets></workbook>',
+        "xl/sharedStrings.xml": "<sst><si><t>Region</t></si><si><t>North</t></si></sst>",
+        "xl/worksheets/sheet1.xml":
+          '<worksheet><sheetData><row><c t="s"><v>0</v></c><c><v>100</v></c></row><row><c t="s"><v>1</v></c><c><v>250</v></c></row></sheetData></worksheet>',
+      });
+
+      expect(extractDocxText(docx)).toContain("Ship Offline ECharts");
+      expect(extractPptxText(pptx)).toContain("Slide 2");
+      expect(extractPptxText(pptx)).toContain("Revenue Up 42%");
+      expect(extractXlsxText(xlsx)).toContain("Sheet: Sales");
+      expect(extractXlsxText(xlsx)).toContain("North\t250");
+
+      await withTempWorkspace({}, async (dir) => {
+        await writeFile(path.join(dir, "plan.docx"), docx);
+        const tools = new ToolRegistry().registerAll(createBuiltinTools()).register(readDocumentTool);
+        const ctx = { workspaceDir: dir, sessionId: "doc1", depth: 0, emit: () => {} };
+        const res = await tools.execute("read_file", { path: "plan.docx" }, ctx);
+        expect(res.content).toContain("Quarterly Roadmap");
+      });
+    });
+
+    test("Gallery skills/connectors install, LSP diagnostics run, and offline ECharts tool emits artifact", async () => {
+      await withTempWorkspace({ "bad.json": "{ invalid" }, async (dir) => {
+        expect(GALLERY_SKILLS.length).toBeGreaterThan(13);
+        expect(GALLERY_CONNECTORS.length).toBeGreaterThan(11);
+
+        const sk = await installGallerySkill(dir, "research");
+        expect(sk.ok).toBe(true);
+        const loadedSkills = await loadWorkspaceSkills(dir);
+        expect(loadedSkills.some((s) => s.name === "research")).toBe(true);
+
+        const mc = await installGalleryConnector(dir, "github");
+        expect(mc.ok).toBe(true);
+        const { config } = await loadHarnessConfig(dir);
+        expect(config.mcpServers?.some((s) => s.name === "github")).toBe(true);
+
+        const lsp = new LspManager(dir);
+        const diag = await lsp.diagnostics("bad.json", "{ invalid");
+        expect(diag.diagnostics.length).toBeGreaterThan(0);
+        const statuses = await getLspStatus(dir);
+        expect(statuses.some((s) => s.id === "typescript" && s.canOneClickInstall)).toBe(true);
+        lsp.closeAll();
+
+        const emitted: string[] = [];
+        const tools = new ToolRegistry().registerAll(createRichMediaTools());
+        expect(tools.get("map_places")).toBeTruthy();
+        expect(tools.get("generate_image")).toBeTruthy();
+        expect(tools.get("upload_cloud_file")).toBeTruthy();
+        expect(tools.get("analyze_media")).toBeTruthy();
+
+        const chartRes = await tools.execute(
+          "create_chart",
+          { title: "Monthly Growth", option: { xAxis: { data: ["Jan", "Feb"] }, yAxis: {}, series: [{ type: "bar", data: [10, 25] }] } },
+          { workspaceDir: dir, sessionId: "ch1", depth: 0, emit: (e) => emitted.push(e.type) },
+        );
+        expect(chartRes.isError).toBeFalsy();
+        expect(emitted).toContain("artifact_created");
+        expect(chartRes.content).toContain("```echarts");
+      });
+    });
+
+    test("Network auto-retry, .claude/agents custom sub-agents, Team Shared Projects & Plugin Marketplace work", async () => {
+      await withTempWorkspace(
+        {
+          ".claude/agents/sec-bot.md":
+            "---\nname: sec-bot\ndescription: Security specialist\nreadOnly: true\n---\nYou audit security.",
+        },
+        async (dir) => {
+          // 1. Custom .claude/agents/*.md discovery
+          const customAgents = await loadCustomSubagents(dir);
+          expect(customAgents).toHaveLength(1);
+          expect(customAgents[0]?.name).toBe("sec-bot");
+          expect(customAgents[0]?.readOnly).toBe(true);
+
+          // 2. Team shared project synced to git-tracked .harness/team-projects/
+          const projects = new ProjectStore(dir);
+          const shared = await projects.create({
+            name: "Core Platform",
+            instructions: "Shared team instructions",
+            shared: true,
+          });
+          expect(shared.shared).toBe(true);
+          const teamJson = await readFile(
+            path.join(dir, ".harness", "team-projects", "core-platform.json"),
+            "utf8",
+          );
+          expect(teamJson).toContain("Shared team instructions");
+
+          // 3. Dynamic Marketplace catalog & plugin install (agent into .claude/agents)
+          const catalog = await fetchMarketplaceCatalog(dir);
+          const archPlugin = catalog.plugins.find((p) => p.id === "agent:architect");
+          expect(archPlugin).toBeTruthy();
+          const inst = await installMarketplacePlugin(dir, archPlugin!);
+          expect(inst.ok).toBe(true);
+          expect(inst.installedPath).toContain(".claude/agents/architect.md");
+
+          // 4. Transient network error triggers retry_scheduled and recovers cleanly
+          let calls = 0;
+          const flakyProvider = new MockProvider(() => {
+            calls++;
+            if (calls === 1) throw new Error("fetch failed: ECONNRESET");
+            return { content: "Recovered cleanly after reconnect!" };
+          });
+          const harness = new AgentHarness({ provider: flakyProvider, workspaceDir: dir });
+          const seen: string[] = [];
+          let finalOut = "";
+          for await (const ev of harness.stream("Say hello")) {
+            seen.push(ev.type);
+            if (ev.type === "run_end") finalOut = ev.result.output;
+          }
+          expect(seen).toContain("retry_scheduled");
+          expect(finalOut).toContain("Recovered cleanly");
+        },
+      );
     });
   });
 

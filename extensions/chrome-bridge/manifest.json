@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Harness Chrome Bridge",
+  "version": "1.0.0",
+  "description": "Lets your local Harness Studio agent navigate, inspect, click, and screenshot tabs in your own Chrome/Brave browser.",
+  "permissions": ["tabs", "activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*", "<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Harness Chrome Bridge"
+  }
+}

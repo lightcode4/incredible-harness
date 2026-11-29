@@ -1,3 +1,4 @@
+import { loadHarnessConfig } from "../config.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
 import { extractPdfPages } from "./pdf.ts";
 
@@ -79,7 +80,8 @@ export const fetchUrlTool: ToolDefinition<{ url: string; maxChars?: number }> = 
 
 export const webSearchTool: ToolDefinition<{ query: string; maxResults?: number }> = {
   name: "web_search",
-  description: "Search the web (zero-key DuckDuckGo HTML search) and return top titles, URLs, and snippets.",
+  description:
+    "Search the web using Tavily, Brave, Exa, SearXNG (configured in Settings -> Services), or free zero-key DuckDuckGo fallback.",
   readOnly: true,
   timeoutMs: 15_000,
   parameters: {
@@ -91,40 +93,101 @@ export const webSearchTool: ToolDefinition<{ query: string; maxResults?: number 
     required: ["query"],
   },
   async execute(args, ctx) {
-    const endpoint = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(args.query)}`;
-    const res = await fetch(endpoint, {
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; my-harness/0.3)" },
-      signal: ctx.signal,
-    });
-    if (!res.ok) {
-      return { content: `Web search failed (HTTP ${res.status})`, isError: true };
-    }
-    const html = await res.text();
     const limit = Math.min(args.maxResults ?? 5, 10);
+    const { config } = await loadHarnessConfig(ctx.workspaceDir);
+    const engine = (config.searchProvider || process.env.HARNESS_SEARCH_PROVIDER || "duckduckgo").toLowerCase();
+    const apiKey =
+      config.searchApiKey ||
+      (engine === "tavily"
+        ? process.env.TAVILY_API_KEY
+        : engine === "brave"
+          ? process.env.BRAVE_API_KEY
+          : engine === "exa"
+            ? process.env.EXA_API_KEY
+            : "") ||
+      "";
     const results: Array<{ title: string; url: string; snippet: string }> = [];
 
-    const linkRe = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-    const snipRe = /<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>|<div[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/div>/gi;
+    if (engine === "tavily" && apiKey) {
+      const res = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ api_key: apiKey, query: args.query, max_results: limit }),
+        signal: ctx.signal,
+      });
+      if (!res.ok) return { content: `Tavily search failed (${res.status})`, isError: true };
+      const data = (await res.json()) as { results?: Array<{ title?: string; url?: string; content?: string }> };
+      for (const r of data.results ?? []) {
+        if (r.title && r.url) results.push({ title: r.title, url: r.url, snippet: r.content ?? "" });
+      }
+    } else if (engine === "brave" && apiKey) {
+      const res = await fetch(
+        `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(args.query)}&count=${limit}`,
+        { headers: { "X-Subscription-Token": apiKey, Accept: "application/json" }, signal: ctx.signal },
+      );
+      if (!res.ok) return { content: `Brave Search failed (${res.status})`, isError: true };
+      const data = (await res.json()) as { web?: { results?: Array<{ title?: string; url?: string; description?: string }> } };
+      for (const r of data.web?.results ?? []) {
+        if (r.title && r.url) results.push({ title: r.title, url: r.url, snippet: r.description ?? "" });
+      }
+    } else if (engine === "exa" && apiKey) {
+      const res = await fetch("https://api.exa.ai/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": apiKey },
+        body: JSON.stringify({ query: args.query, numResults: limit, contents: { text: { maxCharacters: 300 } } }),
+        signal: ctx.signal,
+      });
+      if (!res.ok) return { content: `Exa search failed (${res.status})`, isError: true };
+      const data = (await res.json()) as { results?: Array<{ title?: string; url?: string; text?: string }> };
+      for (const r of data.results ?? []) {
+        if (r.url) results.push({ title: r.title || r.url, url: r.url, snippet: r.text ?? "" });
+      }
+    } else if (engine === "searxng" && (config.searxngUrl || process.env.SEARXNG_URL)) {
+      const base = (config.searxngUrl || process.env.SEARXNG_URL || "").replace(/\/+$/, "");
+      const res = await fetch(`${base}/search?q=${encodeURIComponent(args.query)}&format=json`, {
+        signal: ctx.signal,
+      });
+      if (!res.ok) return { content: `SearXNG search failed (${res.status})`, isError: true };
+      const data = (await res.json()) as { results?: Array<{ title?: string; url?: string; content?: string }> };
+      for (const r of (data.results ?? []).slice(0, limit)) {
+        if (r.title && r.url) results.push({ title: r.title, url: r.url, snippet: r.content ?? "" });
+      }
+    } else {
+      // Zero-key DuckDuckGo fallback
+      const endpoint = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(args.query)}`;
+      const res = await fetch(endpoint, {
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; my-harness/0.6)" },
+        signal: ctx.signal,
+      });
+      if (!res.ok) {
+        return { content: `Web search failed (HTTP ${res.status})`, isError: true };
+      }
+      const html = await res.text();
+      const linkRe = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+      const snipRe = /<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>|<div[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/div>/gi;
 
-    const links = Array.from(html.matchAll(linkRe));
-    const snips = Array.from(html.matchAll(snipRe));
+      const links = Array.from(html.matchAll(linkRe));
+      const snips = Array.from(html.matchAll(snipRe));
 
-    for (let i = 0; i < Math.min(links.length, limit); i++) {
-      let href = links[i]?.[1] ?? "";
-      const uddg = href.match(/[?&]uddg=([^&]+)/);
-      if (uddg?.[1]) href = decodeURIComponent(uddg[1]);
-      const title = stripHtml(links[i]?.[2] ?? "");
-      const snippet = stripHtml(snips[i]?.[1] ?? snips[i]?.[2] ?? "");
-      if (title && href) results.push({ title, url: href, snippet });
+      for (let i = 0; i < Math.min(links.length, limit); i++) {
+        let href = links[i]?.[1] ?? "";
+        const uddg = href.match(/[?&]uddg=([^&]+)/);
+        if (uddg?.[1]) href = decodeURIComponent(uddg[1]);
+        const title = stripHtml(links[i]?.[2] ?? "");
+        const snippet = stripHtml(snips[i]?.[1] ?? snips[i]?.[2] ?? "");
+        if (title && href) results.push({ title, url: href, snippet });
+      }
     }
 
     if (results.length === 0) {
-      return { content: `No web results found for "${args.query}".` };
+      return { content: `No web results found for "${args.query}" (via ${engine}).` };
     }
     return {
-      content: results
-        .map((r, idx) => `${idx + 1}. **${r.title}**\n   ${r.url}\n   ${r.snippet}`)
-        .join("\n\n"),
+      content:
+        `Search results via ${engine}:\n\n` +
+        results
+          .map((r, idx) => `${idx + 1}. **${r.title}**\n   ${r.url}\n   ${r.snippet}`)
+          .join("\n\n"),
     };
   },
 };

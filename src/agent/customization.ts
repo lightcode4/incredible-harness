@@ -70,8 +70,77 @@ export async function loadWorkspaceRules(workspaceDir: string): Promise<RuleEntr
   return rules;
 }
 
+export interface CustomSubagentEntry {
+  name: string;
+  description: string;
+  model?: string;
+  readOnly?: boolean;
+  path: string;
+  systemPrompt: string;
+}
+
+export const RESPONSE_STYLES: Record<string, { label: string; instruction: string }> = {
+  normal: { label: "Normal", instruction: "" },
+  concise: {
+    label: "Concise",
+    instruction: "Respond as concisely as possible. Lead with the direct answer, skip filler, and keep explanations brief.",
+  },
+  formal: {
+    label: "Formal",
+    instruction: "Use a clear, professional, executive tone with structured headings and formal language.",
+  },
+  explanatory: {
+    label: "Explanatory",
+    instruction: "Explain the reasoning step-by-step with concrete examples and clear mental models.",
+  },
+  bullets: {
+    label: "Bullet points",
+    instruction: "Format your response primarily as scannable, concise bullet points.",
+  },
+};
+
 /**
- * Discovers reusable skills from `.harness/skills/<name>/SKILL.md`.
+ * Discovers custom sub-agents defined in Markdown files (`.claude/agents/*.md` and `.harness/agents/*.md`),
+ * matching Claude Code's custom sub-agent convention.
+ */
+export async function loadCustomSubagents(workspaceDir: string): Promise<CustomSubagentEntry[]> {
+  const root = path.resolve(workspaceDir);
+  const dirs = [
+    path.join(root, ".claude", "agents"),
+    path.join(root, ".harness", "agents"),
+  ];
+  const seen = new Set<string>();
+  const agents: CustomSubagentEntry[] = [];
+
+  for (const dir of dirs) {
+    try {
+      const entries = await readdir(dir, { withFileTypes: true });
+      for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+        if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+        const abs = path.join(dir, entry.name);
+        const raw = await readFile(abs, "utf8");
+        const { meta, body } = parseFrontmatter(raw);
+        const name = (meta.name || entry.name.replace(/\.md$/, "")).trim();
+        if (seen.has(name)) continue;
+        seen.add(name);
+        agents.push({
+          name,
+          description: meta.description || `Custom sub-agent "${name}"`,
+          model: meta.model || undefined,
+          readOnly: meta.readonly === "true" || meta.read_only === "true",
+          path: abs,
+          systemPrompt: body || `You are the "${name}" specialist sub-agent.`,
+        });
+      }
+    } catch {
+      // Optional folder
+    }
+  }
+  return agents;
+}
+
+/**
+ * Discovers reusable skills from `.harness/skills/<name>/SKILL.md` and `.claude/skills/<name>/SKILL.md`.
  */
 export async function loadWorkspaceSkills(workspaceDir: string): Promise<SkillEntry[]> {
   const skillsDir = path.join(path.resolve(workspaceDir), ".harness", "skills");

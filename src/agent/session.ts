@@ -14,6 +14,26 @@ export interface SessionSummary {
   sessionId: string;
   messageCount: number;
   updatedAt: number;
+  title?: string;
+  pinned?: boolean;
+  mode?: "chat" | "code";
+  projectId?: string;
+}
+
+export interface SessionMetaRecord {
+  title?: string;
+  pinned?: boolean;
+  mode?: "chat" | "code";
+  projectId?: string;
+}
+
+export interface SessionSearchHit {
+  sessionId: string;
+  title?: string;
+  mode?: "chat" | "code";
+  role: string;
+  snippet: string;
+  timestamp: number;
 }
 
 /**
@@ -89,9 +109,86 @@ export class SessionStore {
     return messages;
   }
 
-  async list(): Promise<SessionSummary[]> {
+  private metaPath(): string {
+    return path.join(this.dir, "_meta.json");
+  }
+
+  async readAllMeta(): Promise<Record<string, SessionMetaRecord>> {
+    try {
+      const raw = await readFile(this.metaPath(), "utf8");
+      return (JSON.parse(raw) as Record<string, SessionMetaRecord>) ?? {};
+    } catch {
+      return {};
+    }
+  }
+
+  async updateMeta(
+    sessionId: string,
+    patch: Partial<SessionMetaRecord>,
+  ): Promise<SessionMetaRecord> {
+    await mkdir(this.dir, { recursive: true });
+    const all = await this.readAllMeta();
+    const next: SessionMetaRecord = { ...(all[sessionId] ?? {}), ...patch };
+    all[sessionId] = next;
+    await writeFile(this.metaPath(), JSON.stringify(all, null, 2) + "\n", "utf8");
+    return next;
+  }
+
+  /** Full-text search across every message spoken in all saved chats. */
+  async search(query: string, limit = 30): Promise<SessionSearchHit[]> {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+    const metaMap = await this.readAllMeta();
+    const hits: SessionSearchHit[] = [];
     try {
       const files = await readdir(this.dir);
+      for (const f of files) {
+        if (!f.endsWith(".jsonl")) continue;
+        const sessionId = f.slice(0, -6);
+        const meta = metaMap[sessionId];
+        const msgs = await this.loadMessages(sessionId);
+        // Check title match first
+        if (meta?.title && meta.title.toLowerCase().includes(needle)) {
+          hits.push({
+            sessionId,
+            title: meta.title,
+            mode: meta.mode,
+            role: "title",
+            snippet: meta.title,
+            timestamp: msgs[msgs.length - 1]?.timestamp ?? 0,
+          });
+          if (hits.length >= limit) break;
+          continue;
+        }
+        for (const m of msgs) {
+          const text = m.content || "";
+          const idx = text.toLowerCase().indexOf(needle);
+          if (idx >= 0) {
+            const start = Math.max(0, idx - 36);
+            const end = Math.min(text.length, idx + needle.length + 72);
+            const snippet = (start > 0 ? "…" : "") + text.slice(start, end).replace(/\s+/g, " ") + (end < text.length ? "…" : "");
+            hits.push({
+              sessionId,
+              title: meta?.title,
+              mode: meta?.mode,
+              role: m.role,
+              snippet,
+              timestamp: m.timestamp ?? 0,
+            });
+            break; // One best snippet per session
+          }
+        }
+        if (hits.length >= limit) break;
+      }
+    } catch {
+      return [];
+    }
+    return hits.sort((a, b) => b.timestamp - a.timestamp);
+  }
+
+  async list(): Promise<SessionSummary[]> {
+    try {
+      const [files, metaMap] = await Promise.all([readdir(this.dir), this.readAllMeta()]);
       const summaries: SessionSummary[] = [];
       for (const f of files) {
         if (!f.endsWith(".jsonl")) continue;
@@ -100,14 +197,31 @@ export class SessionStore {
         const lines = raw.split("\n").filter((l) => l.trim());
         let messageCount = 0;
         let updatedAt = 0;
+        let firstUserSnippet = "";
         for (const line of lines) {
           const parsed = JSON.parse(line) as SessionEntry;
-          if (parsed.type === "message") messageCount++;
+          if (parsed.type === "message") {
+            messageCount++;
+            if (!firstUserSnippet && parsed.message?.role === "user" && parsed.message.content) {
+              firstUserSnippet = parsed.message.content.trim().slice(0, 42);
+            }
+          }
           if (parsed.timestamp > updatedAt) updatedAt = parsed.timestamp;
         }
-        summaries.push({ sessionId, messageCount, updatedAt });
+        const meta = metaMap[sessionId];
+        summaries.push({
+          sessionId,
+          messageCount,
+          updatedAt,
+          title: meta?.title || firstUserSnippet || sessionId,
+          pinned: Boolean(meta?.pinned),
+          mode: meta?.mode ?? "code",
+          projectId: meta?.projectId,
+        });
       }
-      return summaries.sort((a, b) => b.updatedAt - a.updatedAt);
+      return summaries.sort(
+        (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt,
+      );
     } catch {
       return [];
     }

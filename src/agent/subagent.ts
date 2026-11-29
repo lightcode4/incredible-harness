@@ -1,3 +1,4 @@
+import { loadCustomSubagents } from "./customization.ts";
 import { AgentHarness } from "./harness.ts";
 import { PermissionPresets } from "./permissions.ts";
 import { ToolRegistry } from "./tools/registry.ts";
@@ -55,14 +56,24 @@ export function createSubagentTool(
         childTools.unregister("spawn_subagent");
       }
 
+      const customAgents = await loadCustomSubagents(ctx.workspaceDir);
+      const matched = customAgents.find(
+        (a) => a.name.toLowerCase() === args.role.trim().toLowerCase(),
+      );
+
       const child = new AgentHarness({
         provider: options.createProvider(args.role),
-        model: options.model,
-        systemPrompt: `You are a focused subagent acting as: ${args.role}. Complete the assigned task thoroughly and return a concise report.`,
+        model: matched?.model || options.model,
+        systemPrompt: matched
+          ? matched.systemPrompt
+          : `You are a focused subagent acting as: ${args.role}. Complete the assigned task thoroughly and return a concise report.`,
         workspaceDir: ctx.workspaceDir,
         tools: childTools,
-        permissions: args.readOnly ? PermissionPresets.readOnly() : PermissionPresets.allowAll(),
-        maxTurns: options.maxTurns ?? 10,
+        permissions:
+          (args.readOnly ?? matched?.readOnly)
+            ? PermissionPresets.readOnly()
+            : PermissionPresets.allowAll(),
+        maxTurns: options.maxTurns ?? 15,
         depth: ctx.depth + 1,
       });
 

@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { computeUnifiedDiff } from "../checkpoint.ts";
 import { runPostEditDiagnostics } from "../diagnostics.ts";
+import { extractOfficeDocument, isOfficeDocumentPath } from "./documents.ts";
 import { extractPdfPages } from "./pdf.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
 
@@ -53,6 +54,14 @@ export const readFileTool: ToolDefinition<{
       return {
         content: `PDF "${args.path}" (${parsed.pageCount} page(s)):\n\n${parsed.text.slice(0, 16_000)}`,
         metadata: { pageCount: parsed.pageCount, attachment: att },
+      };
+    }
+    if (isOfficeDocumentPath(args.path)) {
+      const buf = await readFile(abs);
+      const docText = extractOfficeDocument(args.path, buf);
+      return {
+        content: `Document "${args.path}":\n\n${docText.slice(0, 20_000)}`,
+        metadata: { chars: docText.length },
       };
     }
     const text = await readFile(abs, "utf8");

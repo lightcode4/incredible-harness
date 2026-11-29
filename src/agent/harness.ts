@@ -41,6 +41,8 @@ export interface AgentHarnessOptions {
   maxSpendUsd?: number;
   temperature?: number;
   maxTokens?: number;
+  /** Optional reasoning/thinking effort ("low" | "medium" | "high"). */
+  effort?: "low" | "medium" | "high";
   /** Nesting depth for subagents (0 = root agent). */
   depth?: number;
 }
@@ -108,6 +110,7 @@ export class AgentHarness {
   private readonly maxSpendUsd?: number;
   private readonly temperature?: number;
   private readonly maxTokens?: number;
+  private readonly effort?: "low" | "medium" | "high";
   private readonly parallelTools: boolean;
 
   constructor(options: AgentHarnessOptions) {
@@ -121,11 +124,12 @@ export class AgentHarness {
     this.sessionStore = options.sessionStore;
     this.checkpoints = options.checkpoints;
     this.hooks = options.hooks ?? {};
-    this.maxTurns = options.maxTurns ?? 20;
+    this.maxTurns = options.maxTurns ?? 200;
     this.maxTokenBudget = options.maxTokenBudget;
     this.maxSpendUsd = options.maxSpendUsd;
     this.temperature = options.temperature;
     this.maxTokens = options.maxTokens;
+    this.effort = options.effort;
     this.parallelTools = options.parallelTools ?? true;
     this.depth = options.depth ?? 0;
 
@@ -251,44 +255,90 @@ export class AgentHarness {
 
       await this.hooks.beforeTurn?.({ turn: turns, messages: this.context.getMessages() });
 
-      let response: ProviderResponse;
-      try {
-        const req = {
-          model: this.model,
-          systemPrompt: this.systemPrompt,
-          messages: this.context.getMessages(),
-          tools: this.tools.toProviderSpecs(),
-          temperature: this.temperature,
-          maxTokens: this.maxTokens,
-          signal,
-        };
+      const isRetryableError = (msg: string): boolean =>
+        /fetch failed|network|econnreset|etimedout|enotfound|eai_again|socket|429|500|502|503|504|overloaded|rate limit/i.test(
+          msg,
+        );
 
-        if (this.provider.stream) {
-          const streamGen = this.provider.stream(req);
-          let streamResp: ProviderResponse | undefined;
-          while (true) {
-            const step = await streamGen.next();
-            if (step.done) {
-              streamResp = step.value;
+      let response: ProviderResponse | undefined;
+      const maxRetries = 10;
+      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          const req = {
+            model: this.model,
+            systemPrompt: this.systemPrompt,
+            messages: this.context.getMessages(),
+            tools: this.tools.toProviderSpecs(),
+            temperature: this.temperature,
+            maxTokens: this.maxTokens,
+            effort: this.effort,
+            signal,
+          };
+
+          if (this.provider.stream) {
+            const streamGen = this.provider.stream(req);
+            let streamResp: ProviderResponse | undefined;
+            while (true) {
+              const step = await streamGen.next();
+              if (step.done) {
+                streamResp = step.value;
+                break;
+              }
+              if (step.value.type === "text_delta") {
+                yield emitEvent({ type: "text_delta", turn: turns, text: step.value.text });
+              }
+            }
+            response = streamResp;
+          } else {
+            response = await this.provider.complete(req);
+            if (response.content) {
+              yield emitEvent({ type: "text_delta", turn: turns, text: response.content });
+            }
+          }
+          break;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (signal?.aborted) {
+            errorMessage = msg;
+            stopReason = "aborted";
+            yield emitEvent({ type: "error", turn: turns, error: errorMessage });
+            break;
+          }
+          if (attempt < maxRetries && isRetryableError(msg)) {
+            const delayMs = Math.min(30_000, 1000 * Math.pow(2, Math.min(attempt - 1, 4)));
+            yield emitEvent({
+              type: "retry_scheduled",
+              turn: turns,
+              attempt,
+              maxAttempts: maxRetries,
+              delayMs,
+              reason: msg,
+            });
+            await new Promise<void>((resolve) => {
+              const t = setTimeout(resolve, delayMs);
+              signal?.addEventListener(
+                "abort",
+                () => {
+                  clearTimeout(t);
+                  resolve();
+                },
+                { once: true },
+              );
+            });
+            if (signal?.aborted) {
+              errorMessage = "Aborted while retrying";
+              stopReason = "aborted";
               break;
             }
-            if (step.value.type === "text_delta") {
-              yield emitEvent({ type: "text_delta", turn: turns, text: step.value.text });
-            }
+            continue;
           }
-          response = streamResp;
-        } else {
-          response = await this.provider.complete(req);
-          if (response.content) {
-            yield emitEvent({ type: "text_delta", turn: turns, text: response.content });
-          }
+          errorMessage = msg;
+          stopReason = "error";
+          yield emitEvent({ type: "error", turn: turns, error: errorMessage });
+          break;
         }
-      } catch (err) {
-        errorMessage = err instanceof Error ? err.message : String(err);
-        stopReason = signal?.aborted ? "aborted" : "error";
-        yield emitEvent({ type: "error", turn: turns, error: errorMessage });
-        break;
       }
+      if (!response) break;
 
       totalUsage.inputTokens += response.usage.inputTokens;
       totalUsage.outputTokens += response.usage.outputTokens;
