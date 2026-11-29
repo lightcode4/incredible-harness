@@ -1,0 +1,773 @@
+import { execFile } from "node:child_process";
+import { access, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { loadHarnessConfig } from "./config.ts";
+import { loadWorkspaceSkills } from "./customization.ts";
+import { installGalleryConnector, installGallerySkill } from "./gallery.ts";
+import { resolveSafePath } from "./tools/builtins.ts";
+import { fetchUrlTool, webSearchTool } from "./tools/web.ts";
+import type { ImageAttachment, ToolDefinition } from "./types.ts";
+
+export type EcosystemIntegrationId =
+  | "rea"
+  | "remotion"
+  | "claude-video"
+  | "agent-reach"
+  | "superpowers";
+
+export interface EcosystemIntegrationStatus {
+  id: EcosystemIntegrationId;
+  name: string;
+  repo: string;
+  category: "coding" | "new-media" | "internet";
+  description: string;
+  installed: boolean;
+  skillsInstalled: string[];
+  skillsTotal: number;
+  binaries: Record<string, string | null>;
+  installHint: string;
+  tools: string[];
+}
+
+export const SUPERPOWERS_SKILL_IDS = [
+  "superpowers-brainstorming",
+  "superpowers-writing-plans",
+  "superpowers-tdd",
+  "superpowers-systematic-debugging",
+  "superpowers-subagent-dev",
+  "superpowers-verification",
+] as const;
+
+const EXTRA_BIN_DIRS = [
+  path.join(os.homedir(), ".local", "bin"),
+  path.join(os.homedir(), ".bun", "bin"),
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  "/usr/bin",
+  "/bin",
+];
+
+function enrichedEnv(): NodeJS.ProcessEnv {
+  const current = process.env.PATH ?? "";
+  const parts = Array.from(new Set([...EXTRA_BIN_DIRS, ...current.split(path.delimiter).filter(Boolean)]));
+  return { ...process.env, PATH: parts.join(path.delimiter) };
+}
+
+/** Resolve an executable across PATH plus standard macOS Homebrew / ~/.local/bin / ~/.bun/bin locations. */
+export async function resolveExecutable(name: string): Promise<string | null> {
+  const dirs = Array.from(
+    new Set([...EXTRA_BIN_DIRS, ...(process.env.PATH ?? "").split(path.delimiter).filter(Boolean)]),
+  );
+  for (const dir of dirs) {
+    const candidate = path.join(dir, name);
+    try {
+      await access(candidate);
+      return candidate;
+    } catch {}
+  }
+  return null;
+}
+
+function execBin(
+  bin: string,
+  args: string[],
+  opts?: { cwd?: string; timeoutMs?: number },
+): Promise<{ ok: boolean; code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(
+      bin,
+      args,
+      {
+        cwd: opts?.cwd,
+        env: enrichedEnv(),
+        timeout: opts?.timeoutMs ?? 60_000,
+        maxBuffer: 8 * 1024 * 1024,
+      },
+      (err, stdout, stderr) => {
+        resolve({
+          ok: !err,
+          code: err ? (typeof err.code === "number" ? err.code : 1) : 0,
+          stdout: String(stdout ?? ""),
+          stderr: String(stderr ?? ""),
+        });
+      },
+    );
+  });
+}
+
+/** Detect live availability of all 5 featured open-source integrations on this machine + workspace. */
+export async function detectEcosystemIntegrations(
+  workspaceDir: string,
+): Promise<EcosystemIntegrationStatus[]> {
+  const [
+    installedSkills,
+    { config },
+    reaBin,
+    ffmpegBin,
+    ffprobeBin,
+    ytDlpBin,
+    agentReachBin,
+    uvBin,
+    npxBin,
+    otoolBin,
+    fridaBin,
+  ] = await Promise.all([
+    loadWorkspaceSkills(workspaceDir),
+    loadHarnessConfig(workspaceDir),
+    resolveExecutable("rea-agents"),
+    resolveExecutable("ffmpeg"),
+    resolveExecutable("ffprobe"),
+    resolveExecutable("yt-dlp"),
+    resolveExecutable("agent-reach"),
+    resolveExecutable("uv"),
+    resolveExecutable("npx"),
+    resolveExecutable("otool"),
+    resolveExecutable("frida"),
+  ]);
+
+  const skillSet = new Set(installedSkills.map((s) => s.name));
+  const mcpSet = new Set((config.mcpServers ?? []).map((m) => m.name));
+  const spInstalled = SUPERPOWERS_SKILL_IDS.filter((id) => skillSet.has(id));
+
+  let hasRemotionPkg = false;
+  try {
+    const pkgRaw = await readFile(path.join(path.resolve(workspaceDir), "package.json"), "utf8");
+    hasRemotionPkg = pkgRaw.includes('"remotion"');
+  } catch {}
+
+  return [
+    {
+      id: "rea",
+      name: "REA — Reverse Engineer Anything",
+      repo: "https://github.com/morluto/rea",
+      category: "coding",
+      description:
+        "Evidence-backed analysis of Electron/JS apps, .asar bundles, .har network captures, and native binaries via rea-agents CLI & MCP.",
+      installed: Boolean(reaBin) || skillSet.has("rea-reverse-engineer") || mcpSet.has("rea"),
+      skillsInstalled: skillSet.has("rea-reverse-engineer") ? ["rea-reverse-engineer"] : [],
+      skillsTotal: 1,
+      binaries: { "rea-agents": reaBin, otool: otoolBin, frida: fridaBin },
+      installHint: reaBin ? `CLI ready at ${reaBin}` : "npm install -g rea-agents",
+      tools: ["rea_analyze"],
+    },
+    {
+      id: "remotion",
+      name: "Remotion — Programmatic React Video",
+      repo: "https://github.com/remotion-dev/remotion",
+      category: "new-media",
+      description:
+        "Create frame-accurate MP4/WebM/GIF videos in React & TypeScript with scaffolding and render tools.",
+      installed: hasRemotionPkg || skillSet.has("remotion-video"),
+      skillsInstalled: skillSet.has("remotion-video") ? ["remotion-video"] : [],
+      skillsTotal: 1,
+      binaries: { npx: npxBin, ffmpeg: ffmpegBin },
+      installHint: "Use remotion_studio tool to scaffold a React video project & render with npx remotion render",
+      tools: ["remotion_studio"],
+    },
+    {
+      id: "claude-video",
+      name: "Claude Video (/watch)",
+      repo: "https://github.com/bradautomates/claude-video",
+      category: "new-media",
+      description:
+        "Watch local videos or URLs by extracting timestamped keyframes via ffmpeg + transcripts so vision models can reason through video.",
+      installed: Boolean(ffmpegBin) && skillSet.has("claude-video-watch"),
+      skillsInstalled: skillSet.has("claude-video-watch") ? ["claude-video-watch"] : [],
+      skillsTotal: 1,
+      binaries: { ffmpeg: ffmpegBin, ffprobe: ffprobeBin, "yt-dlp": ytDlpBin },
+      installHint: ytDlpBin
+        ? `Ready (ffmpeg + yt-dlp installed)`
+        : ffmpegBin
+          ? "Local videos ready via ffmpeg; optional URL support: brew install yt-dlp"
+          : "brew install ffmpeg yt-dlp",
+      tools: ["watch_video"],
+    },
+    {
+      id: "agent-reach",
+      name: "Agent Reach — Multi-Platform Web Bridge",
+      repo: "https://github.com/Panniantong/agent-reach",
+      category: "internet",
+      description:
+        "Zero-API-fee internet reach across X/Twitter, Reddit, YouTube, GitHub, Bilibili, RSS & web pages via agent-reach CLI.",
+      installed: Boolean(agentReachBin) || skillSet.has("agent-reach"),
+      skillsInstalled: skillSet.has("agent-reach") ? ["agent-reach"] : [],
+      skillsTotal: 1,
+      binaries: { "agent-reach": agentReachBin, uv: uvBin },
+      installHint: agentReachBin
+        ? `CLI ready at ${agentReachBin}`
+        : "uv tool install https://github.com/Panniantong/Agent-Reach/releases/latest/download/agent-reach.zip",
+      tools: ["agent_reach"],
+    },
+    {
+      id: "superpowers",
+      name: "Superpowers — Agentic Engineering Pack",
+      repo: "https://github.com/obra/superpowers",
+      category: "coding",
+      description:
+        "6 disciplined engineering skills: Brainstorming, Writing Plans, Red/Green TDD, Systematic Debugging, Subagent Dev & Verification.",
+      installed: spInstalled.length === SUPERPOWERS_SKILL_IDS.length,
+      skillsInstalled: [...spInstalled],
+      skillsTotal: SUPERPOWERS_SKILL_IDS.length,
+      binaries: {},
+      installHint: "1-click installs all 6 Superpowers workflow skills into .harness/skills/",
+      tools: ["spawn_subagent", "task_write"],
+    },
+  ];
+}
+
+/** One-click install of an ecosystem integration's workspace skills (+ MCP connector where applicable). */
+export async function installEcosystemIntegration(
+  workspaceDir: string,
+  id: EcosystemIntegrationId,
+): Promise<{ ok: boolean; installedSkills: string[]; connectorAdded?: string; message: string }> {
+  const installedSkills: string[] = [];
+  let connectorAdded: string | undefined;
+
+  if (id === "superpowers") {
+    for (const sid of SUPERPOWERS_SKILL_IDS) {
+      const r = await installGallerySkill(workspaceDir, sid);
+      if (r.ok) installedSkills.push(sid);
+    }
+    return {
+      ok: installedSkills.length > 0,
+      installedSkills,
+      message: `Installed ${installedSkills.length}/${SUPERPOWERS_SKILL_IDS.length} obra/superpowers skills into .harness/skills/.`,
+    };
+  }
+
+  const map: Record<Exclude<EcosystemIntegrationId, "superpowers">, { skill: string; connector?: string }> = {
+    rea: { skill: "rea-reverse-engineer", connector: "rea" },
+    remotion: { skill: "remotion-video" },
+    "claude-video": { skill: "claude-video-watch" },
+    "agent-reach": { skill: "agent-reach" },
+  };
+  const entry = map[id];
+  if (!entry) {
+    return { ok: false, installedSkills: [], message: `Unknown integration: ${id}` };
+  }
+  const sRes = await installGallerySkill(workspaceDir, entry.skill);
+  if (sRes.ok) installedSkills.push(entry.skill);
+  if (entry.connector) {
+    const cRes = await installGalleryConnector(workspaceDir, entry.connector);
+    if (cRes.ok) connectorAdded = entry.connector;
+  }
+  return {
+    ok: installedSkills.length > 0,
+    installedSkills,
+    connectorAdded,
+    message: `Installed ${installedSkills.join(", ")}${connectorAdded ? ` + MCP connector "${connectorAdded}"` : ""}.`,
+  };
+}
+
+/* ── Tool 1: REA (morluto/rea) ──────────────────────────────────────── */
+
+export const reaAnalyzeTool: ToolDefinition<{
+  action: "status" | "analyze_js" | "inspect_binary" | "analyze_har";
+  targetPath?: string;
+}> = {
+  name: "rea_analyze",
+  description:
+    "Run REA (Reverse Engineer Anything — github.com/morluto/rea) to inspect an authorized JavaScript/Electron app, .har network capture, or local binary metadata.",
+  readOnly: true,
+  timeoutMs: 60_000,
+  parameters: {
+    type: "object",
+    properties: {
+      action: {
+        type: "string",
+        enum: ["status", "analyze_js", "inspect_binary", "analyze_har"],
+        description: "REA analysis action.",
+      },
+      targetPath: {
+        type: "string",
+        description: "Workspace-relative path to the JS/Electron directory, binary, or .har file.",
+      },
+    },
+    required: ["action"],
+  },
+  async execute(args, ctx) {
+    const reaBin = await resolveExecutable("rea-agents");
+    if (args.action === "status") {
+      const [otool, nm, stringsBin, frida, adb] = await Promise.all([
+        resolveExecutable("otool"),
+        resolveExecutable("nm"),
+        resolveExecutable("strings"),
+        resolveExecutable("frida"),
+        resolveExecutable("adb"),
+      ]);
+      return {
+        content: [
+          "REA (Reverse Engineer Anything) Environment:",
+          `- rea-agents: ${reaBin ?? "not installed (npm install -g rea-agents)"}`,
+          `- otool: ${otool ?? "n/a"}`,
+          `- nm: ${nm ?? "n/a"}`,
+          `- strings: ${stringsBin ?? "n/a"}`,
+          `- frida: ${frida ?? "not installed"}`,
+          `- adb: ${adb ?? "not installed"}`,
+        ].join("\n"),
+        metadata: { reaBin, otool, nm, stringsBin, frida, adb },
+      };
+    }
+
+    if (!args.targetPath?.trim()) {
+      return { content: "targetPath is required for this REA action.", isError: true };
+    }
+    const abs = resolveSafePath(ctx.workspaceDir, args.targetPath, ctx.allowedDirs);
+
+    if (args.action === "analyze_har") {
+      const raw = await readFile(abs, "utf8");
+      const parsed = JSON.parse(raw) as {
+        log?: {
+          entries?: Array<{
+            request?: { method?: string; url?: string };
+            response?: { status?: number; content?: { mimeType?: string; size?: number } };
+            time?: number;
+          }>;
+        };
+      };
+      const entries = parsed.log?.entries ?? [];
+      const lines = entries.slice(0, 60).map((e, i) => {
+        const m = e.request?.method ?? "GET";
+        const u = (e.request?.url ?? "").slice(0, 140);
+        const st = e.response?.status ?? 0;
+        const mime = e.response?.content?.mimeType ?? "";
+        return `${i + 1}. [${st}] ${m} ${u}${mime ? ` (${mime})` : ""}`;
+      });
+      return {
+        content: `HAR capture "${args.targetPath}" (${entries.length} request(s)):\n${lines.join("\n") || "(empty HAR)"}`,
+        metadata: { entryCount: entries.length },
+      };
+    }
+
+    if (args.action === "analyze_js") {
+      if (reaBin) {
+        const res = await execBin(reaBin, ["analyze-javascript-application", abs, "--json"], {
+          cwd: ctx.workspaceDir,
+          timeoutMs: 45_000,
+        });
+        if (res.ok && res.stdout.trim()) {
+          return {
+            content: `REA JS Analysis (${args.targetPath}):\n${res.stdout.slice(0, 16_000)}`,
+            metadata: { tool: "rea-agents" },
+          };
+        }
+      }
+      // Graceful built-in JS bundle/directory summary fallback
+      const st = await stat(abs);
+      if (st.isDirectory()) {
+        const files = await readdir(abs);
+        return {
+          content: `JS Application Directory "${args.targetPath}" (${files.length} top-level entries):\n${files.slice(0, 50).join("\n")}\n\nNote: Install rea-agents (\`npm i -g rea-agents\`) for deep bundle graph extraction.`,
+        };
+      }
+      const txt = await readFile(abs, "utf8");
+      const imports = Array.from(txt.matchAll(/(?:import\s+[^;]+from\s+["']([^"']+)["']|require\(["']([^"']+)["']\))/g))
+        .map((m) => m[1] || m[2])
+        .slice(0, 40);
+      return {
+        content: `JS Artifact "${args.targetPath}" (${txt.length} chars)\nDetected imports/requires (${imports.length}):\n${imports.join(", ") || "(none)"}`,
+      };
+    }
+
+    // inspect_binary (authorized local binary inspection via file / otool)
+    const fileBin = await resolveExecutable("file");
+    const otoolBin = await resolveExecutable("otool");
+    const parts: string[] = [];
+    if (fileBin) {
+      const f = await execBin(fileBin, [abs]);
+      if (f.stdout.trim()) parts.push(`file: ${f.stdout.trim()}`);
+    }
+    if (otoolBin && process.platform === "darwin") {
+      const libs = await execBin(otoolBin, ["-L", abs]);
+      if (libs.ok && libs.stdout.trim()) parts.push(`Linked libraries (otool -L):\n${libs.stdout.trim().slice(0, 4000)}`);
+    }
+    return {
+      content: parts.join("\n\n") || `Inspected binary "${args.targetPath}" (${(await stat(abs)).size} bytes).`,
+    };
+  },
+};
+
+/* ── Tool 2: Remotion (remotion-dev/remotion) ───────────────────────── */
+
+export const remotionStudioTool: ToolDefinition<{
+  action: "scaffold" | "render";
+  dir?: string;
+  title?: string;
+  subtitle?: string;
+  compositionId?: string;
+  outputFile?: string;
+  fps?: number;
+  durationInFrames?: number;
+}> = {
+  name: "remotion_studio",
+  description:
+    "Scaffold a ready-to-render Remotion (github.com/remotion-dev/remotion) React/TypeScript video project or render a composition to MP4/WebM/GIF.",
+  readOnly: false,
+  timeoutMs: 120_000,
+  parameters: {
+    type: "object",
+    properties: {
+      action: { type: "string", enum: ["scaffold", "render"], description: "Scaffold a new Remotion project or render an existing composition." },
+      dir: { type: "string", description: "Project subdirectory inside workspace (default 'remotion-video')." },
+      title: { type: "string", description: "Main title text for scaffolded video composition." },
+      subtitle: { type: "string", description: "Subtitle text for scaffolded video composition." },
+      compositionId: { type: "string", description: "Composition ID to render (default 'MainVideo')." },
+      outputFile: { type: "string", description: "Output file path relative to project dir (default 'out/video.mp4')." },
+      fps: { type: "integer", description: "Frames per second (default 30)." },
+      durationInFrames: { type: "integer", description: "Total frames (default 150 = 5s at 30fps)." },
+    },
+    required: ["action"],
+  },
+  async execute(args, ctx) {
+    const relDir = args.dir?.trim() || "remotion-video";
+    const projectDir = resolveSafePath(ctx.workspaceDir, relDir, ctx.allowedDirs);
+
+    if (args.action === "scaffold") {
+      const fps = Math.max(15, Math.min(args.fps ?? 30, 60));
+      const frames = Math.max(30, Math.min(args.durationInFrames ?? 150, 3600));
+      const title = args.title?.trim() || "Built with LightCode4";
+      const subtitle = args.subtitle?.trim() || "Programmatic React Video powered by Remotion";
+      const srcDir = path.join(projectDir, "src");
+      await mkdir(srcDir, { recursive: true });
+
+      const pkg = {
+        name: path.basename(projectDir),
+        version: "1.0.0",
+        private: true,
+        scripts: {
+          studio: "remotion studio src/index.ts",
+          render: "remotion render src/index.ts MainVideo out/video.mp4",
+        },
+        dependencies: {
+          react: "^19.0.0",
+          "react-dom": "^19.0.0",
+          remotion: "^4.0.0",
+        },
+        devDependencies: {
+          "@remotion/cli": "^4.0.0",
+          typescript: "^5.7.0",
+        },
+      };
+
+      const indexTs = `import { registerRoot } from "remotion";\nimport { RemotionRoot } from "./Root";\n\nregisterRoot(RemotionRoot);\n`;
+      const rootTsx = `import React from "react";
+import { Composition } from "remotion";
+import { MainVideo, type MainVideoProps } from "./MainVideo";
+
+export const RemotionRoot: React.FC = () => {
+  return (
+    <Composition<MainVideoProps>
+      id="MainVideo"
+      component={MainVideo}
+      durationInFrames={${frames}}
+      fps={${fps}}
+      width={1920}
+      height={1080}
+      defaultProps={{
+        title: ${JSON.stringify(title)},
+        subtitle: ${JSON.stringify(subtitle)},
+      }}
+    />
+  );
+};
+`;
+      const mainVideoTsx = `import React from "react";
+import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+
+export interface MainVideoProps {
+  title: string;
+  subtitle: string;
+}
+
+export const MainVideo: React.FC<MainVideoProps> = ({ title, subtitle }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const entrance = spring({ frame, fps, config: { damping: 14, stiffness: 110 } });
+  const opacity = interpolate(frame, [0, 18], [0, 1], { extrapolateRight: "clamp" });
+  const translateY = interpolate(entrance, [0, 1], [48, 0]);
+
+  return (
+    <AbsoluteFill
+      style={{
+        background: "radial-gradient(circle at 30% 20%, #272219 0%, #11100d 70%)",
+        color: "#f5f1e6",
+        fontFamily: "system-ui, -apple-system, sans-serif",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 80,
+      }}
+    >
+      <div style={{ opacity, transform: \`translateY(\${translateY}px)\`, textAlign: "center", maxWidth: 1400 }}>
+        <h1 style={{ fontSize: 92, fontWeight: 700, letterSpacing: "-0.03em", margin: 0, color: "#dfbd69" }}>
+          {title}
+        </h1>
+        <p style={{ fontSize: 36, color: "#c9c2b2", marginTop: 24 }}>{subtitle}</p>
+      </div>
+    </AbsoluteFill>
+  );
+};
+`;
+
+      await Promise.all([
+        writeFile(path.join(projectDir, "package.json"), JSON.stringify(pkg, null, 2) + "\n", "utf8"),
+        writeFile(path.join(srcDir, "index.ts"), indexTs, "utf8"),
+        writeFile(path.join(srcDir, "Root.tsx"), rootTsx, "utf8"),
+        writeFile(path.join(srcDir, "MainVideo.tsx"), mainVideoTsx, "utf8"),
+      ]);
+
+      return {
+        content: [
+          `Scaffolded Remotion video project at "${relDir}/" (${fps} fps, ${frames} frames = ${(frames / fps).toFixed(1)}s):`,
+          `- ${relDir}/package.json`,
+          `- ${relDir}/src/index.ts`,
+          `- ${relDir}/src/Root.tsx`,
+          `- ${relDir}/src/MainVideo.tsx`,
+          "",
+          `Next: install deps (\`cd ${relDir} && npm install\`) then run \`npm run studio\` or \`npm run render\`.`,
+        ].join("\n"),
+        metadata: { dir: relDir, fps, durationInFrames: frames },
+      };
+    }
+
+    // action === "render"
+    const npxBin = await resolveExecutable("npx");
+    if (!npxBin) return { content: "npx not found on PATH; install Node.js to render Remotion videos.", isError: true };
+    const comp = args.compositionId?.trim() || "MainVideo";
+    const outFile = args.outputFile?.trim() || "out/video.mp4";
+    const res = await execBin(npxBin, ["remotion", "render", "src/index.ts", comp, outFile], {
+      cwd: projectDir,
+      timeoutMs: 115_000,
+    });
+    return {
+      content: res.ok
+        ? `Rendered Remotion composition "${comp}" to "${path.join(relDir, outFile)}".\n${res.stdout.slice(-1500)}`
+        : `Remotion render failed (exit ${res.code}):\n${(res.stderr || res.stdout).slice(-2000)}`,
+      isError: !res.ok,
+    };
+  },
+};
+
+/* ── Tool 3: Claude Video /watch (bradautomates/claude-video) ───────── */
+
+export const watchVideoTool: ToolDefinition<{
+  source: string;
+  frameCount?: number;
+}> = {
+  name: "watch_video",
+  description:
+    "Watch a local video file (.mp4, .mov, .webm, .mkv) or video URL (claude-video /watch pipeline): extracts timestamped keyframes via ffmpeg + companion transcript so vision models can analyze the video.",
+  readOnly: true,
+  timeoutMs: 90_000,
+  parameters: {
+    type: "object",
+    properties: {
+      source: { type: "string", description: "Workspace-relative path to a video file, or an http(s) video URL." },
+      frameCount: { type: "integer", description: "Number of evenly spaced keyframes to extract (default 4, max 8)." },
+    },
+    required: ["source"],
+  },
+  async execute(args, ctx) {
+    const ffmpegBin = await resolveExecutable("ffmpeg");
+    const ffprobeBin = await resolveExecutable("ffprobe");
+    const ytDlpBin = await resolveExecutable("yt-dlp");
+    const maxFrames = Math.max(1, Math.min(args.frameCount ?? 4, 8));
+    const isUrl = /^https?:\/\//i.test(args.source.trim());
+
+    const outDir = path.join(path.resolve(ctx.workspaceDir), ".harness", "video-frames", `vid_${Date.now()}`);
+    await mkdir(outDir, { recursive: true });
+
+    let videoAbs = "";
+    let transcript = "";
+
+    if (isUrl) {
+      if (!ytDlpBin) {
+        return {
+          content: `Cannot download URL "${args.source}": \`yt-dlp\` is not installed. Run \`brew install yt-dlp\` to watch YouTube/Loom/web videos.`,
+          isError: true,
+        };
+      }
+      const dl = await execBin(
+        ytDlpBin,
+        [
+          "-f",
+          "mp4/best[height<=720]",
+          "--write-auto-sub",
+          "--sub-format",
+          "vtt",
+          "-o",
+          path.join(outDir, "source.%(ext)s"),
+          args.source.trim(),
+        ],
+        { cwd: outDir, timeoutMs: 60_000 },
+      );
+      if (!dl.ok) {
+        return { content: `yt-dlp failed: ${(dl.stderr || dl.stdout).slice(0, 1200)}`, isError: true };
+      }
+      const files = await readdir(outDir);
+      const vidFile = files.find((f) => /\.(mp4|webm|mkv|mov)$/i.test(f));
+      const subFile = files.find((f) => /\.(vtt|srt)$/i.test(f));
+      if (!vidFile) return { content: "yt-dlp completed but no video file was found.", isError: true };
+      videoAbs = path.join(outDir, vidFile);
+      if (subFile) transcript = (await readFile(path.join(outDir, subFile), "utf8")).slice(0, 12_000);
+    } else {
+      videoAbs = resolveSafePath(ctx.workspaceDir, args.source, ctx.allowedDirs);
+      // Check for companion .vtt or .srt transcript next to the local video
+      const stem = videoAbs.replace(/\.[^.]+$/, "");
+      for (const ext of [".vtt", ".srt", ".txt"]) {
+        try {
+          transcript = (await readFile(stem + ext, "utf8")).slice(0, 12_000);
+          break;
+        } catch {}
+      }
+    }
+
+    let durationSec = 0;
+    let resolution = "";
+    if (ffprobeBin) {
+      const probe = await execBin(ffprobeBin, [
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration:stream=width,height,codec_type",
+        "-of",
+        "json",
+        videoAbs,
+      ]);
+      if (probe.ok) {
+        try {
+          const parsed = JSON.parse(probe.stdout) as {
+            format?: { duration?: string };
+            streams?: Array<{ codec_type?: string; width?: number; height?: number }>;
+          };
+          durationSec = Number(parsed.format?.duration ?? 0) || 0;
+          const vs = (parsed.streams ?? []).find((s) => s.codec_type === "video");
+          if (vs?.width && vs?.height) resolution = `${vs.width}x${vs.height}`;
+        } catch {}
+      }
+    }
+
+    const framePaths: string[] = [];
+    let firstAttachment: ImageAttachment | undefined;
+
+    if (ffmpegBin) {
+      const step = durationSec > 0 ? durationSec / (maxFrames + 1) : 1;
+      for (let i = 1; i <= maxFrames; i++) {
+        const ts = durationSec > 0 ? Number((step * i).toFixed(2)) : (i - 1);
+        const frameFile = path.join(outDir, `frame_${String(i).padStart(2, "0")}_${Math.round(ts)}s.jpg`);
+        const ex = await execBin(
+          ffmpegBin,
+          ["-y", "-ss", String(ts), "-i", videoAbs, "-frames:v", "1", "-vf", "scale='min(960,iw)':-2", "-q:v", "4", frameFile],
+          { timeoutMs: 20_000 },
+        );
+        if (ex.ok) {
+          try {
+            const buf = await readFile(frameFile);
+            if (buf.byteLength > 0) {
+              const relFrame = path.relative(path.resolve(ctx.workspaceDir), frameFile);
+              framePaths.push(relFrame);
+              if (!firstAttachment) {
+                firstAttachment = {
+                  kind: "image",
+                  mimeType: "image/jpeg",
+                  dataBase64: buf.toString("base64"),
+                  name: path.basename(frameFile),
+                };
+              }
+            }
+          } catch {}
+        }
+      }
+    }
+
+    const summary = [
+      `Watched video "${args.source}"${resolution ? ` (${resolution}` : ""}${durationSec ? `${resolution ? ", " : " ("}${durationSec.toFixed(1)}s)` : resolution ? ")" : ""}:`,
+      framePaths.length
+        ? `Extracted ${framePaths.length} timestamped keyframe(s) (inspect any additional frame with read_file):\n${framePaths.map((f) => `  - ${f}`).join("\n")}`
+        : ffmpegBin
+          ? "Could not extract keyframes from this stream."
+          : "Install ffmpeg (`brew install ffmpeg`) to extract visual keyframes.",
+      transcript ? `\nTranscript excerpt:\n${transcript.slice(0, 6000)}` : "\n(No companion .vtt/.srt transcript found.)",
+    ].join("\n");
+
+    return {
+      content: summary,
+      metadata: {
+        durationSec,
+        resolution,
+        frames: framePaths,
+        hasTranscript: Boolean(transcript),
+        attachment: firstAttachment,
+      },
+    };
+  },
+};
+
+/* ── Tool 4: Agent Reach (Panniantong/agent-reach) ──────────────────── */
+
+export const agentReachTool: ToolDefinition<{
+  action: "doctor" | "read" | "search";
+  target?: string;
+  limit?: number;
+}> = {
+  name: "agent_reach",
+  description:
+    "Use Agent Reach (github.com/Panniantong/agent-reach) to inspect channel health (doctor), read a URL/social post/YouTube/GitHub page (read), or search across the web (search). Falls back cleanly to built-in web tools if agent-reach CLI is not installed yet.",
+  readOnly: true,
+  timeoutMs: 45_000,
+  parameters: {
+    type: "object",
+    properties: {
+      action: { type: "string", enum: ["doctor", "read", "search"], description: "Action to perform." },
+      target: { type: "string", description: "URL to read or search query string." },
+      limit: { type: "integer", description: "Max search results (default 5)." },
+    },
+    required: ["action"],
+  },
+  async execute(args, ctx) {
+    const arBin = await resolveExecutable("agent-reach");
+    if (args.action === "doctor") {
+      if (arBin) {
+        const res = await execBin(arBin, ["doctor"], { cwd: ctx.workspaceDir });
+        return { content: (res.stdout || res.stderr || "agent-reach doctor completed.").slice(0, 8000) };
+      }
+      const uv = await resolveExecutable("uv");
+      return {
+        content: [
+          "Agent Reach CLI is not installed yet (built-in web_search & fetch_url fallback is active).",
+          `uv available: ${uv ?? "no"}`,
+          "Install with:",
+          "  uv tool install https://github.com/Panniantong/Agent-Reach/releases/latest/download/agent-reach.zip",
+          "  agent-reach setup",
+        ].join("\n"),
+      };
+    }
+
+    if (!args.target?.trim()) {
+      return { content: "target (URL or query) is required.", isError: true };
+    }
+
+    if (arBin) {
+      const cliArgs = args.action === "read" ? ["read", args.target.trim()] : ["search", args.target.trim()];
+      const res = await execBin(arBin, cliArgs, { cwd: ctx.workspaceDir });
+      if (res.ok && res.stdout.trim()) {
+        return { content: res.stdout.slice(0, 16_000), metadata: { backend: "agent-reach" } };
+      }
+    }
+
+    // Seamless fallback to LightCode4 built-in web tools
+    if (args.action === "read") {
+      return fetchUrlTool.execute({ url: args.target.trim() }, ctx);
+    }
+    return webSearchTool.execute({ query: args.target.trim(), limit: args.limit ?? 5 }, ctx);
+  },
+};
+
+export function createEcosystemTools(): ToolDefinition[] {
+  return [
+    reaAnalyzeTool as ToolDefinition,
+    remotionStudioTool as ToolDefinition,
+    watchVideoTool as ToolDefinition,
+    agentReachTool as ToolDefinition,
+  ];
+}

@@ -149,6 +149,72 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
     instructions:
       "Structure plugins cleanly with manifest metadata, documented hooks/skills/connectors, least-privilege permissions, and unit self-checks.",
   },
+  {
+    id: "rea-reverse-engineer",
+    name: "REA — Reverse Engineer Anything",
+    category: "coding",
+    recommended: true,
+    tags: ["REA", "Electron", "HAR", "Binary"],
+    description: "Evidence-backed analysis of Electron/JS apps, .asar bundles, .har captures & binaries (morluto/rea).",
+    instructions:
+      "Use `rea_analyze` (backed by `rea-agents` CLI/MCP) on authorized targets to inspect JavaScript/Electron bundles, `.har` network captures, or local binaries. Always ground claims in concrete extracted evidence (symbols, module boundaries, request logs) rather than guessing.",
+  },
+  {
+    id: "superpowers-brainstorming",
+    name: "Superpowers: Brainstorming",
+    category: "coding",
+    recommended: true,
+    tags: ["Superpowers", "Spec"],
+    description: "Explore requirements, clarify edge cases, and align on a concise spec before writing code (obra/superpowers).",
+    instructions:
+      "Before editing code on a non-trivial task, inspect relevant files, surface 2-3 design approaches with trade-offs, ask only essential clarifying questions, and write down a crisp spec.",
+  },
+  {
+    id: "superpowers-writing-plans",
+    name: "Superpowers: Writing Plans",
+    category: "coding",
+    tags: ["Superpowers", "YAGNI", "DRY"],
+    description: "Break specs into atomic, verifiable implementation tasks following YAGNI & DRY (obra/superpowers).",
+    instructions:
+      "Convert approved specs into small, self-contained tasks via `task_write`. Each task must name exact files to modify, exact verification commands, and avoid speculative abstractions.",
+  },
+  {
+    id: "superpowers-tdd",
+    name: "Superpowers: Red/Green TDD",
+    category: "coding",
+    recommended: true,
+    tags: ["Superpowers", "TDD"],
+    description: "Strict Red -> Green -> Refactor test-driven development before writing production code (obra/superpowers).",
+    instructions:
+      "Always write a failing test first and run it via `run_shell` to confirm it fails for the expected reason. Write the minimal code to make it pass, then refactor while keeping tests green.",
+  },
+  {
+    id: "superpowers-systematic-debugging",
+    name: "Superpowers: Systematic Debugging",
+    category: "coding",
+    tags: ["Superpowers", "Root Cause"],
+    description: "4-phase root-cause debugging: reproduce, isolate hypothesis, verify fix, add regression test (obra/superpowers).",
+    instructions:
+      "Never apply blind guesses. Reproduce the failure deterministically, inspect logs/state to prove the root cause, write a minimal regression test, fix the root cause, and re-run the test suite.",
+  },
+  {
+    id: "superpowers-subagent-dev",
+    name: "Superpowers: Subagent-Driven Dev",
+    category: "coding",
+    tags: ["Superpowers", "Subagents"],
+    description: "Dispatch focused Explore/Plan/Worktree subagents on independent tasks with review gates (obra/superpowers).",
+    instructions:
+      "Split independent subtasks across `spawn_subagent` (using `explore` for read-only discovery and `worktree: true` for parallel edits). Review every subagent diff with `code_review` before integrating.",
+  },
+  {
+    id: "superpowers-verification",
+    name: "Superpowers: Verification Before Done",
+    category: "coding",
+    tags: ["Superpowers", "Verify"],
+    description: "Require fresh test/build command evidence before claiming any fix or feature is complete (obra/superpowers).",
+    instructions:
+      "Never claim tests pass or a bug is fixed without running the exact verification command in the current state and inspecting its exit code and output.",
+  },
 
   /* ── Work & Teams ────────────────────────────────────────────────── */
   {
@@ -220,6 +286,26 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
       "Open with a 3-second visual hook, break scenes into timecoded Audio/Visual columns, keep spoken sentences punchy, and include B-roll and caption cues.",
   },
   {
+    id: "remotion-video",
+    name: "Remotion Programmatic Video",
+    category: "new-media",
+    recommended: true,
+    tags: ["Remotion", "React", "MP4"],
+    description: "Build & render frame-accurate React/TypeScript videos (remotion-dev/remotion).",
+    instructions:
+      "Use `remotion_studio` (`action: 'scaffold'`) to create a clean Remotion composition using `useCurrentFrame`, `useVideoConfig`, `spring`, and `interpolate`. Avoid CSS transitions (drive every animation deterministically from `frame`), then render via `remotion_studio` (`action: 'render'`).",
+  },
+  {
+    id: "claude-video-watch",
+    name: "Claude Video (/watch Analyzer)",
+    category: "new-media",
+    recommended: true,
+    tags: ["Video", "FFmpeg", "Vision"],
+    description: "Watch local videos or YouTube/Loom URLs via timestamped keyframes & transcripts (bradautomates/claude-video).",
+    instructions:
+      "Call `watch_video` on a local `.mp4`/`.mov`/`.webm` file or video URL to extract timestamped keyframes via `ffmpeg` and any companion `.vtt`/`.srt` transcript. Inspect additional extracted frames with `read_file` when debugging UI walkthroughs or recordings.",
+  },
+  {
     id: "podcast-producer",
     name: "Podcast Show Notes",
     category: "new-media",
@@ -249,6 +335,16 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
     description: "Runs multi-angle parallel searches via `deep_research` and synthesizes cited reports.",
     instructions:
       "Decompose complex research questions into 3-5 orthogonal sub-queries, call `deep_research`, verify primary sources, and present structured findings with numbered citations.",
+  },
+  {
+    id: "agent-reach",
+    name: "Agent Reach (Multi-Platform)",
+    category: "internet",
+    recommended: true,
+    tags: ["X", "Reddit", "YouTube", "RSS"],
+    description: "Zero-API-fee web & social reading/search via agent-reach CLI with automatic fallback (Panniantong/agent-reach).",
+    instructions:
+      "Use `agent_reach` (`action: 'doctor' | 'read' | 'search'`) to inspect channel health, read YouTube/Reddit/X/GitHub/web URLs, or run open searches across platforms without API fees.",
   },
   {
     id: "research",
@@ -437,6 +533,13 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
 ];
 
 export const GALLERY_CONNECTORS: GalleryConnectorItem[] = [
+  {
+    id: "rea",
+    name: "REA (Reverse Engineer Anything)",
+    category: "code",
+    description: "Official morluto/rea MCP server for analyzing binaries, Electron/JS apps & HAR captures.",
+    config: { name: "rea", command: "npx", args: ["-y", "rea-agents", "mcp"] },
+  },
   {
     id: "github",
     name: "GitHub",

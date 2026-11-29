@@ -54,6 +54,7 @@ import {
   createClaudeAppTools,
   createCodeSearchTool,
   createCustomSkill,
+  createEcosystemTools,
   createMemoryTools,
   createNotebookTools,
   createReminderTools,
@@ -61,6 +62,7 @@ import {
   createSubagentTool,
   createTaskTool,
   discoverLocalModelFiles,
+  detectEcosystemIntegrations,
   downloadGgufModel,
   estimateTokens,
   estimateUsageCostUsd,
@@ -81,6 +83,7 @@ import {
   gitRemoveWorktree,
   reviewGitChanges,
   gitSwitchBranch,
+  installEcosystemIntegration,
   installGalleryConnector,
   installGallerySkill,
   uninstallGalleryConnector,
@@ -1619,6 +1622,22 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           200,
           await lspManager.definition(body.path, body.line ?? 1, body.character ?? 1, body.symbol),
         );
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/integrations") {
+        const items = await detectEcosystemIntegrations(workspaceDir);
+        sendJson(res, 200, { integrations: items });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/integrations/install") {
+        const body = await readJsonBody<{ id: "rea" | "remotion" | "claude-video" | "agent-reach" | "superpowers" }>(req);
+        const out = await installEcosystemIntegration(workspaceDir, body.id);
+        sendJson(res, out.ok ? 200 : 400, {
+          ...out,
+          integrations: await detectEcosystemIntegrations(workspaceDir),
+        });
         return;
       }
 
@@ -3794,6 +3813,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           if (workspaceMode === "code") {
             tools
               .registerAll(createBuiltinTools())
+              .registerAll(createEcosystemTools())
               .registerAll(createBackgroundTools(bgManager))
               .registerAll(createBrowserTools(browser))
               .registerAll(createNotebookTools())

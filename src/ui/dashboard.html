@@ -3376,6 +3376,7 @@
               <div class="seg" id="studioTopSeg">
                 <button class="active" data-gal="skills">Skills</button>
                 <button data-gal="connectors">Connectors</button>
+                <button data-gal="integrations">Integrations</button>
                 <button data-gal="marketplace">Registries</button>
                 <button data-gal="settings">Services &amp; LSP</button>
               </div>
@@ -6136,6 +6137,21 @@ async function handleSlashCommand(raw) {
     renderActiveThread();
     return true;
   }
+  if (cmd === "/watch") {
+    if (!arg) {
+      tab.messages.push({ role: "assistant", content: "Usage: `/watch <local-video.mp4 or YouTube/Loom URL>` — extracts timestamped keyframes + transcript via `watch_video`." });
+      renderActiveThread();
+      return true;
+    }
+    sendPrompt("Call `watch_video` on `" + arg + "` to extract timestamped keyframes and any transcript, then analyze what happens in the video.");
+    return true;
+  }
+  if (cmd === "/superpowers") {
+    sendPrompt(arg
+      ? "Use the obra/superpowers engineering methodology (Brainstorming -> Writing Plans via task_write -> Red/Green TDD -> Verification before done) for: " + arg
+      : "Activate the obra/superpowers workflow: start by brainstorming requirements, clarifying questions, and trade-offs before writing any code.");
+    return true;
+  }
   if (cmd === "/compact") {
     await document.getElementById("compactBtn").click();
     tab.messages.push({ role: "assistant", content: "Compacted conversation context. Open **Inspector** to view updated token usage." });
@@ -8448,7 +8464,9 @@ function renderGallery() {
   const installedCount =
     galleryTab === "connectors"
       ? (galleryData.connectors || []).filter(c => c.installed).length
-      : (galleryData.skills || []).filter(s => s.installed).length;
+      : galleryTab === "integrations"
+        ? (galleryData.integrations || []).filter(i => i.installed).length
+        : (galleryData.skills || []).filter(s => s.installed).length;
   const cntEl = document.getElementById("skInstalledCount");
   if (cntEl) cntEl.textContent = String(installedCount);
   const manageBtn = document.getElementById("skManageBtn");
@@ -8456,6 +8474,34 @@ function renderGallery() {
   syncSkillCategoryPills();
 
   const q = (searchInp?.value || "").trim().toLowerCase();
+  if (galleryTab === "integrations") {
+    let list = (galleryData.integrations || []).slice();
+    if (skillManageMode) list = list.filter(i => i.installed);
+    if (q) list = list.filter(i => i.name.toLowerCase().includes(q) || i.description.toLowerCase().includes(q) || i.repo.toLowerCase().includes(q));
+    document.getElementById("galleryGrid").innerHTML = list.map(item => {
+      const bins = Object.entries(item.binaries || {}).map(([k, v]) =>
+        '<span class="sk-tag" style="' + (v ? 'color:var(--green);border-color:var(--green)' : '') + '">' + esc(k) + (v ? ' ✓' : '') + '</span>'
+      ).join("");
+      const tools = (item.tools || []).map(t => '<span class="sk-tag mono">' + esc(t) + '</span>').join("");
+      const skillBadge = item.skillsTotal > 1
+        ? '<span class="sk-tag">' + item.skillsInstalled.length + '/' + item.skillsTotal + ' skills</span>'
+        : '';
+      return '<div class="sk-card">' +
+        '<div>' +
+          '<div class="sk-card-head"><span class="sk-card-title">' + esc(item.name) + '</span><a class="sk-tag" href="' + esc(item.repo) + '" target="_blank" style="text-decoration:none">GitHub ↗</a></div>' +
+          '<p class="sk-card-desc" style="margin-top:6px">' + esc(item.description) + '</p>' +
+          '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);margin-top:6px">' + esc(item.installHint) + '</div>' +
+        '</div>' +
+        '<div class="sk-card-foot">' +
+          '<div class="sk-tags">' + bins + tools + skillBadge + '</div>' +
+          (item.skillsInstalled.length >= item.skillsTotal
+            ? '<span class="tag green">Installed ✓</span>'
+            : '<button class="btn primary" style="padding:4px 11px;font-size:11.5px" onclick="installEcoIntegration(' + jarg(item.id) + ',this)">' + (item.skillsTotal > 1 ? 'Install Pack' : 'Install') + '</button>') +
+        '</div>' +
+      '</div>';
+    }).join("") || '<div class="sk-card" style="color:var(--text-3)">No matching integrations.</div>';
+    return;
+  }
   if (galleryTab === "marketplace") {
     const list = (galleryData.marketplace || []).filter(p =>
       !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q) || p.kind.toLowerCase().includes(q),
@@ -8604,6 +8650,15 @@ window.uninstallGalConn = async (id, btn) => {
   await fetch("/api/gallery/connectors/" + encodeURIComponent(id), { method: "DELETE" });
   loadStudio();
 };
+window.installEcoIntegration = async (id, btn) => {
+  if (btn) { btn.disabled = true; btn.textContent = "Installing…"; }
+  await fetch("/api/integrations/install", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  loadStudio();
+};
 
 window.installMpPlugin = async (idx, btn) => {
   const plugin = window._mpVisibleList?.[idx];
@@ -8663,7 +8718,7 @@ document.querySelectorAll("[data-gal]").forEach(btn => {
 document.getElementById("galleryFilterInput").oninput = renderGallery;
 
 async function loadStudio() {
-  const [pr, m, c, st, lsp, gal, mp, ag, ext] = await Promise.all([
+  const [pr, m, c, st, lsp, gal, mp, ag, ext, eco] = await Promise.all([
     fetch("/api/permissions").then(r => r.json()),
     fetch("/api/mcp").then(r => r.json()),
     fetch("/api/customizations").then(r => r.json()),
@@ -8673,9 +8728,14 @@ async function loadStudio() {
     fetch("/api/marketplace").then(r => r.json()).catch(() => ({ plugins: [] })),
     fetch("/api/agents").then(r => r.json()).catch(() => ({ agents: [] })),
     fetch("/api/ext/status").then(r => r.json()).catch(() => ({ connected: false })),
+    fetch("/api/integrations").then(r => r.json()).catch(() => ({ integrations: [] })),
   ]);
   cachedSettingsConfig = st.config || {};
-  galleryData = { ...(gal || { skills: [], connectors: [] }), marketplace: mp.plugins || [] };
+  galleryData = {
+    ...(gal || { skills: [], connectors: [] }),
+    marketplace: mp.plugins || [],
+    integrations: eco.integrations || [],
+  };
   renderGallery();
 
   const agEl = document.getElementById("customAgentsList");

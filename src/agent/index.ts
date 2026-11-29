@@ -160,6 +160,19 @@ export {
   type SecurityAuditReport,
 } from "./security-audit.ts";
 export {
+  SUPERPOWERS_SKILL_IDS,
+  resolveExecutable,
+  detectEcosystemIntegrations,
+  installEcosystemIntegration,
+  reaAnalyzeTool,
+  remotionStudioTool,
+  watchVideoTool,
+  agentReachTool,
+  createEcosystemTools,
+  type EcosystemIntegrationId,
+  type EcosystemIntegrationStatus,
+} from "./integrations.ts";
+export {
   ReminderStore,
   createReminderTools,
   type ScheduledReminder,

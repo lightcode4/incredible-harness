@@ -50,6 +50,7 @@ import {
   createClaudeAppTools,
   createCodeSearchTool,
   createCustomSkill,
+  createEcosystemTools,
   createMemoryTools,
   createNotebookTools,
   createReminderTools,
@@ -58,6 +59,7 @@ import {
   createSubagentTool,
   createTaskTool,
   discoverLocalModelFiles,
+  detectEcosystemIntegrations,
   downloadGgufModel,
   estimateUsageCostUsd,
   expect,
@@ -79,6 +81,7 @@ import {
   gitListWorktrees,
   gitRemoveWorktree,
   reviewGitChanges,
+  installEcosystemIntegration,
   installGalleryConnector,
   installGallerySkill,
   uninstallGallerySkill,
@@ -2242,6 +2245,65 @@ export async function runAllTests(filter?: string): Promise<number> {
         const after = await loadWorkspaceSkills(dir);
         expect(after.some((s) => s.name === "stripe-billing-helper")).toBe(false);
       });
+    });
+
+    test("Ecosystem integrations (REA, Remotion, claude-video, agent-reach, obra/superpowers) detect, install packs, and execute tools", async () => {
+      await withTempWorkspace(
+        {
+          "sample.har": JSON.stringify({
+            log: {
+              entries: [
+                {
+                  request: { method: "POST", url: "https://api.example.com/v1/search" },
+                  response: { status: 200, content: { mimeType: "application/json", size: 512 } },
+                },
+              ],
+            },
+          }),
+        },
+        async (dir) => {
+          const detected = await detectEcosystemIntegrations(dir);
+          expect(detected).toHaveLength(5);
+          expect(detected.map((d) => d.id)).toContain("rea");
+          expect(detected.map((d) => d.id)).toContain("remotion");
+          expect(detected.map((d) => d.id)).toContain("claude-video");
+          expect(detected.map((d) => d.id)).toContain("agent-reach");
+          expect(detected.map((d) => d.id)).toContain("superpowers");
+
+          // Install obra/superpowers 6-skill pack in one click
+          const spInstall = await installEcosystemIntegration(dir, "superpowers");
+          expect(spInstall.ok).toBe(true);
+          expect(spInstall.installedSkills).toHaveLength(6);
+
+          // Install REA skill + MCP connector
+          const reaInstall = await installEcosystemIntegration(dir, "rea");
+          expect(reaInstall.ok).toBe(true);
+          expect(reaInstall.connectorAdded).toBe("rea");
+
+          const reg = new ToolRegistry().registerAll(createEcosystemTools());
+          const ctx = { workspaceDir: dir, sessionId: "eco1", depth: 0, emit: () => {} };
+
+          // 1) REA tool analyzes HAR capture + reports environment status
+          const harRes = await reg.execute("rea_analyze", { action: "analyze_har", targetPath: "sample.har" }, ctx);
+          expect(harRes.isError).toBeFalsy();
+          expect(harRes.content).toContain("https://api.example.com/v1/search");
+
+          // 2) Remotion tool scaffolds a complete React/TypeScript video project
+          const remRes = await reg.execute(
+            "remotion_studio",
+            { action: "scaffold", dir: "promo-video", title: "LightCode4 Launch", fps: 30, durationInFrames: 90 },
+            ctx,
+          );
+          expect(remRes.isError).toBeFalsy();
+          expect(await readFile(path.join(dir, "promo-video/src/MainVideo.tsx"), "utf8")).toContain("useCurrentFrame");
+          expect(await readFile(path.join(dir, "promo-video/src/Root.tsx"), "utf8")).toContain("LightCode4 Launch");
+
+          // 3) Agent Reach doctor tool reports CLI/fallback health cleanly
+          const arRes = await reg.execute("agent_reach", { action: "doctor" }, ctx);
+          expect(arRes.isError).toBeFalsy();
+          expect(arRes.content.length).toBeGreaterThan(10);
+        },
+      );
     });
   });
 
