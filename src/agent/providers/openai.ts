@@ -40,16 +40,26 @@ function toOpenAIMessages(systemPrompt: string | undefined, messages: Message[])
         content: m.content,
       });
     } else if (m.role === "user" && m.attachments?.length) {
-      out.push({
-        role: "user",
-        content: [
-          { type: "text", text: m.content },
-          ...m.attachments.map((att) => ({
+      const parts: unknown[] = [{ type: "text", text: m.content }];
+      for (const att of m.attachments) {
+        if (att.kind === "text" && att.textContent) {
+          parts.push({
+            type: "text",
+            text: `\n<attached_file name="${att.name ?? "file"}">\n${att.textContent}\n</attached_file>`,
+          });
+        } else if (att.kind === "pdf" || att.mimeType === "application/pdf") {
+          parts.push({
+            type: "text",
+            text: `\n[Attached PDF: ${att.name ?? "document.pdf"} (${Math.round((att.dataBase64.length * 3) / 4 / 1024)} KB)]`,
+          });
+        } else {
+          parts.push({
             type: "image_url",
             image_url: { url: `data:${att.mimeType};base64,${att.dataBase64}` },
-          })),
-        ],
-      });
+          });
+        }
+      }
+      out.push({ role: "user", content: parts });
     } else {
       out.push({ role: m.role, content: m.content });
     }

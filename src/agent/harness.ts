@@ -37,6 +37,8 @@ export interface AgentHarnessOptions {
   hooks?: AgentHooks;
   maxTurns?: number;
   maxTokenBudget?: number;
+  /** Optional spending cap in USD for cloud models; halts cleanly if exceeded. */
+  maxSpendUsd?: number;
   temperature?: number;
   maxTokens?: number;
   /** Nesting depth for subagents (0 = root agent). */
@@ -48,6 +50,39 @@ const DEFAULT_SYSTEM_PROMPT = [
   "Use your available tools to inspect files, make edits, and verify results rather than guessing.",
   "Keep responses concise and accurate.",
 ].join("\n");
+
+/** Estimates USD cost for a TokenUsage block (returns $0 for local/mock providers). */
+export function estimateUsageCostUsd(
+  usage: TokenUsage,
+  providerName: string,
+  model?: string,
+): number {
+  const p = providerName.toLowerCase();
+  if (
+    p.includes("mock") ||
+    p.includes("ollama") ||
+    p.includes("local") ||
+    p.includes("gguf")
+  ) {
+    return 0;
+  }
+  const m = (model ?? "").toLowerCase();
+  // Approximate per-1M token rates (USD): [input, output, cacheRead]
+  let rates: [number, number, number] = [3, 15, 0.3];
+  if (m.includes("haiku") || m.includes("mini") || m.includes("flash")) {
+    rates = [0.25, 1.25, 0.03];
+  } else if (m.includes("opus")) {
+    rates = [15, 75, 1.5];
+  }
+  const cacheRead = usage.cacheReadTokens ?? 0;
+  const freshInput = Math.max(0, usage.inputTokens - cacheRead);
+  return (
+    (freshInput * rates[0] +
+      usage.outputTokens * rates[1] +
+      cacheRead * rates[2]) /
+    1_000_000
+  );
+}
 
 /**
  * Core AI Agent Harness:
@@ -70,6 +105,7 @@ export class AgentHarness {
   private readonly hooks: AgentHooks;
   private readonly maxTurns: number;
   private readonly maxTokenBudget?: number;
+  private readonly maxSpendUsd?: number;
   private readonly temperature?: number;
   private readonly maxTokens?: number;
   private readonly parallelTools: boolean;
@@ -87,6 +123,7 @@ export class AgentHarness {
     this.hooks = options.hooks ?? {};
     this.maxTurns = options.maxTurns ?? 20;
     this.maxTokenBudget = options.maxTokenBudget;
+    this.maxSpendUsd = options.maxSpendUsd;
     this.temperature = options.temperature;
     this.maxTokens = options.maxTokens;
     this.parallelTools = options.parallelTools ?? true;
@@ -144,7 +181,13 @@ export class AgentHarness {
     const startedAt = Date.now();
     const signal = options?.signal;
     const toolRecords: ToolExecutionRecord[] = [];
-    const totalUsage: TokenUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+    const totalUsage: TokenUsage = {
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+    };
 
     const emitEvent = (event: AgentEvent): AgentEvent => {
       this.hooks.onEvent?.(event);
@@ -178,6 +221,15 @@ export class AgentHarness {
 
       if (this.maxTokenBudget && totalUsage.totalTokens >= this.maxTokenBudget) {
         stopReason = "max_tokens_budget";
+        break;
+      }
+      if (
+        this.maxSpendUsd !== undefined &&
+        this.maxSpendUsd > 0 &&
+        estimateUsageCostUsd(totalUsage, this.provider.name, this.getModel()) >= this.maxSpendUsd
+      ) {
+        stopReason = "max_tokens_budget";
+        errorMessage = `Spending cap ($${this.maxSpendUsd.toFixed(2)}) reached`;
         break;
       }
 
@@ -241,6 +293,10 @@ export class AgentHarness {
       totalUsage.inputTokens += response.usage.inputTokens;
       totalUsage.outputTokens += response.usage.outputTokens;
       totalUsage.totalTokens += response.usage.totalTokens;
+      totalUsage.cacheReadTokens =
+        (totalUsage.cacheReadTokens ?? 0) + (response.usage.cacheReadTokens ?? 0);
+      totalUsage.cacheCreationTokens =
+        (totalUsage.cacheCreationTokens ?? 0) + (response.usage.cacheCreationTokens ?? 0);
 
       const assistantMsg: Message = {
         role: "assistant",

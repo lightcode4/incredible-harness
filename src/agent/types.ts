@@ -7,8 +7,12 @@ export interface ToolCall {
 }
 
 export interface ImageAttachment {
+  /** "image" | "pdf" | "text" (defaults to "image" when omitted for backwards compatibility). */
+  kind?: "image" | "pdf" | "text";
   mimeType: string;
   dataBase64: string;
+  /** Plain UTF-8 text when attaching text/code files directly. */
+  textContent?: string;
   name?: string;
 }
 
@@ -63,6 +67,8 @@ export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
+  cacheReadTokens?: number;
+  cacheCreationTokens?: number;
 }
 
 export interface ProviderToolSpec {
@@ -116,6 +122,8 @@ export interface PermissionRule {
   /** Exact tool name or glob-like pattern (e.g. "*", "read_*", "shell"). */
   tool: string;
   action: PermissionAction;
+  /** Optional substring/wildcard match against serialized args or command (e.g. "npm test", "rm -rf"). */
+  pattern?: string;
   /** Optional custom predicate on args. */
   when?: (args: Record<string, unknown>) => boolean;
   reason?: string;
@@ -150,6 +158,10 @@ export type AgentEvent =
         language?: string;
         content: string;
       };
+    }
+  | {
+      type: "tasks_updated";
+      tasks: Array<{ id: string; title: string; status: "pending" | "in_progress" | "completed" }>;
     }
   | { type: "tool_start"; turn: number; call: ToolCall }
   | { type: "tool_end"; turn: number; record: ToolExecutionRecord }

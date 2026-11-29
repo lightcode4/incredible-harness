@@ -6,6 +6,7 @@ import type { PermissionAction, PermissionRule } from "./types.ts";
 export interface HarnessConfigRule {
   tool: string;
   action: PermissionAction;
+  pattern?: string;
   reason?: string;
 }
 
@@ -90,6 +91,7 @@ export function configRulesToPermissionRules(rules?: HarnessConfigRule[]): Permi
   return (rules ?? []).map((r) => ({
     tool: r.tool,
     action: r.action,
+    pattern: r.pattern,
     reason: r.reason,
   }));
 }

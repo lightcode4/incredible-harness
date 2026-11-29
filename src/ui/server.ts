@@ -6,6 +6,7 @@ import {
   AgentHarness,
   AnthropicProvider,
   AutomationEngine,
+  BackgroundProcessManager,
   CURATED_GGUF_MODELS,
   CheckpointManager,
   CodebaseIndex,
@@ -22,16 +23,21 @@ import {
   PromptToolCallingAdapter,
   SessionStore,
   SwarmCoordinator,
+  TaskTracker,
   ToolRegistry,
   buildEnrichedSystemPrompt,
+  configRulesToPermissionRules,
+  createBackgroundTools,
   createBuiltinTools,
   createClaudeAppTools,
   createCodeSearchTool,
   createMemoryTools,
   createSubagentTool,
+  createTaskTool,
   discoverLocalModelFiles,
   downloadGgufModel,
   estimateTokens,
+  estimateUsageCostUsd,
   generateAiCommitMessage,
   getGitDiff,
   getGitStatus,
@@ -39,11 +45,13 @@ import {
   loadHarnessConfig,
   loadWorkspaceRules,
   loadWorkspaceSkills,
+  previewToolEditDiff,
   probeLocalServers,
   resolveCuratedOrUrl,
   resolveSafePath,
   runWorkspaceCommand,
   type AutomationJob,
+  type HarnessConfigRule,
   type ImageAttachment,
   type LLMProvider,
   type McpServerConfig,
@@ -189,6 +197,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
   const pendingApprovals = new Map<string, PendingApproval>();
   const sessionAlwaysAllow = new Map<string, Set<string>>();
+  const activeRuns = new Map<string, AbortController>();
+  const bgManager = new BackgroundProcessManager();
 
   const makeAutomations = (dir: string): AutomationEngine =>
     new AutomationEngine({
@@ -351,11 +361,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (req.method === "GET" && url.pathname === "/api/status") {
+        const [git, rules] = await Promise.all([
+          getGitStatus(workspaceDir),
+          loadWorkspaceRules(workspaceDir),
+        ]);
         sendJson(res, 200, {
           workspaceDir,
+          folderName: path.basename(workspaceDir),
+          branch: git.isRepo ? git.branch : "",
+          instructionFiles: rules.map((r) => r.name),
           recentWorkspaces: Array.from(recentWorkspaces),
           indexStats: codeIndex.stats(),
-          version: "0.4.0",
+          bgRunning: bgManager.list().filter((p) => p.status === "running").length,
+          version: "0.5.0",
           warmModel: warmGguf
             ? {
                 modelPath: warmGguf.modelPath,
@@ -364,6 +382,82 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               }
             : null,
         });
+        return;
+      }
+
+      /* Background Commands API */
+      if (req.method === "GET" && url.pathname === "/api/bg") {
+        sendJson(res, 200, { processes: bgManager.list() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/bg") {
+        const body = await readJsonBody<{ command: string }>(req);
+        if (!body.command?.trim()) {
+          sendJson(res, 400, { error: "command is required" });
+          return;
+        }
+        const info = bgManager.start(body.command.trim(), workspaceDir);
+        sendJson(res, 200, { process: info, processes: bgManager.list() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname.startsWith("/api/bg/") && url.pathname.endsWith("/stop")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/bg/".length, -"/stop".length));
+        bgManager.stop(id);
+        sendJson(res, 200, { ok: true, processes: bgManager.list() });
+        return;
+      }
+
+      /* Per-Folder Permission Rules API */
+      if (req.method === "GET" && url.pathname === "/api/permissions") {
+        const { config } = await loadHarnessConfig(workspaceDir);
+        sendJson(res, 200, { rules: config.permissions?.rules ?? [] });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/permissions") {
+        const rule = await readJsonBody<HarnessConfigRule>(req);
+        if (!rule.tool || !rule.action) {
+          sendJson(res, 400, { error: "tool and action are required" });
+          return;
+        }
+        const { config } = await loadHarnessConfig(workspaceDir);
+        const rules = [...(config.permissions?.rules ?? []), rule];
+        await writeFile(
+          path.join(workspaceDir, "harness.config.json"),
+          JSON.stringify({ ...config, permissions: { ...config.permissions, rules } }, null, 2) + "\n",
+          "utf8",
+        );
+        sendJson(res, 200, { rules });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/permissions/")) {
+        const idx = Number(url.pathname.slice("/api/permissions/".length));
+        const { config } = await loadHarnessConfig(workspaceDir);
+        const rules = (config.permissions?.rules ?? []).filter((_, i) => i !== idx);
+        await writeFile(
+          path.join(workspaceDir, "harness.config.json"),
+          JSON.stringify({ ...config, permissions: { ...config.permissions, rules } }, null, 2) + "\n",
+          "utf8",
+        );
+        sendJson(res, 200, { rules });
+        return;
+      }
+
+      /* Stop Active Streaming Chat */
+      if (req.method === "POST" && url.pathname === "/api/chat/stop") {
+        const body = await readJsonBody<{ sessionId?: string }>(req);
+        if (body.sessionId && activeRuns.has(body.sessionId)) {
+          activeRuns.get(body.sessionId)!.abort();
+          activeRuns.delete(body.sessionId);
+          sendJson(res, 200, { stopped: true });
+        } else {
+          for (const [, ctrl] of activeRuns) ctrl.abort();
+          activeRuns.clear();
+          sendJson(res, 200, { stopped: true });
+        }
         return;
       }
 
@@ -908,7 +1002,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           modelPath?: string;
           baseUrl?: string;
           promptTools?: boolean;
-          approvalMode?: "readonly" | "ask" | "allow";
+          approvalMode?: "readonly" | "ask" | "allow" | "plan";
+          maxSpendUsd?: number;
           readOnly?: boolean;
         }>(req);
 
@@ -922,24 +1017,54 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           res.write(`data: ${JSON.stringify(event)}\n\n`);
         };
 
-        const sessionId = body.sessionId || `deck_${randomUUID().slice(0, 6)}`;
+        const sessionId = body.sessionId || `thread_${randomUUID().slice(0, 6)}`;
         const mode = body.approvalMode ?? (body.readOnly ? "readonly" : "ask");
+        const isPlanMode = mode === "plan";
+
+        const controller = new AbortController();
+        activeRuns.set(sessionId, controller);
+        req.on("close", () => {
+          controller.abort();
+          activeRuns.delete(sessionId);
+        });
+
+        const { config } = await loadHarnessConfig(workspaceDir);
+        const folderRules = configRulesToPermissionRules(config.permissions?.rules);
 
         let permissions: PermissionEngine;
         if (mode === "allow") {
-          permissions = PermissionPresets.allowAll();
-        } else if (mode === "readonly") {
-          permissions = PermissionPresets.readOnly();
+          permissions = new PermissionEngine({
+            rules: folderRules,
+            defaultAction: "allow",
+            allowReadOnly: true,
+          });
+        } else if (mode === "readonly" || isPlanMode) {
+          permissions = new PermissionEngine({
+            rules: folderRules.filter((r) => r.action === "deny"),
+            defaultAction: "deny",
+            allowReadOnly: true,
+          });
         } else {
           const alwaysSet = sessionAlwaysAllow.get(sessionId) ?? new Set<string>();
           sessionAlwaysAllow.set(sessionId, alwaysSet);
           permissions = new PermissionEngine({
+            rules: folderRules,
             defaultAction: "ask",
             allowReadOnly: true,
             prompter: async (permReq) => {
               if (alwaysSet.has(permReq.toolName)) return true;
               const approvalId = `apr_${randomUUID().slice(0, 8)}`;
-              sendEvent({ type: "approval_request", approvalId, request: permReq });
+              const diffPreview = await previewToolEditDiff(
+                workspaceDir,
+                permReq.toolName,
+                permReq.args,
+              );
+              sendEvent({
+                type: "approval_request",
+                approvalId,
+                request: permReq,
+                diffPreview,
+              });
 
               const decision = await new Promise<"allow" | "always" | "deny">((resolve) => {
                 const timer = setTimeout(() => {
@@ -968,17 +1093,25 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             });
           }
 
+          const taskTracker = new TaskTracker();
           const tools = new ToolRegistry()
             .registerAll(createBuiltinTools())
             .registerAll(createMemoryTools(memoryStore))
             .registerAll(createClaudeAppTools())
+            .registerAll(createBackgroundTools(bgManager))
+            .register(createTaskTool(taskTracker))
             .register(createCodeSearchTool(codeIndex));
           tools.register(
             createSubagentTool({ parentTools: tools, createProvider: () => provider }),
           );
 
+          const planAddendum = isPlanMode
+            ? "\n\n## PLAN MODE ACTIVE\nYou are in READ-ONLY Plan Mode. Do NOT attempt to edit files or run mutating commands. Explore the codebase, call `task_write` to produce a clear checklist, and propose your step-by-step plan for user approval."
+            : "";
+
           const enriched = await buildEnrichedSystemPrompt(
-            "You are a precise, capable AI assistant running inside my-harness Mission Control. Use create_artifact for rich interactive HTML/SVG apps or diagrams, code_search for codebase RAG search, and web_search/fetch_url for web research.",
+            "You are a precise, capable AI assistant running inside Harness Studio. Use `task_write` for multi-step plans, `multi_edit` for batch file edits, `create_artifact` for live HTML/SVG apps, `code_search` for RAG search, `run_background` for dev servers/builds, and `web_search`/`fetch_url` for web lookup." +
+              planAddendum,
             workspaceDir,
           );
 
@@ -992,11 +1125,24 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             sessionId,
             checkpoints,
             permissions,
+            maxSpendUsd: body.maxSpendUsd,
           });
           if (body.sessionId) await harness.resume();
 
-          for await (const ev of harness.stream(body.prompt, { attachments: body.attachments })) {
-            sendEvent(ev);
+          for await (const ev of harness.stream(body.prompt, {
+            signal: controller.signal,
+            attachments: body.attachments,
+          })) {
+            if (ev.type === "run_end") {
+              const costUsd = estimateUsageCostUsd(
+                ev.result.usage,
+                provider.name,
+                harness.getModel(),
+              );
+              sendEvent({ ...ev, costUsd, planMode: isPlanMode });
+            } else {
+              sendEvent(ev);
+            }
           }
         } catch (err) {
           sendEvent({
@@ -1005,6 +1151,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             error: err instanceof Error ? err.message : String(err),
           });
         } finally {
+          activeRuns.delete(sessionId);
           res.end();
         }
         return;
@@ -1023,6 +1170,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
   const closeAll = (): Promise<void> => {
     automations.stopAll();
+    bgManager.stopAll();
     unloadWarmGguf();
     for (const [, p] of pendingApprovals) {
       clearTimeout(p.timer);

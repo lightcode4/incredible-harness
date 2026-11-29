@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   AgentHarness,
   AutomationEngine,
+  BackgroundProcessManager,
   BenchmarkRunner,
   CheckpointManager,
   CodebaseIndex,
@@ -17,18 +18,22 @@ import {
   PromptToolCallingAdapter,
   SessionStore,
   SwarmCoordinator,
+  TaskTracker,
   TestHarness,
   ToolRegistry,
   buildEnrichedSystemPrompt,
   compareBaseline,
+  createBackgroundTools,
   createBuiltinTools,
   createClaudeAppTools,
   createCodeSearchTool,
   createMemoryTools,
   createSpy,
   createSubagentTool,
+  createTaskTool,
   discoverLocalModelFiles,
   downloadGgufModel,
+  estimateUsageCostUsd,
   expect,
   expectToolCalled,
   formatBenchmarkMatrix,
@@ -40,6 +45,7 @@ import {
   loadWorkspaceRules,
   loadWorkspaceSkills,
   parsePromptToolCalls,
+  previewToolEditDiff,
   renderBanner,
   resolveCuratedOrUrl,
   resolveSafePath,
@@ -777,6 +783,100 @@ export async function runAllTests(filter?: string): Promise<number> {
 
       expect(seenTypes).toContain("artifact_created");
       expect(provider.requests[0]?.messages[0]?.attachments).toHaveLength(1);
+    });
+
+    test("multi_edit applies batch edits atomically with unified diff and previewToolEditDiff previews before approval", async () => {
+      await withTempWorkspace({ "app.ts": "const a = 1;\nconst b = 2;\n" }, async (dir) => {
+        const preview = await previewToolEditDiff(dir, "multi_edit", {
+          path: "app.ts",
+          edits: [
+            { target: "a = 1", replacement: "a = 10" },
+            { target: "b = 2", replacement: "b = 20" },
+          ],
+        });
+        expect(preview?.diff).toContain("-const a = 1;");
+        expect(preview?.diff).toContain("+const a = 10;");
+
+        const reg = new ToolRegistry().registerAll(createBuiltinTools());
+        const res = await reg.execute(
+          "multi_edit",
+          {
+            path: "app.ts",
+            edits: [
+              { target: "a = 1", replacement: "a = 10" },
+              { target: "b = 2", replacement: "b = 20" },
+            ],
+          },
+          { workspaceDir: dir, sessionId: "me1", depth: 0, emit: () => {} },
+        );
+        expect(res.isError).toBeFalsy();
+        expect(res.content).toContain("+const b = 20;");
+        expect(await readFile(path.join(dir, "app.ts"), "utf8")).toBe("const a = 10;\nconst b = 20;\n");
+      });
+    });
+
+    test("TaskTracker, BackgroundProcessManager, CLAUDE.md, pattern permission rules & cost estimator work", async () => {
+      await withTempWorkspace({ "CLAUDE.md": "Always use Bun for tests." }, async (dir) => {
+        const rules = await loadWorkspaceRules(dir);
+        expect(rules[0]?.name).toBe("CLAUDE.md");
+
+        const perms = new PermissionEngine({
+          rules: [
+            { tool: "shell", pattern: "npm test", action: "allow" },
+            { tool: "shell", pattern: "rm -rf", action: "deny", reason: "Blocked" },
+          ],
+          defaultAction: "ask",
+        });
+        const okTest = await perms.check({
+          toolName: "shell",
+          args: { command: "npm test -- --watch" },
+          readOnly: false,
+          dangerous: true,
+          workspaceDir: dir,
+        });
+        expect(okTest.allowed).toBe(true);
+        const badRm = await perms.check({
+          toolName: "shell",
+          args: { command: "rm -rf /tmp/x" },
+          readOnly: false,
+          dangerous: true,
+          workspaceDir: dir,
+        });
+        expect(badRm.allowed).toBe(false);
+
+        const tracker = new TaskTracker();
+        const bg = new BackgroundProcessManager();
+        const tools = new ToolRegistry()
+          .register(createTaskTool(tracker))
+          .registerAll(createBackgroundTools(bg));
+
+        const emitted: string[] = [];
+        await tools.execute(
+          "task_write",
+          { tasks: [{ title: "Step 1", status: "completed" }, { title: "Step 2", status: "in_progress" }] },
+          { workspaceDir: dir, sessionId: "t1", depth: 0, emit: (e) => emitted.push(e.type) },
+        );
+        expect(emitted).toContain("tasks_updated");
+        expect(tracker.list()).toHaveLength(2);
+
+        const startRes = await tools.execute(
+          "run_background",
+          { command: "echo bg-hello && sleep 0.05" },
+          { workspaceDir: dir, sessionId: "t1", depth: 0, emit: () => {} },
+        );
+        expect(startRes.isError).toBeFalsy();
+        await new Promise((r) => setTimeout(r, 120));
+        expect(bg.list()).toHaveLength(1);
+        bg.stopAll();
+
+        const cost = estimateUsageCostUsd(
+          { inputTokens: 1_000_000, outputTokens: 100_000, totalTokens: 1_100_000, cacheReadTokens: 500_000 },
+          "anthropic",
+          "claude-sonnet-4",
+        );
+        expect(cost).toBeGreaterThan(2);
+        expect(estimateUsageCostUsd({ inputTokens: 1000, outputTokens: 1000, totalTokens: 2000 }, "local-gguf")).toBe(0);
+      });
     });
   });
 

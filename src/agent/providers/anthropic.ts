@@ -45,10 +45,22 @@ function toAnthropicMessages(messages: Message[]): unknown[] {
     } else {
       const blocks: unknown[] = [{ type: "text", text: m.content }];
       for (const att of m.attachments ?? []) {
-        blocks.push({
-          type: "image",
-          source: { type: "base64", media_type: att.mimeType, data: att.dataBase64 },
-        });
+        if (att.kind === "text" && att.textContent) {
+          blocks.push({
+            type: "text",
+            text: `\n<attached_file name="${att.name ?? "file"}">\n${att.textContent}\n</attached_file>`,
+          });
+        } else if (att.kind === "pdf" || att.mimeType === "application/pdf") {
+          blocks.push({
+            type: "document",
+            source: { type: "base64", media_type: "application/pdf", data: att.dataBase64 },
+          });
+        } else {
+          blocks.push({
+            type: "image",
+            source: { type: "base64", media_type: att.mimeType, data: att.dataBase64 },
+          });
+        }
       }
       out.push({ role: "user", content: blocks });
     }
@@ -110,7 +122,12 @@ export class AnthropicProvider implements LLMProvider {
         | { type: "text"; text: string }
         | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
       >;
-      usage?: { input_tokens?: number; output_tokens?: number };
+      usage?: {
+        input_tokens?: number;
+        output_tokens?: number;
+        cache_read_input_tokens?: number;
+        cache_creation_input_tokens?: number;
+      };
     };
 
     let content = "";
@@ -134,7 +151,13 @@ export class AnthropicProvider implements LLMProvider {
     return {
       content,
       toolCalls,
-      usage: { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens },
+      usage: {
+        inputTokens,
+        outputTokens,
+        totalTokens: inputTokens + outputTokens,
+        cacheReadTokens: data.usage?.cache_read_input_tokens ?? 0,
+        cacheCreationTokens: data.usage?.cache_creation_input_tokens ?? 0,
+      },
       stopReason: toolCalls.length > 0 ? "tool_use" : "end_turn",
       raw: data,
     };

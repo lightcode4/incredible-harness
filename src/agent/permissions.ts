@@ -47,8 +47,14 @@ export class PermissionEngine {
   }
 
   resolveAction(req: PermissionRequest): { action: PermissionAction; reason?: string } {
+    const haystack =
+      typeof req.args.command === "string"
+        ? req.args.command
+        : JSON.stringify(req.args ?? {});
+
     for (const rule of this.rules) {
       if (!matchToolPattern(rule.tool, req.toolName)) continue;
+      if (rule.pattern && !haystack.toLowerCase().includes(rule.pattern.toLowerCase())) continue;
       if (rule.when && !rule.when(req.args)) continue;
       return { action: rule.action, reason: rule.reason };
     }

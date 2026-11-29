@@ -1,5 +1,9 @@
 export * from "./types.ts";
-export { AgentHarness, type AgentHarnessOptions } from "./harness.ts";
+export {
+  AgentHarness,
+  estimateUsageCostUsd,
+  type AgentHarnessOptions,
+} from "./harness.ts";
 export { ContextManager, estimateTokens, type ContextManagerOptions } from "./context.ts";
 export {
   PermissionEngine,
@@ -81,11 +85,24 @@ export {
   readFileTool,
   writeFileTool,
   editFileTool,
+  multiEditFileTool,
   listFilesTool,
   grepTool,
   shellTool,
   resolveSafePath,
+  previewToolEditDiff,
 } from "./tools/builtins.ts";
+export {
+  TaskTracker,
+  createTaskTool,
+  type TaskItem,
+  type TaskStatus,
+} from "./tasks.ts";
+export {
+  BackgroundProcessManager,
+  createBackgroundTools,
+  type BackgroundProcessInfo,
+} from "./bg-process.ts";
 export { MockProvider, type MockTurn, type MockHandler } from "./providers/mock.ts";
 export { OpenAIProvider, type OpenAIProviderOptions } from "./providers/openai.ts";
 export { AnthropicProvider, type AnthropicProviderOptions } from "./providers/anthropic.ts";

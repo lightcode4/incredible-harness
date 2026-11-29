@@ -42,7 +42,7 @@ export async function loadWorkspaceRules(workspaceDir: string): Promise<RuleEntr
   const root = path.resolve(workspaceDir);
   const rules: RuleEntry[] = [];
 
-  for (const rootFile of ["HARNESS.md", "AGENTS.md"]) {
+  for (const rootFile of ["CLAUDE.md", "HARNESS.md", "AGENTS.md"]) {
     const abs = path.join(root, rootFile);
     try {
       const content = (await readFile(abs, "utf8")).trim();
