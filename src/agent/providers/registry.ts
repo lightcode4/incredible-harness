@@ -2,7 +2,7 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-export type ApiProviderId =
+export type BuiltInApiProviderId =
   | "anthropic"
   | "openai"
   | "openrouter"
@@ -15,18 +15,26 @@ export type ApiProviderId =
   | "fireworks"
   | "custom";
 
+export type ApiProviderId = BuiltInApiProviderId | (string & {});
+
+export type ApiProviderProtocol = "anthropic" | "openai" | "gemini";
+
 export interface ApiProviderPreset {
   id: ApiProviderId;
   name: string;
-  protocol: "anthropic" | "openai" | "gemini";
+  protocol: ApiProviderProtocol;
   defaultBaseUrl: string;
   envVar: string;
   keyPlaceholder: string;
   docsUrl: string;
   suggestedModels: string[];
+  isCustom?: boolean;
 }
 
 export interface SavedProviderConfig {
+  name?: string;
+  protocol?: ApiProviderProtocol;
+  isCustom?: boolean;
   apiKey?: string;
   baseUrl?: string;
   models?: string[];
@@ -38,7 +46,7 @@ export interface SavedProviderConfig {
 export interface ProviderPublicState {
   id: ApiProviderId;
   name: string;
-  protocol: "anthropic" | "openai" | "gemini";
+  protocol: ApiProviderProtocol;
   baseUrl: string;
   defaultBaseUrl: string;
   hasKey: boolean;
@@ -49,6 +57,7 @@ export interface ProviderPublicState {
   lastStatus?: "connected" | "error";
   lastError?: string;
   keyPlaceholder: string;
+  isCustom?: boolean;
 }
 
 export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
@@ -218,22 +227,108 @@ export class ProviderKeyStore {
     return API_PROVIDER_PRESETS.find((p) => p.id === id.toLowerCase());
   }
 
+  async resolvePreset(
+    id: string,
+    allOverride?: Record<string, SavedProviderConfig | undefined>,
+  ): Promise<ApiProviderPreset | undefined> {
+    const cleanId = id.toLowerCase();
+    const builtIn = this.getPreset(cleanId);
+    if (builtIn) return builtIn;
+    const all = allOverride ?? (await this.readAll());
+    const saved = all[cleanId];
+    if (!saved && !cleanId.startsWith("custom-")) return undefined;
+    return {
+      id: cleanId,
+      name: saved?.name?.trim() || cleanId.replace(/^custom-/, "").replace(/-/g, " "),
+      protocol: saved?.protocol ?? "openai",
+      defaultBaseUrl: saved?.baseUrl || "http://127.0.0.1:8000/v1",
+      envVar: "CUSTOM_OPENAI_API_KEY",
+      keyPlaceholder: "sk-... (optional for local)",
+      docsUrl: "",
+      suggestedModels: [],
+      isCustom: true,
+    };
+  }
+
   async resolveCredentials(id: ApiProviderId): Promise<{
     preset: ApiProviderPreset;
     apiKey: string;
     baseUrl: string;
   }> {
-    const preset = this.getPreset(id);
+    const all = await this.readAll();
+    const cleanId = id.toLowerCase();
+    const preset = await this.resolvePreset(cleanId, all);
     if (!preset) throw new Error(`Unknown API provider: ${id}`);
-    const saved = (await this.readAll())[id];
-    const apiKey = saved?.apiKey || process.env[preset.envVar] || "";
+    const saved = all[cleanId];
+    const apiKey = saved?.apiKey || (preset.isCustom ? "" : process.env[preset.envVar] || "");
     const baseUrl = (saved?.baseUrl?.trim() || preset.defaultBaseUrl).replace(/\/+$/, "");
     return { preset, apiKey, baseUrl };
+  }
+
+  async createCustomProvider(input: {
+    name: string;
+    baseUrl: string;
+    apiKey?: string;
+    protocol?: ApiProviderProtocol;
+    models?: string[];
+    lastStatus?: "connected" | "error";
+    lastTestedAt?: number;
+  }): Promise<ProviderPublicState> {
+    const name = (input.name || "").trim();
+    const baseUrl = (input.baseUrl || "").trim().replace(/\/+$/, "");
+    if (!name) throw new Error("Please enter a name for your custom provider.");
+    if (!baseUrl) throw new Error("Please enter a Base URL (e.g. http://127.0.0.1:8000/v1).");
+    const slug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 32) || "endpoint";
+    const all = await this.readAll();
+    let id = `custom-${slug}`;
+    let n = 2;
+    while (all[id] || this.getPreset(id)) {
+      id = `custom-${slug}-${n++}`;
+    }
+    const protocol: ApiProviderProtocol =
+      input.protocol === "anthropic" || input.protocol === "gemini" ? input.protocol : "openai";
+    const next: SavedProviderConfig = {
+      name,
+      protocol,
+      isCustom: true,
+      baseUrl,
+    };
+    if (input.apiKey?.trim()) next.apiKey = input.apiKey.trim();
+    if (Array.isArray(input.models) && input.models.length > 0) {
+      next.models = Array.from(new Set(input.models.map((m) => String(m).trim()).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b),
+      );
+    }
+    if (input.lastStatus) {
+      next.lastStatus = input.lastStatus;
+      next.lastTestedAt = input.lastTestedAt ?? Date.now();
+    }
+    all[id] = next;
+    await this.writeAll(all);
+    return (await this.listPublic()).find((p) => p.id === id)!;
+  }
+
+  async deleteCustomProvider(id: string): Promise<boolean> {
+    const cleanId = id.toLowerCase();
+    if (this.getPreset(cleanId)) {
+      throw new Error("Built-in providers cannot be deleted.");
+    }
+    const all = await this.readAll();
+    if (!(cleanId in all)) return false;
+    delete all[cleanId];
+    await this.writeAll(all);
+    return true;
   }
 
   async saveProvider(
     id: ApiProviderId,
     patch: {
+      name?: string;
+      protocol?: ApiProviderProtocol;
       apiKey?: string;
       baseUrl?: string;
       clearKey?: boolean;
@@ -243,11 +338,19 @@ export class ProviderKeyStore {
       lastError?: string;
     },
   ): Promise<ProviderPublicState> {
-    const preset = this.getPreset(id);
-    if (!preset) throw new Error(`Unknown API provider: ${id}`);
+    const cleanId = id.toLowerCase();
     const all = await this.readAll();
-    const cur = all[id] ?? {};
+    const preset = await this.resolvePreset(cleanId, all);
+    if (!preset) throw new Error(`Unknown API provider: ${id}`);
+    const cur = all[cleanId] ?? {};
     const next: SavedProviderConfig = { ...cur };
+    if (preset.isCustom) next.isCustom = true;
+    if (patch.name !== undefined && patch.name.trim()) {
+      next.name = patch.name.trim();
+    }
+    if (patch.protocol === "anthropic" || patch.protocol === "openai" || patch.protocol === "gemini") {
+      next.protocol = patch.protocol;
+    }
     if (patch.clearKey) {
       delete next.apiKey;
       next.lastStatus = undefined;
@@ -257,7 +360,7 @@ export class ProviderKeyStore {
       next.apiKey = patch.apiKey.trim();
     }
     if (patch.baseUrl !== undefined) {
-      next.baseUrl = patch.baseUrl.trim() || undefined;
+      next.baseUrl = patch.baseUrl.trim().replace(/\/+$/, "") || undefined;
     }
     if (Array.isArray(patch.models) && patch.models.length > 0) {
       next.models = Array.from(new Set(patch.models.map((m) => String(m).trim()).filter(Boolean))).sort((a, b) =>
@@ -271,20 +374,21 @@ export class ProviderKeyStore {
     } else if (patch.lastError !== undefined) {
       next.lastError = patch.lastError;
     }
-    all[id] = next;
+    all[cleanId] = next;
     await this.writeAll(all);
-    return (await this.listPublic()).find((p) => p.id === id)!;
+    return (await this.listPublic()).find((p) => p.id === cleanId)!;
   }
 
   async listPublic(): Promise<ProviderPublicState[]> {
     const all = await this.readAll();
-    return API_PROVIDER_PRESETS.map((preset) => {
+    const builtInIds = new Set<string>(API_PROVIDER_PRESETS.map((p) => p.id));
+    const list: ProviderPublicState[] = API_PROVIDER_PRESETS.map((preset) => {
       const saved = all[preset.id];
       const effectiveKey = saved?.apiKey || process.env[preset.envVar] || "";
       return {
         id: preset.id,
-        name: preset.name,
-        protocol: preset.protocol,
+        name: saved?.name || preset.name,
+        protocol: saved?.protocol || preset.protocol,
         baseUrl: saved?.baseUrl || preset.defaultBaseUrl,
         defaultBaseUrl: preset.defaultBaseUrl,
         hasKey: Boolean(effectiveKey),
@@ -295,8 +399,31 @@ export class ProviderKeyStore {
         lastStatus: saved?.lastStatus,
         lastError: saved?.lastError,
         keyPlaceholder: preset.keyPlaceholder,
+        isCustom: preset.id === "custom",
       };
     });
+
+    for (const [id, saved] of Object.entries(all)) {
+      if (!saved || builtInIds.has(id)) continue;
+      const effectiveKey = saved.apiKey || "";
+      list.push({
+        id,
+        name: saved.name || id.replace(/^custom-/, "").replace(/-/g, " "),
+        protocol: saved.protocol || "openai",
+        baseUrl: saved.baseUrl || "http://127.0.0.1:8000/v1",
+        defaultBaseUrl: saved.baseUrl || "http://127.0.0.1:8000/v1",
+        hasKey: Boolean(effectiveKey),
+        keyHint: maskKey(effectiveKey),
+        models: saved.models?.length ? saved.models : [],
+        suggestedModels: [],
+        lastTestedAt: saved.lastTestedAt,
+        lastStatus: saved.lastStatus,
+        lastError: saved.lastError,
+        keyPlaceholder: "sk-... (optional for local)",
+        isCustom: true,
+      });
+    }
+    return list;
   }
 
   /**
@@ -305,7 +432,13 @@ export class ProviderKeyStore {
    */
   async testAndFetchModels(
     id: ApiProviderId,
-    override?: { apiKey?: string; baseUrl?: string; persist?: boolean; fetchImpl?: typeof fetch },
+    override?: {
+      apiKey?: string;
+      baseUrl?: string;
+      protocol?: ApiProviderProtocol;
+      persist?: boolean;
+      fetchImpl?: typeof fetch;
+    },
   ): Promise<{
     ok: boolean;
     latencyMs: number;
@@ -313,37 +446,41 @@ export class ProviderKeyStore {
     error?: string;
     provider: ProviderPublicState;
   }> {
+    const cleanId = id.toLowerCase();
     const persist = override?.persist !== false;
-    if (persist && (override?.apiKey?.trim() || override?.baseUrl !== undefined)) {
-      await this.saveProvider(id, {
+    if (persist && (override?.apiKey?.trim() || override?.baseUrl !== undefined || override?.protocol !== undefined)) {
+      await this.saveProvider(cleanId, {
         apiKey: override.apiKey,
         baseUrl: override.baseUrl,
+        protocol: override.protocol,
       });
     }
-    const resolved = await this.resolveCredentials(id);
+    const resolved = await this.resolveCredentials(cleanId);
     const preset = resolved.preset;
+    const protocol: ApiProviderProtocol = override?.protocol ?? preset.protocol;
     const apiKey = override?.apiKey?.trim() || resolved.apiKey;
     const baseUrl = (override?.baseUrl?.trim() || resolved.baseUrl).replace(/\/+$/, "");
     const fetchFn = override?.fetchImpl ?? globalThis.fetch;
     const started = Date.now();
+    const isCustom = cleanId === "custom" || Boolean(preset.isCustom);
 
-    if (!apiKey && id !== "custom") {
+    if (!apiKey && !isCustom) {
       return {
         ok: false,
         latencyMs: 0,
         models: preset.suggestedModels,
         error: `Please paste your ${preset.name} API key first.`,
-        provider: (await this.listPublic()).find((p) => p.id === id)!,
+        provider: (await this.listPublic()).find((p) => p.id === cleanId)!,
       };
     }
 
     try {
       let models: string[] = [];
 
-      if (preset.protocol === "anthropic") {
+      if (protocol === "anthropic") {
         const res = await fetchFn(`${baseUrl}/models`, {
           headers: {
-            "x-api-key": apiKey,
+            ...(apiKey ? { "x-api-key": apiKey } : {}),
             "anthropic-version": "2023-06-01",
           },
           signal: AbortSignal.timeout(12_000),
@@ -351,9 +488,10 @@ export class ProviderKeyStore {
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 180)}`);
         const data = (await res.json()) as { data?: Array<{ id?: string }> };
         models = (data.data ?? []).map((m) => m.id).filter((x): x is string => Boolean(x));
-      } else if (preset.protocol === "gemini") {
+      } else if (protocol === "gemini") {
+        const keyParam = apiKey ? `key=${encodeURIComponent(apiKey)}&` : "";
         const res = await fetchFn(
-          `${baseUrl}/models?key=${encodeURIComponent(apiKey)}&pageSize=100`,
+          `${baseUrl}/models?${keyParam}pageSize=100`,
           { signal: AbortSignal.timeout(12_000) },
         );
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 180)}`);
@@ -371,7 +509,7 @@ export class ProviderKeyStore {
       } else {
         const headers: Record<string, string> = {};
         if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-        if (id === "openrouter") {
+        if (cleanId === "openrouter") {
           headers["HTTP-Referer"] = "http://127.0.0.1:4310";
           headers["X-Title"] = "LightCode4";
           // OpenRouter's /models endpoint is public; verify the API key via /auth/key on live calls.
@@ -398,8 +536,8 @@ export class ProviderKeyStore {
       const finalModels = models.length > 0 ? models : preset.suggestedModels;
       if (persist) {
         const all = await this.readAll();
-        all[id] = {
-          ...(all[id] ?? {}),
+        all[cleanId] = {
+          ...(all[cleanId] ?? {}),
           models: finalModels,
           lastTestedAt: Date.now(),
           lastStatus: "connected",
@@ -412,14 +550,14 @@ export class ProviderKeyStore {
         ok: true,
         latencyMs: Date.now() - started,
         models: finalModels,
-        provider: (await this.listPublic()).find((p) => p.id === id)!,
+        provider: (await this.listPublic()).find((p) => p.id === cleanId)!,
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (persist) {
         const all = await this.readAll();
-        all[id] = {
-          ...(all[id] ?? {}),
+        all[cleanId] = {
+          ...(all[cleanId] ?? {}),
           lastTestedAt: Date.now(),
           lastStatus: "error",
           lastError: msg,
@@ -431,7 +569,7 @@ export class ProviderKeyStore {
         latencyMs: Date.now() - started,
         models: preset.suggestedModels,
         error: msg,
-        provider: (await this.listPublic()).find((p) => p.id === id)!,
+        provider: (await this.listPublic()).find((p) => p.id === cleanId)!,
       };
     }
   }

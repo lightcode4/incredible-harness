@@ -93,6 +93,7 @@ import {
   runDefensiveSecurityAudit,
   runWorkspaceCommand,
   type ApiProviderId,
+  type ApiProviderProtocol,
   type AutomationJob,
   type HarnessConfig,
   type HarnessConfigRule,
@@ -529,7 +530,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     }
 
     const provKey = (body.provider ?? "mock").toLowerCase();
-    const apiPreset = providerKeys.getPreset(provKey);
+    const apiPreset = await providerKeys.resolvePreset(provKey);
     if (apiPreset) {
       const creds = await providerKeys.resolveCredentials(apiPreset.id);
       const baseUrl = body.baseUrl || creds.baseUrl;
@@ -1977,9 +1978,42 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "POST" && url.pathname === "/api/providers/custom") {
+        const body = await readJsonBody<{
+          name: string;
+          baseUrl: string;
+          apiKey?: string;
+          protocol?: ApiProviderProtocol;
+          models?: string[];
+          lastStatus?: "connected" | "error";
+          lastTestedAt?: number;
+        }>(req);
+        try {
+          const provider = await providerKeys.createCustomProvider(body);
+          sendJson(res, 200, { ok: true, provider, providers: await providerKeys.listPublic() });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      const delCustomProvMatch = url.pathname.match(/^\/api\/providers\/custom\/([^/]+)$/);
+      if (req.method === "DELETE" && delCustomProvMatch) {
+        const targetId = decodeURIComponent(delCustomProvMatch[1]!);
+        try {
+          await providerKeys.deleteCustomProvider(targetId);
+          sendJson(res, 200, { ok: true, providers: await providerKeys.listPublic() });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/providers/save") {
         const body = await readJsonBody<{
           id: ApiProviderId;
+          name?: string;
+          protocol?: ApiProviderProtocol;
           apiKey?: string;
           baseUrl?: string;
           clearKey?: boolean;
@@ -1998,6 +2032,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           id: ApiProviderId;
           apiKey?: string;
           baseUrl?: string;
+          protocol?: ApiProviderProtocol;
           persist?: boolean;
         }>(req);
         const result = await providerKeys.testAndFetchModels(body.id, body);

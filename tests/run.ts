@@ -1426,6 +1426,30 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(saved.keyHint).toContain("••••");
         expect(saved.lastStatus).toBe("connected");
         expect(saved.models).toContain("anthropic/claude-sonnet-4");
+
+        // Step 3: Multiple custom providers (unlimited)
+        const c1 = await store.createCustomProvider({
+          name: "My LiteLLM",
+          baseUrl: "http://127.0.0.1:4000/v1",
+          apiKey: "sk-litellm-1",
+          protocol: "openai",
+          models: ["llama-3.3-70b"],
+          lastStatus: "connected",
+        });
+        const c2 = await store.createCustomProvider({
+          name: "My vLLM Box",
+          baseUrl: "http://127.0.0.1:8001/v1",
+          protocol: "openai",
+        });
+        expect(c1.id).toBe("custom-my-litellm");
+        expect(c2.id).toBe("custom-my-vllm-box");
+        const allPub = await store.listPublic();
+        expect(allPub.some((p) => p.id === c1.id && p.isCustom === true)).toBe(true);
+        expect(allPub.some((p) => p.id === c2.id && p.isCustom === true)).toBe(true);
+        const resolved = await store.resolvePreset(c1.id);
+        expect(resolved?.name).toBe("My LiteLLM");
+        await store.deleteCustomProvider(c2.id);
+        expect((await store.listPublic()).some((p) => p.id === c2.id)).toBe(false);
       });
     });
 
