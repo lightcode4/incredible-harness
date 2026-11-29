@@ -438,19 +438,49 @@
   }
   .lc-mascot-svg { width: 100%; height: 100%; overflow: visible; display: block; }
   .m-body { transform-origin: 39px 38px; animation: mascotBob 2.6s ease-in-out infinite; }
-  .m-rays { transform-origin: 39px 18px; animation: mascotRays 3.2s ease-in-out infinite; }
+  .m-ray-l { transform-origin: 29px 12px; animation: mascotTwinkle 1.9s ease-in-out 0s infinite; }
+  .m-ray-c { transform-origin: 39px 9px; animation: mascotTwinkle 1.9s ease-in-out 0.6s infinite; }
+  .m-ray-r { transform-origin: 49px 12px; animation: mascotTwinkle 1.9s ease-in-out 1.2s infinite; }
   .m-eye { transform-origin: center; transform-box: fill-box; animation: mascotBlink 4.2s ease-in-out infinite; }
-  .m-hand-l { transform-origin: 31px 43px; animation: mascotTypeL 0.42s ease-in-out infinite; }
-  .m-hand-r { transform-origin: 45px 43px; animation: mascotTypeR 0.42s ease-in-out infinite; }
+  .m-hand-l { transform-origin: 31px 43px; animation: mascotTypeL 0.44s ease-in-out infinite; }
+  .m-hand-r { transform-origin: 45px 43px; animation: mascotTypeR 0.44s ease-in-out infinite; }
   .m-leg-l { transform-origin: 30px 53px; animation: mascotLegL 2.2s ease-in-out infinite; }
   .m-leg-r { transform-origin: 41px 53px; animation: mascotLegR 2.2s ease-in-out infinite; }
   .m-screen-glow { animation: mascotScreen 1.6s ease-in-out infinite; }
   .m-code-1 { animation: mascotCodeLine 1.1s steps(2) infinite; }
   .m-code-2 { animation: mascotCodeLine 1.1s steps(2) 0.35s infinite; }
   .m-spark { transform-origin: center; transform-box: fill-box; animation: mascotSpark 2.1s ease-out infinite; }
-  @keyframes mascotBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.8px); } }
-  @keyframes mascotRays { 0%, 100% { opacity: 0.72; transform: scale(1); } 50% { opacity: 1; transform: scale(1.06); } }
-  @keyframes mascotBlink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.12); } }
+
+  /* Energetic Hopping State while Agent is Working */
+  .is-working .lc-mascot-svg {
+    transform-origin: 50% 92%;
+    animation: mascotWorkHop 0.68s cubic-bezier(.28,.84,.42,1) infinite;
+  }
+  .is-working .m-hand-l { animation-duration: 0.22s; }
+  .is-working .m-hand-r { animation-duration: 0.22s; }
+  .is-working .m-ray-l, .is-working .m-ray-c, .is-working .m-ray-r { animation-duration: 0.95s; stroke: #dfbd69; }
+  .is-working .m-spark { animation-duration: 1.05s; }
+
+  .mascot-working-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px 4px 4px;
+    margin-top: 4px;
+    color: var(--text-3);
+    font-size: 12.5px;
+    font-weight: 500;
+    user-select: none;
+  }
+  .mascot-working-icon { width: 42px; height: 34px; flex-shrink: 0; }
+
+  @keyframes mascotBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.4px); } }
+  @keyframes mascotTwinkle {
+    0%, 100% { opacity: 0.38; transform: scale(0.84); }
+    45% { opacity: 1; transform: scale(1.22); }
+    70% { opacity: 0.65; transform: scale(0.95); }
+  }
+  @keyframes mascotBlink { 0%, 88%, 94%, 100% { transform: scaleY(1); } 91% { transform: scaleY(0.1); } 97% { transform: scaleY(0.12); } }
   @keyframes mascotTypeL { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(2.2px) rotate(8deg); } }
   @keyframes mascotTypeR { 0%, 100% { transform: translateY(2.2px) rotate(-6deg); } 50% { transform: translateY(0) rotate(4deg); } }
   @keyframes mascotLegL { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(6deg); } }
@@ -459,6 +489,12 @@
   @keyframes mascotCodeLine { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
   @keyframes mascotSpark { 0% { opacity: 0; transform: translate(0, 4px) scale(0.6); } 35% { opacity: 0.95; transform: translate(3px, -3px) scale(1); } 100% { opacity: 0; transform: translate(6px, -11px) scale(0.5); } }
   @keyframes mascotHop { 0%, 100% { transform: translateX(-50%) translateY(0); } 45% { transform: translateX(-50%) translateY(-11px) scale(1.06); } }
+  @keyframes mascotWorkHop {
+    0%, 100% { transform: translateY(0) scale(1, 1); }
+    16% { transform: translateY(1px) scale(1.07, 0.92); }
+    48% { transform: translateY(-9px) scale(0.95, 1.06); }
+    78% { transform: translateY(0.5px) scale(1.04, 0.96); }
+  }
 
   /* Sidebar Bottom Account / GitHub Profile Row */
   .sb-acct {
@@ -3540,11 +3576,11 @@ function updateCostAndContext() {
 /* Animated LightCode⁴ Mascot (Lux) perched on LightCode⁴ typing on a glowing laptop */
 const LIGHTCODE_MASCOT_SVG =
   '<svg class="lc-mascot-svg" viewBox="0 0 84 68" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-    '<!-- Warm crown sun-rays -->' +
-    '<g class="m-rays" stroke="#8b6c35" stroke-width="2.6" stroke-linecap="round">' +
-      '<line x1="39" y1="3.5" x2="39" y2="9.5"/>' +
-      '<line x1="25.5" y1="8" x2="29.2" y2="12.5"/>' +
-      '<line x1="52.5" y1="8" x2="48.8" y2="12.5"/>' +
+    '<!-- Individually twinkling crown sun-rays -->' +
+    '<g stroke="#8b6c35" stroke-width="2.6" stroke-linecap="round">' +
+      '<line class="m-ray-c" x1="39" y1="3.5" x2="39" y2="9.5"/>' +
+      '<line class="m-ray-l" x1="25.5" y1="8" x2="29.2" y2="12.5"/>' +
+      '<line class="m-ray-r" x1="52.5" y1="8" x2="48.8" y2="12.5"/>' +
     '</g>' +
     '<!-- Floating golden code spark above laptop -->' +
     '<path class="m-spark" d="M68 23l1.2 3.1 3.1 1.2-3.1 1.2-1.2 3.1-1.2-3.1-3.1-1.2 3.1-1.2z" fill="#dfbd69"/>' +
@@ -3638,6 +3674,13 @@ window.hopMascot = el => {
   el.classList.add("hop");
 };
 
+function syncMascotWorkingState() {
+  const anyWorking = state.tabs.some(t => t.streaming);
+  document.querySelectorAll(".lc-mascot-perch, .lc-mascot-inline").forEach(el => {
+    el.classList.toggle("is-working", anyWorking);
+  });
+}
+
 function renderActiveThread() {
   const tab = activeTab();
   const col = document.getElementById("chatCol");
@@ -3666,6 +3709,7 @@ function renderActiveThread() {
         '</div>';
     const hf = document.getElementById("heroFolderName");
     if (hf) hf.onclick = openWsModal;
+    syncMascotWorkingState();
   } else {
     inner.innerHTML = "";
     tab.messages.forEach((m, idx) => {
@@ -4398,6 +4442,12 @@ async function sendPrompt(overridePrompt, overrideMode) {
 
   let activeStepEl = null;
   const runStartMs = Date.now();
+  const workingMascotEl = document.createElement("div");
+  workingMascotEl.className = "mascot-working-bar is-working";
+  workingMascotEl.innerHTML = '<span class="mascot-working-icon">' + LIGHTCODE_MASCOT_SVG + '</span><span>LightCode⁴ is working…</span>';
+  inner.appendChild(workingMascotEl);
+  syncMascotWorkingState();
+  sc.scrollTop = sc.scrollHeight;
 
   try {
     const res = await fetch("/api/chat", {
@@ -4485,7 +4535,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
           activeStepEl.innerHTML = '<summary>' + renderCmdSummaryHtml("running") + '</summary><div class="step-body">' +
             renderCmdBodyHtml({ toolName: ev.call.name, args: ev.call.arguments, running: true }) +
             '</div>';
-          inner.appendChild(activeStepEl);
+          inner.insertBefore(activeStepEl, workingMascotEl.isConnected ? workingMascotEl : null);
           sc.scrollTop = sc.scrollHeight;
         } else if (ev.type === "tool_end") {
           const diff = ev.record.output.metadata?.diff;
@@ -4516,7 +4566,8 @@ async function sendPrompt(overridePrompt, overrideMode) {
             agentMsgIdx = tab.messages.push(agentMsg) - 1;
             turnEl = document.createElement("div"); turnEl.className = "turn agent";
             proseEl = document.createElement("div"); proseEl.className = "prose";
-            turnEl.appendChild(proseEl); inner.appendChild(turnEl);
+            turnEl.appendChild(proseEl);
+            inner.insertBefore(turnEl, workingMascotEl.isConnected ? workingMascotEl : null);
           }
         } else if (ev.type === "run_end") {
           postRenderRichBlocks(proseEl);
@@ -4556,7 +4607,9 @@ async function sendPrompt(overridePrompt, overrideMode) {
       }
     }
   } finally {
+    workingMascotEl.remove();
     tab.streaming = false;
+    syncMascotWorkingState();
     if (state.sessionStates[tab.id] === "running") delete state.sessionStates[tab.id];
     updateAttentionBadge();
     loadSavedHistory();
