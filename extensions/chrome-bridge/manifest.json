@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Harness Chrome Bridge",
+  "name": "LightCode⁴ Chrome Bridge",
   "version": "1.0.0",
-  "description": "Lets your local Harness Studio agent navigate, inspect, click, and screenshot tabs in your own Chrome/Brave browser.",
+  "description": "Lets your local LightCode⁴ agent navigate, inspect, click, and screenshot tabs in your own Chrome/Brave browser.",
   "permissions": ["tabs", "activeTab", "scripting"],
   "host_permissions": ["http://127.0.0.1/*", "http://localhost/*", "<all_urls>"],
   "background": {
@@ -10,6 +10,6 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Harness Chrome Bridge"
+    "default_title": "LightCode⁴ Chrome Bridge"
   }
 }

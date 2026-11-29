@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Harness</title>
+<title>LightCode⁴</title>
+<link id="appFavicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f5efdf'/%3E%3Cpath d='M17 35a15 15 0 0 1 30 0Z' fill='%23dfbd69'/%3E%3Cg fill='none' stroke='%238b6c35' stroke-width='5' stroke-linecap='round'%3E%3Cpath d='M17 35a15 15 0 0 1 30 0M8 43h48M15 52h34M23 60h18M32 5v9M9 15l7 7M55 15l-7 7'/%3E%3C/g%3E%3C/svg%3E" />
 <link rel="stylesheet" href="/vendor/xterm.css" />
 <link rel="stylesheet" href="/vendor/katex.min.css" />
 <script src="/vendor/xterm.js"></script>
@@ -12,57 +13,63 @@
 <script src="/vendor/mermaid.min.js"></script>
 <script src="/vendor/echarts.min.js"></script>
 <style>
+  /* ── LightCode⁴ Daybreak Theme (Concept 06: #f5efdf / #8b6c35 / #dfbd69) ── */
   :root,
-  [data-theme="dark"] {
-    --chrome: #1c1c1c;
-    --bg: #121212;
-    --sidebar: #161616;
-    --surface: #1e1e1e;
-    --composer: #262626;
-    --tray: #1e1e1e;
-    --hover: #2c2c2c;
-    --border: rgba(255, 255, 255, 0.085);
-    --border-strong: rgba(255, 255, 255, 0.16);
-    --text: #ececec;
-    --text-2: #9b9b9b;
-    --text-3: #686868;
-    --accent: #e07a5f;
-    --accent-soft: rgba(224, 122, 95, 0.14);
-    --green: #4ade80;
-    --green-soft: rgba(74, 222, 128, 0.12);
-    --amber: #e5a044;
-    --amber-soft: rgba(229, 160, 68, 0.12);
-    --amber-border: rgba(229, 160, 68, 0.36);
-    --red: #f87171;
-    --red-soft: rgba(248, 113, 113, 0.14);
-    --code-bg: #0c0c0c;
-    --shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  [data-theme="light"] {
+    --chrome: #eae1cb;
+    --bg: #f5efdf;
+    --sidebar: #efe7d3;
+    --surface: #fcf9f1;
+    --composer: #fcf9f1;
+    --tray: #ece4cf;
+    --hover: #e5dbc2;
+    --border: rgba(139, 108, 53, 0.16);
+    --border-strong: rgba(139, 108, 53, 0.30);
+    --text: #362a16;
+    --text-2: #6f5a35;
+    --text-3: #998258;
+    --accent: #8b6c35;
+    --accent-sun: #dfbd69;
+    --accent-soft: rgba(223, 189, 105, 0.24);
+    --green: #346b3b;
+    --green-soft: rgba(52, 107, 59, 0.12);
+    --amber: #9b6b19;
+    --amber-soft: rgba(223, 189, 105, 0.24);
+    --amber-border: rgba(139, 108, 53, 0.36);
+    --red: #b24034;
+    --red-soft: rgba(178, 64, 52, 0.11);
+    --code-bg: #1e1912;
+    --shadow: 0 14px 36px rgba(96, 72, 31, 0.10);
+    --sunrise-glow: radial-gradient(ellipse 68% 42% at 50% 18%, rgba(223, 189, 105, 0.24), transparent 72%);
   }
 
-  [data-theme="light"] {
-    --chrome: #e6e4df;
-    --bg: #f8f7f4;
-    --sidebar: #efede8;
-    --surface: #ffffff;
-    --composer: #ffffff;
-    --tray: #f1efe9;
-    --hover: #e7e5df;
-    --border: rgba(0, 0, 0, 0.09);
-    --border-strong: rgba(0, 0, 0, 0.18);
-    --text: #171717;
-    --text-2: #5a5a5a;
-    --text-3: #8c8c8c;
-    --accent: #c85a38;
-    --accent-soft: rgba(200, 90, 56, 0.1);
-    --green: #15803d;
-    --green-soft: rgba(21, 128, 61, 0.1);
-    --amber: #b45309;
-    --amber-soft: rgba(180, 83, 9, 0.1);
-    --amber-border: rgba(180, 83, 9, 0.32);
-    --red: #b91c1c;
-    --red-soft: rgba(185, 28, 28, 0.1);
-    --code-bg: #171717;
-    --shadow: 0 12px 36px rgba(0, 0, 0, 0.08);
+  /* ── LightCode⁴ Daybreak Dusk (Warm Dark Pairing) ── */
+  [data-theme="dark"] {
+    --chrome: #1c1812;
+    --bg: #14110c;
+    --sidebar: #18140f;
+    --surface: #211c15;
+    --composer: #262017;
+    --tray: #1d1811;
+    --hover: #2d261c;
+    --border: rgba(223, 189, 105, 0.13);
+    --border-strong: rgba(223, 189, 105, 0.26);
+    --text: #f5efdf;
+    --text-2: #b9a786;
+    --text-3: #7d6d52;
+    --accent: #dfbd69;
+    --accent-sun: #dfbd69;
+    --accent-soft: rgba(223, 189, 105, 0.15);
+    --green: #7bc47f;
+    --green-soft: rgba(123, 196, 127, 0.14);
+    --amber: #dfbd69;
+    --amber-soft: rgba(223, 189, 105, 0.14);
+    --amber-border: rgba(223, 189, 105, 0.36);
+    --red: #e57368;
+    --red-soft: rgba(229, 115, 104, 0.15);
+    --code-bg: #0e0c09;
+    --shadow: 0 18px 48px rgba(0, 0, 0, 0.52);
+    --sunrise-glow: radial-gradient(ellipse 64% 38% at 50% 16%, rgba(223, 189, 105, 0.09), transparent 70%);
   }
 
   :root {
@@ -109,8 +116,10 @@
     justify-content: space-between;
     padding: 4px 6px 6px;
   }
-  .sb-brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; letter-spacing: -0.02em; }
-  .sb-logo { width: 20px; height: 20px; border-radius: 6px; background: var(--accent); color: #fff; display: grid; place-items: center; font-family: var(--mono); font-size: 11px; font-weight: 700; }
+  .sb-brand { display: flex; align-items: center; gap: 7px; font-weight: 650; font-size: 14px; letter-spacing: -0.025em; color: var(--text); white-space: nowrap; }
+  .sb-brand sup { font-size: 9.5px; color: var(--accent); font-weight: 700; margin-left: 1px; vertical-align: super; line-height: 0; }
+  .sb-logo { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; flex-shrink: 0; overflow: hidden; }
+  .sb-logo svg, .sb-logo img { width: 22px; height: 22px; object-fit: contain; display: block; }
 
   .sb-nav { display: flex; flex-direction: column; gap: 2px; }
   .sb-btn {
@@ -356,18 +365,30 @@
     flex: 1;
   }
 
-  /* Centered New Thread Hero (Matches Uploaded Reference Screenshot!) */
+  /* Centered New Thread Hero with Subtle Daybreak Sunrise Wash */
+  .chat-col.is-empty { background-image: var(--sunrise-glow); }
   .chat-col.is-empty .chat-scroll { justify-content: center; }
   .chat-col.is-empty .chat-inner { flex: 0; justify-content: center; }
   .hero-block {
     text-align: center;
     margin-bottom: 18px;
   }
+  .hero-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 8px;
+  }
   .hero-block h1 {
     margin: 0;
-    font-size: 30px;
-    font-weight: 500;
-    letter-spacing: -0.025em;
+    font-size: 31px;
+    font-weight: 550;
+    letter-spacing: -0.03em;
     color: var(--text);
   }
   .hero-folder {
@@ -554,13 +575,14 @@
     height: 30px;
     border-radius: 9px;
     border: none;
-    background: var(--text);
-    color: var(--bg);
+    background: var(--accent);
+    color: #fcf9f1;
     display: grid;
     place-items: center;
     cursor: pointer;
     transition: transform 0.12s, opacity 0.12s;
   }
+  [data-theme="dark"] .send-btn { color: #1a150c; }
   .send-btn:hover { transform: translateY(-1px); }
   .send-btn:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
   .stop-btn {
@@ -709,9 +731,10 @@
     transition: background 0.12s, border-color 0.12s;
   }
   .btn:hover { background: var(--hover); border-color: var(--border-strong); }
-  .btn.primary { background: var(--text); color: var(--bg); border-color: transparent; font-weight: 600; }
-  .btn.primary:hover { opacity: 0.9; }
-  .btn.accent { background: var(--accent); color: #fff; border-color: transparent; font-weight: 600; }
+  .btn.primary { background: var(--accent); color: #fcf9f1; border-color: transparent; font-weight: 600; }
+  [data-theme="dark"] .btn.primary { color: #1a150c; }
+  .btn.primary:hover { opacity: 0.92; }
+  .btn.accent { background: var(--accent-sun); color: #362a16; border-color: transparent; font-weight: 600; }
   .btn.danger { color: var(--red); border-color: rgba(248, 113, 113, 0.35); }
   .tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 99px; font-family: var(--mono); font-size: 10.5px; background: var(--surface); border: 1px solid var(--border); color: var(--text-2); }
   .tag.green { background: var(--green-soft); color: var(--green); border-color: transparent; }
@@ -844,19 +867,19 @@
   #browserShotImg:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
   .thread-tab.drag-over { box-shadow: inset 2px 0 0 var(--accent); }
 
-  /* Compact Icon-Only Chat / Code Mode Pill (Inline in app header!) */
+  /* Compact Icon-Only Chat / Code Mode Pill (Daybreak palette!) */
   .mode-switch {
     display: inline-grid;
     grid-template-columns: 1fr 1fr;
-    width: 66px;
-    background: #232323;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    width: 64px;
+    background: #e3d8be;
+    border: 1px solid rgba(139, 108, 53, 0.16);
     border-radius: 8px;
     padding: 2px;
     gap: 2px;
     flex-shrink: 0;
   }
-  [data-theme="light"] .mode-switch { background: #dfddd7; border-color: rgba(0,0,0,0.08); }
+  [data-theme="dark"] .mode-switch { background: #262017; border-color: rgba(223, 189, 105, 0.14); }
   .mode-switch button {
     height: 22px;
     border: 1px solid transparent;
@@ -872,14 +895,15 @@
   }
   .mode-switch button:hover { color: var(--text); }
   .mode-switch button.active {
-    background: #3a3a3a;
-    border-color: rgba(255, 255, 255, 0.16);
-    color: #ffffff;
+    background: #fcf9f1;
+    border-color: rgba(139, 108, 53, 0.28);
+    color: #8b6c35;
+    box-shadow: 0 1px 2px rgba(96, 72, 31, 0.10);
   }
-  [data-theme="light"] .mode-switch button.active {
-    background: #ffffff;
-    border-color: rgba(0, 0, 0, 0.14);
-    color: #171717;
+  [data-theme="dark"] .mode-switch button.active {
+    background: #352c1f;
+    border-color: rgba(223, 189, 105, 0.28);
+    color: #dfbd69;
   }
   .mode-switch svg { width: 12.5px; height: 12.5px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -929,9 +953,19 @@
 <body>
   <!-- Collapsible Sidebar -->
   <aside class="sidebar" id="sidebar">
-    <div class="sb-head" style="gap:6px">
-      <div class="sb-brand"><span class="sb-logo">H</span> Harness</div>
-      <div style="display:flex;align-items:center;gap:4px">
+    <div class="sb-head" style="gap:4px">
+      <div class="sb-brand" title="LightCode⁴ — A little light. A lot of possibility.">
+        <span class="sb-logo" id="brandLogoSlot">
+          <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+            <path d="M17 35a15 15 0 0 1 30 0Z" fill="#dfbd69"/>
+            <g fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round">
+              <path d="M17 35a15 15 0 0 1 30 0M8 43h48M15 52h34M23 60h18M32 5v9M9 15l7 7M55 15l-7 7"/>
+            </g>
+          </svg>
+        </span>
+        <span>LightCode<sup>4</sup></span>
+      </div>
+      <div style="display:flex;align-items:center;gap:3px">
         <div class="mode-switch" id="workspaceModeSwitch">
           <button data-wmode="chat" title="Chat mode (assistant, web search, artifacts)" aria-label="Chat mode">
             <svg viewBox="0 0 24 24"><path d="M14 9a6 6 0 1 0-9.6 4.8L3 17l3.6-1A6 6 0 0 0 8 16.4"/><path d="M19.5 19.5 21 21l-.5-2.6a4.5 4.5 0 1 0-1 1.1z"/></svg>
@@ -940,7 +974,7 @@
             <svg viewBox="0 0 24 24"><polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/><line x1="13.5" y1="5" x2="10.5" y2="19"/></svg>
           </button>
         </div>
-        <button class="ic-btn" id="themeBtn" style="width:26px;height:26px" title="Toggle light / dark theme">
+        <button class="ic-btn" id="themeBtn" style="width:26px;height:26px" title="Toggle Daybreak Light / Dusk Dark">
           <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         </button>
       </div>
@@ -1694,6 +1728,14 @@
           <div class="sec-lbl">One-Click Language Servers (Full Code Intelligence: Errors as you type &amp; Go-to-Definition)</div>
           <div class="grid" id="lspGrid" style="margin-bottom:12px"></div>
 
+            <div class="sec-lbl">Brand Logo &amp; Appearance (LightCode⁴ — Daybreak)</div>
+          <div class="card" style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button class="btn primary" id="uploadLogoBtn">Upload Custom Logo (PNG / SVG)</button>
+            <input type="file" id="uploadLogoFile" accept="image/png,image/svg+xml,image/jpeg,image/webp" style="display:none" />
+            <button class="btn" id="resetLogoBtn">Use Daybreak Sun Logo</button>
+            <span id="logoStatus" style="font-size:11.5px;color:var(--text-2)">Showing Daybreak mark</span>
+          </div>
+
           <div class="sec-lbl">Quick Chat From Anywhere (⌥Space) &amp; Notifications</div>
           <div class="card" style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <button class="btn primary" id="installQuickMacBtn">Install macOS Quick Chat Service (⌥Space)</button>
@@ -1808,8 +1850,8 @@
   <!-- Quick Chat Floating Popup (⌥Space inside app) -->
   <div class="modal-bg" id="quickBg"><div class="modal" style="width:620px;max-width:94vw">
     <div style="display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border)">
-      <span class="sb-logo">H</span>
-      <input class="inp" id="quickPromptIn" placeholder="Quick Chat from anywhere... (Enter to ask, Esc to close)" style="flex:1;border:none;background:transparent;font-size:14px" />
+      <span class="sb-logo" id="quickLogoSlot"><svg viewBox="0 0 64 64"><path d="M17 35a15 15 0 0 1 30 0Z" fill="#dfbd69"/><g fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round"><path d="M17 35a15 15 0 0 1 30 0M8 43h48M15 52h34M23 60h18M32 5v9M9 15l7 7M55 15l-7 7"/></g></svg></span>
+      <input class="inp" id="quickPromptIn" placeholder="Ask LightCode⁴ from anywhere... (Enter to ask, Esc to close)" style="flex:1;border:none;background:transparent;font-size:14px" />
       <button class="btn primary" id="quickSendBtn">Ask</button>
       <button class="btn" id="quickPromoteBtn" style="display:none">Open in Tab</button>
     </div>
@@ -1883,7 +1925,7 @@ const activeTab = () => state.tabs.find(t => t.id === state.activeTabId) || stat
 function updateAttentionBadge() {
   const waitingCount = Object.values(state.sessionStates).filter(s => s === "waiting").length;
   const n = Math.max(state.pendingApprovals, waitingCount);
-  document.title = n > 0 ? ("(" + n + ") Harness") : "Harness";
+  document.title = n > 0 ? ("(" + n + ") LightCode⁴") : "LightCode⁴";
   try {
     if (n > 0) navigator.setAppBadge?.(n);
     else navigator.clearAppBadge?.();
@@ -1932,13 +1974,44 @@ document.querySelectorAll("#workspaceModeSwitch button").forEach(b => {
   b.onclick = () => applyWorkspaceMode(b.dataset.wmode);
 });
 
-/* Theme */
-const savedTheme = localStorage.getItem("harness-theme");
+/* Theme (Default: LightCode⁴ Daybreak Light!) */
+const savedTheme = localStorage.getItem("lightcode4-theme");
 if (savedTheme) document.documentElement.dataset.theme = savedTheme;
 document.getElementById("themeBtn").onclick = () => {
   const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = n;
-  localStorage.setItem("harness-theme", n);
+  localStorage.setItem("lightcode4-theme", n);
+};
+
+/* Custom Logo Loader & Uploader */
+const DEFAULT_DAYBREAK_SVG = '<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><path d="M17 35a15 15 0 0 1 30 0Z" fill="#dfbd69"/><g fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round"><path d="M17 35a15 15 0 0 1 30 0M8 43h48M15 52h34M23 60h18M32 5v9M9 15l7 7M55 15l-7 7"/></g></svg>';
+function applyAppLogo(dataUrl) {
+  const html = dataUrl ? ('<img src="' + dataUrl + '" alt="LightCode⁴" />') : DEFAULT_DAYBREAK_SVG;
+  const b = document.getElementById("brandLogoSlot");
+  const q = document.getElementById("quickLogoSlot");
+  if (b) b.innerHTML = html;
+  if (q) q.innerHTML = html;
+  const fav = document.getElementById("appFavicon");
+  if (fav && dataUrl) fav.href = dataUrl;
+  const st = document.getElementById("logoStatus");
+  if (st) st.textContent = dataUrl ? "Custom logo active" : "Showing Daybreak sun mark";
+}
+fetch("/api/logo").then(r => r.json()).then(d => { if (d?.dataUrl) applyAppLogo(d.dataUrl); }).catch(() => {});
+document.getElementById("uploadLogoBtn").onclick = () => document.getElementById("uploadLogoFile").click();
+document.getElementById("uploadLogoFile").onchange = e => {
+  const f = e.target.files?.[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = async () => {
+    const dataUrl = String(r.result || "");
+    await fetch("/api/logo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dataUrl }) });
+    applyAppLogo(dataUrl);
+  };
+  r.readAsDataURL(f);
+  e.target.value = "";
+};
+document.getElementById("resetLogoBtn").onclick = async () => {
+  await fetch("/api/logo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dataUrl: "" }) });
+  applyAppLogo("");
 };
 
 /* Tabs Rendering, Drag-to-Reorder & Switching */
@@ -2587,8 +2660,8 @@ function renderActiveThread() {
   if (isEmpty) {
     const isChat = state.workspaceMode === "chat";
     inner.innerHTML = isChat
-      ? '<div class="hero-block" id="heroBlock"><h1>What can I help you with?</h1></div>'
-      : '<div class="hero-block" id="heroBlock"><h1>What should we build in <span class="hero-folder" id="heroFolderName" title="Click to switch project folder">' + esc(state.folderName) + '</span></h1></div>';
+      ? '<div class="hero-block" id="heroBlock"><div class="hero-eyebrow">Begin, a little brighter.</div><h1>What can I help you with?</h1></div>'
+      : '<div class="hero-block" id="heroBlock"><div class="hero-eyebrow">Begin, a little brighter.</div><h1>What should we build in <span class="hero-folder" id="heroFolderName" title="Click to switch project folder">' + esc(state.folderName) + '</span></h1></div>';
     const hf = document.getElementById("heroFolderName");
     if (hf) hf.onclick = openWsModal;
   } else {
@@ -3365,7 +3438,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
           state.pendingApprovals++;
           state.sessionStates[tab.id] = "waiting";
           loadSavedHistory();
-          notifyAttention(tab.id, "Harness needs your approval", "Approve " + ev.request.toolName + " in " + tab.title, true);
+          notifyAttention(tab.id, "LightCode⁴ needs your approval", "Approve " + ev.request.toolName + " in " + tab.title, true);
           showApprovalCard(ev.approvalId, ev.request, ev.diffPreview, ev.hunks || []);
         } else if (ev.type === "context_compacted") {
           const notice = document.createElement("div");
@@ -3432,7 +3505,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
           updateCostAndContext();
           if (document.hidden || state.activeTabId !== tab.id) {
             state.sessionStates[tab.id] = "done_away";
-            notifyAttention(tab.id, "Harness finished", tab.title + " completed.");
+            notifyAttention(tab.id, "LightCode⁴ finished", tab.title + " completed.");
           } else {
             delete state.sessionStates[tab.id];
           }

@@ -543,9 +543,29 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         }
       }
 
-      /* Floating Spotlight-Style Quick Chat Micro-App (for ⌥Space global launcher!) */
+      /* Custom App Logo API (.harness/logo.json) */
+      if (req.method === "GET" && url.pathname === "/api/logo") {
+        try {
+          const raw = await readFile(path.join(workspaceDir, ".harness", "logo.json"), "utf8");
+          sendJson(res, 200, JSON.parse(raw));
+        } catch {
+          sendJson(res, 200, { dataUrl: "" });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/logo") {
+        const body = await readJsonBody<{ dataUrl?: string }>(req);
+        const target = path.join(workspaceDir, ".harness", "logo.json");
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, JSON.stringify({ dataUrl: body.dataUrl ?? "" }) + "\n", "utf8");
+        sendJson(res, 200, { ok: true, dataUrl: body.dataUrl ?? "" });
+        return;
+      }
+
+      /* Floating Spotlight-Style Quick Chat Micro-App (LightCode⁴ — Daybreak!) */
       if (req.method === "GET" && url.pathname === "/quick") {
-        const quickHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Harness Quick Chat</title><style>*{box-sizing:border-box}body{margin:0;background:#141414;color:#ececec;font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;display:flex;flex-direction:column;height:100vh}.bar{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.1);background:#1c1c1c}.logo{width:20px;height:20px;border-radius:6px;background:#e07a5f;color:#fff;display:grid;place-items:center;font-weight:700;font-size:11px}input,select{background:#252525;border:1px solid rgba(255,255,255,.12);color:#ececec;border-radius:8px;padding:8px 11px;font-size:13.5px;outline:none}input{flex:1}button{background:#ececec;color:#141414;border:none;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:12.5px}button.sec{background:#2a2a2a;color:#ececec}#out{flex:1;overflow:auto;padding:14px 16px;font-size:13.5px;line-height:1.6;white-space:pre-wrap}</style></head><body><div class="bar"><span class="logo">H</span><input id="q" placeholder="Ask Harness anything from anywhere... (Enter)" autofocus /><select id="m"><option value="chat">Chat</option><option value="code">Code</option></select><button id="go">Ask</button><button class="sec" onclick="window.open('/','_blank')">Full App</button></div><div id="out" style="color:#888">Tip: bind ⌥Space to Harness Quick Chat in macOS Keyboard Shortcuts.</div><script>const sid='quick_'+Math.random().toString(36).slice(2,7);async function ask(){const p=q.value.trim();if(!p)return;q.value='';out.style.color='#ececec';out.textContent='';const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:p,sessionId:sid,workspaceMode:m.value,provider:'mock',approvalMode:'ask'})});const rd=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\\n\\n');buf=parts.pop()||'';for(const pt of parts){if(!pt.startsWith('data: '))continue;const ev=JSON.parse(pt.slice(6));if(ev.type==='text_delta')out.textContent+=ev.text;}}}go.onclick=ask;q.onkeydown=e=>{if(e.key==='Enter')ask();if(e.key==='Escape')window.close();};</script></body></html>`;
+        const quickHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>LightCode⁴ Quick Chat</title><style>*{box-sizing:border-box}body{margin:0;background:#f5efdf;color:#362a16;font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;display:flex;flex-direction:column;height:100vh}.bar{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(139,108,53,.18);background:#efe7d3}.logo{width:22px;height:22px;display:grid;place-items:center}input,select{background:#fcf9f1;border:1px solid rgba(139,108,53,.24);color:#362a16;border-radius:8px;padding:8px 11px;font-size:13.5px;outline:none}input{flex:1}button{background:#8b6c35;color:#fcf9f1;border:none;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:12.5px}button.sec{background:#e5dbc2;color:#362a16}#out{flex:1;overflow:auto;padding:14px 16px;font-size:13.5px;line-height:1.6;white-space:pre-wrap}</style></head><body><div class="bar"><span class="logo"><svg viewBox="0 0 64 64" width="22" height="22"><path d="M17 35a15 15 0 0 1 30 0Z" fill="#dfbd69"/><g fill="none" stroke="#8b6c35" stroke-width="5" stroke-linecap="round"><path d="M17 35a15 15 0 0 1 30 0M8 43h48M15 52h34M23 60h18M32 5v9M9 15l7 7M55 15l-7 7"/></g></svg></span><input id="q" placeholder="Ask LightCode⁴ anything from anywhere... (Enter)" autofocus /><select id="m"><option value="chat">Chat</option><option value="code">Code</option></select><button id="go">Ask</button><button class="sec" onclick="window.open('/','_blank')">Full App</button></div><div id="out" style="color:#6f5a35">Begin, a little brighter. Bind ⌥Space to LightCode⁴ Quick Chat in macOS Keyboard Shortcuts.</div><script>const sid='quick_'+Math.random().toString(36).slice(2,7);async function ask(){const p=q.value.trim();if(!p)return;q.value='';out.style.color='#362a16';out.textContent='';const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:p,sessionId:sid,workspaceMode:m.value,provider:'mock',approvalMode:'ask'})});const rd=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\\n\\n');buf=parts.pop()||'';for(const pt of parts){if(!pt.startsWith('data: '))continue;const ev=JSON.parse(pt.slice(6));if(ev.type==='text_delta')out.textContent+=ev.text;}}}go.onclick=ask;q.onkeydown=e=>{if(e.key==='Enter')ask();if(e.key==='Escape')window.close();};</script></body></html>`;
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
         res.end(quickHtml);
         return;
@@ -555,7 +575,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/system/notify") {
         const body = await readJsonBody<{ title?: string; message?: string }>(req);
         if (process.platform === "darwin") {
-          const title = (body.title || "Harness").replace(/"/g, '\\"');
+          const title = (body.title || "LightCode⁴").replace(/"/g, '\\"');
           const msg = (body.message || "Needs your attention").replace(/"/g, '\\"');
           execFile("osascript", ["-e", `display notification "${msg}" with title "${title}" sound name "Glass"`], () => {});
         }
@@ -568,18 +588,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson(res, 200, { ok: false, message: "macOS Quick Action installer is macOS-only; use ⌥Space inside the app." });
           return;
         }
-        const wfDir = path.join(os.homedir(), "Library", "Services", "Harness Quick Chat.workflow", "Contents");
+        const wfDir = path.join(os.homedir(), "Library", "Services", "LightCode4 Quick Chat.workflow", "Contents");
         await mkdir(wfDir, { recursive: true });
         const livePort = (server.address() as { port?: number } | null)?.port ?? port;
         const script = `open -a "Brave Browser" --args --app="http://127.0.0.1:${livePort}/quick" --window-size=680,440 2>/dev/null || open "http://127.0.0.1:${livePort}/quick"`;
-        const infoPlist = `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>NSServices</key><array><dict><key>NSMenuItem</key><dict><key>default</key><string>Harness Quick Chat</string></dict><key>NSMessage</key><string>runWorkflowAsService</string></dict></array></dict></plist>`;
+        const infoPlist = `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>NSServices</key><array><dict><key>NSMenuItem</key><dict><key>default</key><string>LightCode⁴ Quick Chat</string></dict><key>NSMessage</key><string>runWorkflowAsService</string></dict></array></dict></plist>`;
         const docWflow = `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>AMApplicationBuild</key><string>523</string><key>AMApplicationVersion</key><string>2.10</string><key>AMDocumentVersion</key><string>2</string><key>actions</key><array><dict><key>action</key><dict><key>AMAccepts</key><dict><key>Container</key><string>List</string><key>Optional</key><true/><key>Types</key><array><string>com.apple.cocoa.string</string></array></dict><key>AMActionVersion</key><string>2.0.3</string><key>AMBundleIdentifier</key><string>com.apple.RunShellScript</string><key>ActionBundlePath</key><string>/System/Library/Automator/Run Shell Script.action</string><key>ActionName</key><string>Run Shell Script</string><key>ActionParameters</key><dict><key>COMMAND_STRING</key><string>${script.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</string><key>CheckedForUserDefaultShell</key><true/><key>inputMethod</key><integer>0</integer><key>shell</key><string>/bin/zsh</string><key>source</key><string></string></dict><key>Class Name</key><string>RunShellScriptAction</string></dict></dict></array><key>workflowMetaData</key><dict><key>serviceInputTypeIdentifier</key><string>com.apple.Automator.nothing</string><key>workflowTypeIdentifier</key><string>com.apple.Automator.servicesMenu</string></dict></dict></plist>`;
         await writeFile(path.join(wfDir, "Info.plist"), infoPlist, "utf8");
         await writeFile(path.join(wfDir, "document.wflow"), docWflow, "utf8");
         sendJson(res, 200, {
           ok: true,
           path: path.dirname(wfDir),
-          message: "Installed macOS Quick Action! Bind ⌥Space in System Settings -> Keyboard -> Keyboard Shortcuts -> Services -> General -> Harness Quick Chat.",
+          message: "Installed macOS Quick Action! Bind ⌥Space in System Settings -> Keyboard -> Keyboard Shortcuts -> Services -> General -> LightCode⁴ Quick Chat.",
         });
         return;
       }
