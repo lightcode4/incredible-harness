@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { McpStdioClient } from "../src/agent/mcp.ts";
 import {
   AgentHarness,
   AutomationEngine,
@@ -1621,6 +1622,127 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(updatedTeam?.memberIds).toContain(joined.member?.id ?? "");
         expect(updatedTeam?.projectIds).toContain(proj.id);
         expect(loaded.messages.length).toBeGreaterThan(1);
+      });
+    });
+
+    test("Five core coding tools (list_dir, read_file, write_file, edit_file, run_shell) work & enforce folder boundary", async () => {
+      await withTempWorkspace({ "src/greet.ts": "export const greet = () => 'hello';\n" }, async (dir) => {
+        const reg = new ToolRegistry().registerAll(createBuiltinTools());
+        const ctx = { workspaceDir: dir, sessionId: "core5", depth: 0, emit: () => {} };
+
+        const tree = await reg.execute("list_dir", { path: "." }, ctx);
+        expect(tree.isError).toBeFalsy();
+        expect(tree.content).toContain("src/greet.ts");
+
+        const read = await reg.execute("read_file", { path: "src/greet.ts" }, ctx);
+        expect(read.isError).toBeFalsy();
+        expect(read.content).toContain("hello");
+
+        const written = await reg.execute("write_file", { path: "src/note.txt", content: "v1\n" }, ctx);
+        expect(written.isError).toBeFalsy();
+
+        const edited = await reg.execute(
+          "edit_file",
+          { path: "src/greet.ts", target: "'hello'", replacement: "'hi'" },
+          ctx,
+        );
+        expect(edited.isError).toBeFalsy();
+        expect(await readFile(path.join(dir, "src/greet.ts"), "utf8")).toContain("'hi'");
+
+        const sh = await reg.execute("run_shell", { command: "echo core-shell-ok" }, ctx);
+        expect(sh.isError).toBeFalsy();
+        expect(sh.content).toContain("core-shell-ok");
+
+        // Strict single-folder boundary: reject traversal outside workspace
+        const escapeRead = await reg.execute("read_file", { path: "../outside.txt" }, ctx);
+        expect(escapeRead.isError).toBe(true);
+        const escapeList = await reg.execute("list_dir", { path: ".." }, ctx);
+        expect(escapeList.isError).toBe(true);
+      });
+    });
+
+    test("McpStdioClient connects to local stdio MCP server, discovers tools, and executes them in ToolRegistry", async () => {
+      const mcpServerScript = `
+        const readline = require("node:readline");
+        const rl = readline.createInterface({ input: process.stdin });
+        rl.on("line", (line) => {
+          if (!line.trim()) return;
+          const msg = JSON.parse(line);
+          if (msg.method === "initialize") {
+            process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "demo", version: "1.0.0" } } }) + "\\n");
+          } else if (msg.method === "tools/list") {
+            process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: [{ name: "add_nums", description: "Add two numbers", inputSchema: { type: "object", properties: { a: { type: "number" }, b: { type: "number" } }, required: ["a", "b"] } }] } }) + "\\n");
+          } else if (msg.method === "tools/call") {
+            const sum = Number(msg.params.arguments.a) + Number(msg.params.arguments.b);
+            process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: "sum=" + sum }] } }) + "\\n");
+          }
+        });
+      `;
+      await withTempWorkspace({ "mcp-demo.cjs": mcpServerScript }, async (dir) => {
+        const client = new McpStdioClient({
+          name: "demo",
+          command: process.execPath,
+          args: [path.join(dir, "mcp-demo.cjs")],
+        });
+        try {
+          await client.connect();
+          const tools = await client.loadTools();
+          expect(tools.some((t) => t.name === "demo__add_nums")).toBe(true);
+          const reg = new ToolRegistry().registerAll(tools);
+          const res = await reg.execute(
+            "demo__add_nums",
+            { a: 19, b: 23 },
+            { workspaceDir: dir, sessionId: "mcp1", depth: 0, emit: () => {} },
+          );
+          expect(res.isError).toBeFalsy();
+          expect(res.content).toContain("sum=42");
+        } finally {
+          client.close();
+        }
+      });
+    });
+
+    test("AgentHarness multi-step coding loop auto-checkpoints before edit_file and restores cleanly on undo", async () => {
+      await withTempWorkspace({ "calc.js": "console.log(2 + 2);\n" }, async (dir) => {
+        const cp = new CheckpointManager(dir);
+        const tools = new ToolRegistry().registerAll(createBuiltinTools());
+        const provider = new MockProvider([
+          { content: "", toolCalls: [{ id: "c1", name: "list_dir", arguments: { path: "." } }] },
+          { content: "", toolCalls: [{ id: "c2", name: "read_file", arguments: { path: "calc.js" } }] },
+          {
+            content: "",
+            toolCalls: [
+              { id: "c3", name: "edit_file", arguments: { path: "calc.js", target: "2 + 2", replacement: "20 + 22" } },
+            ],
+          },
+          { content: "", toolCalls: [{ id: "c4", name: "run_shell", arguments: { command: `${process.execPath} calc.js` } }] },
+          { content: "Updated calc.js and verified output is 42." },
+        ]);
+
+        const harness = new AgentHarness({
+          provider,
+          workspaceDir: dir,
+          tools,
+          checkpoints: cp,
+          permissions: PermissionPresets.allowAll(),
+          maxTurns: 24,
+        });
+
+        let checkpointId = "";
+        let finalText = "";
+        for await (const ev of harness.stream("Update calc.js to print 42")) {
+          if (ev.type === "checkpoint_created") checkpointId = ev.checkpointId;
+          if (ev.type === "text_delta") finalText += ev.text;
+        }
+
+        expect(checkpointId).toContain("cp_");
+        expect(finalText).toContain("42");
+        expect(await readFile(path.join(dir, "calc.js"), "utf8")).toBe("console.log(20 + 22);\n");
+
+        // Restore pre-turn checkpoint -> undoes agent's edit
+        const restored = await cp.restore(checkpointId);
+        expect(restored.restoredFiles).toBeGreaterThan(0);
+        expect(await readFile(path.join(dir, "calc.js"), "utf8")).toBe("console.log(2 + 2);\n");
       });
     });
   });

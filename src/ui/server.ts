@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -98,6 +98,7 @@ import {
   type HarnessConfig,
   type HarnessConfigRule,
   type ImageAttachment,
+  type ToolDefinition,
   type LLMProvider,
   type MarketplacePlugin,
   type McpServerConfig,
@@ -232,7 +233,7 @@ interface ActivityEntry {
 }
 
 function classifyToolActivityKind(toolName: string): ActivityEntry["kind"] {
-  if (toolName === "shell" || toolName === "run_background" || toolName === "bg_stop" || toolName === "bg_logs" || toolName === "bg_list") {
+  if (toolName === "shell" || toolName === "run_shell" || toolName === "run_background" || toolName === "bg_stop" || toolName === "bg_logs" || toolName === "bg_list") {
     return "command";
   }
   if (
@@ -366,6 +367,100 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const lspManager = new LspManager(workspaceDir);
   const providerKeys = new ProviderKeyStore();
   const githubAuth = new GitHubAuthStore();
+
+  // Warm MCP stdio tool pool so connected local MCP servers expose their tools directly to the coding agent loop
+  const mcpPool = new Map<
+    string,
+    { sig: string; client: McpStdioClient; tools: ToolDefinition[] }
+  >();
+  const closeAllMcp = (): void => {
+    for (const entry of mcpPool.values()) {
+      try { entry.client.close(); } catch {}
+    }
+    mcpPool.clear();
+  };
+  const loadConnectedMcpTools = async (
+    servers: Array<{ name: string; command: string; args?: string[]; env?: Record<string, string> }> | undefined,
+  ): Promise<ToolDefinition[]> => {
+    const list = servers ?? [];
+    const activeNames = new Set(list.map((s) => s.name));
+    for (const [name, entry] of mcpPool.entries()) {
+      if (!activeNames.has(name)) {
+        try { entry.client.close(); } catch {}
+        mcpPool.delete(name);
+      }
+    }
+    const allTools: ToolDefinition[] = [];
+    for (const srv of list) {
+      const sig = JSON.stringify({ c: srv.command, a: srv.args ?? [], e: srv.env ?? {} });
+      const cached = mcpPool.get(srv.name);
+      if (cached && cached.sig === sig) {
+        allTools.push(...cached.tools);
+        continue;
+      }
+      if (cached) {
+        try { cached.client.close(); } catch {}
+        mcpPool.delete(srv.name);
+      }
+      const client = new McpStdioClient(srv);
+      try {
+        const discovered = await Promise.race<ToolDefinition[]>([
+          (async () => {
+            await client.connect();
+            return await client.loadTools();
+          })(),
+          new Promise<ToolDefinition[]>((_, reject) =>
+            setTimeout(() => reject(new Error(`MCP server "${srv.name}" timed out`)), 6_000),
+          ),
+        ]);
+        mcpPool.set(srv.name, { sig, client, tools: discovered });
+        allTools.push(...discovered);
+      } catch {
+        try { client.close(); } catch {}
+      }
+    }
+    return allTools;
+  };
+
+  // Strict folder/worktree boundary resolver: allows active workspaceDir or any of its active git worktrees
+  const worktreeCheckpoints = new Map<string, CheckpointManager>();
+  const canonicalPath = async (p: string): Promise<string> => {
+    const abs = path.resolve(p);
+    try {
+      return await realpath(abs);
+    } catch {
+      return abs;
+    }
+  };
+  const resolveSessionWorkspace = async (
+    requestedDir?: string,
+  ): Promise<{ dir: string; cp: CheckpointManager; isWorktree: boolean }> => {
+    if (!requestedDir?.trim()) {
+      return { dir: workspaceDir, cp: checkpoints, isWorktree: false };
+    }
+    const resolved = await canonicalPath(requestedDir.trim());
+    const activeCanonical = await canonicalPath(workspaceDir);
+    if (resolved === activeCanonical) {
+      return { dir: workspaceDir, cp: checkpoints, isWorktree: false };
+    }
+    const wts = await gitListWorktrees(workspaceDir).catch(() => []);
+    let matchedPath: string | null = null;
+    for (const w of wts) {
+      if ((await canonicalPath(w.path)) === resolved) {
+        matchedPath = resolved;
+        break;
+      }
+    }
+    if (!matchedPath) {
+      throw new Error(`Folder "${requestedDir}" is outside the active workspace and its git worktrees.`);
+    }
+    let cp = worktreeCheckpoints.get(matchedPath);
+    if (!cp) {
+      cp = new CheckpointManager(matchedPath);
+      worktreeCheckpoints.set(matchedPath, cp);
+    }
+    return { dir: matchedPath, cp, isWorktree: true };
+  };
   const teamClients = new Set<ServerResponse>();
   const teamPresence = new Map<
     string,
@@ -479,6 +574,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     const info = await stat(resolved);
     if (!info.isDirectory()) throw new Error(`Not a directory: ${resolved}`);
     automations.stopAll();
+    closeAllMcp();
+    worktreeCheckpoints.clear();
     workspaceDir = resolved;
     recentWorkspaces.add(workspaceDir);
     sessionStore = new SessionStore(path.join(workspaceDir, ".harness", "sessions"));
@@ -597,6 +694,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           model: body.model,
           promptToolCalling: promptTools,
         });
+      case "openai-compatible":
+        return wrap(
+          new OpenAIProvider({
+            apiKey: process.env.OPENAI_API_KEY || "local",
+            baseUrl: body.baseUrl,
+            defaultModel: body.model || "local-model",
+          }),
+        );
       default:
         return wrap(
           new MockProvider((req, idx) => {
@@ -2904,15 +3009,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (req.method === "GET" && url.pathname === "/api/checkpoints") {
-        const list = await checkpoints.list();
-        const diffs = list[0] ? await checkpoints.diff(list[0].id) : [];
+        const wsParam = url.searchParams.get("workspace") || undefined;
+        const { cp } = await resolveSessionWorkspace(wsParam).catch(() => ({ cp: checkpoints }));
+        const list = await cp.list();
+        const diffs = list[0] ? await cp.diff(list[0].id) : [];
         sendJson(res, 200, { checkpoints: list, latestDiff: diffs });
         return;
       }
 
       if (req.method === "POST" && url.pathname === "/api/undo") {
-        const body = await readJsonBody<{ checkpointId?: string }>(req);
-        sendJson(res, 200, await checkpoints.restore(body.checkpointId));
+        const body = await readJsonBody<{ checkpointId?: string; workspaceDir?: string }>(req);
+        const { cp } = await resolveSessionWorkspace(body.workspaceDir);
+        sendJson(res, 200, await cp.restore(body.checkpointId));
         return;
       }
 
@@ -2936,6 +3044,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           attachments?: ImageAttachment[];
           sessionId?: string;
           projectId?: string;
+          workspaceDir?: string;
           workspaceMode?: "chat" | "code";
           effort?: "low" | "medium" | "high" | "extra" | "max";
           responseStyle?: string;
@@ -2948,6 +3057,16 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           maxSpendUsd?: number;
           readOnly?: boolean;
         }>(req);
+
+        let resolvedWs: { dir: string; cp: CheckpointManager; isWorktree: boolean };
+        try {
+          resolvedWs = await resolveSessionWorkspace(body.workspaceDir);
+        } catch (err) {
+          sendJson(res, 403, { error: err instanceof Error ? err.message : String(err) });
+          return;
+        }
+        const sessionWorkspaceDir = resolvedWs.dir;
+        const sessionCheckpoints = resolvedWs.cp;
 
         res.writeHead(200, {
           "Content-Type": "text/event-stream; charset=utf-8",
@@ -3062,7 +3181,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               if (matchesSessionRule(permReq.toolName, permReq.args)) return true;
               const approvalId = `apr_${randomUUID().slice(0, 8)}`;
               const diffPreview = await previewToolEditDiff(
-                workspaceDir,
+                sessionWorkspaceDir,
                 permReq.toolName,
                 permReq.args,
               );
@@ -3195,7 +3314,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           // Run configured prompt_submit hooks
           if (config.hooks?.some((h) => h.event === "prompt_submit")) {
             const hookRuns = await runConfiguredHooks(
-              workspaceDir,
+              sessionWorkspaceDir,
               config.hooks,
               "prompt_submit",
               body.prompt,
@@ -3220,6 +3339,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             .register(readDocumentTool)
             .register(createTaskTool(taskTracker));
 
+          let mcpTools: ToolDefinition[] = [];
           if (workspaceMode === "code") {
             tools
               .registerAll(createBuiltinTools())
@@ -3228,6 +3348,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               .registerAll(createNotebookTools())
               .register(codeIntelTool)
               .register(createCodeSearchTool(codeIndex));
+            mcpTools = await loadConnectedMcpTools(config.mcpServers);
+            if (mcpTools.length > 0) {
+              tools.registerAll(mcpTools);
+              pushActivity({
+                kind: "tool",
+                title: `Connected ${mcpTools.length} MCP tool(s)`,
+                detail: mcpTools.slice(0, 6).map((t) => t.name).join(", "),
+                status: "ok",
+                sessionId,
+              });
+            }
             tools.register(
               createSubagentTool({
                 parentTools: tools,
@@ -3236,6 +3367,16 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               }),
             );
           }
+
+          const gitInfo = workspaceMode === "code"
+            ? await getGitStatus(sessionWorkspaceDir).catch(() => null)
+            : null;
+          const gitContextLine = gitInfo?.isRepo
+            ? `\nGit repository branch: \`${gitInfo.branch}\` (${gitInfo.modified.length} modified, ${gitInfo.untracked.length} untracked, ${gitInfo.staged.length} staged).`
+            : "";
+          const mcpContextLine = mcpTools.length
+            ? `\nConnected MCP tools: ${mcpTools.map((t) => `\`${t.name}\``).join(", ")}.`
+            : "";
 
           const planAddendum = isPlanMode
             ? "\n\n## PLAN MODE ACTIVE\nYou are in READ-ONLY Plan Mode. Do NOT attempt to edit files or run mutating commands. Explore the codebase, call `task_write` to produce a clear checklist, and propose your step-by-step plan for user approval."
@@ -3246,7 +3387,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const styleKey = (body.responseStyle || config.responseStyle || "normal").toLowerCase();
           const styleInstr = RESPONSE_STYLES[styleKey]?.instruction || "";
           const styleAddendum = styleInstr ? `\n\n## RESPONSE STYLE (${styleKey})\n${styleInstr}` : "";
-          const customSubagents = await loadCustomSubagents(workspaceDir);
+          const customSubagents = await loadCustomSubagents(sessionWorkspaceDir);
           const customAgentsAddendum = customSubagents.length
             ? `\n\n## CUSTOM SUB-AGENTS (.claude/agents)\nYou can call \`spawn_subagent\` with any of these specialized roles:\n${customSubagents.map((a) => `- \`${a.name}\`: ${a.description}`).join("\n")}`
             : "";
@@ -3257,7 +3398,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const basePrompt =
             workspaceMode === "chat"
               ? "You are a helpful, clear AI assistant in Chat Mode (no local folder edits or shell). You can search the web (`web_search`/`fetch_url`), create interactive web/SVG/diagram/code Artifacts (`create_artifact`), build offline interactive ECharts (`create_chart` or ```echarts blocks), render Mermaid diagrams (```mermaid) and LaTeX math ($...$ / $$...$$), look up places on OpenStreetMap (`map_places`), generate images (`generate_image`), and read PDFs/DOCX/PPTX/XLSX."
-              : "You are a precise, capable AI assistant running inside Harness Studio (Code Mode). Use `task_write` for plans, `multi_edit` for batch edits, `read_pdf`/`read_document` for PDF/DOCX/PPTX/XLSX, `notebook_*` for Jupyter notebooks, `code_intel` for go-to-definition/references, `create_artifact`/`create_chart`/`map_places` for interactive visuals, `code_search` for RAG search, `run_background` for dev servers/builds, `browser_*` to inspect live pages, and `web_search`/`fetch_url` for web lookup.";
+              : `You are a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder.${gitContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`task_write\`, \`remember\`/\`recall\`, \`run_background\`, \`browser_*\`, \`create_artifact\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.${mcpContextLine}`;
 
           const guardAddendum = config.securityGuard
             ? `\n\n${DEFENSIVE_SECURITY_GUARD_INSTRUCTION}`
@@ -3265,7 +3406,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
           const enriched = await buildEnrichedSystemPrompt(
             basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + guardAddendum,
-            workspaceDir,
+            sessionWorkspaceDir,
           );
 
           const harness = new AgentHarness({
@@ -3273,18 +3414,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             model: body.model || undefined,
             effort: body.effort || config.thinkingEffort,
             systemPrompt: enriched.systemPrompt,
-            workspaceDir,
+            workspaceDir: sessionWorkspaceDir,
             tools,
             sessionStore,
             sessionId,
-            checkpoints: workspaceMode === "code" ? checkpoints : undefined,
+            maxTurns: config.maxTurns ?? 24,
+            checkpoints: workspaceMode === "code" ? sessionCheckpoints : undefined,
             permissions,
             maxSpendUsd: body.maxSpendUsd,
             hooks: {
               beforeTool: async (call) => {
                 if (config.hooks?.some((h) => h.event === "before_tool")) {
                   const res = await runConfiguredHooks(
-                    workspaceDir,
+                    sessionWorkspaceDir,
                     config.hooks,
                     "before_tool",
                     call.name,
@@ -3327,7 +3469,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 }
                 if (isEdit && record.approved && config.hooks?.some((h) => h.event === "after_edit")) {
                   const res = await runConfiguredHooks(
-                    workspaceDir,
+                    sessionWorkspaceDir,
                     config.hooks,
                     "after_edit",
                     filePath,
@@ -3399,7 +3541,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             if (ev.type === "run_end") {
               if (config.hooks?.some((h) => h.event === "before_finish")) {
                 const res = await runConfiguredHooks(
-                  workspaceDir,
+                  sessionWorkspaceDir,
                   config.hooks,
                   "before_finish",
                   sessionId,
@@ -3468,6 +3610,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     bgManager.stopAll();
     terminal.close();
     lspManager.closeAll();
+    closeAllMcp();
     void browser.close();
     unloadWarmGguf();
     for (const [, p] of pendingApprovals) {

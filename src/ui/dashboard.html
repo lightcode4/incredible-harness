@@ -2261,7 +2261,7 @@
       <button class="sb-btn code-only-nav" data-view="security" style="justify-content:space-between">
         <span style="display:flex;align-items:center;gap:8px">
           <svg class="ic" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-          Security Audit
+          Cyber Security
         </span>
         <span class="tag green" id="sbSecGuardTag" style="display:none;font-size:9.5px;padding:1px 6px">Guard</span>
       </button>
@@ -2326,6 +2326,11 @@
       </button>
 
       <div class="tabbar-right">
+        <button class="act-topbar-btn code-only-tool" id="headerFolderPill" type="button" title="Active working folder — click to switch project folder" style="gap:5px;padding:0 9px;max-width:210px">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span id="headerFolderName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:500">workspace</span>
+          <span id="headerBranchTag" style="font-family:var(--mono);font-size:10px;color:var(--text-3);display:none"></span>
+        </button>
         <div class="presence-stack" id="topbarPresence" title="Online teammates — click to open Team & People" onclick="switchView('team')"></div>
         <button class="ic-btn code-only-tool" id="openFilesBtn" title="Files Editor & Live LSP Diagnostics">
           <svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
@@ -3211,8 +3216,8 @@
         <div class="page"><div class="page-wrap">
           <div class="page-head">
             <div>
-              <h1>Security Audit</h1>
-              <p>Read-only defensive source code audit, secret-leak scanner, OWASP checklist, and secure code-review chat.</p>
+              <h1>Cyber Security</h1>
+              <p>Offline defensive project scanner — flags hard-coded secrets, risky calls, OWASP issues, and secure code review.</p>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <label style="display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:9px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text);cursor:pointer" title="Enforce defensive secure-coding posture across all LightCode⁴ chats">
@@ -3476,8 +3481,9 @@
 
   <!-- Workspace Switcher -->
   <div class="modal-bg" id="wsBg"><div class="modal" style="padding:16px">
-    <div style="font-weight:600;font-size:15px;margin-bottom:10px">Switch Workspace Folder</div>
-    <div style="display:flex;gap:8px;margin-bottom:10px"><input class="inp mono" id="wsInput" style="flex:1" placeholder="/path/to/project" /><button class="btn primary" id="wsGoBtn">Open</button></div>
+    <div style="font-weight:600;font-size:15px;margin-bottom:4px">Switch Workspace Folder</div>
+    <div style="font-size:11.5px;color:var(--text-3);margin-bottom:10px">Reads and edits stay strictly inside the active folder unless you switch or open a parallel git worktree.</div>
+    <div style="display:flex;gap:8px;margin-bottom:10px"><input class="inp mono" id="wsInput" style="flex:1" placeholder="/path/to/project" /><button class="btn" id="wsBrowseBtn" type="button" title="Choose a folder in Finder">Browse…</button><button class="btn primary" id="wsGoBtn">Open</button></div>
     <div id="recentWs" style="display:flex;flex-direction:column;gap:4px"></div>
   </div></div>
 
@@ -3940,11 +3946,13 @@ const esc = s => String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").
 const jarg = v => esc(JSON.stringify(v));
 
 /* Multi-Tab Thread Manager (Browser-style curved tabs!) */
-function makeNewTab(id, title = "New thread") {
+function makeNewTab(id, title = "New thread", opts = {}) {
   return {
     id: id || ("thread_" + Math.random().toString(36).slice(2, 8)),
     title,
-    messages: [], // { role, content, toolName?, status?, diff?, isError? }
+    worktreeDir: opts.worktreeDir || "",
+    worktreeBranch: opts.worktreeBranch || "",
+    messages: [], // { role, content, toolName?, status?, diff?, isError?, checkpointId? }
     tasks: [],
     costUsd: 0,
     inputTokens: 0,
@@ -4136,6 +4144,7 @@ function renderTabs() {
     '<div class="thread-tab ' + (t.id === state.activeTabId ? "active" : "") + '" draggable="true" data-tid="' + esc(t.id) + '" onclick="selectTab(' + jarg(t.id) + ')">' +
       '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' +
       '<span class="tab-title">' + esc(t.title) + '</span>' +
+      (t.worktreeBranch ? '<span class="tag green" style="font-size:9.5px;padding:0 5px;margin-left:3px;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="Parallel worktree: ' + esc(t.worktreeDir || t.worktreeBranch) + '">⎇ ' + esc(t.worktreeBranch) + '</span>' : '') +
       (state.tabs.length > 1 ? '<button class="tab-close" onclick="event.stopPropagation();closeTab(' + jarg(t.id) + ')">×</button>' : '') +
     '</div>'
   ).join("");
@@ -4185,6 +4194,22 @@ function openNewThreadTab() {
   renderActiveThread();
   document.getElementById("promptInput").focus();
 }
+window.openWorktreeAgentTab = (wtPath, branch) => {
+  const existing = state.tabs.find(t => t.worktreeDir && t.worktreeDir === wtPath);
+  if (existing) {
+    state.activeTabId = existing.id;
+  } else {
+    const label = branch ? ("Worktree: " + branch) : (wtPath.split("/").pop() || "Worktree");
+    const t = makeNewTab(null, label, { worktreeDir: wtPath, worktreeBranch: branch || wtPath.split("/").pop() || "wt" });
+    state.tabs.push(t);
+    state.activeTabId = t.id;
+  }
+  switchView("chat");
+  renderTabs();
+  renderActiveThread();
+  loadRunOverview();
+  document.getElementById("promptInput").focus();
+};
 document.getElementById("addTabBtn").onclick = openNewThreadTab;
 
 /* Sidebar & Views */
@@ -4477,6 +4502,15 @@ async function initStatus() {
   state.recentWs = d.recentWorkspaces || [d.workspaceDir];
   const hfEl = document.getElementById("heroFolderName");
   if (hfEl) hfEl.textContent = heroDisplayFolderName();
+  const hfpName = document.getElementById("headerFolderName");
+  if (hfpName) hfpName.textContent = state.folderName;
+  const hfpBranch = document.getElementById("headerBranchTag");
+  if (hfpBranch) {
+    hfpBranch.textContent = state.branch ? ("⎇ " + state.branch) : "";
+    hfpBranch.style.display = state.branch ? "inline" : "none";
+  }
+  const hfpBtn = document.getElementById("headerFolderPill");
+  if (hfpBtn) hfpBtn.title = "Workspace: " + state.workspaceDir + " — click to switch folder";
   document.getElementById("checkoutLabel").textContent = state.branch ? ("Current checkout · " + state.branch) : "Current checkout";
   document.getElementById("rulesIndicator").textContent = d.instructionFiles?.length ? ("Rules: " + d.instructionFiles.join(", ")) : "";
   document.getElementById("bgMeter").textContent = "BG: " + (d.bgRunning || 0);
@@ -4949,6 +4983,23 @@ window.retryAssistantAt = async msgIdx => {
   sendPrompt(promptText);
 };
 
+window.undoTurnCheckpoint = async (checkpointId, btn) => {
+  if (!checkpointId) return;
+  if (btn) { btn.disabled = true; btn.textContent = "Restoring…"; }
+  const wt = activeTab()?.worktreeDir || undefined;
+  const r = await fetch("/api/undo", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ checkpointId, workspaceDir: wt }),
+  }).then(x => x.json()).catch(e => ({ error: String(e) }));
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = r.error ? "Restore failed" : ("Restored (" + (r.restoredFiles || 0) + "f)");
+  }
+  loadRunOverview();
+  if (activeDrawerPane === "files") loadFiles();
+};
+
 function buildReplyActionsBar(msg, idx) {
   const bar = document.createElement("div");
   bar.className = "reply-actions";
@@ -4957,6 +5008,7 @@ function buildReplyActionsBar(msg, idx) {
     '<button class="reply-act" data-a="copy" title="Copy reply" aria-label="Copy reply">' + ACT_COPY_SVG + '</button>' +
     '<button class="reply-act" data-a="retry" title="Retry" aria-label="Retry">' + ACT_RETRY_SVG + '</button>' +
     '<button class="reply-act" data-a="speak" title="Read aloud" aria-label="Read aloud">' + ACT_SPEAK_SVG + '</button>' +
+    (msg.checkpointId ? '<button class="btn" data-a="undo-cp" style="padding:1px 8px;font-size:11px;margin-left:4px" title="Restore files to the snapshot captured before this turn">↺ Undo edits</button>' : '') +
     '<span class="reply-time">' + timeStr + '</span>';
   bar.querySelector('[data-a="copy"]').onclick = e => {
     const b = e.currentTarget;
@@ -4967,6 +5019,8 @@ function buildReplyActionsBar(msg, idx) {
   };
   bar.querySelector('[data-a="retry"]').onclick = () => window.retryAssistantAt(idx);
   bar.querySelector('[data-a="speak"]').onclick = e => window.readReplyAloud(e.currentTarget, msg.content || "");
+  const undoCpBtn = bar.querySelector('[data-a="undo-cp"]');
+  if (undoCpBtn) undoCpBtn.onclick = () => window.undoTurnCheckpoint(msg.checkpointId, undoCpBtn);
   return bar;
 }
 window.copyPre = btn => { navigator.clipboard?.writeText(btn.closest(".code-block").querySelector("pre").textContent || ""); btn.textContent = "Copied"; setTimeout(() => btn.textContent = "Copy", 1000); };
@@ -5989,6 +6043,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
   inner.appendChild(turnEl);
 
   let activeStepEl = null;
+  let turnCheckpointId = null;
   const runStartMs = Date.now();
   const workingMascotEl = document.createElement("div");
   workingMascotEl.className = "mascot-working-bar is-working";
@@ -6005,6 +6060,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
         prompt,
         attachments: atts,
         sessionId: tab.id,
+        workspaceDir: tab.worktreeDir || undefined,
         projectId: state.activeProjectId || undefined,
         workspaceMode: state.workspaceMode,
         effort,
@@ -6032,6 +6088,12 @@ async function sendPrompt(overridePrompt, overrideMode) {
         const ev = JSON.parse(part.slice(6));
         if (ev.type === "warm_model") {
           document.getElementById("warmInfo").textContent = "Warm: " + ev.name;
+        } else if (ev.type === "checkpoint_created") {
+          const cid = ev.checkpointId || ev.checkpoint?.id;
+          if (!turnCheckpointId && cid) {
+            turnCheckpointId = cid;
+            agentMsg.checkpointId = turnCheckpointId;
+          }
         } else if (ev.type === "tasks_updated") {
           tab.tasks = ev.tasks;
           renderTasks(tab.tasks);
@@ -6110,7 +6172,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
           if (ev.record.call.name.startsWith("browser_")) openDrawer("preview");
           if (agentMsg.content.trim()) {
             postRenderRichBlocks(proseEl);
-            agentMsg = { role: "assistant", content: "", ts: Date.now() };
+            agentMsg = { role: "assistant", content: "", ts: Date.now(), checkpointId: turnCheckpointId || undefined };
             agentMsgIdx = tab.messages.push(agentMsg) - 1;
             turnEl = document.createElement("div"); turnEl.className = "turn agent";
             proseEl = document.createElement("div"); proseEl.className = "prose";
@@ -6118,8 +6180,9 @@ async function sendPrompt(overridePrompt, overrideMode) {
             inner.insertBefore(turnEl, workingMascotEl.isConnected ? workingMascotEl : null);
           }
         } else if (ev.type === "run_end") {
+          if (turnCheckpointId && !agentMsg.checkpointId) agentMsg.checkpointId = turnCheckpointId;
           postRenderRichBlocks(proseEl);
-          if (agentMsg.content.trim()) turnEl.appendChild(buildReplyActionsBar(agentMsg, agentMsgIdx));
+          if (agentMsg.content.trim() || agentMsg.checkpointId) turnEl.appendChild(buildReplyActionsBar(agentMsg, agentMsgIdx));
           tab.inputTokens += ev.result.usage.inputTokens;
           tab.outputTokens += ev.result.usage.outputTokens;
           tab.cacheReadTokens += ev.result.usage.cacheReadTokens || 0;
@@ -6271,9 +6334,11 @@ window.stopBg = async id => { await fetch("/api/bg/" + encodeURIComponent(id) + 
 function fmtK(n) { return n >= 1000 ? (n / 1000).toFixed(1) + "K" : String(n || 0); }
 
 async function loadRunOverview() {
+  const wt = activeTab()?.worktreeDir || "";
+  const cpUrl = wt ? ("/api/checkpoints?workspace=" + encodeURIComponent(wt)) : "/api/checkpoints";
   const [ov, cp] = await Promise.all([
     fetch("/api/sessions/" + encodeURIComponent(state.activeTabId) + "/context-overview").then(r => r.json()).catch(() => null),
-    fetch("/api/checkpoints").then(r => r.json()).catch(() => ({ checkpoints: [] })),
+    fetch(cpUrl).then(r => r.json()).catch(() => ({ checkpoints: [] })),
   ]);
   if (ov && ov.breakdown) {
     document.getElementById("ctxPct").textContent = ov.percent + "%";
@@ -6317,7 +6382,8 @@ async function loadRunOverview() {
 document.getElementById("refreshCtxBtn").onclick = loadRunOverview;
 
 window.restoreCheckpointById = async id => {
-  const r = await fetch("/api/undo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ checkpointId: id }) }).then(x => x.json());
+  const wt = activeTab()?.worktreeDir || undefined;
+  const r = await fetch("/api/undo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ checkpointId: id, workspaceDir: wt }) }).then(x => x.json());
   const el = document.getElementById("diffPreview");
   el.style.display = "block";
   el.textContent = r.error || ("Restored checkpoint " + id + ": " + r.restoredFiles + " file(s) restored, " + r.removedFiles + " removed.");
@@ -6333,13 +6399,15 @@ document.getElementById("compactBtn").onclick = async () => {
   loadRunOverview();
 };
 document.getElementById("diffBtn").onclick = async () => {
-  const d = await fetch("/api/checkpoints").then(r => r.json());
+  const wt = activeTab()?.worktreeDir || "";
+  const d = await fetch(wt ? ("/api/checkpoints?workspace=" + encodeURIComponent(wt)) : "/api/checkpoints").then(r => r.json());
   const el = document.getElementById("diffPreview");
   el.style.display = "block";
   el.innerHTML = (d.latestDiff || []).length ? d.latestDiff.map(f => formatDiffHtml(f.diff)).join("<hr/>") : "No workspace edits since last checkpoint.";
 };
 document.getElementById("undoBtn").onclick = async () => {
-  const r = await fetch("/api/undo", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(x => x.json());
+  const wt = activeTab()?.worktreeDir || undefined;
+  const r = await fetch("/api/undo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workspaceDir: wt }) }).then(x => x.json());
   const el = document.getElementById("diffPreview");
   el.style.display = "block";
   el.textContent = r.error || ("Restored " + r.restoredFiles + " file(s), removed " + r.removedFiles);
@@ -7757,6 +7825,7 @@ async function loadGit() {
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:5px 7px;border:1px solid var(--border);border-radius:7px">' +
         '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(w.branch) + ' · ' + esc(w.path.split("/").pop()) + '</span>' +
         '<div style="display:flex;gap:4px">' +
+          '<button class="btn primary" style="padding:1px 7px;font-size:10px" title="Run a parallel coding agent tab on this git worktree" onclick="openWorktreeAgentTab(' + jarg(w.path) + ',' + jarg(w.branch) + ')">Agent Tab</button>' +
           '<button class="btn" style="padding:1px 6px;font-size:10px" onclick="doSwitchWs(' + jarg(w.path) + ')">Open</button>' +
           (i > 0 ? '<button class="btn danger" style="padding:1px 6px;font-size:10px" onclick="removeWt(' + jarg(w.path) + ')">Remove</button>' : '') +
         '</div>' +
@@ -8224,8 +8293,24 @@ window.doSwitchWs = async dir => {
   state.files = []; initStatus();
 };
 document.getElementById("checkoutBtn").onclick = openWsModal;
+document.getElementById("headerFolderPill").onclick = openWsModal;
 document.getElementById("heroFolderName").onclick = openWsModal;
 document.getElementById("wsGoBtn").onclick = () => { const d = document.getElementById("wsInput").value.trim(); if (d) window.doSwitchWs(d); };
+document.getElementById("wsBrowseBtn").onclick = async () => {
+  const btn = document.getElementById("wsBrowseBtn");
+  btn.disabled = true; btn.textContent = "Choosing…";
+  try {
+    const r = await fetch("/api/workspace/browse", { method: "POST" }).then(x => x.json());
+    if (r.error) alert(r.error);
+    else if (r.ok && r.workspaceDir) {
+      document.getElementById("wsBg").classList.remove("open");
+      state.files = [];
+      initStatus();
+    }
+  } finally {
+    btn.disabled = false; btn.textContent = "Browse…";
+  }
+};
 document.getElementById("wsBg").onclick = e => { if (e.target.id === "wsBg") e.target.classList.remove("open"); };
 
 const palCmds = [

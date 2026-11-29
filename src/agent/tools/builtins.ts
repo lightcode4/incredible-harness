@@ -465,11 +465,49 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
   },
 };
 
+export const listDirTool: ToolDefinition<{ path?: string; dir?: string; maxDepth?: number }> = {
+  name: "list_dir",
+  description: "Browse the directory tree inside the working folder.",
+  readOnly: true,
+  parameters: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "Subdirectory relative to workspace (default '.')." },
+      dir: { type: "string", description: "Alias for path (default '.')." },
+      maxDepth: { type: "integer", description: "Maximum recursion depth (default 4)." },
+    },
+  },
+  execute(args, ctx) {
+    return listFilesTool.execute({ dir: args.path ?? args.dir ?? ".", maxDepth: args.maxDepth }, ctx);
+  },
+};
+
+export const runShellTool: ToolDefinition<{ command: string; timeoutMs?: number }> = {
+  name: "run_shell",
+  description: "Run a shell command inside the working folder (build, tests, git, grep, anything) and return stdout/stderr.",
+  readOnly: false,
+  dangerous: true,
+  timeoutMs: 60_000,
+  parameters: {
+    type: "object",
+    properties: {
+      command: { type: "string", description: "Shell command to execute in the working folder." },
+      timeoutMs: { type: "integer", description: "Command timeout in ms (default 15000, max 60000)." },
+    },
+    required: ["command"],
+  },
+  execute(args, ctx) {
+    return shellTool.execute(args, ctx);
+  },
+};
+
 export function createBuiltinTools(): ToolDefinition[] {
   return [
     readFileTool as ToolDefinition,
     writeFileTool as ToolDefinition,
     editFileTool as ToolDefinition,
+    listDirTool as ToolDefinition,
+    runShellTool as ToolDefinition,
     multiEditFileTool as ToolDefinition,
     listFilesTool as ToolDefinition,
     grepTool as ToolDefinition,
