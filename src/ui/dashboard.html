@@ -1602,6 +1602,13 @@
         <svg class="ic" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
         Automations
       </button>
+      <button class="sb-btn code-only-nav" data-view="security" style="justify-content:space-between">
+        <span style="display:flex;align-items:center;gap:8px">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          Security Audit
+        </span>
+        <span class="tag green" id="sbSecGuardTag" style="display:none;font-size:9.5px;padding:1px 6px">Guard</span>
+      </button>
       <button class="sb-btn" data-view="studio">
         <svg class="ic" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
         Gallery, Services &amp; LSP
@@ -2213,6 +2220,80 @@
           <div class="grid" id="autoGrid"></div>
           <div class="sec-lbl">Recent Runs</div>
           <div id="autoHistory" style="display:flex;flex-direction:column;gap:8px"></div>
+        </div></div>
+      </section>
+
+      <!-- ── VIEW 6B: DEFENSIVE SECURITY AUDIT & CODE REVIEW ── -->
+      <section id="view-security" class="view">
+        <div class="page"><div class="page-wrap">
+          <div class="page-head">
+            <div>
+              <h1>Security Audit</h1>
+              <p>Read-only defensive source code audit, secret-leak scanner, OWASP checklist, and secure code-review chat.</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <label style="display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:9px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text);cursor:pointer" title="Enforce defensive secure-coding posture across all LightCode⁴ chats">
+                <input type="checkbox" id="secGuardToggle" style="accent-color:var(--accent)" />
+                <span>Harness Security Guard</span>
+              </label>
+              <button class="btn primary" id="runSecAuditBtn" type="button">Run Audit</button>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+            <div class="seg" id="secTabs">
+              <button class="active" data-stab="audit">Audit &amp; Findings</button>
+              <button data-stab="chat">Defensive Review Chat</button>
+              <button data-stab="owasp">OWASP Checklist</button>
+            </div>
+            <span id="secAuditMeta" style="font-family:var(--mono);font-size:11px;color:var(--text-3)">Ready to scan workspace</span>
+          </div>
+
+          <!-- Sub-pane 1: Static Audit & Findings -->
+          <div id="spane-audit">
+            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:12px">
+              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Hygiene Score</div><div id="secScore" style="font-size:24px;font-weight:700;color:var(--accent);margin-top:2px">—</div></div>
+              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">High Severity</div><div id="secHigh" style="font-size:24px;font-weight:700;color:var(--red);margin-top:2px">0</div></div>
+              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Medium Severity</div><div id="secMed" style="font-size:24px;font-weight:700;color:var(--amber);margin-top:2px">0</div></div>
+              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Low Severity</div><div id="secLow" style="font-size:24px;font-weight:700;color:var(--text-2);margin-top:2px">0</div></div>
+            </div>
+
+            <div class="sec-lbl">Workspace Hygiene Checks</div>
+            <div class="pv-list" id="secHygieneList" style="margin-bottom:14px"></div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+              <div class="sec-lbl" style="margin:0">Static Source Findings (Read-Only)</div>
+              <input class="inp" id="secFindingsFilter" placeholder="Filter by file, rule, or OWASP..." style="width:230px;padding:4px 9px;font-size:11.5px" />
+            </div>
+            <div class="pv-list" id="secFindingsList"></div>
+          </div>
+
+          <!-- Sub-pane 2: Dedicated Read-Only Defensive Code Review Chat -->
+          <div id="spane-chat" style="display:none">
+            <div class="card" style="display:flex;flex-direction:column;gap:10px;padding:12px">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid var(--border)">
+                <span style="font-size:11.5px;font-weight:600;color:var(--text-2)">Model:</span>
+                <select class="inp" id="secModelSource" style="min-width:240px;padding:5px 8px;font-size:12px"></select>
+                <span class="tag green" style="margin-left:auto">Read-Only Defensive Review</span>
+              </div>
+              <div id="secChatLog" style="min-height:280px;max-height:420px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px">
+                <div style="color:var(--text-3);font-size:12.5px">Ask for a defensive code review, OWASP threat model, or patch guidance on your workspace using any offline local model or connected API provider.</div>
+              </div>
+              <div style="display:flex;gap:7px">
+                <input class="inp" id="secChatInput" placeholder="e.g. Review src/ui/server.ts for input validation & header hardening..." style="flex:1;padding:8px 11px" />
+                <button class="btn primary" id="secChatSendBtn" type="button">Review</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-pane 3: OWASP Defensive Checklist -->
+          <div id="spane-owasp" style="display:none">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+              <span style="font-size:12px;color:var(--text-2)">Defensive Hardening Progress</span>
+              <span class="tag" id="owaspProgressTag">0 / 8</span>
+            </div>
+            <div class="pv-list" id="owaspChecklist"></div>
+          </div>
         </div></div>
       </section>
 
@@ -2948,6 +3029,7 @@ function switchView(name) {
   if (name === "evals") loadCustomEvals();
   if (name === "git") loadGit();
   if (name === "auto") loadAuto();
+  if (name === "security") loadSecurityAudit();
   if (name === "studio") loadStudio();
 }
 document.querySelectorAll(".sb-btn[data-view]").forEach(b => b.onclick = () => switchView(b.dataset.view));
@@ -6717,6 +6799,222 @@ document.getElementById("welFinishBtn").onclick = async () => {
   finishWelcomeWizard();
 };
 document.getElementById("openWelcomeAgainBtn")?.addEventListener("click", openWelcomeWizard);
+
+/* Defensive Security Audit Section, Guard Switch, OWASP Checklist & Read-Only Review Chat */
+const OWASP_ITEMS = [
+  { id: "o1", title: "Access Control & Authorization", detail: "Verify server-side ownership & role checks on every state-changing endpoint (A01)." },
+  { id: "o2", title: "Secrets & Cryptography", detail: "Keep API keys and private keys out of source control; use SHA-256+ and Argon2id/scrypt (A02)." },
+  { id: "o3", title: "Parameterized Queries & Output Escaping", detail: "Avoid SQL/shell string interpolation and sanitize untrusted HTML sinks (A03)." },
+  { id: "o4", title: "Input Validation at Boundaries", detail: "Validate request payloads, path traversal bounds, and upload MIME/size limits (A04)." },
+  { id: "o5", title: "Security Headers & Strict CORS", detail: "Configure CSP, HSTS, X-Content-Type-Options, and explicit trusted origins (A05)." },
+  { id: "o6", title: "Dependency & Lockfile Hygiene", detail: "Pin dependencies with a lockfile and audit outdated packages regularly (A06)." },
+  { id: "o7", title: "Authentication & Session Hardening", detail: "Use HttpOnly/SameSite cookies, token expiration, and rate limiting on auth routes (A07)." },
+  { id: "o8", title: "Logging & Secret Redaction", detail: "Log security-relevant events without leaking credentials or PII into logs (A09)." },
+];
+let secFindingsCache = [];
+let secChatHistory = [];
+
+document.querySelectorAll("#secTabs button").forEach(btn => {
+  btn.onclick = () => {
+    const t = btn.dataset.stab;
+    document.querySelectorAll("#secTabs button").forEach(b => b.classList.toggle("active", b === btn));
+    document.getElementById("spane-audit").style.display = t === "audit" ? "block" : "none";
+    document.getElementById("spane-chat").style.display = t === "chat" ? "block" : "none";
+    document.getElementById("spane-owasp").style.display = t === "owasp" ? "block" : "none";
+    if (t === "chat") populateSecModelSelect();
+    if (t === "owasp") renderOwaspChecklist();
+  };
+});
+
+function syncSecGuardUi(enabled) {
+  const cb = document.getElementById("secGuardToggle");
+  if (cb) cb.checked = Boolean(enabled);
+  const tag = document.getElementById("sbSecGuardTag");
+  if (tag) tag.style.display = enabled ? "inline-flex" : "none";
+}
+
+document.getElementById("secGuardToggle")?.addEventListener("change", async e => {
+  const enabled = Boolean(e.target.checked);
+  const r = await fetch("/api/security/guard", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  }).then(x => x.json()).catch(() => ({ guardEnabled: enabled }));
+  syncSecGuardUi(r.guardEnabled);
+});
+
+function renderSecFindings(filter) {
+  const el = document.getElementById("secFindingsList");
+  if (!el) return;
+  const q = (filter || "").trim().toLowerCase();
+  const list = secFindingsCache.filter(f =>
+    !q ||
+    f.file.toLowerCase().includes(q) ||
+    f.title.toLowerCase().includes(q) ||
+    f.ruleId.toLowerCase().includes(q) ||
+    f.owasp.toLowerCase().includes(q)
+  );
+  el.innerHTML = list.map(f => {
+    const sevCls = f.severity === "high" ? "red" : f.severity === "medium" ? "amber" : "";
+    return '<div class="lm-row" style="align-items:flex-start">' +
+      '<div style="min-width:0;flex:1">' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+          '<span class="tag ' + sevCls + '" style="font-size:10px;text-transform:uppercase">' + esc(f.severity) + '</span>' +
+          '<strong style="font-size:12.5px">' + esc(f.title) + '</strong>' +
+          '<span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">' + esc(f.ruleId) + ' · ' + esc(f.owasp) + '</span>' +
+        '</div>' +
+        '<div style="font-family:var(--mono);font-size:11px;color:var(--accent);margin-top:3px">' + esc(f.file) + ':' + f.line + '</div>' +
+        '<div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(f.snippet) + '</div>' +
+        '<div style="font-size:11.5px;color:var(--text-2);margin-top:4px">Fix: ' + esc(f.remediation) + '</div>' +
+      '</div>' +
+      '<button type="button" class="btn" style="padding:4px 9px;font-size:11px;flex-shrink:0" onclick="askSecReviewFinding(' + JSON.stringify(f.file + ":" + f.line + " — " + f.title) + ')">Review Fix</button>' +
+    '</div>';
+  }).join("") || '<div class="lm-row" style="color:var(--green);font-size:12.5px">No static findings matching the current filter.</div>';
+}
+document.getElementById("secFindingsFilter")?.addEventListener("input", e => renderSecFindings(e.target.value));
+
+window.askSecReviewFinding = summary => {
+  document.querySelector('#secTabs button[data-stab="chat"]')?.click();
+  const inp = document.getElementById("secChatInput");
+  if (inp) {
+    inp.value = "Inspect " + summary + " and recommend a safe defensive code patch.";
+    inp.focus();
+  }
+};
+
+async function loadSecurityAudit() {
+  const meta = document.getElementById("secAuditMeta");
+  if (meta) meta.textContent = "Scanning workspace...";
+  const d = await fetch("/api/security/audit").then(r => r.json());
+  syncSecGuardUi(d.guardEnabled);
+  document.getElementById("secScore").textContent = (d.score ?? 100) + "/100";
+  document.getElementById("secHigh").textContent = String(d.counts?.high || 0);
+  document.getElementById("secMed").textContent = String(d.counts?.medium || 0);
+  document.getElementById("secLow").textContent = String(d.counts?.low || 0);
+  if (meta) meta.textContent = "Scanned " + (d.scannedFiles || 0) + " files in " + (d.durationMs || 0) + "ms";
+
+  document.getElementById("secHygieneList").innerHTML = (d.hygieneChecks || []).map(h =>
+    '<div class="lm-row">' +
+      '<div style="display:flex;align-items:center;gap:8px;min-width:0">' +
+        '<span style="color:' + (h.passed ? "var(--green)" : "var(--amber)") + ';font-weight:700">' + (h.passed ? "✓" : "!") + '</span>' +
+        '<div><div style="font-size:12.5px;font-weight:500">' + esc(h.label) + '</div><div style="font-size:11px;color:var(--text-3)">' + esc(h.detail) + '</div></div>' +
+      '</div>' +
+      '<span class="tag ' + (h.passed ? "green" : "amber") + '">' + (h.passed ? "Pass" : "Review") + '</span>' +
+    '</div>'
+  ).join("");
+
+  secFindingsCache = d.findings || [];
+  renderSecFindings(document.getElementById("secFindingsFilter")?.value || "");
+  populateSecModelSelect();
+  renderOwaspChecklist();
+}
+document.getElementById("runSecAuditBtn")?.addEventListener("click", loadSecurityAudit);
+
+function populateSecModelSelect() {
+  const sel = document.getElementById("secModelSource");
+  if (!sel) return;
+  const cur = sel.value;
+  const opts = [];
+  const mainProv = document.getElementById("provider")?.value || "mock";
+  const mainMod = document.getElementById("modelInput")?.value || "";
+  opts.push({ v: JSON.stringify({ provider: mainProv, model: mainMod, modelPath: mainProv === "gguf" ? mainMod : "" }), label: "Current active model (" + (mainMod || mainProv) + ")" });
+  for (const m of allSearchableModels) {
+    if (!m.hasKey) continue;
+    const val = JSON.stringify({ provider: m.providerId, model: m.isLocal && m.path ? "" : m.modelId, modelPath: m.path || "", promptTools: Boolean(m.path) });
+    opts.push({ v: val, label: (m.isLocal ? "[Local] " : "[" + m.providerName + "] ") + m.modelId });
+  }
+  sel.innerHTML = opts.slice(0, 60).map(o => '<option value="' + esc(o.v) + '">' + esc(o.label) + '</option>').join("");
+  if (cur && opts.some(o => o.v === cur)) sel.value = cur;
+}
+
+async function sendSecChat() {
+  const inp = document.getElementById("secChatInput");
+  const btn = document.getElementById("secChatSendBtn");
+  const log = document.getElementById("secChatLog");
+  const prompt = inp.value.trim();
+  if (!prompt) return;
+  inp.value = "";
+  btn.disabled = true;
+  if (secChatHistory.length === 0) log.innerHTML = "";
+  secChatHistory.push({ role: "user", content: prompt });
+  const uEl = document.createElement("div");
+  uEl.className = "turn user";
+  uEl.innerHTML = '<div class="prose">' + esc(prompt) + '</div>';
+  log.appendChild(uEl);
+
+  const aEl = document.createElement("div");
+  aEl.className = "turn agent";
+  const pEl = document.createElement("div");
+  pEl.className = "prose";
+  aEl.appendChild(pEl);
+  log.appendChild(aEl);
+  log.scrollTop = log.scrollHeight;
+
+  let chosen = { provider: "mock", model: "", modelPath: "" };
+  try { chosen = JSON.parse(document.getElementById("secModelSource").value || "{}"); } catch {}
+
+  let reply = "";
+  try {
+    const res = await fetch("/api/security/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...chosen, prompt, history: secChatHistory.slice(0, -1) }),
+    });
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split("\n\n");
+      buf = parts.pop() || "";
+      for (const part of parts) {
+        if (!part.startsWith("data: ")) continue;
+        const ev = JSON.parse(part.slice(6));
+        if (ev.type === "text_delta") {
+          reply += ev.text;
+          renderMdPreservingOpen(pEl, reply);
+          log.scrollTop = log.scrollHeight;
+        } else if (ev.type === "error") {
+          reply += "\n\n**Error:** `" + ev.error + "`";
+          renderMdPreservingOpen(pEl, reply);
+        }
+      }
+    }
+    secChatHistory.push({ role: "assistant", content: reply });
+  } finally {
+    btn.disabled = false;
+  }
+}
+document.getElementById("secChatSendBtn")?.addEventListener("click", sendSecChat);
+document.getElementById("secChatInput")?.addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); sendSecChat(); }
+});
+
+function renderOwaspChecklist() {
+  const el = document.getElementById("owaspChecklist");
+  if (!el) return;
+  let checked = {};
+  try { checked = JSON.parse(localStorage.getItem("lightcode4-owasp-checks") || "{}"); } catch {}
+  const doneCount = OWASP_ITEMS.filter(x => checked[x.id]).length;
+  const tag = document.getElementById("owaspProgressTag");
+  if (tag) tag.textContent = doneCount + " / " + OWASP_ITEMS.length;
+  el.innerHTML = OWASP_ITEMS.map(item =>
+    '<label class="lm-row" style="cursor:pointer">' +
+      '<div style="display:flex;align-items:flex-start;gap:10px">' +
+        '<input type="checkbox" ' + (checked[item.id] ? "checked" : "") + ' style="margin-top:3px;accent-color:var(--accent)" onchange="toggleOwaspItem(' + JSON.stringify(item.id) + ',this.checked)" />' +
+        '<div><div style="font-size:12.5px;font-weight:600">' + esc(item.title) + '</div><div style="font-size:11.5px;color:var(--text-3)">' + esc(item.detail) + '</div></div>' +
+      '</div>' +
+    '</label>'
+  ).join("");
+}
+window.toggleOwaspItem = (id, val) => {
+  let checked = {};
+  try { checked = JSON.parse(localStorage.getItem("lightcode4-owasp-checks") || "{}"); } catch {}
+  checked[id] = Boolean(val);
+  localStorage.setItem("lightcode4-owasp-checks", JSON.stringify(checked));
+  renderOwaspChecklist();
+};
 
 /* Boot */
 applyWorkspaceMode(state.workspaceMode);

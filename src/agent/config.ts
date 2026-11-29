@@ -22,6 +22,8 @@ export interface HarnessConfig {
   replyLanguage?: string;
   responseStyle?: string;
   sandboxCommands?: boolean;
+  /** When true, enforces defensive secure-coding posture across all harness sessions. */
+  securityGuard?: boolean;
   thinkingEffort?: "low" | "medium" | "high" | "extra" | "max";
   marketplaceUrls?: string[];
   /** Web search service: duckduckgo (free default), tavily, brave, exa, or searxng (free self-hosted). */

@@ -14,6 +14,7 @@ import {
   CheckpointManager,
   CodebaseIndex,
   ContextManager,
+  DEFENSIVE_SECURITY_GUARD_INSTRUCTION,
   GALLERY_CONNECTORS,
   GALLERY_SKILLS,
   GeminiProvider,
@@ -87,6 +88,7 @@ import {
   resolveCuratedOrUrl,
   resolveSafePath,
   runConfiguredHooks,
+  runDefensiveSecurityAudit,
   runWorkspaceCommand,
   type ApiProviderId,
   type AutomationJob,
@@ -2063,6 +2065,88 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Defensive Security Audit, Harness-Wide Guard Toggle & Read-Only Audit Chat */
+      if (req.method === "GET" && url.pathname === "/api/security/audit") {
+        const [{ config }, report] = await Promise.all([
+          loadHarnessConfig(workspaceDir),
+          runDefensiveSecurityAudit(workspaceDir),
+        ]);
+        sendJson(res, 200, {
+          ...report,
+          guardEnabled: Boolean(config.securityGuard),
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/guard") {
+        const body = await readJsonBody<{ enabled: boolean }>(req);
+        const enabled = Boolean(body.enabled);
+        const { config } = await loadHarnessConfig(workspaceDir);
+        config.securityGuard = enabled;
+        await writeFile(
+          path.join(workspaceDir, "harness.config.json"),
+          JSON.stringify(config, null, 2) + "\n",
+          "utf8",
+        );
+        sendJson(res, 200, { ok: true, guardEnabled: enabled });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/chat") {
+        const body = await readJsonBody<{
+          prompt: string;
+          provider?: string;
+          model?: string;
+          modelPath?: string;
+          promptTools?: boolean;
+          history?: Array<{ role: "user" | "assistant"; content: string }>;
+        }>(req);
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const sendEv = (ev: unknown) => {
+          if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
+        };
+        try {
+          const provider = await resolveChatProvider(body);
+          const tools = new ToolRegistry()
+            .registerAll(createBuiltinTools().filter((t) => t.readOnly))
+            .register(createCodeSearchTool(codeIndex));
+          const harness = new AgentHarness({
+            provider,
+            model: body.model || undefined,
+            workspaceDir,
+            tools,
+            permissions: PermissionPresets.readOnly(),
+            maxTurns: 8,
+            systemPrompt: [
+              "You are a Defensive Security & Secure Code Review assistant inside LightCode⁴.",
+              "You operate strictly in read-only defensive auditing mode on the user's own workspace source code.",
+              "Help trace root causes, explain OWASP security principles, review configurations and dependencies, and propose concrete defensive code fixes and hardening patches.",
+              "Never generate exploit payloads, weaponized scripts, or offensive attack instructions.",
+              DEFENSIVE_SECURITY_GUARD_INSTRUCTION,
+            ].join("\n\n"),
+          });
+          const histText = (body.history ?? [])
+            .slice(-6)
+            .map((m) => `${m.role === "user" ? "User" : "Auditor"}: ${m.content}`)
+            .join("\n\n");
+          const fullPrompt = histText ? `Previous review context:\n${histText}\n\nNew request:\n${body.prompt}` : body.prompt;
+          for await (const ev of harness.stream(fullPrompt)) {
+            if (ev.type === "text_delta" || ev.type === "tool_start" || ev.type === "tool_end" || ev.type === "run_end") {
+              sendEv(ev);
+            }
+          }
+        } catch (err) {
+          sendEv({ type: "error", error: err instanceof Error ? err.message : String(err) });
+        } finally {
+          if (!res.writableEnded) res.end();
+        }
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/approve") {
         const body = await readJsonBody<{
           approvalId: string;
@@ -2777,8 +2861,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               ? "You are a helpful, clear AI assistant in Chat Mode (no local folder edits or shell). You can search the web (`web_search`/`fetch_url`), create interactive web/SVG/diagram/code Artifacts (`create_artifact`), build offline interactive ECharts (`create_chart` or ```echarts blocks), render Mermaid diagrams (```mermaid) and LaTeX math ($...$ / $$...$$), look up places on OpenStreetMap (`map_places`), generate images (`generate_image`), and read PDFs/DOCX/PPTX/XLSX."
               : "You are a precise, capable AI assistant running inside Harness Studio (Code Mode). Use `task_write` for plans, `multi_edit` for batch edits, `read_pdf`/`read_document` for PDF/DOCX/PPTX/XLSX, `notebook_*` for Jupyter notebooks, `code_intel` for go-to-definition/references, `create_artifact`/`create_chart`/`map_places` for interactive visuals, `code_search` for RAG search, `run_background` for dev servers/builds, `browser_*` to inspect live pages, and `web_search`/`fetch_url` for web lookup.";
 
+          const guardAddendum = config.securityGuard
+            ? `\n\n${DEFENSIVE_SECURITY_GUARD_INSTRUCTION}`
+            : "";
+
           const enriched = await buildEnrichedSystemPrompt(
-            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum,
+            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + guardAddendum,
             workspaceDir,
           );
 

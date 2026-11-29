@@ -120,6 +120,13 @@ export {
   type ShellRunResult,
 } from "./git.ts";
 export {
+  runDefensiveSecurityAudit,
+  DEFENSIVE_SECURITY_GUARD_INSTRUCTION,
+  type FindingSeverity,
+  type SecurityFinding,
+  type SecurityAuditReport,
+} from "./security-audit.ts";
+export {
   GitHubAuthStore,
   type GitHubUserProfile,
   type GitHubRepoSummary,

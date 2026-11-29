@@ -85,6 +85,7 @@ import {
   resolveCuratedOrUrl,
   resolveSafePath,
   runConfiguredHooks,
+  runDefensiveSecurityAudit,
   runPostEditDiagnostics,
   runWorkspaceCommand,
   validateArgs,
@@ -1472,6 +1473,30 @@ export async function runAllTests(filter?: string): Promise<number> {
         const remaining = await sessions.list();
         expect(remaining.some((s) => s.sessionId === "s-del")).toBe(false);
       });
+    });
+
+    test("runDefensiveSecurityAudit flags static source issues, redacts secrets, and checks workspace hygiene", async () => {
+      await withTempWorkspace(
+        {
+          ".gitignore": "node_modules/\n.env\n",
+          "package-lock.json": "{}\n",
+          "src/app.ts": [
+            'const token = "sk-testsecretvalue1234567890abcdef";',
+            "const res = eval(userInput);",
+            "const opt = { rejectUnauthorized: false };",
+          ].join("\n"),
+        },
+        async (dir) => {
+          const report = await runDefensiveSecurityAudit(dir);
+          expect(report.scannedFiles).toBeGreaterThan(0);
+          expect(report.counts.high).toBeGreaterThan(1);
+          expect(report.counts.medium).toBeGreaterThan(0);
+          const secretFinding = report.findings.find((f) => f.ruleId === "SEC-001");
+          expect(secretFinding).toBeTruthy();
+          expect(secretFinding?.snippet).toContain("REDACTED");
+          expect(report.hygieneChecks.every((h) => h.passed)).toBe(true);
+        },
+      );
     });
   });
 
