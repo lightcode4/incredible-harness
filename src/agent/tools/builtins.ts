@@ -2,7 +2,9 @@ import { exec } from "node:child_process";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { computeUnifiedDiff } from "../checkpoint.ts";
-import type { ToolDefinition } from "../types.ts";
+import { runPostEditDiagnostics } from "../diagnostics.ts";
+import { extractPdfPages } from "./pdf.ts";
+import type { ImageAttachment, ToolDefinition } from "../types.ts";
 
 /**
  * Resolves a path relative to workspaceDir and blocks path-traversal escapes.
@@ -35,6 +37,24 @@ export const readFileTool: ToolDefinition<{
   },
   async execute(args, ctx) {
     const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    if (args.path.toLowerCase().endsWith(".pdf")) {
+      const buf = await readFile(abs);
+      const parsed = await extractPdfPages(buf);
+      const att: ImageAttachment | undefined =
+        buf.byteLength <= 10 * 1024 * 1024
+          ? {
+              kind: "pdf",
+              mimeType: "application/pdf",
+              dataBase64: parsed.base64,
+              textContent: parsed.text.slice(0, 16_000),
+              name: args.path,
+            }
+          : undefined;
+      return {
+        content: `PDF "${args.path}" (${parsed.pageCount} page(s)):\n\n${parsed.text.slice(0, 16_000)}`,
+        metadata: { pageCount: parsed.pageCount, attachment: att },
+      };
+    }
     const text = await readFile(abs, "utf8");
     const lines = text.split("\n");
     const start = Math.max(1, args.startLine ?? 1);
@@ -70,9 +90,11 @@ export const writeFileTool: ToolDefinition<{ path: string; content: string }> = 
     await mkdir(path.dirname(abs), { recursive: true });
     await writeFile(abs, args.content, "utf8");
     const diff = computeUnifiedDiff(args.path, before, args.content);
+    const diag = await runPostEditDiagnostics(ctx.workspaceDir, args.path);
+    const diagNote = diag && !diag.ok ? `\n\n[Post-Edit Diagnostic Error (${diag.checker})]:\n${diag.output}` : "";
     return {
-      content: `Wrote ${args.content.length} bytes to ${args.path}\n${diff}`,
-      metadata: { diff, before, after: args.content },
+      content: `Wrote ${args.content.length} bytes to ${args.path}\n${diff}${diagNote}`,
+      metadata: { diff, before, after: args.content, diagnostic: diag ?? undefined },
     };
   },
 };
@@ -97,16 +119,25 @@ export const editFileTool: ToolDefinition<{
   async execute(args, ctx) {
     const abs = resolveSafePath(ctx.workspaceDir, args.path);
     const content = await readFile(abs, "utf8");
-    if (!content.includes(args.target)) {
-      return { content: `Target text not found in ${args.path}`, isError: true };
+    const override = (args as Record<string, unknown>).__overrideContent;
+    let updated: string;
+    let occurrences = 1;
+    if (typeof override === "string") {
+      updated = override;
+    } else {
+      if (!content.includes(args.target)) {
+        return { content: `Target text not found in ${args.path}`, isError: true };
+      }
+      occurrences = content.split(args.target).length - 1;
+      updated = content.replaceAll(args.target, args.replacement);
     }
-    const occurrences = content.split(args.target).length - 1;
-    const updated = content.replaceAll(args.target, args.replacement);
     await writeFile(abs, updated, "utf8");
     const diff = computeUnifiedDiff(args.path, content, updated);
+    const diag = await runPostEditDiagnostics(ctx.workspaceDir, args.path);
+    const diagNote = diag && !diag.ok ? `\n\n[Post-Edit Diagnostic Error (${diag.checker})]:\n${diag.output}` : "";
     return {
-      content: `Replaced ${occurrences} occurrence(s) in ${args.path}\n${diff}`,
-      metadata: { diff, before: content, after: updated },
+      content: `Replaced ${occurrences} occurrence(s) in ${args.path}\n${diff}${diagNote}`,
+      metadata: { diff, before: content, after: updated, diagnostic: diag ?? undefined },
     };
   },
 };
@@ -141,24 +172,31 @@ export const multiEditFileTool: ToolDefinition<{
   async execute(args, ctx) {
     const abs = resolveSafePath(ctx.workspaceDir, args.path);
     const before = await readFile(abs, "utf8");
+    const override = (args as Record<string, unknown>).__overrideContent;
     let current = before;
 
-    for (let i = 0; i < args.edits.length; i++) {
-      const edit = args.edits[i]!;
-      if (!current.includes(edit.target)) {
-        return {
-          content: `multi_edit aborted (no changes written): edit #${i + 1} target not found in ${args.path}`,
-          isError: true,
-        };
+    if (typeof override === "string") {
+      current = override;
+    } else {
+      for (let i = 0; i < args.edits.length; i++) {
+        const edit = args.edits[i]!;
+        if (!current.includes(edit.target)) {
+          return {
+            content: `multi_edit aborted (no changes written): edit #${i + 1} target not found in ${args.path}`,
+            isError: true,
+          };
+        }
+        current = current.replace(edit.target, edit.replacement);
       }
-      current = current.replace(edit.target, edit.replacement);
     }
 
     await writeFile(abs, current, "utf8");
     const diff = computeUnifiedDiff(args.path, before, current);
+    const diag = await runPostEditDiagnostics(ctx.workspaceDir, args.path);
+    const diagNote = diag && !diag.ok ? `\n\n[Post-Edit Diagnostic Error (${diag.checker})]:\n${diag.output}` : "";
     return {
-      content: `Applied ${args.edits.length} edit(s) to ${args.path}\n${diff}`,
-      metadata: { diff, before, after: current },
+      content: `Applied ${args.edits.length} edit(s) to ${args.path}\n${diff}${diagNote}`,
+      metadata: { diff, before, after: current, diagnostic: diag ?? undefined },
     };
   },
 };
@@ -201,6 +239,70 @@ export async function previewToolEditDiff(
   } catch {
     return null;
   }
+}
+
+export interface DiffHunkInfo {
+  index: number;
+  header: string;
+  lines: string[];
+}
+
+/** Splits a unified diff into selectable hunks for piece-by-piece approval. */
+export function parseDiffHunks(unifiedDiff: string): DiffHunkInfo[] {
+  const lines = unifiedDiff.split("\n");
+  const hunks: DiffHunkInfo[] = [];
+  let current: DiffHunkInfo | null = null;
+  for (const line of lines) {
+    if (line.startsWith("@@ ")) {
+      if (current) hunks.push(current);
+      current = { index: hunks.length, header: line, lines: [] };
+    } else if (current) {
+      current.lines.push(line);
+    }
+  }
+  if (current) hunks.push(current);
+  return hunks;
+}
+
+/**
+ * Reconstructs file content by applying only the user-selected hunk indices from `before -> after`.
+ */
+export function applySelectedDiffHunks(
+  before: string,
+  unifiedDiff: string,
+  selectedIndices: number[],
+): string {
+  const hunks = parseDiffHunks(unifiedDiff);
+  if (hunks.length === 0) return before;
+  const chosen = new Set(selectedIndices);
+  const origLines = before.split("\n");
+  const out: string[] = [];
+  let cursor = 0; // 0-based index into origLines
+
+  for (const hunk of hunks) {
+    const m = hunk.header.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+    if (!m) continue;
+    const oldStart = Math.max(0, Number(m[1]) - 1);
+    while (cursor < oldStart && cursor < origLines.length) {
+      out.push(origLines[cursor++]!);
+    }
+    const applyThis = chosen.has(hunk.index);
+    for (const hl of hunk.lines) {
+      if (hl.startsWith(" ")) {
+        out.push(origLines[cursor] ?? hl.slice(1));
+        cursor++;
+      } else if (hl.startsWith("-")) {
+        if (!applyThis) out.push(origLines[cursor] ?? hl.slice(1));
+        cursor++;
+      } else if (hl.startsWith("+")) {
+        if (applyThis) out.push(hl.slice(1));
+      }
+    }
+  }
+  while (cursor < origLines.length) {
+    out.push(origLines[cursor++]!);
+  }
+  return out.join("\n");
 }
 
 const SKIP_DIRS = new Set([".git", "node_modules", ".next", "dist", ".harness"]);
@@ -313,9 +415,16 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
   },
   execute(args, ctx) {
     const timeout = Math.min(args.timeoutMs ?? 15_000, 60_000);
+    const useSandbox =
+      process.env.HARNESS_SANDBOX_COMMANDS === "1" && process.platform === "darwin";
+    const escapedRoot = ctx.workspaceDir.replace(/"/g, '\\"');
+    const sandboxProfile = `(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath "${escapedRoot}") (subpath "/tmp") (subpath "/private/tmp") (literal "/dev/null"))`;
+    const cmdToRun = useSandbox
+      ? `/usr/bin/sandbox-exec -p ${JSON.stringify(sandboxProfile)} /bin/sh -c ${JSON.stringify(args.command)}`
+      : args.command;
     return new Promise((resolve) => {
       exec(
-        args.command,
+        cmdToRun,
         {
           cwd: ctx.workspaceDir,
           timeout,

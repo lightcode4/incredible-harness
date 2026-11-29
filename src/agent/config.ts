@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { ConfiguredHook } from "./diagnostics.ts";
 import type { McpServerConfig } from "./mcp.ts";
 import type { PermissionAction, PermissionRule } from "./types.ts";
 
@@ -13,10 +14,13 @@ export interface HarnessConfigRule {
 export interface HarnessConfig {
   provider?: string;
   model?: string;
+  subagentModel?: string;
   modelPath?: string;
   baseUrl?: string;
   promptToolCalling?: boolean;
   systemPrompt?: string;
+  replyLanguage?: string;
+  sandboxCommands?: boolean;
   maxTurns?: number;
   maxTokenBudget?: number;
   parallelTools?: boolean;
@@ -26,6 +30,7 @@ export interface HarnessConfig {
     allowReadOnly?: boolean;
     rules?: HarnessConfigRule[];
   };
+  hooks?: ConfiguredHook[];
   mcpServers?: McpServerConfig[];
   modelsDirs?: string[];
 }

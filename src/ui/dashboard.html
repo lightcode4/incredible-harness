@@ -4,6 +4,9 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>Harness</title>
+<link rel="stylesheet" href="/vendor/xterm.css" />
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/xterm-addon-fit.js"></script>
 <style>
   :root,
   [data-theme="dark"] {
@@ -717,6 +720,73 @@
   .pal-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; }
   .pal-row:hover { background: var(--hover); }
   .kbd { font-family: var(--mono); font-size: 10px; padding: 2px 5px; border-radius: 4px; background: var(--hover); color: var(--text-2); }
+
+  /* Activity Panel (Commands, File edits, Searches, Hook checks + Jump-to-step) */
+  @keyframes actPulse {
+    0%   { transform: scale(1); box-shadow: 0 0 0 0 rgba(224, 122, 95, 0.7); }
+    65%  { transform: scale(1.15); box-shadow: 0 0 0 6px rgba(224, 122, 95, 0); }
+    100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(224, 122, 95, 0); }
+  }
+  @keyframes stepFlash {
+    0%   { box-shadow: 0 0 0 2px var(--accent); border-color: var(--accent); }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+  .step-highlight { animation: stepFlash 1.4s ease-out; }
+  .act-topbar-btn {
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-2);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+  .act-topbar-btn:hover { background: var(--hover); color: var(--text); }
+  .act-topbar-btn.active { background: var(--accent-soft); color: var(--accent); }
+  .act-count { font-family: var(--mono); font-size: 10.5px; padding: 1px 5px; border-radius: 99px; background: var(--hover); color: var(--text); }
+  .act-filters { display: flex; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-wrap: wrap; background: var(--surface); }
+  .act-pill { border: 1px solid var(--border); background: transparent; color: var(--text-2); font-size: 10.5px; padding: 3px 8px; border-radius: 99px; cursor: pointer; }
+  .act-pill.active, .act-pill:hover { background: var(--hover); color: var(--text); border-color: var(--border-strong); }
+  .act-list { flex: 1; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+  .act-item { display: flex; gap: 9px; align-items: flex-start; padding: 8px 10px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border); font-size: 12px; cursor: pointer; transition: border-color 0.12s, background 0.12s; }
+  .act-item:hover { background: var(--hover); border-color: var(--border-strong); }
+  .act-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 4px; flex-shrink: 0; background: var(--text-3); }
+  .act-dot.ok { background: var(--green); }
+  .act-dot.warn { background: #eab308; box-shadow: 0 0 0 2.5px rgba(234, 179, 8, 0.2); }
+  .act-dot.error { background: var(--red); }
+  .act-dot.running { background: var(--accent); animation: actPulse 1.3s ease-in-out infinite; }
+  .act-meta { display: flex; gap: 6px; align-items: center; font-family: var(--mono); font-size: 10px; color: var(--text-3); margin-top: 2px; }
+  .act-detail { font-family: var(--mono); font-size: 11px; color: var(--text-2); margin-top: 3px; word-break: break-word; white-space: pre-wrap; max-height: 54px; overflow: hidden; }
+
+  /* Slash Command Menu */
+  .slash-menu { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 6px); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--shadow); padding: 6px; display: none; flex-direction: column; gap: 2px; z-index: 30; max-height: 240px; overflow-y: auto; }
+  .slash-menu.open { display: flex; }
+  .slash-opt { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; border-radius: 7px; cursor: pointer; font-size: 12.5px; }
+  .slash-opt:hover { background: var(--hover); }
+  .slash-opt code { font-family: var(--mono); color: var(--accent); font-weight: 600; }
+
+  /* User Message Edit/Rewind Hover Button */
+  .turn.user { position: relative; }
+  .turn-actions { display: flex; gap: 5px; opacity: 0; transition: opacity 0.14s; }
+  .turn.user:hover .turn-actions { opacity: 1; }
+  .turn-act-btn { border: 1px solid var(--border); background: var(--surface); color: var(--text-2); border-radius: 6px; padding: 2px 7px; font-size: 10.5px; cursor: pointer; }
+  .turn-act-btn:hover { color: var(--text); background: var(--hover); }
+
+  /* Hunk Approval Block */
+  .hunk-block { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 6px; }
+  .hunk-hdr { display: flex; align-items: center; gap: 7px; padding: 5px 9px; background: rgba(255,255,255,0.04); font-family: var(--mono); font-size: 11px; color: var(--text-2); cursor: pointer; }
+  .hunk-pre { margin: 0; padding: 7px 10px; background: var(--code-bg); font-family: var(--mono); font-size: 11px; line-height: 1.45; overflow-x: auto; white-space: pre-wrap; color: #d4d4d4; }
+
+  /* Interactive xterm.js & Browser Focus */
+  #xtermHost { flex: 1; min-height: 180px; background: #0a0a0a; padding: 6px 6px 2px; overflow: hidden; }
+  #browserShotImg:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .thread-tab.drag-over { box-shadow: inset 2px 0 0 var(--accent); }
 </style>
 </head>
 <body>
@@ -795,14 +865,21 @@
         <button class="ic-btn" id="openFilesBtn" title="Files, Editor & RAG Search">
           <svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
         </button>
-        <button class="ic-btn" id="openTerminalBtn" title="Interactive Terminal & Background Jobs">
+        <button class="act-topbar-btn" id="openActivityBtn" title="Activity — every step the agent took (click a step to jump to it)">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          <span class="act-count" id="activityBadge">0</span>
+        </button>
+        <button class="ic-btn" id="openTerminalBtn" title="Real xterm.js Terminal & Background Jobs">
           <svg class="ic" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
         </button>
-        <button class="ic-btn" id="openPreviewBtn" title="Built-In Agent Browser & Artifact Preview">
+        <button class="ic-btn" id="openPreviewBtn" title="Built-In Playwright Browser & Artifact Preview">
           <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
         </button>
         <button class="ic-btn" id="openInspectorBtn" title="Cost, Cache, Spending Cap & Undo Checkpoints">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <button class="ic-btn" id="openHelpBtn" title="Keyboard Shortcuts (?)">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
         </button>
       </div>
     </div>
@@ -838,8 +915,9 @@
               </div>
 
               <div class="composer-card">
+                <div class="slash-menu" id="slashMenu"></div>
                 <div class="attach-row" id="attachRow"></div>
-                <textarea id="promptInput" rows="2" placeholder="Ask for changes, send follow-ups, or attach images"></textarea>
+                <textarea id="promptInput" rows="2" placeholder="Ask for changes, type / for commands, or drop images &amp; PDFs"></textarea>
                 <div class="composer-actions">
                   <div class="comp-left">
                     <input type="file" id="fileAttachInput" accept="image/*,.pdf,.txt,.md,.ts,.tsx,.js,.json,.py,.css,.html" multiple style="display:none" />
@@ -915,11 +993,12 @@
             </div>
           </div>
 
-          <!-- Right Contextual Drawer: Files | Terminal | Browser | Inspector -->
+          <!-- Right Contextual Drawer: Files | Activity | Terminal | Browser | Inspector -->
           <aside class="drawer" id="rightDrawer">
             <div class="drawer-top">
               <div class="seg">
                 <button class="active" data-dp="files">Files</button>
+                <button data-dp="activity">Activity (<span id="activityTabCount">0</span>)</button>
                 <button data-dp="terminal">Terminal</button>
                 <button data-dp="preview">Browser</button>
                 <button data-dp="inspector">Inspector</button>
@@ -949,22 +1028,38 @@
               </div>
             </div>
 
-            <!-- Pane 1B: Real Interactive Terminal + Agent Background Jobs -->
+            <!-- Pane 1A: Activity Panel (Commands, File edits, Searches, Hook checks — click to jump to step) -->
+            <div class="dpane" id="dp-activity">
+              <div class="act-filters">
+                <button class="act-pill active" data-af="all">All</button>
+                <button class="act-pill" data-af="command">Commands</button>
+                <button class="act-pill" data-af="edit">File edits</button>
+                <button class="act-pill" data-af="search">Searches</button>
+                <button class="act-pill" data-af="hook">Hook checks</button>
+                <button class="btn" id="clearActivityBtn" style="margin-left:auto;padding:2px 7px;font-size:10.5px">Clear</button>
+              </div>
+              <div style="padding:5px 10px;border-bottom:1px solid var(--border);font-size:10.5px;color:var(--text-3);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                <span><span class="act-dot ok" style="display:inline-block;margin:0 4px 0 0;vertical-align:middle"></span>done</span>
+                <span><span class="act-dot error" style="display:inline-block;margin:0 4px 0 0;vertical-align:middle"></span>failed/blocked</span>
+                <span><span class="act-dot warn" style="display:inline-block;margin:0 4px 0 0;vertical-align:middle"></span>waiting on you</span>
+                <span><span class="act-dot running" style="display:inline-block;margin:0 4px 0 0;vertical-align:middle"></span>running</span>
+              </div>
+              <div class="act-list" id="activityFeed">
+                <div style="padding:14px;font-size:12px;color:var(--text-3)">No steps yet. Agent commands, file edits, searches, and hook checks appear here.</div>
+              </div>
+            </div>
+
+            <!-- Pane 1B: Real xterm.js PTY Terminal + Agent Background Jobs -->
             <div class="dpane" id="dp-terminal">
               <div style="padding:7px 10px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;background:var(--surface)">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" id="liveTermCwd">zsh · workspace</span>
+                <span style="font-family:var(--mono);font-size:11px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" id="liveTermCwd">zsh (xterm.js PTY)</span>
                 <div style="display:flex;gap:5px">
                   <button class="btn danger" id="termCtrlCBtn" style="padding:2px 8px;font-size:11px">Ctrl+C</button>
                   <button class="btn" id="termClearBtn" style="padding:2px 8px;font-size:11px">Clear</button>
                 </div>
               </div>
-              <pre id="liveTermScreen" style="flex:1;margin:0;padding:12px;background:#0a0a0a;color:#e5e5e5;font-family:var(--mono);font-size:12px;line-height:1.5;overflow:auto;white-space:pre-wrap;word-break:break-word"></pre>
-              <div style="display:flex;align-items:center;gap:6px;padding:8px 10px;background:#111;border-top:1px solid var(--border)">
-                <span style="font-family:var(--mono);color:var(--accent);font-weight:700">$</span>
-                <input id="liveTermInput" placeholder="Type any shell command (↑/↓ history)..." style="flex:1;background:transparent;border:none;color:#f3f3f3;font-family:var(--mono);font-size:12px;outline:none" />
-                <button class="btn primary" id="liveTermSendBtn" style="padding:3px 9px;font-size:11px">Run</button>
-              </div>
-              <div style="border-top:1px solid var(--border);background:var(--surface);padding:9px 10px;max-height:36%;overflow:auto">
+              <div id="xtermHost"></div>
+              <div style="border-top:1px solid var(--border);background:var(--surface);padding:9px 10px;max-height:34%;overflow:auto">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
                   <span style="font-size:10.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-3)">Agent Background Jobs</span>
                   <div style="display:flex;gap:4px">
@@ -977,27 +1072,29 @@
               </div>
             </div>
 
-            <!-- Pane 2: Built-In Agent-Controlled Browser & Live Artifact Preview -->
+            <!-- Pane 2: Built-In Playwright Agent-Controlled Browser & Live Artifact Preview -->
             <div class="dpane" id="dp-preview">
               <div style="padding:8px 10px;border-bottom:1px solid var(--border);display:flex;gap:5px;align-items:center;background:var(--surface);flex-wrap:wrap">
-                <input class="inp mono" id="previewUrlInput" placeholder="http://127.0.0.1:3000 or https://..." style="flex:1;min-width:150px;padding:5px 8px" />
+                <button class="btn" id="browserBackBtn" style="padding:4px 7px" title="Back">←</button>
+                <button class="btn" id="browserReloadBtn" style="padding:4px 7px" title="Reload">↻</button>
+                <input class="inp mono" id="previewUrlInput" placeholder="http://127.0.0.1:3000 or https://..." style="flex:1;min-width:130px;padding:5px 8px" />
                 <button class="btn primary" id="browserGoBtn" style="padding:4px 9px">Go</button>
-                <button class="btn" id="browserSnapBtn" style="padding:4px 8px" title="Capture live CDP PNG screenshot">Snap</button>
-                <button class="btn accent" id="browserSendShotBtn" style="padding:4px 8px" title="Attach current browser screenshot to chat for Claude to inspect">Send to Chat</button>
+                <button class="btn" id="browserSnapBtn" style="padding:4px 8px" title="Capture live Playwright screenshot">Snap</button>
+                <button class="btn accent" id="browserSendShotBtn" style="padding:4px 8px" title="Attach current browser screenshot to chat for Claude to inspect">To Chat</button>
               </div>
               <div style="padding:6px 10px;border-bottom:1px solid var(--border);display:flex;gap:5px;align-items:center;background:var(--bg);font-size:11px">
                 <div class="seg">
-                  <button class="active" id="bmCdpBtn">Agent View (CDP)</button>
-                  <button id="bmFrameBtn">Live Frame</button>
+                  <button class="active" id="bmCdpBtn">Playwright Live</button>
+                  <button id="bmFrameBtn">Artifact Frame</button>
                   <button id="bmCodeBtn">Code</button>
                 </div>
-                <span id="browserStatusText" style="margin-left:auto;font-family:var(--mono);color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Click screenshot to interact</span>
+                <span id="browserStatusText" style="margin-left:auto;font-family:var(--mono);color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Click, type &amp; scroll directly</span>
               </div>
-              <!-- CDP Interactive Screenshot Canvas (click directly on screenshot to click in Chromium!) -->
+              <!-- Playwright Interactive Viewport (click, type & scroll directly!) -->
               <div id="browserCdpWrap" style="flex:1;overflow:auto;background:#0a0a0a;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px">
-                <img id="browserShotImg" style="display:none;max-width:100%;height:auto;border:1px solid var(--border);border-radius:8px;cursor:crosshair" title="Click anywhere on the screenshot to click that element in the headless browser" />
-                <div id="browserEmptyHint" style="text-align:center;color:var(--text-3);font-size:12.5px;max-width:290px;line-height:1.5">
-                  Enter a URL above or ask the agent to call <code>browser_navigate</code>. Live Chromium screenshots appear here and can be inspected directly by Claude.
+                <img id="browserShotImg" tabindex="0" style="display:none;max-width:100%;height:auto;border:1px solid var(--border);border-radius:8px;cursor:crosshair" title="Click to focus & interact, type on your keyboard, or scroll wheel" />
+                <div id="browserEmptyHint" style="text-align:center;color:var(--text-3);font-size:12.5px;max-width:300px;line-height:1.5">
+                  Enter a URL above or ask the agent to call <code>browser_navigate</code>. You can click, scroll, and type directly on the live Playwright view.
                 </div>
               </div>
               <!-- Quick Selector Control Strip -->
@@ -1154,6 +1251,34 @@
               <pre class="diff-box" id="termOut" style="flex:1;margin:0"></pre>
             </div>
           </div>
+          <div class="sec-lbl">Branches, Parallel Git Worktrees &amp; Pull Requests</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+            <div class="card">
+              <strong style="display:block;margin-bottom:8px">Branches &amp; PR</strong>
+              <div style="display:flex;gap:6px;margin-bottom:8px">
+                <select class="inp mono" id="gitBranchSelect" style="flex:1"></select>
+                <button class="btn" id="gitCheckoutBtn">Switch</button>
+              </div>
+              <div style="display:flex;gap:6px;margin-bottom:8px">
+                <input class="inp mono" id="newBranchName" placeholder="feat/new-branch" style="flex:1" />
+                <button class="btn primary" id="createBranchBtn">Create Branch</button>
+              </div>
+              <div style="display:flex;gap:6px">
+                <input class="inp" id="prTitleInput" placeholder="Pull request title..." style="flex:1" />
+                <button class="btn accent" id="createPrBtn">Open PR</button>
+              </div>
+              <div id="gitBranchStatus" style="font-size:11.5px;color:var(--text-2);margin-top:6px"></div>
+            </div>
+            <div class="card">
+              <strong style="display:block;margin-bottom:8px">Parallel Agent Worktrees</strong>
+              <div style="display:flex;gap:6px;margin-bottom:8px">
+                <input class="inp mono" id="newWtBranch" placeholder="worktree branch (e.g. exp-1)" style="flex:1" />
+                <button class="btn primary" id="createWtBtn">New Worktree</button>
+              </div>
+              <div id="wtList" style="display:flex;flex-direction:column;gap:5px;font-family:var(--mono);font-size:11px"></div>
+            </div>
+          </div>
+
           <div class="sec-lbl">Diff</div>
           <pre class="diff-box" id="gitDiff" style="max-height:240px"></pre>
         </div></div>
@@ -1221,6 +1346,43 @@
           </div>
           <div class="grid" id="memGrid"></div>
 
+          <div class="sec-lbl">Lifecycle Hooks (session_start, prompt_submit, before_tool, after_edit, before_finish)</div>
+          <div class="card" style="margin-bottom:12px">
+            <div style="display:grid;grid-template-columns:1fr 1fr 1.8fr auto;gap:8px">
+              <select class="inp" id="hkEvent">
+                <option value="after_edit">after_edit</option>
+                <option value="before_finish">before_finish</option>
+                <option value="before_tool">before_tool</option>
+                <option value="prompt_submit">prompt_submit</option>
+                <option value="session_start">session_start</option>
+              </select>
+              <input class="inp mono" id="hkMatch" placeholder="filter (e.g. .ts)" />
+              <input class="inp mono" id="hkCmd" placeholder="command (e.g. bun run tests/run.ts)" />
+              <button class="btn primary" id="addHkBtn">Add Hook</button>
+            </div>
+          </div>
+          <div class="grid" id="hooksGrid"></div>
+
+          <div class="sec-lbl">Routing, Safety Sandbox, Language &amp; Settings Portability</div>
+          <div class="card" style="margin-bottom:12px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center">
+              <input class="inp mono" id="cfgSubagentModel" placeholder="Sub-agent model (e.g. claude-3-5-haiku-latest or gpt-4o-mini)" />
+              <input class="inp" id="cfgReplyLang" placeholder="Reply language (e.g. English, Spanish, French)" />
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);cursor:pointer">
+                <input type="checkbox" id="cfgSandboxCmds" style="accent-color:var(--accent)" /> macOS Command Sandbox
+              </label>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <button class="btn primary" id="saveSettingsBtn">Save Settings</button>
+              <button class="btn" id="exportSettingsBtn">Export Settings JSON</button>
+              <button class="btn" id="importSettingsBtn">Import Settings JSON</button>
+              <input type="file" id="importSettingsFile" accept=".json" style="display:none" />
+              <button class="btn" id="initHarnessBtn">Generate HARNESS.md (/init)</button>
+              <button class="btn" id="downloadDiagBtn" style="margin-left:auto">Download Diagnostics Report</button>
+            </div>
+            <div id="settingsStatus" style="font-size:11.5px;color:var(--text-2)"></div>
+          </div>
+
           <div class="sec-lbl">Project Instructions (CLAUDE.md / HARNESS.md / .harness/rules &amp; skills)</div>
           <div class="grid" id="rulesGrid"></div>
         </div></div>
@@ -1236,6 +1398,26 @@
     <div style="font-weight:600;font-size:15px;margin-bottom:10px">Switch Workspace Folder</div>
     <div style="display:flex;gap:8px;margin-bottom:10px"><input class="inp mono" id="wsInput" style="flex:1" placeholder="/path/to/project" /><button class="btn primary" id="wsGoBtn">Open</button></div>
     <div id="recentWs" style="display:flex;flex-direction:column;gap:4px"></div>
+  </div></div>
+
+  <!-- Keyboard Shortcuts Cheat Sheet Modal -->
+  <div class="modal-bg" id="helpBg"><div class="modal" style="padding:16px 18px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <strong style="font-size:15px">Keyboard Shortcuts &amp; Slash Commands</strong>
+      <button class="ic-btn" onclick="document.getElementById('helpBg').classList.remove('open')">×</button>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
+      <div class="pal-row"><span>Command Palette</span><span class="kbd">⌘K</span></div>
+      <div class="pal-row"><span>New Thread Tab</span><span class="kbd">⌘T</span></div>
+      <div class="pal-row"><span>Toggle Activity Panel</span><span class="kbd">⌘⇧A</span></div>
+      <div class="pal-row"><span>Toggle Terminal Panel</span><span class="kbd">⌘J</span></div>
+      <div class="pal-row"><span>Keyboard Cheat Sheet</span><span class="kbd">?</span></div>
+      <div class="pal-row"><span>Close Modal</span><span class="kbd">Esc</span></div>
+    </div>
+    <div class="sec-lbl" style="margin-top:12px">Composer Slash Commands</div>
+    <div style="font-family:var(--mono);font-size:11.5px;color:var(--text-2);line-height:1.7">
+      <code>/clear</code> · <code>/plan</code> · <code>/compact</code> · <code>/cost</code> · <code>/model &lt;id&gt;</code> · <code>/review</code> · <code>/init</code> · <code>/export</code> · <code>/help</code>
+    </div>
   </div></div>
 
 <script>
@@ -1282,16 +1464,34 @@ document.getElementById("themeBtn").onclick = () => {
   localStorage.setItem("harness-theme", n);
 };
 
-/* Tabs Rendering & Switching */
+/* Tabs Rendering, Drag-to-Reorder & Switching */
+let dragTabId = null;
 function renderTabs() {
   const strip = document.getElementById("tabsStrip");
   strip.innerHTML = state.tabs.map(t =>
-    '<div class="thread-tab ' + (t.id === state.activeTabId ? "active" : "") + '" onclick="selectTab(' + JSON.stringify(t.id) + ')">' +
+    '<div class="thread-tab ' + (t.id === state.activeTabId ? "active" : "") + '" draggable="true" data-tid="' + esc(t.id) + '" onclick="selectTab(' + JSON.stringify(t.id) + ')">' +
       '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' +
       '<span class="tab-title">' + esc(t.title) + '</span>' +
       (state.tabs.length > 1 ? '<button class="tab-close" onclick="event.stopPropagation();closeTab(' + JSON.stringify(t.id) + ')">×</button>' : '') +
     '</div>'
   ).join("");
+  strip.querySelectorAll(".thread-tab").forEach(el => {
+    el.addEventListener("dragstart", () => { dragTabId = el.dataset.tid; });
+    el.addEventListener("dragover", e => { e.preventDefault(); el.classList.add("drag-over"); });
+    el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
+    el.addEventListener("drop", e => {
+      e.preventDefault();
+      el.classList.remove("drag-over");
+      const targetId = el.dataset.tid;
+      if (!dragTabId || dragTabId === targetId) return;
+      const from = state.tabs.findIndex(t => t.id === dragTabId);
+      const to = state.tabs.findIndex(t => t.id === targetId);
+      if (from < 0 || to < 0) return;
+      const [moved] = state.tabs.splice(from, 1);
+      state.tabs.splice(to, 0, moved);
+      renderTabs();
+    });
+  });
 }
 
 window.selectTab = id => {
@@ -1336,7 +1536,7 @@ function switchView(name) {
 }
 document.querySelectorAll(".sb-btn[data-view]").forEach(b => b.onclick = () => switchView(b.dataset.view));
 
-/* Right Contextual Drawer */
+/* Right Contextual Drawer (Files | Activity | Terminal | Browser | Inspector) */
 function openDrawer(pane) {
   const d = document.getElementById("rightDrawer");
   d.classList.add("open");
@@ -1344,29 +1544,130 @@ function openDrawer(pane) {
   document.querySelectorAll("[data-dp]").forEach(b => b.classList.toggle("active", b.dataset.dp === pane));
   document.querySelectorAll(".dpane").forEach(p => p.classList.toggle("active", p.id === "dp-" + pane));
   document.getElementById("openFilesBtn").classList.toggle("active", pane === "files");
+  document.getElementById("openActivityBtn").classList.toggle("active", pane === "activity");
   document.getElementById("openTerminalBtn").classList.toggle("active", pane === "terminal");
   document.getElementById("openPreviewBtn").classList.toggle("active", pane === "preview");
   document.getElementById("openInspectorBtn").classList.toggle("active", pane === "inspector");
   if (pane === "files" && state.files.length === 0) loadFiles();
-  if (pane === "terminal") { connectLiveTerminal(); loadBgJobs(); setTimeout(() => document.getElementById("liveTermInput")?.focus(), 100); }
+  if (pane === "activity") { connectActivityStream(); renderActivityFeed(); }
+  if (pane === "terminal") { connectLiveTerminal(); loadBgJobs(); setTimeout(() => { fitXterm(); xtermInst?.focus(); }, 160); }
   if (pane === "preview") connectBrowserStream();
   if (pane === "inspector") loadBgJobs();
 }
 function closeDrawer() {
   document.getElementById("rightDrawer").classList.remove("open", "wide");
   document.getElementById("openFilesBtn").classList.remove("active");
+  document.getElementById("openActivityBtn").classList.remove("active");
   document.getElementById("openTerminalBtn").classList.remove("active");
   document.getElementById("openPreviewBtn").classList.remove("active");
   document.getElementById("openInspectorBtn").classList.remove("active");
 }
 document.getElementById("openFilesBtn").onclick = () => openDrawer("files");
+document.getElementById("openActivityBtn").onclick = () => openDrawer("activity");
 document.getElementById("openTerminalBtn").onclick = () => openDrawer("terminal");
 document.getElementById("openPreviewBtn").onclick = () => openDrawer("preview");
 document.getElementById("openInspectorBtn").onclick = () => openDrawer("inspector");
+document.getElementById("openHelpBtn").onclick = () => document.getElementById("helpBg").classList.add("open");
+document.getElementById("helpBg").onclick = e => { if (e.target.id === "helpBg") e.target.classList.remove("open"); };
 document.getElementById("costTrayBtn").onclick = () => openDrawer("inspector");
 document.getElementById("bgTrayBtn").onclick = () => openDrawer("terminal");
 document.getElementById("closeDrawerBtn").onclick = closeDrawer;
 document.querySelectorAll("[data-dp]").forEach(b => b.onclick = () => openDrawer(b.dataset.dp));
+
+/* Live Activity Panel (Commands, File edits, Searches, Hook checks — click to jump to step!) */
+let activityItems = [];
+let activityFilter = "all";
+let activityES = null;
+
+function activityKindLabel(kind) {
+  if (kind === "command") return "command";
+  if (kind === "edit") return "file edit";
+  if (kind === "search") return "search";
+  if (kind === "hook" || kind === "diagnostic") return "hook check";
+  return kind;
+}
+
+window.jumpToActivityStep = stepId => {
+  if (!stepId) return;
+  switchView("chat");
+  const el = document.querySelector('[data-step-id="' + CSS.escape(stepId) + '"]');
+  if (el) {
+    if (el.tagName === "DETAILS") el.open = true;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.remove("step-highlight");
+    void el.offsetWidth;
+    el.classList.add("step-highlight");
+  }
+};
+
+function renderActivityFeed() {
+  const count = activityItems.length;
+  const badge = document.getElementById("activityBadge");
+  const tabCount = document.getElementById("activityTabCount");
+  if (badge) badge.textContent = String(count);
+  if (tabCount) tabCount.textContent = String(count);
+
+  const el = document.getElementById("activityFeed");
+  if (!el) return;
+  const filtered = activityItems.filter(it => {
+    if (activityFilter === "all") return true;
+    if (activityFilter === "hook") return it.kind === "hook" || it.kind === "diagnostic";
+    if (activityFilter === "command") return it.kind === "command" || it.kind === "terminal";
+    return it.kind === activityFilter;
+  });
+  if (!filtered.length) {
+    el.innerHTML = '<div style="padding:14px;font-size:12px;color:var(--text-3)">No steps matching this filter yet.</div>';
+    return;
+  }
+  el.innerHTML = filtered.slice(0, 150).map(it => {
+    const time = new Date(it.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const statusLabel = it.status === "ok" ? "done" : it.status === "warn" ? "waiting" : it.status === "error" ? "failed" : "running";
+    return '<div class="act-item" onclick="jumpToActivityStep(' + JSON.stringify(it.stepId || "") + ')" title="' + (it.stepId ? "Click to jump to this step in chat" : "") + '">' +
+      '<span class="act-dot ' + esc(it.status) + '"></span>' +
+      '<div style="flex:1;min-width:0">' +
+        '<div style="font-weight:500;color:var(--text);word-break:break-word;display:flex;justify-content:space-between;gap:6px"><span>' + esc(it.title) + '</span><span style="font-family:var(--mono);font-size:10px;color:var(--text-3)">' + statusLabel + '</span></div>' +
+        '<div class="act-meta"><span class="tag" style="padding:0 5px;font-size:9.5px">' + esc(activityKindLabel(it.kind)) + '</span><span>' + time + '</span>' +
+          (it.durationMs ? ('<span>' + it.durationMs + 'ms</span>') : '') +
+        '</div>' +
+        (it.detail ? '<div class="act-detail">' + esc(it.detail) + '</div>' : '') +
+      '</div></div>';
+  }).join("");
+}
+
+function connectActivityStream() {
+  if (activityES) return;
+  activityES = new EventSource("/api/activity/stream");
+  activityES.onmessage = e => {
+    try {
+      const ev = JSON.parse(e.data);
+      if (ev.type === "init") {
+        activityItems = ev.items || [];
+      } else if (ev.type === "update" && ev.entry) {
+        const idx = activityItems.findIndex(x => (ev.entry.stepId && x.stepId === ev.entry.stepId) || x.id === ev.entry.id);
+        if (idx >= 0) activityItems[idx] = ev.entry;
+        else activityItems.unshift(ev.entry);
+      } else if (ev.type === "entry" && ev.entry) {
+        activityItems.unshift(ev.entry);
+        if (activityItems.length > 250) activityItems.length = 250;
+      }
+      renderActivityFeed();
+    } catch {}
+  };
+}
+connectActivityStream();
+
+document.querySelectorAll(".act-pill[data-af]").forEach(btn => {
+  btn.onclick = () => {
+    activityFilter = btn.dataset.af;
+    document.querySelectorAll(".act-pill[data-af]").forEach(b => b.classList.toggle("active", b === btn));
+    renderActivityFeed();
+  };
+});
+document.getElementById("clearActivityBtn").onclick = async () => {
+  await fetch("/api/activity/clear", { method: "POST" });
+  activityItems = [];
+  renderActivityFeed();
+};
 
 /* Status & Saved Chat History */
 async function initStatus() {
@@ -1530,10 +1831,16 @@ function renderActiveThread() {
     document.getElementById("heroFolderName").onclick = openWsModal;
   } else {
     inner.innerHTML = "";
-    for (const m of tab.messages) {
+    tab.messages.forEach((m, idx) => {
       if (m.role === "user") {
         const d = document.createElement("div"); d.className = "turn user";
-        d.innerHTML = '<div class="prose"></div>'; d.querySelector(".prose").textContent = m.content;
+        const prose = document.createElement("div"); prose.className = "prose"; prose.textContent = m.content;
+        const acts = document.createElement("div"); acts.className = "turn-actions";
+        const rwBtn = document.createElement("button"); rwBtn.className = "turn-act-btn"; rwBtn.textContent = "Edit & rewind";
+        rwBtn.onclick = () => rewindAndEdit(idx);
+        acts.appendChild(rwBtn);
+        d.appendChild(prose);
+        d.appendChild(acts);
         inner.appendChild(d);
       } else if (m.role === "assistant") {
         const d = document.createElement("div"); d.className = "turn agent";
@@ -1541,11 +1848,12 @@ function renderActiveThread() {
         inner.appendChild(d);
       } else if (m.role === "tool") {
         const d = document.createElement("details"); d.className = "step";
+        if (m.stepId) d.dataset.stepId = m.stepId;
         const bodyHtml = m.diff ? formatDiffHtml(m.diff) : esc(m.content);
         d.innerHTML = '<summary><span>' + esc(m.toolName || "tool") + '</span><span class="tag ' + (m.isError ? "red" : "green") + '">' + (m.isError ? "err" : "ok") + '</span></summary><div class="step-body">' + bodyHtml + '</div>';
         inner.appendChild(d);
       }
-    }
+    });
   }
   renderTasks(tab.tasks);
   updateCostAndContext();
@@ -1656,15 +1964,26 @@ document.getElementById("browserSendShotBtn").onclick = async () => {
   inp.focus();
 };
 
-/* Click directly on the CDP screenshot to click that coordinate in headless Chromium */
-document.getElementById("browserShotImg").onclick = async e => {
+document.getElementById("browserBackBtn").onclick = async () => {
+  const res = await fetch("/api/browser/back", { method: "POST" }).then(r => r.json());
+  if (!res.error) renderBrowserSnapshot(res);
+};
+document.getElementById("browserReloadBtn").onclick = async () => {
+  const res = await fetch("/api/browser/reload", { method: "POST" }).then(r => r.json());
+  if (!res.error) renderBrowserSnapshot(res);
+};
+
+/* Click, type & scroll directly on the Playwright screenshot! */
+const shotImgEl = document.getElementById("browserShotImg");
+shotImgEl.onclick = async e => {
   const img = e.currentTarget;
+  img.focus();
   const rect = img.getBoundingClientRect();
   const scaleX = (img.naturalWidth || 1280) / rect.width;
   const scaleY = (img.naturalHeight || 820) / rect.height;
   const x = (e.clientX - rect.left) * scaleX;
   const y = (e.clientY - rect.top) * scaleY;
-  document.getElementById("browserStatusText").textContent = "Clicking (" + Math.round(x) + ", " + Math.round(y) + ")...";
+  document.getElementById("browserStatusText").textContent = "Clicking (" + Math.round(x) + ", " + Math.round(y) + ") — type to input";
   const res = await fetch("/api/browser/click", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1672,6 +1991,33 @@ document.getElementById("browserShotImg").onclick = async e => {
   }).then(r => r.json());
   if (!res.error) renderBrowserSnapshot(res);
 };
+
+shotImgEl.addEventListener("keydown", async e => {
+  if (e.metaKey || e.ctrlKey) return;
+  e.preventDefault();
+  const payload = e.key.length === 1 ? { text: e.key } : { key: e.key };
+  const res = await fetch("/api/browser/key", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }).then(r => r.json());
+  if (!res.error) renderBrowserSnapshot(res);
+});
+
+let wheelTimer = null;
+shotImgEl.addEventListener("wheel", e => {
+  e.preventDefault();
+  const dy = e.deltaY;
+  clearTimeout(wheelTimer);
+  wheelTimer = setTimeout(async () => {
+    const res = await fetch("/api/browser/scroll", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deltaY: dy > 0 ? 340 : -340 }),
+    }).then(r => r.json());
+    if (!res.error) renderBrowserSnapshot(res);
+  }, 80);
+}, { passive: false });
 
 document.getElementById("brClickBtn").onclick = async () => {
   const selector = document.getElementById("brSelector").value.trim();
@@ -1689,96 +2035,258 @@ document.getElementById("brTypeBtn").onclick = async () => {
   else renderBrowserSnapshot(res);
 };
 
-/* Real Interactive Terminal Panel (Persistent Shell + ANSI Colors + History) */
+/* Real xterm.js PTY Terminal (Native zsh/PowerShell underneath + FitAddon) */
 let termES = null;
-const termHistory = [];
-let termHistIdx = -1;
+let xtermInst = null;
+let xtermFit = null;
 
-function ansiToHtml(raw) {
-  let out = esc(raw);
-  out = out.replace(/\x1b\[90m([\s\S]*?)\x1b\[0m/g, '<span style="color:#6f6f6f">$1</span>');
-  out = out.replace(/\x1b\[36m([\s\S]*?)\x1b\[0m/g, '<span style="color:#38bdf8">$1</span>');
-  out = out.replace(/\x1b\[32m([\s\S]*?)\x1b\[0m/g, '<span style="color:#4ade80">$1</span>');
-  out = out.replace(/\x1b\[31m([\s\S]*?)\x1b\[0m/g, '<span style="color:#f87171">$1</span>');
-  out = out.replace(/\x1b\[33m([\s\S]*?)\x1b\[0m/g, '<span style="color:#fbbf24">$1</span>');
-  return out.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
+function fitXterm() {
+  if (!xtermFit || !xtermInst) return;
+  try {
+    xtermFit.fit();
+    fetch("/api/term/resize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cols: xtermInst.cols, rows: xtermInst.rows }),
+    }).catch(() => {});
+  } catch {}
 }
 
 function connectLiveTerminal() {
+  const host = document.getElementById("xtermHost");
+  if (!xtermInst && window.Terminal && host) {
+    xtermInst = new window.Terminal({
+      cursorBlink: true,
+      fontFamily: '"SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace',
+      fontSize: 12.5,
+      lineHeight: 1.38,
+      theme: {
+        background: "#0a0a0a",
+        foreground: "#ececec",
+        cursor: "#e07a5f",
+        selectionBackground: "rgba(224, 122, 95, 0.3)",
+      },
+    });
+    if (window.FitAddon?.FitAddon) {
+      xtermFit = new window.FitAddon.FitAddon();
+      xtermInst.loadAddon(xtermFit);
+    }
+    xtermInst.open(host);
+    xtermInst.onData(data => {
+      fetch("/api/term/raw", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data }),
+      }).catch(() => {});
+    });
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => fitXterm()).observe(host);
+    }
+    setTimeout(fitXterm, 120);
+  }
   if (termES) return;
-  const screen = document.getElementById("liveTermScreen");
   termES = new EventSource("/api/term/stream");
   termES.onmessage = e => {
     const ev = JSON.parse(e.data);
     if (ev.type === "init") {
-      document.getElementById("liveTermCwd").textContent = "zsh · " + ev.cwd;
-      screen.innerHTML = ansiToHtml(ev.buffer || "");
+      document.getElementById("liveTermCwd").textContent = "zsh (xterm.js PTY) · " + ev.cwd;
+      if (xtermInst && ev.buffer) xtermInst.write(ev.buffer);
     } else if (ev.type === "chunk") {
-      screen.insertAdjacentHTML("beforeend", ansiToHtml(ev.chunk || ""));
+      if (xtermInst && ev.chunk) xtermInst.write(ev.chunk);
     }
-    screen.scrollTop = screen.scrollHeight;
   };
 }
 
-async function sendLiveTermCmd() {
-  const inp = document.getElementById("liveTermInput");
-  const cmd = inp.value;
-  if (!cmd.trim()) return;
-  termHistory.push(cmd);
-  termHistIdx = termHistory.length;
-  inp.value = "";
-  await fetch("/api/term/input", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ command: cmd }),
-  });
-}
-document.getElementById("liveTermSendBtn").onclick = sendLiveTermCmd;
-document.getElementById("liveTermInput").addEventListener("keydown", e => {
-  if (e.key === "Enter") { e.preventDefault(); sendLiveTermCmd(); }
-  else if (e.key === "ArrowUp" && termHistory.length) {
-    e.preventDefault();
-    termHistIdx = Math.max(0, termHistIdx - 1);
-    e.currentTarget.value = termHistory[termHistIdx] || "";
-  } else if (e.key === "ArrowDown" && termHistory.length) {
-    e.preventDefault();
-    termHistIdx = Math.min(termHistory.length, termHistIdx + 1);
-    e.currentTarget.value = termHistory[termHistIdx] || "";
-  }
-});
 document.getElementById("termCtrlCBtn").onclick = () => fetch("/api/term/signal", { method: "POST" });
 document.getElementById("termClearBtn").onclick = async () => {
   await fetch("/api/term/clear", { method: "POST" });
-  document.getElementById("liveTermScreen").innerHTML = "";
+  xtermInst?.clear();
 };
 
-/* Interactive Approval Card with Real Before & After Diff */
-function showApprovalCard(approvalId, req, diffPreview) {
+/* Interactive Approval Card with Piece-by-Piece (Hunk-by-Hunk) Checkboxes */
+function showApprovalCard(approvalId, req, diffPreview, hunks = []) {
   const card = document.createElement("div");
   card.className = "approval-card";
-  const bodyHtml = diffPreview
-    ? '<div style="font-family:var(--mono);font-size:11px;color:var(--text-2)">Before &amp; After Diff: ' + esc(diffPreview.path) + '</div><div class="diff-box">' + formatDiffHtml(diffPreview.diff) + '</div>'
-    : '<div class="diff-box">' + esc(JSON.stringify(req.args, null, 2)) + '</div>';
+  card.dataset.stepId = approvalId;
+  let bodyHtml = "";
+  if (diffPreview && Array.isArray(hunks) && hunks.length > 1) {
+    bodyHtml = '<div style="font-family:var(--mono);font-size:11px;color:var(--text-2)">Piece-by-Piece Diff (' + hunks.length + ' hunks): ' + esc(diffPreview.path) + '</div>' +
+      hunks.map(h =>
+        '<div class="hunk-block">' +
+          '<label class="hunk-hdr"><input type="checkbox" class="hunk-cb" value="' + h.index + '" checked style="accent-color:var(--accent)" /> Hunk #' + (h.index + 1) + ' · ' + esc(h.header) + '</label>' +
+          '<pre class="hunk-pre">' + formatDiffHtml(h.lines.join("\n")) + '</pre>' +
+        '</div>'
+      ).join("");
+  } else if (diffPreview) {
+    bodyHtml = '<div style="font-family:var(--mono);font-size:11px;color:var(--text-2)">Before &amp; After Diff: ' + esc(diffPreview.path) + '</div><div class="diff-box">' + formatDiffHtml(diffPreview.diff) + '</div>';
+  } else {
+    bodyHtml = '<div class="diff-box">' + esc(JSON.stringify(req.args, null, 2)) + '</div>';
+  }
+  const allowLabel = hunks.length > 1 ? "Allow Selected Hunks" : "Allow";
   card.innerHTML =
     '<div class="approval-hdr"><span>Approve step · <code>' + esc(req.toolName) + '</code></span></div>' +
     bodyHtml +
     '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-      '<button class="btn primary" data-d="allow">Allow</button>' +
+      '<button class="btn primary" data-d="allow">' + allowLabel + '</button>' +
       '<button class="btn" data-d="always">Always allow ' + esc(req.toolName) + '</button>' +
       '<button class="btn danger" data-d="deny">Deny</button>' +
     '</div>';
   card.querySelectorAll("button").forEach(btn => {
     btn.onclick = async () => {
       const decision = btn.dataset.d;
-      card.querySelectorAll("button").forEach(b => b.disabled = true);
-      await fetch("/api/approve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approvalId, decision }) });
-      card.querySelector(".approval-hdr").innerHTML = '<span>Decision: ' + decision.toUpperCase() + ' (' + esc(req.toolName) + ')</span>';
+      const cbs = Array.from(card.querySelectorAll(".hunk-cb"));
+      const selectedHunks = cbs.length ? cbs.filter(c => c.checked).map(c => Number(c.value)) : undefined;
+      card.querySelectorAll("button, input").forEach(b => b.disabled = true);
+      await fetch("/api/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approvalId, decision, selectedHunks }),
+      });
+      const hunkNote = selectedHunks && cbs.length ? (" · " + selectedHunks.length + "/" + cbs.length + " hunks") : "";
+      card.querySelector(".approval-hdr").innerHTML = '<span>Decision: ' + decision.toUpperCase() + ' (' + esc(req.toolName) + hunkNote + ')</span>';
       card.style.opacity = "0.65";
     };
   });
   document.getElementById("chatInner").appendChild(card);
   document.getElementById("chatScroll").scrollTop = document.getElementById("chatScroll").scrollHeight;
 }
+
+/* Edit & Rewind an Earlier Message */
+async function rewindAndEdit(msgIdx) {
+  const tab = activeTab();
+  if (tab.streaming) return;
+  const target = tab.messages[msgIdx];
+  if (!target) return;
+  await fetch("/api/sessions/" + encodeURIComponent(tab.id) + "/rewind", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messageIndex: msgIdx }),
+  });
+  tab.messages = tab.messages.slice(0, msgIdx);
+  renderActiveThread();
+  const inp = document.getElementById("promptInput");
+  inp.value = target.content;
+  inp.focus();
+}
+
+/* Composer Slash Commands (/clear, /plan, /compact, /cost, /model, /review, /init, /export, /help) */
+const SLASH_CMDS = [
+  { cmd: "/plan", desc: "Switch to Plan Mode (read-only checklist before editing)" },
+  { cmd: "/review", desc: "Code review current git diff for bugs & security issues" },
+  { cmd: "/init", desc: "Scan workspace and generate HARNESS.md project instructions" },
+  { cmd: "/compact", desc: "Manually compact conversation context now" },
+  { cmd: "/cost", desc: "Open Cost, Cache & Token Meter" },
+  { cmd: "/model ", desc: "Set active model ID (e.g. /model claude-sonnet-4-20250514)" },
+  { cmd: "/export", desc: "Export this chat thread as Markdown (.md)" },
+  { cmd: "/clear", desc: "Clear messages in the current thread tab" },
+  { cmd: "/help", desc: "Show keyboard shortcuts & slash commands" },
+];
+
+function exportCurrentChatMd() {
+  const tab = activeTab();
+  const md = "# " + tab.title + "\n\n" + tab.messages.map(m =>
+    m.role === "user" ? ("## User\n\n" + m.content)
+      : m.role === "assistant" ? ("## Assistant\n\n" + m.content)
+      : ("### Tool: `" + (m.toolName || "tool") + "`\n\n```\n" + m.content + "\n```")
+  ).join("\n\n---\n\n");
+  const blob = new Blob([md], { type: "text/markdown" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = (tab.id || "chat") + ".md";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+
+async function handleSlashCommand(raw) {
+  const parts = raw.trim().split(/\s+/);
+  const cmd = parts[0].toLowerCase();
+  const arg = parts.slice(1).join(" ");
+  const tab = activeTab();
+
+  if (cmd === "/clear") {
+    tab.messages = []; tab.tasks = []; tab.title = "New thread";
+    renderTabs(); renderActiveThread();
+    return true;
+  }
+  if (cmd === "/plan") {
+    document.getElementById("approvalMode").value = "plan";
+    if (arg) { sendPrompt(arg, "plan"); return true; }
+    tab.messages.push({ role: "assistant", content: "**Plan Mode enabled.** Ask for a feature or refactor and I will propose a checklist before editing files." });
+    renderActiveThread();
+    return true;
+  }
+  if (cmd === "/compact") {
+    await document.getElementById("compactBtn").click();
+    tab.messages.push({ role: "assistant", content: "Compacted conversation context. Open **Inspector** to view updated token usage." });
+    renderActiveThread();
+    return true;
+  }
+  if (cmd === "/cost") {
+    openDrawer("inspector");
+    return true;
+  }
+  if (cmd === "/model") {
+    if (arg) {
+      document.getElementById("modelInput").value = arg;
+      tab.messages.push({ role: "assistant", content: "Switched active model to `" + arg + "`." });
+      renderActiveThread();
+    } else {
+      switchView("models");
+    }
+    return true;
+  }
+  if (cmd === "/init") {
+    const r = await fetch("/api/init-project", { method: "POST" }).then(x => x.json());
+    tab.messages.push({ role: "assistant", content: "Generated **`" + (r.path || "HARNESS.md") + "`** for this workspace.\n\n```markdown\n" + (r.content || "").slice(0, 1200) + "\n```" });
+    renderActiveThread();
+    initStatus();
+    return true;
+  }
+  if (cmd === "/review") {
+    const g = await fetch("/api/git/status").then(x => x.json());
+    const diff = (g.diff || "").slice(0, 12000);
+    const reviewPrompt = diff
+      ? "Perform a thorough code review of the current git diff below. Flag bugs, security issues, edge cases, and race conditions tied to exact file paths and lines:\n\n```diff\n" + diff + "\n```"
+      : "Inspect the latest git commits and modified files in this workspace (`shell` with `git log -n 3 -p`) and perform a focused code review for bugs, regressions, and security issues.";
+    sendPrompt(reviewPrompt, "readonly");
+    return true;
+  }
+  if (cmd === "/export") {
+    exportCurrentChatMd();
+    return true;
+  }
+  if (cmd === "/help") {
+    document.getElementById("helpBg").classList.add("open");
+    return true;
+  }
+  return false;
+}
+
+const slashMenuEl = document.getElementById("slashMenu");
+document.getElementById("promptInput").addEventListener("input", e => {
+  const val = e.target.value;
+  if (val.startsWith("/") && !val.includes("\n")) {
+    const q = val.toLowerCase();
+    const matches = SLASH_CMDS.filter(c => c.cmd.toLowerCase().startsWith(q));
+    if (matches.length) {
+      slashMenuEl.innerHTML = matches.map(c =>
+        '<div class="slash-opt" data-c="' + esc(c.cmd) + '"><code>' + esc(c.cmd.trim()) + '</code><span style="color:var(--text-2);font-size:11.5px">' + esc(c.desc) + '</span></div>'
+      ).join("");
+      slashMenuEl.querySelectorAll(".slash-opt").forEach(el => {
+        el.onclick = () => {
+          const inp = document.getElementById("promptInput");
+          inp.value = el.dataset.c;
+          slashMenuEl.classList.remove("open");
+          inp.focus();
+          if (!el.dataset.c.endsWith(" ")) sendPrompt();
+        };
+      });
+      slashMenuEl.classList.add("open");
+      return;
+    }
+  }
+  slashMenuEl.classList.remove("open");
+});
 
 /* Streaming Send & Stop Button */
 async function sendPrompt(overridePrompt, overrideMode) {
@@ -1787,6 +2295,12 @@ async function sendPrompt(overridePrompt, overrideMode) {
   const prompt = (overridePrompt ?? inp.value).trim();
   if (!prompt || tab.streaming) return;
   inp.value = "";
+  slashMenuEl.classList.remove("open");
+
+  if (!overridePrompt && prompt.startsWith("/")) {
+    const handled = await handleSlashCommand(prompt);
+    if (handled) return;
+  }
 
   if (tab.messages.length === 0) {
     tab.title = prompt.slice(0, 28);
@@ -1858,7 +2372,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
         } else if (ev.type === "artifact_created") {
           showArtifact(ev.artifact);
         } else if (ev.type === "approval_request") {
-          showApprovalCard(ev.approvalId, ev.request, ev.diffPreview);
+          showApprovalCard(ev.approvalId, ev.request, ev.diffPreview, ev.hunks || []);
         } else if (ev.type === "context_compacted") {
           const notice = document.createElement("div");
           notice.className = "tag amber";
@@ -1871,12 +2385,13 @@ async function sendPrompt(overridePrompt, overrideMode) {
         } else if (ev.type === "tool_start") {
           activeStepEl = document.createElement("details");
           activeStepEl.className = "step";
+          activeStepEl.dataset.stepId = ev.call.id;
           activeStepEl.innerHTML = '<summary><span>' + esc(ev.call.name) + '</span><span class="tag">running</span></summary><div class="step-body">' + esc(JSON.stringify(ev.call.arguments, null, 2)) + '</div>';
           inner.appendChild(activeStepEl);
           sc.scrollTop = sc.scrollHeight;
         } else if (ev.type === "tool_end") {
           const diff = ev.record.output.metadata?.diff;
-          tab.messages.push({ role: "tool", toolName: ev.record.call.name, content: ev.record.output.content, diff, isError: ev.record.output.isError });
+          tab.messages.push({ role: "tool", stepId: ev.record.call.id, toolName: ev.record.call.name, content: ev.record.output.content, diff, isError: ev.record.output.isError });
           if (activeStepEl) {
             const tag = activeStepEl.querySelector(".tag");
             tag.className = "tag " + (ev.record.output.isError ? "red" : "green");
@@ -2179,14 +2694,68 @@ document.getElementById("runCeBtn").onclick = async () => {
 };
 
 async function loadGit() {
-  const d = await fetch("/api/git/status").then(r => r.json());
+  const [d, br, wt] = await Promise.all([
+    fetch("/api/git/status").then(r => r.json()),
+    fetch("/api/git/branches").then(r => r.json()),
+    fetch("/api/git/worktrees").then(r => r.json()),
+  ]);
   const st = d.status;
   document.getElementById("gitBranch").textContent = st.isRepo ? st.branch : "no git";
   document.getElementById("gitChanges").textContent = [...st.staged.map(f => "S " + f), ...st.modified.map(f => "M " + f), ...st.untracked.map(f => "? " + f)].join("\n") || "Clean";
   document.getElementById("gitLog").innerHTML = (st.recentCommits || []).map(c => '<div><span style="color:var(--accent)">' + esc(c.hash) + '</span> ' + esc(c.subject) + '</div>').join("");
   document.getElementById("gitDiff").innerHTML = d.diff ? formatDiffHtml(d.diff.slice(0, 12000)) : "No diff.";
+
+  const sel = document.getElementById("gitBranchSelect");
+  if (sel) {
+    sel.innerHTML = (br.branches || []).map(b => '<option value="' + esc(b) + '"' + (b === br.current ? " selected" : "") + '>' + esc(b) + '</option>').join("");
+  }
+  const wtEl = document.getElementById("wtList");
+  if (wtEl) {
+    wtEl.innerHTML = (wt.worktrees || []).map((w, i) =>
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:5px 7px;border:1px solid var(--border);border-radius:7px">' +
+        '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(w.branch) + ' · ' + esc(w.path.split("/").pop()) + '</span>' +
+        '<div style="display:flex;gap:4px">' +
+          '<button class="btn" style="padding:1px 6px;font-size:10px" onclick="doSwitchWs(' + JSON.stringify(w.path) + ')">Open</button>' +
+          (i > 0 ? '<button class="btn danger" style="padding:1px 6px;font-size:10px" onclick="removeWt(' + JSON.stringify(w.path) + ')">Remove</button>' : '') +
+        '</div>' +
+      '</div>'
+    ).join("") || '<span style="color:var(--text-3)">No worktrees.</span>';
+  }
 }
 document.getElementById("refreshGitBtn").onclick = loadGit;
+document.getElementById("gitCheckoutBtn").onclick = async () => {
+  const name = document.getElementById("gitBranchSelect").value;
+  if (!name) return;
+  const r = await fetch("/api/git/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }).then(x => x.json());
+  document.getElementById("gitBranchStatus").textContent = r.output || (r.ok ? "Switched." : "Failed.");
+  loadGit(); initStatus();
+};
+document.getElementById("createBranchBtn").onclick = async () => {
+  const name = document.getElementById("newBranchName").value.trim();
+  if (!name) return;
+  const r = await fetch("/api/git/branch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, checkout: true }) }).then(x => x.json());
+  document.getElementById("gitBranchStatus").textContent = r.output || (r.ok ? "Branch created." : "Failed.");
+  if (r.ok) document.getElementById("newBranchName").value = "";
+  loadGit(); initStatus();
+};
+document.getElementById("createWtBtn").onclick = async () => {
+  const branch = document.getElementById("newWtBranch").value.trim();
+  if (!branch) return;
+  const r = await fetch("/api/git/worktrees", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ branch }) }).then(x => x.json());
+  document.getElementById("gitBranchStatus").textContent = r.ok ? ("Created worktree at " + r.path) : r.output;
+  if (r.ok) document.getElementById("newWtBranch").value = "";
+  loadGit();
+};
+window.removeWt = async p => {
+  await fetch("/api/git/worktrees", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: p }) });
+  loadGit();
+};
+document.getElementById("createPrBtn").onclick = async () => {
+  const title = document.getElementById("prTitleInput").value.trim();
+  if (!title) return;
+  const r = await fetch("/api/git/pr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }) }).then(x => x.json());
+  document.getElementById("gitBranchStatus").textContent = r.output;
+};
 document.getElementById("genCommitBtn").onclick = async () => {
   const r = await fetch("/api/git/ai-commit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: document.getElementById("provider").value }) }).then(x => x.json());
   document.getElementById("commitMsg").value = r.message || "";
@@ -2227,12 +2796,15 @@ document.getElementById("refreshAutoBtn").onclick = loadAuto;
 
 /* Studio: Per-Folder Permission Rules, MCP Connectors, Memory, CLAUDE.md */
 window.fillMcp = (n, c, a) => { document.getElementById("mcpName").value = n; document.getElementById("mcpCmd").value = c; document.getElementById("mcpArgs").value = a; };
+let cachedSettingsConfig = {};
 async function loadStudio() {
-  const [pr, m, c] = await Promise.all([
+  const [pr, m, c, st] = await Promise.all([
     fetch("/api/permissions").then(r => r.json()),
     fetch("/api/mcp").then(r => r.json()),
     fetch("/api/customizations").then(r => r.json()),
+    fetch("/api/settings").then(r => r.json()),
   ]);
+  cachedSettingsConfig = st.config || {};
   document.getElementById("permRulesGrid").innerHTML = (pr.rules || []).length ? pr.rules.map((r, i) =>
     '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-family:var(--mono)">' + esc(r.tool) + (r.pattern ? (': "' + esc(r.pattern) + '"') : '') + '</strong><span class="tag ' + (r.action === "allow" ? "green" : r.action === "deny" ? "red" : "amber") + '">' + r.action + '</span></div>' +
     '<button class="btn danger" style="margin-top:8px;padding:2px 8px;font-size:11px" onclick="delPr(' + i + ')">Remove</button></div>'
@@ -2246,9 +2818,80 @@ async function loadStudio() {
     '<div class="card"><div style="display:flex;justify-content:space-between"><strong style="font-family:var(--mono)">' + esc(x.key) + '</strong><button class="btn danger" onclick="delMem(' + JSON.stringify(x.key) + ')">Delete</button></div><p style="font-size:12.5px;color:var(--text-2);margin:6px 0 0">' + esc(x.value) + '</p></div>'
   ).join("") || '<div class="card" style="color:var(--text-3)">No memories saved.</div>';
 
+  const hooks = cachedSettingsConfig.hooks || [];
+  document.getElementById("hooksGrid").innerHTML = hooks.length ? hooks.map((h, i) =>
+    '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><span class="tag amber">' + esc(h.event) + '</span>' +
+    (h.match ? '<span class="tag">' + esc(h.match) + '</span>' : '') +
+    '<button class="btn danger" style="padding:2px 7px;font-size:10.5px" onclick="delHk(' + i + ')">Remove</button></div>' +
+    '<div style="font-family:var(--mono);font-size:11.5px;color:var(--text-2);margin-top:8px">' + esc(h.command) + '</div></div>'
+  ).join("") : '<div class="card" style="color:var(--text-3)">No lifecycle hooks configured yet (e.g. run formatter on after_edit or tests on before_finish).</div>';
+
+  document.getElementById("cfgSubagentModel").value = cachedSettingsConfig.subagentModel || "";
+  document.getElementById("cfgReplyLang").value = cachedSettingsConfig.replyLanguage || "";
+  document.getElementById("cfgSandboxCmds").checked = Boolean(cachedSettingsConfig.sandboxCommands);
+
   const items = [...(c.rules || []).map(r => ({ k: "RULE", t: r.name, b: r.content })), ...(c.skills || []).map(s => ({ k: "SKILL", t: s.name, b: s.description }))];
   document.getElementById("rulesGrid").innerHTML = items.map(it => '<div class="card"><div style="display:flex;justify-content:space-between"><strong>' + esc(it.t) + '</strong><span class="tag green">' + it.k + '</span></div><p style="font-size:12px;color:var(--text-2);margin:6px 0 0;white-space:pre-wrap">' + esc(it.b.slice(0, 180)) + '</p></div>').join("");
 }
+
+document.getElementById("addHkBtn").onclick = async () => {
+  const event = document.getElementById("hkEvent").value;
+  const match = document.getElementById("hkMatch").value.trim() || undefined;
+  const command = document.getElementById("hkCmd").value.trim();
+  if (!command) return;
+  const hooks = [...(cachedSettingsConfig.hooks || []), { event, match, command }];
+  await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config: { ...cachedSettingsConfig, hooks } }) });
+  document.getElementById("hkCmd").value = ""; document.getElementById("hkMatch").value = ""; loadStudio();
+};
+window.delHk = async i => {
+  const hooks = (cachedSettingsConfig.hooks || []).filter((_, idx) => idx !== i);
+  await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config: { ...cachedSettingsConfig, hooks } }) });
+  loadStudio();
+};
+document.getElementById("saveSettingsBtn").onclick = async () => {
+  const updated = {
+    ...cachedSettingsConfig,
+    subagentModel: document.getElementById("cfgSubagentModel").value.trim() || undefined,
+    replyLanguage: document.getElementById("cfgReplyLang").value.trim() || undefined,
+    sandboxCommands: document.getElementById("cfgSandboxCmds").checked,
+  };
+  await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config: updated }) });
+  document.getElementById("settingsStatus").textContent = "Saved harness.config.json.";
+  loadStudio();
+};
+document.getElementById("exportSettingsBtn").onclick = () => {
+  const blob = new Blob([JSON.stringify(cachedSettingsConfig, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "harness.config.json";
+  a.click();
+};
+document.getElementById("importSettingsBtn").onclick = () => document.getElementById("importSettingsFile").click();
+document.getElementById("importSettingsFile").onchange = async e => {
+  const f = e.target.files?.[0]; if (!f) return;
+  try {
+    const parsed = JSON.parse(await f.text());
+    await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config: parsed }) });
+    document.getElementById("settingsStatus").textContent = "Imported settings from " + f.name;
+    loadStudio();
+  } catch (err) {
+    document.getElementById("settingsStatus").textContent = "Invalid JSON: " + err;
+  }
+  e.target.value = "";
+};
+document.getElementById("initHarnessBtn").onclick = async () => {
+  const r = await fetch("/api/init-project", { method: "POST" }).then(x => x.json());
+  document.getElementById("settingsStatus").textContent = "Generated " + (r.path || "HARNESS.md");
+  loadStudio(); initStatus();
+};
+document.getElementById("downloadDiagBtn").onclick = async () => {
+  const r = await fetch("/api/diagnostics-report").then(x => x.json());
+  const blob = new Blob([JSON.stringify(r, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "harness-diagnostics-" + Date.now() + ".json";
+  a.click();
+};
 document.getElementById("addPrBtn").onclick = async () => {
   const tool = document.getElementById("prTool").value.trim(), pattern = document.getElementById("prPattern").value.trim() || undefined, action = document.getElementById("prAction").value;
   if (!tool) return;
@@ -2289,15 +2932,19 @@ document.getElementById("wsGoBtn").onclick = () => { const d = document.getEleme
 document.getElementById("wsBg").onclick = e => { if (e.target.id === "wsBg") e.target.classList.remove("open"); };
 
 const palCmds = [
-  { l: "New Thread Tab", k: "T", run: openNewThreadTab },
-  { l: "Switch to Plan Mode", k: "P", run: () => { switchView("chat"); document.getElementById("approvalMode").value = "plan"; } },
+  { l: "New Thread Tab", k: "⌘T", run: openNewThreadTab },
+  { l: "Open Activity Panel (Steps & Checks)", k: "⌘⇧A", run: () => { switchView("chat"); openDrawer("activity"); } },
+  { l: "Open Real xterm.js Terminal", k: "⌘J", run: () => { switchView("chat"); openDrawer("terminal"); } },
+  { l: "Open Playwright Browser & Preview", k: "V", run: () => { switchView("chat"); openDrawer("preview"); } },
   { l: "Open Files & RAG Drawer", k: "F", run: () => { switchView("chat"); openDrawer("files"); } },
-  { l: "Open Interactive Terminal & Background Jobs", k: "J", run: () => { switchView("chat"); openDrawer("terminal"); } },
-  { l: "Open Built-In Agent Browser", k: "V", run: () => { switchView("chat"); openDrawer("preview"); } },
-  { l: "Open Cost, Cache & Background Jobs", k: "I", run: () => { switchView("chat"); openDrawer("inspector"); } },
+  { l: "Open Cost, Cache & Undo Inspector", k: "I", run: () => { switchView("chat"); openDrawer("inspector"); } },
+  { l: "Switch to Plan Mode", k: "P", run: () => { switchView("chat"); document.getElementById("approvalMode").value = "plan"; } },
+  { l: "Export Active Chat as Markdown", k: "E", run: exportCurrentChatMd },
+  { l: "Generate HARNESS.md (/init)", k: "H", run: () => handleSlashCommand("/init") },
   { l: "Local Models & GGUF Downloader", k: "M", run: () => switchView("models") },
-  { l: "Permission Rules & MCP Connectors", k: "R", run: () => switchView("studio") },
+  { l: "Hooks, Rules, MCP & Settings", k: "R", run: () => switchView("studio") },
   { l: "Switch Workspace Folder", k: "W", run: openWsModal },
+  { l: "Keyboard Shortcuts Cheat Sheet", k: "?", run: () => document.getElementById("helpBg").classList.add("open") },
   { l: "Toggle Light / Dark Theme", k: "D", run: () => document.getElementById("themeBtn").click() },
 ];
 function openPal() { document.getElementById("palBg").classList.add("open"); const i = document.getElementById("palInput"); i.value = ""; renderPal(""); i.focus(); }
@@ -2310,8 +2957,18 @@ document.getElementById("cmdKBtn").onclick = openPal;
 document.getElementById("palInput").oninput = e => renderPal(e.target.value);
 document.getElementById("palBg").onclick = e => { if (e.target.id === "palBg") e.target.classList.remove("open"); };
 window.addEventListener("keydown", e => {
+  const tag = (e.target?.tagName || "").toUpperCase();
+  const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); }
-  if (e.key === "Escape") { document.getElementById("palBg").classList.remove("open"); document.getElementById("wsBg").classList.remove("open"); }
+  else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { e.preventDefault(); openDrawer("terminal"); }
+  else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "a") { e.preventDefault(); openDrawer("activity"); }
+  else if (!inInput && e.key === "?") { e.preventDefault(); document.getElementById("helpBg").classList.toggle("open"); }
+  if (e.key === "Escape") {
+    document.getElementById("palBg").classList.remove("open");
+    document.getElementById("wsBg").classList.remove("open");
+    document.getElementById("helpBg").classList.remove("open");
+    slashMenuEl.classList.remove("open");
+  }
 });
 
 /* Boot */

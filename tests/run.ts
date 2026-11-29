@@ -23,14 +23,18 @@ import {
   TaskTracker,
   TestHarness,
   ToolRegistry,
+  applySelectedDiffHunks,
   buildEnrichedSystemPrompt,
+  codeIntelTool,
   compareBaseline,
+  computeUnifiedDiff,
   createBackgroundTools,
   createBrowserTools,
   createBuiltinTools,
   createClaudeAppTools,
   createCodeSearchTool,
   createMemoryTools,
+  createNotebookTools,
   createSpy,
   createSubagentTool,
   createTaskTool,
@@ -39,19 +43,30 @@ import {
   estimateUsageCostUsd,
   expect,
   expectToolCalled,
+  extractPdfPages,
   formatBenchmarkMatrix,
   formatColoredDiff,
   generateAiCommitMessage,
   generateBenchmarkHtml,
   getGitStatus,
+  gitCreateBranch,
+  gitCreateWorktree,
+  gitListBranches,
+  gitListWorktrees,
+  gitRemoveWorktree,
   loadHarnessConfig,
   loadWorkspaceRules,
   loadWorkspaceSkills,
+  parseDiffHunks,
+  parsePageRange,
   parsePromptToolCalls,
   previewToolEditDiff,
+  readPdfTool,
   renderBanner,
   resolveCuratedOrUrl,
   resolveSafePath,
+  runConfiguredHooks,
+  runPostEditDiagnostics,
   runWorkspaceCommand,
   validateArgs,
   withTempWorkspace,
@@ -944,6 +959,159 @@ export async function runAllTests(filter?: string): Promise<number> {
         const imgMsg = secondReqMsgs.find((m) => m.attachments && m.attachments.length > 0);
         expect(imgMsg).toBeTruthy();
         expect(imgMsg?.attachments?.[0]?.mimeType).toBe("image/png");
+      });
+    });
+
+    test("PDF support: parsePageRange, extractPdfPages, read_pdf tool, and read_file on .pdf files", async () => {
+      expect(parsePageRange("1-2,4", 5)).toEqual([1, 2, 4]);
+      const syntheticPdf = Buffer.from(
+        "%PDF-1.4\n" +
+          "1 0 obj << /Type /Page >> endobj\n" +
+          "2 0 obj << /Length 44 >>\nstream\nBT /F1 12 Tf (Hello Harness PDF Page 1) Tj ET\nendstream\nendobj\n" +
+          "3 0 obj << /Type /Page >> endobj\n" +
+          "4 0 obj << /Length 44 >>\nstream\nBT /F1 12 Tf (Second Page Quarterly Metrics) Tj ET\nendstream\nendobj\n" +
+          "%%EOF\n",
+        "latin1",
+      );
+
+      const parsed = await extractPdfPages(syntheticPdf, "2");
+      expect(parsed.pageCount).toBe(2);
+      expect(parsed.selectedPages).toEqual([2]);
+      expect(parsed.text).toContain("Second Page Quarterly Metrics");
+      expect(parsed.text).not.toContain("Hello Harness PDF Page 1");
+
+      await withTempWorkspace({}, async (dir) => {
+        const { writeFile } = await import("node:fs/promises");
+        await writeFile(path.join(dir, "report.pdf"), syntheticPdf);
+        const tools = new ToolRegistry().registerAll(createBuiltinTools()).register(readPdfTool);
+        const ctx = { workspaceDir: dir, sessionId: "pdf1", depth: 0, emit: () => {} };
+
+        const r1 = await tools.execute("read_pdf", { source: "report.pdf", pages: "1-2" }, ctx);
+        expect(r1.isError).toBeFalsy();
+        expect(r1.content).toContain("Hello Harness PDF Page 1");
+        expect(r1.content).toContain("Second Page Quarterly Metrics");
+        expect((r1.metadata?.attachment as { mimeType?: string })?.mimeType).toBe("application/pdf");
+
+        const r2 = await tools.execute("read_file", { path: "report.pdf" }, ctx);
+        expect(r2.isError).toBeFalsy();
+        expect(r2.content).toContain("Hello Harness PDF Page 1");
+      });
+    });
+
+    test("Jupyter notebook tools read, edit, and execute .ipynb cells", async () => {
+      const sampleNb = JSON.stringify(
+        {
+          nbformat: 4,
+          nbformat_minor: 5,
+          metadata: { kernelspec: { language: "javascript" } },
+          cells: [
+            { cell_type: "markdown", metadata: {}, source: ["# Demo Notebook\n"] },
+            { cell_type: "code", metadata: {}, execution_count: null, outputs: [], source: ["console.log(6 * 7);\n"] },
+          ],
+        },
+        null,
+        2,
+      );
+
+      await withTempWorkspace({ "demo.ipynb": sampleNb }, async (dir) => {
+        const tools = new ToolRegistry().registerAll(createNotebookTools());
+        const ctx = { workspaceDir: dir, sessionId: "nb1", depth: 0, emit: () => {} };
+
+        const rd = await tools.execute("notebook_read", { path: "demo.ipynb" }, ctx);
+        expect(rd.isError).toBeFalsy();
+        expect(rd.content).toContain("console.log(6 * 7)");
+
+        const ed = await tools.execute(
+          "notebook_edit",
+          { path: "demo.ipynb", action: "replace", cellIndex: 1, source: "console.log(21 * 2);" },
+          ctx,
+        );
+        expect(ed.isError).toBeFalsy();
+
+        const run = await tools.execute("notebook_run", { path: "demo.ipynb", cellIndex: 1 }, ctx);
+        expect(run.isError).toBeFalsy();
+        expect(run.content).toContain("42");
+
+        const saved = JSON.parse(await readFile(path.join(dir, "demo.ipynb"), "utf8")) as {
+          cells: Array<{ outputs?: Array<{ text?: string[] }> }>;
+        };
+        expect(saved.cells[1]?.outputs?.[0]?.text?.join("")).toContain("42");
+      });
+    });
+
+    test("Post-edit diagnostics, code_intel, lifecycle hooks, and hunk-by-hunk diff approval work", async () => {
+      await withTempWorkspace(
+        {
+          "src/calc.ts": "export function computeTotal(x: number) {\n  return x + 1;\n}\n",
+          "src/main.ts": "import { computeTotal } from './calc.ts';\nconsole.log(computeTotal(5));\n",
+          "bad.json": "{ broken json",
+        },
+        async (dir) => {
+          const badDiag = await runPostEditDiagnostics(dir, "bad.json");
+          expect(badDiag?.ok).toBe(false);
+          const okDiag = await runPostEditDiagnostics(dir, "src/calc.ts");
+          expect(okDiag?.ok).toBe(true);
+
+          const tools = new ToolRegistry().register(codeIntelTool);
+          const ctx = { workspaceDir: dir, sessionId: "ci1", depth: 0, emit: () => {} };
+          const defRes = await tools.execute(
+            "code_intel",
+            { action: "definition", symbol: "computeTotal" },
+            ctx,
+          );
+          expect(defRes.content).toContain("src/calc.ts:1:");
+
+          const refRes = await tools.execute(
+            "code_intel",
+            { action: "references", symbol: "computeTotal" },
+            ctx,
+          );
+          expect(refRes.content).toContain("src/main.ts:2:");
+
+          const hookOut = await runConfiguredHooks(
+            dir,
+            [{ event: "after_edit", match: ".ts", command: "echo hook-fired" }],
+            "after_edit",
+            "src/calc.ts",
+          );
+          expect(hookOut).toHaveLength(1);
+          expect(hookOut[0]?.output).toContain("hook-fired");
+
+          // Verify piece-by-piece hunk selection applies ONLY selected hunks
+          const before = "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10";
+          const after = "LINE1_NEW\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nLINE10_NEW";
+          const diff = computeUnifiedDiff("f.txt", before, after);
+          const hunks = parseDiffHunks(diff);
+          expect(hunks.length).toBe(2);
+          const onlyFirst = applySelectedDiffHunks(before, diff, [0]);
+          expect(onlyFirst).toContain("LINE1_NEW");
+          expect(onlyFirst).toContain("line10");
+          expect(onlyFirst).not.toContain("LINE10_NEW");
+        },
+      );
+    });
+
+    test("Git branches and parallel worktrees create, list, and clean up properly", async () => {
+      await withTempWorkspace({ "README.md": "# Test\n" }, async (dir) => {
+        await runWorkspaceCommand(dir, "git init -b main");
+        await runWorkspaceCommand(dir, 'git config user.email "test@example.com"');
+        await runWorkspaceCommand(dir, 'git config user.name "Harness Test"');
+        await runWorkspaceCommand(dir, 'git add -A && git commit -m "init"');
+
+        const br = await gitCreateBranch(dir, "feat/demo", false);
+        expect(br.ok).toBe(true);
+        const list = await gitListBranches(dir);
+        expect(list.branches).toContain("main");
+        expect(list.branches).toContain("feat/demo");
+
+        const wtPath = path.join(dir, ".tmp-wt-exp");
+        const created = await gitCreateWorktree(dir, "exp-wt", wtPath);
+        expect(created.ok).toBe(true);
+        const wts = await gitListWorktrees(dir);
+        expect(wts.some((w) => w.branch === "exp-wt")).toBe(true);
+
+        const removed = await gitRemoveWorktree(dir, wtPath);
+        expect(removed.ok).toBe(true);
       });
     });
   });

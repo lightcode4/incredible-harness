@@ -443,11 +443,11 @@ export class AgentHarness {
         await this.hooks.afterTool?.(record);
       }
 
-      // Feed any tool-captured screenshots directly to vision-capable models on the next turn
+      // Feed any tool-captured screenshots or PDF documents directly to vision/document-capable models on the next turn
       if (visualAttachments.length > 0) {
         this.context.add({
           role: "user",
-          content: `[Attached ${visualAttachments.length} browser screenshot(s) for visual inspection]`,
+          content: `[Attached ${visualAttachments.length} visual/document attachment(s) from tool output for inspection]`,
           attachments: visualAttachments,
           timestamp: Date.now(),
         });

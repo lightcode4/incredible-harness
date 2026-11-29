@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import os from "node:os";
 import path from "node:path";
 import {
   AgentHarness,
@@ -27,7 +28,9 @@ import {
   SwarmCoordinator,
   TaskTracker,
   ToolRegistry,
+  applySelectedDiffHunks,
   buildEnrichedSystemPrompt,
+  codeIntelTool,
   configRulesToPermissionRules,
   createBackgroundTools,
   createBrowserTools,
@@ -35,25 +38,38 @@ import {
   createClaudeAppTools,
   createCodeSearchTool,
   createMemoryTools,
+  createNotebookTools,
   createSubagentTool,
   createTaskTool,
   discoverLocalModelFiles,
   downloadGgufModel,
   estimateTokens,
   estimateUsageCostUsd,
+  extractPdfPages,
   generateAiCommitMessage,
   getGitDiff,
   getGitStatus,
   gitCommit,
+  gitCreateBranch,
+  gitCreatePr,
+  gitCreateWorktree,
+  gitListBranches,
+  gitListWorktrees,
+  gitRemoveWorktree,
+  gitSwitchBranch,
   loadHarnessConfig,
   loadWorkspaceRules,
   loadWorkspaceSkills,
+  parseDiffHunks,
   previewToolEditDiff,
   probeLocalServers,
+  readPdfTool,
   resolveCuratedOrUrl,
   resolveSafePath,
+  runConfiguredHooks,
   runWorkspaceCommand,
   type AutomationJob,
+  type HarnessConfig,
   type HarnessConfigRule,
   type ImageAttachment,
   type LLMProvider,
@@ -76,8 +92,61 @@ export interface DashboardServerOptions {
 }
 
 interface PendingApproval {
-  resolve: (decision: "allow" | "always" | "deny") => void;
+  resolve: (result: { decision: "allow" | "always" | "deny"; selectedHunks?: number[] }) => void;
   timer: ReturnType<typeof setTimeout>;
+}
+
+interface ActivityEntry {
+  id: string;
+  stepId?: string;
+  ts: number;
+  kind:
+    | "command"
+    | "edit"
+    | "search"
+    | "hook"
+    | "diagnostic"
+    | "approval"
+    | "browser"
+    | "tool"
+    | "terminal"
+    | "git"
+    | "session"
+    | "error";
+  title: string;
+  detail?: string;
+  status: "ok" | "warn" | "error" | "running";
+  sessionId?: string;
+  durationMs?: number;
+}
+
+function classifyToolActivityKind(toolName: string): ActivityEntry["kind"] {
+  if (toolName === "shell" || toolName === "run_background" || toolName === "bg_stop" || toolName === "bg_logs" || toolName === "bg_list") {
+    return "command";
+  }
+  if (
+    toolName === "write_file" ||
+    toolName === "edit_file" ||
+    toolName === "multi_edit" ||
+    toolName === "notebook_edit"
+  ) {
+    return "edit";
+  }
+  if (
+    toolName === "grep" ||
+    toolName === "list_files" ||
+    toolName === "code_search" ||
+    toolName === "code_intel" ||
+    toolName === "web_search" ||
+    toolName === "fetch_url" ||
+    toolName === "read_file" ||
+    toolName === "read_pdf" ||
+    toolName === "notebook_read"
+  ) {
+    return "search";
+  }
+  if (toolName.startsWith("browser_")) return "browser";
+  return "tool";
 }
 
 interface CustomEvalSpec {
@@ -204,6 +273,28 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const bgManager = new BackgroundProcessManager();
   const terminal = new InteractiveTerminal(workspaceDir);
   const browser = new BrowserController(workspaceDir);
+
+  const activityLog: ActivityEntry[] = [];
+  const activityListeners = new Set<(ev: { type: "entry" | "update"; entry: ActivityEntry }) => void>();
+  const pushActivity = (entry: Omit<ActivityEntry, "id" | "ts">): ActivityEntry => {
+    if (entry.stepId) {
+      const existing = activityLog.find((a) => a.stepId === entry.stepId);
+      if (existing) {
+        Object.assign(existing, entry, { ts: Date.now() });
+        for (const fn of activityListeners) fn({ type: "update", entry: existing });
+        return existing;
+      }
+    }
+    const full: ActivityEntry = {
+      id: `act_${randomUUID().slice(0, 8)}`,
+      ts: Date.now(),
+      ...entry,
+    };
+    activityLog.unshift(full);
+    if (activityLog.length > 250) activityLog.length = 250;
+    for (const fn of activityListeners) fn({ type: "entry", entry: full });
+    return full;
+  };
 
   const makeAutomations = (dir: string): AutomationEngine =>
     new AutomationEngine({
@@ -367,6 +458,162 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Local vendor assets for xterm.js (zero external CDN dependency) */
+      if (req.method === "GET" && url.pathname.startsWith("/vendor/")) {
+        const pkgRoot = path.resolve(import.meta.dirname, "..", "..", "node_modules");
+        const vendorMap: Record<string, { file: string; type: string }> = {
+          "/vendor/xterm.js": {
+            file: path.join(pkgRoot, "@xterm", "xterm", "lib", "xterm.js"),
+            type: "application/javascript; charset=utf-8",
+          },
+          "/vendor/xterm.css": {
+            file: path.join(pkgRoot, "@xterm", "xterm", "css", "xterm.css"),
+            type: "text/css; charset=utf-8",
+          },
+          "/vendor/xterm-addon-fit.js": {
+            file: path.join(pkgRoot, "@xterm", "addon-fit", "lib", "addon-fit.js"),
+            type: "application/javascript; charset=utf-8",
+          },
+        };
+        const entry = vendorMap[url.pathname];
+        if (entry) {
+          const buf = await readFile(entry.file);
+          res.writeHead(200, { "Content-Type": entry.type, "Cache-Control": "public, max-age=3600" });
+          res.end(buf);
+          return;
+        }
+      }
+
+      /* Live Activity Panel API (SSE + snapshot + clear) */
+      if (req.method === "GET" && url.pathname === "/api/activity") {
+        sendJson(res, 200, { items: activityLog });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/activity/stream") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const send = (ev: unknown) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
+        send({ type: "init", items: activityLog.slice(0, 120) });
+        const onEntry = (ev: { type: "entry" | "update"; entry: ActivityEntry }) => send(ev);
+        activityListeners.add(onEntry);
+        req.on("close", () => activityListeners.delete(onEntry));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/activity/clear") {
+        activityLog.length = 0;
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      /* Settings Import/Export & Diagnostics Report */
+      if (req.method === "GET" && url.pathname === "/api/settings") {
+        const { config } = await loadHarnessConfig(workspaceDir);
+        sendJson(res, 200, { config });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/settings") {
+        const body = await readJsonBody<{ config: HarnessConfig }>(req);
+        if (!body.config || typeof body.config !== "object") {
+          sendJson(res, 400, { error: "config object is required" });
+          return;
+        }
+        await writeFile(
+          path.join(workspaceDir, "harness.config.json"),
+          JSON.stringify(body.config, null, 2) + "\n",
+          "utf8",
+        );
+        pushActivity({
+          kind: "session",
+          title: "Updated workspace settings",
+          detail: "Saved harness.config.json",
+          status: "ok",
+        });
+        sendJson(res, 200, { ok: true, config: body.config });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/diagnostics-report") {
+        const [git, { config }, rules, skills] = await Promise.all([
+          getGitStatus(workspaceDir),
+          loadHarnessConfig(workspaceDir),
+          loadWorkspaceRules(workspaceDir),
+          loadWorkspaceSkills(workspaceDir),
+        ]);
+        const report = {
+          generatedAt: new Date().toISOString(),
+          version: "0.6.0",
+          platform: process.platform,
+          arch: process.arch,
+          osRelease: os.release(),
+          runtime: (globalThis as { Bun?: { version: string } }).Bun
+            ? `bun ${(globalThis as unknown as { Bun: { version: string } }).Bun.version}`
+            : `node ${process.version}`,
+          workspaceDir,
+          git,
+          warmModel: warmGguf ? path.basename(warmGguf.modelPath) : null,
+          bgProcesses: bgManager.list(),
+          rulesCount: rules.length,
+          skillsCount: skills.length,
+          mcpServers: (config.mcpServers ?? []).map((s) => s.name),
+          hooksCount: (config.hooks ?? []).length,
+          recentActivity: activityLog.slice(0, 60),
+          recentErrors: activityLog.filter((a) => a.status === "error").slice(0, 25),
+        };
+        sendJson(res, 200, report);
+        return;
+      }
+
+      /* Project Setup (/init -> writes HARNESS.md) */
+      if (req.method === "POST" && url.pathname === "/api/init-project") {
+        const files = await listWorkspaceFiles(workspaceDir, 3);
+        let pkgSummary = "";
+        try {
+          const pkg = JSON.parse(
+            await readFile(path.join(workspaceDir, "package.json"), "utf8"),
+          ) as { name?: string; description?: string; scripts?: Record<string, string> };
+          const scripts = Object.entries(pkg.scripts ?? {})
+            .map(([k, v]) => `- \`${k}\`: \`${v}\``)
+            .join("\n");
+          pkgSummary = `## Package\n- Name: \`${pkg.name ?? path.basename(workspaceDir)}\`\n${pkg.description ? `- Description: ${pkg.description}\n` : ""}${scripts ? `\n### Scripts\n${scripts}\n` : ""}`;
+        } catch {
+          // Non-JS project
+        }
+        const topFiles = files.slice(0, 40).map((f) => `- \`${f}\``).join("\n");
+        const content = [
+          `# ${path.basename(workspaceDir)} — Project Instructions (HARNESS.md)`,
+          "",
+          `Generated automatically on ${new Date().toISOString().slice(0, 10)}. Edit this file to teach the agent your conventions.`,
+          "",
+          pkgSummary,
+          "## Key Project Files",
+          topFiles || "- (empty workspace)",
+          "",
+          "## Working Rules",
+          "- Read relevant files before editing; make minimal, focused changes.",
+          "- Run project tests or type-checks after modifying code.",
+          "- Never commit secrets or `.env` files.",
+          "",
+        ]
+          .filter((l) => l !== undefined)
+          .join("\n");
+        const targetPath = path.join(workspaceDir, "HARNESS.md");
+        await writeFile(targetPath, content, "utf8");
+        pushActivity({
+          kind: "edit",
+          title: "Generated HARNESS.md",
+          detail: `${files.length} workspace files scanned`,
+          status: "ok",
+        });
+        sendJson(res, 200, { ok: true, path: "HARNESS.md", content });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/status") {
         const [git, rules] = await Promise.all([
           getGitStatus(workspaceDir),
@@ -417,6 +664,25 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const body = await readJsonBody<{ command: string }>(req);
         if (typeof body.command === "string") {
           terminal.writeCommand(body.command);
+          pushActivity({ kind: "terminal", title: `$ ${body.command.slice(0, 80)}`, status: "ok" });
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/term/raw") {
+        const body = await readJsonBody<{ data: string }>(req);
+        if (typeof body.data === "string") {
+          terminal.writeRaw(body.data);
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/term/resize") {
+        const body = await readJsonBody<{ cols: number; rows: number }>(req);
+        if (typeof body.cols === "number" && typeof body.rows === "number") {
+          terminal.resize(body.cols, body.rows);
         }
         sendJson(res, 200, { ok: true });
         return;
@@ -434,7 +700,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* Built-In Agent-Controlled Browser API (CDP over WebSocket) */
+      /* Built-In Agent-Controlled Browser API (Playwright) */
       if (req.method === "GET" && url.pathname === "/api/browser/stream") {
         res.writeHead(200, {
           "Content-Type": "text/event-stream; charset=utf-8",
@@ -459,7 +725,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson(res, 400, { error: "url is required" });
           return;
         }
-        sendJson(res, 200, await browser.navigate(body.url.trim()));
+        const snap = await browser.navigate(body.url.trim());
+        pushActivity({ kind: "browser", title: `Browser -> ${snap.url || body.url}`, detail: snap.title, status: "ok" });
+        sendJson(res, 200, snap);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/browser/back") {
+        sendJson(res, 200, await browser.back());
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/browser/reload") {
+        sendJson(res, 200, await browser.reload());
         return;
       }
 
@@ -472,6 +750,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         } else {
           sendJson(res, 400, { error: "Provide selector or {x, y}" });
         }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/browser/key") {
+        const body = await readJsonBody<{ key?: string; text?: string }>(req);
+        sendJson(res, 200, await browser.keyboardInput(body));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/browser/scroll") {
+        const body = await readJsonBody<{ deltaY: number }>(req);
+        sendJson(res, 200, await browser.scroll(body.deltaY ?? 320));
         return;
       }
 
@@ -905,6 +1195,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const body = await readJsonBody<{
           approvalId: string;
           decision: "allow" | "always" | "deny";
+          selectedHunks?: number[];
         }>(req);
         const pending = pendingApprovals.get(body.approvalId);
         if (!pending) {
@@ -913,13 +1204,40 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         }
         clearTimeout(pending.timer);
         pendingApprovals.delete(body.approvalId);
-        pending.resolve(body.decision ?? "deny");
+        pending.resolve({
+          decision: body.decision ?? "deny",
+          selectedHunks: Array.isArray(body.selectedHunks) ? body.selectedHunks : undefined,
+        });
         sendJson(res, 200, { ok: true });
         return;
       }
 
       if (req.method === "GET" && url.pathname === "/api/sessions") {
         sendJson(res, 200, { sessions: await sessionStore.list() });
+        return;
+      }
+
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/sessions/") &&
+        url.pathname.endsWith("/rewind")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/sessions/".length, -"/rewind".length),
+        );
+        const body = await readJsonBody<{ messageIndex: number }>(req);
+        const existing = await sessionStore.loadMessages(id);
+        const idx = Math.max(0, Math.min(existing.length, Number(body.messageIndex ?? 0)));
+        const sliced = existing.slice(0, idx);
+        await sessionStore.saveMessages(id, sliced);
+        pushActivity({
+          kind: "session",
+          title: `Rewound thread ${id}`,
+          detail: `${existing.length} -> ${sliced.length} messages`,
+          status: "ok",
+          sessionId: id,
+        });
+        sendJson(res, 200, { sessionId: id, messages: sliced, count: sliced.length });
         return;
       }
 
@@ -993,7 +1311,83 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
-        sendJson(res, 200, await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true));
+        const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);
+        pushActivity({
+          kind: "git",
+          title: out.ok ? `Committed: ${body.message}` : "Git commit failed",
+          detail: out.output.slice(0, 140),
+          status: out.ok ? "ok" : "error",
+        });
+        sendJson(res, 200, out);
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/git/branches") {
+        sendJson(res, 200, await gitListBranches(workspaceDir));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/git/branch") {
+        const body = await readJsonBody<{ name: string; checkout?: boolean }>(req);
+        const out = await gitCreateBranch(workspaceDir, body.name ?? "", body.checkout ?? true);
+        pushActivity({
+          kind: "git",
+          title: out.ok ? `Created branch ${body.name}` : `Branch failed: ${body.name}`,
+          detail: out.output,
+          status: out.ok ? "ok" : "error",
+        });
+        sendJson(res, 200, out);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/git/checkout") {
+        const body = await readJsonBody<{ name: string }>(req);
+        const out = await gitSwitchBranch(workspaceDir, body.name ?? "");
+        pushActivity({
+          kind: "git",
+          title: out.ok ? `Switched to ${body.name}` : `Checkout failed`,
+          detail: out.output,
+          status: out.ok ? "ok" : "error",
+        });
+        sendJson(res, 200, out);
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/git/worktrees") {
+        sendJson(res, 200, { worktrees: await gitListWorktrees(workspaceDir) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/git/worktrees") {
+        const body = await readJsonBody<{ branch: string; path?: string }>(req);
+        const out = await gitCreateWorktree(workspaceDir, body.branch ?? `agent-${Date.now()}`, body.path);
+        pushActivity({
+          kind: "git",
+          title: out.ok ? `Created worktree (${out.branch})` : "Worktree failed",
+          detail: out.ok ? out.path : out.output,
+          status: out.ok ? "ok" : "error",
+        });
+        sendJson(res, 200, { ...out, worktrees: await gitListWorktrees(workspaceDir) });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname === "/api/git/worktrees") {
+        const body = await readJsonBody<{ path: string }>(req);
+        const out = await gitRemoveWorktree(workspaceDir, body.path ?? "");
+        sendJson(res, 200, { ...out, worktrees: await gitListWorktrees(workspaceDir) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/git/pr") {
+        const body = await readJsonBody<{ title: string; body?: string }>(req);
+        const out = await gitCreatePr(workspaceDir, body.title ?? "Update from Harness Studio", body.body);
+        pushActivity({
+          kind: "git",
+          title: out.ok ? `Opened PR: ${body.title}` : "PR creation note",
+          detail: out.output.slice(0, 160),
+          status: out.ok ? "ok" : "warn",
+        });
+        sendJson(res, 200, out);
         return;
       }
 
@@ -1130,6 +1524,28 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
         const { config } = await loadHarnessConfig(workspaceDir);
         const folderRules = configRulesToPermissionRules(config.permissions?.rules);
+        process.env.HARNESS_SANDBOX_COMMANDS = config.sandboxCommands ? "1" : "0";
+
+        // Automatically extract readable text from attached PDFs so OpenAI & local models read them too
+        const processedAttachments: ImageAttachment[] | undefined = body.attachments?.length
+          ? await Promise.all(
+              body.attachments.map(async (att) => {
+                if (
+                  (att.kind === "pdf" || att.mimeType === "application/pdf") &&
+                  att.dataBase64 &&
+                  !att.textContent
+                ) {
+                  try {
+                    const parsed = await extractPdfPages(Buffer.from(att.dataBase64, "base64"));
+                    return { ...att, kind: "pdf" as const, textContent: parsed.text.slice(0, 20_000) };
+                  } catch {
+                    return att;
+                  }
+                }
+                return att;
+              }),
+            )
+          : undefined;
 
         let permissions: PermissionEngine;
         if (mode === "allow") {
@@ -1159,26 +1575,73 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 permReq.toolName,
                 permReq.args,
               );
+              const hunks = diffPreview ? parseDiffHunks(diffPreview.diff) : [];
+              pushActivity({
+                stepId: approvalId,
+                kind: classifyToolActivityKind(permReq.toolName),
+                title: `Waiting on you: ${permReq.toolName}`,
+                detail: diffPreview?.path || JSON.stringify(permReq.args).slice(0, 100),
+                status: "warn",
+                sessionId,
+              });
               sendEvent({
                 type: "approval_request",
                 approvalId,
                 request: permReq,
                 diffPreview,
+                hunks,
               });
 
-              const decision = await new Promise<"allow" | "always" | "deny">((resolve) => {
+              const { decision, selectedHunks } = await new Promise<{
+                decision: "allow" | "always" | "deny";
+                selectedHunks?: number[];
+              }>((resolve) => {
                 const timer = setTimeout(() => {
                   pendingApprovals.delete(approvalId);
-                  resolve("deny");
+                  resolve({ decision: "deny" });
                 }, 120_000);
                 pendingApprovals.set(approvalId, { resolve, timer });
               });
 
+              pushActivity({
+                stepId: approvalId,
+                kind: classifyToolActivityKind(permReq.toolName),
+                title:
+                  decision === "deny"
+                    ? `Blocked: ${permReq.toolName}`
+                    : `Approved (${decision}): ${permReq.toolName}`,
+                detail:
+                  selectedHunks && hunks.length > 0
+                    ? `${selectedHunks.length}/${hunks.length} hunks approved`
+                    : diffPreview?.path,
+                status: decision === "deny" ? "error" : "ok",
+                sessionId,
+              });
+
+              if (decision === "deny") return false;
+              if (
+                diffPreview &&
+                selectedHunks &&
+                hunks.length > 1 &&
+                selectedHunks.length < hunks.length
+              ) {
+                if (selectedHunks.length === 0) return false;
+                const partial = applySelectedDiffHunks(
+                  diffPreview.before,
+                  diffPreview.diff,
+                  selectedHunks,
+                );
+                if (permReq.toolName === "write_file") {
+                  permReq.args.content = partial;
+                } else {
+                  permReq.args.__overrideContent = partial;
+                }
+              }
               if (decision === "always") {
                 alwaysSet.add(permReq.toolName);
                 return true;
               }
-              return decision === "allow";
+              return true;
             },
           });
         }
@@ -1193,6 +1656,25 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             });
           }
 
+          // Run configured prompt_submit hooks
+          if (config.hooks?.some((h) => h.event === "prompt_submit")) {
+            const hookRuns = await runConfiguredHooks(
+              workspaceDir,
+              config.hooks,
+              "prompt_submit",
+              body.prompt,
+            );
+            for (const hr of hookRuns) {
+              pushActivity({
+                kind: "hook",
+                title: `Hook prompt_submit: ${hr.command}`,
+                detail: hr.output.slice(0, 120),
+                status: hr.exitCode === 0 ? "ok" : "error",
+                sessionId,
+              });
+            }
+          }
+
           const taskTracker = new TaskTracker();
           const tools = new ToolRegistry()
             .registerAll(createBuiltinTools())
@@ -1200,19 +1682,30 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             .registerAll(createClaudeAppTools())
             .registerAll(createBackgroundTools(bgManager))
             .registerAll(createBrowserTools(browser))
+            .registerAll(createNotebookTools())
+            .register(readPdfTool)
+            .register(codeIntelTool)
             .register(createTaskTool(taskTracker))
             .register(createCodeSearchTool(codeIndex));
           tools.register(
-            createSubagentTool({ parentTools: tools, createProvider: () => provider }),
+            createSubagentTool({
+              parentTools: tools,
+              model: config.subagentModel || undefined,
+              createProvider: () => provider,
+            }),
           );
 
           const planAddendum = isPlanMode
             ? "\n\n## PLAN MODE ACTIVE\nYou are in READ-ONLY Plan Mode. Do NOT attempt to edit files or run mutating commands. Explore the codebase, call `task_write` to produce a clear checklist, and propose your step-by-step plan for user approval."
             : "";
+          const langAddendum = config.replyLanguage
+            ? `\n\n## REPLY LANGUAGE\nAlways reply in ${config.replyLanguage}.`
+            : "";
 
           const enriched = await buildEnrichedSystemPrompt(
-            "You are a precise, capable AI assistant running inside Harness Studio. Use `task_write` for multi-step plans, `multi_edit` for batch file edits, `create_artifact` for live HTML/SVG apps, `code_search` for RAG search, `run_background` for dev servers/builds, and `web_search`/`fetch_url` for web lookup." +
-              planAddendum,
+            "You are a precise, capable AI assistant running inside Harness Studio. Use `task_write` for multi-step plans, `multi_edit` for batch file edits, `read_pdf` for PDFs (local or URL, with page ranges), `notebook_read`/`notebook_edit`/`notebook_run` for `.ipynb` notebooks, `code_intel` for go-to-definition/references, `create_artifact` for live HTML/SVG apps, `code_search` for RAG search, `run_background` for dev servers/builds, `browser_*` tools to inspect live pages, and `web_search`/`fetch_url` for web lookup." +
+              planAddendum +
+              langAddendum,
             workspaceDir,
           );
 
@@ -1227,14 +1720,135 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             checkpoints,
             permissions,
             maxSpendUsd: body.maxSpendUsd,
+            hooks: {
+              beforeTool: async (call) => {
+                if (config.hooks?.some((h) => h.event === "before_tool")) {
+                  const res = await runConfiguredHooks(
+                    workspaceDir,
+                    config.hooks,
+                    "before_tool",
+                    call.name,
+                  );
+                  for (const hr of res) {
+                    pushActivity({
+                      kind: "hook",
+                      title: `Hook before_tool (${call.name})`,
+                      detail: hr.output.slice(0, 120) || hr.command,
+                      status: hr.exitCode === 0 ? "ok" : "error",
+                      sessionId,
+                    });
+                  }
+                }
+                return call;
+              },
+              afterTool: async (record) => {
+                const isEdit =
+                  record.call.name === "write_file" ||
+                  record.call.name === "edit_file" ||
+                  record.call.name === "multi_edit";
+                const filePath =
+                  typeof record.call.arguments.path === "string" ? record.call.arguments.path : "";
+                const diag = record.output.metadata?.diagnostic as
+                  | { ok: boolean; checker: string; output: string; file: string }
+                  | undefined;
+                if (diag) {
+                  pushActivity({
+                    kind: "diagnostic",
+                    title: `${diag.ok ? "Check passed" : "Diagnostic error"}: ${diag.file}`,
+                    detail: `${diag.checker}: ${diag.output.slice(0, 140)}`,
+                    status: diag.ok ? "ok" : "error",
+                    sessionId,
+                  });
+                }
+                if (isEdit && record.approved && config.hooks?.some((h) => h.event === "after_edit")) {
+                  const res = await runConfiguredHooks(
+                    workspaceDir,
+                    config.hooks,
+                    "after_edit",
+                    filePath,
+                  );
+                  for (const hr of res) {
+                    pushActivity({
+                      kind: "hook",
+                      title: `Hook after_edit (${filePath})`,
+                      detail: hr.output.slice(0, 120) || hr.command,
+                      status: hr.exitCode === 0 ? "ok" : "error",
+                      sessionId,
+                    });
+                  }
+                }
+              },
+            },
           });
           if (body.sessionId) await harness.resume();
 
           for await (const ev of harness.stream(body.prompt, {
             signal: controller.signal,
-            attachments: body.attachments,
+            attachments: processedAttachments,
           })) {
+            if (ev.type === "tool_start") {
+              const summary =
+                typeof ev.call.arguments.command === "string"
+                  ? ev.call.arguments.command
+                  : typeof ev.call.arguments.path === "string"
+                    ? ev.call.arguments.path
+                    : typeof ev.call.arguments.pattern === "string"
+                      ? ev.call.arguments.pattern
+                      : typeof ev.call.arguments.query === "string"
+                        ? ev.call.arguments.query
+                        : JSON.stringify(ev.call.arguments);
+              pushActivity({
+                stepId: ev.call.id,
+                kind: classifyToolActivityKind(ev.call.name),
+                title: ev.call.name,
+                detail: summary.slice(0, 120),
+                status: "running",
+                sessionId,
+              });
+            } else if (ev.type === "tool_end") {
+              const summary =
+                typeof ev.record.call.arguments.command === "string"
+                  ? ev.record.call.arguments.command
+                  : typeof ev.record.call.arguments.path === "string"
+                    ? ev.record.call.arguments.path
+                    : ev.record.output.content;
+              pushActivity({
+                stepId: ev.record.call.id,
+                kind: classifyToolActivityKind(ev.record.call.name),
+                title: `${ev.record.call.name}`,
+                detail: summary.slice(0, 120),
+                status: !ev.record.approved || ev.record.output.isError ? "error" : "ok",
+                durationMs: ev.record.durationMs,
+                sessionId,
+              });
+            } else if (ev.type === "error") {
+              pushActivity({
+                kind: "error",
+                title: "Agent error",
+                detail: ev.error.slice(0, 160),
+                status: "error",
+                sessionId,
+              });
+            }
+
             if (ev.type === "run_end") {
+              if (config.hooks?.some((h) => h.event === "before_finish")) {
+                const res = await runConfiguredHooks(
+                  workspaceDir,
+                  config.hooks,
+                  "before_finish",
+                  sessionId,
+                );
+                for (const hr of res) {
+                  pushActivity({
+                    kind: "hook",
+                    title: `Hook before_finish: ${hr.command}`,
+                    detail: hr.output.slice(0, 120),
+                    status: hr.exitCode === 0 ? "ok" : "error",
+                    sessionId,
+                  });
+                }
+              }
               const costUsd = estimateUsageCostUsd(
                 ev.result.usage,
                 provider.name,
@@ -1277,7 +1891,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     unloadWarmGguf();
     for (const [, p] of pendingApprovals) {
       clearTimeout(p.timer);
-      p.resolve("deny");
+      p.resolve({ decision: "deny" });
     }
     pendingApprovals.clear();
     return new Promise<void>((resolve, reject) =>

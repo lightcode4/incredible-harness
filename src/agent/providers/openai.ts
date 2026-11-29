@@ -50,7 +50,9 @@ function toOpenAIMessages(systemPrompt: string | undefined, messages: Message[])
         } else if (att.kind === "pdf" || att.mimeType === "application/pdf") {
           parts.push({
             type: "text",
-            text: `\n[Attached PDF: ${att.name ?? "document.pdf"} (${Math.round((att.dataBase64.length * 3) / 4 / 1024)} KB)]`,
+            text: att.textContent
+              ? `\n<attached_pdf name="${att.name ?? "document.pdf"}">\n${att.textContent}\n</attached_pdf>`
+              : `\n[Attached PDF: ${att.name ?? "document.pdf"} (${Math.round((att.dataBase64.length * 3) / 4 / 1024)} KB)]`,
           });
         } else {
           parts.push({

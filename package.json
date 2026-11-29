@@ -23,12 +23,17 @@
     "demo": "bun run src/cli.ts demo",
     "eval": "bun run src/cli.ts eval",
     "benchmark": "bun run src/cli.ts benchmark",
-    "build": "bun build --compile src/cli.ts --outfile dist/harness",
+    "build": "bun build --compile --external playwright-core src/cli.ts --outfile dist/harness",
     "test": "bun run tests/run.ts",
     "test:node": "node tests/run.ts"
   },
   "engines": {
     "node": ">=22.18.0",
     "bun": ">=1.1.0"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "playwright-core": "^1.65.1"
   }
 }

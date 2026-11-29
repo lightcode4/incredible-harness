@@ -51,9 +51,17 @@ export {
   getGitDiff,
   generateAiCommitMessage,
   gitCommit,
+  gitListBranches,
+  gitCreateBranch,
+  gitSwitchBranch,
+  gitListWorktrees,
+  gitCreateWorktree,
+  gitRemoveWorktree,
+  gitCreatePr,
   runWorkspaceCommand,
   type GitCommitSummary,
   type GitStatusReport,
+  type GitWorktreeEntry,
   type ShellRunResult,
 } from "./git.ts";
 export {
@@ -91,7 +99,31 @@ export {
   shellTool,
   resolveSafePath,
   previewToolEditDiff,
+  parseDiffHunks,
+  applySelectedDiffHunks,
+  type DiffHunkInfo,
 } from "./tools/builtins.ts";
+export {
+  readPdfTool,
+  extractPdfPages,
+  parsePageRange,
+  type ExtractedPdf,
+} from "./tools/pdf.ts";
+export {
+  notebookReadTool,
+  notebookEditTool,
+  notebookRunTool,
+  createNotebookTools,
+} from "./tools/notebook.ts";
+export {
+  runPostEditDiagnostics,
+  findSymbolLocations,
+  codeIntelTool,
+  runConfiguredHooks,
+  type DiagnosticReport,
+  type HookEventName,
+  type ConfiguredHook,
+} from "./diagnostics.ts";
 export {
   TaskTracker,
   createTaskTool,

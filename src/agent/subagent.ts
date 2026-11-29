@@ -6,6 +6,8 @@ import type { LLMProvider, ToolDefinition } from "./types.ts";
 export interface SubagentToolOptions {
   /** Factory returning an LLMProvider for the child subagent. */
   createProvider: (role: string) => LLMProvider;
+  /** Optional model override for subagents (e.g. a cheaper/faster model like Haiku or mini). */
+  model?: string;
   /** Parent tool registry whose tools the child may inherit (excluding spawn_subagent at maxDepth). */
   parentTools: ToolRegistry;
   /** Maximum nesting depth to prevent infinite recursion (default: 2). */
@@ -55,6 +57,7 @@ export function createSubagentTool(
 
       const child = new AgentHarness({
         provider: options.createProvider(args.role),
+        model: options.model,
         systemPrompt: `You are a focused subagent acting as: ${args.role}. Complete the assigned task thoroughly and return a concise report.`,
         workspaceDir: ctx.workspaceDir,
         tools: childTools,

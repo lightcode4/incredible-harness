@@ -1,4 +1,5 @@
-import type { ToolDefinition } from "../types.ts";
+import type { ImageAttachment, ToolDefinition } from "../types.ts";
+import { extractPdfPages } from "./pdf.ts";
 
 function stripHtml(html: string): string {
   return html
@@ -46,9 +47,29 @@ export const fetchUrlTool: ToolDefinition<{ url: string; maxChars?: number }> = 
       return { content: `HTTP ${res.status} ${res.statusText} fetching ${args.url}`, isError: true };
     }
     const contentType = res.headers.get("content-type") ?? "";
+    const limit = Math.min(args.maxChars ?? 8000, 32_000);
+    if (contentType.toLowerCase().includes("pdf") || parsed.pathname.toLowerCase().endsWith(".pdf")) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      const pdf = await extractPdfPages(buf);
+      const textOut =
+        pdf.text.slice(0, limit) + (pdf.text.length > limit ? "\n... [truncated]" : "");
+      const att: ImageAttachment | undefined =
+        buf.byteLength <= 10 * 1024 * 1024
+          ? {
+              kind: "pdf",
+              mimeType: "application/pdf",
+              dataBase64: pdf.base64,
+              textContent: textOut,
+              name: parsed.pathname.split("/").pop() || "remote.pdf",
+            }
+          : undefined;
+      return {
+        content: `PDF (${pdf.pageCount} page(s)) from ${args.url}:\n\n${textOut}`,
+        metadata: { status: res.status, contentType, pageCount: pdf.pageCount, attachment: att },
+      };
+    }
     const raw = await res.text();
     const cleaned = contentType.includes("html") ? stripHtml(raw) : raw;
-    const limit = Math.min(args.maxChars ?? 8000, 32_000);
     return {
       content: cleaned.slice(0, limit) + (cleaned.length > limit ? "\n... [truncated]" : ""),
       metadata: { status: res.status, contentType },

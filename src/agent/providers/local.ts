@@ -235,6 +235,21 @@ function toOllamaMessages(systemPrompt: string | undefined, messages: Message[])
       });
     } else if (m.role === "tool") {
       out.push({ role: "tool", content: m.content });
+    } else if (m.role === "user" && m.attachments?.length) {
+      const textParts: string[] = [m.content];
+      const images: string[] = [];
+      for (const att of m.attachments) {
+        if ((att.kind === "pdf" || att.mimeType === "application/pdf") && att.textContent) {
+          textParts.push(`<attached_pdf name="${att.name ?? "document.pdf"}">\n${att.textContent}\n</attached_pdf>`);
+        } else if (att.kind === "text" && att.textContent) {
+          textParts.push(`<attached_file name="${att.name ?? "file"}">\n${att.textContent}\n</attached_file>`);
+        } else if (att.dataBase64 && att.mimeType.startsWith("image/")) {
+          images.push(att.dataBase64);
+        }
+      }
+      const entry: Record<string, unknown> = { role: "user", content: textParts.join("\n\n") };
+      if (images.length > 0) entry.images = images;
+      out.push(entry);
     } else {
       out.push({ role: m.role, content: m.content });
     }
