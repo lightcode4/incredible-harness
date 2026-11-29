@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>LightCode⁴</title>
-<link id="appFavicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f5efdf'/%3E%3Cpath d='M17 35a15 15 0 0 1 30 0Z' fill='%23dfbd69'/%3E%3Cg fill='none' stroke='%238b6c35' stroke-width='5' stroke-linecap='round'%3E%3Cpath d='M17 35a15 15 0 0 1 30 0M8 43h48M15 52h34M23 60h18M32 5v9M9 15l7 7M55 15l-7 7'/%3E%3C/g%3E%3C/svg%3E" />
+<link id="appFavicon" rel="icon" type="image/png" href="/logo.png" />
 <link rel="stylesheet" href="/vendor/xterm.css" />
 <link rel="stylesheet" href="/vendor/katex.min.css" />
 <script src="/vendor/xterm.js"></script>
@@ -948,6 +948,106 @@
   .proj-pill.visible { display: flex; }
   .diag-strip { padding: 5px 10px; font-family: var(--mono); font-size: 11px; border-top: 1px solid var(--border); background: var(--surface); max-height: 78px; overflow-y: auto; }
   .ctx-seg-bar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--hover); gap: 1px; margin: 6px 0; }
+
+  /* ── Movable Floating LightCode⁴ Overview Orb & Pop-Open Panel ── */
+  .lc-float-wrap {
+    position: fixed;
+    z-index: 75;
+    user-select: none;
+    touch-action: none;
+  }
+  .lc-orb {
+    position: relative;
+    width: 48px;
+    height: 48px;
+    border-radius: 15px;
+    border: 1.5px solid var(--border-strong);
+    background: var(--surface);
+    padding: 3px;
+    cursor: grab;
+    box-shadow: 0 10px 28px rgba(85, 62, 24, 0.22), 0 0 0 0 rgba(223, 189, 105, 0.35);
+    transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+    display: grid;
+    place-items: center;
+  }
+  .lc-orb:hover { transform: scale(1.07); box-shadow: 0 14px 34px rgba(85, 62, 24, 0.28), 0 0 0 4px rgba(223, 189, 105, 0.22); }
+  .lc-orb:active { cursor: grabbing; transform: scale(0.98); }
+  .lc-orb img { width: 100%; height: 100%; border-radius: 11px; object-fit: cover; pointer-events: none; display: block; }
+  .lc-orb-badge {
+    position: absolute;
+    bottom: -6px;
+    right: -6px;
+    background: var(--accent);
+    color: #fcf9f1;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 99px;
+    border: 1.5px solid var(--bg);
+    pointer-events: none;
+  }
+  [data-theme="dark"] .lc-orb-badge { color: #1a150c; }
+  .lc-orb.has-alert::after {
+    content: "";
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #eab308;
+    border: 2px solid var(--bg);
+    animation: actPulse 1.2s ease-in-out infinite;
+  }
+
+  .lc-float-panel {
+    width: 368px;
+    max-width: calc(100vw - 24px);
+    max-height: min(76vh, 640px);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    box-shadow: 0 22px 60px rgba(48, 35, 14, 0.28);
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    transform-origin: bottom right;
+    animation: lcPopIn 0.22s var(--ease);
+  }
+  .lc-float-wrap.expanded .lc-orb { display: none; }
+  .lc-float-wrap.expanded .lc-float-panel { display: flex; }
+  @keyframes lcPopIn {
+    0% { opacity: 0; transform: scale(0.86) translateY(8px); }
+    100% { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  .lc-panel-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    background: var(--sidebar);
+    border-bottom: 1px solid var(--border);
+    cursor: grab;
+  }
+  .lc-panel-hdr:active { cursor: grabbing; }
+  .lc-panel-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; }
+  .lc-panel-title img { width: 22px; height: 22px; border-radius: 6px; pointer-events: none; }
+  .lc-panel-body { padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; user-select: text; }
+  .lc-quick-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .lc-chip {
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-2);
+    border-radius: 8px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .lc-chip:hover { background: var(--accent-soft); color: var(--text); border-color: var(--border-strong); }
 </style>
 </head>
 <body>
@@ -956,12 +1056,7 @@
     <div class="sb-head" style="gap:4px">
       <div class="sb-brand" title="LightCode⁴ — A little light. A lot of possibility.">
         <span class="sb-logo" id="brandLogoSlot">
-          <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
-            <path d="M17 35a15 15 0 0 1 30 0Z" fill="#dfbd69"/>
-            <g fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round">
-              <path d="M17 35a15 15 0 0 1 30 0M8 43h48M15 52h34M23 60h18M32 5v9M9 15l7 7M55 15l-7 7"/>
-            </g>
-          </svg>
+          <img src="/logo.png" alt="LightCode⁴" />
         </span>
         <span>LightCode<sup>4</sup></span>
       </div>
@@ -1246,7 +1341,7 @@
             </div>
           </div>
 
-          <!-- Right Contextual Drawer: Files | Activity | Artifacts | Terminal | Browser | Overview -->
+          <!-- Right Contextual Drawer: Files | Activity | Artifacts | Terminal | Browser -->
           <aside class="drawer" id="rightDrawer">
             <div class="drawer-top">
               <div class="seg" style="overflow-x:auto">
@@ -1255,7 +1350,6 @@
                 <button data-dp="artifact">Artifacts</button>
                 <button data-dp="terminal">Terminal</button>
                 <button data-dp="preview">Browser</button>
-                <button data-dp="inspector">Overview</button>
               </div>
               <button class="ic-btn" id="closeDrawerBtn">×</button>
             </div>
@@ -1383,83 +1477,6 @@
               </div>
               <iframe id="previewFrame" style="display:none;flex:1;width:100%;border:none;background:#fff" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
               <pre class="code-view" id="previewCodeBox" style="display:none"></pre>
-            </div>
-
-            <!-- Pane 3: Run Overview (Sun Button) — Context Breakdown, Outputs, Branch & Full Undo History -->
-            <div class="dpane" id="dp-inspector">
-              <div class="dpad">
-                <div class="card" style="padding:12px">
-                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--text-3);margin-bottom:6px">
-                    <span>CONTEXT &amp; RUN OVERVIEW</span>
-                    <button class="btn" id="refreshCtxBtn" style="padding:2px 6px;font-size:10.5px">↻</button>
-                  </div>
-                  <div style="display:flex;justify-content:space-between;align-items:baseline;font-family:var(--mono);font-size:12px">
-                    <strong id="ctxPct">0%</strong>
-                    <span id="ctxUsedRatio" style="color:var(--text-2)">0 / 200K</span>
-                  </div>
-                  <div class="ctx-seg-bar" id="ctxSegBar">
-                    <span id="ctxBar" style="width:0%;background:var(--accent)"></span>
-                  </div>
-                  <div id="ctxBreakdown" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-family:var(--mono);font-size:11px;color:var(--text-2);margin:8px 0">
-                    <div>Messages: <strong id="cbMsg">0</strong></div>
-                    <div>Tools: <strong id="cbTool">0</strong></div>
-                    <div>Connectors: <strong id="cbConn">0</strong></div>
-                    <div>System: <strong id="cbSys">0</strong></div>
-                    <div>Skills: <strong id="cbSkill">0</strong></div>
-                    <div>Free space: <strong id="cbFree">200K</strong></div>
-                  </div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text-2)">
-                    <span id="ctxCompactEta">~130 until auto-compact</span>
-                    <button class="btn primary" id="compactBtn" style="padding:3px 8px;font-size:11px">Compact session</button>
-                  </div>
-                  <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:11.5px;display:flex;flex-direction:column;gap:4px">
-                    <div>Branch: <span class="tag green" id="ovBranch">—</span></div>
-                    <div>Outputs changed: <span id="ovOutputs" style="font-family:var(--mono);font-size:11px;color:var(--text-2)">none yet</span></div>
-                  </div>
-                </div>
-
-                <div class="card" style="padding:12px">
-                  <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-3);margin-bottom:8px">
-                    <span>COST &amp; PROMPT CACHING</span>
-                    <span id="warmInfo" style="font-family:var(--mono);color:var(--green)"></span>
-                  </div>
-                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;font-family:var(--mono);font-size:12px">
-                    <div>Chat cost: <strong id="insCost">$0.0000</strong></div>
-                    <div>Cached read: <strong id="insCache">0</strong></div>
-                    <div>Input / Out: <strong id="insTok">0 / 0</strong></div>
-                    <div>Throughput: <strong id="insTps">0 tok/s</strong></div>
-                  </div>
-                  <div style="display:flex;gap:6px;align-items:center">
-                    <span style="font-size:11.5px;color:var(--text-2)">Spend cap ($):</span>
-                    <input class="inp mono" id="spendCapInput" placeholder="e.g. 1.00" style="width:88px;padding:4px 7px" />
-                    <button class="btn" id="unloadWarmBtn" style="margin-left:auto;padding:4px 8px;font-size:11px">Unload GPU</button>
-                  </div>
-                </div>
-
-                <div class="card" style="padding:12px">
-                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-                    <strong style="font-size:12px">Undo History (Checkpoints)</strong>
-                    <div style="display:flex;gap:5px">
-                      <button class="btn" id="diffBtn" style="padding:3px 8px;font-size:11px">Diff</button>
-                      <button class="btn danger" id="undoBtn" style="padding:3px 8px;font-size:11px">Undo Last</button>
-                    </div>
-                  </div>
-                  <div id="checkpointHistoryList" style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto;margin-bottom:6px"></div>
-                  <pre class="diff-box" id="diffPreview" style="display:none;max-height:130px;margin:0"></pre>
-                </div>
-
-                <div class="card" style="padding:12px">
-                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-                    <strong style="font-size:12px">Background Commands</strong>
-                    <button class="btn" id="refreshBgBtn" style="padding:2px 7px;font-size:11px">↻</button>
-                  </div>
-                  <div style="display:flex;gap:6px;margin-bottom:8px">
-                    <input class="inp mono" id="bgCmdInput" placeholder="e.g. bun run dev" style="flex:1;padding:5px 8px" />
-                    <button class="btn primary" id="startBgBtn" style="padding:4px 10px">Start</button>
-                  </div>
-                  <div id="bgList" style="display:flex;flex-direction:column;gap:6px"></div>
-                </div>
-              </div>
             </div>
           </aside>
         </div>
@@ -1847,10 +1864,118 @@
     </div>
   </div></div>
 
+  <!-- Movable Floating LightCode⁴ Overview Orb & Pop-Open Panel -->
+  <div class="lc-float-wrap" id="floatingOverview">
+    <div class="lc-orb" id="lcOrbBtn" title="LightCode⁴ Run Overview — drag anywhere or click to pop open">
+      <img id="lcOrbImg" src="/logo.png" alt="LightCode⁴" />
+      <span class="lc-orb-badge" id="lcOrbBadge">0%</span>
+    </div>
+
+    <div class="lc-float-panel" id="lcFloatPanel">
+      <div class="lc-panel-hdr" id="lcPanelDragHandle" title="Drag to move anywhere">
+        <div class="lc-panel-title">
+          <img id="lcPanelImg" src="/logo.png" alt="LightCode⁴" />
+          <span>LightCode⁴ Overview</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:4px">
+          <button class="btn" id="refreshCtxBtn" style="padding:2px 6px;font-size:10.5px" title="Refresh overview">↻</button>
+          <button class="ic-btn" id="lcShrinkBtn" style="width:24px;height:24px" title="Shrink back to LightCode⁴ icon">—</button>
+        </div>
+      </div>
+
+      <div class="lc-panel-body">
+        <!-- Quick Jump Clickable Chips -->
+        <div class="lc-quick-chips">
+          <button class="lc-chip" onclick="shrinkOverview();switchView('chat');openDrawer('files')">Files</button>
+          <button class="lc-chip" onclick="shrinkOverview();switchView('chat');openDrawer('activity')">Activity</button>
+          <button class="lc-chip" onclick="shrinkOverview();switchView('chat');openDrawer('artifact')">Artifacts</button>
+          <button class="lc-chip" onclick="shrinkOverview();switchView('chat');openDrawer('terminal')">Terminal</button>
+          <button class="lc-chip" onclick="shrinkOverview();switchView('chat');openDrawer('preview')">Browser</button>
+          <button class="lc-chip" onclick="shrinkOverview();switchView('usage')">Usage</button>
+          <button class="lc-chip" onclick="shrinkOverview();switchView('git')">Git</button>
+        </div>
+
+        <div class="card" style="padding:11px">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;font-family:var(--mono);font-size:12px">
+            <strong id="ctxPct">0%</strong>
+            <span id="ctxUsedRatio" style="color:var(--text-2)">0 / 200K</span>
+          </div>
+          <div class="ctx-seg-bar" id="ctxSegBar">
+            <span id="ctxBar" style="width:0%;background:var(--accent)"></span>
+          </div>
+          <div id="ctxBreakdown" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-family:var(--mono);font-size:11px;color:var(--text-2);margin:7px 0">
+            <div>Messages: <strong id="cbMsg">0</strong></div>
+            <div>Tools: <strong id="cbTool">0</strong></div>
+            <div>Connectors: <strong id="cbConn">0</strong></div>
+            <div>System: <strong id="cbSys">0</strong></div>
+            <div>Skills: <strong id="cbSkill">0</strong></div>
+            <div>Free space: <strong id="cbFree">200K</strong></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text-2)">
+            <span id="ctxCompactEta">~130 until auto-compact</span>
+            <button class="btn primary" id="compactBtn" style="padding:3px 8px;font-size:11px">Compact</button>
+          </div>
+          <div style="margin-top:7px;padding-top:7px;border-top:1px solid var(--border);font-size:11.5px;display:flex;flex-direction:column;gap:5px">
+            <div style="display:flex;align-items:center;gap:6px">
+              <span>Branch:</span>
+              <button class="tag green" id="ovBranch" style="cursor:pointer" onclick="shrinkOverview();switchView('git')" title="Open Git & Shell">—</button>
+            </div>
+            <div>
+              <div style="margin-bottom:3px;color:var(--text-3);font-size:10.5px">Outputs changed (click to open):</div>
+              <div id="ovOutputs" style="display:flex;flex-wrap:wrap;gap:4px;font-family:var(--mono);font-size:11px;color:var(--text-2)">none yet</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:11px">
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-3);margin-bottom:6px">
+            <span>COST &amp; PROMPT CACHING</span>
+            <span id="warmInfo" style="font-family:var(--mono);color:var(--green)"></span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;font-family:var(--mono);font-size:11.5px">
+            <div>Chat cost: <strong id="insCost">$0.0000</strong></div>
+            <div>Cached: <strong id="insCache">0</strong></div>
+            <div>In / Out: <strong id="insTok">0 / 0</strong></div>
+            <div>Speed: <strong id="insTps">0 tok/s</strong></div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <span style="font-size:11px;color:var(--text-2)">Cap ($):</span>
+            <input class="inp mono" id="spendCapInput" placeholder="1.00" style="width:76px;padding:3px 6px;font-size:11px" />
+            <button class="btn" id="unloadWarmBtn" style="margin-left:auto;padding:3px 8px;font-size:11px">Unload GPU</button>
+          </div>
+        </div>
+
+        <div class="card" style="padding:11px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <strong style="font-size:11.5px">Undo History (Checkpoints)</strong>
+            <div style="display:flex;gap:4px">
+              <button class="btn" id="diffBtn" style="padding:2px 7px;font-size:10.5px">Diff</button>
+              <button class="btn danger" id="undoBtn" style="padding:2px 7px;font-size:10.5px">Undo Last</button>
+            </div>
+          </div>
+          <div id="checkpointHistoryList" style="display:flex;flex-direction:column;gap:4px;max-height:120px;overflow-y:auto;margin-bottom:6px"></div>
+          <pre class="diff-box" id="diffPreview" style="display:none;max-height:110px;margin:0"></pre>
+        </div>
+
+        <div class="card" style="padding:11px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <strong style="font-size:11.5px">Background Jobs</strong>
+            <button class="btn" id="refreshBgBtn" style="padding:2px 6px;font-size:10.5px">↻</button>
+          </div>
+          <div style="display:flex;gap:5px;margin-bottom:6px">
+            <input class="inp mono" id="bgCmdInput" placeholder="e.g. bun run dev" style="flex:1;padding:4px 7px;font-size:11px" />
+            <button class="btn primary" id="startBgBtn" style="padding:3px 9px;font-size:11px">Start</button>
+          </div>
+          <div id="bgList" style="display:flex;flex-direction:column;gap:5px"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Quick Chat Floating Popup (⌥Space inside app) -->
   <div class="modal-bg" id="quickBg"><div class="modal" style="width:620px;max-width:94vw">
     <div style="display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border)">
-      <span class="sb-logo" id="quickLogoSlot"><svg viewBox="0 0 64 64"><path d="M17 35a15 15 0 0 1 30 0Z" fill="#dfbd69"/><g fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round"><path d="M17 35a15 15 0 0 1 30 0M8 43h48M15 52h34M23 60h18M32 5v9M9 15l7 7M55 15l-7 7"/></g></svg></span>
+      <span class="sb-logo" id="quickLogoSlot"><img src="/logo.png" alt="LightCode⁴" /></span>
       <input class="inp" id="quickPromptIn" placeholder="Ask LightCode⁴ from anywhere... (Enter to ask, Esc to close)" style="flex:1;border:none;background:transparent;font-size:14px" />
       <button class="btn primary" id="quickSendBtn">Ask</button>
       <button class="btn" id="quickPromoteBtn" style="display:none">Open in Tab</button>
@@ -1926,6 +2051,7 @@ function updateAttentionBadge() {
   const waitingCount = Object.values(state.sessionStates).filter(s => s === "waiting").length;
   const n = Math.max(state.pendingApprovals, waitingCount);
   document.title = n > 0 ? ("(" + n + ") LightCode⁴") : "LightCode⁴";
+  document.getElementById("lcOrbBtn")?.classList.toggle("has-alert", n > 0);
   try {
     if (n > 0) navigator.setAppBadge?.(n);
     else navigator.clearAppBadge?.();
@@ -1983,18 +2109,22 @@ document.getElementById("themeBtn").onclick = () => {
   localStorage.setItem("lightcode4-theme", n);
 };
 
-/* Custom Logo Loader & Uploader */
-const DEFAULT_DAYBREAK_SVG = '<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><path d="M17 35a15 15 0 0 1 30 0Z" fill="#dfbd69"/><g fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round"><path d="M17 35a15 15 0 0 1 30 0M8 43h48M15 52h34M23 60h18M32 5v9M9 15l7 7M55 15l-7 7"/></g></svg>';
+/* Custom Logo Loader & Uploader (Defaults to official /logo.png!) */
 function applyAppLogo(dataUrl) {
-  const html = dataUrl ? ('<img src="' + dataUrl + '" alt="LightCode⁴" />') : DEFAULT_DAYBREAK_SVG;
+  const src = dataUrl || "/logo.png";
+  const html = '<img src="' + src + '" alt="LightCode⁴" />';
   const b = document.getElementById("brandLogoSlot");
   const q = document.getElementById("quickLogoSlot");
   if (b) b.innerHTML = html;
   if (q) q.innerHTML = html;
+  const orbImg = document.getElementById("lcOrbImg");
+  const panImg = document.getElementById("lcPanelImg");
+  if (orbImg) orbImg.src = src;
+  if (panImg) panImg.src = src;
   const fav = document.getElementById("appFavicon");
-  if (fav && dataUrl) fav.href = dataUrl;
+  if (fav) fav.href = src;
   const st = document.getElementById("logoStatus");
-  if (st) st.textContent = dataUrl ? "Custom logo active" : "Showing Daybreak sun mark";
+  if (st) st.textContent = dataUrl ? "Custom logo active" : "Showing LightCode⁴ Daybreak logo";
 }
 fetch("/api/logo").then(r => r.json()).then(d => { if (d?.dataUrl) applyAppLogo(d.dataUrl); }).catch(() => {});
 document.getElementById("uploadLogoBtn").onclick = () => document.getElementById("uploadLogoFile").click();
@@ -2087,8 +2217,9 @@ function switchView(name) {
 }
 document.querySelectorAll(".sb-btn[data-view]").forEach(b => b.onclick = () => switchView(b.dataset.view));
 
-/* Right Contextual Drawer (Files | Activity | Artifacts | Terminal | Browser | Overview) */
+/* Right Contextual Drawer (Files | Activity | Artifacts | Terminal | Browser) */
 function openDrawer(pane) {
+  if (pane === "inspector") { expandOverview(); return; }
   const d = document.getElementById("rightDrawer");
   d.classList.add("open");
   d.classList.toggle("wide", pane === "preview" || pane === "terminal" || pane === "artifact");
@@ -2099,16 +2230,14 @@ function openDrawer(pane) {
   document.getElementById("openArtifactBtn").classList.toggle("active", pane === "artifact");
   document.getElementById("openTerminalBtn").classList.toggle("active", pane === "terminal");
   document.getElementById("openPreviewBtn").classList.toggle("active", pane === "preview");
-  document.getElementById("openInspectorBtn").classList.toggle("active", pane === "inspector");
   if (pane === "files" && state.files.length === 0) loadFiles();
   if (pane === "activity") { connectActivityStream(); renderActivityFeed(); }
   if (pane === "terminal") { connectLiveTerminal(); loadBgJobs(); setTimeout(() => { fitXterm(); xtermInst?.focus(); }, 160); }
   if (pane === "preview") connectBrowserStream();
-  if (pane === "inspector") { loadBgJobs(); loadRunOverview(); }
 }
 function closeDrawer() {
   document.getElementById("rightDrawer").classList.remove("open", "wide");
-  ["openFilesBtn","openActivityBtn","openArtifactBtn","openTerminalBtn","openPreviewBtn","openInspectorBtn"].forEach(id =>
+  ["openFilesBtn","openActivityBtn","openArtifactBtn","openTerminalBtn","openPreviewBtn"].forEach(id =>
     document.getElementById(id)?.classList.remove("active"),
   );
 }
@@ -2117,13 +2246,99 @@ document.getElementById("openActivityBtn").onclick = () => openDrawer("activity"
 document.getElementById("openArtifactBtn").onclick = () => openDrawer("artifact");
 document.getElementById("openTerminalBtn").onclick = () => openDrawer("terminal");
 document.getElementById("openPreviewBtn").onclick = () => openDrawer("preview");
-document.getElementById("openInspectorBtn").onclick = () => openDrawer("inspector");
+document.getElementById("openInspectorBtn").onclick = () => toggleOverview();
 document.getElementById("openHelpBtn").onclick = () => document.getElementById("helpBg").classList.add("open");
 document.getElementById("helpBg").onclick = e => { if (e.target.id === "helpBg") e.target.classList.remove("open"); };
-document.getElementById("costTrayBtn").onclick = () => openDrawer("inspector");
+document.getElementById("costTrayBtn").onclick = () => toggleOverview();
 document.getElementById("bgTrayBtn").onclick = () => openDrawer("terminal");
 document.getElementById("closeDrawerBtn").onclick = closeDrawer;
 document.querySelectorAll("[data-dp]").forEach(b => b.onclick = () => openDrawer(b.dataset.dp));
+
+/* Movable Floating LightCode⁴ Overview Orb & Pop-Open Panel */
+const floatWrap = document.getElementById("floatingOverview");
+const lcOrbBtn = document.getElementById("lcOrbBtn");
+const lcPanelHandle = document.getElementById("lcPanelDragHandle");
+let orbPos = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem("lightcode4-orb-pos") || "null");
+    if (saved && typeof saved.x === "number" && typeof saved.y === "number") return saved;
+  } catch {}
+  return { x: window.innerWidth - 72, y: window.innerHeight - 86 };
+})();
+
+function clampFloatPosition() {
+  const expanded = floatWrap.classList.contains("expanded");
+  const w = expanded ? Math.min(368, window.innerWidth - 24) : 48;
+  const h = expanded ? Math.min(floatWrap.offsetHeight || 480, window.innerHeight - 24) : 48;
+  const x = Math.max(12, Math.min(window.innerWidth - w - 12, orbPos.x));
+  const y = Math.max(12, Math.min(window.innerHeight - h - 12, orbPos.y));
+  floatWrap.style.left = x + "px";
+  floatWrap.style.top = y + "px";
+}
+
+function expandOverview() {
+  floatWrap.classList.add("expanded");
+  document.getElementById("openInspectorBtn")?.classList.add("active");
+  loadRunOverview();
+  loadBgJobs();
+  requestAnimationFrame(clampFloatPosition);
+}
+
+window.shrinkOverview = function shrinkOverview() {
+  floatWrap.classList.remove("expanded");
+  document.getElementById("openInspectorBtn")?.classList.remove("active");
+  clampFloatPosition();
+};
+
+function toggleOverview() {
+  if (floatWrap.classList.contains("expanded")) window.shrinkOverview();
+  else expandOverview();
+}
+
+document.getElementById("lcShrinkBtn").onclick = e => { e.stopPropagation(); window.shrinkOverview(); };
+
+function attachDraggable(handleEl, onClick) {
+  let dragging = false, moved = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+  handleEl.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || e.target.closest("button")) return;
+    dragging = true;
+    moved = false;
+    startX = e.clientX;
+    startY = e.clientY;
+    origLeft = parseFloat(floatWrap.style.left) || orbPos.x;
+    origTop = parseFloat(floatWrap.style.top) || orbPos.y;
+    handleEl.setPointerCapture(e.pointerId);
+  });
+  handleEl.addEventListener("pointermove", e => {
+    if (!dragging) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+    if (!moved) return;
+    const w = floatWrap.offsetWidth || 48;
+    const h = floatWrap.offsetHeight || 48;
+    const nx = Math.max(12, Math.min(window.innerWidth - w - 12, origLeft + dx));
+    const ny = Math.max(12, Math.min(window.innerHeight - h - 12, origTop + dy));
+    floatWrap.style.left = nx + "px";
+    floatWrap.style.top = ny + "px";
+    orbPos = { x: nx, y: ny };
+  });
+  handleEl.addEventListener("pointerup", e => {
+    if (!dragging) return;
+    dragging = false;
+    try { handleEl.releasePointerCapture(e.pointerId); } catch {}
+    if (moved) {
+      localStorage.setItem("lightcode4-orb-pos", JSON.stringify(orbPos));
+    } else if (onClick) {
+      onClick();
+    }
+  });
+}
+
+attachDraggable(lcOrbBtn, () => expandOverview());
+attachDraggable(lcPanelHandle, null);
+window.addEventListener("resize", clampFloatPosition);
+clampFloatPosition();
 
 /* Live Activity Panel (Commands, File edits, Searches, Hook checks — click to jump to step!) */
 let activityItems = [];
@@ -2645,8 +2860,10 @@ function updateCostAndContext() {
   document.getElementById("insCache").textContent = String(tab.cacheReadTokens);
   document.getElementById("insTok").textContent = tab.inputTokens + " / " + tab.outputTokens;
   document.getElementById("insTps").textContent = Math.round(tab.lastTps) + " tok/s";
-  const pct = Math.min(100, Math.round((totalTok / 32000) * 100));
+  const pct = Math.min(100, Math.round((totalTok / 200000) * 100));
   document.getElementById("ctxPct").textContent = pct + "%";
+  const orbB = document.getElementById("lcOrbBadge");
+  if (orbB) orbB.textContent = pct + "%";
   document.getElementById("ctxBar").style.width = pct + "%";
 }
 
@@ -3659,6 +3876,8 @@ async function loadRunOverview() {
   ]);
   if (ov && ov.breakdown) {
     document.getElementById("ctxPct").textContent = ov.percent + "%";
+    const orbBadge = document.getElementById("lcOrbBadge");
+    if (orbBadge) orbBadge.textContent = ov.percent + "%";
     document.getElementById("ctxUsedRatio").textContent = fmtK(ov.usedTokens) + " / " + fmtK(ov.maxContextTokens);
     document.getElementById("cbMsg").textContent = fmtK(ov.breakdown.messages);
     document.getElementById("cbTool").textContent = fmtK(ov.breakdown.tools);
@@ -3668,7 +3887,14 @@ async function loadRunOverview() {
     document.getElementById("cbFree").textContent = fmtK(ov.breakdown.free);
     document.getElementById("ctxCompactEta").textContent = "~" + ov.msgsUntilCompact + " until auto-compact";
     document.getElementById("ovBranch").textContent = ov.branch || "no git";
-    document.getElementById("ovOutputs").textContent = ov.outputs?.length ? ov.outputs.join(", ") : "none yet";
+    const outEl = document.getElementById("ovOutputs");
+    if (ov.outputs?.length) {
+      outEl.innerHTML = ov.outputs.map(f =>
+        '<button class="lc-chip" style="font-family:var(--mono);font-size:10.5px;padding:2px 7px" onclick="shrinkOverview();switchView(\'chat\');openDrawer(\'files\');openFile(' + JSON.stringify(f) + ')">' + esc(f) + '</button>'
+      ).join("");
+    } else {
+      outEl.textContent = "none yet";
+    }
     const total = ov.maxContextTokens || 200000;
     const seg = document.getElementById("ctxSegBar");
     seg.innerHTML =
@@ -4478,6 +4704,7 @@ window.addEventListener("keydown", e => {
     document.getElementById("chatFindBar").classList.remove("open");
     modelPopover.classList.remove("open");
     modelPopBtn.classList.remove("open");
+    if (floatWrap.classList.contains("expanded")) window.shrinkOverview();
     clearChatFindHighlights();
     slashMenuEl.classList.remove("open");
   }
