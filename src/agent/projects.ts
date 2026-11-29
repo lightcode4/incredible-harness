@@ -13,6 +13,10 @@ export interface HarnessProject {
   sessionIds: string[];
   /** When true, synced to git-tracked `.harness/team-projects/<slug>.json` for team sharing. */
   shared?: boolean;
+  /** Optional Team ID owning/collaborating on this project. */
+  teamId?: string;
+  /** Explicit member IDs collaborating on this project. */
+  memberIds?: string[];
   createdAt: number;
   updatedAt: number;
 }
@@ -61,6 +65,8 @@ export class ProjectStore {
         instructions: project.instructions,
         referenceFiles: project.referenceFiles,
         shared: true,
+        teamId: project.teamId,
+        memberIds: project.memberIds ?? [],
         updatedAt: project.updatedAt,
       };
       await writeFile(teamPath, JSON.stringify(teamPayload, null, 2) + "\n", "utf8");
@@ -89,6 +95,8 @@ export class ProjectStore {
               referenceFiles: parsed.referenceFiles ?? [],
               sessionIds: [],
               shared: true,
+              teamId: parsed.teamId,
+              memberIds: parsed.memberIds ?? [],
               createdAt: parsed.createdAt ?? Date.now(),
               updatedAt: parsed.updatedAt ?? Date.now(),
             });
@@ -114,6 +122,8 @@ export class ProjectStore {
     instructions?: string;
     referenceFiles?: string[];
     shared?: boolean;
+    teamId?: string;
+    memberIds?: string[];
   }): Promise<HarnessProject> {
     const all = await this.readAll();
     const now = Date.now();
@@ -124,7 +134,9 @@ export class ProjectStore {
       instructions: input.instructions ?? "",
       referenceFiles: Array.from(new Set(input.referenceFiles ?? [])),
       sessionIds: [],
-      shared: Boolean(input.shared),
+      shared: Boolean(input.shared || input.teamId || (input.memberIds && input.memberIds.length > 0)),
+      teamId: input.teamId || undefined,
+      memberIds: Array.from(new Set(input.memberIds ?? [])),
       createdAt: now,
       updatedAt: now,
     };
@@ -136,7 +148,9 @@ export class ProjectStore {
 
   async update(
     id: string,
-    patch: Partial<Pick<HarnessProject, "name" | "description" | "instructions" | "referenceFiles" | "shared">>,
+    patch: Partial<
+      Pick<HarnessProject, "name" | "description" | "instructions" | "referenceFiles" | "shared" | "teamId" | "memberIds">
+    >,
   ): Promise<HarnessProject | undefined> {
     const all = await this.readAll();
     let target = all.find((p) => p.id === id);
@@ -153,6 +167,9 @@ export class ProjectStore {
       target.referenceFiles = Array.from(new Set(patch.referenceFiles));
     }
     if (patch.shared !== undefined) target.shared = Boolean(patch.shared);
+    if (patch.teamId !== undefined) target.teamId = patch.teamId || undefined;
+    if (patch.memberIds !== undefined) target.memberIds = Array.from(new Set(patch.memberIds));
+    if (target.teamId || (target.memberIds && target.memberIds.length > 0)) target.shared = true;
     target.updatedAt = Date.now();
     await this.writeAll(all);
     await this.syncTeamFile(target);

@@ -120,6 +120,17 @@ export {
   type ShellRunResult,
 } from "./git.ts";
 export {
+  TeamStore,
+  getLocalLanAddresses,
+  type TeamRole,
+  type TeamMember,
+  type TeamGroup,
+  type TeamInvite,
+  type TeamMessage,
+  type TeamTask,
+  type TeamStateData,
+} from "./team.ts";
+export {
   runDefensiveSecurityAudit,
   DEFENSIVE_SECURITY_GUARD_INSTRUCTION,
   type FindingSeverity,

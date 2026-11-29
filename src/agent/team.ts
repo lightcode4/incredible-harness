@@ -1,0 +1,418 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+export type TeamRole = "owner" | "admin" | "member" | "viewer";
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  handle: string;
+  email?: string;
+  role: TeamRole;
+  color: string;
+  avatarUrl?: string;
+  joinedAt: number;
+}
+
+export interface TeamGroup {
+  id: string;
+  name: string;
+  description: string;
+  memberIds: string[];
+  projectIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TeamInvite {
+  token: string;
+  role: TeamRole;
+  teamId?: string;
+  projectId?: string;
+  createdBy: string;
+  createdAt: number;
+  expiresAt: number;
+  usedCount: number;
+}
+
+export interface TeamMessage {
+  id: string;
+  projectId: string; // "general" or project id
+  memberId: string;
+  authorName: string;
+  authorColor: string;
+  text: string;
+  kind: "chat" | "handoff" | "system";
+  createdAt: number;
+}
+
+export interface TeamTask {
+  id: string;
+  projectId: string; // "general" or project id
+  title: string;
+  assigneeId?: string;
+  status: "todo" | "in_progress" | "done";
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TeamStateData {
+  members: TeamMember[];
+  teams: TeamGroup[];
+  invites: TeamInvite[];
+  messages: TeamMessage[];
+  tasks: TeamTask[];
+}
+
+const AVATAR_PALETTE = [
+  "#8b6c35",
+  "#d97757",
+  "#10a37f",
+  "#6366f1",
+  "#0ea5e9",
+  "#a855f7",
+  "#e11d48",
+  "#ca8a04",
+];
+
+function pickColor(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return AVATAR_PALETTE[h % AVATAR_PALETTE.length]!;
+}
+
+function toHandle(name: string): string {
+  const clean = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "")
+    .slice(0, 18);
+  return clean || "member";
+}
+
+/**
+ * Multi-user Team, People, Invite Links, Shared Project Feed & Collaborative Tasks store.
+ * Persists cleanly in `<workspace>/.harness/team.json` for git & LAN collaboration.
+ */
+export class TeamStore {
+  private readonly filePath: string;
+
+  constructor(workspaceDir: string) {
+    this.filePath = path.join(path.resolve(workspaceDir), ".harness", "team.json");
+  }
+
+  private defaultOwner(): TeamMember {
+    let username = "Owner";
+    try {
+      username = os.userInfo().username || "Owner";
+    } catch {}
+    const display = username.charAt(0).toUpperCase() + username.slice(1);
+    return {
+      id: "mem_owner",
+      name: display,
+      handle: toHandle(username),
+      role: "owner",
+      color: "#8b6c35",
+      joinedAt: Date.now(),
+    };
+  }
+
+  async load(): Promise<TeamStateData> {
+    try {
+      const raw = await readFile(this.filePath, "utf8");
+      const parsed = JSON.parse(raw) as Partial<TeamStateData>;
+      const data: TeamStateData = {
+        members: Array.isArray(parsed.members) && parsed.members.length > 0 ? parsed.members : [this.defaultOwner()],
+        teams: Array.isArray(parsed.teams) ? parsed.teams : [],
+        invites: Array.isArray(parsed.invites) ? parsed.invites : [],
+        messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+        tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
+      };
+      return data;
+    } catch {
+      return {
+        members: [this.defaultOwner()],
+        teams: [],
+        invites: [],
+        messages: [],
+        tasks: [],
+      };
+    }
+  }
+
+  private async save(data: TeamStateData): Promise<void> {
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, JSON.stringify(data, null, 2) + "\n", "utf8");
+  }
+
+  async addMember(input: {
+    name: string;
+    email?: string;
+    handle?: string;
+    role?: TeamRole;
+    avatarUrl?: string;
+  }): Promise<TeamMember> {
+    const data = await this.load();
+    const name = input.name.trim() || "Teammate";
+    const member: TeamMember = {
+      id: `mem_${randomUUID().slice(0, 8)}`,
+      name,
+      handle: (input.handle?.trim() || toHandle(name)).replace(/^@/, ""),
+      email: input.email?.trim() || undefined,
+      role: input.role ?? "member",
+      color: pickColor(name + Date.now()),
+      avatarUrl: input.avatarUrl,
+      joinedAt: Date.now(),
+    };
+    data.members.push(member);
+    await this.save(data);
+    return member;
+  }
+
+  async updateMember(
+    id: string,
+    patch: Partial<Pick<TeamMember, "name" | "email" | "role" | "handle" | "avatarUrl">>,
+  ): Promise<TeamMember | undefined> {
+    const data = await this.load();
+    const target = data.members.find((m) => m.id === id);
+    if (!target) return undefined;
+    if (patch.name !== undefined && patch.name.trim()) target.name = patch.name.trim();
+    if (patch.email !== undefined) target.email = patch.email.trim() || undefined;
+    if (patch.handle !== undefined && patch.handle.trim()) target.handle = patch.handle.trim().replace(/^@/, "");
+    if (patch.role !== undefined) target.role = patch.role;
+    if (patch.avatarUrl !== undefined) target.avatarUrl = patch.avatarUrl;
+    await this.save(data);
+    return target;
+  }
+
+  async removeMember(id: string): Promise<boolean> {
+    const data = await this.load();
+    if (data.members.length <= 1) return false;
+    const before = data.members.length;
+    data.members = data.members.filter((m) => m.id !== id);
+    if (data.members.length === before) return false;
+    for (const t of data.teams) {
+      t.memberIds = t.memberIds.filter((mid) => mid !== id);
+    }
+    await this.save(data);
+    return true;
+  }
+
+  async createTeam(input: {
+    name: string;
+    description?: string;
+    memberIds?: string[];
+    projectIds?: string[];
+  }): Promise<TeamGroup> {
+    const data = await this.load();
+    const now = Date.now();
+    const team: TeamGroup = {
+      id: `team_${randomUUID().slice(0, 8)}`,
+      name: input.name.trim() || "New Team",
+      description: input.description?.trim() || "",
+      memberIds: Array.from(new Set(input.memberIds ?? [data.members[0]?.id].filter(Boolean) as string[])),
+      projectIds: Array.from(new Set(input.projectIds ?? [])),
+      createdAt: now,
+      updatedAt: now,
+    };
+    data.teams.unshift(team);
+    await this.save(data);
+    return team;
+  }
+
+  async updateTeam(
+    id: string,
+    patch: Partial<Pick<TeamGroup, "name" | "description" | "memberIds" | "projectIds">>,
+  ): Promise<TeamGroup | undefined> {
+    const data = await this.load();
+    const target = data.teams.find((t) => t.id === id);
+    if (!target) return undefined;
+    if (patch.name !== undefined && patch.name.trim()) target.name = patch.name.trim();
+    if (patch.description !== undefined) target.description = patch.description.trim();
+    if (patch.memberIds !== undefined) target.memberIds = Array.from(new Set(patch.memberIds));
+    if (patch.projectIds !== undefined) target.projectIds = Array.from(new Set(patch.projectIds));
+    target.updatedAt = Date.now();
+    await this.save(data);
+    return target;
+  }
+
+  async deleteTeam(id: string): Promise<boolean> {
+    const data = await this.load();
+    const next = data.teams.filter((t) => t.id !== id);
+    if (next.length === data.teams.length) return false;
+    data.teams = next;
+    await this.save(data);
+    return true;
+  }
+
+  async createInvite(input: {
+    role?: TeamRole;
+    teamId?: string;
+    projectId?: string;
+    createdBy?: string;
+    expiresInHours?: number;
+  }): Promise<TeamInvite> {
+    const data = await this.load();
+    const now = Date.now();
+    const hours = Math.min(720, Math.max(1, input.expiresInHours ?? 168));
+    const invite: TeamInvite = {
+      token: randomBytes(12).toString("base64url"),
+      role: input.role ?? "member",
+      teamId: input.teamId || undefined,
+      projectId: input.projectId || undefined,
+      createdBy: input.createdBy || data.members[0]?.id || "mem_owner",
+      createdAt: now,
+      expiresAt: now + hours * 3600_000,
+      usedCount: 0,
+    };
+    data.invites.unshift(invite);
+    data.invites = data.invites.slice(0, 30);
+    await this.save(data);
+    return invite;
+  }
+
+  async acceptInvite(input: {
+    token: string;
+    name: string;
+    email?: string;
+  }): Promise<{ ok: boolean; member?: TeamMember; invite?: TeamInvite; error?: string }> {
+    const data = await this.load();
+    const inv = data.invites.find((i) => i.token === input.token.trim());
+    if (!inv) return { ok: false, error: "Invite link not found or revoked." };
+    if (inv.expiresAt < Date.now()) return { ok: false, error: "Invite link has expired." };
+
+    const name = input.name.trim() || "Teammate";
+    const member: TeamMember = {
+      id: `mem_${randomUUID().slice(0, 8)}`,
+      name,
+      handle: toHandle(name),
+      email: input.email?.trim() || undefined,
+      role: inv.role,
+      color: pickColor(name + Date.now()),
+      joinedAt: Date.now(),
+    };
+    data.members.push(member);
+    inv.usedCount++;
+
+    if (inv.teamId) {
+      const team = data.teams.find((t) => t.id === inv.teamId);
+      if (team && !team.memberIds.includes(member.id)) {
+        team.memberIds.push(member.id);
+        team.updatedAt = Date.now();
+      }
+    }
+
+    data.messages.push({
+      id: `msg_${randomUUID().slice(0, 8)}`,
+      projectId: inv.projectId || "general",
+      memberId: member.id,
+      authorName: member.name,
+      authorColor: member.color,
+      text: `${member.name} joined the team as ${member.role}.`,
+      kind: "system",
+      createdAt: Date.now(),
+    });
+    if (data.messages.length > 300) data.messages = data.messages.slice(-300);
+
+    await this.save(data);
+    return { ok: true, member, invite: inv };
+  }
+
+  async revokeInvite(token: string): Promise<boolean> {
+    const data = await this.load();
+    const next = data.invites.filter((i) => i.token !== token);
+    if (next.length === data.invites.length) return false;
+    data.invites = next;
+    await this.save(data);
+    return true;
+  }
+
+  async postMessage(input: {
+    projectId?: string;
+    memberId?: string;
+    text: string;
+    kind?: TeamMessage["kind"];
+  }): Promise<TeamMessage> {
+    const data = await this.load();
+    const author =
+      data.members.find((m) => m.id === input.memberId) ?? data.members[0] ?? this.defaultOwner();
+    const msg: TeamMessage = {
+      id: `msg_${randomUUID().slice(0, 8)}`,
+      projectId: input.projectId?.trim() || "general",
+      memberId: author.id,
+      authorName: author.name,
+      authorColor: author.color,
+      text: input.text.trim(),
+      kind: input.kind ?? "chat",
+      createdAt: Date.now(),
+    };
+    data.messages.push(msg);
+    if (data.messages.length > 300) data.messages = data.messages.slice(-300);
+    await this.save(data);
+    return msg;
+  }
+
+  async addTask(input: {
+    projectId?: string;
+    title: string;
+    assigneeId?: string;
+    createdBy?: string;
+  }): Promise<TeamTask> {
+    const data = await this.load();
+    const now = Date.now();
+    const task: TeamTask = {
+      id: `tt_${randomUUID().slice(0, 8)}`,
+      projectId: input.projectId?.trim() || "general",
+      title: input.title.trim() || "Untitled task",
+      assigneeId: input.assigneeId || undefined,
+      status: "todo",
+      createdBy: input.createdBy || data.members[0]?.id || "mem_owner",
+      createdAt: now,
+      updatedAt: now,
+    };
+    data.tasks.unshift(task);
+    await this.save(data);
+    return task;
+  }
+
+  async updateTask(
+    id: string,
+    patch: Partial<Pick<TeamTask, "title" | "assigneeId" | "status" | "projectId">>,
+  ): Promise<TeamTask | undefined> {
+    const data = await this.load();
+    const target = data.tasks.find((t) => t.id === id);
+    if (!target) return undefined;
+    if (patch.title !== undefined && patch.title.trim()) target.title = patch.title.trim();
+    if (patch.assigneeId !== undefined) target.assigneeId = patch.assigneeId || undefined;
+    if (patch.status !== undefined) target.status = patch.status;
+    if (patch.projectId !== undefined) target.projectId = patch.projectId || "general";
+    target.updatedAt = Date.now();
+    await this.save(data);
+    return target;
+  }
+
+  async deleteTask(id: string): Promise<boolean> {
+    const data = await this.load();
+    const next = data.tasks.filter((t) => t.id !== id);
+    if (next.length === data.tasks.length) return false;
+    data.tasks = next;
+    await this.save(data);
+    return true;
+  }
+}
+
+/** Return non-internal IPv4 LAN addresses so teammates on the same Wi-Fi/VPN can open invite links. */
+export function getLocalLanAddresses(): string[] {
+  const out: string[] = [];
+  const ifaces = os.networkInterfaces();
+  for (const list of Object.values(ifaces)) {
+    for (const addr of list ?? []) {
+      if (addr.family === "IPv4" && !addr.internal) {
+        out.push(addr.address);
+      }
+    }
+  }
+  return out;
+}

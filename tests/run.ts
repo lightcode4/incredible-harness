@@ -27,6 +27,7 @@ import {
   SessionStore,
   SwarmCoordinator,
   TaskTracker,
+  TeamStore,
   TestHarness,
   ToolRegistry,
   UsageTracker,
@@ -1497,6 +1498,54 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(report.hygieneChecks.every((h) => h.passed)).toBe(true);
         },
       );
+    });
+
+    test("TeamStore adds people, organizes teams, accepts invite links, posts shared messages & tracks team tasks", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const teamStore = new TeamStore(dir);
+        const projects = new ProjectStore(dir);
+
+        const maya = await teamStore.addMember({ name: "Maya Chen", email: "maya@team.dev", role: "admin" });
+        const team = await teamStore.createTeam({
+          name: "Core Platform",
+          description: "API & UI",
+          memberIds: [maya.id],
+        });
+        const proj = await projects.create({
+          name: "Checkout v2",
+          shared: true,
+          teamId: team.id,
+          memberIds: [maya.id],
+        });
+        await teamStore.updateTeam(team.id, { projectIds: [proj.id] });
+
+        const inv = await teamStore.createInvite({ role: "member", teamId: team.id, projectId: proj.id });
+        const joined = await teamStore.acceptInvite({ token: inv.token, name: "Alex Rivera", email: "alex@team.dev" });
+        expect(joined.ok).toBe(true);
+        expect(joined.member?.name).toBe("Alex Rivera");
+
+        const msg = await teamStore.postMessage({
+          projectId: proj.id,
+          memberId: joined.member?.id,
+          text: "Picking up the payment webhook handler.",
+          kind: "handoff",
+        });
+        expect(msg.authorName).toBe("Alex Rivera");
+
+        const task = await teamStore.addTask({
+          projectId: proj.id,
+          title: "Verify webhook retries",
+          assigneeId: joined.member?.id,
+        });
+        const updatedTask = await teamStore.updateTask(task.id, { status: "done" });
+        expect(updatedTask?.status).toBe("done");
+
+        const loaded = await teamStore.load();
+        const updatedTeam = loaded.teams.find((t) => t.id === team.id);
+        expect(updatedTeam?.memberIds).toContain(joined.member?.id ?? "");
+        expect(updatedTeam?.projectIds).toContain(proj.id);
+        expect(loaded.messages.length).toBeGreaterThan(1);
+      });
     });
   });
 

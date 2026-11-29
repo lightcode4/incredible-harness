@@ -36,6 +36,7 @@ import {
   SessionStore,
   SwarmCoordinator,
   TaskTracker,
+  TeamStore,
   ToolRegistry,
   UsageTracker,
   applySelectedDiffHunks,
@@ -62,6 +63,7 @@ import {
   generateAiCommitMessage,
   getGitDiff,
   getGitStatus,
+  getLocalLanAddresses,
   getLspStatus,
   gitCommit,
   gitCreateBranch,
@@ -355,11 +357,50 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   let checkpoints = new CheckpointManager(workspaceDir);
   let memoryStore = new MemoryStore(workspaceDir);
   let projectStore = new ProjectStore(workspaceDir);
+  let teamStore = new TeamStore(workspaceDir);
   let usageTracker = new UsageTracker(workspaceDir);
   let codeIndex = new CodebaseIndex(workspaceDir);
   const lspManager = new LspManager(workspaceDir);
   const providerKeys = new ProviderKeyStore();
   const githubAuth = new GitHubAuthStore();
+  const teamClients = new Set<ServerResponse>();
+  const teamPresence = new Map<
+    string,
+    { memberId: string; name: string; color: string; activeProjectId?: string; activeView?: string; lastSeen: number }
+  >();
+  const broadcastTeam = (ev: unknown): void => {
+    const payload = `data: ${JSON.stringify(ev)}\n\n`;
+    for (const client of teamClients) {
+      if (client.writableEnded) {
+        teamClients.delete(client);
+      } else {
+        client.write(payload);
+      }
+    }
+  };
+  const getOnlineMembers = (): Array<{
+    memberId: string;
+    name: string;
+    color: string;
+    activeProjectId?: string;
+    activeView?: string;
+    lastSeen: number;
+  }> => {
+    const cutoff = Date.now() - 45_000;
+    const active: Array<{
+      memberId: string;
+      name: string;
+      color: string;
+      activeProjectId?: string;
+      activeView?: string;
+      lastSeen: number;
+    }> = [];
+    for (const [k, v] of teamPresence.entries()) {
+      if (v.lastSeen < cutoff) teamPresence.delete(k);
+      else active.push(v);
+    }
+    return active;
+  };
   const sessionChangedFiles = new Map<string, Set<string>>();
   const publishedArtifacts = new Map<string, { title: string; kind: string; content: string; createdAt: number }>();
   const extQueue: Array<{ id: string; action: string; url?: string; selector?: string; text?: string }> = [];
@@ -439,6 +480,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     checkpoints = new CheckpointManager(workspaceDir);
     memoryStore = new MemoryStore(workspaceDir);
     projectStore = new ProjectStore(workspaceDir);
+    teamStore = new TeamStore(workspaceDir);
     usageTracker = new UsageTracker(workspaceDir);
     codeIndex = new CodebaseIndex(workspaceDir);
     lspManager.setWorkspace(workspaceDir);
@@ -909,8 +951,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           instructions?: string;
           referenceFiles?: string[];
           shared?: boolean;
+          teamId?: string;
+          memberIds?: string[];
         }>(req);
         const project = await projectStore.create(body);
+        broadcastTeam({ type: "team_updated" });
         sendJson(res, 200, { project, projects: await projectStore.list() });
         return;
       }
@@ -951,9 +996,241 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           instructions?: string;
           referenceFiles?: string[];
           shared?: boolean;
+          teamId?: string;
+          memberIds?: string[];
         }>(req);
         const project = await projectStore.update(id, body);
+        broadcastTeam({ type: "team_updated" });
         sendJson(res, 200, { project, projects: await projectStore.list() });
+        return;
+      }
+
+      /* Multi-User Team, People, Invites, Live Presence, Shared Feed & Collaborative Tasks */
+      if (req.method === "GET" && url.pathname === "/api/team/events") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        teamClients.add(res);
+        res.write(`data: ${JSON.stringify({ type: "presence", online: getOnlineMembers() })}\n\n`);
+        req.on("close", () => teamClients.delete(res));
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/team") {
+        const stateData = await teamStore.load();
+        const lanIps = getLocalLanAddresses();
+        const actualPort = (() => {
+          const addr = server.address();
+          return addr && typeof addr === "object" ? addr.port : port;
+        })();
+        sendJson(res, 200, {
+          ...stateData,
+          online: getOnlineMembers(),
+          lanUrls: lanIps.map((ip) => `http://${ip}:${actualPort}`),
+          localUrl: `http://127.0.0.1:${actualPort}`,
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/team/presence") {
+        const body = await readJsonBody<{
+          memberId?: string;
+          activeProjectId?: string;
+          activeView?: string;
+        }>(req);
+        const stateData = await teamStore.load();
+        const member =
+          stateData.members.find((m) => m.id === body.memberId) ?? stateData.members[0];
+        if (member) {
+          teamPresence.set(member.id, {
+            memberId: member.id,
+            name: member.name,
+            color: member.color,
+            activeProjectId: body.activeProjectId || undefined,
+            activeView: body.activeView || undefined,
+            lastSeen: Date.now(),
+          });
+          broadcastTeam({ type: "presence", online: getOnlineMembers() });
+        }
+        sendJson(res, 200, { ok: true, online: getOnlineMembers() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/team/members") {
+        const body = await readJsonBody<{
+          name: string;
+          email?: string;
+          handle?: string;
+          role?: "owner" | "admin" | "member" | "viewer";
+        }>(req);
+        const member = await teamStore.addMember(body);
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: true, member, ...(await teamStore.load()) });
+        return;
+      }
+
+      if (req.method === "PATCH" && url.pathname.startsWith("/api/team/members/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/team/members/".length));
+        const body = await readJsonBody<{
+          name?: string;
+          email?: string;
+          handle?: string;
+          role?: "owner" | "admin" | "member" | "viewer";
+        }>(req);
+        const member = await teamStore.updateMember(id, body);
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: Boolean(member), member, ...(await teamStore.load()) });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/team/members/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/team/members/".length));
+        const removed = await teamStore.removeMember(id);
+        teamPresence.delete(id);
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: removed, ...(await teamStore.load()) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/team/groups") {
+        const body = await readJsonBody<{
+          name: string;
+          description?: string;
+          memberIds?: string[];
+          projectIds?: string[];
+        }>(req);
+        const team = await teamStore.createTeam(body);
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: true, team, ...(await teamStore.load()) });
+        return;
+      }
+
+      if (req.method === "PATCH" && url.pathname.startsWith("/api/team/groups/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/team/groups/".length));
+        const body = await readJsonBody<{
+          name?: string;
+          description?: string;
+          memberIds?: string[];
+          projectIds?: string[];
+        }>(req);
+        const team = await teamStore.updateTeam(id, body);
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: Boolean(team), team, ...(await teamStore.load()) });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/team/groups/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/team/groups/".length));
+        const deleted = await teamStore.deleteTeam(id);
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: deleted, ...(await teamStore.load()) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/team/invites") {
+        const body = await readJsonBody<{
+          role?: "owner" | "admin" | "member" | "viewer";
+          teamId?: string;
+          projectId?: string;
+          createdBy?: string;
+          expiresInHours?: number;
+        }>(req);
+        const invite = await teamStore.createInvite(body);
+        const actualPort = (() => {
+          const addr = server.address();
+          return addr && typeof addr === "object" ? addr.port : port;
+        })();
+        const lanIps = getLocalLanAddresses();
+        const inviteUrl = `http://127.0.0.1:${actualPort}/?invite=${encodeURIComponent(invite.token)}`;
+        const lanInviteUrls = lanIps.map(
+          (ip) => `http://${ip}:${actualPort}/?invite=${encodeURIComponent(invite.token)}`,
+        );
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, {
+          ok: true,
+          invite,
+          inviteUrl,
+          lanInviteUrls,
+          ...(await teamStore.load()),
+        });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/team/invites/")) {
+        const token = decodeURIComponent(url.pathname.slice("/api/team/invites/".length));
+        const revoked = await teamStore.revokeInvite(token);
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: revoked, ...(await teamStore.load()) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/team/join") {
+        const body = await readJsonBody<{ token: string; name: string; email?: string }>(req);
+        const joined = await teamStore.acceptInvite(body);
+        if (joined.ok && joined.member) {
+          teamPresence.set(joined.member.id, {
+            memberId: joined.member.id,
+            name: joined.member.name,
+            color: joined.member.color,
+            lastSeen: Date.now(),
+          });
+          broadcastTeam({ type: "member_joined", member: joined.member, online: getOnlineMembers() });
+        }
+        sendJson(res, 200, { ...joined, ...(await teamStore.load()) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/team/messages") {
+        const body = await readJsonBody<{
+          projectId?: string;
+          memberId?: string;
+          text: string;
+          kind?: "chat" | "handoff" | "system";
+        }>(req);
+        if (!body.text?.trim()) {
+          sendJson(res, 400, { ok: false, error: "Message text is required" });
+          return;
+        }
+        const message = await teamStore.postMessage(body);
+        broadcastTeam({ type: "message", message });
+        sendJson(res, 200, { ok: true, message });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/team/tasks") {
+        const body = await readJsonBody<{
+          projectId?: string;
+          title: string;
+          assigneeId?: string;
+          createdBy?: string;
+        }>(req);
+        const task = await teamStore.addTask(body);
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: true, task, ...(await teamStore.load()) });
+        return;
+      }
+
+      if (req.method === "PATCH" && url.pathname.startsWith("/api/team/tasks/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/team/tasks/".length));
+        const body = await readJsonBody<{
+          title?: string;
+          assigneeId?: string;
+          status?: "todo" | "in_progress" | "done";
+          projectId?: string;
+        }>(req);
+        const task = await teamStore.updateTask(id, body);
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: Boolean(task), task, ...(await teamStore.load()) });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/team/tasks/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/team/tasks/".length));
+        const deleted = await teamStore.deleteTask(id);
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: deleted, ...(await teamStore.load()) });
         return;
       }
 
