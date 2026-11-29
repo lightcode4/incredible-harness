@@ -3332,8 +3332,10 @@ document.querySelectorAll(".sb-btn[data-view]").forEach(b => b.onclick = () => s
 
 /* Right Contextual Drawer (Files | Activity | Artifacts | Terminal | Browser) */
 let activeDrawerPane = null;
+let drawerOpenedAt = 0;
 function openDrawer(pane) {
   if (pane === "inspector") { expandOverview(); return; }
+  drawerOpenedAt = Date.now();
   activeDrawerPane = pane;
   const d = document.getElementById("rightDrawer");
   d.classList.add("open");
@@ -3412,7 +3414,9 @@ function clampFloatPosition() {
 let overviewDragging = false;
 let overviewLeaveTimer = null;
 
+let overviewExpandedAt = 0;
 function expandOverview() {
+  overviewExpandedAt = Date.now();
   clearTimeout(overviewLeaveTimer);
   floatWrap.classList.add("expanded");
   document.getElementById("openInspectorBtn")?.classList.add("active");
@@ -5810,22 +5814,34 @@ const LOCAL_DRIVE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentCol
 const PV_CHEV_SVG = '<svg class="pv-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
 
 let expandedProviderId = null;
+let providerOpenedAt = 0;
+const pendingProviderDrafts = {};
+const savedProviderNotice = {};
 
 window.toggleApiProviderRow = id => {
   expandedProviderId = expandedProviderId === id ? null : id;
+  if (expandedProviderId) providerOpenedAt = Date.now();
   document.querySelectorAll("#apiProvidersGrid .pv-row").forEach(r => {
     r.classList.toggle("open", r.dataset.pid === expandedProviderId);
   });
+};
+
+window.closeExpandedProviderRow = () => {
+  if (!expandedProviderId) return;
+  expandedProviderId = null;
+  document.querySelectorAll("#apiProvidersGrid .pv-row.open").forEach(r => r.classList.remove("open"));
 };
 
 window.filterProviderModels = (id, q) => {
   const row = document.querySelector('#apiProvidersGrid .pv-row[data-pid="' + CSS.escape(id) + '"]');
   if (!row) return;
   const p = apiProvidersCache.find(x => x.id === id);
+  const draft = pendingProviderDrafts[id];
   const box = row.querySelector(".pv-models");
   if (!p || !box) return;
+  const sourceModels = (draft && Array.isArray(draft.models) && draft.models.length) ? draft.models : (p.models || []);
   const needle = (q || "").trim().toLowerCase();
-  const list = (p.models || []).filter(m => !needle || m.toLowerCase().includes(needle)).slice(0, 48);
+  const list = sourceModels.filter(m => !needle || m.toLowerCase().includes(needle)).slice(0, 48);
   box.innerHTML = list.map(m =>
     '<button type="button" class="pv-chip" onclick="selectModelChoice(' + jarg(p.id) + ',' + jarg(m) + ',\'\')">' + esc(m) + '</button>'
   ).join("") || '<span style="font-size:11px;color:var(--text-3)">No models matching "' + esc(q) + '".</span>';
@@ -5837,18 +5853,49 @@ function renderApiProviders(providers) {
   if (!el) return;
   el.innerHTML = apiProvidersCache.map(p => {
     const isOpen = expandedProviderId === p.id;
-    let hostLabel = p.baseUrl;
-    try { hostLabel = new URL(p.baseUrl).host; } catch {}
-    const dotClass = p.lastStatus === "connected" ? "ok" : p.lastStatus === "error" ? "err" : p.hasKey ? "saved" : "";
-    const statusText = p.lastStatus === "connected"
-      ? "Connected · " + (p.models?.length || 0)
-      : p.lastStatus === "error"
-        ? "Error"
-        : p.hasKey
-          ? "Key saved"
-          : "Add key";
-    const models = p.models || [];
+    const draft = pendingProviderDrafts[p.id];
+    const notice = savedProviderNotice[p.id];
+    const effectiveUrl = (draft && draft.baseUrl !== undefined) ? draft.baseUrl : p.baseUrl;
+    let hostLabel = effectiveUrl;
+    try { hostLabel = new URL(effectiveUrl).host; } catch {}
+    const models = (draft && Array.isArray(draft.models) && draft.models.length) ? draft.models : (p.models || []);
+    const hasPendingSave = Boolean(draft && draft.ok);
+    const dotClass = hasPendingSave
+      ? "saved"
+      : (draft && draft.error)
+        ? "err"
+        : p.lastStatus === "connected"
+          ? "ok"
+          : p.lastStatus === "error"
+            ? "err"
+            : p.hasKey
+              ? "saved"
+              : "";
+    const statusText = hasPendingSave
+      ? "Tested · " + models.length + " (unsaved)"
+      : (draft && draft.error)
+        ? "Test failed"
+        : p.lastStatus === "connected"
+          ? "Connected · " + (p.models?.length || 0)
+          : p.lastStatus === "error"
+            ? "Error"
+            : p.hasKey
+              ? "Key saved"
+              : "Add key";
     const shownModels = models.slice(0, 24);
+    const draftKeyVal = draft && draft.apiKey ? draft.apiKey : "";
+    const statusMsgHtml = hasPendingSave
+      ? '<div class="pv-msg" style="font-size:11.5px;color:var(--green);font-weight:500">✓ Connected in ' + draft.latencyMs + 'ms · Fetched ' + models.length + ' live models — click Save to keep.</div>'
+      : (draft && draft.error)
+        ? '<div class="pv-msg" style="font-size:11.5px;color:var(--red);word-break:break-word">✕ ' + esc(draft.error) + '</div>'
+        : notice
+          ? '<div class="pv-msg" style="font-size:11.5px;color:' + (notice.isErr ? 'var(--red)' : 'var(--green)') + ';font-weight:500">' + esc(notice.text) + '</div>'
+          : (p.lastError
+            ? '<div class="pv-msg" style="font-size:11px;color:var(--red);word-break:break-word">' + esc(p.lastError) + '</div>'
+            : '<div class="pv-msg" style="font-size:11px;color:var(--text-2)"></div>');
+    const testBtnCls = hasPendingSave ? "btn" : "btn primary";
+    const saveBtnCls = hasPendingSave ? "btn primary" : "btn";
+    const saveBtnLabel = hasPendingSave ? ("Save (" + models.length + " models)") : "Save";
     return '<div class="pv-row' + (isOpen ? ' open' : '') + '" data-pid="' + esc(p.id) + '">' +
       '<div class="pv-head" onclick="toggleApiProviderRow(' + jarg(p.id) + ')">' +
         '<div class="pv-left">' +
@@ -5865,15 +5912,14 @@ function renderApiProviders(providers) {
       '</div>' +
       '<div class="pv-drawer">' +
         (p.id === "custom"
-          ? '<input class="inp mono pv-url" value="' + esc(p.baseUrl) + '" placeholder="https://your-endpoint/v1" style="padding:5px 9px;font-size:11.5px" />'
+          ? '<input class="inp mono pv-url" value="' + esc(effectiveUrl) + '" placeholder="https://your-endpoint/v1" style="padding:5px 9px;font-size:11.5px" />'
           : '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">Automatic endpoint: ' + esc(p.baseUrl) + '</div>') +
         '<div class="pv-form">' +
-          '<input class="inp mono pv-key" type="password" placeholder="' + esc(p.hasKey ? ("Saved (" + p.keyHint + ") — paste new key to replace") : ("Paste API key (" + p.keyPlaceholder + ")")) + '" />' +
-          '<button type="button" class="btn primary" style="padding:5px 11px;font-size:11.5px" onclick="testApiProvider(' + jarg(p.id) + ',this)">Test &amp; Fetch</button>' +
-          '<button type="button" class="btn" style="padding:5px 10px;font-size:11.5px" onclick="saveApiProvider(' + jarg(p.id) + ',this)">Save</button>' +
+          '<input class="inp mono pv-key" type="password" value="' + esc(draftKeyVal) + '" placeholder="' + esc(p.hasKey ? ("Saved (" + p.keyHint + ") — paste new key to replace") : ("Paste API key (" + p.keyPlaceholder + ")")) + '" onkeydown="if(event.key===\'Enter\'){event.preventDefault();this.closest(\'.pv-form\').querySelector(\'.pv-test-btn\')?.click();}" />' +
+          '<button type="button" class="' + testBtnCls + ' pv-test-btn" style="padding:5px 11px;font-size:11.5px" onclick="testApiProvider(' + jarg(p.id) + ',this)">Test &amp; Fetch</button>' +
+          '<button type="button" class="' + saveBtnCls + ' pv-save-btn" style="padding:5px 11px;font-size:11.5px" onclick="saveApiProvider(' + jarg(p.id) + ',this)">' + saveBtnLabel + '</button>' +
         '</div>' +
-        (p.lastError ? '<div style="font-size:11px;color:var(--red);word-break:break-word">' + esc(p.lastError) + '</div>' : '') +
-        '<div class="pv-msg" style="font-size:11px;color:var(--text-2)"></div>' +
+        statusMsgHtml +
         (models.length > 8 ? '<input class="inp" placeholder="Filter ' + models.length + ' ' + esc(p.name) + ' models..." style="padding:4px 9px;font-size:11.5px;max-width:300px" oninput="filterProviderModels(' + jarg(p.id) + ',this.value)" />' : '') +
         (shownModels.length
           ? '<div class="pv-models">' +
@@ -5888,35 +5934,104 @@ function renderApiProviders(providers) {
 
 window.saveApiProvider = async (id, btn) => {
   const row = btn.closest(".pv-row");
-  const apiKey = row.querySelector(".pv-key")?.value || "";
+  const draft = pendingProviderDrafts[id];
+  const cur = apiProvidersCache.find(x => x.id === id);
+  const typedKey = (row.querySelector(".pv-key")?.value || "").trim();
+  const apiKey = typedKey || (draft && draft.apiKey ? draft.apiKey : "");
   const baseUrl = row.querySelector(".pv-url")?.value;
+  if (!apiKey && !cur?.hasKey && id !== "custom") {
+    savedProviderNotice[id] = { text: "Paste your API key first (or click Test & Fetch).", isErr: true };
+    expandedProviderId = id;
+    renderApiProviders(apiProvidersCache);
+    return;
+  }
   expandedProviderId = id;
-  const r = await fetch("/api/providers/save", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id, apiKey, baseUrl }),
-  }).then(x => x.json());
-  if (r.providers) {
-    renderApiProviders(r.providers);
-    loadModels();
+  btn.disabled = true;
+  btn.textContent = "Saving...";
+  try {
+    const payload = {
+      id,
+      apiKey: apiKey || undefined,
+      baseUrl,
+      models: (draft && draft.ok && Array.isArray(draft.models) && draft.models.length) ? draft.models : undefined,
+      lastStatus: (draft && draft.ok) ? "connected" : undefined,
+    };
+    const r = await fetch("/api/providers/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).then(x => x.json());
+    if (r.ok && r.providers) {
+      const savedCount = payload.models?.length || r.provider?.models?.length || 0;
+      delete pendingProviderDrafts[id];
+      savedProviderNotice[id] = {
+        text: payload.models?.length
+          ? ("✓ Saved key & " + savedCount + " live models! Ready to chat.")
+          : "✓ Saved! Click Test & Fetch anytime to load live models.",
+        isErr: false,
+      };
+      renderApiProviders(r.providers);
+      loadModels();
+    } else {
+      savedProviderNotice[id] = { text: r.error || "Could not save provider settings.", isErr: true };
+      renderApiProviders(apiProvidersCache);
+    }
+  } catch (err) {
+    savedProviderNotice[id] = { text: "Save failed: " + String(err), isErr: true };
+    renderApiProviders(apiProvidersCache);
   }
 };
 
 window.testApiProvider = async (id, btn) => {
   const row = btn.closest(".pv-row");
-  const apiKey = row.querySelector(".pv-key")?.value || "";
+  const apiKey = (row.querySelector(".pv-key")?.value || "").trim();
   const baseUrl = row.querySelector(".pv-url")?.value;
   const msgEl = row.querySelector(".pv-msg");
   expandedProviderId = id;
-  btn.disabled = true; btn.textContent = "Testing...";
-  if (msgEl) msgEl.textContent = "Connecting & fetching live models...";
-  const r = await fetch("/api/providers/test", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id, apiKey: apiKey || undefined, baseUrl }),
-  }).then(x => x.json());
-  if (r.providers) renderApiProviders(r.providers);
-  loadModels();
+  delete savedProviderNotice[id];
+  btn.disabled = true;
+  btn.textContent = "Testing...";
+  if (msgEl) {
+    msgEl.style.color = "var(--text-2)";
+    msgEl.textContent = "Testing key & fetching live models...";
+  }
+  try {
+    const r = await fetch("/api/providers/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, apiKey: apiKey || undefined, baseUrl, persist: false }),
+    }).then(x => x.json());
+    if (r.ok) {
+      pendingProviderDrafts[id] = {
+        apiKey,
+        baseUrl,
+        models: r.models || [],
+        latencyMs: r.latencyMs || 0,
+        ok: true,
+        error: "",
+      };
+    } else {
+      pendingProviderDrafts[id] = {
+        apiKey,
+        baseUrl,
+        models: [],
+        latencyMs: r.latencyMs || 0,
+        ok: false,
+        error: r.error || "Connection failed.",
+      };
+    }
+    renderApiProviders(r.providers || apiProvidersCache);
+  } catch (err) {
+    pendingProviderDrafts[id] = {
+      apiKey,
+      baseUrl,
+      models: [],
+      latencyMs: 0,
+      ok: false,
+      error: "Request failed: " + String(err),
+    };
+    renderApiProviders(apiProvidersCache);
+  }
 };
 
 function showLocalPathStatus(msg, isErr) {
@@ -6659,20 +6774,77 @@ window.addEventListener("keydown", e => {
     if (tab.streaming) {
       fetch("/api/chat/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: tab.id }) });
     }
-    document.getElementById("palBg").classList.remove("open");
-    document.getElementById("wsBg").classList.remove("open");
-    document.getElementById("helpBg").classList.remove("open");
+    const hadOpenOverlay = Boolean(
+      document.querySelector(".modal-bg.open") ||
+      expandedProviderId ||
+      document.getElementById("rightDrawer")?.classList.contains("open") ||
+      floatWrap.classList.contains("expanded") ||
+      modelPopover.classList.contains("open") ||
+      document.getElementById("chatFindBar")?.classList.contains("open") ||
+      slashMenuEl.classList.contains("open")
+    );
+    document.querySelectorAll(".modal-bg.open").forEach(m => m.classList.remove("open"));
     document.getElementById("openHelpBtn").classList.remove("active");
-    document.getElementById("projBg").classList.remove("open");
-    document.getElementById("quickBg").classList.remove("open");
-    document.getElementById("ghModalBg").classList.remove("open");
-    document.getElementById("welcomeBg").classList.remove("open");
-    document.getElementById("joinInviteBg").classList.remove("open");
     document.getElementById("chatFindBar").classList.remove("open");
     modelPopover.classList.remove("open");
     modelPopBtn.classList.remove("open");
+    if (expandedProviderId) window.closeExpandedProviderRow();
+    if (document.getElementById("rightDrawer")?.classList.contains("open")) closeDrawer();
     if (floatWrap.classList.contains("expanded")) window.shrinkOverview();
     clearChatFindHighlights();
+    slashMenuEl.classList.remove("open");
+    // If no popup/drawer/setting row was open and user is inside a settings view, return to Chat
+    if (!hadOpenOverlay && !document.getElementById("view-chat")?.classList.contains("active")) {
+      switchView("chat");
+    }
+  }
+});
+
+/* Universal click-anywhere-outside to exit open settings, drawers, modals & popovers */
+document.querySelectorAll(".modal-bg").forEach(bg => {
+  bg.addEventListener("click", e => {
+    if (e.target === bg) {
+      bg.classList.remove("open");
+      if (bg.id === "helpBg") document.getElementById("openHelpBtn")?.classList.remove("active");
+      if (bg.id === "welcomeBg") finishWelcomeWizard();
+    }
+  });
+});
+
+document.addEventListener("click", e => {
+  const target = e.target;
+  if (!(target instanceof Element) || !target.isConnected) return;
+  const now = Date.now();
+
+  // 1. Click anywhere outside an expanded API provider setting drawer (e.g. OpenRouter) -> close it
+  if (expandedProviderId && (now - providerOpenedAt > 80) && !target.closest("#apiProvidersGrid .pv-row")) {
+    window.closeExpandedProviderRow();
+  }
+
+  // 2. Click anywhere outside the slide-over Right Drawer -> close it
+  const drawerEl = document.getElementById("rightDrawer");
+  if (
+    drawerEl &&
+    drawerEl.classList.contains("open") &&
+    (now - drawerOpenedAt > 80) &&
+    !target.closest("#rightDrawer") &&
+    !target.closest("#openFilesBtn, #openActivityBtn, #openArtifactBtn, #openTerminalBtn, #openPreviewBtn, #bgTrayBtn, [data-dp]")
+  ) {
+    closeDrawer();
+  }
+
+  // 3. Click anywhere outside the expanded Floating Overview panel -> shrink it
+  if (
+    floatWrap.classList.contains("expanded") &&
+    (now - overviewExpandedAt > 80) &&
+    !target.closest("#floatingOverview") &&
+    !target.closest("#openInspectorBtn, #costTrayBtn")
+  ) {
+    window.shrinkOverview();
+  }
+
+  // 4. Click outside slash command menu -> close it
+  if (slashMenuEl.classList.contains("open") && !target.closest("#slashMenu, #prompt")) {
     slashMenuEl.classList.remove("open");
   }
 });

@@ -1983,6 +1983,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           apiKey?: string;
           baseUrl?: string;
           clearKey?: boolean;
+          models?: string[];
+          lastStatus?: "connected" | "error";
+          lastTestedAt?: number;
+          lastError?: string;
         }>(req);
         const provider = await providerKeys.saveProvider(body.id, body);
         sendJson(res, 200, { ok: true, provider, providers: await providerKeys.listPublic() });
@@ -1994,6 +1998,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           id: ApiProviderId;
           apiKey?: string;
           baseUrl?: string;
+          persist?: boolean;
         }>(req);
         const result = await providerKeys.testAndFetchModels(body.id, body);
         sendJson(res, 200, { ...result, providers: await providerKeys.listPublic() });

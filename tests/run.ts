@@ -1398,8 +1398,10 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(initial.some((p) => p.id === "anthropic" && p.defaultBaseUrl === "https://api.anthropic.com/v1")).toBe(true);
         expect(initial.some((p) => p.id === "openrouter" && p.defaultBaseUrl === "https://openrouter.ai/api/v1")).toBe(true);
 
-        const tested = await store.testAndFetchModels("openrouter", {
+        // Step 1: Test & Fetch with persist: false fetches models without writing to disk yet
+        const dryTest = await store.testAndFetchModels("openrouter", {
           apiKey: "sk-or-v1-testsecret1234",
+          persist: false,
           fetchImpl: async (url) => {
             expect(String(url)).toBe("https://openrouter.ai/api/v1/models");
             return new Response(
@@ -1410,11 +1412,20 @@ export async function runAllTests(filter?: string): Promise<number> {
             );
           },
         });
-        expect(tested.ok).toBe(true);
-        expect(tested.models).toContain("anthropic/claude-sonnet-4");
-        expect(tested.provider.hasKey).toBe(true);
-        expect(tested.provider.keyHint).toContain("••••");
-        expect(tested.provider.lastStatus).toBe("connected");
+        expect(dryTest.ok).toBe(true);
+        expect(dryTest.models).toContain("anthropic/claude-sonnet-4");
+        expect(dryTest.provider.hasKey).toBe(false);
+
+        // Step 2: Explicit Save persists the tested key & fetched models
+        const saved = await store.saveProvider("openrouter", {
+          apiKey: "sk-or-v1-testsecret1234",
+          models: dryTest.models,
+          lastStatus: "connected",
+        });
+        expect(saved.hasKey).toBe(true);
+        expect(saved.keyHint).toContain("••••");
+        expect(saved.lastStatus).toBe("connected");
+        expect(saved.models).toContain("anthropic/claude-sonnet-4");
       });
     });
 

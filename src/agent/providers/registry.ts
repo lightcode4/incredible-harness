@@ -233,7 +233,15 @@ export class ProviderKeyStore {
 
   async saveProvider(
     id: ApiProviderId,
-    patch: { apiKey?: string; baseUrl?: string; clearKey?: boolean },
+    patch: {
+      apiKey?: string;
+      baseUrl?: string;
+      clearKey?: boolean;
+      models?: string[];
+      lastStatus?: "connected" | "error";
+      lastTestedAt?: number;
+      lastError?: string;
+    },
   ): Promise<ProviderPublicState> {
     const preset = this.getPreset(id);
     if (!preset) throw new Error(`Unknown API provider: ${id}`);
@@ -244,11 +252,24 @@ export class ProviderKeyStore {
       delete next.apiKey;
       next.lastStatus = undefined;
       next.lastError = undefined;
+      next.models = undefined;
     } else if (patch.apiKey !== undefined && patch.apiKey.trim()) {
       next.apiKey = patch.apiKey.trim();
     }
     if (patch.baseUrl !== undefined) {
       next.baseUrl = patch.baseUrl.trim() || undefined;
+    }
+    if (Array.isArray(patch.models) && patch.models.length > 0) {
+      next.models = Array.from(new Set(patch.models.map((m) => String(m).trim()).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b),
+      );
+    }
+    if (patch.lastStatus !== undefined) {
+      next.lastStatus = patch.lastStatus;
+      next.lastTestedAt = patch.lastTestedAt ?? Date.now();
+      next.lastError = patch.lastStatus === "connected" ? undefined : patch.lastError;
+    } else if (patch.lastError !== undefined) {
+      next.lastError = patch.lastError;
     }
     all[id] = next;
     await this.writeAll(all);
@@ -284,7 +305,7 @@ export class ProviderKeyStore {
    */
   async testAndFetchModels(
     id: ApiProviderId,
-    override?: { apiKey?: string; baseUrl?: string; fetchImpl?: typeof fetch },
+    override?: { apiKey?: string; baseUrl?: string; persist?: boolean; fetchImpl?: typeof fetch },
   ): Promise<{
     ok: boolean;
     latencyMs: number;
@@ -292,13 +313,17 @@ export class ProviderKeyStore {
     error?: string;
     provider: ProviderPublicState;
   }> {
-    if (override?.apiKey?.trim() || override?.baseUrl !== undefined) {
+    const persist = override?.persist !== false;
+    if (persist && (override?.apiKey?.trim() || override?.baseUrl !== undefined)) {
       await this.saveProvider(id, {
         apiKey: override.apiKey,
         baseUrl: override.baseUrl,
       });
     }
-    const { preset, apiKey, baseUrl } = await this.resolveCredentials(id);
+    const resolved = await this.resolveCredentials(id);
+    const preset = resolved.preset;
+    const apiKey = override?.apiKey?.trim() || resolved.apiKey;
+    const baseUrl = (override?.baseUrl?.trim() || resolved.baseUrl).replace(/\/+$/, "");
     const fetchFn = override?.fetchImpl ?? globalThis.fetch;
     const started = Date.now();
 
@@ -349,6 +374,16 @@ export class ProviderKeyStore {
         if (id === "openrouter") {
           headers["HTTP-Referer"] = "http://127.0.0.1:4310";
           headers["X-Title"] = "LightCode4";
+          // OpenRouter's /models endpoint is public; verify the API key via /auth/key on live calls.
+          if (!override?.fetchImpl && apiKey) {
+            const keyRes = await fetchFn(`${baseUrl}/auth/key`, {
+              headers,
+              signal: AbortSignal.timeout(12_000),
+            });
+            if (!keyRes.ok) {
+              throw new Error(`Invalid OpenRouter API key (HTTP ${keyRes.status}): ${(await keyRes.text()).slice(0, 140)}`);
+            }
+          }
         }
         const res = await fetchFn(`${baseUrl}/models`, {
           headers,
@@ -360,32 +395,37 @@ export class ProviderKeyStore {
       }
 
       models = Array.from(new Set(models)).sort((a, b) => a.localeCompare(b));
-      const all = await this.readAll();
-      all[id] = {
-        ...(all[id] ?? {}),
-        models: models.length > 0 ? models : preset.suggestedModels,
-        lastTestedAt: Date.now(),
-        lastStatus: "connected",
-        lastError: undefined,
-      };
-      await this.writeAll(all);
+      const finalModels = models.length > 0 ? models : preset.suggestedModels;
+      if (persist) {
+        const all = await this.readAll();
+        all[id] = {
+          ...(all[id] ?? {}),
+          models: finalModels,
+          lastTestedAt: Date.now(),
+          lastStatus: "connected",
+          lastError: undefined,
+        };
+        await this.writeAll(all);
+      }
 
       return {
         ok: true,
         latencyMs: Date.now() - started,
-        models: all[id]!.models!,
+        models: finalModels,
         provider: (await this.listPublic()).find((p) => p.id === id)!,
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      const all = await this.readAll();
-      all[id] = {
-        ...(all[id] ?? {}),
-        lastTestedAt: Date.now(),
-        lastStatus: "error",
-        lastError: msg,
-      };
-      await this.writeAll(all);
+      if (persist) {
+        const all = await this.readAll();
+        all[id] = {
+          ...(all[id] ?? {}),
+          lastTestedAt: Date.now(),
+          lastStatus: "error",
+          lastError: msg,
+        };
+        await this.writeAll(all);
+      }
       return {
         ok: false,
         latencyMs: Date.now() - started,
