@@ -1,6 +1,255 @@
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { access, chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+
+const GH_BIN_CANDIDATES = [
+  "/opt/homebrew/bin/gh",
+  "/usr/local/bin/gh",
+  "/usr/bin/gh",
+  "gh",
+];
+
+export async function findGhCliBinary(): Promise<string | null> {
+  for (const bin of GH_BIN_CANDIDATES) {
+    if (bin.includes("/")) {
+      try {
+        await access(bin);
+        return bin;
+      } catch {
+        continue;
+      }
+    } else {
+      const ok = await new Promise<boolean>((resolve) => {
+        execFile(bin, ["--version"], { timeout: 2500 }, (err) => resolve(!err));
+      });
+      if (ok) return bin;
+    }
+  }
+  return null;
+}
+
+export async function readGhCliToken(): Promise<string | null> {
+  const gh = await findGhCliBinary();
+  if (!gh) return null;
+  return new Promise<string | null>((resolve) => {
+    execFile(gh, ["auth", "token"], { timeout: 3000 }, (err, out) => {
+      const tok = !err ? out.trim() : "";
+      resolve(tok || null);
+    });
+  });
+}
+
+export async function readGitCredentialHelper(): Promise<{ username?: string; password: string } | null> {
+  return new Promise((resolve) => {
+    const child = execFile("git", ["credential", "fill"], { timeout: 3500 }, (err, out) => {
+      if (err || !out) return resolve(null);
+      const passMatch = out.match(/^password=(.+)$/m);
+      if (!passMatch?.[1]?.trim()) return resolve(null);
+      const userMatch = out.match(/^username=(.+)$/m);
+      resolve({
+        username: userMatch?.[1]?.trim() || undefined,
+        password: passMatch[1].trim(),
+      });
+    });
+    child.stdin?.end("protocol=https\nhost=github.com\n\n");
+  });
+}
+
+export interface LocalGitHubAuthCapabilities {
+  ghCliInstalled: boolean;
+  ghCliAvailable: boolean;
+  gitCredentialAvailable: boolean;
+  gitCredentialUser?: string;
+  hasEnvToken: boolean;
+}
+
+export async function detectLocalGitHubAuth(): Promise<LocalGitHubAuthCapabilities> {
+  const [ghBin, gitCred] = await Promise.all([
+    findGhCliBinary(),
+    readGitCredentialHelper(),
+  ]);
+  let ghCliAvailable = false;
+  if (ghBin) {
+    const tok = await readGhCliToken();
+    ghCliAvailable = Boolean(tok);
+  }
+  return {
+    ghCliInstalled: Boolean(ghBin),
+    ghCliAvailable,
+    gitCredentialAvailable: Boolean(gitCred?.password),
+    gitCredentialUser: gitCred?.username,
+    hasEnvToken: Boolean(process.env.GITHUB_TOKEN || process.env.GH_TOKEN),
+  };
+}
+
+export interface BrowserLoginSessionState {
+  id: string;
+  status: "starting" | "pending" | "connected" | "error" | "cancelled";
+  userCode?: string;
+  verificationUri?: string;
+  expiresAt?: number;
+  user?: GitHubUserProfile;
+  error?: string;
+}
+
+/**
+ * Runs official `gh auth login --web` in the background, captures the 8-character
+ * GitHub one-time device code, and completes sign-in automatically once authorized.
+ */
+export class GhWebLoginManager {
+  private active: {
+    id: string;
+    state: BrowserLoginSessionState;
+    child?: ChildProcess;
+  } | null = null;
+
+  getState(id?: string): BrowserLoginSessionState | null {
+    if (!this.active) return null;
+    if (id && this.active.id !== id) return null;
+    return { ...this.active.state };
+  }
+
+  cancel(): void {
+    if (!this.active) return;
+    try {
+      this.active.child?.kill("SIGTERM");
+    } catch {}
+    this.active.state.status = "cancelled";
+    this.active = null;
+  }
+
+  async start(store: GitHubAuthStore): Promise<BrowserLoginSessionState> {
+    this.cancel();
+    const gh = await findGhCliBinary();
+    if (!gh) {
+      return {
+        id: "",
+        status: "error",
+        error: "GitHub CLI (gh) is not installed. Run `brew install gh` or connect via your Mac Git credentials.",
+      };
+    }
+
+    const id = `ghweb_${randomUUID().slice(0, 8)}`;
+    const state: BrowserLoginSessionState = {
+      id,
+      status: "starting",
+      verificationUri: "https://github.com/login/device",
+      expiresAt: Date.now() + 15 * 60_000,
+    };
+
+    const child = spawn(
+      gh,
+      [
+        "auth",
+        "login",
+        "--hostname",
+        "github.com",
+        "--git-protocol",
+        "https",
+        "--scopes",
+        "repo,read:user,gist",
+        "--web",
+      ],
+      {
+        stdio: ["pipe", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          GH_BROWSER: "/usr/bin/true",
+          BROWSER: "/usr/bin/true",
+          NO_COLOR: "1",
+          TERM: "dumb",
+        },
+      },
+    );
+
+    this.active = { id, state, child };
+
+    let rawLog = "";
+    let sentEnter = false;
+    let resolvedInitial = false;
+
+    const finishInitial = (resolve: (s: BrowserLoginSessionState) => void) => {
+      if (resolvedInitial) return;
+      resolvedInitial = true;
+      resolve({ ...state });
+    };
+
+    return new Promise<BrowserLoginSessionState>((resolve) => {
+      const initTimeout = setTimeout(() => {
+        if (!state.userCode && state.status === "starting") {
+          state.status = "error";
+          state.error = rawLog.trim().slice(-240) || "Timed out waiting for GitHub login code.";
+          try { child.kill("SIGTERM"); } catch {}
+        }
+        finishInitial(resolve);
+      }, 12_000);
+
+      const handleChunk = (chunk: Buffer) => {
+        const text = chunk.toString("utf8");
+        rawLog += text;
+
+        const codeMatch = rawLog.match(/\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/);
+        const urlMatch = rawLog.match(/(https:\/\/github\.com\/login\/device[^\s]*)/i);
+        if (urlMatch?.[1]) state.verificationUri = urlMatch[1];
+
+        if (codeMatch?.[1] && !state.userCode) {
+          state.userCode = codeMatch[1];
+          state.status = "pending";
+          if (!sentEnter) {
+            sentEnter = true;
+            try { child.stdin?.write("\n"); } catch {}
+          }
+          clearTimeout(initTimeout);
+          finishInitial(resolve);
+        } else if (!sentEnter && /press enter/i.test(rawLog)) {
+          sentEnter = true;
+          try { child.stdin?.write("\n"); } catch {}
+        }
+      };
+
+      child.stdout?.on("data", handleChunk);
+      child.stderr?.on("data", handleChunk);
+
+      child.on("error", (err) => {
+        clearTimeout(initTimeout);
+        state.status = "error";
+        state.error = err.message;
+        finishInitial(resolve);
+      });
+
+      child.on("close", async (code) => {
+        clearTimeout(initTimeout);
+        if (state.status === "cancelled") {
+          finishInitial(resolve);
+          return;
+        }
+        if (code === 0) {
+          const tok = await readGhCliToken();
+          if (tok) {
+            const verified = await store.verifyAndSaveToken(tok);
+            if (verified.ok && verified.user) {
+              state.status = "connected";
+              state.user = verified.user;
+              finishInitial(resolve);
+              return;
+            }
+            state.status = "error";
+            state.error = verified.error || "GitHub verified login, but failed to load profile.";
+            finishInitial(resolve);
+            return;
+          }
+        }
+        if (state.status !== "connected") {
+          state.status = "error";
+          state.error = rawLog.trim().slice(-220) || `GitHub login exited with code ${code ?? -1}.`;
+        }
+        finishInitial(resolve);
+      });
+    });
+  }
+}
 
 export interface GitHubUserProfile {
   login: string;
@@ -175,6 +424,34 @@ export class GitHubAuthStore {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
+  }
+
+  /**
+   * 1-Click local sign-in: checks official GitHub CLI (`gh`), system Git Credential
+   * Manager / macOS Keychain (`git credential fill`), and environment tokens in order.
+   */
+  async connectLocalAuth(): Promise<{
+    ok: boolean;
+    source?: "gh_cli" | "git_keychain" | "env";
+    user?: GitHubUserProfile;
+    error?: string;
+  }> {
+    const ghTok = await readGhCliToken();
+    if (ghTok) {
+      const r = await this.verifyAndSaveToken(ghTok);
+      if (r.ok && r.user) return { ok: true, source: "gh_cli", user: r.user };
+    }
+    const gitCred = await readGitCredentialHelper();
+    if (gitCred?.password) {
+      const r = await this.verifyAndSaveToken(gitCred.password);
+      if (r.ok && r.user) return { ok: true, source: "git_keychain", user: r.user };
+    }
+    const envTok = (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "").trim();
+    if (envTok) {
+      const r = await this.verifyAndSaveToken(envTok);
+      if (r.ok && r.user) return { ok: true, source: "env", user: r.user };
+    }
+    return { ok: false, error: "No existing local GitHub credentials found." };
   }
 
   async listRepos(

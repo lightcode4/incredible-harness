@@ -20,6 +20,7 @@ import {
   GALLERY_SKILLS,
   SKILL_MARKETPLACE_CATEGORIES,
   GeminiProvider,
+  GhWebLoginManager,
   GitHubAuthStore,
   InteractiveTerminal,
   LocalGgufProvider,
@@ -64,6 +65,7 @@ import {
   createSubagentTool,
   createTaskTool,
   detectDefensiveScanners,
+  detectLocalGitHubAuth,
   discoverLocalModelFiles,
   detectEcosystemIntegrations,
   downloadGgufModel,
@@ -393,6 +395,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const lspManager = new LspManager(workspaceDir);
   const providerKeys = new ProviderKeyStore();
   const githubAuth = new GitHubAuthStore();
+  const ghWebLogin = new GhWebLoginManager();
   let prWatcher = new PrWatcher({
     workspaceDir,
     auth: githubAuth,
@@ -2532,29 +2535,127 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* GitHub Account Connect & Sign-In (PAT, Device OAuth, gh CLI import, Repos & Clone) */
+      /* GitHub Account Connect & Sign-In (1-Click Keychain / GitHub CLI Browser OAuth, Repos & Clone) */
       if (req.method === "GET" && url.pathname === "/api/github/status") {
-        const status = await githubAuth.getStatus();
-        const ghCliAvailable = await new Promise<boolean>((resolve) => {
-          execFile("gh", ["auth", "token"], { timeout: 2500 }, (err, out) => resolve(!err && Boolean(out.trim())));
+        const [status, local] = await Promise.all([
+          githubAuth.getStatus(),
+          detectLocalGitHubAuth(),
+        ]);
+        sendJson(res, 200, { ...status, ...local });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/github/connect") {
+        const body = await readJsonBody<{ mode?: "auto" | "browser" }>(req);
+        if (body.mode !== "browser") {
+          const instant = await githubAuth.connectLocalAuth();
+          if (instant.ok && instant.user) {
+            const [status, local] = await Promise.all([
+              githubAuth.getStatus(),
+              detectLocalGitHubAuth(),
+            ]);
+            pushActivity({
+              kind: "session",
+              title: `Connected GitHub (@${instant.user.login})`,
+              detail: instant.source === "git_keychain" ? "Signed in via macOS Keychain" : "Signed in via GitHub CLI",
+              status: "ok",
+            });
+            sendJson(res, 200, {
+              ok: true,
+              flow: "instant",
+              source: instant.source,
+              user: instant.user,
+              status: { ...status, ...local },
+            });
+            return;
+          }
+        }
+
+        const web = await ghWebLogin.start(githubAuth);
+        if (web.status === "pending" && web.userCode) {
+          sendJson(res, 200, {
+            ok: true,
+            flow: "browser",
+            sessionId: web.id,
+            userCode: web.userCode,
+            verificationUri: web.verificationUri || "https://github.com/login/device",
+            expiresIn: web.expiresAt ? Math.max(60, Math.floor((web.expiresAt - Date.now()) / 1000)) : 900,
+          });
+          return;
+        }
+        if (web.status === "connected" && web.user) {
+          const [status, local] = await Promise.all([
+            githubAuth.getStatus(),
+            detectLocalGitHubAuth(),
+          ]);
+          sendJson(res, 200, {
+            ok: true,
+            flow: "instant",
+            source: "gh_cli",
+            user: web.user,
+            status: { ...status, ...local },
+          });
+          return;
+        }
+        sendJson(res, 200, {
+          ok: false,
+          error: web.error || "Could not start GitHub browser sign-in.",
         });
-        sendJson(res, 200, { ...status, ghCliAvailable });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/github/connect/poll") {
+        const id = url.searchParams.get("id") || undefined;
+        const st = ghWebLogin.getState(id);
+        if (!st) {
+          sendJson(res, 200, { status: "cancelled" });
+          return;
+        }
+        if (st.status === "connected") {
+          const [status, local] = await Promise.all([
+            githubAuth.getStatus(),
+            detectLocalGitHubAuth(),
+          ]);
+          sendJson(res, 200, {
+            status: "connected",
+            user: st.user,
+            statusInfo: { ...status, ...local },
+          });
+          return;
+        }
+        sendJson(res, 200, {
+          status: st.status,
+          userCode: st.userCode,
+          verificationUri: st.verificationUri,
+          error: st.error,
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/github/connect/cancel") {
+        ghWebLogin.cancel();
+        sendJson(res, 200, { ok: true });
         return;
       }
 
       if (req.method === "POST" && url.pathname === "/api/github/login") {
         const body = await readJsonBody<{ token?: string; useGhCli?: boolean; useEnv?: boolean }>(req);
         let token = (body.token ?? "").trim();
-        if (!token && body.useGhCli) {
-          token = await new Promise<string>((resolve) => {
-            execFile("gh", ["auth", "token"], { timeout: 3000 }, (err, out) => resolve(err ? "" : out.trim()));
-          });
-        }
-        if (!token && body.useEnv) {
-          token = (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "").trim();
+        if (!token) {
+          const instant = await githubAuth.connectLocalAuth();
+          const [status, local] = await Promise.all([
+            githubAuth.getStatus(),
+            detectLocalGitHubAuth(),
+          ]);
+          sendJson(res, 200, { ...instant, status: { ...status, ...local } });
+          return;
         }
         const resAuth = await githubAuth.verifyAndSaveToken(token);
-        sendJson(res, 200, { ...resAuth, status: await githubAuth.getStatus() });
+        const [status, local] = await Promise.all([
+          githubAuth.getStatus(),
+          detectLocalGitHubAuth(),
+        ]);
+        sendJson(res, 200, { ...resAuth, status: { ...status, ...local } });
         return;
       }
 
@@ -2634,8 +2735,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (req.method === "POST" && url.pathname === "/api/github/logout") {
+        ghWebLogin.cancel();
         await githubAuth.logout();
-        sendJson(res, 200, { ok: true, status: await githubAuth.getStatus() });
+        const [status, local] = await Promise.all([
+          githubAuth.getStatus(),
+          detectLocalGitHubAuth(),
+        ]);
+        sendJson(res, 200, { ok: true, status: { ...status, ...local } });
         return;
       }
 

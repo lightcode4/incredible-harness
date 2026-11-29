@@ -206,10 +206,17 @@ export {
 } from "./artifacts.ts";
 export {
   GitHubAuthStore,
+  GhWebLoginManager,
   PrWatcher,
+  detectLocalGitHubAuth,
+  findGhCliBinary,
+  readGhCliToken,
+  readGitCredentialHelper,
   type GitHubUserProfile,
   type GitHubRepoSummary,
   type GitHubAuthStatus,
+  type LocalGitHubAuthCapabilities,
+  type BrowserLoginSessionState,
   type WatchedPr,
   type PrNotification,
 } from "./github.ts";
