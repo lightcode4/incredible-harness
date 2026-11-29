@@ -7,6 +7,7 @@ import path from "node:path";
 import {
   AgentHarness,
   AnthropicProvider,
+  ArtifactStore,
   AutomationEngine,
   BackgroundProcessManager,
   BrowserController,
@@ -34,6 +35,7 @@ import {
   PromptToolCallingAdapter,
   ProviderKeyStore,
   RESPONSE_STYLES,
+  ReminderStore,
   SessionStore,
   SwarmCoordinator,
   TaskTracker,
@@ -52,6 +54,7 @@ import {
   createCodeSearchTool,
   createMemoryTools,
   createNotebookTools,
+  createReminderTools,
   createRichMediaTools,
   createSubagentTool,
   createTaskTool,
@@ -520,7 +523,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     return active;
   };
   const sessionChangedFiles = new Map<string, Set<string>>();
-  const publishedArtifacts = new Map<string, { title: string; kind: string; content: string; createdAt: number }>();
+  let artifactStore = new ArtifactStore(workspaceDir);
+  await artifactStore.load();
+  let reminderStore = new ReminderStore(workspaceDir, (rem) => {
+    pushActivity({
+      kind: "automation",
+      title: `Reminder: ${rem.message.slice(0, 80)}`,
+      detail: `Session ${rem.sessionId} · fired at ${new Date(rem.firedAt ?? Date.now()).toLocaleTimeString()}`,
+      status: "warn",
+      sessionId: rem.sessionId,
+    });
+  });
+  await reminderStore.load();
   const extQueue: Array<{ id: string; action: string; url?: string; selector?: string; text?: string }> = [];
   const extWaiters = new Map<string, (result: unknown) => void>();
   let extLastSeenAt = 0;
@@ -607,6 +621,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     await codeIndex.load();
     automations = makeAutomations(workspaceDir);
     await automations.load();
+    artifactStore = new ArtifactStore(workspaceDir);
+    await artifactStore.load();
+    reminderStore.stopAll();
+    reminderStore = new ReminderStore(workspaceDir, (rem) => {
+      pushActivity({
+        kind: "automation",
+        title: `Reminder: ${rem.message.slice(0, 80)}`,
+        detail: `Session ${rem.sessionId} · fired at ${new Date(rem.firedAt ?? Date.now()).toLocaleTimeString()}`,
+        status: "warn",
+        sessionId: rem.sessionId,
+      });
+    });
+    await reminderStore.load();
     prWatcher = new PrWatcher({
       workspaceDir,
       auth: githubAuth,
@@ -969,36 +996,134 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* Published Shareable Artifacts (/shared/:id + /api/artifacts/publish) */
+      /* Persistent Shareable Artifacts (/shared/:id + /api/artifacts/*) */
       if (req.method === "GET" && url.pathname.startsWith("/shared/")) {
         const id = decodeURIComponent(url.pathname.slice("/shared/".length));
-        const item = publishedArtifacts.get(id);
-        if (!item) {
+        const exported = artifactStore.exportArtifact(id, "html");
+        if (!exported) {
           res.writeHead(404, { "Content-Type": "text/plain" });
           res.end("Published artifact not found.");
           return;
         }
-        const html =
-          item.kind === "html"
-            ? item.content
-            : item.kind === "svg"
-              ? `<!doctype html><html><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#121212">${item.content}</body></html>`
-              : `<!doctype html><html><body style="margin:0;padding:32px;font-family:system-ui;background:#121212;color:#ececec"><pre style="white-space:pre-wrap">${item.content.replace(/</g, "&lt;")}</pre></body></html>`;
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(html);
+        res.writeHead(200, { "Content-Type": exported.mimeType });
+        res.end(exported.content);
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/artifacts") {
+        const folder = url.searchParams.get("folder") || undefined;
+        const pinnedOnly = url.searchParams.get("pinned") === "1";
+        sendJson(res, 200, { artifacts: artifactStore.list({ folder, pinnedOnly }) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/artifacts") {
+        const body = await readJsonBody<{
+          id?: string;
+          title?: string;
+          kind?: string;
+          content?: string;
+          folder?: string;
+          pinned?: boolean;
+          note?: string;
+        }>(req);
+        const item = await artifactStore.create({
+          id: body.id,
+          title: body.title || "Untitled Artifact",
+          kind: body.kind || "html",
+          content: body.content || "",
+          folder: body.folder,
+          pinned: body.pinned,
+          note: body.note,
+        });
+        const livePort = (server.address() as { port?: number } | null)?.port ?? port;
+        sendJson(res, 200, { ok: true, artifact: item, shareUrl: `http://${host}:${livePort}/shared/${item.id}` });
+        return;
+      }
+
+      const artMatch = url.pathname.match(/^\/api\/artifacts\/([^/]+)(?:\/(restore|data|comments|export))?$/);
+      if (artMatch && artMatch[1] !== "publish") {
+        const artId = decodeURIComponent(artMatch[1]!);
+        const sub = artMatch[2];
+        if (!sub) {
+          if (req.method === "GET") {
+            const item = artifactStore.get(artId);
+            if (!item) { sendJson(res, 404, { error: "Artifact not found" }); return; }
+            sendJson(res, 200, { artifact: item });
+            return;
+          }
+          if (req.method === "PATCH") {
+            const body = await readJsonBody<{ title?: string; kind?: string; content?: string; folder?: string; pinned?: boolean; note?: string }>(req);
+            const updated = await artifactStore.update(artId, body);
+            if (!updated) { sendJson(res, 404, { error: "Artifact not found" }); return; }
+            sendJson(res, 200, { ok: true, artifact: updated });
+            return;
+          }
+          if (req.method === "DELETE") {
+            const deleted = await artifactStore.delete(artId);
+            sendJson(res, 200, { ok: deleted });
+            return;
+          }
+        } else if (sub === "restore" && req.method === "POST") {
+          const body = await readJsonBody<{ version: number }>(req);
+          const restored = await artifactStore.restoreVersion(artId, Number(body.version));
+          if (!restored) { sendJson(res, 404, { error: "Artifact or version not found" }); return; }
+          sendJson(res, 200, { ok: true, artifact: restored });
+          return;
+        } else if (sub === "data") {
+          if (req.method === "GET") {
+            const key = url.searchParams.get("key") ?? undefined;
+            const data = artifactStore.getData(artId, key);
+            if (data === undefined && key === undefined) { sendJson(res, 404, { error: "Artifact not found" }); return; }
+            sendJson(res, 200, key !== undefined ? { key, value: data } : { data });
+            return;
+          }
+          if (req.method === "POST") {
+            const body = await readJsonBody<{ key: string; value: unknown }>(req);
+            if (!body.key) { sendJson(res, 400, { error: "key is required" }); return; }
+            const kv = await artifactStore.setData(artId, body.key, body.value);
+            if (!kv) { sendJson(res, 404, { error: "Artifact not found" }); return; }
+            sendJson(res, 200, { ok: true, data: kv });
+            return;
+          }
+          if (req.method === "DELETE") {
+            const body = await readJsonBody<{ key: string }>(req);
+            const kv = await artifactStore.deleteData(artId, body.key ?? "");
+            if (!kv) { sendJson(res, 404, { error: "Artifact not found" }); return; }
+            sendJson(res, 200, { ok: true, data: kv });
+            return;
+          }
+        } else if (sub === "comments" && req.method === "POST") {
+          const body = await readJsonBody<{ author?: string; text: string; replyTo?: string }>(req);
+          if (!body.text?.trim()) { sendJson(res, 400, { error: "text is required" }); return; }
+          const comment = await artifactStore.addComment(artId, body);
+          if (!comment) { sendJson(res, 404, { error: "Artifact not found" }); return; }
+          sendJson(res, 200, { ok: true, comment, artifact: artifactStore.get(artId) });
+          return;
+        } else if (sub === "export" && req.method === "GET") {
+          const fmt = (url.searchParams.get("format") ?? "html") as "html" | "md" | "csv" | "svg" | "json";
+          const exp = artifactStore.exportArtifact(artId, fmt);
+          if (!exp) { sendJson(res, 404, { error: "Artifact not found" }); return; }
+          res.writeHead(200, {
+            "Content-Type": exp.mimeType,
+            "Content-Disposition": `attachment; filename="${exp.filename}"`,
+          });
+          res.end(exp.content);
+          return;
+        }
+      }
+
       if (req.method === "POST" && url.pathname === "/api/artifacts/publish") {
-        const body = await readJsonBody<{ title: string; kind: string; content: string }>(req);
-        const id = randomUUID().slice(0, 10);
-        const item = {
+        const body = await readJsonBody<{ id?: string; title: string; kind: string; content: string; folder?: string }>(req);
+        const item = await artifactStore.create({
+          id: body.id,
           title: body.title || "Shared Artifact",
           kind: body.kind || "html",
           content: body.content || "",
-          createdAt: Date.now(),
-        };
-        publishedArtifacts.set(id, item);
+          folder: body.folder,
+          note: "Published",
+        });
+        const id = item.id;
         const livePort = (server.address() as { port?: number } | null)?.port ?? port;
         let shareUrl = `http://${host}:${livePort}/shared/${id}`;
 
@@ -3139,6 +3264,35 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/reminders") {
+        const sessionId = url.searchParams.get("sessionId") || undefined;
+        sendJson(res, 200, { reminders: reminderStore.list({ sessionId }) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/reminders") {
+        const body = await readJsonBody<{ sessionId?: string; message?: string; delaySeconds?: number; dueAt?: string }>(req);
+        if (!body.message?.trim()) {
+          sendJson(res, 400, { ok: false, error: "message is required" });
+          return;
+        }
+        const rem = await reminderStore.schedule({
+          sessionId: body.sessionId || "default",
+          message: body.message,
+          delaySeconds: body.delaySeconds,
+          dueAt: body.dueAt,
+        });
+        sendJson(res, 200, { ok: true, reminder: rem, reminders: reminderStore.list() });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname === "/api/reminders") {
+        const body = await readJsonBody<{ id?: string }>(req);
+        const cancelled = await reminderStore.cancel(body.id ?? "");
+        sendJson(res, 200, { ok: cancelled, reminders: reminderStore.list() });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/github/watches") {
         sendJson(res, 200, {
           watches: prWatcher.listWatches(),
@@ -3580,6 +3734,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const taskTracker = new TaskTracker();
           const tools = new ToolRegistry()
             .registerAll(createMemoryTools(memoryStore))
+            .registerAll(createReminderTools(reminderStore))
             .registerAll(createClaudeAppTools())
             .registerAll(createRichMediaTools())
             .register(readPdfTool)
@@ -3751,7 +3906,16 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             signal: controller.signal,
             attachments: processedAttachments,
           })) {
-            if (ev.type === "tool_start") {
+            if (ev.type === "artifact_created") {
+              await artifactStore
+                .create({
+                  id: ev.artifact.id,
+                  title: ev.artifact.title,
+                  kind: ev.artifact.kind,
+                  content: ev.artifact.content,
+                })
+                .catch(() => {});
+            } else if (ev.type === "tool_start") {
               const summary =
                 typeof ev.call.arguments.command === "string"
                   ? ev.call.arguments.command
@@ -3865,6 +4029,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
   const closeAll = (): Promise<void> => {
     automations.stopAll();
+    reminderStore.stopAll();
     bgManager.stopAll();
     terminal.close();
     lspManager.closeAll();

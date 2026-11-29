@@ -208,7 +208,21 @@ export const createArtifactTool: ToolDefinition<{
       title: { type: "string", description: "Short title for the artifact." },
       kind: {
         type: "string",
-        enum: ["html", "svg", "markdown", "code"],
+        enum: [
+          "html",
+          "svg",
+          "markdown",
+          "code",
+          "doc",
+          "slides",
+          "sheet",
+          "design",
+          "whiteboard",
+          "tasks",
+          "dashboard",
+          "motion",
+          "design-system",
+        ],
         description: "Artifact render type.",
       },
       language: { type: "string", description: "Code language when kind='code'." },
@@ -234,10 +248,168 @@ export const createArtifactTool: ToolDefinition<{
   },
 };
 
+export interface DeepResearchHit {
+  title: string;
+  url: string;
+  snippet: string;
+  query: string;
+}
+
+export interface DeepResearchReport {
+  topic: string;
+  queries: string[];
+  sources: DeepResearchHit[];
+  markdown: string;
+}
+
+/**
+ * Multi-helper parallel Deep Research: runs complementary search angles concurrently,
+ * deduplicates sources by URL, and synthesizes a structured report with numbered citations.
+ */
+export async function runDeepResearch(
+  topic: string,
+  opts?: {
+    subQueries?: string[];
+    maxResultsPerQuery?: number;
+    workspaceDir?: string;
+    signal?: AbortSignal;
+    searchRunner?: (query: string, limit: number) => Promise<Array<{ title: string; url: string; snippet: string }>>;
+  },
+): Promise<DeepResearchReport> {
+  const cleanTopic = topic.trim();
+  const queries =
+    opts?.subQueries?.filter((q) => q.trim()).slice(0, 6) ?? [
+      cleanTopic,
+      `${cleanTopic} architecture benchmarks trade-offs`,
+      `${cleanTopic} latest best practices documentation`,
+    ];
+  const limit = Math.max(1, Math.min(opts?.maxResultsPerQuery ?? 4, 8));
+
+  const runner =
+    opts?.searchRunner ??
+    (async (q: string, lim: number) => {
+      const res = await webSearchTool.execute(
+        { query: q, limit: lim },
+        {
+          workspaceDir: opts?.workspaceDir ?? process.cwd(),
+          sessionId: "deep-research",
+          depth: 0,
+          signal: opts?.signal,
+          emit: () => {},
+        },
+      );
+      const rawResults = (res.metadata?.results as Array<{ title?: string; url?: string; snippet?: string }>) ?? [];
+      if (rawResults.length > 0) {
+        return rawResults.map((r) => ({
+          title: String(r.title ?? q),
+          url: String(r.url ?? ""),
+          snippet: String(r.snippet ?? ""),
+        }));
+      }
+      // Fallback: parse numbered markdown lines from tool content
+      const hits: Array<{ title: string; url: string; snippet: string }> = [];
+      for (const m of res.content.matchAll(/\d+\.\s+\*\*(.+?)\*\*\s*(?:—|-)\s*(https?:\/\/\S+)\s*\n\s*(.+)/g)) {
+        hits.push({ title: m[1]!, url: m[2]!, snippet: m[3]! });
+      }
+      return hits;
+    });
+
+  const perQuery = await Promise.all(
+    queries.map(async (q) => {
+      try {
+        const hits = await runner(q, limit);
+        return { query: q, hits };
+      } catch {
+        return { query: q, hits: [] as Array<{ title: string; url: string; snippet: string }> };
+      }
+    }),
+  );
+
+  const seenUrls = new Set<string>();
+  const sources: DeepResearchHit[] = [];
+  const sections: string[] = [`# Deep Research: ${cleanTopic}`, ""];
+
+  for (const { query, hits } of perQuery) {
+    sections.push(`## Angle: ${query}`);
+    if (hits.length === 0) {
+      sections.push("- (No results returned for this angle)");
+    }
+    for (const h of hits) {
+      const normUrl = h.url.trim().replace(/\/+$/, "");
+      let citeIdx: number;
+      if (normUrl && seenUrls.has(normUrl)) {
+        citeIdx = sources.findIndex((s) => s.url.trim().replace(/\/+$/, "") === normUrl) + 1;
+      } else {
+        if (normUrl) seenUrls.add(normUrl);
+        sources.push({ title: h.title, url: h.url, snippet: h.snippet, query });
+        citeIdx = sources.length;
+      }
+      sections.push(`- **${h.title}** [${citeIdx}]: ${h.snippet}`);
+    }
+    sections.push("");
+  }
+
+  if (sources.length > 0) {
+    sections.push("## Sources");
+    sources.forEach((s, i) => {
+      sections.push(`[${i + 1}] ${s.title} — ${s.url}`);
+    });
+  }
+
+  return {
+    topic: cleanTopic,
+    queries,
+    sources,
+    markdown: sections.join("\n"),
+  };
+}
+
+export const deepResearchTool: ToolDefinition<{
+  topic: string;
+  subQueries?: string[];
+  maxResultsPerQuery?: number;
+}> = {
+  name: "deep_research",
+  description:
+    "Run parallel multi-angle web research on a topic, deduplicate sources, and synthesize a structured report with numbered citations.",
+  readOnly: true,
+  timeoutMs: 45_000,
+  parameters: {
+    type: "object",
+    properties: {
+      topic: { type: "string", description: "Main research question or topic." },
+      subQueries: {
+        type: "array",
+        items: { type: "string" },
+        description: "Optional 2-6 focused sub-queries to run in parallel (auto-generated if omitted).",
+      },
+      maxResultsPerQuery: { type: "integer", description: "Max results per sub-query (default 4)." },
+    },
+    required: ["topic"],
+  },
+  async execute(args, ctx) {
+    const report = await runDeepResearch(args.topic, {
+      subQueries: args.subQueries,
+      maxResultsPerQuery: args.maxResultsPerQuery,
+      workspaceDir: ctx.workspaceDir,
+      signal: ctx.signal,
+    });
+    return {
+      content: report.markdown,
+      metadata: {
+        queryCount: report.queries.length,
+        sourceCount: report.sources.length,
+        sources: report.sources,
+      },
+    };
+  },
+};
+
 export function createClaudeAppTools(): ToolDefinition[] {
   return [
     fetchUrlTool as ToolDefinition,
     webSearchTool as ToolDefinition,
+    deepResearchTool as ToolDefinition,
     createArtifactTool as ToolDefinition,
   ];
 }

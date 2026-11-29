@@ -4,6 +4,7 @@ import { gzipSync } from "node:zlib";
 import { McpStdioClient } from "../src/agent/mcp.ts";
 import {
   AgentHarness,
+  ArtifactStore,
   AutomationEngine,
   BackgroundProcessManager,
   BenchmarkRunner,
@@ -27,6 +28,7 @@ import {
   ProjectStore,
   PromptToolCallingAdapter,
   ProviderKeyStore,
+  ReminderStore,
   SessionStore,
   SwarmCoordinator,
   TaskTracker,
@@ -48,6 +50,7 @@ import {
   createCodeSearchTool,
   createMemoryTools,
   createNotebookTools,
+  createReminderTools,
   createRichMediaTools,
   createSpy,
   createSubagentTool,
@@ -93,6 +96,7 @@ import {
   resolveCuratedOrUrl,
   resolveSafePath,
   runConfiguredHooks,
+  runDeepResearch,
   runDefensiveSecurityAudit,
   runPostEditDiagnostics,
   runWorkspaceCommand,
@@ -2096,6 +2100,117 @@ export async function runAllTests(filter?: string): Promise<number> {
             expect(denied.isError).toBe(true);
           });
         });
+      });
+    });
+
+    test("ArtifactStore persists artifacts, tracks version history with restore, provides per-artifact KV DB, comments, pins & CSV/HTML export", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const store = new ArtifactStore(dir);
+        await store.load();
+
+        const created = await store.create({
+          title: "Sales Sheet",
+          kind: "sheet",
+          content: JSON.stringify([{ region: "US", revenue: 100 }]),
+          folder: "Q4",
+          pinned: true,
+        });
+        expect(created.version).toBe(1);
+
+        // Update creates v2
+        const v2 = await store.update(created.id, {
+          content: JSON.stringify([{ region: "US", revenue: 250 }, { region: "EU", revenue: 180 }]),
+          note: "Added EU",
+        });
+        expect(v2?.version).toBe(2);
+        expect(v2?.versions).toHaveLength(2);
+
+        // Built-in KV DB + Comments
+        await store.setData(created.id, "lastViewer", "apple");
+        expect(store.getData(created.id, "lastViewer")).toBe("apple");
+        const c1 = await store.addComment(created.id, { author: "Maya", text: "Looks great!" });
+        expect(c1?.text).toBe("Looks great!");
+        await store.addComment(created.id, { author: "Agent", text: "Thanks!", replyTo: c1?.id });
+
+        // CSV & HTML export
+        const csvExp = store.exportArtifact(created.id, "csv");
+        expect(csvExp?.content).toContain('"region","revenue"');
+        expect(csvExp?.content).toContain('"EU","180"');
+        const htmlExp = store.exportArtifact(created.id, "html");
+        expect(htmlExp?.content).toContain("window.lightcodeDb");
+
+        // Restore v1 -> appends v3 with v1 content
+        const restored = await store.restoreVersion(created.id, 1);
+        expect(restored?.version).toBe(3);
+        expect(restored?.content).toContain("100");
+        expect(restored?.content).not.toContain("EU");
+
+        // Persistence across reload
+        const reloaded = new ArtifactStore(dir);
+        await reloaded.load();
+        const found = reloaded.get(created.id);
+        expect(found?.pinned).toBe(true);
+        expect(found?.folder).toBe("Q4");
+        expect(found?.comments).toHaveLength(2);
+        expect(reloaded.getData(created.id, "lastViewer")).toBe("apple");
+      });
+    });
+
+    test("ReminderStore + reminder tools schedule, fire back into chat session, cancel, and runDeepResearch synthesizes cited parallel findings", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const fired: string[] = [];
+        const store = new ReminderStore(dir, (r) => fired.push(`${r.sessionId}:${r.message}`));
+        await store.load();
+        const reg = new ToolRegistry().registerAll(createReminderTools(store));
+        const ctx = { workspaceDir: dir, sessionId: "chat-42", depth: 0, emit: () => {} };
+
+        try {
+          // 1) Schedule an imminent reminder (dueAt = now + 40ms) -> fires back into chat-42
+          const setRes = await reg.execute(
+            "set_reminder",
+            { message: "Check deploy status", dueAt: new Date(Date.now() + 40).toISOString() },
+            ctx,
+          );
+          expect(setRes.isError).toBeFalsy();
+
+          // 2) Schedule a far-future reminder and cancel it cleanly
+          const laterRes = await reg.execute("set_reminder", { message: "Cancel me", delaySeconds: 600 }, ctx);
+          const laterId = String((laterRes.metadata?.reminder as { id?: string })?.id ?? "");
+          const listRes = await reg.execute("list_reminders", {}, ctx);
+          expect(listRes.content).toContain(laterId);
+          const cancelRes = await reg.execute("cancel_reminder", { id: laterId }, ctx);
+          expect(cancelRes.isError).toBeFalsy();
+
+          await new Promise((r) => setTimeout(r, 90));
+          expect(fired).toContain("chat-42:Check deploy status");
+        } finally {
+          store.stopAll();
+        }
+
+        // 3) Deep Research runs multiple sub-queries in parallel, deduplicates URLs, and builds numbered citations
+        const seenQueries: string[] = [];
+        const report = await runDeepResearch("WebAssembly runtimes", {
+          subQueries: ["Wasmtime vs Wasmer", "WASI preview 2"],
+          searchRunner: async (q) => {
+            seenQueries.push(q);
+            if (q.includes("Wasmtime")) {
+              return [
+                { title: "Wasmtime Docs", url: "https://docs.wasmtime.dev", snippet: "Fast Cranelift JIT runtime." },
+                { title: "WASI Spec", url: "https://wasi.dev", snippet: "Portable system interface." },
+              ];
+            }
+            return [
+              { title: "WASI Spec", url: "https://wasi.dev/", snippet: "Component model & preview 2." },
+              { title: "Bytecode Alliance", url: "https://bytecodealliance.org", snippet: "Open standards group." },
+            ];
+          },
+        });
+        expect(seenQueries).toHaveLength(2);
+        // wasi.dev deduplicated across both angles -> 3 unique sources total
+        expect(report.sources).toHaveLength(3);
+        expect(report.markdown).toContain("# Deep Research: WebAssembly runtimes");
+        expect(report.markdown).toContain("[1] Wasmtime Docs");
+        expect(report.markdown).toContain("[3] Bytecode Alliance");
       });
     });
   });

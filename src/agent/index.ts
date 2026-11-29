@@ -154,6 +154,18 @@ export {
   type SecurityAuditReport,
 } from "./security-audit.ts";
 export {
+  ReminderStore,
+  createReminderTools,
+  type ScheduledReminder,
+} from "./reminders.ts";
+export {
+  ArtifactStore,
+  type ArtifactKind,
+  type ArtifactVersion,
+  type ArtifactComment,
+  type StoredArtifact,
+} from "./artifacts.ts";
+export {
   GitHubAuthStore,
   PrWatcher,
   type GitHubUserProfile,
@@ -181,8 +193,12 @@ export { startAgentGateway, type AgentGatewayOptions } from "./gateway.ts";
 export {
   fetchUrlTool,
   webSearchTool,
+  deepResearchTool,
+  runDeepResearch,
   createArtifactTool,
   createClaudeAppTools,
+  type DeepResearchHit,
+  type DeepResearchReport,
 } from "./tools/web.ts";
 export { McpStdioClient, type McpServerConfig } from "./mcp.ts";
 export { ToolRegistry, validateArgs } from "./tools/registry.ts";
