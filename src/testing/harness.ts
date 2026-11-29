@@ -1,0 +1,349 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import type { AgentRunResult } from "../agent/types.ts";
+
+export interface TestCaseResult {
+  suite: string;
+  name: string;
+  status: "pass" | "fail" | "skip";
+  durationMs: number;
+  error?: string;
+}
+
+export interface TestRunSummary {
+  passed: number;
+  failed: number;
+  skipped: number;
+  total: number;
+  durationMs: number;
+  results: TestCaseResult[];
+}
+
+interface RegisteredTest {
+  suite: string;
+  name: string;
+  fn: () => Promise<void> | void;
+  skip: boolean;
+  beforeEach: Array<() => Promise<void> | void>;
+  afterEach: Array<() => Promise<void> | void>;
+}
+
+/**
+ * Lightweight, zero-dependency software testing harness with suites, lifecycle hooks,
+ * fixtures, spies, and expressive assertions.
+ */
+export class TestHarness {
+  private readonly tests: RegisteredTest[] = [];
+  private currentSuite = "default";
+  private suiteBeforeEach: Array<() => Promise<void> | void> = [];
+  private suiteAfterEach: Array<() => Promise<void> | void> = [];
+
+  describe = (name: string, fn: () => void): void => {
+    const prevSuite = this.currentSuite;
+    const prevBefore = this.suiteBeforeEach;
+    const prevAfter = this.suiteAfterEach;
+
+    this.currentSuite = prevSuite === "default" ? name : `${prevSuite} > ${name}`;
+    this.suiteBeforeEach = [...prevBefore];
+    this.suiteAfterEach = [...prevAfter];
+
+    try {
+      fn();
+    } finally {
+      this.currentSuite = prevSuite;
+      this.suiteBeforeEach = prevBefore;
+      this.suiteAfterEach = prevAfter;
+    }
+  };
+
+  beforeEach = (fn: () => Promise<void> | void): void => {
+    this.suiteBeforeEach.push(fn);
+  };
+
+  afterEach = (fn: () => Promise<void> | void): void => {
+    this.suiteAfterEach.push(fn);
+  };
+
+  test = (name: string, fn: () => Promise<void> | void): void => {
+    this.tests.push({
+      suite: this.currentSuite,
+      name,
+      fn,
+      skip: false,
+      beforeEach: [...this.suiteBeforeEach],
+      afterEach: [...this.suiteAfterEach],
+    });
+  };
+
+  skip = (name: string, fn: () => Promise<void> | void): void => {
+    this.tests.push({
+      suite: this.currentSuite,
+      name,
+      fn,
+      skip: true,
+      beforeEach: [],
+      afterEach: [],
+    });
+  };
+
+  async run(options?: { filter?: string; quiet?: boolean }): Promise<TestRunSummary> {
+    const startedAt = Date.now();
+    const results: TestCaseResult[] = [];
+    let passed = 0;
+    let failed = 0;
+    let skipped = 0;
+
+    for (const t of this.tests) {
+      const fullName = `${t.suite} > ${t.name}`;
+      if (options?.filter && !fullName.toLowerCase().includes(options.filter.toLowerCase())) {
+        continue;
+      }
+
+      if (t.skip) {
+        skipped++;
+        results.push({ suite: t.suite, name: t.name, status: "skip", durationMs: 0 });
+        if (!options?.quiet) console.log(`  [SKIP] ${fullName}`);
+        continue;
+      }
+
+      const tStart = Date.now();
+      try {
+        for (const hook of t.beforeEach) await hook();
+        try {
+          await t.fn();
+        } finally {
+          for (const hook of [...t.afterEach].reverse()) await hook();
+        }
+        passed++;
+        const durationMs = Date.now() - tStart;
+        results.push({ suite: t.suite, name: t.name, status: "pass", durationMs });
+        if (!options?.quiet) console.log(`  [PASS] ${fullName} (${durationMs}ms)`);
+      } catch (err) {
+        failed++;
+        const durationMs = Date.now() - tStart;
+        const message = err instanceof Error ? err.stack ?? err.message : String(err);
+        results.push({
+          suite: t.suite,
+          name: t.name,
+          status: "fail",
+          durationMs,
+          error: message,
+        });
+        if (!options?.quiet) {
+          console.error(`  [FAIL] ${fullName} (${durationMs}ms)\n         ${message}`);
+        }
+      }
+    }
+
+    const summary: TestRunSummary = {
+      passed,
+      failed,
+      skipped,
+      total: passed + failed + skipped,
+      durationMs: Date.now() - startedAt,
+      results,
+    };
+
+    if (!options?.quiet) {
+      console.log(
+        `\nTests: ${passed} passed, ${failed} failed, ${skipped} skipped (${summary.total} total) in ${summary.durationMs}ms`,
+      );
+    }
+
+    return summary;
+  }
+}
+
+export class AssertionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AssertionError";
+  }
+}
+
+function makeMatchers<T>(actual: T, negated: boolean) {
+  const check = (cond: boolean, msg: string): void => {
+    const pass = negated ? !cond : cond;
+    if (!pass) {
+      throw new AssertionError(negated ? `Expected NOT: ${msg}` : msg);
+    }
+  };
+
+  return {
+    toBe(expected: T) {
+      check(
+        Object.is(actual, expected),
+        `Expected ${JSON.stringify(actual)} to be ${JSON.stringify(expected)}`,
+      );
+    },
+    toEqual(expected: unknown) {
+      check(
+        isDeepStrictEqual(actual, expected),
+        `Expected ${JSON.stringify(actual)} to deep-equal ${JSON.stringify(expected)}`,
+      );
+    },
+    toBeTruthy() {
+      check(Boolean(actual), `Expected ${JSON.stringify(actual)} to be truthy`);
+    },
+    toBeFalsy() {
+      check(!actual, `Expected ${JSON.stringify(actual)} to be falsy`);
+    },
+    toContain(item: unknown) {
+      const ok =
+        typeof actual === "string"
+          ? actual.includes(String(item))
+          : Array.isArray(actual)
+            ? actual.includes(item)
+            : false;
+      check(ok, `Expected ${JSON.stringify(actual)} to contain ${JSON.stringify(item)}`);
+    },
+    toMatch(pattern: RegExp | string) {
+      const regex = typeof pattern === "string" ? new RegExp(pattern) : pattern;
+      check(
+        typeof actual === "string" && regex.test(actual),
+        `Expected ${JSON.stringify(actual)} to match ${regex}`,
+      );
+    },
+    toHaveLength(expected: number) {
+      const len = (actual as { length?: number })?.length;
+      check(len === expected, `Expected length ${expected}, got ${len}`);
+    },
+    toBeGreaterThan(expected: number) {
+      check(
+        typeof actual === "number" && actual > expected,
+        `Expected ${actual} > ${expected}`,
+      );
+    },
+    toBeLessThan(expected: number) {
+      check(
+        typeof actual === "number" && actual < expected,
+        `Expected ${actual} < ${expected}`,
+      );
+    },
+    toThrow(expectedMsg?: string | RegExp) {
+      if (typeof actual !== "function") {
+        throw new AssertionError("Expected a function for toThrow()");
+      }
+      let threw = false;
+      let errText = "";
+      try {
+        (actual as () => unknown)();
+      } catch (err) {
+        threw = true;
+        errText = err instanceof Error ? err.message : String(err);
+      }
+      if (!expectedMsg) {
+        check(threw, "Expected function to throw");
+        return;
+      }
+      const matches =
+        typeof expectedMsg === "string"
+          ? errText.includes(expectedMsg)
+          : expectedMsg.test(errText);
+      check(threw && matches, `Expected throw matching ${expectedMsg}, got "${errText}"`);
+    },
+    async toReject(expectedMsg?: string | RegExp) {
+      let rejected = false;
+      let errText = "";
+      try {
+        await (actual as Promise<unknown>);
+      } catch (err) {
+        rejected = true;
+        errText = err instanceof Error ? err.message : String(err);
+      }
+      if (!expectedMsg) {
+        check(rejected, "Expected promise to reject");
+        return;
+      }
+      const matches =
+        typeof expectedMsg === "string"
+          ? errText.includes(expectedMsg)
+          : expectedMsg.test(errText);
+      check(rejected && matches, `Expected rejection matching ${expectedMsg}, got "${errText}"`);
+    },
+  };
+}
+
+export function expect<T>(actual: T) {
+  return {
+    ...makeMatchers(actual, false),
+    not: makeMatchers(actual, true),
+  };
+}
+
+export interface Spy<TArgs extends unknown[] = unknown[], TReturn = unknown> {
+  (...args: TArgs): TReturn;
+  calls: TArgs[];
+  results: TReturn[];
+  mockReturnValue(value: TReturn): Spy<TArgs, TReturn>;
+  mockImplementation(impl: (...args: TArgs) => TReturn): Spy<TArgs, TReturn>;
+  reset(): void;
+}
+
+/** Create a lightweight spy/mock function for unit tests. */
+export function createSpy<TArgs extends unknown[] = unknown[], TReturn = unknown>(
+  initialImpl?: (...args: TArgs) => TReturn,
+): Spy<TArgs, TReturn> {
+  let impl: (...args: TArgs) => TReturn =
+    initialImpl ?? ((() => undefined) as (...args: TArgs) => TReturn);
+
+  const spy = ((...args: TArgs): TReturn => {
+    spy.calls.push(args);
+    const res = impl(...args);
+    spy.results.push(res);
+    return res;
+  }) as Spy<TArgs, TReturn>;
+
+  spy.calls = [];
+  spy.results = [];
+  spy.mockReturnValue = (val: TReturn) => {
+    impl = () => val;
+    return spy;
+  };
+  spy.mockImplementation = (nextImpl) => {
+    impl = nextImpl;
+    return spy;
+  };
+  spy.reset = () => {
+    spy.calls = [];
+    spy.results = [];
+  };
+  return spy;
+}
+
+/**
+ * Fixture helper that creates an isolated temporary workspace directory,
+ * seeds optional files, runs `fn(dir)`, and cleans up automatically.
+ */
+export async function withTempWorkspace<T>(
+  files: Record<string, string>,
+  fn: (dir: string) => Promise<T>,
+): Promise<T> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "harness-test-"));
+  try {
+    for (const [relPath, content] of Object.entries(files)) {
+      const full = path.join(dir, relPath);
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, content, "utf8");
+    }
+    return await fn(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Helper assertion for verifying agent tool-use trajectories in tests. */
+export function expectToolCalled(
+  result: AgentRunResult,
+  toolName: string,
+  minCalls = 1,
+): void {
+  const count = result.toolRecords.filter((r) => r.call.name === toolName).length;
+  if (count < minCalls) {
+    throw new AssertionError(
+      `Expected tool "${toolName}" to be called >= ${minCalls} time(s), got ${count}`,
+    );
+  }
+}

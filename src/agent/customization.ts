@@ -1,0 +1,252 @@
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { ToolDefinition } from "./types.ts";
+
+export interface SkillEntry {
+  name: string;
+  description: string;
+  path: string;
+  body: string;
+}
+
+export interface RuleEntry {
+  name: string;
+  path: string;
+  content: string;
+}
+
+export interface MemoryItem {
+  key: string;
+  value: string;
+  tags: string[];
+  updatedAt: number;
+}
+
+function parseFrontmatter(raw: string): { meta: Record<string, string>; body: string } {
+  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  if (!match) return { meta: {}, body: raw.trim() };
+  const meta: Record<string, string> = {};
+  for (const line of match[1]!.split(/\r?\n/)) {
+    const idx = line.indexOf(":");
+    if (idx > 0) {
+      meta[line.slice(0, idx).trim().toLowerCase()] = line.slice(idx + 1).trim();
+    }
+  }
+  return { meta, body: match[2]!.trim() };
+}
+
+/**
+ * Discovers workspace rules from `HARNESS.md` and `.harness/rules/*.md`.
+ */
+export async function loadWorkspaceRules(workspaceDir: string): Promise<RuleEntry[]> {
+  const root = path.resolve(workspaceDir);
+  const rules: RuleEntry[] = [];
+
+  for (const rootFile of ["HARNESS.md", "AGENTS.md"]) {
+    const abs = path.join(root, rootFile);
+    try {
+      const content = (await readFile(abs, "utf8")).trim();
+      if (content) rules.push({ name: rootFile, path: abs, content });
+    } catch {
+      // Optional root instruction file
+    }
+  }
+
+  const rulesDir = path.join(root, ".harness", "rules");
+  try {
+    const entries = await readdir(rulesDir, { withFileTypes: true });
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+      const abs = path.join(rulesDir, entry.name);
+      const content = (await readFile(abs, "utf8")).trim();
+      if (content) {
+        rules.push({ name: entry.name.replace(/\.md$/, ""), path: abs, content });
+      }
+    }
+  } catch {
+    // No .harness/rules directory
+  }
+
+  return rules;
+}
+
+/**
+ * Discovers reusable skills from `.harness/skills/<name>/SKILL.md`.
+ */
+export async function loadWorkspaceSkills(workspaceDir: string): Promise<SkillEntry[]> {
+  const skillsDir = path.join(path.resolve(workspaceDir), ".harness", "skills");
+  const skills: SkillEntry[] = [];
+
+  try {
+    const entries = await readdir(skillsDir, { withFileTypes: true });
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory()) continue;
+      const skillFile = path.join(skillsDir, entry.name, "SKILL.md");
+      try {
+        const raw = await readFile(skillFile, "utf8");
+        const { meta, body } = parseFrontmatter(raw);
+        skills.push({
+          name: meta.name || entry.name,
+          description: meta.description || `Skill "${entry.name}"`,
+          path: skillFile,
+          body,
+        });
+      } catch {
+        // Folder without SKILL.md
+      }
+    }
+  } catch {
+    // No .harness/skills directory
+  }
+
+  return skills;
+}
+
+/**
+ * Persistent JSON memory store at `<workspaceDir>/.harness/memory.json`.
+ */
+export class MemoryStore {
+  private readonly filePath: string;
+
+  constructor(workspaceDir: string, filePath?: string) {
+    this.filePath =
+      filePath ?? path.join(path.resolve(workspaceDir), ".harness", "memory.json");
+  }
+
+  async list(): Promise<MemoryItem[]> {
+    try {
+      const raw = await readFile(this.filePath, "utf8");
+      const parsed = JSON.parse(raw) as MemoryItem[];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async save(key: string, value: string, tags: string[] = []): Promise<MemoryItem> {
+    const items = await this.list();
+    const item: MemoryItem = { key, value, tags, updatedAt: Date.now() };
+    const idx = items.findIndex((i) => i.key === key);
+    if (idx >= 0) items[idx] = item;
+    else items.push(item);
+
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, JSON.stringify(items, null, 2) + "\n", "utf8");
+    return item;
+  }
+
+  async delete(key: string): Promise<boolean> {
+    const items = await this.list();
+    const next = items.filter((i) => i.key !== key);
+    if (next.length === items.length) return false;
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, JSON.stringify(next, null, 2) + "\n", "utf8");
+    return true;
+  }
+
+  async search(query: string): Promise<MemoryItem[]> {
+    const q = query.trim().toLowerCase();
+    const items = await this.list();
+    if (!q) return items;
+    return items.filter(
+      (i) =>
+        i.key.toLowerCase().includes(q) ||
+        i.value.toLowerCase().includes(q) ||
+        i.tags.some((t) => t.toLowerCase().includes(q)),
+    );
+  }
+}
+
+/** Built-in agent tools allowing the harness to read/write persistent workspace memory. */
+export function createMemoryTools(store: MemoryStore): ToolDefinition[] {
+  const saveTool: ToolDefinition<{ key: string; value: string; tags?: string[] }> = {
+    name: "memory_save",
+    description: "Persist an important project fact, decision, or user preference to workspace memory.",
+    readOnly: false,
+    parameters: {
+      type: "object",
+      properties: {
+        key: { type: "string", description: "Short unique key (e.g. 'preferred_test_runner')." },
+        value: { type: "string", description: "Fact or preference to remember." },
+        tags: { type: "array", items: { type: "string" }, description: "Optional tags." },
+      },
+      required: ["key", "value"],
+    },
+    async execute(args) {
+      const saved = await store.save(args.key, args.value, args.tags ?? []);
+      return { content: `Saved memory "${saved.key}"` };
+    },
+  };
+
+  const recallTool: ToolDefinition<{ query?: string }> = {
+    name: "memory_recall",
+    description: "Search or list saved workspace memories.",
+    readOnly: true,
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Optional search substring (omit to list all)." },
+      },
+    },
+    async execute(args) {
+      const items = await store.search(args.query ?? "");
+      if (items.length === 0) return { content: "No matching memories found." };
+      return {
+        content: items
+          .map((m) => `- [${m.key}] ${m.value}${m.tags.length ? ` (${m.tags.join(", ")})` : ""}`)
+          .join("\n"),
+      };
+    },
+  };
+
+  return [saveTool as ToolDefinition, recallTool as ToolDefinition];
+}
+
+/**
+ * Builds an enriched system prompt incorporating workspace rules, available skills,
+ * and recent persistent memories.
+ */
+export async function buildEnrichedSystemPrompt(
+  basePrompt: string,
+  workspaceDir: string,
+): Promise<{
+  systemPrompt: string;
+  rules: RuleEntry[];
+  skills: SkillEntry[];
+  memories: MemoryItem[];
+}> {
+  const memStore = new MemoryStore(workspaceDir);
+  const [rules, skills, memories] = await Promise.all([
+    loadWorkspaceRules(workspaceDir),
+    loadWorkspaceSkills(workspaceDir),
+    memStore.list(),
+  ]);
+
+  const sections = [basePrompt];
+
+  if (rules.length > 0) {
+    sections.push(
+      "\n## Workspace Rules\n" +
+        rules.map((r) => `### ${r.name}\n${r.content}`).join("\n\n"),
+    );
+  }
+
+  if (skills.length > 0) {
+    sections.push(
+      "\n## Available Workspace Skills\n" +
+        skills.map((s) => `- **${s.name}**: ${s.description}`).join("\n"),
+    );
+  }
+
+  if (memories.length > 0) {
+    sections.push(
+      "\n## Persistent Workspace Memory\n" +
+        memories
+          .slice(-20)
+          .map((m) => `- ${m.key}: ${m.value}`)
+          .join("\n"),
+    );
+  }
+
+  return { systemPrompt: sections.join("\n"), rules, skills, memories };
+}

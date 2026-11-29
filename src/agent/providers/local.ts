@@ -1,0 +1,750 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { access, readdir, stat } from "node:fs/promises";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import type {
+  LLMProvider,
+  Message,
+  ProviderRequest,
+  ProviderResponse,
+  ProviderToolSpec,
+  StreamChunk,
+  ToolCall,
+} from "../types.ts";
+import { OpenAIProvider } from "./openai.ts";
+
+export interface LocalModelEntry {
+  id: string;
+  source: "ollama" | "lmstudio" | "huggingface" | "gguf-file" | "server";
+  path?: string;
+  baseUrl?: string;
+  sizeBytes?: number;
+}
+
+export interface LocalServerStatus {
+  name: string;
+  baseUrl: string;
+  online: boolean;
+  models: string[];
+}
+
+/**
+ * Wraps any LLMProvider to support prompt-based `<tool_call>` JSON parsing for
+ * smaller/older local models that don't support native function-calling APIs.
+ */
+export function buildPromptToolsInstruction(tools: ProviderToolSpec[]): string {
+  if (tools.length === 0) return "";
+  const specs = tools
+    .map(
+      (t) =>
+        `- ${t.name}: ${t.description}\n  parameters: ${JSON.stringify(t.parameters)}`,
+    )
+    .join("\n");
+
+  return [
+    "\n\nYou have access to the following tools:",
+    specs,
+    "",
+    "To call a tool, output a block in this exact format:",
+    '<tool_call>{"name": "tool_name", "arguments": {"key": "value"}}</tool_call>',
+    "You may emit multiple <tool_call> blocks. If no tool is needed, reply normally.",
+  ].join("\n");
+}
+
+export function parsePromptToolCalls(text: string): {
+  cleanContent: string;
+  toolCalls: ToolCall[];
+} {
+  const toolCalls: ToolCall[] = [];
+  let idx = 0;
+  const cleanContent = text
+    .replace(/<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g, (_match, inner: string) => {
+      try {
+        const parsed = JSON.parse(inner) as {
+          name?: string;
+          arguments?: Record<string, unknown>;
+        };
+        if (parsed.name) {
+          toolCalls.push({
+            id: `local_tc_${++idx}`,
+            name: parsed.name,
+            arguments: parsed.arguments ?? {},
+          });
+          return "";
+        }
+      } catch {
+        // Leave malformed block in text so the caller can see it
+      }
+      return _match;
+    })
+    .trim();
+
+  return { cleanContent, toolCalls };
+}
+
+/**
+ * Adapter that enables tool calling on ANY local model via XML `<tool_call>` prompting.
+ */
+export class PromptToolCallingAdapter implements LLMProvider {
+  readonly name: string;
+  readonly defaultModel: string;
+  private readonly inner: LLMProvider;
+
+  constructor(inner: LLMProvider) {
+    this.inner = inner;
+    this.name = `${inner.name}+prompt-tools`;
+    this.defaultModel = inner.defaultModel;
+  }
+
+  async complete(request: ProviderRequest): Promise<ProviderResponse> {
+    const toolPrompt = buildPromptToolsInstruction(request.tools);
+    const systemPrompt = (request.systemPrompt ?? "") + toolPrompt;
+
+    // Flatten tool messages into user observations for models without native tool roles
+    const normalizedMessages: Message[] = request.messages.map((m) => {
+      if (m.role === "tool") {
+        return {
+          role: "user",
+          content: `<tool_result name="${m.toolName ?? "tool"}" error="${Boolean(m.isError)}">\n${m.content}\n</tool_result>`,
+        };
+      }
+      if (m.role === "assistant" && m.toolCalls?.length) {
+        const calls = m.toolCalls
+          .map((tc) => `<tool_call>${JSON.stringify({ name: tc.name, arguments: tc.arguments })}</tool_call>`)
+          .join("\n");
+        return {
+          role: "assistant",
+          content: [m.content, calls].filter(Boolean).join("\n"),
+        };
+      }
+      return m;
+    });
+
+    const resp = await this.inner.complete({
+      ...request,
+      systemPrompt,
+      messages: normalizedMessages,
+      tools: [],
+    });
+
+    const { cleanContent, toolCalls } = parsePromptToolCalls(resp.content);
+    return {
+      ...resp,
+      content: cleanContent,
+      toolCalls: toolCalls.length > 0 ? toolCalls : resp.toolCalls,
+      stopReason: toolCalls.length > 0 ? "tool_use" : resp.stopReason,
+    };
+  }
+}
+
+export interface OllamaProviderOptions {
+  baseUrl?: string;
+  defaultModel?: string;
+  keepAlive?: string;
+  /** Pass true to fall back to `<tool_call>` prompting instead of native Ollama tools. */
+  promptToolCalling?: boolean;
+  /** Custom fetch implementation for middleware, proxies, or offline testing. */
+  fetchImpl?: typeof fetch;
+}
+
+function toOllamaMessages(systemPrompt: string | undefined, messages: Message[]): unknown[] {
+  const out: unknown[] = [];
+  if (systemPrompt) out.push({ role: "system", content: systemPrompt });
+
+  for (const m of messages) {
+    if (m.role === "assistant" && m.toolCalls?.length) {
+      out.push({
+        role: "assistant",
+        content: m.content ?? "",
+        tool_calls: m.toolCalls.map((tc) => ({
+          function: { name: tc.name, arguments: tc.arguments },
+        })),
+      });
+    } else if (m.role === "tool") {
+      out.push({ role: "tool", content: m.content });
+    } else {
+      out.push({ role: m.role, content: m.content });
+    }
+  }
+  return out;
+}
+
+/**
+ * Native Ollama provider (`/api/chat`) with NDJSON streaming, native tool calling,
+ * and local model listing (`/api/tags`).
+ */
+export class OllamaProvider implements LLMProvider {
+  readonly name = "ollama";
+  readonly defaultModel: string;
+  readonly baseUrl: string;
+  private readonly keepAlive?: string;
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(options: OllamaProviderOptions = {}) {
+    this.baseUrl = (options.baseUrl ?? process.env.OLLAMA_HOST ?? "http://127.0.0.1:11434").replace(
+      /\/+$/,
+      "",
+    );
+    this.defaultModel = options.defaultModel ?? process.env.OLLAMA_MODEL ?? "qwen2.5-coder:7b";
+    this.keepAlive = options.keepAlive;
+    this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  }
+
+  /** List models currently downloaded in Ollama. */
+  async listModels(): Promise<Array<{ name: string; size: number; modifiedAt: string }>> {
+    const res = await this.fetchImpl(`${this.baseUrl}/api/tags`);
+    if (!res.ok) throw new Error(`Ollama /api/tags failed (${res.status})`);
+    const data = (await res.json()) as {
+      models?: Array<{ name: string; size?: number; modified_at?: string }>;
+    };
+    return (data.models ?? []).map((m) => ({
+      name: m.name,
+      size: m.size ?? 0,
+      modifiedAt: m.modified_at ?? "",
+    }));
+  }
+
+  private buildBody(request: ProviderRequest, stream: boolean): Record<string, unknown> {
+    const body: Record<string, unknown> = {
+      model: request.model ?? this.defaultModel,
+      messages: toOllamaMessages(request.systemPrompt, request.messages),
+      stream,
+    };
+    if (this.keepAlive) body.keep_alive = this.keepAlive;
+    if (request.tools.length > 0) {
+      body.tools = request.tools.map((t) => ({
+        type: "function",
+        function: {
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters,
+        },
+      }));
+    }
+    const opts: Record<string, unknown> = {};
+    if (request.temperature !== undefined) opts.temperature = request.temperature;
+    if (request.maxTokens !== undefined) opts.num_predict = request.maxTokens;
+    if (Object.keys(opts).length > 0) body.options = opts;
+    return body;
+  }
+
+  async complete(request: ProviderRequest): Promise<ProviderResponse> {
+    const res = await this.fetchImpl(`${this.baseUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(this.buildBody(request, false)),
+      signal: request.signal,
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Ollama API error (${res.status}): ${errText}`);
+    }
+
+    const data = (await res.json()) as {
+      message?: {
+        content?: string;
+        tool_calls?: Array<{ function: { name: string; arguments: Record<string, unknown> } }>;
+      };
+      prompt_eval_count?: number;
+      eval_count?: number;
+    };
+
+    const content = data.message?.content ?? "";
+    const toolCalls: ToolCall[] = (data.message?.tool_calls ?? []).map((tc, i) => ({
+      id: `ollama_tc_${i + 1}`,
+      name: tc.function.name,
+      arguments: tc.function.arguments ?? {},
+    }));
+
+    const inputTokens = data.prompt_eval_count ?? 0;
+    const outputTokens = data.eval_count ?? 0;
+
+    return {
+      content,
+      toolCalls,
+      usage: { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens },
+      stopReason: toolCalls.length > 0 ? "tool_use" : "end_turn",
+      raw: data,
+    };
+  }
+
+  async *stream(
+    request: ProviderRequest,
+  ): AsyncGenerator<StreamChunk, ProviderResponse, void> {
+    const res = await this.fetchImpl(`${this.baseUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(this.buildBody(request, true)),
+      signal: request.signal,
+    });
+
+    if (!res.ok || !res.body) {
+      const errText = await res.text();
+      throw new Error(`Ollama stream error (${res.status}): ${errText}`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let content = "";
+    const toolCalls: ToolCall[] = [];
+    let inputTokens = 0;
+    let outputTokens = 0;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let parsed: {
+          message?: {
+            content?: string;
+            tool_calls?: Array<{
+              function: { name: string; arguments: Record<string, unknown> };
+            }>;
+          };
+          prompt_eval_count?: number;
+          eval_count?: number;
+        };
+        try {
+          parsed = JSON.parse(line);
+        } catch {
+          continue;
+        }
+
+        if (parsed.message?.content) {
+          content += parsed.message.content;
+          yield { type: "text_delta", text: parsed.message.content };
+        }
+        if (parsed.message?.tool_calls) {
+          for (const tc of parsed.message.tool_calls) {
+            const call: ToolCall = {
+              id: `ollama_tc_${toolCalls.length + 1}`,
+              name: tc.function.name,
+              arguments: tc.function.arguments ?? {},
+            };
+            toolCalls.push(call);
+            yield { type: "tool_call", toolCall: call };
+          }
+        }
+        if (parsed.prompt_eval_count !== undefined) inputTokens = parsed.prompt_eval_count;
+        if (parsed.eval_count !== undefined) outputTokens = parsed.eval_count;
+      }
+    }
+
+    const usage = { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens };
+    const response: ProviderResponse = {
+      content,
+      toolCalls,
+      usage,
+      stopReason: toolCalls.length > 0 ? "tool_use" : "end_turn",
+    };
+
+    yield { type: "usage", usage };
+    yield { type: "done", response };
+    return response;
+  }
+}
+
+export interface LocalGgufProviderOptions {
+  /** Absolute or relative path to a downloaded `.gguf` model file. */
+  modelPath: string;
+  /** Path to `llama-server` binary (default: "llama-server"). */
+  serverBinary?: string;
+  /** Context window size passed via `-c` (default: 8192). */
+  contextSize?: number;
+  /** Number of GPU layers `-ngl` (default: 99 for Apple Silicon / CUDA offload). */
+  gpuLayers?: number;
+  /** Startup readiness timeout in ms (default: 30000). */
+  startupTimeoutMs?: number;
+  /** Extra CLI flags passed to `llama-server`. */
+  extraArgs?: string[];
+  /** Enable `<tool_call>` prompt fallback instead of server Jinja tool calling. */
+  promptToolCalling?: boolean;
+}
+
+async function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      const port = typeof addr === "object" && addr ? addr.port : 8080;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+/**
+ * Runs a directly downloaded local `.gguf` file by automatically managing a local
+ * `llama-server` (llama.cpp) subprocess on an ephemeral localhost port.
+ * Call `close()` when finished to shut down the managed server cleanly.
+ */
+export class LocalGgufProvider implements LLMProvider {
+  readonly name = "local-gguf";
+  readonly defaultModel: string;
+  readonly modelPath: string;
+
+  private readonly options: LocalGgufProviderOptions;
+  private proc?: ChildProcess;
+  private delegate?: LLMProvider;
+  private starting?: Promise<LLMProvider>;
+
+  constructor(options: LocalGgufProviderOptions) {
+    this.modelPath = path.resolve(options.modelPath);
+    this.defaultModel = path.basename(this.modelPath);
+    this.options = options;
+  }
+
+  private async ensureStarted(): Promise<LLMProvider> {
+    if (this.delegate) return this.delegate;
+    if (this.starting) return this.starting;
+
+    this.starting = (async () => {
+      await stat(this.modelPath).catch(() => {
+        throw new Error(`GGUF model file not found: ${this.modelPath}`);
+      });
+
+      let binary = this.options.serverBinary ?? "llama-server";
+      if (!this.options.serverBinary) {
+        for (const candidate of ["/opt/homebrew/bin/llama-server", "/usr/local/bin/llama-server"]) {
+          try {
+            await access(candidate);
+            binary = candidate;
+            break;
+          } catch {
+            // Try next candidate
+          }
+        }
+      }
+
+      const launchWithGpuLayers = async (gpuLayers: number): Promise<string> => {
+        const port = await getFreePort();
+        const args = [
+          "-m",
+          this.modelPath,
+          "--host",
+          "127.0.0.1",
+          "--port",
+          String(port),
+          "-c",
+          String(this.options.contextSize ?? 4096),
+          "-ngl",
+          String(gpuLayers),
+          ...(gpuLayers === 0 ? ["--device", "none"] : []),
+          "--jinja",
+          ...(this.options.extraArgs ?? []),
+        ];
+
+        this.proc = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
+        let stderrLog = "";
+        this.proc.stderr?.on("data", (chunk: Buffer) => {
+          stderrLog = (stderrLog + chunk.toString()).slice(-2000);
+        });
+
+        const baseUrl = `http://127.0.0.1:${port}`;
+        const deadline = Date.now() + (this.options.startupTimeoutMs ?? 30_000);
+
+        while (Date.now() < deadline) {
+          if (this.proc.exitCode !== null) {
+            throw new Error(
+              `${binary} exited early (code ${this.proc.exitCode}). Make sure llama.cpp is installed (brew install llama.cpp).\n${stderrLog}`,
+            );
+          }
+          try {
+            const res = await fetch(`${baseUrl}/health`);
+            if (res.ok) return baseUrl;
+          } catch {
+            // Server still loading model weights
+          }
+          await new Promise((r) => setTimeout(r, 250));
+        }
+
+        throw new Error(`${binary} timed out waiting for /health on ${baseUrl}\n${stderrLog}`);
+      };
+
+      const preferredGpuLayers = this.options.gpuLayers ?? 99;
+      let baseUrl: string;
+      try {
+        baseUrl = await launchWithGpuLayers(preferredGpuLayers);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (preferredGpuLayers > 0 && /metal|gpu|cuda|vulkan/i.test(msg)) {
+          this.close();
+          baseUrl = await launchWithGpuLayers(0);
+        } else {
+          throw err;
+        }
+      }
+
+      const openai = new OpenAIProvider({
+        baseUrl: `${baseUrl}/v1`,
+        apiKey: "local-gguf",
+        defaultModel: this.defaultModel,
+      });
+
+      this.delegate = this.options.promptToolCalling
+        ? new PromptToolCallingAdapter(openai)
+        : openai;
+      return this.delegate;
+    })();
+
+    return this.starting;
+  }
+
+  async complete(request: ProviderRequest): Promise<ProviderResponse> {
+    const provider = await this.ensureStarted();
+    return provider.complete(request);
+  }
+
+  async *stream(
+    request: ProviderRequest,
+  ): AsyncGenerator<StreamChunk, ProviderResponse, void> {
+    const provider = await this.ensureStarted();
+    if (provider.stream) {
+      return yield* provider.stream(request);
+    }
+    const resp = await provider.complete(request);
+    if (resp.content) yield { type: "text_delta", text: resp.content };
+    for (const tc of resp.toolCalls) yield { type: "tool_call", toolCall: tc };
+    yield { type: "usage", usage: resp.usage };
+    yield { type: "done", response: resp };
+    return resp;
+  }
+
+  close(): void {
+    if (this.proc) {
+      this.proc.kill("SIGTERM");
+      this.proc = undefined;
+    }
+    this.delegate = undefined;
+    this.starting = undefined;
+  }
+}
+
+/** Convenient presets for popular local inference servers. */
+export const LocalProviders = {
+  ollama(opts?: OllamaProviderOptions): LLMProvider {
+    const base = new OllamaProvider(opts);
+    return opts?.promptToolCalling ? new PromptToolCallingAdapter(base) : base;
+  },
+
+  lmStudio(opts?: {
+    baseUrl?: string;
+    model?: string;
+    promptToolCalling?: boolean;
+  }): LLMProvider {
+    const base = new OpenAIProvider({
+      baseUrl: opts?.baseUrl ?? process.env.LMSTUDIO_BASE_URL ?? "http://127.0.0.1:1234/v1",
+      apiKey: "lm-studio",
+      defaultModel: opts?.model ?? "local-model",
+    });
+    return opts?.promptToolCalling ? new PromptToolCallingAdapter(base) : base;
+  },
+
+  llamaCppServer(opts?: {
+    baseUrl?: string;
+    model?: string;
+    promptToolCalling?: boolean;
+  }): LLMProvider {
+    const base = new OpenAIProvider({
+      baseUrl: opts?.baseUrl ?? process.env.LLAMACPP_BASE_URL ?? "http://127.0.0.1:8080/v1",
+      apiKey: "llama-cpp",
+      defaultModel: opts?.model ?? "local-model",
+    });
+    return opts?.promptToolCalling ? new PromptToolCallingAdapter(base) : base;
+  },
+
+  /** Apple Silicon MLX (`mlx_lm.server` or `mlx-vlm`). */
+  mlx(opts?: {
+    baseUrl?: string;
+    model?: string;
+    promptToolCalling?: boolean;
+  }): LLMProvider {
+    const base = new OpenAIProvider({
+      baseUrl: opts?.baseUrl ?? process.env.MLX_BASE_URL ?? "http://127.0.0.1:8080/v1",
+      apiKey: "mlx",
+      defaultModel: opts?.model ?? "default_model",
+    });
+    return opts?.promptToolCalling ? new PromptToolCallingAdapter(base) : base;
+  },
+
+  vllm(opts?: {
+    baseUrl?: string;
+    model?: string;
+    promptToolCalling?: boolean;
+  }): LLMProvider {
+    const base = new OpenAIProvider({
+      baseUrl: opts?.baseUrl ?? process.env.VLLM_BASE_URL ?? "http://127.0.0.1:8000/v1",
+      apiKey: process.env.VLLM_API_KEY ?? "vllm",
+      defaultModel: opts?.model ?? "local-model",
+    });
+    return opts?.promptToolCalling ? new PromptToolCallingAdapter(base) : base;
+  },
+
+  gguf(opts: LocalGgufProviderOptions): LocalGgufProvider {
+    return new LocalGgufProvider(opts);
+  },
+};
+
+async function walkForGguf(
+  root: string,
+  source: LocalModelEntry["source"],
+  maxDepth = 4,
+): Promise<LocalModelEntry[]> {
+  const found: LocalModelEntry[] = [];
+
+  async function walk(dir: string, depth: number): Promise<void> {
+    if (depth > maxDepth || found.length >= 200) return;
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(full, depth + 1);
+      } else if (
+        entry.name.toLowerCase().endsWith(".gguf") &&
+        !entry.name.toLowerCase().startsWith("ggml-vocab-")
+      ) {
+        try {
+          const info = await stat(full);
+          found.push({
+            id: entry.name,
+            source,
+            path: full,
+            sizeBytes: info.size,
+          });
+        } catch {
+          // ignore unreadable files
+        }
+      }
+    }
+  }
+
+  await walk(root, 0);
+  return found;
+}
+
+/**
+ * Scan standard local model directories on disk (Ollama manifests, LM Studio,
+ * HuggingFace cache, `~/models`, and optional extra directories) for downloaded models.
+ */
+export async function discoverLocalModelFiles(
+  extraDirs: string[] = [],
+): Promise<LocalModelEntry[]> {
+  const home = os.homedir();
+  const entries: LocalModelEntry[] = [];
+
+  // 1. Ollama local manifests (~/.ollama/models/manifests/registry.ollama.ai/library/<model>/<tag>)
+  const ollamaRoot = path.join(home, ".ollama", "models", "manifests");
+  async function scanOllama(dir: string, parts: string[]): Promise<void> {
+    let items;
+    try {
+      items = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const item of items) {
+      const full = path.join(dir, item.name);
+      if (item.isDirectory()) {
+        await scanOllama(full, [...parts, item.name]);
+      } else if (parts.length >= 2) {
+        const modelName = parts[parts.length - 1]!;
+        const namespace = parts[parts.length - 2]!;
+        const id = namespace === "library" ? `${modelName}:${item.name}` : `${namespace}/${modelName}:${item.name}`;
+        entries.push({ id, source: "ollama", path: full });
+      }
+    }
+  }
+  await scanOllama(ollamaRoot, []);
+
+  // 2. LM Studio & common GGUF model folders
+  const ggufRoots: Array<{ dir: string; source: LocalModelEntry["source"] }> = [
+    { dir: path.join(home, ".lmstudio", "models"), source: "lmstudio" },
+    { dir: path.join(home, ".cache", "lm-studio", "models"), source: "lmstudio" },
+    { dir: path.join(home, "models"), source: "gguf-file" },
+    ...extraDirs.map((dir) => ({ dir: path.resolve(dir), source: "gguf-file" as const })),
+  ];
+
+  for (const { dir, source } of ggufRoots) {
+    entries.push(...(await walkForGguf(dir, source)));
+  }
+
+  // 3. HuggingFace hub cache (~/.cache/huggingface/hub/models--<org>--<repo>)
+  const hfDir = path.join(home, ".cache", "huggingface", "hub");
+  try {
+    const hfEntries = await readdir(hfDir, { withFileTypes: true });
+    for (const e of hfEntries) {
+      if (e.isDirectory() && e.name.startsWith("models--")) {
+        const id = e.name.slice("models--".length).replace("--", "/");
+        entries.push({
+          id,
+          source: "huggingface",
+          path: path.join(hfDir, e.name),
+        });
+      }
+    }
+  } catch {
+    // No HuggingFace cache present
+  }
+
+  return entries;
+}
+
+/**
+ * Probe common localhost inference endpoints to see which local model servers are running.
+ */
+export async function probeLocalServers(timeoutMs = 1000): Promise<LocalServerStatus[]> {
+  const targets = [
+    { name: "ollama", baseUrl: process.env.OLLAMA_HOST ?? "http://127.0.0.1:11434", path: "/api/tags", kind: "ollama" },
+    { name: "lmstudio", baseUrl: process.env.LMSTUDIO_BASE_URL ?? "http://127.0.0.1:1234", path: "/v1/models", kind: "openai" },
+    { name: "llama.cpp / mlx", baseUrl: process.env.LLAMACPP_BASE_URL ?? "http://127.0.0.1:8080", path: "/v1/models", kind: "openai" },
+    { name: "vllm", baseUrl: process.env.VLLM_BASE_URL ?? "http://127.0.0.1:8000", path: "/v1/models", kind: "openai" },
+  ];
+
+  return Promise.all(
+    targets.map(async (t): Promise<LocalServerStatus> => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const cleanBase = t.baseUrl.replace(/\/v1\/?$/, "").replace(/\/+$/, "");
+        const res = await fetch(`${cleanBase}${t.path}`, { signal: controller.signal });
+        if (!res.ok) return { name: t.name, baseUrl: cleanBase, online: false, models: [] };
+
+        if (t.kind === "ollama") {
+          const data = (await res.json()) as { models?: Array<{ name: string }> };
+          return {
+            name: t.name,
+            baseUrl: cleanBase,
+            online: true,
+            models: (data.models ?? []).map((m) => m.name),
+          };
+        }
+
+        const data = (await res.json()) as { data?: Array<{ id: string }> };
+        return {
+          name: t.name,
+          baseUrl: `${cleanBase}/v1`,
+          online: true,
+          models: (data.data ?? []).map((m) => m.id),
+        };
+      } catch {
+        return { name: t.name, baseUrl: t.baseUrl, online: false, models: [] };
+      } finally {
+        clearTimeout(timer);
+      }
+    }),
+  );
+}

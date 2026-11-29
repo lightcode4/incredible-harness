@@ -1,0 +1,3 @@
+- Prefer zero-dependency, standard Web API + `node:*` TypeScript modules that run natively on both Bun and Node 22+.
+- Always use `import type` for type-only imports and avoid non-erasable TypeScript syntax (`enum`, parameter properties).
+- Keep all file tools strictly sandboxed inside `workspaceDir` via `resolveSafePath`.

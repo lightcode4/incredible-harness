@@ -1,0 +1,135 @@
+import type {
+  LLMProvider,
+  Message,
+  ProviderRequest,
+  ProviderResponse,
+  ToolCall,
+} from "../types.ts";
+
+export interface AnthropicProviderOptions {
+  apiKey?: string;
+  baseUrl?: string;
+  defaultModel?: string;
+}
+
+function toAnthropicMessages(messages: Message[]): unknown[] {
+  const out: Array<{ role: "user" | "assistant"; content: unknown[] }> = [];
+
+  for (const m of messages) {
+    if (m.role === "system") continue;
+    if (m.role === "assistant") {
+      const blocks: unknown[] = [];
+      if (m.content) blocks.push({ type: "text", text: m.content });
+      for (const tc of m.toolCalls ?? []) {
+        blocks.push({
+          type: "tool_use",
+          id: tc.id,
+          name: tc.name,
+          input: tc.arguments,
+        });
+      }
+      out.push({ role: "assistant", content: blocks.length ? blocks : [{ type: "text", text: "" }] });
+    } else if (m.role === "tool") {
+      const block = {
+        type: "tool_result",
+        tool_use_id: m.toolCallId ?? "unknown",
+        content: m.content,
+        is_error: m.isError ?? false,
+      };
+      const prev = out[out.length - 1];
+      if (prev && prev.role === "user") {
+        prev.content.push(block);
+      } else {
+        out.push({ role: "user", content: [block] });
+      }
+    } else {
+      out.push({ role: "user", content: [{ type: "text", text: m.content }] });
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Anthropic Messages API provider (zero-dependency fetch implementation).
+ */
+export class AnthropicProvider implements LLMProvider {
+  readonly name = "anthropic";
+  readonly defaultModel: string;
+  private readonly apiKey: string;
+  private readonly baseUrl: string;
+
+  constructor(options: AnthropicProviderOptions = {}) {
+    this.apiKey = options.apiKey ?? process.env.ANTHROPIC_API_KEY ?? "";
+    this.baseUrl = (options.baseUrl ?? "https://api.anthropic.com/v1").replace(/\/+$/, "");
+    this.defaultModel =
+      options.defaultModel ?? process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-20250514";
+  }
+
+  async complete(request: ProviderRequest): Promise<ProviderResponse> {
+    const body: Record<string, unknown> = {
+      model: request.model ?? this.defaultModel,
+      max_tokens: request.maxTokens ?? 4096,
+      messages: toAnthropicMessages(request.messages),
+    };
+    if (request.systemPrompt) body.system = request.systemPrompt;
+    if (request.temperature !== undefined) body.temperature = request.temperature;
+    if (request.tools.length > 0) {
+      body.tools = request.tools.map((t) => ({
+        name: t.name,
+        description: t.description,
+        input_schema: t.parameters,
+      }));
+    }
+
+    const res = await fetch(`${this.baseUrl}/messages`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": this.apiKey,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify(body),
+      signal: request.signal,
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Anthropic API error (${res.status}): ${errText}`);
+    }
+
+    const data = (await res.json()) as {
+      content?: Array<
+        | { type: "text"; text: string }
+        | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
+      >;
+      usage?: { input_tokens?: number; output_tokens?: number };
+    };
+
+    let content = "";
+    const toolCalls: ToolCall[] = [];
+
+    for (const block of data.content ?? []) {
+      if (block.type === "text") {
+        content += block.text;
+      } else if (block.type === "tool_use") {
+        toolCalls.push({
+          id: block.id,
+          name: block.name,
+          arguments: block.input ?? {},
+        });
+      }
+    }
+
+    const inputTokens = data.usage?.input_tokens ?? 0;
+    const outputTokens = data.usage?.output_tokens ?? 0;
+
+    return {
+      content,
+      toolCalls,
+      usage: { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens },
+      stopReason: toolCalls.length > 0 ? "tool_use" : "end_turn",
+      raw: data,
+    };
+  }
+}

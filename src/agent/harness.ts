@@ -1,0 +1,394 @@
+import { randomUUID } from "node:crypto";
+import type { CheckpointManager } from "./checkpoint.ts";
+import { ContextManager } from "./context.ts";
+import { PermissionEngine, PermissionPresets } from "./permissions.ts";
+import { SessionStore } from "./session.ts";
+import { createBuiltinTools } from "./tools/builtins.ts";
+import { ToolRegistry } from "./tools/registry.ts";
+import type {
+  AgentEvent,
+  AgentHooks,
+  AgentRunResult,
+  LLMProvider,
+  Message,
+  ProviderResponse,
+  StopReason,
+  TokenUsage,
+  ToolDefinition,
+  ToolExecutionRecord,
+} from "./types.ts";
+
+export interface AgentHarnessOptions {
+  provider: LLMProvider;
+  model?: string;
+  systemPrompt?: string;
+  workspaceDir?: string;
+  tools?: ToolRegistry | ToolDefinition[];
+  /** Include built-in filesystem & shell tools when `tools` is omitted (default: true). */
+  includeBuiltins?: boolean;
+  permissions?: PermissionEngine;
+  context?: ContextManager;
+  sessionStore?: SessionStore;
+  sessionId?: string;
+  checkpoints?: CheckpointManager;
+  /** Execute multiple read-only tool calls in a single turn concurrently (default: true). */
+  parallelTools?: boolean;
+  hooks?: AgentHooks;
+  maxTurns?: number;
+  maxTokenBudget?: number;
+  temperature?: number;
+  maxTokens?: number;
+  /** Nesting depth for subagents (0 = root agent). */
+  depth?: number;
+}
+
+const DEFAULT_SYSTEM_PROMPT = [
+  "You are a precise, capable AI assistant running inside a tool-calling agent harness.",
+  "Use your available tools to inspect files, make edits, and verify results rather than guessing.",
+  "Keep responses concise and accurate.",
+].join("\n");
+
+/**
+ * Core AI Agent Harness:
+ * Orchestrates the LLM <-> Tool execution loop with permissions, context compaction,
+ * streaming events, lifecycle hooks, budget guards, and optional session persistence.
+ */
+export class AgentHarness {
+  readonly sessionId: string;
+  readonly workspaceDir: string;
+  readonly provider: LLMProvider;
+  readonly tools: ToolRegistry;
+  readonly permissions: PermissionEngine;
+  readonly context: ContextManager;
+  readonly sessionStore?: SessionStore;
+  readonly checkpoints?: CheckpointManager;
+  readonly depth: number;
+
+  private model?: string;
+  private readonly systemPrompt: string;
+  private readonly hooks: AgentHooks;
+  private readonly maxTurns: number;
+  private readonly maxTokenBudget?: number;
+  private readonly temperature?: number;
+  private readonly maxTokens?: number;
+  private readonly parallelTools: boolean;
+
+  constructor(options: AgentHarnessOptions) {
+    this.provider = options.provider;
+    this.model = options.model;
+    this.systemPrompt = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
+    this.workspaceDir = options.workspaceDir ?? process.cwd();
+    this.sessionId = options.sessionId ?? `sess_${randomUUID().slice(0, 8)}`;
+    this.permissions = options.permissions ?? PermissionPresets.allowAll();
+    this.context = options.context ?? new ContextManager();
+    this.sessionStore = options.sessionStore;
+    this.checkpoints = options.checkpoints;
+    this.hooks = options.hooks ?? {};
+    this.maxTurns = options.maxTurns ?? 20;
+    this.maxTokenBudget = options.maxTokenBudget;
+    this.temperature = options.temperature;
+    this.maxTokens = options.maxTokens;
+    this.parallelTools = options.parallelTools ?? true;
+    this.depth = options.depth ?? 0;
+
+    if (options.tools instanceof ToolRegistry) {
+      this.tools = options.tools;
+    } else if (Array.isArray(options.tools)) {
+      this.tools = new ToolRegistry().registerAll(options.tools);
+    } else {
+      this.tools = new ToolRegistry();
+      if (options.includeBuiltins ?? true) {
+        this.tools.registerAll(createBuiltinTools());
+      }
+    }
+  }
+
+  /** Get or switch the active model ID (useful for hot-swapping models mid-session). */
+  getModel(): string {
+    return this.model ?? this.provider.defaultModel;
+  }
+
+  setModel(model: string): void {
+    this.model = model;
+  }
+
+  /** Load prior messages from SessionStore into ContextManager to resume a session. */
+  async resume(): Promise<number> {
+    if (!this.sessionStore) return 0;
+    const loaded = await this.sessionStore.loadMessages(this.sessionId);
+    this.context.setMessages(loaded);
+    return loaded.length;
+  }
+
+  /** Run a prompt to completion and return the full result. */
+  async run(prompt: string, options?: { signal?: AbortSignal }): Promise<AgentRunResult> {
+    const gen = this.stream(prompt, options);
+    while (true) {
+      const next = await gen.next();
+      if (next.done) return next.value;
+    }
+  }
+
+  /**
+   * Stream agent execution step-by-step as typed `AgentEvent`s.
+   * Returns the final `AgentRunResult` when the generator finishes.
+   */
+  async *stream(
+    prompt: string,
+    options?: { signal?: AbortSignal },
+  ): AsyncGenerator<AgentEvent, AgentRunResult, void> {
+    const startedAt = Date.now();
+    const signal = options?.signal;
+    const toolRecords: ToolExecutionRecord[] = [];
+    const totalUsage: TokenUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+
+    const emitEvent = (event: AgentEvent): AgentEvent => {
+      this.hooks.onEvent?.(event);
+      return event;
+    };
+
+    const userMsg: Message = { role: "user", content: prompt, timestamp: Date.now() };
+    this.context.add(userMsg);
+    if (this.sessionStore) {
+      await this.sessionStore.appendMessage(this.sessionId, userMsg);
+    }
+
+    yield emitEvent({ type: "run_start", sessionId: this.sessionId, prompt });
+
+    let turns = 0;
+    let finalOutput = "";
+    let stopReason: StopReason = "completed";
+    let errorMessage: string | undefined;
+    let checkpointedThisRun = false;
+
+    while (turns < this.maxTurns) {
+      if (signal?.aborted) {
+        stopReason = "aborted";
+        break;
+      }
+
+      if (this.maxTokenBudget && totalUsage.totalTokens >= this.maxTokenBudget) {
+        stopReason = "max_tokens_budget";
+        break;
+      }
+
+      turns++;
+      yield emitEvent({ type: "turn_start", turn: turns });
+
+      // Compact context proactively if approaching the configured token budget
+      if (this.context.needsCompaction()) {
+        const compacted = await this.context.compact();
+        if (compacted.compacted) {
+          yield emitEvent({
+            type: "context_compacted",
+            beforeCount: compacted.beforeCount,
+            afterCount: compacted.afterCount,
+            estimatedTokens: compacted.estimatedTokens,
+          });
+        }
+      }
+
+      await this.hooks.beforeTurn?.({ turn: turns, messages: this.context.getMessages() });
+
+      let response: ProviderResponse;
+      try {
+        const req = {
+          model: this.model,
+          systemPrompt: this.systemPrompt,
+          messages: this.context.getMessages(),
+          tools: this.tools.toProviderSpecs(),
+          temperature: this.temperature,
+          maxTokens: this.maxTokens,
+          signal,
+        };
+
+        if (this.provider.stream) {
+          const streamGen = this.provider.stream(req);
+          let streamResp: ProviderResponse | undefined;
+          while (true) {
+            const step = await streamGen.next();
+            if (step.done) {
+              streamResp = step.value;
+              break;
+            }
+            if (step.value.type === "text_delta") {
+              yield emitEvent({ type: "text_delta", turn: turns, text: step.value.text });
+            }
+          }
+          response = streamResp;
+        } else {
+          response = await this.provider.complete(req);
+          if (response.content) {
+            yield emitEvent({ type: "text_delta", turn: turns, text: response.content });
+          }
+        }
+      } catch (err) {
+        errorMessage = err instanceof Error ? err.message : String(err);
+        stopReason = signal?.aborted ? "aborted" : "error";
+        yield emitEvent({ type: "error", turn: turns, error: errorMessage });
+        break;
+      }
+
+      totalUsage.inputTokens += response.usage.inputTokens;
+      totalUsage.outputTokens += response.usage.outputTokens;
+      totalUsage.totalTokens += response.usage.totalTokens;
+
+      const assistantMsg: Message = {
+        role: "assistant",
+        content: response.content,
+        toolCalls: response.toolCalls.length > 0 ? response.toolCalls : undefined,
+        timestamp: Date.now(),
+      };
+      this.context.add(assistantMsg);
+      if (this.sessionStore) {
+        await this.sessionStore.appendMessage(this.sessionId, assistantMsg);
+      }
+
+      yield emitEvent({
+        type: "assistant_message",
+        turn: turns,
+        message: assistantMsg,
+        usage: response.usage,
+      });
+
+      await this.hooks.afterTurn?.({ turn: turns, response });
+
+      // No tool calls => the agent is finished!
+      if (response.toolCalls.length === 0) {
+        finalOutput = response.content;
+        stopReason = "completed";
+        yield emitEvent({ type: "turn_end", turn: turns });
+        break;
+      }
+
+      // Prepare calls, check permissions, and auto-checkpoint before mutations
+      const preparedCalls = [];
+      for (const rawCall of response.toolCalls) {
+        const modifiedCall = (await this.hooks.beforeTool?.(rawCall)) ?? rawCall;
+        const toolDef = this.tools.get(modifiedCall.name);
+
+        const permReq = {
+          toolName: modifiedCall.name,
+          args: modifiedCall.arguments,
+          readOnly: toolDef?.readOnly ?? false,
+          dangerous: toolDef?.dangerous ?? false,
+          workspaceDir: this.workspaceDir,
+        };
+        const permResult = await this.permissions.check(permReq);
+        yield emitEvent({
+          type: "permission_check",
+          turn: turns,
+          request: permReq,
+          result: permResult,
+        });
+
+        preparedCalls.push({
+          call: modifiedCall,
+          readOnly: permReq.readOnly,
+          permResult,
+        });
+      }
+
+      const hasApprovedMutation = preparedCalls.some((p) => p.permResult.allowed && !p.readOnly);
+      if (this.checkpoints && hasApprovedMutation && !checkpointedThisRun) {
+        const cp = await this.checkpoints.create(
+          `before turn ${turns}: ${prompt.replace(/\s+/g, " ").slice(0, 48)}`,
+        );
+        checkpointedThisRun = true;
+        yield emitEvent({
+          type: "checkpoint_created",
+          turn: turns,
+          checkpointId: cp.id,
+          label: cp.label,
+        });
+      }
+
+      const runOneTool = async (item: (typeof preparedCalls)[number]): Promise<ToolExecutionRecord> => {
+        const toolStart = Date.now();
+        let output;
+        if (!item.permResult.allowed) {
+          output = {
+            content: `Permission denied: ${item.permResult.reason ?? "blocked by policy"}`,
+            isError: true,
+          };
+        } else {
+          output = await this.tools.execute(item.call.name, item.call.arguments, {
+            workspaceDir: this.workspaceDir,
+            sessionId: this.sessionId,
+            depth: this.depth,
+            signal,
+            emit: (ev) => this.hooks.onEvent?.(ev),
+          });
+        }
+        return {
+          turn: turns,
+          call: item.call,
+          output,
+          durationMs: Date.now() - toolStart,
+          approved: item.permResult.allowed,
+        };
+      };
+
+      const canRunParallel =
+        this.parallelTools &&
+        preparedCalls.length > 1 &&
+        preparedCalls.every((p) => p.readOnly || !p.permResult.allowed);
+
+      let batchRecords: ToolExecutionRecord[];
+      if (canRunParallel) {
+        for (const item of preparedCalls) {
+          yield emitEvent({ type: "tool_start", turn: turns, call: item.call });
+        }
+        batchRecords = await Promise.all(preparedCalls.map((item) => runOneTool(item)));
+      } else {
+        batchRecords = [];
+        for (const item of preparedCalls) {
+          yield emitEvent({ type: "tool_start", turn: turns, call: item.call });
+          batchRecords.push(await runOneTool(item));
+        }
+      }
+
+      for (const record of batchRecords) {
+        toolRecords.push(record);
+
+        const toolMsg: Message = {
+          role: "tool",
+          toolCallId: record.call.id,
+          toolName: record.call.name,
+          content: record.output.content,
+          isError: record.output.isError,
+          timestamp: Date.now(),
+        };
+        this.context.add(toolMsg);
+        if (this.sessionStore) {
+          await this.sessionStore.appendMessage(this.sessionId, toolMsg);
+        }
+
+        yield emitEvent({ type: "tool_end", turn: turns, record });
+        await this.hooks.afterTool?.(record);
+      }
+
+      yield emitEvent({ type: "turn_end", turn: turns });
+
+      if (turns >= this.maxTurns) {
+        stopReason = "max_turns";
+        finalOutput = response.content;
+      }
+    }
+
+    const result: AgentRunResult = {
+      sessionId: this.sessionId,
+      output: finalOutput,
+      messages: this.context.getMessages(),
+      turns,
+      toolRecords,
+      usage: totalUsage,
+      durationMs: Date.now() - startedAt,
+      stopReason,
+      error: errorMessage,
+    };
+
+    yield emitEvent({ type: "run_end", result });
+    return result;
+  }
+}

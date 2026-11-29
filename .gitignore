@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.harness/sessions/
+.harness/checkpoints/
+*.part
+*.log
+.DS_Store
+benchmark-report.html

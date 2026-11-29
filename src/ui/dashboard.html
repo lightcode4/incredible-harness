@@ -1,0 +1,1767 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>my-harness — Mission Control</title>
+<style>
+  :root {
+    --bg: #050811;
+    --bg-elev: #0b101e;
+    --glass: rgba(15, 23, 42, 0.72);
+    --card: rgba(20, 29, 50, 0.78);
+    --border: rgba(148, 163, 184, 0.14);
+    --border-bright: rgba(56, 189, 248, 0.35);
+    --text: #f1f5f9;
+    --text-dim: #94a3b8;
+    --text-muted: #64748b;
+    --cyan: #38bdf8;
+    --cyan-glow: rgba(56, 189, 248, 0.22);
+    --emerald: #34d399;
+    --emerald-glow: rgba(52, 211, 153, 0.18);
+    --violet: #a78bfa;
+    --violet-glow: rgba(167, 139, 250, 0.2);
+    --amber: #fbbf24;
+    --amber-glow: rgba(251, 191, 36, 0.18);
+    --rose: #fb7185;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body {
+    font-family: var(--sans);
+    color: var(--text);
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(ellipse 70% 50% at 12% -10%, rgba(56, 189, 248, 0.14), transparent 60%),
+      radial-gradient(ellipse 60% 45% at 88% 110%, rgba(167, 139, 250, 0.12), transparent 60%),
+      radial-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 24px 24px;
+    display: grid;
+    grid-template-columns: 68px 1fr;
+    grid-template-rows: 58px 1fr;
+    grid-template-areas:
+      "rail topbar"
+      "rail main";
+  }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.4); }
+
+  /* Left Navigation Rail */
+  .rail {
+    grid-area: rail;
+    background: rgba(7, 11, 22, 0.92);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 0;
+    gap: 10px;
+    z-index: 20;
+    backdrop-filter: blur(18px);
+  }
+  .logo-orb {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #0ea5e9, #8b5cf6 60%, #10b981);
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 16px;
+    color: #fff;
+    box-shadow: 0 0 24px rgba(56, 189, 248, 0.35), inset 0 1px 1px rgba(255,255,255,0.4);
+    margin-bottom: 10px;
+    user-select: none;
+  }
+  .rail-btn {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-dim);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: all 0.18s ease;
+  }
+  .rail-btn:hover { color: var(--text); background: rgba(148, 163, 184, 0.1); }
+  .rail-btn.active {
+    color: var(--cyan);
+    background: rgba(56, 189, 248, 0.12);
+    border-color: rgba(56, 189, 248, 0.32);
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.18);
+  }
+  .rail-btn.active::before {
+    content: "";
+    position: absolute;
+    left: -12px;
+    width: 3px;
+    height: 22px;
+    border-radius: 0 4px 4px 0;
+    background: var(--cyan);
+    box-shadow: 0 0 10px var(--cyan);
+  }
+  .rail-btn svg { width: 20px; height: 20px; stroke-width: 1.8; }
+  .rail-spacer { flex: 1; }
+  .pulse-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--emerald);
+    box-shadow: 0 0 10px var(--emerald);
+    animation: pulse 2.2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.85); }
+  }
+
+  /* Top Command Header */
+  .topbar {
+    grid-area: topbar;
+    background: rgba(9, 14, 27, 0.8);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(16px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    gap: 12px;
+    z-index: 15;
+  }
+  .top-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .app-title { font-weight: 700; font-size: 15px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+  .version-pill {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    color: var(--cyan);
+  }
+  .ws-chip {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    background: rgba(15, 23, 42, 0.8);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 280px;
+  }
+  .warm-pill {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 99px;
+    background: var(--emerald-glow);
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    color: var(--emerald);
+  }
+  .warm-pill.visible { display: inline-flex; }
+  .warm-pill button {
+    background: rgba(5, 8, 17, 0.65);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 99px;
+    padding: 2px 7px;
+    font-size: 10px;
+    cursor: pointer;
+  }
+  .warm-pill button:hover { border-color: var(--rose); color: var(--rose); }
+
+  .top-right { display: flex; align-items: center; gap: 10px; }
+  .waveform { display: flex; align-items: center; gap: 3px; height: 18px; padding: 0 6px; }
+  .waveform span { width: 3px; height: 5px; border-radius: 99px; background: var(--text-muted); }
+  .waveform.live span { background: var(--cyan); animation: wave 0.9s ease-in-out infinite; }
+  .waveform.live span:nth-child(2) { animation-delay: 0.12s; background: var(--violet); }
+  .waveform.live span:nth-child(3) { animation-delay: 0.24s; background: var(--emerald); }
+  .waveform.live span:nth-child(4) { animation-delay: 0.36s; background: var(--cyan); }
+  .waveform.live span:nth-child(5) { animation-delay: 0.48s; background: var(--violet); }
+  @keyframes wave { 0%, 100% { height: 5px; } 50% { height: 18px; } }
+
+  .cmd-trigger {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    padding: 6px 11px;
+    border-radius: 9px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .cmd-trigger:hover { border-color: var(--border-bright); color: var(--text); }
+  .kbd {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--text);
+  }
+
+  /* Main Views */
+  main { grid-area: main; overflow: hidden; position: relative; }
+  .view { display: none; height: 100%; width: 100%; overflow: hidden; }
+  .view.active { display: flex; }
+
+  /* VIEW 1: Flight Deck (optional File Drawer + Chat + Telemetry) */
+  .flight-deck {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  .file-drawer {
+    width: 0;
+    overflow: hidden;
+    background: rgba(7, 11, 22, 0.9);
+    border-right: 0 solid var(--border);
+    display: flex;
+    flex-direction: column;
+    transition: width 0.2s ease;
+    flex-shrink: 0;
+  }
+  .file-drawer.open {
+    width: 280px;
+    border-right-width: 1px;
+  }
+  .file-search {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .file-search input {
+    width: 100%;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 9px;
+    color: var(--text);
+    font-size: 12px;
+    outline: none;
+  }
+  .file-tree {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+  }
+  .file-item {
+    padding: 6px 9px;
+    border-radius: 7px;
+    cursor: pointer;
+    color: var(--text-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .file-item:hover, .file-item.active {
+    background: rgba(56, 189, 248, 0.12);
+    color: var(--cyan);
+  }
+  .file-preview-box {
+    height: 44%;
+    border-top: 1px solid var(--border);
+    display: none;
+    flex-direction: column;
+    background: #050811;
+  }
+  .file-preview-box.visible { display: flex; }
+  .file-preview-hdr {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 10px;
+    background: rgba(15, 23, 42, 0.9);
+    border-bottom: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .file-preview-code {
+    flex: 1;
+    overflow: auto;
+    margin: 0;
+    padding: 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.45;
+    color: #cbd5e1;
+    white-space: pre;
+  }
+
+  .studio-left {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+    border-right: 1px solid var(--border);
+  }
+  .deck-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    background: rgba(11, 16, 30, 0.72);
+    border-bottom: 1px solid var(--border);
+  }
+  .field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 4px 9px;
+  }
+  .field label { font-size: 10.5px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .field select, .field input {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 12px;
+    outline: none;
+    font-family: var(--mono);
+  }
+  .field select option { background: #0f172a; color: #f1f5f9; }
+  .toggle-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-dim);
+    background: var(--card);
+    border: 1px solid var(--border);
+    padding: 5px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .toggle-pill input { accent-color: var(--cyan); margin: 0; }
+  .toggle-pill:has(input:checked) { border-color: rgba(56, 189, 248, 0.45); color: var(--text); background: rgba(56, 189, 248, 0.1); }
+
+  .chat-canvas {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .welcome-hero {
+    margin: auto;
+    max-width: 560px;
+    text-align: center;
+    padding: 28px;
+    border-radius: 18px;
+    background: linear-gradient(180deg, rgba(20, 29, 50, 0.65), rgba(11, 16, 30, 0.55));
+    border: 1px solid var(--border);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  }
+  .welcome-hero h1 {
+    margin: 0 0 8px;
+    font-size: 22px;
+    letter-spacing: -0.03em;
+    background: linear-gradient(120deg, #f8fafc, #38bdf8 55%, #a78bfa);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .welcome-hero p { margin: 0 0 18px; color: var(--text-dim); font-size: 13.5px; line-height: 1.5; }
+  .starter-chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .chip {
+    background: rgba(30, 41, 68, 0.75);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 12px;
+    padding: 7px 12px;
+    border-radius: 99px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .chip:hover { border-color: var(--cyan); background: rgba(56, 189, 248, 0.14); transform: translateY(-1px); }
+
+  .msg-row { display: flex; flex-direction: column; gap: 5px; max-width: 88%; animation: fadeUp 0.2s ease; }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  .msg-row.user { align-self: flex-end; align-items: flex-end; }
+  .msg-row.agent { align-self: flex-start; align-items: flex-start; }
+  .msg-meta { font-family: var(--mono); font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; padding: 0 4px; }
+  .bubble {
+    padding: 12px 16px;
+    border-radius: 14px;
+    font-size: 14px;
+    line-height: 1.55;
+    word-break: break-word;
+  }
+  .msg-row.user .bubble {
+    background: linear-gradient(135deg, #0284c7, #2563eb);
+    color: #fff;
+    border-bottom-right-radius: 4px;
+    white-space: pre-wrap;
+    box-shadow: 0 8px 24px rgba(37, 99, 235, 0.25);
+  }
+  .msg-row.agent .bubble {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-bottom-left-radius: 4px;
+  }
+  /* Rich Markdown Styling */
+  .bubble h1, .bubble h2, .bubble h3 { margin: 8px 0 6px; font-size: 15px; color: #f8fafc; }
+  .bubble p { margin: 6px 0; }
+  .bubble ul { margin: 6px 0; padding-left: 20px; }
+  .bubble li { margin: 3px 0; }
+  .bubble code.inline {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    background: rgba(5, 8, 17, 0.85);
+    padding: 1px 6px;
+    border-radius: 5px;
+    color: var(--cyan);
+    border: 1px solid rgba(56, 189, 248, 0.18);
+  }
+  .code-block {
+    margin: 10px 0;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #050811;
+    border: 1px solid var(--border);
+  }
+  .code-hdr {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 5px 10px;
+    background: rgba(15, 23, 42, 0.9);
+    border-bottom: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+  }
+  .code-copy {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    border-radius: 5px;
+    padding: 2px 7px;
+    font-size: 10px;
+    cursor: pointer;
+  }
+  .code-copy:hover { color: var(--cyan); border-color: var(--cyan); }
+  .code-block pre {
+    margin: 0;
+    padding: 10px 12px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.48;
+    color: #e2e8f0;
+  }
+
+  /* Interactive Approval Banner inside Chat */
+  .approval-card {
+    align-self: stretch;
+    background: linear-gradient(135deg, rgba(251, 191, 36, 0.12), rgba(20, 29, 50, 0.92));
+    border: 1px solid rgba(251, 191, 36, 0.5);
+    border-radius: 14px;
+    padding: 14px 16px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+    animation: fadeUp 0.2s ease;
+  }
+  .approval-card h4 { margin: 0 0 8px; color: var(--amber); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .approval-args {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    background: rgba(5, 8, 17, 0.85);
+    padding: 10px;
+    border-radius: 8px;
+    margin-bottom: 12px;
+    max-height: 140px;
+    overflow: auto;
+    white-space: pre-wrap;
+    color: #cbd5e1;
+  }
+  .approval-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn-approve { background: var(--emerald); color: #052e16; border: none; border-radius: 8px; padding: 7px 14px; font-weight: 700; font-size: 12px; cursor: pointer; }
+  .btn-always { background: rgba(56, 189, 248, 0.18); color: var(--cyan); border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 8px; padding: 7px 14px; font-weight: 600; font-size: 12px; cursor: pointer; }
+  .btn-deny { background: rgba(251, 113, 133, 0.15); color: var(--rose); border: 1px solid rgba(251, 113, 133, 0.4); border-radius: 8px; padding: 7px 14px; font-weight: 600; font-size: 12px; cursor: pointer; }
+
+  .composer-dock { padding: 12px 18px 15px; background: rgba(9, 14, 27, 0.85); border-top: 1px solid var(--border); }
+  .composer-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 6px 8px 6px 14px;
+    transition: border-color 0.18s, box-shadow 0.18s;
+  }
+  .composer-box:focus-within { border-color: var(--cyan); box-shadow: 0 0 0 3px var(--cyan-glow); }
+  .composer-box input { flex: 1; background: transparent; border: none; color: var(--text); font-size: 14px; outline: none; padding: 6px 0; }
+  .btn-primary {
+    background: linear-gradient(135deg, #0ea5e9, #6366f1);
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    padding: 8px 15px;
+    font-weight: 600;
+    font-size: 13px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 6px 18px rgba(14, 165, 233, 0.25);
+    transition: transform 0.12s, filter 0.15s;
+  }
+  .btn-primary:hover { filter: brightness(1.1); transform: translateY(-1px); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+  .btn-ghost {
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    border-radius: 9px;
+    padding: 6px 11px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .btn-ghost:hover { color: var(--text); border-color: var(--border-bright); }
+  .btn-ghost.active { color: var(--cyan); border-color: var(--cyan); background: rgba(56, 189, 248, 0.12); }
+
+  /* Right Telemetry Inspector */
+  .telemetry {
+    width: 350px;
+    flex-shrink: 0;
+    background: rgba(8, 12, 24, 0.78);
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+  }
+  .panel-hdr {
+    padding: 11px 15px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  .metric-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .metric-box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+  .metric-box .k { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .metric-box .v { font-family: var(--mono); font-size: 16px; font-weight: 700; margin-top: 2px; }
+  .metric-box .v.cyan { color: var(--cyan); }
+  .metric-box .v.emerald { color: var(--emerald); }
+  .metric-box .v.violet { color: var(--violet); }
+  .trace-scroll { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 9px; }
+  .trace-card { background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--violet); border-radius: 10px; padding: 9px 11px; font-size: 12px; animation: fadeUp 0.2s ease; }
+  .trace-card.ok { border-left-color: var(--emerald); }
+  .trace-card.err { border-left-color: var(--rose); }
+  .trace-card.cp { border-left-color: var(--amber); }
+  .trace-head { display: flex; align-items: center; justify-content: space-between; font-family: var(--mono); font-weight: 600; margin-bottom: 5px; }
+  .trace-body { font-family: var(--mono); font-size: 11px; color: var(--text-dim); background: rgba(5, 8, 17, 0.7); padding: 7px 9px; border-radius: 7px; max-height: 120px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+  .cp-footer { padding: 11px 14px; border-top: 1px solid var(--border); background: rgba(11, 16, 30, 0.9); display: flex; flex-direction: column; gap: 8px; }
+  .diff-preview { font-family: var(--mono); font-size: 11px; max-height: 110px; overflow: auto; background: #050811; border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: none; }
+  .diff-add { color: var(--emerald); }
+  .diff-del { color: var(--rose); }
+
+  /* Shared Page Layout */
+  .page-scroll { width: 100%; height: 100%; overflow-y: auto; padding: 24px 28px; }
+  .page-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; gap: 12px; flex-wrap: wrap; }
+  .page-hdr h2 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+  .page-hdr p { margin: 4px 0 0; font-size: 13px; color: var(--text-dim); }
+  .section-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin: 22px 0 12px; }
+  .cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+  .glass-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; transition: border-color 0.18s, transform 0.18s; }
+  .glass-card:hover { border-color: rgba(56, 189, 248, 0.35); transform: translateY(-2px); }
+  .status-pill { font-family: var(--mono); font-size: 10.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; display: inline-flex; align-items: center; gap: 5px; }
+  .status-pill.on { background: var(--emerald-glow); color: var(--emerald); border: 1px solid rgba(52, 211, 153, 0.35); }
+  .status-pill.off { background: rgba(148, 163, 184, 0.1); color: var(--text-muted); border: 1px solid var(--border); }
+  .status-pill.tag { background: var(--violet-glow); color: var(--violet); border: 1px solid rgba(167, 139, 250, 0.3); }
+
+  /* Downloader Bar */
+  .dl-bar {
+    display: flex;
+    gap: 10px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+  }
+  .dl-bar input { flex: 1; background: transparent; border: none; color: var(--text); font-family: var(--mono); font-size: 12.5px; outline: none; }
+  .dl-progress {
+    display: none;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+  }
+  .dl-progress.active { display: block; }
+
+  /* Sessions & Evals */
+  .sessions-split { display: grid; grid-template-columns: 310px 1fr; gap: 18px; height: calc(100% - 70px); }
+  .session-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+  .session-item { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
+  .session-item:hover, .session-item.active { border-color: var(--cyan); background: rgba(56, 189, 248, 0.1); }
+  .session-replay { background: var(--glass); border: 1px solid var(--border); border-radius: 14px; padding: 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .rank-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .rank-card { background: linear-gradient(180deg, rgba(20, 29, 50, 0.9), rgba(11, 16, 30, 0.9)); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+  .rank-card.first { border-color: rgba(52, 211, 153, 0.5); box-shadow: 0 0 28px rgba(52, 211, 153, 0.12); }
+  .score-big { font-family: var(--mono); font-size: 28px; font-weight: 800; margin: 8px 0; }
+  .meter { height: 8px; border-radius: 99px; background: rgba(148, 163, 184, 0.15); overflow: hidden; margin: 8px 0 12px; }
+  .meter span { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--cyan), var(--emerald)); transition: width 0.35s ease; }
+  .data-table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+  .data-table th, .data-table td { padding: 11px 14px; border-bottom: 1px solid var(--border); text-align: left; font-size: 13px; }
+  .data-table th { background: rgba(5, 8, 17, 0.75); color: var(--text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .heat-pass { background: rgba(52, 211, 153, 0.14); color: var(--emerald); font-family: var(--mono); font-weight: 700; }
+  .heat-fail { background: rgba(251, 113, 133, 0.14); color: var(--rose); font-family: var(--mono); font-weight: 700; }
+
+  /* Command Palette */
+  .palette-backdrop { position: fixed; inset: 0; background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(8px); display: none; place-items: start center; padding-top: 12vh; z-index: 100; }
+  .palette-backdrop.open { display: grid; }
+  .palette { width: 520px; max-width: 92vw; background: #0f172a; border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 16px; box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65); overflow: hidden; }
+  .palette input { width: 100%; background: transparent; border: none; border-bottom: 1px solid var(--border); padding: 15px 18px; color: var(--text); font-size: 15px; outline: none; }
+  .palette-list { max-height: 300px; overflow-y: auto; padding: 8px; }
+  .palette-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 9px; cursor: pointer; font-size: 13px; }
+  .palette-item:hover { background: rgba(56, 189, 248, 0.14); color: var(--cyan); }
+
+  @media (max-width: 960px) {
+    .telemetry { display: none; }
+    .sessions-split { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <aside class="rail">
+    <div class="logo-orb" title="my-harness">H</div>
+    <button class="rail-btn active" data-view="chat" title="Flight Deck — Agent Chat & Live Trace">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    </button>
+    <button class="rail-btn" data-view="models" title="Local Model Foundry & GGUF Downloader">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+    </button>
+    <button class="rail-btn" data-view="sessions" title="Time-Machine Sessions">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+    </button>
+    <button class="rail-btn" data-view="evals" title="Eval & Benchmark Arena">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7" rx="1"/><rect x="12" y="6" width="3" height="11" rx="1"/><rect x="17" y="13" width="3" height="4" rx="1"/></svg>
+    </button>
+    <button class="rail-btn" data-view="swarm" title="Multi-Agent Swarm Board">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M10.5 7.5 6.5 16.5M13.5 7.5l4 9M8 19h8"/></svg>
+    </button>
+    <button class="rail-btn" data-view="studio" title="MCP Servers, Skills, Rules & Memory">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+    </button>
+    <div class="rail-spacer"></div>
+    <div class="pulse-dot" title="Harness Engine Online"></div>
+  </aside>
+
+  <header class="topbar">
+    <div class="top-left">
+      <div class="app-title">my-harness <span class="version-pill">MISSION CONTROL</span></div>
+      <div class="ws-chip" id="wsPath">connecting...</div>
+      <div class="warm-pill" id="warmPill">
+        <span>● WARM: <strong id="warmName"></strong></span>
+        <button id="unloadWarmBtn" title="Free GPU/RAM">Unload</button>
+      </div>
+    </div>
+    <div class="top-right">
+      <div class="waveform" id="waveform" title="Stream activity"><span></span><span></span><span></span><span></span><span></span></div>
+      <button class="cmd-trigger" id="openPalette"><span>Quick Actions</span><span class="kbd">⌘K</span></button>
+    </div>
+  </header>
+
+  <main>
+    <!-- VIEW 1: Flight Deck -->
+    <section id="view-chat" class="view active">
+      <div class="flight-deck">
+        <!-- Workspace File Drawer -->
+        <aside class="file-drawer" id="fileDrawer">
+          <div class="panel-hdr">
+            <span>Workspace Files</span>
+            <button class="btn-ghost" id="refreshFilesBtn" style="padding:2px 7px;font-size:10px">↻</button>
+          </div>
+          <div class="file-search"><input id="fileFilter" placeholder="Filter files..." /></div>
+          <div class="file-tree" id="fileTree"></div>
+          <div class="file-preview-box" id="filePreviewBox">
+            <div class="file-preview-hdr">
+              <span id="previewFilename" style="overflow:hidden;text-overflow:ellipsis"></span>
+              <button class="code-copy" id="mentionFileBtn">Ask Agent</button>
+            </div>
+            <pre class="file-preview-code" id="previewCode"></pre>
+          </div>
+        </aside>
+
+        <div class="studio-left">
+          <div class="deck-controls">
+            <button class="btn-ghost" id="toggleFilesBtn">Files</button>
+            <div class="field">
+              <label>Provider</label>
+              <select id="provider">
+                <option value="mock">mock (demo)</option>
+                <option value="ollama">ollama</option>
+                <option value="lmstudio">lmstudio</option>
+                <option value="mlx">mlx</option>
+                <option value="llamacpp">llama.cpp</option>
+                <option value="openai">openai</option>
+                <option value="anthropic">anthropic</option>
+                <option value="gemini">gemini</option>
+              </select>
+            </div>
+            <div class="field" style="flex:1;min-width:130px">
+              <label>Model</label>
+              <input id="model" placeholder="qwen2.5-coder:7b" style="width:100%" />
+            </div>
+            <div class="field" style="flex:1.1;min-width:150px">
+              <label>GGUF</label>
+              <input id="modelPath" placeholder="/path/to/model.gguf" style="width:100%" />
+            </div>
+            <div class="field">
+              <label>Safety</label>
+              <select id="approvalMode">
+                <option value="ask">Ask on write</option>
+                <option value="readonly">Read-Only</option>
+                <option value="allow">Auto-Approve</option>
+              </select>
+            </div>
+            <label class="toggle-pill"><input type="checkbox" id="promptTools" /> XML Tools</label>
+          </div>
+
+          <div class="chat-canvas" id="chatLog">
+            <div class="welcome-hero" id="welcomeHero">
+              <h1>Agent Flight Deck</h1>
+              <p>Keep local GGUFs warm in GPU memory, approve mutating tools interactively, inspect workspace code live, and roll back edits with 1 click.</p>
+              <div class="starter-chips">
+                <button class="chip" data-prompt="List the files in this project and summarize the architecture.">Inspect project files</button>
+                <button class="chip" data-prompt="Search for TODO or FIXME comments across src/.">Grep codebase</button>
+                <button class="chip" data-prompt="Explain how the AgentHarness loop executes tools in parallel.">Explain harness loop</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="composer-dock">
+            <div class="composer-box">
+              <input id="promptInput" placeholder="Command your agent... (Enter to send, ⌘K for actions)" />
+              <button class="btn-ghost" id="newSessionBtn" title="Start fresh session">New</button>
+              <button class="btn-primary" id="sendBtn">Launch</button>
+            </div>
+          </div>
+        </div>
+
+        <aside class="telemetry">
+          <div class="panel-hdr">
+            <span>Live Telemetry</span>
+            <span id="sessionTag" style="font-family:var(--mono);color:var(--cyan)"></span>
+          </div>
+          <div class="metric-strip">
+            <div class="metric-box"><div class="k">Turns</div><div class="v cyan" id="mTurns">0</div></div>
+            <div class="metric-box"><div class="k">Tools</div><div class="v violet" id="mTools">0</div></div>
+            <div class="metric-box"><div class="k">Tokens</div><div class="v emerald" id="mTokens">0</div></div>
+          </div>
+          <div class="trace-scroll" id="traceLog">
+            <div style="color:var(--text-muted);font-size:12px;text-align:center;margin-top:24px">
+              Tool calls, interactive approvals, and checkpoints stream here in real time.
+            </div>
+          </div>
+          <div class="cp-footer">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-dim)">Workspace Safety</span>
+              <div style="display:flex;gap:6px">
+                <button class="btn-ghost" id="diffBtn">Inspect Diff</button>
+                <button class="btn-ghost" id="undoBtn" style="color:var(--amber)">Undo</button>
+              </div>
+            </div>
+            <div class="diff-preview" id="diffPreview"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VIEW 2: Local Model Foundry -->
+    <section id="view-models" class="view">
+      <div class="page-scroll">
+        <div class="page-hdr">
+          <div>
+            <h2>Local Model Foundry</h2>
+            <p>Manage local servers, download HuggingFace GGUFs straight to <code>~/models</code>, and keep models warm in GPU/RAM.</p>
+          </div>
+          <button class="btn-primary" id="refreshModels">Rescan Hardware & Disk</button>
+        </div>
+
+        <div class="section-label">HuggingFace GGUF Downloader → ~/models</div>
+        <div class="dl-bar">
+          <input id="customGgufUrl" placeholder="Paste any HuggingFace .gguf URL or preset ID (e.g. qwen2.5-coder-3b)..." />
+          <button class="btn-primary" id="customDlBtn">Download GGUF</button>
+        </div>
+        <div class="dl-progress" id="dlProgress">
+          <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px">
+            <strong id="dlTitle">Downloading...</strong>
+            <span id="dlStats" style="color:var(--cyan)">0%</span>
+          </div>
+          <div class="meter"><span id="dlBar" style="width:0%"></span></div>
+        </div>
+        <div id="catalogGrid" class="cards-grid"></div>
+
+        <div class="section-label">Downloaded Models on Disk</div>
+        <div id="filesGrid" class="cards-grid"></div>
+
+        <div class="section-label">Running Local Inference Servers</div>
+        <div id="serversGrid" class="cards-grid"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: Time-Machine Sessions -->
+    <section id="view-sessions" class="view">
+      <div class="page-scroll" style="display:flex;flex-direction:column">
+        <div class="page-hdr">
+          <div>
+            <h2>Time-Machine Sessions</h2>
+            <p>Inspect persisted JSONL transcripts or resume any session back in the Flight Deck.</p>
+          </div>
+          <button class="btn-ghost" id="refreshSessions">Refresh</button>
+        </div>
+        <div class="sessions-split">
+          <div id="sessionsList" class="session-list"></div>
+          <div id="sessionReplay" class="session-replay">
+            <div style="color:var(--text-muted);margin:auto;font-size:13px">Select a session to replay its messages and tool trajectory.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: Eval & Benchmark Arena -->
+    <section id="view-evals" class="view">
+      <div class="page-scroll">
+        <div class="page-hdr">
+          <div>
+            <h2>Eval & Benchmark Arena</h2>
+            <p>Grade workspace side effects, tool trajectories, and compare local vs frontier models side by side.</p>
+          </div>
+          <div style="display:flex;gap:10px">
+            <button class="btn-ghost" id="runEvalBtn">Run Core Eval Suite</button>
+            <button class="btn-primary" id="runBenchBtn">Run Benchmark Matrix</button>
+          </div>
+        </div>
+        <div id="evalOutput">
+          <div class="glass-card" style="text-align:center;padding:38px;color:var(--text-dim)">
+            Click <strong>Run Benchmark Matrix</strong> or <strong>Run Core Eval Suite</strong> to execute isolated workspace trials and visualize the scorecard.
+          </div>
+        </div>
+
+        <div class="section-label" style="margin-top:28px">Custom Eval Case Builder → .harness/evals.json</div>
+        <div class="glass-card" style="margin-bottom:14px">
+          <div style="display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-bottom:10px">
+            <input id="ceId" placeholder="Case ID (e.g. check-readme)" style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:var(--text);font-family:var(--mono);font-size:12px" />
+            <input id="cePrompt" placeholder="Task prompt for the agent..." style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:var(--text);font-size:12.5px" />
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:10px">
+            <input id="ceContains" placeholder="Expected output contains..." style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-size:12px" />
+            <input id="ceTool" placeholder="Expected tool (e.g. read_file)" style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-family:var(--mono);font-size:12px" />
+            <input id="ceFile" placeholder="Expected file (e.g. out.txt)" style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-family:var(--mono);font-size:12px" />
+            <div style="display:flex;gap:8px">
+              <button class="btn-ghost" id="saveCustomEvalBtn">Save Case</button>
+              <button class="btn-primary" id="runCustomEvalBtn">Run Custom Evals</button>
+            </div>
+          </div>
+        </div>
+        <div id="customEvalsList" class="cards-grid"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: Multi-Agent Swarm Board -->
+    <section id="view-swarm" class="view">
+      <div class="page-scroll">
+        <div class="page-hdr">
+          <div>
+            <h2>Multi-Agent Swarm Board</h2>
+            <p>Launch parallel DAG waves (<strong>Architect</strong> + <strong>Code Scout</strong> → <strong>Lead Synthesizer</strong>) over a shared live board using your selected Flight Deck provider.</p>
+          </div>
+        </div>
+        <div class="dl-bar">
+          <input id="swarmGoal" placeholder="Enter an engineering goal for the 3-agent swarm (e.g. Audit security and propose improvements)..." />
+          <button class="btn-primary" id="launchSwarmBtn">Launch Swarm</button>
+        </div>
+        <div class="cards-grid" id="swarmLanes" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin-bottom:20px">
+          <div class="glass-card" id="lane-architect"><div style="display:flex;justify-content:space-between"><strong>Architect</strong><span class="status-pill off" id="st-architect">idle</span></div><div class="trace-body" id="out-architect" style="margin-top:10px;max-height:240px">Wave 1 · Designs step-by-step plan.</div></div>
+          <div class="glass-card" id="lane-scout"><div style="display:flex;justify-content:space-between"><strong>Code Scout</strong><span class="status-pill off" id="st-scout">idle</span></div><div class="trace-body" id="out-scout" style="margin-top:10px;max-height:240px">Wave 1 · Maps modules, risks & test points.</div></div>
+          <div class="glass-card" id="lane-reviewer"><div style="display:flex;justify-content:space-between"><strong>Lead Synthesizer</strong><span class="status-pill off" id="st-reviewer">waiting</span></div><div class="trace-body" id="out-reviewer" style="margin-top:10px;max-height:240px">Wave 2 · Synthesizes board into final verdict.</div></div>
+        </div>
+        <div class="section-label">Shared Swarm Board Feed</div>
+        <div id="swarmBoardFeed" style="display:flex;flex-direction:column;gap:10px"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 6: MCP Servers, Skills, Rules & Memory -->
+    <section id="view-studio" class="view">
+      <div class="page-scroll">
+        <div class="page-hdr">
+          <div>
+            <h2>Extensions, MCP & Workspace Memory</h2>
+            <p>Configure stdio MCP servers (saved to <code>harness.config.json</code>), inspect active rules/skills, and manage persistent memory.</p>
+          </div>
+          <button class="btn-ghost" id="refreshStudioBtn">Refresh</button>
+        </div>
+
+        <div class="section-label">MCP Server Manager (stdio JSON-RPC 2.0)</div>
+        <div class="glass-card" style="margin-bottom:14px">
+          <div style="display:grid;grid-template-columns:1fr 1fr 2fr auto;gap:10px">
+            <input id="mcpName" placeholder="Server name (e.g. filesystem)" style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-family:var(--mono);font-size:12px" />
+            <input id="mcpCmd" placeholder="Command (e.g. npx)" style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-family:var(--mono);font-size:12px" />
+            <input id="mcpArgs" placeholder="Args space-separated (e.g. -y @modelcontextprotocol/server-filesystem .)" style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-family:var(--mono);font-size:12px" />
+            <button class="btn-primary" id="addMcpBtn">Add MCP</button>
+          </div>
+        </div>
+        <div id="mcpList" class="cards-grid"></div>
+
+        <div class="section-label">Persistent Workspace Memory (.harness/memory.json)</div>
+        <div class="glass-card" style="margin-bottom:14px">
+          <div style="display:grid;grid-template-columns:1fr 2fr auto;gap:10px">
+            <input id="memKey" placeholder="Memory key (e.g. runtime)" style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-family:var(--mono);font-size:12px" />
+            <input id="memVal" placeholder="Fact or preference remembered across sessions..." style="background:#050811;border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-size:12.5px" />
+            <button class="btn-primary" id="saveMemBtn">Save Memory</button>
+          </div>
+        </div>
+        <div id="memoryList" class="cards-grid"></div>
+
+        <div class="section-label">Loaded Workspace Rules & Skills (.harness/rules & .harness/skills)</div>
+        <div id="rulesSkillsGrid" class="cards-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="palette-backdrop" id="paletteBackdrop">
+    <div class="palette">
+      <input id="paletteInput" placeholder="Type a command..." />
+      <div class="palette-list" id="paletteList"></div>
+    </div>
+  </div>
+
+<script>
+let currentSessionId = "deck_" + Math.random().toString(36).slice(2, 8);
+let totals = { turns: 0, tools: 0, tokens: 0 };
+let allWorkspaceFiles = [];
+let selectedPreviewPath = "";
+document.getElementById("sessionTag").textContent = currentSessionId;
+
+function esc(s) {
+  return String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+}
+
+/* Lightweight rich Markdown renderer with fenced code blocks + Copy button */
+function renderMarkdown(md) {
+  if (!md) return "";
+  const codeBlocks = [];
+  const placeholderText = md.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push({ lang: lang || "text", code });
+    return "%%CODEBLOCK_" + idx + "%%";
+  });
+
+  const lines = placeholderText.split("\n");
+  let html = "";
+  let inList = false;
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+    if (/^%%CODEBLOCK_(\d+)%%$/.test(line.trim())) {
+      if (inList) { html += "</ul>"; inList = false; }
+      const idx = Number(line.trim().match(/\d+/)[0]);
+      const blk = codeBlocks[idx];
+      html += '<div class="code-block"><div class="code-hdr"><span>' + esc(blk.lang) +
+        '</span><button class="code-copy" onclick="copyCode(this)">Copy</button></div><pre>' +
+        esc(blk.code) + "</pre></div>";
+      continue;
+    }
+    const inlineFmt = (s) => esc(s)
+      .replace(/`([^`]+)`/g, '<code class="inline">$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+
+    if (line.startsWith("### ")) {
+      if (inList) { html += "</ul>"; inList = false; }
+      html += "<h3>" + inlineFmt(line.slice(4)) + "</h3>";
+    } else if (line.startsWith("## ")) {
+      if (inList) { html += "</ul>"; inList = false; }
+      html += "<h2>" + inlineFmt(line.slice(3)) + "</h2>";
+    } else if (line.startsWith("# ")) {
+      if (inList) { html += "</ul>"; inList = false; }
+      html += "<h1>" + inlineFmt(line.slice(2)) + "</h1>";
+    } else if (/^[-*]\s+/.test(line)) {
+      if (!inList) { html += "<ul>"; inList = true; }
+      html += "<li>" + inlineFmt(line.replace(/^[-*]\s+/, "")) + "</li>";
+    } else if (line.trim() === "") {
+      if (inList) { html += "</ul>"; inList = false; }
+    } else {
+      if (inList) { html += "</ul>"; inList = false; }
+      html += "<p>" + inlineFmt(line) + "</p>";
+    }
+  }
+  if (inList) html += "</ul>";
+  return html;
+}
+
+window.copyCode = (btn) => {
+  const pre = btn.closest(".code-block").querySelector("pre");
+  navigator.clipboard?.writeText(pre.textContent || "");
+  btn.textContent = "Copied!";
+  setTimeout(() => { btn.textContent = "Copy"; }, 1200);
+};
+
+function setWarmBanner(warm) {
+  const pill = document.getElementById("warmPill");
+  if (warm && warm.name) {
+    document.getElementById("warmName").textContent = warm.name;
+    pill.classList.add("visible");
+  } else {
+    pill.classList.remove("visible");
+  }
+}
+
+document.getElementById("unloadWarmBtn").onclick = async () => {
+  await fetch("/api/models/unload", { method: "POST" });
+  setWarmBanner(null);
+  addTrace("cp", "UNLOADED", "GPU/RAM freed", "Closed warm llama-server subprocess.");
+};
+
+function switchView(name) {
+  document.querySelectorAll(".rail-btn").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + name));
+  if (name === "models") loadModels();
+  if (name === "sessions") loadSessions();
+  if (name === "evals") loadCustomEvals();
+  if (name === "studio") loadStudio();
+}
+document.querySelectorAll(".rail-btn").forEach(btn => { btn.onclick = () => switchView(btn.dataset.view); });
+
+fetch("/api/status").then(r => r.json()).then(d => {
+  document.getElementById("wsPath").textContent = d.workspaceDir;
+  setWarmBanner(d.warmModel);
+});
+
+/* Workspace File Explorer Drawer */
+async function loadWorkspaceFiles() {
+  const data = await fetch("/api/files").then(r => r.json());
+  allWorkspaceFiles = data.files || [];
+  renderFileTree(document.getElementById("fileFilter").value);
+}
+
+function renderFileTree(query = "") {
+  const tree = document.getElementById("fileTree");
+  const filtered = allWorkspaceFiles.filter(f => f.toLowerCase().includes(query.toLowerCase()));
+  tree.innerHTML = filtered.map(f =>
+    '<div class="file-item ' + (f === selectedPreviewPath ? "active" : "") + '" onclick="previewFile(' + JSON.stringify(f) + ')">' + esc(f) + '</div>'
+  ).join("") || '<div style="padding:12px;color:var(--text-muted)">No matching files</div>';
+}
+
+window.previewFile = async (relPath) => {
+  selectedPreviewPath = relPath;
+  renderFileTree(document.getElementById("fileFilter").value);
+  const data = await fetch("/api/file?path=" + encodeURIComponent(relPath)).then(r => r.json());
+  document.getElementById("previewFilename").textContent = relPath;
+  document.getElementById("previewCode").textContent = data.error ? ("Error: " + data.error) : data.content;
+  document.getElementById("filePreviewBox").classList.add("visible");
+};
+
+document.getElementById("mentionFileBtn").onclick = () => {
+  if (!selectedPreviewPath) return;
+  const inp = document.getElementById("promptInput");
+  inp.value = (inp.value ? inp.value + " " : "") + "Inspect " + selectedPreviewPath + " and explain what it does.";
+  inp.focus();
+};
+
+document.getElementById("toggleFilesBtn").onclick = () => {
+  const drawer = document.getElementById("fileDrawer");
+  const open = drawer.classList.toggle("open");
+  document.getElementById("toggleFilesBtn").classList.toggle("active", open);
+  if (open && allWorkspaceFiles.length === 0) loadWorkspaceFiles();
+};
+document.getElementById("refreshFilesBtn").onclick = loadWorkspaceFiles;
+document.getElementById("fileFilter").oninput = e => renderFileTree(e.target.value);
+
+function addMessage(role, text) {
+  const hero = document.getElementById("welcomeHero");
+  if (hero) hero.remove();
+  const row = document.createElement("div");
+  row.className = "msg-row " + role;
+  row.innerHTML = '<div class="msg-meta">' + (role === "user" ? "You" : "Agent") + '</div><div class="bubble"></div>';
+  const bubble = row.querySelector(".bubble");
+  bubble.dataset.raw = text;
+  if (role === "user") bubble.textContent = text;
+  else bubble.innerHTML = renderMarkdown(text);
+  const log = document.getElementById("chatLog");
+  log.appendChild(row);
+  log.scrollTop = log.scrollHeight;
+  return bubble;
+}
+
+function addTrace(kind, title, badge, body) {
+  const trace = document.getElementById("traceLog");
+  if (trace.children.length === 1 && !trace.firstElementChild.classList.contains("trace-card")) trace.innerHTML = "";
+  const card = document.createElement("div");
+  card.className = "trace-card " + kind;
+  card.innerHTML =
+    '<div class="trace-head"><span>' + esc(title) + '</span><span style="color:var(--text-muted);font-size:10.5px">' + esc(badge) + '</span></div>' +
+    (body ? '<div class="trace-body">' + esc(body) + '</div>' : "");
+  trace.appendChild(card);
+  trace.scrollTop = trace.scrollHeight;
+}
+
+function showApprovalPrompt(approvalId, req) {
+  const log = document.getElementById("chatLog");
+  const card = document.createElement("div");
+  card.className = "approval-card";
+  card.innerHTML =
+    '<h4>⚡ Tool Approval Required — <code>' + esc(req.toolName) + '</code></h4>' +
+    '<div class="approval-args">' + esc(JSON.stringify(req.args, null, 2)) + '</div>' +
+    '<div class="approval-actions">' +
+      '<button class="btn-approve" data-d="allow">Approve Once</button>' +
+      '<button class="btn-always" data-d="always">Always Allow ' + esc(req.toolName) + '</button>' +
+      '<button class="btn-deny" data-d="deny">Deny</button>' +
+    '</div>';
+  card.querySelectorAll("button").forEach(btn => {
+    btn.onclick = async () => {
+      const decision = btn.dataset.d;
+      card.querySelectorAll("button").forEach(b => b.disabled = true);
+      await fetch("/api/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approvalId, decision }),
+      });
+      card.querySelector("h4").textContent = "Approval decision: " + decision.toUpperCase() + " (" + req.toolName + ")";
+      card.style.opacity = "0.75";
+    };
+  });
+  log.appendChild(card);
+  log.scrollTop = log.scrollHeight;
+}
+
+function updateMetrics() {
+  document.getElementById("mTurns").textContent = totals.turns;
+  document.getElementById("mTools").textContent = totals.tools;
+  document.getElementById("mTokens").textContent = totals.tokens;
+}
+
+async function sendPrompt(overrideText) {
+  const input = document.getElementById("promptInput");
+  const prompt = (overrideText ?? input.value).trim();
+  if (!prompt) return;
+  input.value = "";
+  addMessage("user", prompt);
+
+  const sendBtn = document.getElementById("sendBtn");
+  const wave = document.getElementById("waveform");
+  sendBtn.disabled = true;
+  wave.classList.add("live");
+
+  let agentBubble = addMessage("agent", "");
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt,
+        sessionId: currentSessionId,
+        provider: document.getElementById("provider").value,
+        model: document.getElementById("model").value.trim(),
+        modelPath: document.getElementById("modelPath").value.trim(),
+        promptTools: document.getElementById("promptTools").checked,
+        approvalMode: document.getElementById("approvalMode").value,
+      }),
+    });
+
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split("\n\n");
+      buf = parts.pop() || "";
+      for (const part of parts) {
+        if (!part.startsWith("data: ")) continue;
+        const ev = JSON.parse(part.slice(6));
+        if (ev.type === "warm_model") {
+          setWarmBanner(ev);
+        } else if (ev.type === "approval_request") {
+          showApprovalPrompt(ev.approvalId, ev.request);
+          addTrace("cp", "APPROVAL?", ev.request.toolName, JSON.stringify(ev.request.args));
+        } else if (ev.type === "text_delta") {
+          agentBubble.dataset.raw = (agentBubble.dataset.raw || "") + ev.text;
+          agentBubble.innerHTML = renderMarkdown(agentBubble.dataset.raw);
+        } else if (ev.type === "checkpoint_created") {
+          addTrace("cp", "CHECKPOINT", ev.checkpointId, ev.label);
+        } else if (ev.type === "tool_start") {
+          addTrace("", ev.call.name, "turn " + ev.turn, JSON.stringify(ev.call.arguments, null, 2));
+        } else if (ev.type === "tool_end") {
+          totals.tools++;
+          updateMetrics();
+          addTrace(
+            ev.record.output.isError ? "err" : "ok",
+            ev.record.call.name + (ev.record.output.isError ? " (ERR)" : " (OK)"),
+            ev.record.durationMs + "ms",
+            ev.record.output.content.slice(0, 400),
+          );
+          if ((agentBubble.dataset.raw || "").trim()) {
+            agentBubble = addMessage("agent", "");
+          }
+        } else if (ev.type === "run_end") {
+          totals.turns += ev.result.turns;
+          totals.tokens += ev.result.usage.totalTokens;
+          updateMetrics();
+        } else if (ev.type === "error") {
+          addTrace("err", "ERROR", "turn " + ev.turn, ev.error);
+          if (!(agentBubble.dataset.raw || "").trim()) {
+            agentBubble.innerHTML = renderMarkdown("**Error:** `" + ev.error + "`");
+          }
+        }
+        const log = document.getElementById("chatLog");
+        log.scrollTop = log.scrollHeight;
+      }
+    }
+  } finally {
+    sendBtn.disabled = false;
+    wave.classList.remove("live");
+  }
+}
+
+document.getElementById("sendBtn").onclick = () => sendPrompt();
+document.getElementById("promptInput").onkeydown = e => { if (e.key === "Enter") sendPrompt(); };
+document.querySelectorAll(".chip").forEach(c => c.onclick = () => sendPrompt(c.dataset.prompt));
+document.getElementById("newSessionBtn").onclick = () => {
+  currentSessionId = "deck_" + Math.random().toString(36).slice(2, 8);
+  totals = { turns: 0, tools: 0, tokens: 0 };
+  updateMetrics();
+  document.getElementById("sessionTag").textContent = currentSessionId;
+  document.getElementById("chatLog").innerHTML = "";
+  document.getElementById("traceLog").innerHTML = "";
+  addTrace("cp", "NEW SESSION", currentSessionId, "Started fresh conversation context.");
+};
+
+document.getElementById("diffBtn").onclick = async () => {
+  const data = await fetch("/api/checkpoints").then(r => r.json());
+  const el = document.getElementById("diffPreview");
+  el.style.display = "block";
+  if (!data.latestDiff || !data.latestDiff.length) {
+    el.innerHTML = '<span style="color:var(--text-muted)">No workspace edits since last checkpoint.</span>';
+    return;
+  }
+  el.innerHTML = data.latestDiff.map(d =>
+    '<div style="margin-bottom:6px"><strong>' + esc(d.path) + '</strong> (' + d.status + ')</div>' +
+    d.diff.split("\n").map(l => {
+      if (l.startsWith("+")) return '<div class="diff-add">' + esc(l) + '</div>';
+      if (l.startsWith("-")) return '<div class="diff-del">' + esc(l) + '</div>';
+      return '<div style="color:var(--text-muted)">' + esc(l) + '</div>';
+    }).join("")
+  ).join("");
+};
+
+document.getElementById("undoBtn").onclick = async () => {
+  const data = await fetch("/api/undo", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(r => r.json());
+  addTrace(data.error ? "err" : "cp", "UNDO", data.checkpointId || "none", data.error || ("Restored " + data.restoredFiles + " file(s), removed " + data.removedFiles));
+};
+
+/* Local Model Foundry + HuggingFace GGUF Downloader */
+function fmtSize(b) {
+  if (!b) return "";
+  const gb = b / (1024 ** 3);
+  return gb >= 1 ? gb.toFixed(2) + " GB" : (b / (1024 ** 2)).toFixed(0) + " MB";
+}
+function parseQuant(name) {
+  const m = name.match(/(Q\d_[A-Z0-9_]+|F16|BF16|4bit|8bit)/i);
+  return m ? m[1].toUpperCase() : null;
+}
+
+window.downloadModel = async (presetOrUrl) => {
+  const box = document.getElementById("dlProgress");
+  const title = document.getElementById("dlTitle");
+  const stats = document.getElementById("dlStats");
+  const bar = document.getElementById("dlBar");
+  box.classList.add("active");
+  title.textContent = "Starting download: " + presetOrUrl;
+  stats.textContent = "connecting...";
+  bar.style.width = "2%";
+
+  const res = await fetch("/api/models/download", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ presetOrUrl }),
+  });
+
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const parts = buf.split("\n\n");
+    buf = parts.pop() || "";
+    for (const part of parts) {
+      if (!part.startsWith("data: ")) continue;
+      const ev = JSON.parse(part.slice(6));
+      if (ev.type === "start") {
+        title.textContent = "Downloading " + ev.filename;
+      } else if (ev.type === "progress") {
+        const mbDone = (ev.downloadedBytes / (1024 * 1024)).toFixed(1);
+        const mbTot = ev.totalBytes ? (ev.totalBytes / (1024 * 1024)).toFixed(1) : "?";
+        const speed = (ev.bytesPerSec / (1024 * 1024)).toFixed(1);
+        bar.style.width = ev.percent.toFixed(1) + "%";
+        stats.textContent = ev.percent.toFixed(1) + "% · " + mbDone + "/" + mbTot + " MB · " + speed + " MB/s";
+      } else if (ev.type === "done") {
+        bar.style.width = "100%";
+        title.textContent = "Downloaded: " + ev.filename;
+        stats.textContent = "Saved to " + ev.path;
+        await loadModels();
+      } else if (ev.type === "error") {
+        title.textContent = "Download failed";
+        stats.textContent = ev.error;
+      }
+    }
+  }
+};
+
+document.getElementById("customDlBtn").onclick = () => {
+  const val = document.getElementById("customGgufUrl").value.trim();
+  if (val) window.downloadModel(val);
+};
+
+async function loadModels() {
+  const data = await fetch("/api/models").then(r => r.json());
+  setWarmBanner(data.warmModel);
+
+  const downloadedSet = new Set((data.files || []).map(f => f.id.toLowerCase()));
+  document.getElementById("catalogGrid").innerHTML = (data.catalog || []).map(m => {
+    const hasIt = downloadedSet.has(m.filename.toLowerCase());
+    return '<div class="glass-card">' +
+      '<div style="display:flex;justify-content:space-between;align-items:start;gap:8px">' +
+        '<strong style="font-size:13.5px">' + esc(m.name) + '</strong>' +
+        '<span class="status-pill tag">' + esc(m.params) + '</span>' +
+      '</div>' +
+      '<div style="font-size:12px;color:var(--text-dim);margin:6px 0 10px">' + esc(m.description) + '</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">' +
+        '<span class="status-pill off">' + esc(m.sizeLabel) + '</span>' +
+        m.tags.map(t => '<span class="status-pill on">' + esc(t) + '</span>').join("") +
+      '</div>' +
+      (hasIt
+        ? '<span class="status-pill on" style="width:100%;justify-content:center;padding:7px">✓ Already Downloaded</span>'
+        : '<button class="btn-primary" style="width:100%;justify-content:center" onclick="downloadModel(' + JSON.stringify(m.id) + ')">Download to ~/models</button>') +
+    '</div>';
+  }).join("");
+
+  document.getElementById("serversGrid").innerHTML = data.servers.map(s =>
+    '<div class="glass-card">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center">' +
+        '<strong>' + esc(s.name) + '</strong>' +
+        '<span class="status-pill ' + (s.online ? "on" : "off") + '">' + (s.online ? "● ONLINE" : "○ offline") + '</span>' +
+      '</div>' +
+      '<div style="font-family:var(--mono);font-size:11.5px;color:var(--text-muted);margin:8px 0">' + esc(s.baseUrl) + '</div>' +
+      '<div style="font-size:12px;color:var(--text-dim)">' + (s.models.length ? s.models.map(m => '<span class="status-pill tag" style="margin:2px">' + esc(m) + '</span>').join("") : "No active models loaded") + '</div>' +
+    '</div>'
+  ).join("");
+
+  document.getElementById("filesGrid").innerHTML = data.files.length ? data.files.map(f => {
+    const quant = parseQuant(f.id);
+    return '<div class="glass-card">' +
+      '<div style="display:flex;justify-content:space-between;align-items:start;gap:8px">' +
+        '<strong style="word-break:break-word;font-size:13.5px">' + esc(f.id) + '</strong>' +
+        '<span class="status-pill on">' + esc(f.source) + '</span>' +
+      '</div>' +
+      '<div style="display:flex;gap:6px;margin:8px 0">' +
+        (fmtSize(f.sizeBytes) ? '<span class="status-pill off">' + fmtSize(f.sizeBytes) + '</span>' : "") +
+        (quant ? '<span class="status-pill tag">' + quant + '</span>' : "") +
+      '</div>' +
+      '<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);word-break:break-all;margin-bottom:12px">' + esc(f.path || "") + '</div>' +
+      ((f.source === "gguf-file" || f.source === "lmstudio")
+        ? '<button class="btn-primary" style="width:100%;justify-content:center" onclick="loadGguf(' + JSON.stringify(f.path) + ',' + JSON.stringify(f.id) + ')">Load into Flight Deck</button>'
+        : f.source === "ollama"
+          ? '<button class="btn-primary" style="width:100%;justify-content:center" onclick="loadOllama(' + JSON.stringify(f.id) + ')">Use via Ollama</button>'
+          : "") +
+    '</div>';
+  }).join("") : '<div class="glass-card" style="color:var(--text-dim)">No local models detected on disk yet. Download one above!</div>';
+}
+
+window.loadGguf = (p, name) => {
+  document.getElementById("modelPath").value = p;
+  document.getElementById("model").value = name;
+  document.getElementById("promptTools").checked = true;
+  switchView("chat");
+  addTrace("cp", "GGUF SELECTED", "stays warm in GPU", p);
+};
+window.loadOllama = (id) => {
+  document.getElementById("provider").value = "ollama";
+  document.getElementById("model").value = id;
+  document.getElementById("modelPath").value = "";
+  switchView("chat");
+  addTrace("cp", "MODEL LOADED", "ollama", id);
+};
+document.getElementById("refreshModels").onclick = loadModels;
+
+async function loadSessions() {
+  const data = await fetch("/api/sessions").then(r => r.json());
+  const list = document.getElementById("sessionsList");
+  list.innerHTML = data.sessions.length ? data.sessions.map(s =>
+    '<div class="session-item" onclick="inspectSession(' + JSON.stringify(s.sessionId) + ', this)">' +
+      '<div style="font-family:var(--mono);font-weight:700;font-size:13px">' + esc(s.sessionId) + '</div>' +
+      '<div style="font-size:11.5px;color:var(--text-muted);margin-top:4px">' + s.messageCount + ' messages · ' + new Date(s.updatedAt).toLocaleTimeString() + '</div>' +
+    '</div>'
+  ).join("") : '<div class="glass-card" style="color:var(--text-dim)">No sessions recorded yet. Send a message in Flight Deck!</div>';
+}
+window.inspectSession = async (id, el) => {
+  document.querySelectorAll(".session-item").forEach(x => x.classList.remove("active"));
+  if (el) el.classList.add("active");
+  const data = await fetch("/api/sessions/" + encodeURIComponent(id)).then(r => r.json());
+  const pane = document.getElementById("sessionReplay");
+  pane.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:10px">' +
+      '<strong style="font-family:var(--mono)">' + esc(id) + '</strong>' +
+      '<button class="btn-primary" onclick="resumeSession(' + JSON.stringify(id) + ')">Resume in Flight Deck</button>' +
+    '</div>' +
+    data.messages.map(m =>
+      '<div class="trace-card ' + (m.role === "tool" ? (m.isError ? "err" : "ok") : "") + '">' +
+        '<div class="trace-head"><span>' + esc(m.role.toUpperCase() + (m.toolName ? " · " + m.toolName : "")) + '</span></div>' +
+        '<div class="trace-body">' + esc(m.content || JSON.stringify(m.toolCalls || [])) + '</div>' +
+      '</div>'
+    ).join("");
+};
+window.resumeSession = (id) => {
+  currentSessionId = id;
+  document.getElementById("sessionTag").textContent = id;
+  switchView("chat");
+  addTrace("cp", "SESSION RESUMED", id, "Subsequent messages will append to this session.");
+};
+document.getElementById("refreshSessions").onclick = loadSessions;
+
+document.getElementById("runEvalBtn").onclick = async () => {
+  const out = document.getElementById("evalOutput");
+  out.innerHTML = '<div class="glass-card">Running isolated eval trials...</div>';
+  const r = await fetch("/api/eval", { method: "POST" }).then(x => x.json());
+  out.innerHTML =
+    '<div class="rank-cards">' +
+      '<div class="rank-card first"><div style="color:var(--text-muted);font-size:11px;text-transform:uppercase">Pass Rate</div><div class="score-big" style="color:var(--emerald)">' + r.passedCases + '/' + r.totalCases + ' (' + Math.round(r.passRate*100) + '%)</div></div>' +
+      '<div class="rank-card"><div style="color:var(--text-muted);font-size:11px;text-transform:uppercase">Mean Score</div><div class="score-big" style="color:var(--cyan)">' + (r.meanScore*100).toFixed(1) + '%</div></div>' +
+      '<div class="rank-card"><div style="color:var(--text-muted);font-size:11px;text-transform:uppercase">Total Tokens / Time</div><div class="score-big" style="color:var(--violet)">' + r.totalTokens + ' <span style="font-size:14px;color:var(--text-dim)">(' + r.totalDurationMs + 'ms)</span></div></div>' +
+    '</div>' +
+    '<table class="data-table"><thead><tr><th>Case</th><th>Status</th><th>Score</th><th>Tokens</th><th>Latency</th></tr></thead><tbody>' +
+    r.cases.map(c =>
+      '<tr><td><code>' + esc(c.id) + '</code></td><td class="' + (c.passed ? "heat-pass" : "heat-fail") + '">' + (c.passed ? "PASS" : "FAIL") + '</td><td>' + (c.meanScore*100).toFixed(0) + '%</td><td>' + c.totalTokens + '</td><td>' + Math.round(c.avgDurationMs) + 'ms</td></tr>'
+    ).join("") + '</tbody></table>';
+};
+
+document.getElementById("runBenchBtn").onclick = async () => {
+  const out = document.getElementById("evalOutput");
+  out.innerHTML = '<div class="glass-card">Running multi-model benchmark matrix...</div>';
+  const m = await fetch("/api/benchmark", { method: "POST" }).then(x => x.json());
+  const medals = ["🥇 #1", "🥈 #2", "🥉 #3"];
+  out.innerHTML =
+    '<div class="rank-cards">' +
+      m.targets.map((t, i) =>
+        '<div class="rank-card ' + (i === 0 ? "first" : "") + '">' +
+          '<div style="display:flex;justify-content:space-between"><span class="status-pill ' + (i === 0 ? "on" : "tag") + '">' + (medals[i] || ("#" + (i + 1))) + '</span><span style="font-family:var(--mono);font-size:11px;color:var(--text-muted)">' + t.report.totalDurationMs + 'ms</span></div>' +
+          '<div style="font-weight:700;margin-top:10px">' + esc(t.label) + '</div>' +
+          '<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted)">' + esc(t.model) + '</div>' +
+          '<div class="score-big">' + (t.report.meanScore * 100).toFixed(1) + '%</div>' +
+          '<div class="meter"><span style="width:' + (t.report.meanScore * 100) + '%"></span></div>' +
+          '<div style="font-size:12px;color:var(--text-dim)">Pass: ' + t.report.passedCases + '/' + t.report.totalCases + ' · Tokens: ' + t.report.totalTokens + '</div>' +
+        '</div>'
+      ).join("") +
+    '</div>' +
+    '<table class="data-table"><thead><tr><th>Benchmark Case</th>' + m.targets.map(t => '<th>' + esc(t.label) + '</th>').join("") + '</tr></thead><tbody>' +
+    m.caseIds.map(cid =>
+      '<tr><td><code>' + esc(cid) + '</code></td>' + m.targets.map(t => {
+        const c = t.report.cases.find(x => x.id === cid);
+        return c ? '<td class="' + (c.passed ? "heat-pass" : "heat-fail") + '">' + (c.passed ? "PASS" : "FAIL") + ' · ' + Math.round(c.meanScore * 100) + '%</td>' : '<td>-</td>';
+      }).join("") + '</tr>'
+    ).join("") + '</tbody></table>';
+};
+
+/* Custom Eval Builder */
+async function loadCustomEvals() {
+  const data = await fetch("/api/custom-evals").then(r => r.json());
+  const list = document.getElementById("customEvalsList");
+  list.innerHTML = (data.evals || []).length ? data.evals.map(e =>
+    '<div class="glass-card">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center">' +
+        '<strong style="font-family:var(--mono)">' + esc(e.id) + '</strong>' +
+        '<button class="btn-ghost" style="color:var(--rose);padding:2px 8px;font-size:11px" onclick="deleteCustomEval(' + JSON.stringify(e.id) + ')">Delete</button>' +
+      '</div>' +
+      '<div style="font-size:12.5px;color:var(--text-dim);margin:8px 0">' + esc(e.prompt) + '</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+        (e.expectedContains ? '<span class="status-pill on">contains: ' + esc(e.expectedContains) + '</span>' : '') +
+        (e.expectedTool ? '<span class="status-pill tag">tool: ' + esc(e.expectedTool) + '</span>' : '') +
+        (e.expectedFile ? '<span class="status-pill off">file: ' + esc(e.expectedFile) + '</span>' : '') +
+      '</div>' +
+    '</div>'
+  ).join("") : '<div class="glass-card" style="color:var(--text-muted)">No custom eval cases saved yet. Create one above!</div>';
+}
+
+document.getElementById("saveCustomEvalBtn").onclick = async () => {
+  const id = document.getElementById("ceId").value.trim();
+  const prompt = document.getElementById("cePrompt").value.trim();
+  if (!id || !prompt) return;
+  await fetch("/api/custom-evals", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id,
+      prompt,
+      expectedContains: document.getElementById("ceContains").value.trim() || undefined,
+      expectedTool: document.getElementById("ceTool").value.trim() || undefined,
+      expectedFile: document.getElementById("ceFile").value.trim() || undefined,
+    }),
+  });
+  document.getElementById("ceId").value = "";
+  document.getElementById("cePrompt").value = "";
+  await loadCustomEvals();
+};
+
+window.deleteCustomEval = async (id) => {
+  await fetch("/api/custom-evals/" + encodeURIComponent(id), { method: "DELETE" });
+  await loadCustomEvals();
+};
+
+document.getElementById("runCustomEvalBtn").onclick = async () => {
+  const out = document.getElementById("evalOutput");
+  out.innerHTML = '<div class="glass-card">Running custom workspace evals...</div>';
+  const r = await fetch("/api/custom-evals/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      provider: document.getElementById("provider").value,
+      model: document.getElementById("model").value.trim(),
+      modelPath: document.getElementById("modelPath").value.trim(),
+      promptTools: document.getElementById("promptTools").checked,
+    }),
+  }).then(x => x.json());
+  if (r.error) { out.innerHTML = '<div class="glass-card" style="color:var(--rose)">' + esc(r.error) + '</div>'; return; }
+  out.innerHTML =
+    '<div class="rank-cards">' +
+      '<div class="rank-card first"><div style="color:var(--text-muted);font-size:11px;text-transform:uppercase">Custom Eval Pass Rate</div><div class="score-big" style="color:var(--emerald)">' + r.passedCases + '/' + r.totalCases + ' (' + Math.round(r.passRate*100) + '%)</div></div>' +
+      '<div class="rank-card"><div style="color:var(--text-muted);font-size:11px;text-transform:uppercase">Mean Score</div><div class="score-big" style="color:var(--cyan)">' + (r.meanScore*100).toFixed(1) + '%</div></div>' +
+    '</div>' +
+    '<table class="data-table"><thead><tr><th>Case</th><th>Status</th><th>Score</th><th>Output Preview</th></tr></thead><tbody>' +
+    r.cases.map(c => '<tr><td><code>' + esc(c.id) + '</code></td><td class="' + (c.passed ? "heat-pass" : "heat-fail") + '">' + (c.passed ? "PASS" : "FAIL") + '</td><td>' + (c.meanScore*100).toFixed(0) + '%</td><td>' + esc((c.trials[0]?.output || "").slice(0, 100)) + '</td></tr>').join("") +
+    '</tbody></table>';
+};
+
+/* Multi-Agent Swarm Board */
+document.getElementById("launchSwarmBtn").onclick = async () => {
+  const goal = document.getElementById("swarmGoal").value.trim() || "Review project architecture and recommend high-impact improvements";
+  const btn = document.getElementById("launchSwarmBtn");
+  const wave = document.getElementById("waveform");
+  btn.disabled = true;
+  wave.classList.add("live");
+  document.getElementById("swarmBoardFeed").innerHTML = "";
+  for (const id of ["architect", "scout", "reviewer"]) {
+    const st = document.getElementById("st-" + id);
+    st.className = "status-pill off";
+    st.textContent = id === "reviewer" ? "waiting wave 2" : "queued";
+    document.getElementById("out-" + id).textContent = "";
+  }
+
+  try {
+    const res = await fetch("/api/swarm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        goal,
+        provider: document.getElementById("provider").value,
+        model: document.getElementById("model").value.trim(),
+        modelPath: document.getElementById("modelPath").value.trim(),
+        promptTools: document.getElementById("promptTools").checked,
+      }),
+    });
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split("\n\n");
+      buf = parts.pop() || "";
+      for (const part of parts) {
+        if (!part.startsWith("data: ")) continue;
+        const ev = JSON.parse(part.slice(6));
+        if (ev.type === "worker_start") {
+          const st = document.getElementById("st-" + ev.workerId);
+          if (st) { st.className = "status-pill tag"; st.textContent = "working..."; }
+        } else if (ev.type === "worker_delta") {
+          const out = document.getElementById("out-" + ev.workerId);
+          if (out) { out.textContent += ev.text; out.scrollTop = out.scrollHeight; }
+        } else if (ev.type === "worker_tool") {
+          const out = document.getElementById("out-" + ev.workerId);
+          if (out) out.textContent += "\n[tool: " + ev.toolName + "]\n";
+        } else if (ev.type === "worker_done") {
+          const st = document.getElementById("st-" + ev.result.id);
+          if (st) {
+            st.className = "status-pill " + (ev.result.status === "done" ? "on" : "off");
+            st.textContent = ev.result.status + " (" + ev.result.durationMs + "ms)";
+          }
+        } else if (ev.type === "board_post") {
+          const feed = document.getElementById("swarmBoardFeed");
+          const card = document.createElement("div");
+          card.className = "trace-card ok";
+          card.innerHTML = '<div class="trace-head"><span>' + esc(ev.message.role) + ' (' + esc(ev.message.author) + ')</span><span>' + new Date(ev.message.timestamp).toLocaleTimeString() + '</span></div><div class="trace-body">' + esc(ev.message.content) + '</div>';
+          feed.appendChild(card);
+        }
+      }
+    }
+  } finally {
+    btn.disabled = false;
+    wave.classList.remove("live");
+  }
+};
+
+/* Studio Config: MCP Servers, Rules, Skills & Memory */
+async function loadStudio() {
+  const [mcpData, custData] = await Promise.all([
+    fetch("/api/mcp").then(r => r.json()),
+    fetch("/api/customizations").then(r => r.json()),
+  ]);
+
+  document.getElementById("mcpList").innerHTML = (mcpData.servers || []).length ? mcpData.servers.map(s =>
+    '<div class="glass-card">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center">' +
+        '<strong>' + esc(s.name) + '</strong>' +
+        '<div style="display:flex;gap:6px">' +
+          '<button class="btn-ghost" style="padding:3px 8px;font-size:11px" onclick="testMcp(' + JSON.stringify(s) + ', this)">Test</button>' +
+          '<button class="btn-ghost" style="color:var(--rose);padding:3px 8px;font-size:11px" onclick="deleteMcp(' + JSON.stringify(s.name) + ')">Remove</button>' +
+        '</div>' +
+      '</div>' +
+      '<div style="font-family:var(--mono);font-size:11.5px;color:var(--text-muted);margin-top:8px">' + esc(s.command + " " + (s.args || []).join(" ")) + '</div>' +
+      '<div class="mcp-test-out" style="margin-top:8px;font-size:11.5px;color:var(--text-dim)"></div>' +
+    '</div>'
+  ).join("") : '<div class="glass-card" style="color:var(--text-muted)">No MCP servers configured in harness.config.json yet.</div>';
+
+  document.getElementById("memoryList").innerHTML = (custData.memories || []).length ? custData.memories.map(m =>
+    '<div class="glass-card">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center">' +
+        '<strong style="font-family:var(--mono);color:var(--cyan)">' + esc(m.key) + '</strong>' +
+        '<button class="btn-ghost" style="color:var(--rose);padding:2px 8px;font-size:11px" onclick="deleteMem(' + JSON.stringify(m.key) + ')">Delete</button>' +
+      '</div>' +
+      '<div style="font-size:12.5px;color:var(--text-dim);margin-top:6px">' + esc(m.value) + '</div>' +
+    '</div>'
+  ).join("") : '<div class="glass-card" style="color:var(--text-muted)">No persistent memories saved yet. Add one above or let the agent call memory_save!</div>';
+
+  const items = [
+    ...(custData.rules || []).map(r => ({ kind: "RULE", title: r.name, desc: r.content.slice(0, 180) })),
+    ...(custData.skills || []).map(s => ({ kind: "SKILL", title: s.name, desc: s.description })),
+  ];
+  document.getElementById("rulesSkillsGrid").innerHTML = items.length ? items.map(it =>
+    '<div class="glass-card">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center"><strong>' + esc(it.title) + '</strong><span class="status-pill ' + (it.kind === "SKILL" ? "tag" : "on") + '">' + it.kind + '</span></div>' +
+      '<div style="font-size:12px;color:var(--text-dim);margin-top:8px;white-space:pre-wrap">' + esc(it.desc) + '</div>' +
+    '</div>'
+  ).join("") : '<div class="glass-card" style="color:var(--text-muted)">Add .harness/rules/*.md or .harness/skills/<name>/SKILL.md to customize agent behavior.</div>';
+}
+
+document.getElementById("addMcpBtn").onclick = async () => {
+  const name = document.getElementById("mcpName").value.trim();
+  const command = document.getElementById("mcpCmd").value.trim();
+  const args = document.getElementById("mcpArgs").value.trim().split(/\s+/).filter(Boolean);
+  if (!name || !command) return;
+  await fetch("/api/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, command, args }) });
+  document.getElementById("mcpName").value = "";
+  document.getElementById("mcpCmd").value = "";
+  document.getElementById("mcpArgs").value = "";
+  await loadStudio();
+};
+
+window.testMcp = async (srv, btn) => {
+  const out = btn.closest(".glass-card").querySelector(".mcp-test-out");
+  out.textContent = "Connecting...";
+  const res = await fetch("/api/mcp/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(srv) }).then(r => r.json());
+  out.textContent = res.ok
+    ? "Connected! Discovered " + res.tools.length + " tool(s): " + res.tools.map(t => t.name).join(", ")
+    : "Error: " + res.error;
+};
+window.deleteMcp = async (name) => {
+  await fetch("/api/mcp/" + encodeURIComponent(name), { method: "DELETE" });
+  await loadStudio();
+};
+
+document.getElementById("saveMemBtn").onclick = async () => {
+  const key = document.getElementById("memKey").value.trim();
+  const value = document.getElementById("memVal").value.trim();
+  if (!key || !value) return;
+  await fetch("/api/memory", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, value }) });
+  document.getElementById("memKey").value = "";
+  document.getElementById("memVal").value = "";
+  await loadStudio();
+};
+window.deleteMem = async (key) => {
+  await fetch("/api/memory/" + encodeURIComponent(key), { method: "DELETE" });
+  await loadStudio();
+};
+document.getElementById("refreshStudioBtn").onclick = loadStudio;
+
+/* Command Palette */
+const commands = [
+  { label: "Go to Flight Deck (Agent Chat)", key: "1", run: () => switchView("chat") },
+  { label: "Go to Local Model Foundry & GGUF Downloader", key: "2", run: () => switchView("models") },
+  { label: "Go to Time-Machine Sessions", key: "3", run: () => switchView("sessions") },
+  { label: "Go to Eval & Benchmark Arena", key: "4", run: () => switchView("evals") },
+  { label: "Go to Multi-Agent Swarm Board", key: "5", run: () => switchView("swarm") },
+  { label: "Go to MCP, Skills, Rules & Memory Studio", key: "6", run: () => switchView("studio") },
+  { label: "Toggle Workspace File Explorer", key: "F", run: () => { switchView("chat"); document.getElementById("toggleFilesBtn").click(); } },
+  { label: "Run Multi-Model Benchmark Matrix", key: "B", run: () => { switchView("evals"); document.getElementById("runBenchBtn").click(); } },
+  { label: "Run Core Eval Suite", key: "E", run: () => { switchView("evals"); document.getElementById("runEvalBtn").click(); } },
+  { label: "Inspect Workspace Diff", key: "D", run: () => { switchView("chat"); document.getElementById("diffBtn").click(); } },
+  { label: "Undo Latest Checkpoint", key: "U", run: () => { switchView("chat"); document.getElementById("undoBtn").click(); } },
+  { label: "Unload Warm GGUF from GPU/RAM", key: "X", run: () => document.getElementById("unloadWarmBtn").click() },
+];
+
+function renderPalette(q = "") {
+  const list = document.getElementById("paletteList");
+  const filtered = commands.filter(c => c.label.toLowerCase().includes(q.toLowerCase()));
+  list.innerHTML = filtered.map((c, i) =>
+    '<div class="palette-item" data-idx="' + i + '"><span>' + esc(c.label) + '</span><span class="kbd">' + c.key + '</span></div>'
+  ).join("");
+  list.querySelectorAll(".palette-item").forEach((el, idx) => {
+    el.onclick = () => { closePalette(); filtered[idx].run(); };
+  });
+}
+
+function openPalette() {
+  document.getElementById("paletteBackdrop").classList.add("open");
+  const inp = document.getElementById("paletteInput");
+  inp.value = "";
+  renderPalette("");
+  inp.focus();
+}
+function closePalette() { document.getElementById("paletteBackdrop").classList.remove("open"); }
+document.getElementById("openPalette").onclick = openPalette;
+document.getElementById("paletteBackdrop").onclick = e => { if (e.target.id === "paletteBackdrop") closePalette(); };
+document.getElementById("paletteInput").oninput = e => renderPalette(e.target.value);
+window.addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
+  if (e.key === "Escape") closePalette();
+});
+</script>
+</body>
+</html>

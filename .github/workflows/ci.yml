@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run software test harness (Bun)
+        run: bun run tests/run.ts
+
+      - name: Run software test harness (Node.js native TS)
+        run: node tests/run.ts
+
+      - name: Run offline agent + eval + benchmark demo
+        run: bun run demo
+
+      - name: Build standalone CLI binary
+        run: bun run build

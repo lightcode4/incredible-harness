@@ -1,0 +1,164 @@
+export type Role = "system" | "user" | "assistant" | "tool";
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface Message {
+  role: Role;
+  content: string;
+  toolCalls?: ToolCall[];
+  toolCallId?: string;
+  toolName?: string;
+  isError?: boolean;
+  timestamp?: number;
+}
+
+export interface JsonSchema {
+  type: "object" | "string" | "number" | "integer" | "boolean" | "array";
+  description?: string;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  items?: JsonSchema;
+  enum?: readonly (string | number | boolean)[];
+  default?: unknown;
+}
+
+export interface ToolOutput {
+  content: string;
+  isError?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ToolContext {
+  workspaceDir: string;
+  sessionId: string;
+  depth: number;
+  signal?: AbortSignal;
+  emit: (event: AgentEvent) => void;
+}
+
+export interface ToolDefinition<TArgs extends Record<string, unknown> = Record<string, unknown>> {
+  name: string;
+  description: string;
+  parameters: JsonSchema;
+  /** Hint for permission engine: read-only tools can be auto-allowed more safely. */
+  readOnly?: boolean;
+  /** Hint for permission engine: tools like shell execution require explicit approval by default. */
+  dangerous?: boolean;
+  timeoutMs?: number;
+  execute: (args: TArgs, ctx: ToolContext) => Promise<ToolOutput | string> | ToolOutput | string;
+}
+
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
+export interface ProviderToolSpec {
+  name: string;
+  description: string;
+  parameters: JsonSchema;
+}
+
+export interface ProviderRequest {
+  model?: string;
+  systemPrompt?: string;
+  messages: Message[];
+  tools: ProviderToolSpec[];
+  temperature?: number;
+  maxTokens?: number;
+  signal?: AbortSignal;
+}
+
+export interface ProviderResponse {
+  content: string;
+  toolCalls: ToolCall[];
+  usage: TokenUsage;
+  stopReason: "end_turn" | "tool_use" | "max_tokens" | "stop";
+  raw?: unknown;
+}
+
+export type StreamChunk =
+  | { type: "text_delta"; text: string }
+  | { type: "tool_call"; toolCall: ToolCall }
+  | { type: "usage"; usage: TokenUsage }
+  | { type: "done"; response: ProviderResponse };
+
+export interface LLMProvider {
+  readonly name: string;
+  readonly defaultModel: string;
+  complete(request: ProviderRequest): Promise<ProviderResponse>;
+  stream?(request: ProviderRequest): AsyncGenerator<StreamChunk, ProviderResponse, void>;
+}
+
+export type PermissionAction = "allow" | "deny" | "ask";
+
+export interface PermissionRequest {
+  toolName: string;
+  args: Record<string, unknown>;
+  readOnly: boolean;
+  dangerous: boolean;
+  workspaceDir: string;
+}
+
+export interface PermissionRule {
+  /** Exact tool name or glob-like pattern (e.g. "*", "read_*", "shell"). */
+  tool: string;
+  action: PermissionAction;
+  /** Optional custom predicate on args. */
+  when?: (args: Record<string, unknown>) => boolean;
+  reason?: string;
+}
+
+export interface PermissionResult {
+  allowed: boolean;
+  reason?: string;
+}
+
+export interface ToolExecutionRecord {
+  turn: number;
+  call: ToolCall;
+  output: ToolOutput;
+  durationMs: number;
+  approved: boolean;
+}
+
+export type AgentEvent =
+  | { type: "run_start"; sessionId: string; prompt: string }
+  | { type: "turn_start"; turn: number }
+  | { type: "text_delta"; turn: number; text: string }
+  | { type: "assistant_message"; turn: number; message: Message; usage: TokenUsage }
+  | { type: "permission_check"; turn: number; request: PermissionRequest; result: PermissionResult }
+  | { type: "checkpoint_created"; turn: number; checkpointId: string; label: string }
+  | { type: "tool_start"; turn: number; call: ToolCall }
+  | { type: "tool_end"; turn: number; record: ToolExecutionRecord }
+  | { type: "context_compacted"; beforeCount: number; afterCount: number; estimatedTokens: number }
+  | { type: "turn_end"; turn: number }
+  | { type: "error"; turn: number; error: string }
+  | { type: "run_end"; result: AgentRunResult };
+
+export interface AgentHooks {
+  beforeTurn?: (state: { turn: number; messages: Message[] }) => Promise<void> | void;
+  afterTurn?: (state: { turn: number; response: ProviderResponse }) => Promise<void> | void;
+  beforeTool?: (call: ToolCall) => Promise<ToolCall | void> | ToolCall | void;
+  afterTool?: (record: ToolExecutionRecord) => Promise<void> | void;
+  onEvent?: (event: AgentEvent) => void;
+}
+
+export type StopReason = "completed" | "max_turns" | "max_tokens_budget" | "aborted" | "error";
+
+export interface AgentRunResult {
+  sessionId: string;
+  output: string;
+  messages: Message[];
+  turns: number;
+  toolRecords: ToolExecutionRecord[];
+  usage: TokenUsage;
+  durationMs: number;
+  stopReason: StopReason;
+  error?: string;
+}

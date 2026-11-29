@@ -1,0 +1,2 @@
+#!/usr/bin/env sh
+exec /Users/Apple/.bun/bin/bun run /Users/Apple/.gemini/antigravity/scratch/my-harness/src/cli.ts "$@"

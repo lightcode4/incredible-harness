@@ -1,0 +1,34 @@
+{
+  "name": "my-harness",
+  "version": "0.1.0",
+  "description": "A modular TypeScript AI Agent, LLM Eval, and Software Testing Harness (CLI + SDK)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./agent": "./src/agent/index.ts",
+    "./eval": "./src/eval/index.ts",
+    "./testing": "./src/testing/index.ts",
+    "./ui": "./src/ui/index.ts"
+  },
+  "bin": {
+    "harness": "./src/cli.ts"
+  },
+  "scripts": {
+    "cli": "bun run src/cli.ts",
+    "init": "bun run src/cli.ts init",
+    "chat": "bun run src/cli.ts chat",
+    "ui": "bun run src/cli.ts ui",
+    "models": "bun run src/cli.ts models",
+    "pull": "bun run src/cli.ts pull",
+    "demo": "bun run src/cli.ts demo",
+    "eval": "bun run src/cli.ts eval",
+    "benchmark": "bun run src/cli.ts benchmark",
+    "build": "bun build --compile src/cli.ts --outfile dist/harness",
+    "test": "bun run tests/run.ts",
+    "test:node": "node tests/run.ts"
+  },
+  "engines": {
+    "node": ">=22.18.0",
+    "bun": ">=1.1.0"
+  }
+}
