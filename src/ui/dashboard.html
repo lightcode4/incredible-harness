@@ -167,9 +167,11 @@
   }
   .sb-thread:hover, .sb-thread.active { background: var(--hover); color: var(--text); }
   .sb-thread span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sb-thread button { opacity: 0; border: none; background: transparent; color: var(--text-3); cursor: pointer; padding: 2px; }
+  .sb-thread button { opacity: 0; border: none; background: transparent; color: var(--text-3); cursor: pointer; padding: 3px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; outline: none; transition: color .12s, background .12s, opacity .12s; }
   .sb-thread:hover button { opacity: 1; }
-  .sb-thread button:hover { color: var(--accent); }
+  .sb-thread button:hover { color: var(--accent); background: var(--surface); }
+  .sb-thread button.sb-del:hover { color: var(--red); }
+  .sb-thread button svg { width: 13px; height: 13px; display: block; }
 
   .sb-foot {
     border-top: 1px solid var(--border);
@@ -299,6 +301,7 @@
     display: grid;
     place-items: center;
     cursor: pointer;
+    outline: none;
     transition: all 0.12s;
   }
   .ic-btn:hover { background: var(--hover); color: var(--text); }
@@ -985,6 +988,7 @@
     font-size: 11.5px;
     font-weight: 500;
     cursor: pointer;
+    outline: none;
     transition: all 0.12s;
   }
   .act-topbar-btn:hover { background: var(--hover); color: var(--text); }
@@ -1011,12 +1015,28 @@
   .slash-opt:hover { background: var(--hover); }
   .slash-opt code { font-family: var(--mono); color: var(--accent); font-weight: 600; }
 
-  /* User Message Edit/Rewind Hover Button */
+  /* User Message Icon Actions (Copy, Edit, Rewind, Fork) */
   .turn.user { position: relative; }
-  .turn-actions { display: flex; gap: 5px; opacity: 0; transition: opacity 0.14s; }
+  .turn-actions { display: flex; gap: 3px; opacity: 0; transition: opacity 0.14s; }
   .turn.user:hover .turn-actions { opacity: 1; }
-  .turn-act-btn { border: 1px solid var(--border); background: var(--surface); color: var(--text-2); border-radius: 6px; padding: 2px 7px; font-size: 10.5px; cursor: pointer; }
+  .turn-act-btn {
+    width: 26px;
+    height: 26px;
+    border: none;
+    background: transparent;
+    color: var(--text-3);
+    border-radius: 6px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    outline: none;
+    transition: color 0.12s, background 0.12s;
+  }
   .turn-act-btn:hover { color: var(--text); background: var(--hover); }
+  .turn-act-btn.copied { color: var(--green); }
+  .turn-act-btn svg { width: 14px; height: 14px; display: block; }
 
   /* Hunk Approval Block */
   .hunk-block { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 6px; }
@@ -1081,12 +1101,14 @@
   .st-done { color: var(--green); font-size: 11px; font-weight: 800; line-height: 1; }
   .pin-ic { color: var(--amber); font-size: 10px; }
 
-  /* Assistant Reply Footer Actions (Copy, Retry, Read Aloud, Time) */
-  .reply-actions { display: flex; align-items: center; gap: 4px; margin-top: 6px; opacity: 0.72; transition: opacity 0.14s; }
+  /* Assistant Reply Footer Actions (Icon-Only: Copy, Retry, Read Aloud, Time) */
+  .reply-actions { display: flex; align-items: center; gap: 3px; margin-top: 6px; opacity: 0.72; transition: opacity 0.14s; }
   .turn.agent:hover .reply-actions { opacity: 1; }
-  .reply-act { border: none; background: transparent; color: var(--text-3); padding: 3px 6px; border-radius: 6px; font-size: 11px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+  .reply-act { width: 26px; height: 26px; border: none; background: transparent; color: var(--text-3); padding: 0; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; outline: none; transition: color 0.12s, background 0.12s; }
   .reply-act:hover { background: var(--hover); color: var(--text); }
   .reply-act.speaking { color: var(--accent); background: var(--accent-soft); }
+  .reply-act.copied { color: var(--green); }
+  .reply-act svg { width: 14px; height: 14px; display: block; }
   .reply-time { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
 
   /* Inline Artifact Card, Mermaid Diagram & ECharts Box */
@@ -2438,8 +2460,10 @@ function switchView(name) {
 document.querySelectorAll(".sb-btn[data-view]").forEach(b => b.onclick = () => switchView(b.dataset.view));
 
 /* Right Contextual Drawer (Files | Activity | Artifacts | Terminal | Browser) */
+let activeDrawerPane = null;
 function openDrawer(pane) {
   if (pane === "inspector") { expandOverview(); return; }
+  activeDrawerPane = pane;
   const d = document.getElementById("rightDrawer");
   d.classList.add("open");
   d.classList.toggle("wide", pane === "preview" || pane === "terminal" || pane === "artifact");
@@ -2456,21 +2480,39 @@ function openDrawer(pane) {
   if (pane === "preview") connectBrowserStream();
 }
 function closeDrawer() {
+  activeDrawerPane = null;
   document.getElementById("rightDrawer").classList.remove("open", "wide");
   ["openFilesBtn","openActivityBtn","openArtifactBtn","openTerminalBtn","openPreviewBtn"].forEach(id =>
     document.getElementById(id)?.classList.remove("active"),
   );
 }
-document.getElementById("openFilesBtn").onclick = () => openDrawer("files");
-document.getElementById("openActivityBtn").onclick = () => openDrawer("activity");
-document.getElementById("openArtifactBtn").onclick = () => openDrawer("artifact");
-document.getElementById("openTerminalBtn").onclick = () => openDrawer("terminal");
-document.getElementById("openPreviewBtn").onclick = () => openDrawer("preview");
+function toggleDrawer(pane) {
+  const d = document.getElementById("rightDrawer");
+  if (d.classList.contains("open") && activeDrawerPane === pane) {
+    closeDrawer();
+  } else {
+    openDrawer(pane);
+  }
+}
+document.getElementById("openFilesBtn").onclick = () => toggleDrawer("files");
+document.getElementById("openActivityBtn").onclick = () => toggleDrawer("activity");
+document.getElementById("openArtifactBtn").onclick = () => toggleDrawer("artifact");
+document.getElementById("openTerminalBtn").onclick = () => toggleDrawer("terminal");
+document.getElementById("openPreviewBtn").onclick = () => toggleDrawer("preview");
 document.getElementById("openInspectorBtn").onclick = () => toggleOverview();
-document.getElementById("openHelpBtn").onclick = () => document.getElementById("helpBg").classList.add("open");
-document.getElementById("helpBg").onclick = e => { if (e.target.id === "helpBg") e.target.classList.remove("open"); };
+document.getElementById("openHelpBtn").onclick = () => {
+  const bg = document.getElementById("helpBg");
+  const isOpen = bg.classList.toggle("open");
+  document.getElementById("openHelpBtn").classList.toggle("active", isOpen);
+};
+document.getElementById("helpBg").onclick = e => {
+  if (e.target.id === "helpBg") {
+    e.target.classList.remove("open");
+    document.getElementById("openHelpBtn").classList.remove("active");
+  }
+};
 document.getElementById("costTrayBtn").onclick = () => toggleOverview();
-document.getElementById("bgTrayBtn").onclick = () => openDrawer("terminal");
+document.getElementById("bgTrayBtn").onclick = () => toggleDrawer("terminal");
 document.getElementById("closeDrawerBtn").onclick = closeDrawer;
 document.querySelectorAll("[data-dp]").forEach(b => b.onclick = () => openDrawer(b.dataset.dp));
 
@@ -2797,6 +2839,17 @@ function statusMarkHtml(sid) {
   return '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 }
 
+const ACT_STAR_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+const ACT_STAR_FILL_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+const ACT_EDIT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+const ACT_FORK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></svg>';
+const ACT_TRASH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+const ACT_COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const ACT_CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+const ACT_REWIND_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+const ACT_RETRY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>';
+const ACT_SPEAK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+
 async function loadSavedHistory() {
   const q = (document.getElementById("sessionSearchInput")?.value || "").trim();
   const list = document.getElementById("savedChatsList");
@@ -2823,12 +2876,33 @@ async function loadSavedHistory() {
       statusMarkHtml(s.sessionId) +
       (s.pinned ? '<span class="pin-ic" title="Pinned">★</span>' : '') +
       '<span title="' + esc(s.title || s.sessionId) + '">' + esc(s.title || s.sessionId) + '</span>' +
-      '<button title="' + (s.pinned ? "Unpin" : "Pin to top") + '" onclick="event.stopPropagation();togglePinSession(' + JSON.stringify(s.sessionId) + ',' + (!s.pinned) + ')">★</button>' +
-      '<button title="Rename" onclick="event.stopPropagation();renameSession(' + JSON.stringify(s.sessionId) + ',' + JSON.stringify(s.title || s.sessionId) + ')">✎</button>' +
-      '<button title="Fork branch" onclick="event.stopPropagation();forkSaved(' + JSON.stringify(s.sessionId) + ')">⑂</button>' +
+      '<button title="' + (s.pinned ? "Unpin" : "Pin to top") + '" style="' + (s.pinned ? "color:var(--amber)" : "") + '" onclick="event.stopPropagation();togglePinSession(' + JSON.stringify(s.sessionId) + ',' + (!s.pinned) + ')">' + (s.pinned ? ACT_STAR_FILL_SVG : ACT_STAR_SVG) + '</button>' +
+      '<button title="Rename" onclick="event.stopPropagation();renameSession(' + JSON.stringify(s.sessionId) + ',' + JSON.stringify(s.title || s.sessionId) + ')">' + ACT_EDIT_SVG + '</button>' +
+      '<button title="Fork branch" onclick="event.stopPropagation();forkSaved(' + JSON.stringify(s.sessionId) + ')">' + ACT_FORK_SVG + '</button>' +
+      '<button class="sb-del" title="Delete session" onclick="event.stopPropagation();deleteSession(' + JSON.stringify(s.sessionId) + ',' + JSON.stringify(s.title || s.sessionId) + ')">' + ACT_TRASH_SVG + '</button>' +
     '</div>'
   ).join("") || '<div style="padding:6px 10px;font-size:11.5px;color:var(--text-3)">No ' + (state.workspaceMode === "chat" ? "chats" : "sessions") + ' yet</div>';
 }
+
+window.deleteSession = async (id, title) => {
+  if (!confirm('Delete "' + (title || id) + '"? This cannot be undone.')) return;
+  await fetch("/api/sessions/" + encodeURIComponent(id), { method: "DELETE" });
+  delete state.sessionStates[id];
+  const openIdx = state.tabs.findIndex(t => t.id === id);
+  if (openIdx >= 0) {
+    state.tabs.splice(openIdx, 1);
+    if (state.tabs.length === 0) {
+      const fresh = makeNewTab();
+      state.tabs.push(fresh);
+      state.activeTabId = fresh.id;
+    } else if (state.activeTabId === id) {
+      state.activeTabId = state.tabs[Math.max(0, openIdx - 1)].id;
+    }
+    renderTabs();
+    renderActiveThread();
+  }
+  loadSavedHistory();
+};
 
 let searchDeb = null;
 document.getElementById("sessionSearchInput").addEventListener("input", () => {
@@ -3124,14 +3198,16 @@ function buildReplyActionsBar(msg, idx) {
   bar.className = "reply-actions";
   const timeStr = new Date(msg.ts || Date.now()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   bar.innerHTML =
-    '<button class="reply-act" data-a="copy" title="Copy reply">Copy</button>' +
-    '<button class="reply-act" data-a="retry" title="Retry for a different answer">Retry</button>' +
-    '<button class="reply-act" data-a="speak" title="Read aloud"><svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg> Read aloud</button>' +
+    '<button class="reply-act" data-a="copy" title="Copy reply" aria-label="Copy reply">' + ACT_COPY_SVG + '</button>' +
+    '<button class="reply-act" data-a="retry" title="Retry" aria-label="Retry">' + ACT_RETRY_SVG + '</button>' +
+    '<button class="reply-act" data-a="speak" title="Read aloud" aria-label="Read aloud">' + ACT_SPEAK_SVG + '</button>' +
     '<span class="reply-time">' + timeStr + '</span>';
   bar.querySelector('[data-a="copy"]').onclick = e => {
+    const b = e.currentTarget;
     navigator.clipboard?.writeText(msg.content || "");
-    e.currentTarget.textContent = "Copied";
-    setTimeout(() => { e.currentTarget.textContent = "Copy"; }, 1100);
+    b.innerHTML = ACT_CHECK_SVG;
+    b.classList.add("copied");
+    setTimeout(() => { b.innerHTML = ACT_COPY_SVG; b.classList.remove("copied"); }, 1100);
   };
   bar.querySelector('[data-a="retry"]').onclick = () => window.retryAssistantAt(idx);
   bar.querySelector('[data-a="speak"]').onclick = e => window.readReplyAloud(e.currentTarget, msg.content || "");
@@ -3191,16 +3267,21 @@ function renderActiveThread() {
         const prose = document.createElement("div"); prose.className = "prose"; prose.textContent = m.content;
         const acts = document.createElement("div"); acts.className = "turn-actions";
 
-        const cpBtn = document.createElement("button"); cpBtn.className = "turn-act-btn"; cpBtn.textContent = "Copy";
-        cpBtn.onclick = () => { navigator.clipboard?.writeText(m.content); cpBtn.textContent = "Copied"; setTimeout(() => cpBtn.textContent = "Copy", 1000); };
+        const cpBtn = document.createElement("button"); cpBtn.className = "turn-act-btn"; cpBtn.title = "Copy"; cpBtn.setAttribute("aria-label", "Copy"); cpBtn.innerHTML = ACT_COPY_SVG;
+        cpBtn.onclick = () => {
+          navigator.clipboard?.writeText(m.content);
+          cpBtn.innerHTML = ACT_CHECK_SVG;
+          cpBtn.classList.add("copied");
+          setTimeout(() => { cpBtn.innerHTML = ACT_COPY_SVG; cpBtn.classList.remove("copied"); }, 1100);
+        };
 
-        const edBtn = document.createElement("button"); edBtn.className = "turn-act-btn"; edBtn.textContent = "Edit";
+        const edBtn = document.createElement("button"); edBtn.className = "turn-act-btn"; edBtn.title = "Edit"; edBtn.setAttribute("aria-label", "Edit"); edBtn.innerHTML = ACT_EDIT_SVG;
         edBtn.onclick = () => openInlineEditBranch(d, idx, m.content);
 
-        const rwBtn = document.createElement("button"); rwBtn.className = "turn-act-btn"; rwBtn.textContent = "Rewind to here";
+        const rwBtn = document.createElement("button"); rwBtn.className = "turn-act-btn"; rwBtn.title = "Rewind to here"; rwBtn.setAttribute("aria-label", "Rewind to here"); rwBtn.innerHTML = ACT_REWIND_SVG;
         rwBtn.onclick = () => askRewindConfirm(d, idx);
 
-        const fkBtn = document.createElement("button"); fkBtn.className = "turn-act-btn"; fkBtn.textContent = "Fork";
+        const fkBtn = document.createElement("button"); fkBtn.className = "turn-act-btn"; fkBtn.title = "Fork"; fkBtn.setAttribute("aria-label", "Fork"); fkBtn.innerHTML = ACT_FORK_SVG;
         fkBtn.onclick = () => forkFromMessage(idx);
 
         acts.append(cpBtn, edBtn, rwBtn, fkBtn);
@@ -5444,9 +5525,13 @@ window.addEventListener("keydown", e => {
     document.getElementById("chatFindBar").classList.add("open");
     document.getElementById("chatFindInput").focus();
   }
-  else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { e.preventDefault(); openDrawer("terminal"); }
-  else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "a") { e.preventDefault(); openDrawer("activity"); }
-  else if (!inInput && e.key === "?") { e.preventDefault(); document.getElementById("helpBg").classList.toggle("open"); }
+  else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { e.preventDefault(); toggleDrawer("terminal"); }
+  else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "a") { e.preventDefault(); toggleDrawer("activity"); }
+  else if (!inInput && e.key === "?") {
+    e.preventDefault();
+    const isOpen = document.getElementById("helpBg").classList.toggle("open");
+    document.getElementById("openHelpBtn").classList.toggle("active", isOpen);
+  }
   if (e.key === "Escape") {
     const tab = activeTab();
     if (tab.streaming) {
@@ -5455,6 +5540,7 @@ window.addEventListener("keydown", e => {
     document.getElementById("palBg").classList.remove("open");
     document.getElementById("wsBg").classList.remove("open");
     document.getElementById("helpBg").classList.remove("open");
+    document.getElementById("openHelpBtn").classList.remove("active");
     document.getElementById("projBg").classList.remove("open");
     document.getElementById("quickBg").classList.remove("open");
     document.getElementById("chatFindBar").classList.remove("open");

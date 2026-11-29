@@ -1992,6 +1992,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/sessions/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
+        await sessionStore.delete(id);
+        sendJson(res, 200, { ok: true, deleted: id });
+        return;
+      }
+
       if (
         req.method === "POST" &&
         url.pathname.startsWith("/api/sessions/") &&

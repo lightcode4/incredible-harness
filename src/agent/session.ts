@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Message } from "./types.ts";
 
@@ -107,6 +107,16 @@ export class SessionStore {
     const messages = await this.loadMessages(sourceSessionId);
     await this.saveMessages(newSessionId, messages);
     return messages;
+  }
+
+  async delete(sessionId: string): Promise<void> {
+    await rm(this.filePath(sessionId), { force: true });
+    const all = await this.readAllMeta();
+    if (Object.prototype.hasOwnProperty.call(all, sessionId)) {
+      delete all[sessionId];
+      await mkdir(this.dir, { recursive: true });
+      await writeFile(this.metaPath(), JSON.stringify(all, null, 2), "utf8");
+    }
   }
 
   private metaPath(): string {
