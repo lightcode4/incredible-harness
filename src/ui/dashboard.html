@@ -2363,9 +2363,12 @@
         </span>
         <span class="tag" id="sbTeamCount" style="font-size:9.5px;padding:1px 6px">1</span>
       </button>
-      <button class="sb-btn code-only-nav" data-view="swarm">
-        <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M10.5 7.2 6.3 16.8M13.5 7.2l4.2 9.6M7.5 19h9"/></svg>
-        Sub-agents &amp; Swarm
+      <button class="sb-btn code-only-nav" data-view="swarm" style="justify-content:space-between">
+        <span style="display:flex;align-items:center;gap:8px">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M10.5 7.2 6.3 16.8M13.5 7.2l4.2 9.6M7.5 19h9"/></svg>
+          Mission Control
+        </span>
+        <span class="tag green" id="sbMissionBadge" style="display:none;font-size:9.5px;padding:1px 6px">0</span>
       </button>
       <button class="sb-btn code-only-nav" data-view="evals">
         <svg class="ic" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 16v-5M12 16V7M17 16v-3"/></svg>
@@ -3261,21 +3264,96 @@
         </div></div>
       </section>
 
-      <!-- ── VIEW 3: SUB-AGENTS & SWARM ──────────────────── -->
+      <!-- ── VIEW 3: MISSION CONTROL (AGENT MANAGER + ROLE ROUTING + WAVE SWARM) ── -->
       <section id="view-swarm" class="view">
         <div class="page"><div class="page-wrap">
-          <div class="page-head"><div><h1>Sub-agents &amp; Swarm</h1><p>Run Architect and Code Scout in parallel, then synthesize findings in Wave 2 without filling your main chat.</p></div></div>
-          <div style="display:flex;gap:8px;margin-bottom:16px">
-            <input class="inp" id="swarmGoal" placeholder="Engineering goal for parallel sub-agents..." style="flex:1" />
-            <button class="btn primary" id="launchSwarmBtn">Run Swarm</button>
+          <div class="page-head">
+            <div>
+              <h1>Mission Control</h1>
+              <p>Launch, monitor, pause, guide, and coordinate asynchronous AI agents working in parallel across separate tasks or workspaces.</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <div class="seg" id="mcSubTabs">
+                <button type="button" class="active" data-mctab="manager">Agent Manager</button>
+                <button type="button" data-mctab="roles">Role Model Routing</button>
+                <button type="button" data-mctab="swarm">Wave Swarm Board</button>
+              </div>
+              <button type="button" class="btn" id="mcRefreshBtn">Refresh</button>
+            </div>
           </div>
-          <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
-            <div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>Architect</strong><span class="tag" id="st-architect">idle</span></div><pre class="diff-box" id="out-architect">Wave 1 · Plan</pre></div>
-            <div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>Code Scout</strong><span class="tag" id="st-scout">idle</span></div><pre class="diff-box" id="out-scout">Wave 1 · Code search</pre></div>
-            <div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>Synthesizer</strong><span class="tag" id="st-reviewer">waiting</span></div><pre class="diff-box" id="out-reviewer">Wave 2 · Final report</pre></div>
+
+          <!-- Sub-pane 1: Async Multi-Agent & Multi-Workspace Manager -->
+          <div id="mcPane-manager">
+            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px">
+              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Running</div><div id="mcKpiRunning" style="font-size:22px;font-weight:700;color:var(--green);margin-top:2px">0</div></div>
+              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Paused</div><div id="mcKpiPaused" style="font-size:22px;font-weight:700;color:var(--amber);margin-top:2px">0</div></div>
+              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Completed</div><div id="mcKpiDone" style="font-size:22px;font-weight:700;color:var(--accent);margin-top:2px">0</div></div>
+              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Workspaces</div><div id="mcKpiWorkspaces" style="font-size:22px;font-weight:700;color:var(--text);margin-top:2px">1</div></div>
+            </div>
+
+            <div class="card" style="padding:14px;margin-bottom:14px;display:flex;flex-direction:column;gap:10px">
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <input class="inp" id="mcGoalInput" placeholder="Assign an asynchronous goal (e.g. Build REST endpoint + unit tests, or Audit UI layout)..." style="flex:1;min-width:260px" />
+                <select class="inp" id="mcRoleSelect" style="width:auto;min-width:175px;font-size:12px">
+                  <option value="architect">Architect &amp; Planner</option>
+                  <option value="frontend">Frontend &amp; UI Engineer</option>
+                  <option value="backend" selected>Backend &amp; API Engineer</option>
+                  <option value="tester">QA &amp; Test Engineer</option>
+                  <option value="browser-qa">Browser QA &amp; Visual Verifier</option>
+                  <option value="security">Defensive Security Auditor</option>
+                  <option value="custom">General Autonomous Agent</option>
+                </select>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <input class="inp mono" id="mcWorkspaceInput" placeholder="Workspace folder (defaults to current workspace)" style="flex:1;min-width:220px;font-size:11.5px;padding:6px 10px" />
+                <button type="button" class="btn" id="mcBrowseWsBtn" style="padding:5px 10px;font-size:11.5px">Browse Folder…</button>
+                <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-2);cursor:pointer" title="Create an isolated git worktree so parallel agents never conflict">
+                  <input type="checkbox" id="mcWorktreeChk" style="accent-color:var(--accent)" />
+                  <span>Git Worktree</span>
+                </label>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                  <select class="inp" id="mcModelSelect" style="min-width:230px;max-width:340px;font-size:12px;padding:6px 9px"></select>
+                  <select class="inp" id="mcAutonomySelect" style="width:auto;font-size:12px;padding:6px 9px" title="Granular Autonomy Policy">
+                    <option value="ask">Ask · Read-Only Safe</option>
+                    <option value="smart" selected>Smart · AI Decides</option>
+                    <option value="turbo">Turbo · Sandboxed Auto</option>
+                  </select>
+                </div>
+                <div style="display:flex;gap:7px;flex-wrap:wrap">
+                  <button type="button" class="btn" id="mcSquadBtn" title="Launch Architect, Backend & QA agents simultaneously in parallel">Launch 3-Agent Squad</button>
+                  <button type="button" class="btn primary" id="mcLaunchBtn">+ Launch Async Agent</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="sec-lbl">Active &amp; Recent Missions</div>
+            <div id="mcMissionsList" style="display:flex;flex-direction:column;gap:10px"></div>
           </div>
-          <div class="sec-lbl">Shared Board</div>
-          <div id="swarmFeed" style="display:flex;flex-direction:column;gap:8px"></div>
+
+          <!-- Sub-pane 2: Multi-Model Role Routing Matrix -->
+          <div id="mcPane-roles" style="display:none">
+            <div style="font-size:12.5px;color:var(--text-2);margin-bottom:10px">
+              Assign a dedicated provider, model (cloud or local offline GGUF), and autonomy policy to each engineering role. Squads and single missions inherit these automatically.
+            </div>
+            <div class="pv-list" id="mcRolesGrid"></div>
+          </div>
+
+          <!-- Sub-pane 3: Classic 3-Wave Swarm Board -->
+          <div id="mcPane-swarm" style="display:none">
+            <div style="display:flex;gap:8px;margin-bottom:16px">
+              <input class="inp" id="swarmGoal" placeholder="Engineering goal for 2-wave parallel swarm..." style="flex:1" />
+              <button class="btn primary" id="launchSwarmBtn">Run Wave Swarm</button>
+            </div>
+            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+              <div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>Architect</strong><span class="tag" id="st-architect">idle</span></div><pre class="diff-box" id="out-architect">Wave 1 · Plan</pre></div>
+              <div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>Code Scout</strong><span class="tag" id="st-scout">idle</span></div><pre class="diff-box" id="out-scout">Wave 1 · Code search</pre></div>
+              <div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>Synthesizer</strong><span class="tag" id="st-reviewer">waiting</span></div><pre class="diff-box" id="out-reviewer">Wave 2 · Final report</pre></div>
+            </div>
+            <div class="sec-lbl">Shared Board</div>
+            <div id="swarmFeed" style="display:flex;flex-direction:column;gap:8px"></div>
+          </div>
         </div></div>
       </section>
 
@@ -4586,6 +4664,7 @@ function switchView(name) {
   if (name === "usage") loadUsage();
   if (name === "models") loadModels();
   if (name === "team") loadTeam();
+  if (name === "swarm") loadMissionControl();
   if (name === "evals") loadCustomEvals();
   if (name === "git") loadGit();
   if (name === "auto") loadAuto();
@@ -8651,6 +8730,297 @@ async function loadModels() {
 }
 window.useGguf = p => { state.ggufPath = p; document.getElementById("provider").value = "gguf"; document.getElementById("modelInput").value = p; document.getElementById("promptTools").checked = true; updateModelPillLabel(); switchView("chat"); };
 document.getElementById("refreshModelsBtn").onclick = loadModels;
+
+/* ── Mission Control (Agent Manager + Multi-Model Role Routing) ── */
+let mcMissionsCache = [];
+let mcRolesCache = {};
+let mcSse = null;
+
+document.querySelectorAll("#mcSubTabs button").forEach(btn => {
+  btn.onclick = () => {
+    const t = btn.dataset.mctab;
+    document.querySelectorAll("#mcSubTabs button").forEach(b => b.classList.toggle("active", b === btn));
+    document.getElementById("mcPane-manager").style.display = t === "manager" ? "block" : "none";
+    document.getElementById("mcPane-roles").style.display = t === "roles" ? "block" : "none";
+    document.getElementById("mcPane-swarm").style.display = t === "swarm" ? "block" : "none";
+    if (t === "roles") renderMcRolesGrid();
+  };
+});
+
+async function buildMcModelOptions(includeRoleDefault) {
+  const opts = [];
+  const seen = new Set();
+  if (includeRoleDefault) {
+    opts.push({ v: JSON.stringify({ useRoleDefault: true }), label: "Use Role Default Model" });
+  }
+  opts.push({ v: JSON.stringify({ provider: "mock", model: "", modelPath: "" }), label: "Mock (Offline Demo)" });
+  try {
+    const localData = await fetch("/api/models").then(r => r.json());
+    for (const f of localData.files || []) {
+      if (f.path && (f.source === "gguf-file" || f.source === "lmstudio" || String(f.path).toLowerCase().endsWith(".gguf"))) {
+        const v = JSON.stringify({ provider: "gguf", model: "", modelPath: f.path });
+        if (!seen.has(v)) { seen.add(v); opts.push({ v, label: "[Offline GGUF] " + f.id }); }
+      } else if (f.source === "ollama") {
+        const v = JSON.stringify({ provider: "ollama", model: f.id, modelPath: "" });
+        if (!seen.has(v)) { seen.add(v); opts.push({ v, label: "[Offline Ollama] " + f.id }); }
+      }
+    }
+  } catch {}
+  for (const m of allSearchableModels) {
+    if (!m.hasKey || m.isLocal) continue;
+    if (/^[@~]/.test(m.modelId)) continue;
+    const v = JSON.stringify({ provider: m.providerId, model: m.modelId, modelPath: "" });
+    if (!seen.has(v)) {
+      seen.add(v);
+      opts.push({ v, label: "[" + m.providerName + "] " + m.modelId });
+    }
+    if (opts.length >= 60) break;
+  }
+  return opts;
+}
+
+async function populateMcModelSelect() {
+  const sel = document.getElementById("mcModelSelect");
+  if (!sel) return;
+  const cur = sel.value;
+  const opts = await buildMcModelOptions(true);
+  sel.innerHTML = opts.map(o => '<option value="' + esc(o.v) + '">' + esc(o.label) + '</option>').join("");
+  if (cur && opts.some(o => o.v === cur)) sel.value = cur;
+}
+
+function renderMcMissions() {
+  const listEl = document.getElementById("mcMissionsList");
+  if (!listEl) return;
+  const running = mcMissionsCache.filter(m => m.status === "running" || m.status === "queued").length;
+  const paused = mcMissionsCache.filter(m => m.status === "paused").length;
+  const done = mcMissionsCache.filter(m => m.status === "completed").length;
+  const wsSet = new Set(mcMissionsCache.map(m => m.workspaceDir).filter(Boolean));
+  const kpiR = document.getElementById("mcKpiRunning"); if (kpiR) kpiR.textContent = String(running);
+  const kpiP = document.getElementById("mcKpiPaused"); if (kpiP) kpiP.textContent = String(paused);
+  const kpiD = document.getElementById("mcKpiDone"); if (kpiD) kpiD.textContent = String(done);
+  const kpiW = document.getElementById("mcKpiWorkspaces"); if (kpiW) kpiW.textContent = String(Math.max(1, wsSet.size));
+  const badge = document.getElementById("sbMissionBadge");
+  if (badge) {
+    const activeCount = running + paused;
+    badge.style.display = activeCount > 0 ? "inline-flex" : "none";
+    badge.textContent = String(activeCount);
+  }
+
+  if (!mcMissionsCache.length) {
+    listEl.innerHTML = '<div class="card" style="padding:18px;text-align:center;color:var(--text-3);font-size:12.5px">No asynchronous missions yet. Enter a goal above and click <strong>+ Launch Async Agent</strong> or <strong>Launch 3-Agent Squad</strong> to run agents in parallel across one or more workspaces.</div>';
+    return;
+  }
+
+  const stCls = s => s === "running" ? "green" : s === "paused" ? "amber" : s === "failed" ? "red" : "";
+  listEl.innerHTML = mcMissionsCache.map(m => {
+    const isActive = m.status === "running" || m.status === "queued";
+    const isPaused = m.status === "paused";
+    const wsShort = String(m.workspaceDir || "").split("/").slice(-2).join("/");
+    const logsHtml = (m.logs || []).slice(-10).map(l =>
+      '<div class="mono" style="font-size:11px;color:' + (l.kind === "error" ? "var(--red)" : l.kind === "guidance" ? "var(--accent)" : "var(--text-3)") + ';padding:2px 0">[' + new Date(l.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) + '] ' + esc(l.message) + '</div>'
+    ).join("");
+    return '<div class="card" style="padding:13px;display:flex;flex-direction:column;gap:8px">' +
+      '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">' +
+        '<div style="min-width:0;flex:1">' +
+          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+            '<span class="tag ' + stCls(m.status) + '" style="font-size:10px;text-transform:uppercase">' + esc(m.status) + '</span>' +
+            '<strong style="font-size:13px">' + esc(m.name) + '</strong>' +
+            '<span class="tag" style="font-size:10px">' + esc(m.role) + '</span>' +
+            '<span class="tag" style="font-size:10px">' + esc(m.autonomy) + '</span>' +
+            '<span class="mono" style="font-size:11px;color:var(--text-3)">' + esc(m.providerLabel || m.provider) + ' · ' + esc(m.model) + '</span>' +
+          '</div>' +
+          '<div style="font-size:12.5px;color:var(--text);margin-top:4px">' + esc(m.goal) + '</div>' +
+          '<div class="mono" style="font-size:11px;color:var(--text-3);margin-top:3px">Workspace: ' + esc(wsShort) + ' · Turns: ' + (m.turns || 0) + ' · Tools: ' + (m.toolCalls || 0) + ' · ' + esc(m.lastAction || "") + '</div>' +
+        '</div>' +
+        '<div style="display:flex;gap:5px;flex-wrap:wrap;flex-shrink:0">' +
+          (isActive ? '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="mcAction(' + jarg(m.id) + ',\'pause\')">Pause</button>' : '') +
+          (isPaused ? '<button type="button" class="btn primary" style="padding:3px 9px;font-size:11px" onclick="mcAction(' + jarg(m.id) + ',\'resume\')">Resume</button>' : '') +
+          ((isActive || isPaused) ? '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="mcGuide(' + jarg(m.id) + ')">Guide</button><button type="button" class="btn danger" style="padding:3px 9px;font-size:11px" onclick="mcAction(' + jarg(m.id) + ',\'stop\')">Stop</button>' : '') +
+          '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Remove mission" onclick="mcDelete(' + jarg(m.id) + ')">×</button>' +
+        '</div>' +
+      '</div>' +
+      (m.error ? '<div class="mono" style="font-size:11.5px;color:var(--red);background:var(--bg);padding:6px 8px;border-radius:7px">' + esc(m.error) + '</div>' : '') +
+      (m.output ? '<details class="step"><summary><span>Agent Output (' + m.output.length + ' chars)</span></summary><div class="prose" style="padding:6px 8px;font-size:12.5px">' + renderMd(m.output) + '</div></details>' : '') +
+      (logsHtml ? '<details class="step"><summary><span>Activity Log (' + (m.logs?.length || 0) + ')</span></summary><div style="padding:4px 8px;background:var(--bg);border-radius:7px">' + logsHtml + '</div></details>' : '') +
+    '</div>';
+  }).join("");
+}
+
+async function renderMcRolesGrid() {
+  const grid = document.getElementById("mcRolesGrid");
+  if (!grid) return;
+  const opts = await buildMcModelOptions(false);
+  const roles = Object.values(mcRolesCache || {});
+  grid.innerHTML = roles.map(r => {
+    const curVal = JSON.stringify({ provider: r.modelPath ? "gguf" : (r.provider || "mock"), model: r.modelPath ? "" : (r.model || ""), modelPath: r.modelPath || "" });
+    const hasCur = opts.some(o => o.v === curVal);
+    const allOpts = hasCur ? opts : [{ v: curVal, label: "[" + (r.provider || "mock") + "] " + (r.modelPath ? r.modelPath.split("/").pop() : (r.model || "default")) }, ...opts];
+    return '<div class="lm-row" style="flex-wrap:wrap;gap:8px">' +
+      '<div style="min-width:200px;flex:1">' +
+        '<div style="display:flex;align-items:center;gap:6px"><strong style="font-size:12.5px">' + esc(r.label) + '</strong><span class="tag" style="font-size:10px">' + esc(r.role) + '</span></div>' +
+        '<div style="font-size:11.5px;color:var(--text-3);margin-top:2px">' + esc(r.systemHint) + '</div>' +
+      '</div>' +
+      '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">' +
+        '<select class="inp" id="mcRoleMod_' + esc(r.role) + '" style="min-width:210px;max-width:260px;font-size:11.5px;padding:4px 8px">' +
+          allOpts.map(o => '<option value="' + esc(o.v) + '"' + (o.v === curVal ? ' selected' : '') + '>' + esc(o.label) + '</option>').join("") +
+        '</select>' +
+        '<select class="inp" id="mcRoleAuto_' + esc(r.role) + '" style="width:auto;font-size:11.5px;padding:4px 8px">' +
+          '<option value="ask"' + (r.autonomy === "ask" ? " selected" : "") + '>Ask</option>' +
+          '<option value="smart"' + (r.autonomy === "smart" ? " selected" : "") + '>Smart</option>' +
+          '<option value="turbo"' + (r.autonomy === "turbo" ? " selected" : "") + '>Turbo</option>' +
+        '</select>' +
+        '<button type="button" class="btn primary" style="padding:4px 10px;font-size:11.5px" onclick="saveMcRole(' + jarg(r.role) + ',this)">Save</button>' +
+      '</div>' +
+    '</div>';
+  }).join("");
+}
+
+window.saveMcRole = async (role, btnEl) => {
+  const modSel = document.getElementById("mcRoleMod_" + role);
+  const autoSel = document.getElementById("mcRoleAuto_" + role);
+  let chosen = { provider: "mock", model: "", modelPath: "" };
+  try { chosen = JSON.parse(modSel?.value || "{}"); } catch {}
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Saving…"; }
+  try {
+    const r = await fetch("/api/missions/roles", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role, ...chosen, autonomy: autoSel?.value || "smart" }),
+    }).then(x => x.json());
+    if (r.ok && r.roles) mcRolesCache = r.roles;
+    if (btnEl) { btnEl.textContent = "Saved ✓"; setTimeout(() => { btnEl.textContent = "Save"; btnEl.disabled = false; }, 1000); }
+  } catch {
+    if (btnEl) { btnEl.textContent = "Save"; btnEl.disabled = false; }
+  }
+};
+
+window.mcAction = async (id, action) => {
+  const r = await fetch("/api/missions/" + encodeURIComponent(id) + "/" + action, { method: "POST" }).then(x => x.json());
+  if (r.ok && r.mission) upsertMcMission(r.mission);
+};
+
+window.mcGuide = async id => {
+  const note = prompt("Send live guidance to this agent (applied on next turn):");
+  if (!note || !note.trim()) return;
+  const r = await fetch("/api/missions/" + encodeURIComponent(id) + "/guidance", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ note: note.trim() }),
+  }).then(x => x.json());
+  if (r.ok && r.mission) upsertMcMission(r.mission);
+};
+
+window.mcDelete = async id => {
+  await fetch("/api/missions/" + encodeURIComponent(id), { method: "DELETE" });
+  mcMissionsCache = mcMissionsCache.filter(m => m.id !== id);
+  renderMcMissions();
+};
+
+function upsertMcMission(m) {
+  const idx = mcMissionsCache.findIndex(x => x.id === m.id);
+  if (idx >= 0) mcMissionsCache[idx] = m;
+  else mcMissionsCache.unshift(m);
+  renderMcMissions();
+}
+
+function connectMcEvents() {
+  if (mcSse) return;
+  try {
+    mcSse = new EventSource("/api/missions/events");
+    mcSse.onmessage = e => {
+      try {
+        const ev = JSON.parse(e.data);
+        if (ev.type === "mission_removed") {
+          mcMissionsCache = mcMissionsCache.filter(m => m.id !== ev.missionId);
+          renderMcMissions();
+        } else if (ev.mission) {
+          upsertMcMission(ev.mission);
+        }
+      } catch {}
+    };
+    mcSse.onerror = () => {
+      try { mcSse.close(); } catch {}
+      mcSse = null;
+    };
+  } catch {}
+}
+
+async function loadMissionControl() {
+  connectMcEvents();
+  await populateMcModelSelect();
+  const d = await fetch("/api/missions").then(r => r.json()).catch(() => ({ missions: [], roles: {} }));
+  mcMissionsCache = d.missions || [];
+  mcRolesCache = d.roles || {};
+  const wsInp = document.getElementById("mcWorkspaceInput");
+  if (wsInp && !wsInp.value && d.defaultWorkspaceDir) wsInp.placeholder = d.defaultWorkspaceDir;
+  renderMcMissions();
+  if (document.getElementById("mcPane-roles")?.style.display === "block") renderMcRolesGrid();
+}
+
+document.getElementById("mcRefreshBtn")?.addEventListener("click", loadMissionControl);
+document.getElementById("mcBrowseWsBtn")?.addEventListener("click", () => {
+  openFsBrowser({
+    kind: "folder",
+    ext: "",
+    title: "Select Workspace Folder for Async Mission Agent",
+    onSelect: chosenDir => {
+      const inp = document.getElementById("mcWorkspaceInput");
+      if (inp) inp.value = chosenDir;
+    },
+  });
+});
+
+document.getElementById("mcLaunchBtn")?.addEventListener("click", async () => {
+  const goalInp = document.getElementById("mcGoalInput");
+  const goal = goalInp?.value.trim();
+  if (!goal) { goalInp?.focus(); return; }
+  let chosen = { useRoleDefault: true };
+  try { chosen = JSON.parse(document.getElementById("mcModelSelect")?.value || "{}"); } catch {}
+  const body = {
+    goal,
+    role: document.getElementById("mcRoleSelect")?.value || "custom",
+    workspaceDir: document.getElementById("mcWorkspaceInput")?.value.trim() || undefined,
+    worktree: Boolean(document.getElementById("mcWorktreeChk")?.checked),
+    autonomy: document.getElementById("mcAutonomySelect")?.value || "smart",
+    ...(chosen.useRoleDefault ? {} : { provider: chosen.provider, model: chosen.model, modelPath: chosen.modelPath }),
+  };
+  const r = await fetch("/api/missions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).then(x => x.json());
+  if (r.ok && r.mission) {
+    if (goalInp) goalInp.value = "";
+    upsertMcMission(r.mission);
+  } else {
+    alert(r.error || "Could not launch mission.");
+  }
+});
+
+document.getElementById("mcSquadBtn")?.addEventListener("click", async () => {
+  const goalInp = document.getElementById("mcGoalInput");
+  const goal = goalInp?.value.trim() || "Analyze workspace architecture, backend APIs, and test coverage";
+  let chosen = { useRoleDefault: true };
+  try { chosen = JSON.parse(document.getElementById("mcModelSelect")?.value || "{}"); } catch {}
+  const body = {
+    goal,
+    workspaceDir: document.getElementById("mcWorkspaceInput")?.value.trim() || undefined,
+    roles: ["architect", "backend", "tester"],
+    autonomy: document.getElementById("mcAutonomySelect")?.value || "smart",
+    ...(chosen.useRoleDefault ? {} : { provider: chosen.provider, model: chosen.model, modelPath: chosen.modelPath }),
+  };
+  const r = await fetch("/api/missions/squad", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).then(x => x.json());
+  if (r.ok && Array.isArray(r.missions)) {
+    if (goalInp) goalInp.value = "";
+    r.missions.forEach(upsertMcMission);
+  } else {
+    alert(r.error || "Could not launch squad.");
+  }
+});
 
 document.getElementById("launchSwarmBtn").onclick = async () => {
   const goal = document.getElementById("swarmGoal").value.trim() || "Review workspace architecture";

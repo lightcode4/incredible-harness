@@ -27,6 +27,7 @@ import {
   LspManager,
   McpStdioClient,
   MemoryStore,
+  MissionControlManager,
   MockProvider,
   OpenAIProvider,
   PermissionEngine,
@@ -116,10 +117,12 @@ import {
   searchHuggingFaceGguf,
   type ApiProviderId,
   type ApiProviderProtocol,
+  type AutonomyPolicy,
   type AutomationJob,
   type HarnessConfig,
   type HarnessConfigRule,
   type ImageAttachment,
+  type MissionRole,
   type ToolDefinition,
   type LLMProvider,
   type MarketplacePlugin,
@@ -855,6 +858,30 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
     return buildLightCodeIdentityPrompt({ providerLabel, modelLabel });
   }
+
+  const missionControl = new MissionControlManager({
+    defaultWorkspaceDir: workspaceDir,
+    resolveProvider: async (spec) => {
+      const provider = await resolveChatProvider({
+        provider: spec.modelPath ? "gguf" : spec.provider || "mock",
+        model: spec.modelPath ? "" : spec.model,
+        modelPath: spec.modelPath,
+        promptTools: Boolean(spec.modelPath),
+      });
+      let providerLabel = spec.modelPath ? "Local GGUF (offline)" : (spec.provider || "mock");
+      let modelLabel = spec.modelPath ? path.basename(spec.modelPath) : (spec.model || provider.defaultModel || "default");
+      if (!spec.modelPath && spec.provider) {
+        const preset = await providerKeys.resolvePreset(spec.provider).catch(() => undefined);
+        if (preset) providerLabel = preset.name;
+      }
+      return { provider, providerLabel, modelLabel };
+    },
+    createTools: (_ws, autonomy) => {
+      const base = createBuiltinTools();
+      const filtered = autonomy === "ask" ? base.filter((t) => t.readOnly) : base;
+      return [...filtered, codeReviewTool, createCodeSearchTool(codeIndex)];
+    },
+  });
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${host}:${port}`);
@@ -2874,6 +2901,157 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         } finally {
           if (!res.writableEnded) res.end();
         }
+        return;
+      }
+
+      /* Mission Control (Async Multi-Agent & Multi-Workspace Orchestrator) */
+      if (req.method === "GET" && url.pathname === "/api/missions") {
+        const [missions, roles] = await Promise.all([
+          missionControl.list(),
+          missionControl.getRoleAssignments(),
+        ]);
+        sendJson(res, 200, {
+          missions,
+          roles,
+          defaultWorkspaceDir: workspaceDir,
+        });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/missions/events") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const send = (ev: unknown) => {
+          if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
+        };
+        const unsub = missionControl.subscribe((ev) => send(ev));
+        const ping = setInterval(() => {
+          if (!res.writableEnded) res.write(": keepalive\n\n");
+        }, 20_000);
+        req.on("close", () => {
+          clearInterval(ping);
+          unsub();
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/missions") {
+        const body = await readJsonBody<{
+          name?: string;
+          role?: MissionRole;
+          goal: string;
+          workspaceDir?: string;
+          worktree?: boolean;
+          provider?: string;
+          model?: string;
+          modelPath?: string;
+          autonomy?: AutonomyPolicy;
+          maxTurns?: number;
+        }>(req);
+        try {
+          let targetWs = body.workspaceDir?.trim() || workspaceDir;
+          if (targetWs.startsWith("~")) targetWs = expandHome(targetWs);
+          if (body.worktree) {
+            const wt = await gitCreateWorktree(targetWs, `mission-${Date.now().toString(36)}`);
+            targetWs = wt.path;
+          }
+          const mission = await missionControl.launch({
+            name: body.name,
+            role: body.role,
+            goal: body.goal,
+            workspaceDir: targetWs,
+            provider: body.provider,
+            model: body.model,
+            modelPath: body.modelPath,
+            autonomy: body.autonomy,
+            maxTurns: body.maxTurns,
+          });
+          sendJson(res, 200, { ok: true, mission });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/missions/squad") {
+        const body = await readJsonBody<{
+          goal: string;
+          workspaceDir?: string;
+          roles?: MissionRole[];
+          provider?: string;
+          model?: string;
+          modelPath?: string;
+          autonomy?: AutonomyPolicy;
+        }>(req);
+        try {
+          let targetWs = body.workspaceDir?.trim() || workspaceDir;
+          if (targetWs.startsWith("~")) targetWs = expandHome(targetWs);
+          const missions = await missionControl.launchSquad({
+            goal: body.goal,
+            workspaceDir: targetWs,
+            roles: body.roles,
+            provider: body.provider,
+            model: body.model,
+            modelPath: body.modelPath,
+            autonomy: body.autonomy,
+          });
+          sendJson(res, 200, { ok: true, missions });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/missions/roles") {
+        const body = await readJsonBody<{
+          role: MissionRole;
+          provider?: string;
+          model?: string;
+          modelPath?: string;
+          autonomy?: AutonomyPolicy;
+        }>(req);
+        try {
+          const roles = await missionControl.updateRoleAssignment(body.role, {
+            provider: body.provider,
+            model: body.model,
+            modelPath: body.modelPath,
+            autonomy: body.autonomy,
+          });
+          sendJson(res, 200, { ok: true, roles });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      const missionActionMatch = url.pathname.match(/^\/api\/missions\/([^/]+)\/(pause|resume|stop|guidance)$/);
+      if (req.method === "POST" && missionActionMatch) {
+        const mid = decodeURIComponent(missionActionMatch[1]!);
+        const action = missionActionMatch[2]!;
+        try {
+          let mission;
+          if (action === "pause") mission = await missionControl.pause(mid);
+          else if (action === "resume") mission = await missionControl.resume(mid);
+          else if (action === "stop") mission = await missionControl.stop(mid);
+          else {
+            const body = await readJsonBody<{ note: string }>(req);
+            mission = await missionControl.sendGuidance(mid, body.note ?? "");
+          }
+          sendJson(res, 200, { ok: true, mission });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      const missionDelMatch = url.pathname.match(/^\/api\/missions\/([^/]+)$/);
+      if (req.method === "DELETE" && missionDelMatch) {
+        const mid = decodeURIComponent(missionDelMatch[1]!);
+        const ok = await missionControl.remove(mid);
+        sendJson(res, ok ? 200 : 404, { ok });
         return;
       }
 

@@ -103,6 +103,20 @@ export {
   type SwarmCoordinatorOptions,
 } from "./swarm.ts";
 export {
+  DEFAULT_ROLE_ASSIGNMENTS,
+  MissionControlManager,
+  buildAutonomyPermissions,
+  type AutonomyPolicy,
+  type LaunchMissionInput,
+  type MissionControlDeps,
+  type MissionControlEvent,
+  type MissionLogEntry,
+  type MissionRecord,
+  type MissionRole,
+  type MissionStatus,
+  type RoleModelAssignment,
+} from "./mission-control.ts";
+export {
   MemoryStore,
   RESPONSE_STYLES,
   loadWorkspaceRules,

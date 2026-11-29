@@ -23,6 +23,7 @@ import {
   InteractiveTerminal,
   LspManager,
   MemoryStore,
+  MissionControlManager,
   MockProvider,
   OllamaProvider,
   PermissionEngine,
@@ -40,6 +41,7 @@ import {
   ToolRegistry,
   UsageTracker,
   applySelectedDiffHunks,
+  buildAutonomyPermissions,
   buildEnrichedSystemPrompt,
   codeIntelTool,
   codeReviewTool,
@@ -2437,6 +2439,110 @@ export async function runAllTests(filter?: string): Promise<number> {
       expect(p2).toContain("Local GGUF (llama.cpp — offline)");
       expect(p2).toContain(formatHostOs());
       expect(p2).not.toContain("OpenRouter");
+    });
+
+    test("MissionControlManager runs parallel agents across separate workspaces, supports pause/resume/guidance, autonomy policies & role routing", async () => {
+      // 1. Autonomy policy checks (ask vs smart vs turbo)
+      const pAsk = buildAutonomyPermissions("ask");
+      const pSmart = buildAutonomyPermissions("smart");
+      const pTurbo = buildAutonomyPermissions("turbo");
+      expect((await pAsk.check({ toolName: "edit_file", args: {}, readOnly: false, dangerous: false, workspaceDir: "/tmp" })).allowed).toBe(false);
+      expect((await pSmart.check({ toolName: "edit_file", args: {}, readOnly: false, dangerous: false, workspaceDir: "/tmp" })).allowed).toBe(true);
+      expect((await pSmart.check({ toolName: "run_shell", args: { command: "ls" }, readOnly: false, dangerous: true, workspaceDir: "/tmp" })).allowed).toBe(false);
+      expect((await pTurbo.check({ toolName: "run_shell", args: { command: "npm test" }, readOnly: false, dangerous: true, workspaceDir: "/tmp" })).allowed).toBe(true);
+      expect((await pTurbo.check({ toolName: "run_shell", args: { command: "rm -rf /" }, readOnly: false, dangerous: true, workspaceDir: "/tmp" })).allowed).toBe(false);
+
+      // 2. Parallel execution across 2 separate workspaces + pause/resume/guidance + role routing
+      await withTempWorkspace({ "a.txt": "workspace-a\n" }, async (wsA) => {
+        await withTempWorkspace({ "b.txt": "workspace-b\n" }, async (wsB) => {
+          let sawGuidance = false;
+          const mc = new MissionControlManager({
+            defaultWorkspaceDir: wsA,
+            resolveProvider: async (spec) => ({
+              providerLabel: spec.provider || "mock",
+              modelLabel: spec.model || "test-model",
+              provider: new MockProvider((req, idx) => {
+                if (req.messages.some((m) => m.content.includes("Use strict TypeScript"))) {
+                  sawGuidance = true;
+                }
+                if (idx === 0) {
+                  return {
+                    content: "Reading files...",
+                    toolCalls: [{ id: "mc_t1", name: "list_dir", arguments: {} }],
+                  };
+                }
+                return { content: `Completed for ${spec.model || "default"}` };
+              }),
+            }),
+            createTools: () => createBuiltinTools(),
+          });
+
+          // Role routing persistence
+          const roles = await mc.updateRoleAssignment("frontend", {
+            provider: "gemini",
+            model: "gemini-2.5-pro",
+            autonomy: "smart",
+          });
+          expect(roles.frontend.provider).toBe("gemini");
+          expect(roles.frontend.model).toBe("gemini-2.5-pro");
+
+          // Launch 2 parallel agents in 2 separate workspaces
+          const mA = await mc.launch({ goal: "Inspect workspace A", role: "frontend", workspaceDir: wsA });
+          const mB = await mc.launch({ goal: "Inspect workspace B", role: "backend", workspaceDir: wsB });
+          expect(mA.workspaceDir).toBe(path.resolve(wsA));
+          expect(mB.workspaceDir).toBe(path.resolve(wsB));
+          expect(mA.provider).toBe("gemini"); // Inherited from frontend role routing!
+
+          // Pause + guide + resume test on a dedicated controllable mission
+          let releaseFirstTurn: (() => void) | null = null;
+          const slowMc = new MissionControlManager({
+            defaultWorkspaceDir: wsA,
+            resolveProvider: async () => ({
+              providerLabel: "mock",
+              modelLabel: "slow-mock",
+              provider: {
+                name: "slow-mock",
+                defaultModel: "slow-mock",
+                async complete(req) {
+                  if (req.messages.some((m) => m.content.includes("Use strict TypeScript"))) {
+                    sawGuidance = true;
+                    return { content: "Applied strict TypeScript guidance.", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1 } };
+                  }
+                  await new Promise<void>((r) => { releaseFirstTurn = r; });
+                  return {
+                    content: "Turn 1 tool",
+                    toolCalls: [{ id: "s1", name: "list_dir", arguments: {} }],
+                    usage: { inputTokens: 1, outputTokens: 1 },
+                  };
+                },
+              },
+            }),
+            createTools: () => createBuiltinTools(),
+          });
+
+          const mSlow = await slowMc.launch({ goal: "Slow controlled mission", role: "backend", workspaceDir: wsA });
+          for (let i = 0; i < 30 && !releaseFirstTurn; i++) await new Promise((r) => setTimeout(r, 20));
+          await slowMc.pause(mSlow.id);
+          await slowMc.sendGuidance(mSlow.id, "Use strict TypeScript");
+          releaseFirstTurn?.();
+          await new Promise((r) => setTimeout(r, 80));
+          expect((await slowMc.get(mSlow.id))?.status).toBe("paused");
+          await slowMc.resume(mSlow.id);
+
+          // Wait for all missions to finish cleanly
+          for (let i = 0; i < 60; i++) {
+            const a = await mc.get(mA.id);
+            const b = await mc.get(mB.id);
+            const s = await slowMc.get(mSlow.id);
+            if (a?.status === "completed" && b?.status === "completed" && s?.status === "completed") break;
+            await new Promise((r) => setTimeout(r, 40));
+          }
+          expect((await mc.get(mA.id))?.status).toBe("completed");
+          expect((await mc.get(mB.id))?.status).toBe("completed");
+          expect((await slowMc.get(mSlow.id))?.status).toBe("completed");
+          expect(sawGuidance).toBe(true);
+        });
+      });
     });
   });
 
