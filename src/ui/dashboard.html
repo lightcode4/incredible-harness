@@ -456,46 +456,98 @@
     justify-content: space-between;
     margin-top: 8px;
     gap: 8px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
-  .comp-left, .comp-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .comp-left, .comp-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .comp-right { flex-shrink: 0; position: relative; }
 
   .ghost-select {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     background: transparent;
     border: 1px solid transparent;
     border-radius: 8px;
-    padding: 5px 8px;
+    padding: 5px 7px;
     color: var(--text-2);
     font-size: 12.5px;
+    font-weight: 500;
     cursor: pointer;
+    white-space: nowrap;
     transition: background 0.12s, color 0.12s;
   }
   .ghost-select:hover { background: var(--hover); color: var(--text); }
   .ghost-select select {
+    -webkit-appearance: none;
+    appearance: none;
     background: transparent;
     border: none;
     color: inherit;
     font: inherit;
     outline: none;
     cursor: pointer;
+    padding-right: 2px;
   }
-  .ghost-select select option { background: #1e1e1e; color: #ececec; }
+  .ghost-select select option { background: var(--surface); color: var(--text); }
+
+  .model-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    max-width: 220px;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .model-pill-btn:hover, .model-pill-btn.open { background: var(--hover); color: var(--text); }
+  .model-pill-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .model-popover {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 10px);
+    width: 286px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 13px;
+    box-shadow: var(--shadow);
+    padding: 12px;
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+    z-index: 40;
+  }
+  .model-popover.open { display: flex; }
+  .mp-row { display: flex; flex-direction: column; gap: 4px; }
+  .mp-lbl { font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-3); }
+  .mp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
   .model-input {
-    background: transparent;
+    width: 100%;
+    background: var(--bg);
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 4px 8px;
-    color: var(--text-2);
+    padding: 6px 8px;
+    color: var(--text);
     font-family: var(--mono);
     font-size: 11.5px;
-    width: 148px;
     outline: none;
   }
-  .model-input:focus { border-color: var(--border-strong); color: var(--text); }
+  .model-input:focus { border-color: var(--border-strong); }
 
   .send-btn {
     width: 30px;
@@ -792,29 +844,30 @@
   #browserShotImg:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
   .thread-tab.drag-over { box-shadow: inset 2px 0 0 var(--accent); }
 
-  /* Icon-Only Chat / Code Mode Pill (Matches uploaded screenshot!) */
+  /* Compact Icon-Only Chat / Code Mode Pill (Inline in app header!) */
   .mode-switch {
     display: inline-grid;
     grid-template-columns: 1fr 1fr;
-    align-self: center;
-    width: 112px;
+    width: 66px;
     background: #232323;
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    border-radius: 13px;
-    padding: 3px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    padding: 2px;
     gap: 2px;
-    margin: 2px auto 8px;
+    flex-shrink: 0;
   }
   [data-theme="light"] .mode-switch { background: #dfddd7; border-color: rgba(0,0,0,0.08); }
   .mode-switch button {
-    height: 32px;
+    height: 22px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--text-2);
-    border-radius: 10px;
+    border-radius: 6px;
     display: grid;
     place-items: center;
     cursor: pointer;
+    outline: none;
+    padding: 0;
     transition: background 0.14s, border-color 0.14s, color 0.14s;
   }
   .mode-switch button:hover { color: var(--text); }
@@ -828,7 +881,7 @@
     border-color: rgba(0, 0, 0, 0.14);
     color: #171717;
   }
-  .mode-switch svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  .mode-switch svg { width: 12.5px; height: 12.5px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
 
   /* Inline User Edit Box & Rewind Confirmation Card */
   .inline-edit-box { width: 82%; display: flex; flex-direction: column; gap: 7px; background: var(--composer); border: 1px solid var(--border-strong); border-radius: 14px; padding: 10px 12px; }
@@ -876,21 +929,21 @@
 <body>
   <!-- Collapsible Sidebar -->
   <aside class="sidebar" id="sidebar">
-    <div class="sb-head">
+    <div class="sb-head" style="gap:6px">
       <div class="sb-brand"><span class="sb-logo">H</span> Harness</div>
-      <button class="ic-btn" id="themeBtn" title="Toggle light / dark theme">
-        <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-      </button>
-    </div>
-
-    <!-- Icon-Only Chat / Code Switch Pill (Matches Uploaded Reference Screenshot!) -->
-    <div class="mode-switch" id="workspaceModeSwitch">
-      <button data-wmode="chat" title="Chat mode (assistant, web search, artifacts — no folder edits)" aria-label="Chat mode">
-        <svg viewBox="0 0 24 24"><path d="M14 9a6 6 0 1 0-9.6 4.8L3 17l3.6-1A6 6 0 0 0 8 16.4"/><path d="M19.5 19.5 21 21l-.5-2.6a4.5 4.5 0 1 0-1 1.1z"/></svg>
-      </button>
-      <button class="active" data-wmode="code" title="Code mode (workspace folder, terminal, browser, files, git)" aria-label="Code mode">
-        <svg viewBox="0 0 24 24"><polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/><line x1="13.5" y1="5" x2="10.5" y2="19"/></svg>
-      </button>
+      <div style="display:flex;align-items:center;gap:4px">
+        <div class="mode-switch" id="workspaceModeSwitch">
+          <button data-wmode="chat" title="Chat mode (assistant, web search, artifacts)" aria-label="Chat mode">
+            <svg viewBox="0 0 24 24"><path d="M14 9a6 6 0 1 0-9.6 4.8L3 17l3.6-1A6 6 0 0 0 8 16.4"/><path d="M19.5 19.5 21 21l-.5-2.6a4.5 4.5 0 1 0-1 1.1z"/></svg>
+          </button>
+          <button class="active" data-wmode="code" title="Code mode (workspace folder, terminal, browser, files, git)" aria-label="Code mode">
+            <svg viewBox="0 0 24 24"><polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/><line x1="13.5" y1="5" x2="10.5" y2="19"/></svg>
+          </button>
+        </div>
+        <button class="ic-btn" id="themeBtn" style="width:26px;height:26px" title="Toggle light / dark theme">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+      </div>
     </div>
 
     <nav class="sb-nav">
@@ -1060,7 +1113,7 @@
                       <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
                     </button>
 
-                    <!-- Shield Mode Selector (Matches "🛡 Auto v" in screenshot!) -->
+                    <!-- Shield Mode Selector (Tight, zero-bloat chevron) -->
                     <label class="ghost-select code-only-tool" title="Permission & Plan Mode">
                       <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
                       <select id="approvalMode">
@@ -1069,49 +1122,60 @@
                         <option value="allow">Auto</option>
                         <option value="readonly">Read-only</option>
                       </select>
-                    </label>
-
-                    <label class="ghost-select" title="Provider">
-                      <select id="provider">
-                        <option value="mock">Mock</option>
-                        <option value="gguf">Local GGUF</option>
-                        <option value="ollama">Ollama</option>
-                        <option value="lmstudio">LM Studio</option>
-                        <option value="mlx">MLX</option>
-                        <option value="anthropic">Claude</option>
-                        <option value="openai">OpenAI</option>
-                        <option value="gemini">Gemini</option>
-                      </select>
-                    </label>
-
-                    <input class="model-input" id="modelInput" placeholder="model / .gguf" />
-
-                    <!-- Effort / Thinking switch right beside model (like "Opus · High"!) -->
-                    <label class="ghost-select" title="Thinking / Reasoning Effort">
-                      <select id="effortSelect" style="font-size:11.5px">
-                        <option value="low">Low</option>
-                        <option value="medium" selected>Med</option>
-                        <option value="high">High</option>
-                      </select>
-                    </label>
-
-                    <!-- Response Style selector (Normal, Concise, Formal, Explanatory, Bullets) -->
-                    <label class="ghost-select" title="Response style">
-                      <select id="responseStyleSelect" style="font-size:11.5px">
-                        <option value="normal">Normal</option>
-                        <option value="concise">Concise</option>
-                        <option value="formal">Formal</option>
-                        <option value="explanatory">Explanatory</option>
-                        <option value="bullets">Bullets</option>
-                      </select>
-                    </label>
-
-                    <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--text-3);cursor:pointer;padding:0 4px" title="Enable XML/JSON prompt tool fallback for local models">
-                      <input type="checkbox" id="promptTools" style="accent-color:var(--accent)" /> XML
+                      <svg class="ic ic-sm" style="opacity:.6;margin-left:-2px;pointer-events:none" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                     </label>
                   </div>
 
                   <div class="comp-right">
+                    <!-- Compact Model · Effort · Style Pill (Like "Opus · High v" in Claude!) -->
+                    <button type="button" class="model-pill-btn" id="modelPopBtn" title="Model, Thinking Effort &amp; Response Style">
+                      <span id="modelPillLabel">Mock · Med</span>
+                      <svg class="ic ic-sm" style="opacity:.65" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+
+                    <div class="model-popover" id="modelPopover">
+                      <div class="mp-row">
+                        <span class="mp-lbl">Provider</span>
+                        <select class="inp" id="provider" style="width:100%;padding:6px 8px">
+                          <option value="mock">Mock (offline demo)</option>
+                          <option value="gguf">Local GGUF</option>
+                          <option value="ollama">Ollama</option>
+                          <option value="lmstudio">LM Studio</option>
+                          <option value="mlx">MLX</option>
+                          <option value="anthropic">Claude (Anthropic)</option>
+                          <option value="openai">OpenAI</option>
+                          <option value="gemini">Gemini</option>
+                        </select>
+                      </div>
+                      <div class="mp-row">
+                        <span class="mp-lbl">Model ID / .gguf Path</span>
+                        <input class="model-input" id="modelInput" placeholder="default or path/to/model.gguf" />
+                      </div>
+                      <div class="mp-grid">
+                        <div class="mp-row">
+                          <span class="mp-lbl">Effort</span>
+                          <select class="inp" id="effortSelect" style="padding:5px 7px;font-size:12px">
+                            <option value="low">Low</option>
+                            <option value="medium" selected>Med</option>
+                            <option value="high">High</option>
+                          </select>
+                        </div>
+                        <div class="mp-row">
+                          <span class="mp-lbl">Style</span>
+                          <select class="inp" id="responseStyleSelect" style="padding:5px 7px;font-size:12px">
+                            <option value="normal">Normal</option>
+                            <option value="concise">Concise</option>
+                            <option value="formal">Formal</option>
+                            <option value="explanatory">Explanatory</option>
+                            <option value="bullets">Bullets</option>
+                          </select>
+                        </div>
+                      </div>
+                      <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);cursor:pointer;padding-top:2px">
+                        <input type="checkbox" id="promptTools" style="accent-color:var(--accent)" /> XML prompt tool fallback (local models)
+                      </label>
+                    </div>
+
                     <button class="ic-btn" id="micBtn" title="Voice dictation">
                       <svg class="ic" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg>
                     </button>
@@ -3095,6 +3159,7 @@ async function handleSlashCommand(raw) {
   if (cmd === "/model") {
     if (arg) {
       document.getElementById("modelInput").value = arg;
+      updateModelPillLabel();
       tab.messages.push({ role: "assistant", content: "Switched active model to `" + arg + "`." });
       renderActiveThread();
     } else {
@@ -3750,7 +3815,7 @@ async function loadModels() {
     '<div class="card"><div style="display:flex;justify-content:space-between"><strong>' + esc(s.name) + '</strong><span class="tag ' + (s.online ? "green" : "") + '">' + (s.online ? "online" : "offline") + '</span></div><div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:6px">' + esc(s.baseUrl) + '</div></div>'
   ).join("");
 }
-window.useGguf = p => { state.ggufPath = p; document.getElementById("provider").value = "gguf"; document.getElementById("modelInput").value = p; document.getElementById("promptTools").checked = true; switchView("chat"); };
+window.useGguf = p => { state.ggufPath = p; document.getElementById("provider").value = "gguf"; document.getElementById("modelInput").value = p; document.getElementById("promptTools").checked = true; updateModelPillLabel(); switchView("chat"); };
 document.getElementById("refreshModelsBtn").onclick = loadModels;
 
 document.getElementById("launchSwarmBtn").onclick = async () => {
@@ -4338,10 +4403,42 @@ window.addEventListener("keydown", e => {
     document.getElementById("projBg").classList.remove("open");
     document.getElementById("quickBg").classList.remove("open");
     document.getElementById("chatFindBar").classList.remove("open");
+    modelPopover.classList.remove("open");
+    modelPopBtn.classList.remove("open");
     clearChatFindHighlights();
     slashMenuEl.classList.remove("open");
   }
 });
+
+/* Compact Model · Effort · Style Popover */
+const modelPopBtn = document.getElementById("modelPopBtn");
+const modelPopover = document.getElementById("modelPopover");
+function updateModelPillLabel() {
+  const provMap = { mock: "Mock", gguf: "GGUF", ollama: "Ollama", lmstudio: "LM Studio", mlx: "MLX", anthropic: "Claude", openai: "OpenAI", gemini: "Gemini" };
+  const prov = document.getElementById("provider").value;
+  const rawModel = document.getElementById("modelInput").value.trim();
+  const baseName = rawModel ? rawModel.split("/").pop().replace(/\.gguf$/i, "").slice(0, 20) : (provMap[prov] || prov);
+  const effMap = { low: "Low", medium: "Med", high: "High" };
+  const eff = effMap[document.getElementById("effortSelect").value] || "Med";
+  const st = document.getElementById("responseStyleSelect").value;
+  const label = baseName + " · " + eff + (st && st !== "normal" ? (" · " + st[0].toUpperCase() + st.slice(1)) : "");
+  document.getElementById("modelPillLabel").textContent = label;
+}
+modelPopBtn.onclick = e => {
+  e.stopPropagation();
+  const open = modelPopover.classList.toggle("open");
+  modelPopBtn.classList.toggle("open", open);
+};
+modelPopover.onclick = e => e.stopPropagation();
+document.addEventListener("click", () => {
+  modelPopover.classList.remove("open");
+  modelPopBtn.classList.remove("open");
+});
+["provider", "modelInput", "effortSelect", "responseStyleSelect"].forEach(id => {
+  document.getElementById(id)?.addEventListener("change", updateModelPillLabel);
+  document.getElementById(id)?.addEventListener("input", updateModelPillLabel);
+});
+updateModelPillLabel();
 
 /* Boot */
 applyWorkspaceMode(state.workspaceMode);
