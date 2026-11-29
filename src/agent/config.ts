@@ -11,6 +11,30 @@ export interface HarnessConfigRule {
   reason?: string;
 }
 
+export interface AppSettings {
+  interfaceLayout?: "knowledge" | "engineering";
+  localPermission?: "default" | "ask" | "smart" | "turbo" | "readonly";
+  remotePermission?: "default" | "ask" | "smart" | "turbo";
+  planReviewPolicy?: "always_ask" | "major_plans" | "auto_approve";
+  queuedMessages?: "queue" | "immediate";
+  voiceName?: string;
+  micDeviceId?: string;
+  voiceVolume?: number;
+  openLinksIn?: "external" | "builtin";
+  browserDownloadDir?: string;
+  browserAllowedUrls?: string[];
+  browserDeniedUrls?: string[];
+  conversationSteps?: "default" | "verbose";
+  themeMode?: "system" | "light" | "dark";
+  contrast?: "default" | "strong";
+  fontFamily?: string;
+  fontSize?: number;
+  darkPreset?: string;
+  darkBg?: string;
+  darkFg?: string;
+  darkAccent?: string;
+}
+
 export interface HarnessConfig {
   provider?: string;
   model?: string;
@@ -56,6 +80,7 @@ export interface HarnessConfig {
   hooks?: ConfiguredHook[];
   mcpServers?: McpServerConfig[];
   modelsDirs?: string[];
+  appSettings?: AppSettings;
 }
 
 export const CONFIG_FILENAME = "harness.config.json";

@@ -76,12 +76,30 @@
     --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
     --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --app-font-size: 14px;
+  }
+
+  [data-contrast="strong"][data-theme="light"] {
+    --border: rgba(88, 66, 26, 0.34);
+    --border-strong: rgba(54, 42, 22, 0.56);
+    --text: #1c1509;
+    --text-2: #46371b;
+    --text-3: #6a5632;
+  }
+
+  [data-contrast="strong"][data-theme="dark"] {
+    --border: rgba(255, 255, 255, 0.24);
+    --border-strong: rgba(255, 255, 255, 0.44);
+    --text: #ffffff;
+    --text-2: #d8d8de;
+    --text-3: #a8a8b4;
   }
 
   * { box-sizing: border-box; scrollbar-width: none; -ms-overflow-style: none; }
   html, body { height: 100%; margin: 0; overflow: hidden; }
   body {
     font-family: var(--sans);
+    font-size: var(--app-font-size);
     background: var(--chrome);
     color: var(--text);
     -webkit-font-smoothing: antialiased;
@@ -2316,6 +2334,346 @@
 .sk-card-foot { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:2px; }
 .sk-tags { display:flex; gap:4px; flex-wrap:wrap; }
 .sk-tag { font-size:10px; padding:2px 7px; border-radius:999px; background:var(--surface-2); color:var(--text-3); border:1px solid var(--border); }
+
+/* ── Sleek Multi-Section Settings Modal (General / Browser / Appearance) ── */
+.st-modal {
+  width: 840px;
+  max-width: 95vw;
+  height: 84vh;
+  max-height: 760px;
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.48);
+}
+.st-nav {
+  width: 196px;
+  flex-shrink: 0;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  padding: 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.st-nav-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  padding: 4px 10px 10px;
+}
+.st-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 8px 11px;
+  border-radius: 9px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.st-nav-btn:hover { background: var(--hover); color: var(--text); }
+.st-nav-btn.active {
+  background: var(--accent-soft);
+  color: var(--text);
+  border-color: var(--border-strong);
+  font-weight: 600;
+}
+.st-pane-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: var(--bg);
+}
+.st-close-btn {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 4;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 18px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.st-close-btn:hover { background: var(--hover); color: var(--text); }
+.st-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 26px 30px 32px;
+}
+.st-tab { display: none; }
+.st-tab.active { display: block; }
+.st-h1 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.st-sub {
+  margin: 0 0 22px;
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+.st-sec-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  margin: 22px 0 8px;
+}
+.st-sec-sub {
+  font-size: 12.5px;
+  color: var(--text-2);
+  margin: -2px 0 10px;
+  line-height: 1.45;
+}
+.st-layout-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.st-layout-card {
+  text-align: left;
+  padding: 16px 18px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.16s, background 0.16s, box-shadow 0.16s;
+}
+.st-layout-card:hover { border-color: var(--border-strong); }
+.st-layout-card.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.st-layout-card .st-lc-ic {
+  width: 22px;
+  height: 22px;
+  color: var(--text);
+  opacity: 0.92;
+}
+.st-layout-card .st-lc-title { font-size: 14px; font-weight: 600; color: var(--text); }
+.st-layout-card .st-lc-desc { font-size: 12px; color: var(--text-2); line-height: 1.45; }
+
+.st-group {
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.st-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.st-row:last-child { border-bottom: none; }
+.st-row-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.st-row-title { font-size: 13.5px; font-weight: 550; color: var(--text); }
+.st-row-desc { font-size: 12px; color: var(--text-2); line-height: 1.45; }
+.st-row-path {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text);
+  margin-top: 2px;
+  word-break: break-all;
+}
+.st-row-expand {
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: var(--text-2);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 11px 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  text-align: left;
+}
+.st-row-expand:hover { background: var(--hover); color: var(--text); }
+.st-expand-body {
+  display: none;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--tray);
+  flex-direction: column;
+  gap: 10px;
+}
+.st-expand-body.open { display: flex; }
+
+.st-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--tray);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 7px 30px 7px 14px;
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  min-width: 136px;
+  outline: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+}
+.st-select:hover, .st-select:focus { border-color: var(--border-strong); }
+
+.st-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--tray);
+  border: 1px solid var(--border);
+  gap: 2px;
+  flex-shrink: 0;
+}
+.st-seg button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 5px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.st-seg button:hover { color: var(--text); }
+.st-seg button.active {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border-strong);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+.st-seg.st-seg-icons button { padding: 6px 11px; }
+
+.st-pill-btn {
+  border: 1px solid var(--border);
+  background: var(--tray);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s, border-color 0.14s;
+}
+.st-pill-btn:hover { background: var(--hover); border-color: var(--border-strong); }
+
+.st-kbd-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--tray);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+}
+
+.st-slider-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.st-slider {
+  width: 140px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.st-color-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--tray);
+  flex-shrink: 0;
+}
+.st-color-pill input[type="color"] {
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.st-color-pill input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.st-color-pill input[type="color"]::-webkit-color-swatch { border: none; border-radius: 5px; }
+.st-color-pill input[type="text"] {
+  width: 72px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  outline: none;
+  text-transform: uppercase;
+}
+.st-save-pill {
+  margin-top: auto;
+  font-size: 11px;
+  color: var(--text-3);
+  padding: 8px 10px 2px;
+}
+@media (max-width: 720px) {
+  .st-modal { flex-direction: column; height: 90vh; }
+  .st-nav { width: 100%; flex-direction: row; border-right: none; border-bottom: 1px solid var(--border); padding: 10px; }
+  .st-nav-title, .st-save-pill { display: none; }
+  .st-layout-grid { grid-template-columns: 1fr; }
+}
 </style>
 </head>
 <body>
@@ -2432,6 +2790,10 @@
         <span style="display:flex;align-items:center;gap:8px"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg> Command Palette</span>
         <span class="kbd">⌘K</span>
       </button>
+      <button class="sb-btn" id="openAppSettingsBtn" style="justify-content:space-between">
+        <span style="display:flex;align-items:center;gap:8px"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Settings</span>
+        <span class="kbd">⌘,</span>
+      </button>
       <button class="sb-acct" id="ghAccountBtn" type="button" title="Connect or manage your GitHub account">
         <span class="sb-acct-av" id="ghAcctAvatar">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.57 2.34 1.12 2.91.85.09-.66.35-1.12.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>
@@ -2488,6 +2850,9 @@
         </button>
         <button class="ic-btn" id="openHelpBtn" title="Keyboard Shortcuts (?)">
           <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        </button>
+        <button class="ic-btn" id="topSettingsBtn" title="Settings (⌘,)">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
       </div>
     </div>
@@ -3885,6 +4250,357 @@
   <!-- Command Palette -->
   <div class="modal-bg" id="palBg"><div class="modal"><input class="inp" id="palInput" placeholder="Jump to view or action..." style="width:100%;border:none;border-bottom:1px solid var(--border);border-radius:0;padding:14px 16px;font-size:14px" /><div id="palList" style="padding:8px;max-height:300px;overflow:auto"></div></div></div>
 
+  <!-- Sleek Multi-Section Settings Modal (General · Browser · Appearance) -->
+  <div class="modal-bg" id="appSettingsBg">
+    <div class="modal st-modal" role="dialog" aria-label="LightCode⁴ Settings">
+      <nav class="st-nav">
+        <div class="st-nav-title">Settings</div>
+        <button type="button" class="st-nav-btn active" data-st-tab="general">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          <span>General</span>
+        </button>
+        <button type="button" class="st-nav-btn" data-st-tab="browser">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span>Browser</span>
+        </button>
+        <button type="button" class="st-nav-btn" data-st-tab="appearance">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+          <span>Appearance</span>
+        </button>
+        <div class="st-save-pill" id="appSettingsSaveStatus">Synced to harness.config.json</div>
+      </nav>
+
+      <div class="st-pane-wrap">
+        <button type="button" class="st-close-btn" id="closeAppSettingsBtn" title="Close Settings (Esc)">×</button>
+        <div class="st-scroll">
+
+          <!-- TAB 1: GENERAL -->
+          <div class="st-tab active" id="stTab-general">
+            <h2 class="st-h1">General</h2>
+            <p class="st-sub">Configure agent execution, queued message delivery, and permissions.</p>
+
+            <div class="st-sec-title">Interface Layout</div>
+            <div class="st-layout-grid">
+              <button type="button" class="st-layout-card" id="stLayoutKnowledge" data-layout="knowledge">
+                <svg class="st-lc-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+                <div class="st-lc-title">Knowledge Work</div>
+                <div class="st-lc-desc">Simplified interface for research, writing, and everyday tasks.</div>
+              </button>
+              <button type="button" class="st-layout-card active" id="stLayoutEngineering" data-layout="engineering">
+                <svg class="st-lc-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                <div class="st-lc-title">Software Engineering</div>
+                <div class="st-lc-desc">Full interface for coding, developer tools, and managing agents.</div>
+              </button>
+            </div>
+
+            <div class="st-sec-title">Permissions</div>
+            <div class="st-sec-sub">Configure what the agent can do in local and remote conversations.</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">This Computer</div>
+                  <div class="st-row-desc">Controls the actions the agent can take.</div>
+                </div>
+                <select class="st-select" id="stLocalPerm">
+                  <option value="default">Default</option>
+                  <option value="ask">Ask</option>
+                  <option value="smart">Smart</option>
+                  <option value="turbo">Turbo</option>
+                  <option value="readonly">Read-Only</option>
+                </select>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Remote</div>
+                  <div class="st-row-desc">Controls permissions for remote and Mission Control conversations.</div>
+                </div>
+                <select class="st-select" id="stRemotePerm">
+                  <option value="default">Default</option>
+                  <option value="ask">Ask</option>
+                  <option value="smart">Smart</option>
+                  <option value="turbo">Turbo</option>
+                </select>
+              </div>
+              <div>
+                <button type="button" class="st-row-expand" id="stAdvPermToggle">
+                  <span>Advanced</span>
+                  <span id="stAdvPermChevron">›</span>
+                </button>
+                <div class="st-expand-body" id="stAdvPermBody">
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:12.5px;color:var(--text);cursor:pointer">
+                    <span>macOS Command Sandbox (isolate shell writes)</span>
+                    <input type="checkbox" id="stAdvSandbox" style="accent-color:var(--accent)" />
+                  </label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:12.5px;color:var(--text);cursor:pointer">
+                    <span>Completion sound chime on long runs</span>
+                    <input type="checkbox" id="stAdvChime" style="accent-color:var(--accent)" checked />
+                  </label>
+                  <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px">
+                    <button type="button" class="st-pill-btn" id="stOpenServicesBtn">Open Services, LSP &amp; Rules →</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="st-sec-title">Agent Behavior</div>
+            <div class="st-group">
+              <div class="st-row" style="align-items:flex-start">
+                <div class="st-row-col">
+                  <div class="st-row-title">Plan Review Policy</div>
+                  <div class="st-row-desc">Whether the agent asks you to review its documents.</div>
+                  <div class="st-row-desc" style="margin-top:6px">
+                    Type <span class="st-kbd-chip">/</span> and select <span class="st-kbd-chip">plan</span> to have the agent generate a plan.
+                  </div>
+                </div>
+                <select class="st-select" id="stPlanReview">
+                  <option value="always_ask">Always Ask</option>
+                  <option value="major_plans">Ask on Major Plans</option>
+                  <option value="auto_approve">Auto-Approve</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="st-sec-title">Execution</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Queued Messages</div>
+                  <div class="st-row-desc">Configure when follow-up messages are sent.</div>
+                  <div style="margin-top:4px">
+                    <button type="button" id="stShowShortcutsBtn" style="background:none;border:none;padding:0;color:var(--text-2);font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px">
+                      <span>Keyboard shortcuts</span>
+                      <span style="display:inline-grid;place-items:center;width:14px;height:14px;border-radius:50%;border:1px solid var(--border-strong);font-size:9.5px">i</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="st-seg" id="stQueuedSeg" role="radiogroup" aria-label="Queued Messages">
+                  <button type="button" class="active" data-val="queue">Queue</button>
+                  <button type="button" data-val="immediate">Send Immediately</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="st-sec-title">Voice mode</div>
+            <div class="st-group">
+              <div class="st-row" style="flex-wrap:wrap">
+                <div class="st-row-col">
+                  <div class="st-row-title">Voice</div>
+                  <div class="st-row-desc">The voice used in Voice mode and Read Aloud.</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px">
+                  <span id="stVoiceLabel" style="font-size:12.5px;color:var(--text-2)">System default</span>
+                  <button type="button" class="st-pill-btn" id="stVoiceChangeBtn">Change</button>
+                </div>
+                <div id="stVoicePickerWrap" style="display:none;width:100%;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);gap:8px;align-items:center">
+                  <select class="st-select" id="stVoiceSelect" style="flex:1;min-width:0"></select>
+                  <button type="button" class="st-pill-btn" id="stVoicePreviewBtn">Preview</button>
+                </div>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Microphone</div>
+                  <div class="st-row-desc">Input device for voice mode and dictation.</div>
+                </div>
+                <select class="st-select" id="stMicSelect">
+                  <option value="default">System default</option>
+                </select>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Volume</div>
+                  <div class="st-row-desc">How loud LightCode⁴'s voice is.</div>
+                </div>
+                <div class="st-slider-wrap">
+                  <input type="range" class="st-slider" id="stVoiceVolume" min="0" max="100" value="100" />
+                  <span id="stVoiceVolumeVal" style="font-size:12.5px;font-variant-numeric:tabular-nums;min-width:38px;text-align:right;color:var(--text)">100%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: BROWSER -->
+          <div class="st-tab" id="stTab-browser">
+            <h2 class="st-h1">Browser</h2>
+            <p class="st-sub">Configure built-in browser, link opening, and browser subagent preferences.</p>
+
+            <div class="st-sec-title">Built-in Browser</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Open Links In</div>
+                  <div class="st-row-desc">Choose where links open by default when clicked.</div>
+                </div>
+                <div class="st-seg" id="stOpenLinksSeg" role="radiogroup" aria-label="Open Links In">
+                  <button type="button" data-val="external">External Browser</button>
+                  <button type="button" class="active" data-val="builtin">Built-in Browser</button>
+                </div>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Download Location</div>
+                  <div class="st-row-desc">Folder where files downloaded in the built-in browser are saved.</div>
+                  <div class="st-row-path" id="stDownloadDirLabel">~/Downloads</div>
+                </div>
+                <button type="button" class="st-pill-btn" id="stChangeDownloadDirBtn">Change...</button>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Browsing History</div>
+                  <div class="st-row-desc">Clear visited URLs and autocomplete suggestions from the built-in browser.</div>
+                </div>
+                <button type="button" class="st-pill-btn" id="stClearBrowserHistoryBtn">Clear</button>
+              </div>
+            </div>
+
+            <div class="st-sec-title">Browser Subagent</div>
+            <div class="st-group">
+              <div class="st-row" style="flex-wrap:wrap">
+                <div class="st-row-col">
+                  <div class="st-row-title">Browser Actuation Rules <span class="tag" id="stBrowserRulesCount" style="margin-left:6px;font-size:10px">0 rules</span></div>
+                  <div class="st-row-desc">Configure allowed and denied URLs for the browser subagent. It runs in the built-in browser, so no separate browser install is needed.</div>
+                </div>
+                <button type="button" class="st-pill-btn" id="stEditBrowserRulesBtn">Edit</button>
+                <div id="stBrowserRulesEditor" style="display:none;width:100%;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);flex-direction:column;gap:10px">
+                  <div>
+                    <label style="display:block;font-size:11.5px;font-weight:600;color:var(--text-2);margin-bottom:4px">Allowed URL Patterns (one per line; leave empty to allow all non-denied URLs)</label>
+                    <textarea class="inp mono" id="stAllowedUrlsInput" rows="3" style="width:100%;font-size:12px" placeholder="http://127.0.0.1:*&#10;*.github.com&#10;docs.example.org"></textarea>
+                  </div>
+                  <div>
+                    <label style="display:block;font-size:11.5px;font-weight:600;color:var(--text-2);margin-bottom:4px">Denied URL Patterns (one per line; always blocked)</label>
+                    <textarea class="inp mono" id="stDeniedUrlsInput" rows="3" style="width:100%;font-size:12px" placeholder="https://mail.google.com/*&#10;*.bank.example&#10;admin.internal.corp"></textarea>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                    <span id="stBrowserRulesStatus" style="font-size:11.5px;color:var(--text-2)"></span>
+                    <button type="button" class="btn primary" id="stSaveBrowserRulesBtn">Save Actuation Rules</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: APPEARANCE -->
+          <div class="st-tab" id="stTab-appearance">
+            <h2 class="st-h1">Appearance</h2>
+            <p class="st-sub">Configure the agent's visual theme and display preferences.</p>
+
+            <div class="st-sec-title">Chat</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Conversation Steps</div>
+                  <div class="st-row-desc">Choose how much detail is shown during a conversation.</div>
+                </div>
+                <div class="st-seg" id="stStepsSeg" role="radiogroup" aria-label="Conversation Steps">
+                  <button type="button" class="active" data-val="default">Default</button>
+                  <button type="button" data-val="verbose">Verbose</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="st-sec-title">Appearance</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Theme</div>
+                </div>
+                <div class="st-seg st-seg-icons" id="stThemeSeg" role="radiogroup" aria-label="Theme">
+                  <button type="button" data-val="system" title="System">
+                    <svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                  </button>
+                  <button type="button" data-val="light" title="Light">
+                    <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                  </button>
+                  <button type="button" data-val="dark" title="Dark">
+                    <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Contrast</div>
+                </div>
+                <div class="st-seg" id="stContrastSeg" role="radiogroup" aria-label="Contrast">
+                  <button type="button" class="active" data-val="default">Default</button>
+                  <button type="button" data-val="strong">Strong</button>
+                </div>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Font</div>
+                </div>
+                <select class="st-select" id="stFontSelect">
+                  <option value="system">System UI</option>
+                  <option value="google-sans">Google Sans</option>
+                  <option value="inter">Inter</option>
+                  <option value="sf-pro">SF Pro</option>
+                  <option value="jetbrains">JetBrains Mono</option>
+                  <option value="georgia">Georgia Serif</option>
+                </select>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Font Size</div>
+                </div>
+                <select class="st-select" id="stFontSizeSelect">
+                  <option value="12">12px</option>
+                  <option value="13">13px</option>
+                  <option value="14" selected>14px</option>
+                  <option value="15">15px</option>
+                  <option value="16">16px</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="st-sec-title">Dark Theme</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Preset</div>
+                </div>
+                <select class="st-select" id="stDarkPresetSelect">
+                  <option value="daybreak-dusk">Daybreak Dusk</option>
+                  <option value="default-dark">Default Dark</option>
+                  <option value="obsidian-slate">Obsidian Slate</option>
+                  <option value="nordic-night">Nordic Night</option>
+                  <option value="emerald-noir">Emerald Noir</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Background</div>
+                </div>
+                <div class="st-color-pill">
+                  <input type="color" id="stDarkBgColor" value="#14110c" />
+                  <input type="text" id="stDarkBgHex" value="#14110C" maxlength="7" aria-label="Dark Background Hex" />
+                </div>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Foreground</div>
+                </div>
+                <div class="st-color-pill">
+                  <input type="color" id="stDarkFgColor" value="#f5efdf" />
+                  <input type="text" id="stDarkFgHex" value="#F5EFDF" maxlength="7" aria-label="Dark Foreground Hex" />
+                </div>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Accent</div>
+                </div>
+                <div class="st-color-pill">
+                  <input type="color" id="stDarkAccentColor" value="#dfbd69" />
+                  <input type="text" id="stDarkAccentHex" value="#DFBD69" maxlength="7" aria-label="Dark Accent Hex" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Add Custom Skill Modal -->
   <div class="modal-bg" id="addSkillModalBg"><div class="modal" style="padding:18px 20px;width:520px;max-width:94vw">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
@@ -4479,6 +5195,9 @@ function playCompletionChime(force = false) {
     if (!chimeAudioCtx) chimeAudioCtx = new AudioCtx();
     if (chimeAudioCtx.state === "suspended") chimeAudioCtx.resume();
     const now = chimeAudioCtx.currentTime;
+    const volScale = typeof window.getAppVoiceVolume === "function" ? window.getAppVoiceVolume() : 1;
+    const peakGain = Math.max(0.0002, 0.085 * volScale);
+    if (volScale <= 0) return;
     // Warm Daybreak ascending major-7th marimba/bell triad (C5 -> E5 -> G5 -> B5)
     const notes = [523.25, 659.25, 783.99, 987.77];
     notes.forEach((freq, i) => {
@@ -4487,7 +5206,7 @@ function playCompletionChime(force = false) {
       osc.type = i === notes.length - 1 ? "sine" : "triangle";
       osc.frequency.setValueAtTime(freq, now + i * 0.085);
       gain.gain.setValueAtTime(0.0001, now + i * 0.085);
-      gain.gain.exponentialRampToValueAtTime(0.085, now + i * 0.085 + 0.018);
+      gain.gain.exponentialRampToValueAtTime(peakGain, now + i * 0.085 + 0.018);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.085 + 0.42);
       osc.connect(gain);
       gain.connect(chimeAudioCtx.destination);
@@ -4533,11 +5252,19 @@ function applyWorkspaceMode(mode) {
   document.getElementById("savedChatsHeading").textContent = isChat ? "Chats" : "Sessions";
   document.querySelector(".composer-subtray").style.display = isChat ? "none" : "flex";
   if (isChat) switchView("chat");
+  if (typeof window.syncLayoutSettingsCards === "function") {
+    window.syncLayoutSettingsCards(isChat ? "knowledge" : "engineering");
+  }
   renderActiveThread();
   loadSavedHistory();
 }
 document.querySelectorAll("#workspaceModeSwitch button").forEach(b => {
-  b.onclick = () => applyWorkspaceMode(b.dataset.wmode);
+  b.onclick = () => {
+    applyWorkspaceMode(b.dataset.wmode);
+    if (typeof window.updateAppSetting === "function") {
+      window.updateAppSetting("interfaceLayout", b.dataset.wmode === "chat" ? "knowledge" : "engineering");
+    }
+  };
 });
 
 /* Theme (Default: LightCode⁴ Daybreak Light!) + Theme-Matching Icons & Logo */
@@ -4561,7 +5288,11 @@ document.getElementById("themeBtn").onclick = () => {
   const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = n;
   localStorage.setItem("lightcode4-theme", n);
-  syncThemeIcons();
+  if (typeof window.updateAppSetting === "function") {
+    window.updateAppSetting("themeMode", n);
+  } else {
+    syncThemeIcons();
+  }
 };
 
 /* Custom Logo Loader & Uploader (Automatically matches Light / Dark theme!) */
@@ -5514,6 +6245,9 @@ window.readReplyAloud = (btn, text) => {
   if (speakingBtn) speakingBtn.classList.remove("speaking");
   const clean = String(text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```[\s\S]*?```/g, "code block").replace(/[#*_`]/g, "");
   const utt = new SpeechSynthesisUtterance(clean);
+  if (typeof window.applyVoicePrefsToUtterance === "function") {
+    window.applyVoicePrefsToUtterance(utt);
+  }
   btn.classList.add("speaking");
   speakingBtn = btn;
   utt.onend = utt.onerror = () => { btn.classList.remove("speaking"); if (speakingBtn === btn) speakingBtn = null; };
@@ -5793,6 +6527,7 @@ function renderActiveThread() {
       } else if (m.role === "tool") {
         const d = document.createElement("details");
         d.className = "step step-cmd" + (m.isError ? " is-error" : "");
+        if (window.isVerboseStepsEnabled && window.isVerboseStepsEnabled()) d.open = true;
         if (m.stepId) d.dataset.stepId = m.stepId;
         d.innerHTML = '<summary>' + renderCmdSummaryHtml(m.isError ? "error" : "done") + '</summary><div class="step-body">' +
           renderCmdBodyHtml({ toolName: m.toolName, args: m.toolArgs, durationMs: m.durationMs, content: m.content, diff: m.diff, isError: m.isError, running: false }) +
@@ -6818,6 +7553,16 @@ async function sendPrompt(overridePrompt, overrideMode) {
   slashMenuEl.classList.remove("open");
 
   if (tab.streaming) {
+    if (window.getAppQueuedMode && window.getAppQueuedMode() === "immediate") {
+      state.messageQueue.unshift(prompt);
+      renderQueueBar();
+      fetch("/api/chat/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: tab.id }),
+      }).catch(() => {});
+      return;
+    }
     state.messageQueue.push(prompt);
     renderQueueBar();
     return;
@@ -6964,6 +7709,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
           clearRetryBanner();
           activeStepEl = document.createElement("details");
           activeStepEl.className = "step step-cmd is-running";
+          if (window.isVerboseStepsEnabled && window.isVerboseStepsEnabled()) activeStepEl.open = true;
           activeStepEl.dataset.stepId = ev.call.id;
           activeStepEl.innerHTML = '<summary>' + renderCmdSummaryHtml("running") + '</summary><div class="step-body">' +
             renderCmdBodyHtml({ toolName: ev.call.name, args: ev.call.arguments, running: true }) +
@@ -7024,16 +7770,27 @@ async function sendPrompt(overridePrompt, overrideMode) {
           loadSavedHistory();
           loadProjects();
           if (ev.planMode && ev.result.stopReason === "completed") {
-            const bar = document.createElement("div");
-            bar.className = "plan-approve-bar";
-            bar.innerHTML = '<span><strong>Plan Mode:</strong> Review the proposed plan above before modifying files.</span><button class="btn primary">Approve Plan &amp; Execute</button>';
-            bar.querySelector("button").onclick = () => {
-              bar.remove();
+            const planPolicy = window.getAppPlanReviewPolicy ? window.getAppPlanReviewPolicy() : "always_ask";
+            if (planPolicy === "auto_approve") {
+              const bar = document.createElement("div");
+              bar.className = "plan-approve-bar";
+              bar.innerHTML = '<span><strong>Plan Mode (Auto-Approve):</strong> Plan approved automatically — starting execution.</span>';
+              inner.appendChild(bar);
+              sc.scrollTop = sc.scrollHeight;
               document.getElementById("approvalMode").value = "ask";
-              sendPrompt("Plan approved. Execute the plan step-by-step and tick off each task as you go.", "ask");
-            };
-            inner.appendChild(bar);
-            sc.scrollTop = sc.scrollHeight;
+              setTimeout(() => sendPrompt("Plan approved. Execute the plan step-by-step and tick off each task as you go.", "ask"), 120);
+            } else {
+              const bar = document.createElement("div");
+              bar.className = "plan-approve-bar";
+              bar.innerHTML = '<span><strong>Plan Mode:</strong> Review the proposed plan above before modifying files.</span><button class="btn primary">Approve Plan &amp; Execute</button>';
+              bar.querySelector("button").onclick = () => {
+                bar.remove();
+                document.getElementById("approvalMode").value = "ask";
+                sendPrompt("Plan approved. Execute the plan step-by-step and tick off each task as you go.", "ask");
+              };
+              inner.appendChild(bar);
+              sc.scrollTop = sc.scrollHeight;
+            }
           }
         } else if (ev.type === "error") {
           clearRetryBanner();
@@ -10196,7 +10953,8 @@ const palCmds = [
   { l: "Export Active Chat as Markdown", k: "E", run: exportCurrentChatMd },
   { l: "Generate HARNESS.md (/init)", k: "H", run: () => handleSlashCommand("/init") },
   { l: "Local Models & GGUF Downloader", k: "M", run: () => switchView("models") },
-  { l: "Hooks, Rules, MCP & Settings", k: "R", run: () => switchView("studio") },
+  { l: "Open Settings (General, Browser, Appearance)", k: "⌘,", run: () => window.openAppSettings("general") },
+  { l: "Hooks, Rules, MCP & Services", k: "R", run: () => switchView("studio") },
   { l: "Switch Workspace Folder", k: "W", run: openWsModal },
   { l: "Keyboard Shortcuts Cheat Sheet", k: "?", run: () => document.getElementById("helpBg").classList.add("open") },
   { l: "Toggle Light / Dark Theme", k: "D", run: () => document.getElementById("themeBtn").click() },
@@ -10214,6 +10972,7 @@ window.addEventListener("keydown", e => {
   const tag = (e.target?.tagName || "").toUpperCase();
   const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable;
   if (e.altKey && e.code === "Space") { e.preventDefault(); openQuickChat(); }
+  else if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); window.openAppSettings && window.openAppSettings(); }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
     e.preventDefault();
@@ -11899,8 +12658,613 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
   switchView("team");
 });
 
+/* ── Multi-Section App Settings (General · Browser · Appearance) ── */
+(function initLightCodeSettingsModule() {
+  const STORAGE_KEY = "lightcode4-app-settings";
+  const DARK_PRESETS = {
+    "daybreak-dusk": { bg: "#14110C", fg: "#F5EFDF", accent: "#DFBD69" },
+    "default-dark":  { bg: "#070708", fg: "#FFFFFF", accent: "#2F71E3" },
+    "obsidian-slate":{ bg: "#0F1117", fg: "#E6EDF3", accent: "#58A6FF" },
+    "nordic-night":  { bg: "#141923", fg: "#ECEFF4", accent: "#88C0D0" },
+    "emerald-noir":  { bg: "#09110E", fg: "#ECFDF5", accent: "#34D399" },
+  };
+  const FONT_STACKS = {
+    "system":      '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif',
+    "google-sans": '"Google Sans", "Product Sans", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, system-ui, sans-serif',
+    "inter":       '"Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif',
+    "sf-pro":      '"SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, system-ui, sans-serif',
+    "jetbrains":   '"JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace',
+    "georgia":     'Georgia, "Iowan Old Style", "Times New Roman", serif',
+  };
+  const DEFAULTS = {
+    interfaceLayout: state.workspaceMode === "chat" ? "knowledge" : "engineering",
+    localPermission: "default",
+    remotePermission: "turbo",
+    planReviewPolicy: "always_ask",
+    queuedMessages: "queue",
+    voiceName: "",
+    micDeviceId: "default",
+    voiceVolume: 100,
+    openLinksIn: "builtin",
+    browserDownloadDir: "~/Downloads",
+    browserAllowedUrls: [],
+    browserDeniedUrls: [],
+    conversationSteps: "default",
+    themeMode: localStorage.getItem("lightcode4-theme") || "light",
+    contrast: "default",
+    fontFamily: "system",
+    fontSize: 14,
+    darkPreset: "daybreak-dusk",
+    darkBg: "#14110C",
+    darkFg: "#F5EFDF",
+    darkAccent: "#DFBD69",
+  };
+
+  let appSettings = { ...DEFAULTS };
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) appSettings = { ...DEFAULTS, ...JSON.parse(raw) };
+  } catch {}
+
+  let saveTimer = null;
+  const DARK_OVERRIDE_VARS = [
+    "--bg", "--chrome", "--sidebar", "--surface", "--composer", "--tray",
+    "--hover", "--code-bg", "--text", "--text-2", "--text-3",
+    "--accent", "--accent-sun", "--accent-soft", "--border", "--border-strong", "--sunrise-glow"
+  ];
+
+  function hexToRgb(hex) {
+    const clean = String(hex || "").trim().replace(/^#/, "");
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+  function rgbToHex(r, g, b) {
+    const clamp = v => Math.max(0, Math.min(255, Math.round(v)));
+    return "#" + [clamp(r), clamp(g), clamp(b)].map(v => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+  }
+  function mixHex(a, b, t) {
+    const ra = hexToRgb(a), rb = hexToRgb(b);
+    if (!ra || !rb) return a;
+    return rgbToHex(
+      ra[0] + (rb[0] - ra[0]) * t,
+      ra[1] + (rb[1] - ra[1]) * t,
+      ra[2] + (rb[2] - ra[2]) * t,
+    );
+  }
+  function normalizeHex(val, fallback) {
+    const s = String(val || "").trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+    if (/^[0-9a-fA-F]{6}$/.test(s)) return "#" + s.toUpperCase();
+    return fallback;
+  }
+
+  function resolveEffectiveTheme(mode) {
+    if (mode === "dark" || mode === "light") return mode;
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+
+  function applyAppearance() {
+    const root = document.documentElement;
+    const resolved = resolveEffectiveTheme(appSettings.themeMode);
+    root.dataset.theme = resolved;
+    root.dataset.contrast = appSettings.contrast === "strong" ? "strong" : "default";
+    localStorage.setItem("lightcode4-theme", resolved);
+
+    root.style.setProperty("--sans", FONT_STACKS[appSettings.fontFamily] || FONT_STACKS.system);
+    const sz = Math.max(12, Math.min(16, Number(appSettings.fontSize) || 14));
+    root.style.setProperty("--app-font-size", sz + "px");
+
+    if (resolved === "dark") {
+      const bg = normalizeHex(appSettings.darkBg, "#14110C");
+      const fg = normalizeHex(appSettings.darkFg, "#F5EFDF");
+      const ac = normalizeHex(appSettings.darkAccent, "#DFBD69");
+      const isStrong = appSettings.contrast === "strong";
+      const acRgb = hexToRgb(ac) || [223, 189, 105];
+      const fgRgb = hexToRgb(fg) || [245, 239, 223];
+
+      root.style.setProperty("--bg", bg);
+      root.style.setProperty("--chrome", mixHex(bg, fg, 0.04));
+      root.style.setProperty("--sidebar", mixHex(bg, fg, 0.025));
+      root.style.setProperty("--surface", mixHex(bg, fg, 0.06));
+      root.style.setProperty("--composer", mixHex(bg, fg, 0.085));
+      root.style.setProperty("--tray", mixHex(bg, fg, 0.045));
+      root.style.setProperty("--hover", mixHex(bg, fg, 0.11));
+      root.style.setProperty("--code-bg", mixHex(bg, "#000000", 0.35));
+      root.style.setProperty("--text", fg);
+      root.style.setProperty("--text-2", mixHex(fg, bg, isStrong ? 0.18 : 0.30));
+      root.style.setProperty("--text-3", mixHex(fg, bg, isStrong ? 0.36 : 0.52));
+      root.style.setProperty("--accent", ac);
+      root.style.setProperty("--accent-sun", ac);
+      root.style.setProperty("--accent-soft", "rgba(" + acRgb[0] + "," + acRgb[1] + "," + acRgb[2] + ",0.16)");
+      root.style.setProperty("--border", "rgba(" + fgRgb[0] + "," + fgRgb[1] + "," + fgRgb[2] + "," + (isStrong ? "0.24" : "0.12") + ")");
+      root.style.setProperty("--border-strong", "rgba(" + fgRgb[0] + "," + fgRgb[1] + "," + fgRgb[2] + "," + (isStrong ? "0.44" : "0.24") + ")");
+      root.style.setProperty("--sunrise-glow", "radial-gradient(ellipse 64% 38% at 50% 16%, rgba(" + acRgb[0] + "," + acRgb[1] + "," + acRgb[2] + ",0.10), transparent 70%)");
+    } else {
+      for (const v of DARK_OVERRIDE_VARS) root.style.removeProperty(v);
+    }
+    syncThemeIcons();
+  }
+
+  function applyLocalPermissionToControl(val) {
+    const sel = document.getElementById("approvalMode");
+    if (!sel) return;
+    if (val === "turbo") sel.value = "allow";
+    else if (val === "readonly") sel.value = "readonly";
+    else sel.value = "ask";
+  }
+
+  function applyRemotePermissionToControl(val) {
+    const sel = document.getElementById("mcDefaultAutonomy");
+    if (!sel) return;
+    if (val === "turbo" || val === "ask" || val === "smart") sel.value = val;
+    else sel.value = "smart";
+  }
+
+  function setSegActive(segId, value) {
+    document.querySelectorAll("#" + segId + " button").forEach(b => {
+      b.classList.toggle("active", b.dataset.val === value);
+    });
+  }
+
+  function syncSettingsUi() {
+    // General
+    document.getElementById("stLayoutKnowledge")?.classList.toggle("active", appSettings.interfaceLayout === "knowledge");
+    document.getElementById("stLayoutEngineering")?.classList.toggle("active", appSettings.interfaceLayout !== "knowledge");
+    const lp = document.getElementById("stLocalPerm");
+    if (lp) lp.value = appSettings.localPermission || "default";
+    const rp = document.getElementById("stRemotePerm");
+    if (rp) rp.value = appSettings.remotePermission || "turbo";
+    const pr = document.getElementById("stPlanReview");
+    if (pr) pr.value = appSettings.planReviewPolicy || "always_ask";
+    setSegActive("stQueuedSeg", appSettings.queuedMessages || "queue");
+
+    const advChime = document.getElementById("stAdvChime");
+    if (advChime) advChime.checked = isSoundChimeEnabled();
+    const advSb = document.getElementById("stAdvSandbox");
+    const cfgSb = document.getElementById("cfgSandboxCmds");
+    if (advSb && cfgSb) advSb.checked = cfgSb.checked;
+
+    // Voice
+    const vLbl = document.getElementById("stVoiceLabel");
+    if (vLbl) vLbl.textContent = appSettings.voiceName || "System default";
+    const vSel = document.getElementById("stVoiceSelect");
+    if (vSel && appSettings.voiceName) vSel.value = appSettings.voiceName;
+    const mSel = document.getElementById("stMicSelect");
+    if (mSel) mSel.value = appSettings.micDeviceId || "default";
+    const vol = Math.max(0, Math.min(100, Number(appSettings.voiceVolume ?? 100)));
+    const vSlider = document.getElementById("stVoiceVolume");
+    const vVal = document.getElementById("stVoiceVolumeVal");
+    if (vSlider) vSlider.value = String(vol);
+    if (vVal) vVal.textContent = vol + "%";
+
+    // Browser
+    setSegActive("stOpenLinksSeg", appSettings.openLinksIn || "builtin");
+    const dlLbl = document.getElementById("stDownloadDirLabel");
+    if (dlLbl) dlLbl.textContent = appSettings.browserDownloadDir || "~/Downloads";
+    const allowedIn = document.getElementById("stAllowedUrlsInput");
+    const deniedIn = document.getElementById("stDeniedUrlsInput");
+    if (allowedIn) allowedIn.value = (appSettings.browserAllowedUrls || []).join("\n");
+    if (deniedIn) deniedIn.value = (appSettings.browserDeniedUrls || []).join("\n");
+    const rCnt = (appSettings.browserAllowedUrls || []).length + (appSettings.browserDeniedUrls || []).length;
+    const cntEl = document.getElementById("stBrowserRulesCount");
+    if (cntEl) cntEl.textContent = rCnt + (rCnt === 1 ? " rule" : " rules");
+
+    // Appearance
+    setSegActive("stStepsSeg", appSettings.conversationSteps || "default");
+    setSegActive("stThemeSeg", appSettings.themeMode || "light");
+    setSegActive("stContrastSeg", appSettings.contrast || "default");
+    const fSel = document.getElementById("stFontSelect");
+    if (fSel) fSel.value = appSettings.fontFamily || "system";
+    const fsSel = document.getElementById("stFontSizeSelect");
+    if (fsSel) fsSel.value = String(appSettings.fontSize || 14);
+    const dpSel = document.getElementById("stDarkPresetSelect");
+    if (dpSel) dpSel.value = appSettings.darkPreset || "daybreak-dusk";
+
+    const bgHex = normalizeHex(appSettings.darkBg, "#14110C");
+    const fgHex = normalizeHex(appSettings.darkFg, "#F5EFDF");
+    const acHex = normalizeHex(appSettings.darkAccent, "#DFBD69");
+    const setPair = (cid, hid, val) => {
+      const c = document.getElementById(cid), h = document.getElementById(hid);
+      if (c) c.value = val.toLowerCase();
+      if (h) h.value = val.toUpperCase();
+    };
+    setPair("stDarkBgColor", "stDarkBgHex", bgHex);
+    setPair("stDarkFgColor", "stDarkFgHex", fgHex);
+    setPair("stDarkAccentColor", "stDarkAccentHex", acHex);
+  }
+
+  function persistAppSettings() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appSettings)); } catch {}
+    const statusEl = document.getElementById("appSettingsSaveStatus");
+    if (statusEl) statusEl.textContent = "Saving…";
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      try {
+        await fetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ appSettings }),
+        });
+        if (statusEl) statusEl.textContent = "Saved ✓";
+      } catch {
+        if (statusEl) statusEl.textContent = "Saved locally";
+      }
+    }, 180);
+  }
+
+  function populateVoices() {
+    const sel = document.getElementById("stVoiceSelect");
+    if (!sel || !("speechSynthesis" in window)) return;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const cur = appSettings.voiceName || "";
+    sel.innerHTML = '<option value="">System default</option>' + voices.map(v =>
+      '<option value="' + esc(v.name) + '"' + (v.name === cur ? ' selected' : '') + '>' + esc(v.name) + ' (' + esc(v.lang) + ')</option>'
+    ).join("");
+  }
+
+  async function populateMicrophones() {
+    const sel = document.getElementById("stMicSelect");
+    if (!sel || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      const mics = devs.filter(d => d.kind === "audioinput");
+      const cur = appSettings.micDeviceId || "default";
+      const opts = ['<option value="default">System default</option>'];
+      mics.forEach((m, idx) => {
+        if (m.deviceId && m.deviceId !== "default") {
+          const label = m.label || ("Microphone " + (idx + 1));
+          opts.push('<option value="' + esc(m.deviceId) + '"' + (m.deviceId === cur ? ' selected' : '') + '>' + esc(label) + '</option>');
+        }
+      });
+      sel.innerHTML = opts.join("");
+      sel.value = cur;
+    } catch {}
+  }
+
+  window.getAppVoiceVolume = () => Math.max(0, Math.min(1, (Number(appSettings.voiceVolume ?? 100)) / 100));
+  window.getAppQueuedMode = () => appSettings.queuedMessages || "queue";
+  window.getAppPlanReviewPolicy = () => appSettings.planReviewPolicy || "always_ask";
+  window.isVerboseStepsEnabled = () => appSettings.conversationSteps === "verbose";
+  window.applyVoicePrefsToUtterance = (utt) => {
+    utt.volume = window.getAppVoiceVolume();
+    if (appSettings.voiceName && "speechSynthesis" in window) {
+      const v = window.speechSynthesis.getVoices().find(x => x.name === appSettings.voiceName);
+      if (v) utt.voice = v;
+    }
+  };
+  window.syncLayoutSettingsCards = (layout) => {
+    appSettings.interfaceLayout = layout === "knowledge" ? "knowledge" : "engineering";
+    document.getElementById("stLayoutKnowledge")?.classList.toggle("active", appSettings.interfaceLayout === "knowledge");
+    document.getElementById("stLayoutEngineering")?.classList.toggle("active", appSettings.interfaceLayout !== "knowledge");
+  };
+  window.updateAppSetting = (key, value) => {
+    appSettings[key] = value;
+    applyAppearance();
+    syncSettingsUi();
+    persistAppSettings();
+  };
+
+  window.openAppSettings = (tabName) => {
+    const bg = document.getElementById("appSettingsBg");
+    if (!bg) return;
+    if (tabName) selectSettingsTab(tabName);
+    populateVoices();
+    populateMicrophones();
+    syncSettingsUi();
+    bg.classList.add("open");
+  };
+
+  function selectSettingsTab(tabName) {
+    document.querySelectorAll(".st-nav-btn").forEach(b => b.classList.toggle("active", b.dataset.stTab === tabName));
+    document.querySelectorAll(".st-tab").forEach(t => t.classList.toggle("active", t.id === "stTab-" + tabName));
+  }
+
+  document.querySelectorAll(".st-nav-btn").forEach(b => {
+    b.addEventListener("click", () => selectSettingsTab(b.dataset.stTab));
+  });
+  document.getElementById("openAppSettingsBtn")?.addEventListener("click", () => window.openAppSettings("general"));
+  document.getElementById("topSettingsBtn")?.addEventListener("click", () => window.openAppSettings("general"));
+  document.getElementById("closeAppSettingsBtn")?.addEventListener("click", () => {
+    document.getElementById("appSettingsBg")?.classList.remove("open");
+  });
+
+  // General: Interface Layout
+  document.querySelectorAll(".st-layout-card").forEach(card => {
+    card.addEventListener("click", () => {
+      const layout = card.dataset.layout === "knowledge" ? "knowledge" : "engineering";
+      appSettings.interfaceLayout = layout;
+      applyWorkspaceMode(layout === "knowledge" ? "chat" : "code");
+      syncSettingsUi();
+      persistAppSettings();
+    });
+  });
+
+  // General: Permissions
+  document.getElementById("stLocalPerm")?.addEventListener("change", e => {
+    appSettings.localPermission = e.target.value;
+    applyLocalPermissionToControl(e.target.value);
+    persistAppSettings();
+  });
+  document.getElementById("stRemotePerm")?.addEventListener("change", e => {
+    appSettings.remotePermission = e.target.value;
+    applyRemotePermissionToControl(e.target.value);
+    persistAppSettings();
+  });
+  document.getElementById("stAdvPermToggle")?.addEventListener("click", () => {
+    const body = document.getElementById("stAdvPermBody");
+    const chev = document.getElementById("stAdvPermChevron");
+    const open = body.classList.toggle("open");
+    if (chev) chev.textContent = open ? "⌄" : "›";
+  });
+  document.getElementById("stAdvSandbox")?.addEventListener("change", async e => {
+    const cfgSb = document.getElementById("cfgSandboxCmds");
+    if (cfgSb) cfgSb.checked = e.target.checked;
+    try {
+      const cur = await fetch("/api/settings").then(r => r.json());
+      const next = { ...(cur.config || {}), sandboxCommands: e.target.checked };
+      await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config: next }) });
+    } catch {}
+  });
+  document.getElementById("stAdvChime")?.addEventListener("change", e => {
+    const chk = document.getElementById("soundChimeToggle");
+    if (chk) chk.checked = e.target.checked;
+    localStorage.setItem("lightcode4-sound-chime", e.target.checked ? "1" : "0");
+    if (e.target.checked) playCompletionChime(true);
+  });
+  document.getElementById("stOpenServicesBtn")?.addEventListener("click", () => {
+    document.getElementById("appSettingsBg")?.classList.remove("open");
+    switchView("studio");
+    document.querySelector('[data-gal="settings"]')?.click();
+  });
+
+  // General: Plan Review Policy & Execution
+  document.getElementById("stPlanReview")?.addEventListener("change", e => {
+    appSettings.planReviewPolicy = e.target.value;
+    persistAppSettings();
+  });
+  document.querySelectorAll("#stQueuedSeg button").forEach(b => {
+    b.addEventListener("click", () => {
+      appSettings.queuedMessages = b.dataset.val;
+      setSegActive("stQueuedSeg", b.dataset.val);
+      persistAppSettings();
+    });
+  });
+  document.getElementById("stShowShortcutsBtn")?.addEventListener("click", () => {
+    document.getElementById("appSettingsBg")?.classList.remove("open");
+    document.getElementById("helpBg")?.classList.add("open");
+  });
+
+  // General: Voice mode
+  document.getElementById("stVoiceChangeBtn")?.addEventListener("click", () => {
+    const wrap = document.getElementById("stVoicePickerWrap");
+    const open = wrap.style.display === "flex";
+    wrap.style.display = open ? "none" : "flex";
+    if (!open) populateVoices();
+  });
+  document.getElementById("stVoiceSelect")?.addEventListener("change", e => {
+    appSettings.voiceName = e.target.value;
+    syncSettingsUi();
+    persistAppSettings();
+  });
+  document.getElementById("stVoicePreviewBtn")?.addEventListener("click", () => {
+    if (!("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const utt = new SpeechSynthesisUtterance("Hello, this is LightCode 4.");
+    window.applyVoicePrefsToUtterance(utt);
+    window.speechSynthesis.speak(utt);
+  });
+  document.getElementById("stMicSelect")?.addEventListener("change", e => {
+    appSettings.micDeviceId = e.target.value;
+    persistAppSettings();
+  });
+  document.getElementById("stVoiceVolume")?.addEventListener("input", e => {
+    const v = Number(e.target.value);
+    appSettings.voiceVolume = v;
+    const lbl = document.getElementById("stVoiceVolumeVal");
+    if (lbl) lbl.textContent = v + "%";
+    persistAppSettings();
+  });
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.onvoiceschanged = populateVoices;
+  }
+
+  // Browser: Open Links In, Download Location, History Clear, Actuation Rules
+  document.querySelectorAll("#stOpenLinksSeg button").forEach(b => {
+    b.addEventListener("click", () => {
+      appSettings.openLinksIn = b.dataset.val;
+      setSegActive("stOpenLinksSeg", b.dataset.val);
+      persistAppSettings();
+    });
+  });
+  document.getElementById("stChangeDownloadDirBtn")?.addEventListener("click", async () => {
+    await openFsBrowser({
+      mode: "folder",
+      title: "Select Built-in Browser Download Folder",
+      onPick: async (pickedDir) => {
+        appSettings.browserDownloadDir = pickedDir;
+        syncSettingsUi();
+        persistAppSettings();
+        await fetch("/api/browser/rules", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ downloadDir: pickedDir }),
+        }).catch(() => {});
+      },
+    });
+  });
+  document.getElementById("stClearBrowserHistoryBtn")?.addEventListener("click", async e => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await fetch("/api/browser/history/clear", { method: "POST" });
+      localStorage.removeItem("lightcode4-browser-history");
+      btn.textContent = "Cleared ✓";
+      setTimeout(() => { btn.textContent = "Clear"; btn.disabled = false; }, 1600);
+    } catch {
+      btn.disabled = false;
+    }
+  });
+  document.getElementById("stEditBrowserRulesBtn")?.addEventListener("click", () => {
+    const ed = document.getElementById("stBrowserRulesEditor");
+    ed.style.display = ed.style.display === "flex" ? "none" : "flex";
+  });
+  document.getElementById("stSaveBrowserRulesBtn")?.addEventListener("click", async () => {
+    const allowedUrls = (document.getElementById("stAllowedUrlsInput").value || "")
+      .split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const deniedUrls = (document.getElementById("stDeniedUrlsInput").value || "")
+      .split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const st = document.getElementById("stBrowserRulesStatus");
+    const r = await fetch("/api/browser/rules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ allowedUrls, deniedUrls, downloadDir: appSettings.browserDownloadDir }),
+    }).then(x => x.json());
+    if (r.ok) {
+      appSettings.browserAllowedUrls = allowedUrls;
+      appSettings.browserDeniedUrls = deniedUrls;
+      syncSettingsUi();
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appSettings)); } catch {}
+      st.style.color = "var(--green)";
+      st.textContent = "Saved " + (allowedUrls.length + deniedUrls.length) + " actuation rule(s) ✓";
+    } else {
+      st.style.color = "var(--red)";
+      st.textContent = r.error || "Failed to save rules";
+    }
+  });
+
+  // Intercept external link clicks in chat & artifacts when "Built-in Browser" is active
+  document.addEventListener("click", (e) => {
+    if (appSettings.openLinksIn !== "builtin") return;
+    const link = e.target?.closest?.("a[href]");
+    if (!link) return;
+    if (!link.closest("#chatInner") && !link.closest("#artContent")) return;
+    const href = link.getAttribute("href") || "";
+    if (!/^https?:\/\//i.test(href)) return;
+    e.preventDefault();
+    openDrawer("preview");
+    const urlInp = document.getElementById("browserUrlInput") || document.getElementById("bUrl");
+    if (urlInp) urlInp.value = href;
+    fetch("/api/browser/navigate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: href }),
+    }).catch(() => {});
+  });
+
+  // Appearance: Conversation Steps, Theme, Contrast, Font, Font Size, Dark Theme Preset & Colors
+  document.querySelectorAll("#stStepsSeg button").forEach(b => {
+    b.addEventListener("click", () => {
+      appSettings.conversationSteps = b.dataset.val;
+      setSegActive("stStepsSeg", b.dataset.val);
+      const verbose = b.dataset.val === "verbose";
+      document.querySelectorAll("#chatInner details.step").forEach(d => { d.open = verbose; });
+      persistAppSettings();
+    });
+  });
+  document.querySelectorAll("#stThemeSeg button").forEach(b => {
+    b.addEventListener("click", () => {
+      appSettings.themeMode = b.dataset.val;
+      setSegActive("stThemeSeg", b.dataset.val);
+      applyAppearance();
+      persistAppSettings();
+    });
+  });
+  document.querySelectorAll("#stContrastSeg button").forEach(b => {
+    b.addEventListener("click", () => {
+      appSettings.contrast = b.dataset.val;
+      setSegActive("stContrastSeg", b.dataset.val);
+      applyAppearance();
+      persistAppSettings();
+    });
+  });
+  document.getElementById("stFontSelect")?.addEventListener("change", e => {
+    appSettings.fontFamily = e.target.value;
+    applyAppearance();
+    persistAppSettings();
+  });
+  document.getElementById("stFontSizeSelect")?.addEventListener("change", e => {
+    appSettings.fontSize = Number(e.target.value) || 14;
+    applyAppearance();
+    persistAppSettings();
+  });
+  document.getElementById("stDarkPresetSelect")?.addEventListener("change", e => {
+    const key = e.target.value;
+    appSettings.darkPreset = key;
+    if (DARK_PRESETS[key]) {
+      appSettings.darkBg = DARK_PRESETS[key].bg;
+      appSettings.darkFg = DARK_PRESETS[key].fg;
+      appSettings.darkAccent = DARK_PRESETS[key].accent;
+    }
+    syncSettingsUi();
+    applyAppearance();
+    persistAppSettings();
+  });
+
+  function bindColorPair(colorId, hexId, fieldKey) {
+    const colorEl = document.getElementById(colorId);
+    const hexEl = document.getElementById(hexId);
+    if (!colorEl || !hexEl) return;
+    colorEl.addEventListener("input", () => {
+      const v = colorEl.value.toUpperCase();
+      hexEl.value = v;
+      appSettings[fieldKey] = v;
+      appSettings.darkPreset = "custom";
+      const dp = document.getElementById("stDarkPresetSelect");
+      if (dp) dp.value = "custom";
+      applyAppearance();
+      persistAppSettings();
+    });
+    hexEl.addEventListener("change", () => {
+      const v = normalizeHex(hexEl.value, appSettings[fieldKey]);
+      hexEl.value = v;
+      colorEl.value = v.toLowerCase();
+      appSettings[fieldKey] = v;
+      appSettings.darkPreset = "custom";
+      const dp = document.getElementById("stDarkPresetSelect");
+      if (dp) dp.value = "custom";
+      applyAppearance();
+      persistAppSettings();
+    });
+  }
+  bindColorPair("stDarkBgColor", "stDarkBgHex", "darkBg");
+  bindColorPair("stDarkFgColor", "stDarkFgHex", "darkFg");
+  bindColorPair("stDarkAccentColor", "stDarkAccentHex", "darkAccent");
+
+  if (window.matchMedia) {
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+      if (appSettings.themeMode === "system") applyAppearance();
+    });
+  }
+
+  // Apply immediately from localStorage (zero flash!), then hydrate from server config
+  applyAppearance();
+  syncSettingsUi();
+  window.hydrateAppSettingsFromServer = async () => {
+    try {
+      const data = await fetch("/api/settings").then(r => r.json());
+      if (data && data.appSettings && Object.keys(data.appSettings).length > 0) {
+        appSettings = { ...DEFAULTS, ...appSettings, ...data.appSettings };
+      }
+      if (data?.browserRules) {
+        if (Array.isArray(data.browserRules.allowedUrls)) appSettings.browserAllowedUrls = data.browserRules.allowedUrls;
+        if (Array.isArray(data.browserRules.deniedUrls)) appSettings.browserDeniedUrls = data.browserRules.deniedUrls;
+        if (data.browserRules.downloadDir) appSettings.browserDownloadDir = data.browserRules.downloadDir;
+      }
+      applyAppearance();
+      applyLocalPermissionToControl(appSettings.localPermission);
+      applyRemotePermissionToControl(appSettings.remotePermission);
+      syncSettingsUi();
+    } catch {}
+  };
+})();
+
 /* Boot */
 applyWorkspaceMode(state.workspaceMode);
+window.hydrateAppSettingsFromServer && window.hydrateAppSettingsFromServer();
 renderTabs();
 renderActiveThread();
 initStatus();

@@ -580,6 +580,16 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const bgManager = new BackgroundProcessManager();
   const terminal = new InteractiveTerminal(workspaceDir);
   const browser = new BrowserController(workspaceDir);
+  const syncBrowserRulesFromConfig = (cfg: HarnessConfig): void => {
+    const s = cfg.appSettings;
+    if (!s) return;
+    browser.setActuationRules({
+      allowedUrls: Array.isArray(s.browserAllowedUrls) ? s.browserAllowedUrls : [],
+      deniedUrls: Array.isArray(s.browserDeniedUrls) ? s.browserDeniedUrls : [],
+      downloadDir: s.browserDownloadDir || undefined,
+    });
+  };
+  void loadHarnessConfig(workspaceDir).then(({ config }) => syncBrowserRulesFromConfig(config)).catch(() => {});
 
   const activityLog: ActivityEntry[] = [];
   const activityListeners = new Set<(ev: { type: "entry" | "update"; entry: ActivityEntry }) => void>();
@@ -1846,31 +1856,56 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* Settings Import/Export & Diagnostics Report */
+      /* Settings Import/Export, App Preferences & Diagnostics Report */
       if (req.method === "GET" && url.pathname === "/api/settings") {
         const { config } = await loadHarnessConfig(workspaceDir);
-        sendJson(res, 200, { config });
+        syncBrowserRulesFromConfig(config);
+        sendJson(res, 200, {
+          config,
+          appSettings: config.appSettings ?? {},
+          browserRules: browser.getActuationRules(),
+        });
         return;
       }
 
       if (req.method === "POST" && url.pathname === "/api/settings") {
-        const body = await readJsonBody<{ config: HarnessConfig }>(req);
-        if (!body.config || typeof body.config !== "object") {
-          sendJson(res, 400, { error: "config object is required" });
+        const body = await readJsonBody<{ config?: HarnessConfig; appSettings?: HarnessConfig["appSettings"] }>(req);
+        const { config: existing } = await loadHarnessConfig(workspaceDir);
+        let nextConfig: HarnessConfig;
+        if (body.config && typeof body.config === "object") {
+          nextConfig = {
+            ...body.config,
+            appSettings: body.appSettings
+              ? { ...(body.config.appSettings ?? existing.appSettings ?? {}), ...body.appSettings }
+              : (body.config.appSettings ?? existing.appSettings),
+          };
+        } else if (body.appSettings && typeof body.appSettings === "object") {
+          nextConfig = {
+            ...existing,
+            appSettings: { ...(existing.appSettings ?? {}), ...body.appSettings },
+          };
+        } else {
+          sendJson(res, 400, { error: "config or appSettings object is required" });
           return;
         }
         await writeFile(
           path.join(workspaceDir, "harness.config.json"),
-          JSON.stringify(body.config, null, 2) + "\n",
+          JSON.stringify(nextConfig, null, 2) + "\n",
           "utf8",
         );
+        syncBrowserRulesFromConfig(nextConfig);
         pushActivity({
           kind: "session",
           title: "Updated workspace settings",
           detail: "Saved harness.config.json",
           status: "ok",
         });
-        sendJson(res, 200, { ok: true, config: body.config });
+        sendJson(res, 200, {
+          ok: true,
+          config: nextConfig,
+          appSettings: nextConfig.appSettings ?? {},
+          browserRules: browser.getActuationRules(),
+        });
         return;
       }
 
@@ -2061,9 +2096,58 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson(res, 400, { error: "url is required" });
           return;
         }
-        const snap = await browser.navigate(body.url.trim());
-        pushActivity({ kind: "browser", title: `Browser -> ${snap.url || body.url}`, detail: snap.title, status: "ok" });
-        sendJson(res, 200, snap);
+        try {
+          const snap = await browser.navigate(body.url.trim());
+          pushActivity({ kind: "browser", title: `Browser -> ${snap.url || body.url}`, detail: snap.title, status: "ok" });
+          sendJson(res, 200, snap);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          const blocked = msg.includes("Browser Actuation Rules");
+          sendJson(res, blocked ? 403 : 500, { error: msg, blocked });
+        }
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/browser/rules") {
+        sendJson(res, 200, browser.getActuationRules());
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/browser/rules") {
+        const body = await readJsonBody<{ allowedUrls?: string[]; deniedUrls?: string[]; downloadDir?: string }>(req);
+        browser.setActuationRules({
+          allowedUrls: Array.isArray(body.allowedUrls) ? body.allowedUrls : undefined,
+          deniedUrls: Array.isArray(body.deniedUrls) ? body.deniedUrls : undefined,
+          downloadDir: typeof body.downloadDir === "string" ? body.downloadDir : undefined,
+        });
+        const rules = browser.getActuationRules();
+        const { config: existing } = await loadHarnessConfig(workspaceDir);
+        const nextConfig: HarnessConfig = {
+          ...existing,
+          appSettings: {
+            ...(existing.appSettings ?? {}),
+            browserAllowedUrls: rules.allowedUrls,
+            browserDeniedUrls: rules.deniedUrls,
+            browserDownloadDir: rules.downloadDir,
+          },
+        };
+        await writeFile(
+          path.join(workspaceDir, "harness.config.json"),
+          JSON.stringify(nextConfig, null, 2) + "\n",
+          "utf8",
+        );
+        sendJson(res, 200, { ok: true, rules });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/browser/history") {
+        sendJson(res, 200, { history: browser.getHistory() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/browser/history/clear") {
+        browser.clearHistory();
+        sendJson(res, 200, { ok: true, cleared: true });
         return;
       }
 

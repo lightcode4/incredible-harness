@@ -1,11 +1,45 @@
 import { execFile } from "node:child_process";
 import { access, mkdir, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { Browser, Page } from "playwright-core";
 import type { ImageAttachment, ToolDefinition } from "./types.ts";
 
 const execFileAsync = promisify(execFile);
+
+export interface BrowserActuationRules {
+  allowedUrls: string[];
+  deniedUrls: string[];
+  downloadDir: string;
+}
+
+export interface BrowserHistoryEntry {
+  url: string;
+  title: string;
+  ts: number;
+}
+
+function matchUrlRulePattern(targetUrl: string, rawPattern: string): boolean {
+  const pat = rawPattern.trim().toLowerCase();
+  if (!pat) return false;
+  const full = targetUrl.trim().toLowerCase();
+  let host = "";
+  try {
+    host = new URL(full).hostname.toLowerCase();
+  } catch {
+    host = full;
+  }
+  if (pat.includes("*")) {
+    const escaped = pat.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+    const re = new RegExp(`^${escaped}$`, "i");
+    return re.test(full) || re.test(host);
+  }
+  if (pat.includes("://") || pat.includes("/")) {
+    return full.startsWith(pat) || full.includes(pat);
+  }
+  return host === pat || host.endsWith(`.${pat}`) || full.includes(pat);
+}
 
 export interface BrowserConsoleEntry {
   ts: number;
@@ -174,6 +208,12 @@ export class BrowserController {
     frameCount: number;
     actions: Array<{ frame: number; ts: number; label: string; url: string; b64?: string }>;
   } | null = null;
+  private actuationRules: BrowserActuationRules = {
+    allowedUrls: [],
+    deniedUrls: [],
+    downloadDir: path.join(os.homedir(), "Downloads"),
+  };
+  private history: BrowserHistoryEntry[] = [];
   private readonly listeners = new Set<(snap: BrowserStateSnapshot) => void>();
 
   constructor(workspaceDir: string) {
@@ -182,6 +222,56 @@ export class BrowserController {
 
   setWorkspace(dir: string): void {
     this.workspaceDir = path.resolve(dir);
+  }
+
+  setActuationRules(rules: Partial<BrowserActuationRules>): void {
+    if (Array.isArray(rules.allowedUrls)) {
+      this.actuationRules.allowedUrls = rules.allowedUrls.map((s) => s.trim()).filter(Boolean);
+    }
+    if (Array.isArray(rules.deniedUrls)) {
+      this.actuationRules.deniedUrls = rules.deniedUrls.map((s) => s.trim()).filter(Boolean);
+    }
+    if (typeof rules.downloadDir === "string" && rules.downloadDir.trim()) {
+      this.actuationRules.downloadDir = rules.downloadDir.trim();
+    }
+  }
+
+  getActuationRules(): BrowserActuationRules {
+    return {
+      allowedUrls: [...this.actuationRules.allowedUrls],
+      deniedUrls: [...this.actuationRules.deniedUrls],
+      downloadDir: this.actuationRules.downloadDir,
+    };
+  }
+
+  checkUrlPolicy(rawUrl: string): { allowed: boolean; reason?: string } {
+    const target = /^https?:\/\//i.test(rawUrl) ? rawUrl : `http://${rawUrl}`;
+    for (const denied of this.actuationRules.deniedUrls) {
+      if (matchUrlRulePattern(target, denied)) {
+        return {
+          allowed: false,
+          reason: `Blocked by Browser Actuation Rules (matches denied pattern "${denied}")`,
+        };
+      }
+    }
+    if (this.actuationRules.allowedUrls.length > 0) {
+      const ok = this.actuationRules.allowedUrls.some((pat) => matchUrlRulePattern(target, pat));
+      if (!ok) {
+        return {
+          allowed: false,
+          reason: "Blocked by Browser Actuation Rules (URL does not match any allowed pattern)",
+        };
+      }
+    }
+    return { allowed: true };
+  }
+
+  getHistory(): BrowserHistoryEntry[] {
+    return [...this.history];
+  }
+
+  clearHistory(): void {
+    this.history = [];
   }
 
   getState(): BrowserStateSnapshot {
@@ -444,11 +534,18 @@ export class BrowserController {
   }
 
   async navigate(url: string): Promise<BrowserStateSnapshot> {
-    const page = await this.ensurePage();
     const target = /^https?:\/\//i.test(url) ? url : `http://${url}`;
+    const policy = this.checkUrlPolicy(target);
+    if (!policy.allowed) {
+      throw new Error(policy.reason || "Blocked by Browser Actuation Rules");
+    }
+    const page = await this.ensurePage();
     await page.goto(target, { waitUntil: "domcontentloaded", timeout: 20_000 });
     await page.waitForTimeout(350);
-    return this.screenshot(`navigate ${target}`);
+    const snap = await this.screenshot(`navigate ${target}`);
+    this.history.unshift({ url: snap.url || target, title: snap.title || target, ts: Date.now() });
+    if (this.history.length > 200) this.history.length = 200;
+    return snap;
   }
 
   async back(): Promise<BrowserStateSnapshot> {

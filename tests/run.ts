@@ -2554,6 +2554,38 @@ export async function runAllTests(filter?: string): Promise<number> {
         });
       });
     });
+
+    test("BrowserController enforces Browser Actuation Rules (allowed/denied URLs, downloadDir, history)", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const browser = new BrowserController(dir);
+        browser.setActuationRules({
+          allowedUrls: ["http://127.0.0.1:*", "*.github.com"],
+          deniedUrls: ["https://evil.github.com/*", "admin.internal"],
+          downloadDir: path.join(dir, "downloads"),
+        });
+
+        const rules = browser.getActuationRules();
+        expect(rules.allowedUrls).toEqual(["http://127.0.0.1:*", "*.github.com"]);
+        expect(rules.deniedUrls).toEqual(["https://evil.github.com/*", "admin.internal"]);
+        expect(rules.downloadDir).toBe(path.join(dir, "downloads"));
+
+        expect(browser.checkUrlPolicy("http://127.0.0.1:4310/").allowed).toBe(true);
+        expect(browser.checkUrlPolicy("https://docs.github.com/en").allowed).toBe(true);
+        expect(browser.checkUrlPolicy("https://evil.github.com/phish").allowed).toBe(false);
+        expect(browser.checkUrlPolicy("https://example.org/").allowed).toBe(false);
+
+        let blockedMsg = "";
+        try {
+          await browser.navigate("https://evil.github.com/phish");
+        } catch (err) {
+          blockedMsg = err instanceof Error ? err.message : String(err);
+        }
+        expect(blockedMsg).toContain("Browser Actuation Rules");
+
+        browser.clearHistory();
+        expect(browser.getHistory()).toEqual([]);
+      });
+    });
   });
 
   const summary = await th.run({ filter });
