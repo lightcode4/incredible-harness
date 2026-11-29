@@ -22,7 +22,7 @@ export interface HarnessConfig {
   replyLanguage?: string;
   responseStyle?: string;
   sandboxCommands?: boolean;
-  thinkingEffort?: "low" | "medium" | "high";
+  thinkingEffort?: "low" | "medium" | "high" | "extra" | "max";
   marketplaceUrls?: string[];
   /** Web search service: duckduckgo (free default), tavily, brave, exa, or searxng (free self-hosted). */
   searchProvider?: "duckduckgo" | "tavily" | "brave" | "exa" | "searxng";

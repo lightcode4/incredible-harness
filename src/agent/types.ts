@@ -84,8 +84,8 @@ export interface ProviderRequest {
   tools: ProviderToolSpec[];
   temperature?: number;
   maxTokens?: number;
-  /** Reasoning/thinking effort hint: low, medium, or high. */
-  effort?: "low" | "medium" | "high";
+  /** Reasoning/thinking effort hint: low, medium, high, extra, or max. */
+  effort?: "low" | "medium" | "high" | "extra" | "max";
   signal?: AbortSignal;
 }
 

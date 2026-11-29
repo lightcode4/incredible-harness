@@ -681,11 +681,50 @@
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
-    max-width: 220px;
+    max-width: 260px;
+    outline: none;
     transition: background 0.12s, color 0.12s, border-color 0.12s;
   }
   .model-pill-btn:hover, .model-pill-btn.open { background: var(--hover); color: var(--text); }
   .model-pill-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .effort-top-row {
+    display: none;
+    flex-direction: column;
+    gap: 5px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .effort-top-row.visible { display: flex; }
+  .effort-seg {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 3px;
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .effort-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-3);
+    font-size: 11px;
+    font-weight: 500;
+    padding: 5px 2px;
+    border-radius: 6px;
+    cursor: pointer;
+    outline: none;
+    text-align: center;
+    transition: background .12s ease, color .12s ease, box-shadow .12s ease;
+  }
+  .effort-btn:hover { color: var(--text); }
+  .effort-btn.active {
+    background: var(--surface);
+    color: var(--accent);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  }
 
   .model-popover {
     position: absolute;
@@ -1603,13 +1642,28 @@
                   </div>
 
                   <div class="comp-right">
-                    <!-- Compact Model · Effort · Style Pill (Like "Opus · High v" in Claude!) -->
-                    <button type="button" class="model-pill-btn" id="modelPopBtn" title="Model, Thinking Effort &amp; Response Style">
-                      <span id="modelPillLabel">Mock · Med</span>
+                    <!-- Compact Model · Effort Pill (Like "claude-opus-5-5 · Low" in Claude!) -->
+                    <button type="button" class="model-pill-btn" id="modelPopBtn" title="Model, Effort &amp; Response Style">
+                      <span id="modelPillLabel">Mock</span>
                       <svg class="ic ic-sm" style="opacity:.65" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
 
-                    <div class="model-popover" id="modelPopover" style="width:320px">
+                    <div class="model-popover" id="modelPopover" style="width:328px">
+                      <!-- Claude-only Effort Row at the Top (Low · Medium · High · Extra · Max) -->
+                      <div class="effort-top-row" id="claudeEffortRow">
+                        <div style="display:flex;justify-content:space-between;align-items:center">
+                          <span class="mp-lbl">Effort</span>
+                          <span style="font-size:10.5px;color:var(--text-3)" id="effortCurrentHint">Medium</span>
+                        </div>
+                        <div class="effort-seg" id="effortSeg">
+                          <button type="button" class="effort-btn" data-eff="low">Low</button>
+                          <button type="button" class="effort-btn active" data-eff="medium">Medium</button>
+                          <button type="button" class="effort-btn" data-eff="high">High</button>
+                          <button type="button" class="effort-btn" data-eff="extra">Extra</button>
+                          <button type="button" class="effort-btn" data-eff="max">Max</button>
+                        </div>
+                        <input type="hidden" id="effortSelect" value="medium" />
+                      </div>
                       <div class="mp-row">
                         <span class="mp-lbl">Search Any Model (API &amp; Local)</span>
                         <input class="model-input" id="popModelSearch" placeholder="Type sonnet, gpt-4o, gemini, deepseek, qwen..." />
@@ -1640,25 +1694,15 @@
                         <span class="mp-lbl">Model ID / .gguf Path</span>
                         <input class="model-input" id="modelInput" placeholder="default or path/to/model.gguf" />
                       </div>
-                      <div class="mp-grid">
-                        <div class="mp-row">
-                          <span class="mp-lbl">Effort</span>
-                          <select class="inp" id="effortSelect" style="padding:5px 7px;font-size:12px">
-                            <option value="low">Low</option>
-                            <option value="medium" selected>Med</option>
-                            <option value="high">High</option>
-                          </select>
-                        </div>
-                        <div class="mp-row">
-                          <span class="mp-lbl">Style</span>
-                          <select class="inp" id="responseStyleSelect" style="padding:5px 7px;font-size:12px">
-                            <option value="normal">Normal</option>
-                            <option value="concise">Concise</option>
-                            <option value="formal">Formal</option>
-                            <option value="explanatory">Explanatory</option>
-                            <option value="bullets">Bullets</option>
-                          </select>
-                        </div>
+                      <div class="mp-row">
+                        <span class="mp-lbl">Style</span>
+                        <select class="inp" id="responseStyleSelect" style="width:100%;padding:5px 7px;font-size:12px">
+                          <option value="normal">Normal</option>
+                          <option value="concise">Concise</option>
+                          <option value="formal">Formal</option>
+                          <option value="explanatory">Explanatory</option>
+                          <option value="bullets">Bullets</option>
+                        </select>
                       </div>
                       <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);cursor:pointer;padding-top:2px">
                         <input type="checkbox" id="promptTools" style="accent-color:var(--accent)" /> XML prompt tool fallback (local models)
@@ -4422,7 +4466,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
   const modVal = document.getElementById("modelInput").value.trim();
   const isGguf = prov === "gguf" || modVal.toLowerCase().endsWith(".gguf");
   const mode = overrideMode ?? document.getElementById("approvalMode").value;
-  const effort = document.getElementById("effortSelect").value || "medium";
+  const effort = isClaudeModelSelection() ? (document.getElementById("effortSelect").value || "medium") : undefined;
   const responseStyle = document.getElementById("responseStyleSelect")?.value || "normal";
   const capVal = Number(document.getElementById("spendCapInput").value);
   const atts = state.attachments.slice();
@@ -6017,18 +6061,51 @@ window.addEventListener("keydown", e => {
   }
 });
 
-/* Compact Model · Effort · Style Popover */
+/* Compact Model · Effort · Style Popover (Claude-only Effort Row: Low · Medium · High · Extra · Max) */
 const modelPopBtn = document.getElementById("modelPopBtn");
 const modelPopover = document.getElementById("modelPopover");
+const EFFORT_LABELS = { low: "Low", medium: "Medium", high: "High", extra: "Extra", max: "Max" };
+
+function isClaudeModelSelection() {
+  const prov = (document.getElementById("provider")?.value || "").toLowerCase();
+  const mod = (document.getElementById("modelInput")?.value || "").trim().toLowerCase();
+  return prov === "anthropic" || /(^|\/)claude/i.test(mod);
+}
+
+function setClaudeEffort(val) {
+  const clean = EFFORT_LABELS[val] ? val : "medium";
+  const inp = document.getElementById("effortSelect");
+  if (inp) inp.value = clean;
+  localStorage.setItem("lightcode4-claude-effort", clean);
+  document.querySelectorAll("#effortSeg .effort-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.eff === clean);
+  });
+  const hint = document.getElementById("effortCurrentHint");
+  if (hint) hint.textContent = EFFORT_LABELS[clean];
+  updateModelPillLabel();
+}
+
+document.querySelectorAll("#effortSeg .effort-btn").forEach(btn => {
+  btn.onclick = e => {
+    e.stopPropagation();
+    setClaudeEffort(btn.dataset.eff);
+  };
+});
+
 function updateModelPillLabel() {
   const provMap = { mock: "Mock", gguf: "GGUF", ollama: "Ollama", lmstudio: "LM Studio", mlx: "MLX", anthropic: "Claude", openai: "OpenAI", openrouter: "OpenRouter", gemini: "Gemini", deepseek: "DeepSeek", groq: "Groq", xai: "xAI", mistral: "Mistral", together: "Together", fireworks: "Fireworks", custom: "Custom" };
   const prov = document.getElementById("provider").value;
   const rawModel = document.getElementById("modelInput").value.trim();
-  const baseName = rawModel ? rawModel.split("/").pop().replace(/\.gguf$/i, "").slice(0, 20) : (provMap[prov] || prov);
-  const effMap = { low: "Low", medium: "Med", high: "High" };
-  const eff = effMap[document.getElementById("effortSelect").value] || "Med";
+  const baseName = rawModel ? rawModel.split("/").pop().replace(/\.gguf$/i, "").slice(0, 28) : (provMap[prov] || prov);
+  const isClaude = isClaudeModelSelection();
+  const effortRow = document.getElementById("claudeEffortRow");
+  if (effortRow) effortRow.classList.toggle("visible", isClaude);
+  const effKey = document.getElementById("effortSelect").value || "medium";
+  const effLabel = EFFORT_LABELS[effKey] || "Medium";
   const st = document.getElementById("responseStyleSelect").value;
-  const label = baseName + " · " + eff + (st && st !== "normal" ? (" · " + st[0].toUpperCase() + st.slice(1)) : "");
+  let label = baseName;
+  if (isClaude) label += " · " + effLabel;
+  if (st && st !== "normal") label += " · " + st[0].toUpperCase() + st.slice(1);
   document.getElementById("modelPillLabel").textContent = label;
 }
 modelPopBtn.onclick = e => {
@@ -6045,7 +6122,7 @@ document.addEventListener("click", () => {
   document.getElementById(id)?.addEventListener("change", updateModelPillLabel);
   document.getElementById(id)?.addEventListener("input", updateModelPillLabel);
 });
-updateModelPillLabel();
+setClaudeEffort(localStorage.getItem("lightcode4-claude-effort") || "medium");
 
 /* Sound Chime Settings Toggle & Test Button */
 const soundChimeToggle = document.getElementById("soundChimeToggle");

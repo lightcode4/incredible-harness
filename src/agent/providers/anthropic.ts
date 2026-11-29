@@ -86,16 +86,35 @@ export class AnthropicProvider implements LLMProvider {
   }
 
   async complete(request: ProviderRequest): Promise<ProviderResponse> {
+    const effort = request.effort;
+    const defaultMaxTokens =
+      effort === "max"
+        ? 32768
+        : effort === "extra"
+          ? 24576
+          : effort === "high"
+            ? 16384
+            : effort === "medium"
+              ? 8192
+              : 4096;
     const body: Record<string, unknown> = {
       model: request.model ?? this.defaultModel,
-      max_tokens: request.maxTokens ?? (request.effort === "high" ? 16384 : request.effort === "medium" ? 8192 : 4096),
+      max_tokens: request.maxTokens ?? defaultMaxTokens,
       messages: toAnthropicMessages(request.messages),
     };
     if (request.systemPrompt) body.system = request.systemPrompt;
-    if (request.effort === "medium" || request.effort === "high") {
+    if (effort === "medium" || effort === "high" || effort === "extra" || effort === "max") {
+      const budget =
+        effort === "max"
+          ? 28000
+          : effort === "extra"
+            ? 18000
+            : effort === "high"
+              ? 10000
+              : 4000;
       body.thinking = {
         type: "enabled",
-        budget_tokens: request.effort === "high" ? 10000 : 3000,
+        budget_tokens: budget,
       };
     } else if (request.temperature !== undefined) {
       body.temperature = request.temperature;

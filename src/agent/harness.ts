@@ -41,8 +41,8 @@ export interface AgentHarnessOptions {
   maxSpendUsd?: number;
   temperature?: number;
   maxTokens?: number;
-  /** Optional reasoning/thinking effort ("low" | "medium" | "high"). */
-  effort?: "low" | "medium" | "high";
+  /** Optional reasoning/thinking effort ("low" | "medium" | "high" | "extra" | "max"). */
+  effort?: "low" | "medium" | "high" | "extra" | "max";
   /** Nesting depth for subagents (0 = root agent). */
   depth?: number;
 }
@@ -110,7 +110,7 @@ export class AgentHarness {
   private readonly maxSpendUsd?: number;
   private readonly temperature?: number;
   private readonly maxTokens?: number;
-  private readonly effort?: "low" | "medium" | "high";
+  private readonly effort?: "low" | "medium" | "high" | "extra" | "max";
   private readonly parallelTools: boolean;
 
   constructor(options: AgentHarnessOptions) {

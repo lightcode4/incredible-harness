@@ -2369,7 +2369,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sessionId?: string;
           projectId?: string;
           workspaceMode?: "chat" | "code";
-          effort?: "low" | "medium" | "high";
+          effort?: "low" | "medium" | "high" | "extra" | "max";
           responseStyle?: string;
           provider?: string;
           model?: string;
