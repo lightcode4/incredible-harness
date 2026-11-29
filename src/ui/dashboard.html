@@ -3063,7 +3063,8 @@
   </div></div>
 
 <script>
-const esc = s => String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+const esc = s => String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+const jarg = v => esc(JSON.stringify(v));
 
 /* Multi-Tab Thread Manager (Browser-style curved tabs!) */
 function makeNewTab(id, title = "New thread") {
@@ -3259,10 +3260,10 @@ let dragTabId = null;
 function renderTabs() {
   const strip = document.getElementById("tabsStrip");
   strip.innerHTML = state.tabs.map(t =>
-    '<div class="thread-tab ' + (t.id === state.activeTabId ? "active" : "") + '" draggable="true" data-tid="' + esc(t.id) + '" onclick="selectTab(' + JSON.stringify(t.id) + ')">' +
+    '<div class="thread-tab ' + (t.id === state.activeTabId ? "active" : "") + '" draggable="true" data-tid="' + esc(t.id) + '" onclick="selectTab(' + jarg(t.id) + ')">' +
       '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' +
       '<span class="tab-title">' + esc(t.title) + '</span>' +
-      (state.tabs.length > 1 ? '<button class="tab-close" onclick="event.stopPropagation();closeTab(' + JSON.stringify(t.id) + ')">×</button>' : '') +
+      (state.tabs.length > 1 ? '<button class="tab-close" onclick="event.stopPropagation();closeTab(' + jarg(t.id) + ')">×</button>' : '') +
     '</div>'
   ).join("");
   strip.querySelectorAll(".thread-tab").forEach(el => {
@@ -3543,7 +3544,7 @@ function renderActivityFeed() {
   el.innerHTML = filtered.slice(0, 150).map(it => {
     const time = new Date(it.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     const statusLabel = it.status === "ok" ? "done" : it.status === "warn" ? "waiting" : it.status === "error" ? "failed" : "running";
-    return '<div class="act-item" onclick="jumpToActivityStep(' + JSON.stringify(it.stepId || "") + ')" title="' + (it.stepId ? "Click to jump to this step in chat" : "") + '">' +
+    return '<div class="act-item" onclick="jumpToActivityStep(' + jarg(it.stepId || "") + ')" title="' + (it.stepId ? "Click to jump to this step in chat" : "") + '">' +
       '<span class="act-dot ' + esc(it.status) + '"></span>' +
       '<div style="flex:1;min-width:0">' +
         '<div style="font-weight:500;color:var(--text);word-break:break-word;display:flex;justify-content:space-between;gap:6px"><span>' + esc(it.title) + '</span><span style="font-family:var(--mono);font-size:10px;color:var(--text-3)">' + statusLabel + '</span></div>' +
@@ -3618,10 +3619,10 @@ async function loadProjects() {
   state.projects = d.projects || [];
   const el = document.getElementById("projectsList");
   el.innerHTML = state.projects.map(p =>
-    '<div class="sb-thread ' + (p.id === state.activeProjectId ? "active" : "") + '" onclick="selectProject(' + JSON.stringify(p.id) + ')">' +
+    '<div class="sb-thread ' + (p.id === state.activeProjectId ? "active" : "") + '" onclick="selectProject(' + jarg(p.id) + ')">' +
       '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' +
       '<span>' + esc(p.name) + ' (' + (p.sessionIds?.length || 0) + ')</span>' +
-      '<button title="Project settings" onclick="event.stopPropagation();openProjectModal(' + JSON.stringify(p.id) + ')">✎</button>' +
+      '<button title="Project settings" onclick="event.stopPropagation();openProjectModal(' + jarg(p.id) + ')">✎</button>' +
     '</div>'
   ).join("") || '<div style="padding:4px 10px;font-size:11px;color:var(--text-3)">No projects yet</div>';
   updateActiveProjectPill();
@@ -3735,7 +3736,7 @@ async function loadSavedHistory() {
     const d = await fetch("/api/sessions/search?q=" + encodeURIComponent(q)).then(r => r.json());
     const hits = d.hits || [];
     list.innerHTML = hits.map(h =>
-      '<div class="sb-thread" style="flex-direction:column;align-items:flex-start;gap:2px" onclick="openSavedInTab(' + JSON.stringify(h.sessionId) + ')">' +
+      '<div class="sb-thread" style="flex-direction:column;align-items:flex-start;gap:2px" onclick="openSavedInTab(' + jarg(h.sessionId) + ')">' +
         '<div style="font-weight:500;color:var(--text);font-size:11.5px">' + esc(h.title || h.sessionId) + '</div>' +
         '<div style="font-size:10.5px;color:var(--text-3);white-space:normal;line-height:1.35">' + esc(h.snippet) + '</div>' +
       '</div>'
@@ -3750,14 +3751,14 @@ async function loadSavedHistory() {
     return modeMatch && projMatch;
   });
   list.innerHTML = sessions.slice(0, 40).map(s =>
-    '<div class="sb-thread ' + (s.sessionId === state.activeTabId ? "active" : "") + '" onclick="openSavedInTab(' + JSON.stringify(s.sessionId) + ')">' +
+    '<div class="sb-thread ' + (s.sessionId === state.activeTabId ? "active" : "") + '" onclick="openSavedInTab(' + jarg(s.sessionId) + ')">' +
       statusMarkHtml(s.sessionId) +
       (s.pinned ? '<span class="pin-ic" title="Pinned">★</span>' : '') +
       '<span title="' + esc(s.title || s.sessionId) + '">' + esc(s.title || s.sessionId) + '</span>' +
-      '<button title="' + (s.pinned ? "Unpin" : "Pin to top") + '" style="' + (s.pinned ? "color:var(--amber)" : "") + '" onclick="event.stopPropagation();togglePinSession(' + JSON.stringify(s.sessionId) + ',' + (!s.pinned) + ')">' + (s.pinned ? ACT_STAR_FILL_SVG : ACT_STAR_SVG) + '</button>' +
-      '<button title="Rename" onclick="event.stopPropagation();renameSession(' + JSON.stringify(s.sessionId) + ',' + JSON.stringify(s.title || s.sessionId) + ')">' + ACT_EDIT_SVG + '</button>' +
-      '<button title="Fork branch" onclick="event.stopPropagation();forkSaved(' + JSON.stringify(s.sessionId) + ')">' + ACT_FORK_SVG + '</button>' +
-      '<button class="sb-del" title="Delete session" onclick="event.stopPropagation();deleteSession(' + JSON.stringify(s.sessionId) + ',' + JSON.stringify(s.title || s.sessionId) + ')">' + ACT_TRASH_SVG + '</button>' +
+      '<button title="' + (s.pinned ? "Unpin" : "Pin to top") + '" style="' + (s.pinned ? "color:var(--amber)" : "") + '" onclick="event.stopPropagation();togglePinSession(' + jarg(s.sessionId) + ',' + (!s.pinned) + ')">' + (s.pinned ? ACT_STAR_FILL_SVG : ACT_STAR_SVG) + '</button>' +
+      '<button title="Rename" onclick="event.stopPropagation();renameSession(' + jarg(s.sessionId) + ',' + jarg(s.title || s.sessionId) + ')">' + ACT_EDIT_SVG + '</button>' +
+      '<button title="Fork branch" onclick="event.stopPropagation();forkSaved(' + jarg(s.sessionId) + ')">' + ACT_FORK_SVG + '</button>' +
+      '<button class="sb-del" title="Delete session" onclick="event.stopPropagation();deleteSession(' + jarg(s.sessionId) + ',' + jarg(s.title || s.sessionId) + ')">' + ACT_TRASH_SVG + '</button>' +
     '</div>'
   ).join("") || '<div style="padding:6px 10px;font-size:11.5px;color:var(--text-3)">No ' + (state.workspaceMode === "chat" ? "chats" : "sessions") + ' yet</div>';
 }
@@ -3990,7 +3991,7 @@ function renderMd(md) {
       }
       const live = ["html", "svg", "xml"].includes(langLow);
       html += '<div class="code-block"><div class="code-hdr"><span>' + esc(c.lang) + '</span><div style="display:flex;gap:5px">' +
-        (live ? '<button class="code-btn" onclick="openCodePreview(this,' + JSON.stringify(c.lang) + ')">Artifact</button>' : '') +
+        (live ? '<button class="code-btn" onclick="openCodePreview(this,' + jarg(c.lang) + ')">Artifact</button>' : '') +
         '<button class="code-btn" onclick="copyPre(this)">Copy</button></div></div><pre>' + esc(c.code) + '</pre></div>';
       continue;
     }
@@ -5370,7 +5371,7 @@ async function loadBgJobs() {
       '<div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:11px">' +
         '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.id) + ' · ' + esc(p.command.slice(0, 32)) + '</span>' +
         '<div style="display:flex;gap:4px;align-items:center"><span class="tag ' + (p.status === "running" ? "green" : "") + '">' + p.status + '</span>' +
-        (p.status === "running" ? '<button class="btn danger" style="padding:1px 6px;font-size:10px" onclick="stopBg(' + JSON.stringify(p.id) + ')">Stop</button>' : '') + '</div>' +
+        (p.status === "running" ? '<button class="btn danger" style="padding:1px 6px;font-size:10px" onclick="stopBg(' + jarg(p.id) + ')">Stop</button>' : '') + '</div>' +
       '</div>' +
       (p.logTail ? '<pre style="margin:5px 0 0;font-family:var(--mono);font-size:10.5px;color:var(--text-2);max-height:70px;overflow:auto;white-space:pre-wrap">' + esc(p.logTail.slice(-400)) + '</pre>' : '') +
     '</div>'
@@ -5412,7 +5413,7 @@ async function loadRunOverview() {
     const outEl = document.getElementById("ovOutputs");
     if (ov.outputs?.length) {
       outEl.innerHTML = ov.outputs.map(f =>
-        '<button class="lc-chip" style="font-family:var(--mono);font-size:10.5px;padding:2px 7px" onclick="shrinkOverview();switchView(\'chat\');openDrawer(\'files\');openFile(' + JSON.stringify(f) + ')">' + esc(f) + '</button>'
+        '<button class="lc-chip" style="font-family:var(--mono);font-size:10.5px;padding:2px 7px" onclick="shrinkOverview();switchView(\'chat\');openDrawer(\'files\');openFile(' + jarg(f) + ')">' + esc(f) + '</button>'
       ).join("");
     } else {
       outEl.textContent = "none yet";
@@ -5431,7 +5432,7 @@ async function loadRunOverview() {
   cpEl.innerHTML = list.length ? list.slice(0, 15).map(c =>
     '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 7px;border:1px solid var(--border);border-radius:7px;font-size:11px">' +
       '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(c.label) + '">' + esc(c.label || c.id) + '</span>' +
-      '<button class="btn" style="padding:1px 6px;font-size:10px" onclick="restoreCheckpointById(' + JSON.stringify(c.id) + ')">Restore</button>' +
+      '<button class="btn" style="padding:1px 6px;font-size:10px" onclick="restoreCheckpointById(' + jarg(c.id) + ')">Restore</button>' +
     '</div>'
   ).join("") : '<div style="font-size:11px;color:var(--text-3)">No checkpoints recorded yet.</div>';
 }
@@ -5475,7 +5476,7 @@ async function loadFiles() {
 }
 function renderFiles(q = "") {
   document.getElementById("fileTree").innerHTML = state.files.filter(f => f.toLowerCase().includes(q.toLowerCase())).map(f =>
-    '<div class="file-row ' + (f === state.activeFile ? "active" : "") + '" onclick="openFile(' + JSON.stringify(f) + ')">' + esc(f) + '</div>'
+    '<div class="file-row ' + (f === state.activeFile ? "active" : "") + '" onclick="openFile(' + jarg(f) + ')">' + esc(f) + '</div>'
   ).join("") || '<div style="padding:10px;font-size:12px;color:var(--text-3)">No matching files</div>';
 }
 document.getElementById("fileFilter").oninput = e => renderFiles(e.target.value);
@@ -5487,7 +5488,7 @@ document.getElementById("idxBtn").onclick = async () => {
 document.getElementById("ragBtn").onclick = async () => {
   const q = document.getElementById("fileFilter").value.trim(); if (!q) return;
   const d = await fetch("/api/index/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q, topK: 8 }) }).then(r => r.json());
-  document.getElementById("fileTree").innerHTML = (d.hits || []).map(h => '<div class="file-row" onclick="openFile(' + JSON.stringify(h.path) + ')"><strong>' + esc(h.path) + ':' + h.startLine + '-' + h.endLine + '</strong> (' + h.score + ')</div>').join("");
+  document.getElementById("fileTree").innerHTML = (d.hits || []).map(h => '<div class="file-row" onclick="openFile(' + jarg(h.path) + ')"><strong>' + esc(h.path) + ':' + h.startLine + '-' + h.endLine + '</strong> (' + h.score + ')</div>').join("");
 };
 
 let diagTimer = null;
@@ -5714,7 +5715,7 @@ function renderGlobalModelSearch(q) {
       '<div style="display:flex;align-items:center;gap:7px;min-width:0">' + miniLogo +
       '<div style="min-width:0"><div style="font-family:var(--mono);font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(h.modelId) + '</div>' +
       '<div style="font-size:10.5px;color:var(--text-3)">' + esc(h.providerName) + (h.hasKey ? ' · ready' : ' · add key') + '</div></div></div>' +
-      '<button class="btn primary" style="padding:3px 9px;font-size:11px;flex-shrink:0" onclick="selectModelChoice(' + JSON.stringify(h.providerId) + ',' + JSON.stringify(h.modelId) + ',' + JSON.stringify(h.path || "") + ')">Use</button>' +
+      '<button class="btn primary" style="padding:3px 9px;font-size:11px;flex-shrink:0" onclick="selectModelChoice(' + jarg(h.providerId) + ',' + jarg(h.modelId) + ',' + jarg(h.path || "") + ')">Use</button>' +
     '</div>';
   }).join("") || '<div style="font-size:12px;color:var(--text-3)">No models matching "' + esc(q) + '".</div>';
 }
@@ -5733,7 +5734,7 @@ function renderPopModelSearch(q) {
     return;
   }
   box.innerHTML = pool.map(h =>
-    '<button type="button" class="pal-row" style="width:100%;border:none;background:transparent;text-align:left;padding:5px 7px;font-size:11.5px" onclick="selectModelChoice(' + JSON.stringify(h.providerId) + ',' + JSON.stringify(h.modelId) + ',' + JSON.stringify(h.path || "") + ')">' +
+    '<button type="button" class="pal-row" style="width:100%;border:none;background:transparent;text-align:left;padding:5px 7px;font-size:11.5px" onclick="selectModelChoice(' + jarg(h.providerId) + ',' + jarg(h.modelId) + ',' + jarg(h.path || "") + ')">' +
       '<span style="font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(h.modelId) + '</span>' +
       '<span class="tag" style="font-size:9.5px;flex-shrink:0">' + esc(h.providerId) + '</span>' +
     '</button>'
@@ -5825,7 +5826,7 @@ window.filterProviderModels = (id, q) => {
   const needle = (q || "").trim().toLowerCase();
   const list = (p.models || []).filter(m => !needle || m.toLowerCase().includes(needle)).slice(0, 48);
   box.innerHTML = list.map(m =>
-    '<button type="button" class="pv-chip" onclick="selectModelChoice(' + JSON.stringify(p.id) + ',' + JSON.stringify(m) + ',\'\')">' + esc(m) + '</button>'
+    '<button type="button" class="pv-chip" onclick="selectModelChoice(' + jarg(p.id) + ',' + jarg(m) + ',\'\')">' + esc(m) + '</button>'
   ).join("") || '<span style="font-size:11px;color:var(--text-3)">No models matching "' + esc(q) + '".</span>';
 };
 
@@ -5848,7 +5849,7 @@ function renderApiProviders(providers) {
     const models = p.models || [];
     const shownModels = models.slice(0, 24);
     return '<div class="pv-row' + (isOpen ? ' open' : '') + '" data-pid="' + esc(p.id) + '">' +
-      '<div class="pv-head" onclick="toggleApiProviderRow(' + JSON.stringify(p.id) + ')">' +
+      '<div class="pv-head" onclick="toggleApiProviderRow(' + jarg(p.id) + ')">' +
         '<div class="pv-left">' +
           providerLogoHtml(p.id) +
           '<div style="min-width:0;display:flex;align-items:baseline;gap:8px">' +
@@ -5867,15 +5868,15 @@ function renderApiProviders(providers) {
           : '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">Automatic endpoint: ' + esc(p.baseUrl) + '</div>') +
         '<div class="pv-form">' +
           '<input class="inp mono pv-key" type="password" placeholder="' + esc(p.hasKey ? ("Saved (" + p.keyHint + ") — paste new key to replace") : ("Paste API key (" + p.keyPlaceholder + ")")) + '" />' +
-          '<button type="button" class="btn primary" style="padding:5px 11px;font-size:11.5px" onclick="testApiProvider(' + JSON.stringify(p.id) + ',this)">Test &amp; Fetch</button>' +
-          '<button type="button" class="btn" style="padding:5px 10px;font-size:11.5px" onclick="saveApiProvider(' + JSON.stringify(p.id) + ',this)">Save</button>' +
+          '<button type="button" class="btn primary" style="padding:5px 11px;font-size:11.5px" onclick="testApiProvider(' + jarg(p.id) + ',this)">Test &amp; Fetch</button>' +
+          '<button type="button" class="btn" style="padding:5px 10px;font-size:11.5px" onclick="saveApiProvider(' + jarg(p.id) + ',this)">Save</button>' +
         '</div>' +
         (p.lastError ? '<div style="font-size:11px;color:var(--red);word-break:break-word">' + esc(p.lastError) + '</div>' : '') +
         '<div class="pv-msg" style="font-size:11px;color:var(--text-2)"></div>' +
-        (models.length > 8 ? '<input class="inp" placeholder="Filter ' + models.length + ' ' + esc(p.name) + ' models..." style="padding:4px 9px;font-size:11.5px;max-width:300px" oninput="filterProviderModels(' + JSON.stringify(p.id) + ',this.value)" />' : '') +
+        (models.length > 8 ? '<input class="inp" placeholder="Filter ' + models.length + ' ' + esc(p.name) + ' models..." style="padding:4px 9px;font-size:11.5px;max-width:300px" oninput="filterProviderModels(' + jarg(p.id) + ',this.value)" />' : '') +
         (shownModels.length
           ? '<div class="pv-models">' +
-              shownModels.map(m => '<button type="button" class="pv-chip" onclick="selectModelChoice(' + JSON.stringify(p.id) + ',' + JSON.stringify(m) + ',\'\')">' + esc(m) + '</button>').join("") +
+              shownModels.map(m => '<button type="button" class="pv-chip" onclick="selectModelChoice(' + jarg(p.id) + ',' + jarg(m) + ',\'\')">' + esc(m) + '</button>').join("") +
               (models.length > 24 ? '<span style="font-size:10.5px;color:var(--text-3);padding:4px">+' + (models.length - 24) + ' more · filter above</span>' : '') +
             '</div>'
           : '') +
@@ -6000,7 +6001,7 @@ async function loadModels() {
     if (folders.length) {
       foldersBar.style.display = "flex";
       foldersBar.innerHTML = folders.map(dir =>
-        '<span class="lm-folder-chip"><span>' + esc(dir) + '</span><button type="button" title="Remove folder" onclick="removeLocalPath(\'remove_folder\',' + JSON.stringify(dir) + ')">×</button></span>'
+        '<span class="lm-folder-chip"><span>' + esc(dir) + '</span><button type="button" title="Remove folder" onclick="removeLocalPath(\'remove_folder\',' + jarg(dir) + ')">×</button></span>'
       ).join("");
     } else {
       foldersBar.style.display = "none";
@@ -6018,9 +6019,9 @@ async function loadModels() {
     const isSelected = (isGguf && activeProv === "gguf" && activeMod === f.path) || (isOllama && activeProv === "ollama" && activeMod === f.id);
     const srcLabel = f.pinned ? "Hard Drive" : f.source === "gguf-file" ? "GGUF" : f.source;
     const useBtn = isGguf
-      ? '<button type="button" class="btn ' + (isSelected ? '' : 'primary') + '" style="padding:4px 11px;font-size:11.5px" onclick="useGguf(' + JSON.stringify(f.path) + ')">' + (isSelected ? 'Active' : 'Use') + '</button>'
+      ? '<button type="button" class="btn ' + (isSelected ? '' : 'primary') + '" style="padding:4px 11px;font-size:11.5px" onclick="useGguf(' + jarg(f.path) + ')">' + (isSelected ? 'Active' : 'Use') + '</button>'
       : isOllama
-        ? '<button type="button" class="btn ' + (isSelected ? '' : 'primary') + '" style="padding:4px 11px;font-size:11.5px" onclick="selectModelChoice(\'ollama\',' + JSON.stringify(f.id) + ',\'\')">' + (isSelected ? 'Active' : 'Use') + '</button>'
+        ? '<button type="button" class="btn ' + (isSelected ? '' : 'primary') + '" style="padding:4px 11px;font-size:11.5px" onclick="selectModelChoice(\'ollama\',' + jarg(f.id) + ',\'\')">' + (isSelected ? 'Active' : 'Use') + '</button>'
         : '<span class="tag">' + esc(srcLabel) + '</span>';
     return '<div class="lm-row">' +
       '<div class="pv-left">' +
@@ -6036,7 +6037,7 @@ async function loadModels() {
       '</div>' +
       '<div class="pv-right">' +
         useBtn +
-        (f.pinned ? '<button type="button" class="btn" style="padding:3px 7px;font-size:11px" title="Remove from list (file stays on disk)" onclick="removeLocalPath(\'remove_file\',' + JSON.stringify(f.path) + ')">×</button>' : '') +
+        (f.pinned ? '<button type="button" class="btn" style="padding:3px 7px;font-size:11px" title="Remove from list (file stays on disk)" onclick="removeLocalPath(\'remove_file\',' + jarg(f.path) + ')">×</button>' : '') +
       '</div>' +
     '</div>';
   }).join("") || '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">No local models found yet. Click <strong>Browse Hard Drive (.gguf)</strong> or <strong>Add Folder…</strong> above to select any downloaded model from your disk.</div>';
@@ -6054,7 +6055,7 @@ async function loadModels() {
         '<span class="pv-status">' + (s.online ? ('Online · ' + (s.models?.length || 0) + ' models') : 'Offline') + '</span>' +
       '</div>' +
       (sModels.length
-        ? '<div class="pv-models">' + sModels.map(m => '<button type="button" class="pv-chip" onclick="selectModelChoice(' + JSON.stringify(pid) + ',' + JSON.stringify(m) + ',\'\')">' + esc(m) + '</button>').join("") + '</div>'
+        ? '<div class="pv-models">' + sModels.map(m => '<button type="button" class="pv-chip" onclick="selectModelChoice(' + jarg(pid) + ',' + jarg(m) + ',\'\')">' + esc(m) + '</button>').join("") + '</div>'
         : '') +
     '</div>';
   }).join("");
@@ -6066,7 +6067,7 @@ async function loadModels() {
         '<div style="font-size:11.5px;color:var(--text-3);margin-top:2px">' + esc(m.description) + '</div>' +
       '</div>' +
       '<div class="pv-right">' +
-        (have.has(m.filename.toLowerCase()) ? '<span class="tag green">Downloaded</span>' : '<button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="pullGguf(' + JSON.stringify(m.id) + ')">Download (' + esc(m.sizeLabel) + ')</button>') +
+        (have.has(m.filename.toLowerCase()) ? '<span class="tag green">Downloaded</span>' : '<button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="pullGguf(' + jarg(m.id) + ')">Download (' + esc(m.sizeLabel) + ')</button>') +
       '</div>' +
     '</div>'
   ).join("");
@@ -6104,7 +6105,7 @@ document.getElementById("runBenchBtn").onclick = async () => {
 };
 async function loadCustomEvals() {
   const d = await fetch("/api/custom-evals").then(r => r.json());
-  document.getElementById("ceGrid").innerHTML = (d.evals || []).map(e => '<div class="card"><div style="display:flex;justify-content:space-between"><strong style="font-family:var(--mono)">' + esc(e.id) + '</strong><button class="btn danger" style="padding:2px 7px" onclick="delCe(' + JSON.stringify(e.id) + ')">Delete</button></div><p style="font-size:12px;color:var(--text-2);margin:6px 0 0">' + esc(e.prompt) + '</p></div>').join("");
+  document.getElementById("ceGrid").innerHTML = (d.evals || []).map(e => '<div class="card"><div style="display:flex;justify-content:space-between"><strong style="font-family:var(--mono)">' + esc(e.id) + '</strong><button class="btn danger" style="padding:2px 7px" onclick="delCe(' + jarg(e.id) + ')">Delete</button></div><p style="font-size:12px;color:var(--text-2);margin:6px 0 0">' + esc(e.prompt) + '</p></div>').join("");
 }
 document.getElementById("saveCeBtn").onclick = async () => {
   const id = document.getElementById("ceId").value.trim(), prompt = document.getElementById("cePrompt").value.trim(); if (!id || !prompt) return;
@@ -6139,8 +6140,8 @@ async function loadGit() {
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:5px 7px;border:1px solid var(--border);border-radius:7px">' +
         '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(w.branch) + ' · ' + esc(w.path.split("/").pop()) + '</span>' +
         '<div style="display:flex;gap:4px">' +
-          '<button class="btn" style="padding:1px 6px;font-size:10px" onclick="doSwitchWs(' + JSON.stringify(w.path) + ')">Open</button>' +
-          (i > 0 ? '<button class="btn danger" style="padding:1px 6px;font-size:10px" onclick="removeWt(' + JSON.stringify(w.path) + ')">Remove</button>' : '') +
+          '<button class="btn" style="padding:1px 6px;font-size:10px" onclick="doSwitchWs(' + jarg(w.path) + ')">Open</button>' +
+          (i > 0 ? '<button class="btn danger" style="padding:1px 6px;font-size:10px" onclick="removeWt(' + jarg(w.path) + ')">Remove</button>' : '') +
         '</div>' +
       '</div>'
     ).join("") || '<span style="color:var(--text-3)">No worktrees.</span>';
@@ -6203,7 +6204,7 @@ async function loadAuto() {
   document.getElementById("autoGrid").innerHTML = (d.jobs || []).map(j =>
     '<div class="card"><div style="display:flex;justify-content:space-between"><strong>' + esc(j.name) + '</strong><span class="tag ' + (j.enabled ? "green" : "") + '">' + (j.enabled ? "active" : "paused") + '</span></div>' +
     '<div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin:8px 0">' + esc(j.action.command || j.action.prompt) + '</div>' +
-    '<div style="display:flex;gap:6px"><button class="btn primary" onclick="runAuto(' + JSON.stringify(j.id) + ')">Run</button><button class="btn" onclick="togAuto(' + JSON.stringify(j.id) + ')">Toggle</button><button class="btn danger" onclick="delAuto(' + JSON.stringify(j.id) + ')">Delete</button></div></div>'
+    '<div style="display:flex;gap:6px"><button class="btn primary" onclick="runAuto(' + jarg(j.id) + ')">Run</button><button class="btn" onclick="togAuto(' + jarg(j.id) + ')">Toggle</button><button class="btn danger" onclick="delAuto(' + jarg(j.id) + ')">Delete</button></div></div>'
   ).join("") || '<div class="card">No jobs yet.</div>';
   document.getElementById("autoHistory").innerHTML = (d.history || []).map(h => '<div class="card"><strong>' + esc(h.jobName) + '</strong> (' + h.durationMs + 'ms)<pre class="diff-box" style="margin-top:6px;max-height:90px">' + esc(h.output) + '</pre></div>').join("");
 }
@@ -6248,7 +6249,7 @@ function renderGallery() {
     '<p style="font-size:12px;color:var(--text-2);margin:6px 0 10px">' + esc(item.description) + '</p>' +
     (item.installed
       ? '<span class="tag green">Installed</span>'
-      : '<button class="btn primary" onclick="' + (galleryTab === "skills" ? "installGalSkill" : "installGalConn") + '(' + JSON.stringify(item.id) + ',this)">Install</button>') +
+      : '<button class="btn primary" onclick="' + (galleryTab === "skills" ? "installGalSkill" : "installGalConn") + '(' + jarg(item.id) + ',this)">Install</button>') +
     '</div>'
   ).join("") || '<div class="card" style="color:var(--text-3)">No matching items.</div>';
 }
@@ -6355,7 +6356,7 @@ async function loadStudio() {
   document.getElementById("lspGrid").innerHTML = (lsp.servers || []).map(s =>
     '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><strong>' + esc(s.label) + '</strong><span class="tag ' + (s.installed ? "green" : "") + '">' + (s.installed ? "installed" : "not installed") + '</span></div>' +
     '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);margin:6px 0">' + esc(s.command || "Install for exact diagnostics & go-to-definition") + '</div>' +
-    (!s.installed && s.canOneClickInstall ? '<button class="btn primary" onclick="installLsp(' + JSON.stringify(s.id) + ',this)">Install ' + esc(s.id) + '</button>' : '') +
+    (!s.installed && s.canOneClickInstall ? '<button class="btn primary" onclick="installLsp(' + jarg(s.id) + ',this)">Install ' + esc(s.id) + '</button>' : '') +
     '</div>'
   ).join("");
   document.getElementById("permRulesGrid").innerHTML = (pr.rules || []).length ? pr.rules.map((r, i) =>
@@ -6364,11 +6365,11 @@ async function loadStudio() {
   ).join("") : '<div class="card" style="color:var(--text-3)">No per-folder permission rules saved yet (e.g. always allow shell "npm test" or never allow "rm -rf").</div>';
 
   document.getElementById("mcpGrid").innerHTML = (m.servers || []).map(s =>
-    '<div class="card"><div style="display:flex;justify-content:space-between"><strong>' + esc(s.name) + '</strong><div style="display:flex;gap:5px"><button class="btn" onclick="testMcp(' + JSON.stringify(s) + ',this)">Test</button><button class="btn danger" onclick="delMcp(' + JSON.stringify(s.name) + ')">Remove</button></div></div><div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:6px">' + esc(s.command + " " + (s.args || []).join(" ")) + '</div><div class="mcp-res" style="font-size:11.5px;margin-top:6px"></div></div>'
+    '<div class="card"><div style="display:flex;justify-content:space-between"><strong>' + esc(s.name) + '</strong><div style="display:flex;gap:5px"><button class="btn" onclick="testMcp(' + jarg(s) + ',this)">Test</button><button class="btn danger" onclick="delMcp(' + jarg(s.name) + ')">Remove</button></div></div><div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:6px">' + esc(s.command + " " + (s.args || []).join(" ")) + '</div><div class="mcp-res" style="font-size:11.5px;margin-top:6px"></div></div>'
   ).join("") || '<div class="card" style="color:var(--text-3)">No MCP servers configured.</div>';
 
   document.getElementById("memGrid").innerHTML = (c.memories || []).map(x =>
-    '<div class="card"><div style="display:flex;justify-content:space-between"><strong style="font-family:var(--mono)">' + esc(x.key) + '</strong><button class="btn danger" onclick="delMem(' + JSON.stringify(x.key) + ')">Delete</button></div><p style="font-size:12.5px;color:var(--text-2);margin:6px 0 0">' + esc(x.value) + '</p></div>'
+    '<div class="card"><div style="display:flex;justify-content:space-between"><strong style="font-family:var(--mono)">' + esc(x.key) + '</strong><button class="btn danger" onclick="delMem(' + jarg(x.key) + ')">Delete</button></div><p style="font-size:12.5px;color:var(--text-2);margin:6px 0 0">' + esc(x.value) + '</p></div>'
   ).join("") || '<div class="card" style="color:var(--text-3)">No memories saved.</div>';
 
   const hooks = cachedSettingsConfig.hooks || [];
@@ -6596,7 +6597,7 @@ document.getElementById("refreshStudioBtn").onclick = loadStudio;
 /* Workspace Switcher & Command Palette */
 function openWsModal() {
   document.getElementById("wsInput").value = state.workspaceDir;
-  document.getElementById("recentWs").innerHTML = state.recentWs.map(d => '<div class="pal-row" onclick="doSwitchWs(' + JSON.stringify(d) + ')"><span style="font-family:var(--mono);font-size:12px">' + esc(d) + '</span><span class="kbd">Open</span></div>').join("");
+  document.getElementById("recentWs").innerHTML = state.recentWs.map(d => '<div class="pal-row" onclick="doSwitchWs(' + jarg(d) + ')"><span style="font-family:var(--mono);font-size:12px">' + esc(d) + '</span><span class="kbd">Open</span></div>').join("");
   document.getElementById("wsBg").classList.add("open");
 }
 window.doSwitchWs = async dir => {
@@ -6819,7 +6820,7 @@ function renderGitHubRepos(filterText) {
         '</div>' +
         (r.description ? '<div class="pv-host">' + esc(r.description) + '</div>' : '') +
       '</div>' +
-      '<button type="button" class="btn primary" style="padding:4px 10px;font-size:11px;flex-shrink:0" onclick="cloneGitHubRepo(' + JSON.stringify(r.cloneUrl) + ',' + JSON.stringify(r.name) + ',this)">Clone &amp; Open</button>' +
+      '<button type="button" class="btn primary" style="padding:4px 10px;font-size:11px;flex-shrink:0" onclick="cloneGitHubRepo(' + jarg(r.cloneUrl) + ',' + jarg(r.name) + ',this)">Clone &amp; Open</button>' +
     '</div>'
   ).join("") || '<div class="lm-row" style="color:var(--text-3);font-size:12px">No repositories found.</div>';
 }
@@ -6977,7 +6978,7 @@ window.openWelcomeWizard = () => {
     const logo = p.id === "local"
       ? '<span class="pv-logo" style="background:var(--accent-soft);color:var(--accent)">' + LOCAL_DRIVE_SVG + '</span>'
       : providerLogoHtml(p.id);
-    return '<button type="button" class="wel-prov-btn' + (welSelectedProvider === p.id ? ' selected' : '') + '" onclick="pickWelcomeProvider(' + JSON.stringify(p.id) + ')">' +
+    return '<button type="button" class="wel-prov-btn' + (welSelectedProvider === p.id ? ' selected' : '') + '" onclick="pickWelcomeProvider(' + jarg(p.id) + ')">' +
       logo +
       '<div style="min-width:0"><div style="font-size:12.5px;font-weight:600">' + esc(p.name) + '</div><div style="font-size:10.5px;color:var(--text-3)">' + esc(p.sub) + '</div></div>' +
     '</button>';
@@ -7158,7 +7159,7 @@ function renderSecFindings(filter) {
         '<div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(f.snippet) + '</div>' +
         '<div style="font-size:11.5px;color:var(--text-2);margin-top:4px">Fix: ' + esc(f.remediation) + '</div>' +
       '</div>' +
-      '<button type="button" class="btn" style="padding:4px 9px;font-size:11px;flex-shrink:0" onclick="askSecReviewFinding(' + JSON.stringify(f.file + ":" + f.line + " — " + f.title) + ')">Review Fix</button>' +
+      '<button type="button" class="btn" style="padding:4px 9px;font-size:11px;flex-shrink:0" onclick="askSecReviewFinding(' + jarg(f.file + ":" + f.line + " — " + f.title) + ')">Review Fix</button>' +
     '</div>';
   }).join("") || '<div class="lm-row" style="color:var(--green);font-size:12.5px">No static findings matching the current filter.</div>';
 }
@@ -7293,7 +7294,7 @@ function renderOwaspChecklist() {
   el.innerHTML = OWASP_ITEMS.map(item =>
     '<label class="lm-row" style="cursor:pointer">' +
       '<div style="display:flex;align-items:flex-start;gap:10px">' +
-        '<input type="checkbox" ' + (checked[item.id] ? "checked" : "") + ' style="margin-top:3px;accent-color:var(--accent)" onchange="toggleOwaspItem(' + JSON.stringify(item.id) + ',this.checked)" />' +
+        '<input type="checkbox" ' + (checked[item.id] ? "checked" : "") + ' style="margin-top:3px;accent-color:var(--accent)" onchange="toggleOwaspItem(' + jarg(item.id) + ',this.checked)" />' +
         '<div><div style="font-size:12.5px;font-weight:600">' + esc(item.title) + '</div><div style="font-size:11.5px;color:var(--text-3)">' + esc(item.detail) + '</div></div>' +
       '</div>' +
     '</label>'
@@ -7381,7 +7382,7 @@ function renderGitHubUserMatches(users, emptyText) {
           (u.bio ? '<div class="pv-host">' + esc(u.bio) + '</div>' : '') +
         '</div>' +
       '</div>' +
-      '<button type="button" class="btn ' + (added ? '' : 'primary') + '" style="height:28px;padding:0 10px;font-size:11.5px;flex-shrink:0" ' + (added ? 'disabled' : '') + ' onclick="addGitHubTeammate(' + JSON.stringify(u) + ',this)">' + (added ? 'Added ✓' : '+ Add') + '</button>' +
+      '<button type="button" class="btn ' + (added ? '' : 'primary') + '" style="height:28px;padding:0 10px;font-size:11.5px;flex-shrink:0" ' + (added ? 'disabled' : '') + ' onclick="addGitHubTeammate(' + jarg(u) + ',this)">' + (added ? 'Added ✓' : '+ Add') + '</button>' +
     '</div>';
   }).join("");
 }
@@ -7513,11 +7514,11 @@ function renderTeamUi() {
           '</div>' +
         '</div>' +
         '<div class="pv-right">' +
-          '<select class="tm-role-sel" onchange="changeMemberRole(' + JSON.stringify(m.id) + ',this.value)">' +
+          '<select class="tm-role-sel" onchange="changeMemberRole(' + jarg(m.id) + ',this.value)">' +
             ["owner", "admin", "member", "viewer"].map(r => '<option value="' + r + '"' + (m.role === r ? ' selected' : '') + '>' + r[0].toUpperCase() + r.slice(1) + '</option>').join("") +
           '</select>' +
-          (!isMe ? '<button type="button" class="btn" style="height:28px;padding:0 9px;font-size:11px" onclick="switchActingMember(' + JSON.stringify(m.id) + ')">Act as</button>' : '') +
-          (members.length > 1 ? '<button type="button" class="ic-btn" style="width:28px;height:28px;color:var(--text-3)" title="Remove person" onclick="removeTeamMember(' + JSON.stringify(m.id) + ')">' + ACT_TRASH_SVG + '</button>' : '') +
+          (!isMe ? '<button type="button" class="btn" style="height:28px;padding:0 9px;font-size:11px" onclick="switchActingMember(' + jarg(m.id) + ')">Act as</button>' : '') +
+          (members.length > 1 ? '<button type="button" class="ic-btn" style="width:28px;height:28px;color:var(--text-3)" title="Remove person" onclick="removeTeamMember(' + jarg(m.id) + ')">' + ACT_TRASH_SVG + '</button>' : '') +
         '</div>' +
       '</div>';
     }).join("");
@@ -7542,12 +7543,12 @@ function renderTeamUi() {
             '<div style="display:flex;align-items:center;gap:8px"><strong style="font-size:14px">' + esc(t.name) + '</strong><span class="presence-stack" style="cursor:default">' + avStack + '</span></div>' +
             (t.description ? '<div style="font-size:11.5px;color:var(--text-3);margin-top:2px">' + esc(t.description) + '</div>' : '') +
           '</div>' +
-          '<button type="button" class="ic-btn" style="width:26px;height:26px;color:var(--text-3)" title="Delete team" onclick="deleteTeamGroup(' + JSON.stringify(t.id) + ')">' + ACT_TRASH_SVG + '</button>' +
+          '<button type="button" class="ic-btn" style="width:26px;height:26px;color:var(--text-3)" title="Delete team" onclick="deleteTeamGroup(' + jarg(t.id) + ')">' + ACT_TRASH_SVG + '</button>' +
         '</div>' +
         '<div><div style="font-size:10.5px;color:var(--text-3);font-weight:600;text-transform:uppercase;letter-spacing:.05em">Members (' + mSet.size + ')</div>' +
           '<div class="team-check-wrap">' +
             members.map(m =>
-              '<label class="team-check-pill"><input type="checkbox" ' + (mSet.has(m.id) ? "checked" : "") + ' onchange="toggleTeamGroupMember(' + JSON.stringify(t.id) + ',' + JSON.stringify(m.id) + ',this.checked)" /><span>' + esc(m.name) + '</span></label>'
+              '<label class="team-check-pill"><input type="checkbox" ' + (mSet.has(m.id) ? "checked" : "") + ' onchange="toggleTeamGroupMember(' + jarg(t.id) + ',' + jarg(m.id) + ',this.checked)" /><span>' + esc(m.name) + '</span></label>'
             ).join("") +
           '</div>' +
         '</div>' +
@@ -7555,7 +7556,7 @@ function renderTeamUi() {
           (projs.length
             ? '<div class="team-check-wrap">' +
                 projs.map(p =>
-                  '<label class="team-check-pill"><input type="checkbox" ' + (pSet.has(p.id) || p.teamId === t.id ? "checked" : "") + ' onchange="toggleTeamGroupProject(' + JSON.stringify(t.id) + ',' + JSON.stringify(p.id) + ',this.checked)" /><span>' + esc(p.name) + '</span></label>'
+                  '<label class="team-check-pill"><input type="checkbox" ' + (pSet.has(p.id) || p.teamId === t.id ? "checked" : "") + ' onchange="toggleTeamGroupProject(' + jarg(t.id) + ',' + jarg(p.id) + ',this.checked)" /><span>' + esc(p.name) + '</span></label>'
                 ).join("") +
               '</div>'
             : '<div style="font-size:11.5px;color:var(--text-3);margin-top:4px">Create a Project in the sidebar to assign it to this team.</div>') +
@@ -7635,13 +7636,13 @@ function renderTeamTasks() {
     const statusCls = t.status === "done" ? "green" : t.status === "in_progress" ? "amber" : "";
     return '<div class="lm-row">' +
       '<div style="display:flex;align-items:center;gap:9px;min-width:0;flex:1">' +
-        '<button type="button" class="tag ' + statusCls + '" style="cursor:pointer;border:1px solid var(--border)" title="Click to advance status" onclick="cycleTeamTask(' + JSON.stringify(t.id) + ',' + JSON.stringify(nextStatus) + ')">' + statusLabel + '</button>' +
+        '<button type="button" class="tag ' + statusCls + '" style="cursor:pointer;border:1px solid var(--border)" title="Click to advance status" onclick="cycleTeamTask(' + jarg(t.id) + ',' + jarg(nextStatus) + ')">' + statusLabel + '</button>' +
         '<div style="min-width:0">' +
           '<div style="font-size:12.5px;font-weight:500;' + (t.status === "done" ? "text-decoration:line-through;opacity:.65" : "") + '">' + esc(t.title) + '</div>' +
           '<div style="font-size:11px;color:var(--text-3)">' + (proj ? ("Project: " + esc(proj.name)) : "#general") + (assignee ? (" · Assigned to " + esc(assignee.name)) : " · Unassigned") + '</div>' +
         '</div>' +
       '</div>' +
-      '<button type="button" class="btn" style="padding:3px 7px;font-size:11px;color:var(--red)" onclick="deleteTeamTaskItem(' + JSON.stringify(t.id) + ')">×</button>' +
+      '<button type="button" class="btn" style="padding:3px 7px;font-size:11px;color:var(--red)" onclick="deleteTeamTaskItem(' + jarg(t.id) + ')">×</button>' +
     '</div>';
   }).join("") || '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">No shared tasks yet. Add one above and assign it to a teammate.</div>';
 }
