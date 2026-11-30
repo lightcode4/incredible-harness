@@ -11067,7 +11067,9 @@ async function loadProgressiveSkillIndex() {
     if (badgeEl) badgeEl.textContent = count + " indexed · " + (d.tokenSavingsPercent || 0) + "% tokens saved";
     statsEl.textContent = "Level 1 prompt: ~" + (d.estimatedIndexTokens || 0) + " tok vs ~" + (d.estimatedFullTokens || 0) + " tok full · tools: expand_skill, read_skill_reference, run_skill_script";
     if (listEl) {
-      listEl.innerHTML = (d.skills || []).map(s =>
+      const shown = (d.skills || []).slice(0, 60);
+      const hidden = Math.max(0, count - shown.length);
+      listEl.innerHTML = shown.map(s =>
         '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:7px 9px;border-radius:8px;background:var(--tray);border:1px solid var(--border)">' +
           '<div style="min-width:0;flex:1">' +
             '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
@@ -11081,7 +11083,7 @@ async function loadProgressiveSkillIndex() {
             (s.warnings?.length ? '<div style="font-size:10.5px;color:var(--amber);margin-top:2px">' + esc(s.warnings[0]) + '</div>' : '') +
           '</div>' +
         '</div>'
-      ).join("") || '<div style="font-size:11.5px;color:var(--text-3)">No installed skills yet — install any skill below to populate the Level 1 index.</div>';
+      ).join("") + (hidden > 0 ? '<div style="font-size:11px;color:var(--text-3);padding:4px 6px">+ ' + hidden + ' additional global skills searchable on demand via <code>search_skills</code>.</div>' : '') || '<div style="font-size:11.5px;color:var(--text-3)">No installed skills yet — install any skill below to populate the Level 1 index.</div>';
     }
   } catch {}
 }

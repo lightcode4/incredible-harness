@@ -43,6 +43,14 @@ export interface SkillIndexSummary {
 
 const MAX_HEADER_BYTES = 2400;
 const LEAN_SKILL_MAX_LINES = 500;
+const MAX_PROMPT_SKILLS = 50;
+const SKILL_INDEX_CACHE_TTL_MS = 30_000;
+
+const skillIndexCache = new Map<string, { expiresAt: number; summary: SkillIndexSummary }>();
+
+export function invalidateSkillIndexCache(): void {
+  skillIndexCache.clear();
+}
 
 function isInsideDir(baseDir: string, targetPath: string): boolean {
   const rel = path.relative(path.resolve(baseDir), path.resolve(targetPath));
@@ -137,11 +145,18 @@ async function listSubdirFiles(dirPath: string): Promise<Array<{ name: string; b
  */
 export async function discoverSkillIndex(
   workspaceDir: string,
-  options?: { includeGlobal?: boolean; homeDir?: string },
+  options?: { includeGlobal?: boolean; homeDir?: string; bypassCache?: boolean },
 ): Promise<SkillIndexSummary> {
   const ws = path.resolve(workspaceDir);
   const home = path.resolve(options?.homeDir ?? os.homedir());
   const includeGlobal = options?.includeGlobal ?? true;
+  const cacheKey = `${ws}|${home}|${includeGlobal ? "1" : "0"}`;
+  if (!options?.bypassCache) {
+    const cached = skillIndexCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.summary;
+    }
+  }
 
   const candidateRoots: Array<{ dir: string; scope: "workspace" | "global"; label: string }> = [
     { dir: path.join(ws, ".harness", "skills"), scope: "workspace", label: ".harness/skills" },
@@ -243,7 +258,7 @@ export async function discoverSkillIndex(
       ? Math.max(0, Math.round(((estimatedFullTokens - estimatedIndexTokens) / estimatedFullTokens) * 100))
       : 0;
 
-  return {
+  const summary: SkillIndexSummary = {
     skills,
     rootsScanned,
     indexPromptChars,
@@ -252,25 +267,43 @@ export async function discoverSkillIndex(
     estimatedFullTokens,
     tokenSavingsPercent,
   };
+  skillIndexCache.set(cacheKey, { expiresAt: Date.now() + SKILL_INDEX_CACHE_TTL_MS, summary });
+  return summary;
 }
 
 /**
  * Format the compact Level-1 Discovery Index injected into the system prompt.
- * Only `name` and one-line `description` appear — full SKILL.md bodies stay on disk until activated.
+ * Prioritizes all workspace skills first and caps total prompt entries to stay ultra-lean
+ * even when thousands of global skills exist on disk (pointing the agent to `search_skills`).
  */
-export function buildProgressiveSkillPromptSection(skills: SkillIndexEntry[]): string {
+export function buildProgressiveSkillPromptSection(
+  skills: SkillIndexEntry[],
+  maxInPrompt = MAX_PROMPT_SKILLS,
+): string {
   if (skills.length === 0) return "";
-  const lines = skills.map((s) => {
+  const workspaceSkills = skills.filter((s) => s.scope === "workspace");
+  const globalSkills = skills.filter((s) => s.scope === "global");
+  const remainingSlots = Math.max(0, maxInPrompt - workspaceSkills.length);
+  const shown = [...workspaceSkills, ...globalSkills.slice(0, remainingSlots)];
+  const hiddenCount = Math.max(0, skills.length - shown.length);
+
+  const lines = shown.map((s) => {
     const badges: string[] = [];
     if (s.hasReferences) badges.push(`refs:${s.referenceFiles.length}`);
     if (s.hasScripts) badges.push(`scripts:${s.scriptFiles.length}`);
     const tag = badges.length ? ` [${badges.join(", ")}]` : "";
-    return `- **${s.name}**${tag}: ${s.description}`;
+    const shortDesc = s.description.length > 160 ? s.description.slice(0, 157) + "..." : s.description;
+    return `- **${s.name}**${tag}: ${shortDesc}`;
   });
+  if (hiddenCount > 0) {
+    lines.push(
+      `- *(+${hiddenCount} additional global skills indexed on disk — call \`search_skills(query)\` to discover matching skills by keyword, then \`expand_skill(skill_name)\` to load one on demand.)*`,
+    );
+  }
   return [
     "## Available Skills (Progressive Disclosure — Level 1 Index)",
-    "Only skill names and one-line trigger descriptions are loaded upfront to save context tokens.",
-    "- **Level 2 (Semantic Routing):** When the user's request matches any skill description below, call `expand_skill` (or `activate_skill`) with the skill name to load its full `SKILL.md` workflow before executing.",
+    "Only skill names and one-line trigger descriptions are loaded upfront to keep context lean.",
+    "- **Level 2 (Semantic Routing):** When the user's request matches any skill below (or found via `search_skills`), call `expand_skill` (or `activate_skill`) with the skill name to load its full `SKILL.md` workflow before executing.",
     "- **Level 3 (On-Demand Resources & Composability):** Once expanded, only call `read_skill_reference` for files in `references/` or `run_skill_script` for deterministic scripts in `scripts/` if the current subtask requires them. For multi-domain tasks, activate and chain multiple skills sequentially or via `spawn_subagent`.",
     "",
     ...lines,
@@ -557,7 +590,52 @@ export function createSkillTools(
     },
   };
 
+  const searchTool: ToolDefinition<{ query: string; limit?: number }> = {
+    name: "search_skills",
+    description:
+      "Level 1.5 Discovery: searches all installed workspace & global skills by keyword against their YAML name and trigger description so you can pick the best skill to activate with expand_skill.",
+    readOnly: true,
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Keywords describing the domain or task (e.g. 'pdf invoice', 'postgres security', 'stripe')." },
+        limit: { type: "number", description: "Max matching skills to return (default: 12)." },
+      },
+      required: ["query"],
+    },
+    async execute(args, ctx) {
+      const idx = await discoverSkillIndex(ctx.workspaceDir, options);
+      const terms = args.query.toLowerCase().split(/\s+/).filter(Boolean);
+      const maxRes = Math.min(30, Math.max(1, Number(args.limit) || 12));
+      const scored = idx.skills
+        .map((s) => {
+          const hay = `${s.name} ${s.description}`.toLowerCase();
+          let score = 0;
+          for (const t of terms) {
+            if (s.name.toLowerCase().includes(t)) score += 3;
+            else if (hay.includes(t)) score += 1;
+          }
+          if (s.scope === "workspace" && score > 0) score += 2;
+          return { s, score };
+        })
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, maxRes);
+
+      if (scored.length === 0) {
+        return { content: `No skills matched "${args.query}" across ${idx.skills.length} indexed skills.` };
+      }
+      return {
+        content: [
+          `Found ${scored.length} matching skill(s) out of ${idx.skills.length} indexed (call \`expand_skill\` to activate):`,
+          ...scored.map(({ s }) => `- **${s.name}** (${s.sourceRoot}): ${s.description.slice(0, 180)}`),
+        ].join("\n"),
+      };
+    },
+  };
+
   return [
+    searchTool as ToolDefinition,
     expandTool as ToolDefinition,
     activateTool as ToolDefinition,
     readRefTool as ToolDefinition,
