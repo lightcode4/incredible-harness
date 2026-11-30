@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { chmod, copyFile, cp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -6,7 +7,9 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const RELEASE_DIR = path.join(ROOT, "release");
 const APP_NAME = "LightCode4";
 const DISPLAY_NAME = "LightCode⁴";
-const VERSION = "1.0.0";
+const PKG_JSON = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version?: string };
+const VERSION = PKG_JSON.version || "1.0.0-alpha.1";
+const BUNDLE_VERSION = VERSION.replace(/-.*$/, "") || "1.0.0";
 const ARCH = process.arch === "arm64" ? "arm64" : "x64";
 
 const APP_DIR = path.join(RELEASE_DIR, `${APP_NAME}.app`);
@@ -135,7 +138,7 @@ async function main(): Promise<void> {
   <key>CFBundleShortVersionString</key>
   <string>${VERSION}</string>
   <key>CFBundleVersion</key>
-  <string>${VERSION}</string>
+  <string>${BUNDLE_VERSION}</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>
@@ -205,7 +208,7 @@ exit 0
       "--identifier",
       "dev.lightcode4.studio",
       "--version",
-      VERSION,
+      BUNDLE_VERSION,
       "--install-location",
       "/",
       pkgOut,
