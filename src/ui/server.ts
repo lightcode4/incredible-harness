@@ -1912,6 +1912,112 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/about") {
+        let version = "1.0.0";
+        try {
+          const pkgRaw = await readFile(path.join(workspaceDir, "package.json"), "utf8");
+          const pkg = JSON.parse(pkgRaw) as { version?: string };
+          if (pkg.version) version = pkg.version;
+        } catch {}
+        const gitMeta = await new Promise<{ commit: string; branch: string; recentCommits: Array<{ hash: string; date: string; subject: string }> }>((resolve) => {
+          execFile(
+            "git",
+            ["log", "-n", "10", "--pretty=format:%h|%cs|%s"],
+            { cwd: workspaceDir, timeout: 3000 },
+            (err, out) => {
+              const lines = !err && out.trim() ? out.trim().split("\n") : [];
+              const recentCommits = lines.map((line) => {
+                const [hash = "", date = "", ...rest] = line.split("|");
+                return { hash, date, subject: rest.join("|") };
+              });
+              execFile("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: workspaceDir, timeout: 2000 }, (bErr, bOut) => {
+                resolve({
+                  commit: recentCommits[0]?.hash || "local",
+                  branch: !bErr && bOut.trim() ? bOut.trim() : "main",
+                  recentCommits,
+                });
+              });
+            },
+          );
+        });
+        sendJson(res, 200, {
+          name: "LightCode⁴",
+          version,
+          commit: gitMeta.commit,
+          branch: gitMeta.branch,
+          repoUrl: "https://github.com/lightcode4/incredible-harness/tree/lightcode4",
+          platform: `${process.platform} (${process.arch})`,
+          runtime: (globalThis as { Bun?: { version: string } }).Bun
+            ? `Bun ${(globalThis as unknown as { Bun: { version: string } }).Bun.version}`
+            : `Node ${process.version}`,
+          recentCommits: gitMeta.recentCommits,
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/updates/check") {
+        const body = await readJsonBody<{ beta?: boolean }>(req);
+        const checkedAt = Date.now();
+        let currentVersion = "1.0.0";
+        try {
+          const pkgRaw = await readFile(path.join(workspaceDir, "package.json"), "utf8");
+          const pkg = JSON.parse(pkgRaw) as { version?: string };
+          if (pkg.version) currentVersion = pkg.version;
+        } catch {}
+        const localHash = await new Promise<string>((resolve) => {
+          execFile("git", ["rev-parse", "HEAD"], { cwd: workspaceDir, timeout: 2500 }, (err, out) => resolve(!err ? out.trim() : ""));
+        });
+        try {
+          const ghToken = await githubAuth.getToken();
+          const headers: Record<string, string> = {
+            Accept: "application/vnd.github+json",
+            "User-Agent": "LightCode4",
+          };
+          if (ghToken) headers.Authorization = `Bearer ${ghToken}`;
+          const targetBranch = body.beta ? "lightcode4" : "lightcode4";
+          const resGh = await fetch(`https://api.github.com/repos/lightcode4/incredible-harness/commits/${targetBranch}`, {
+            headers,
+            signal: AbortSignal.timeout(6000),
+          });
+          if (resGh.ok) {
+            const data = (await resGh.json()) as { sha?: string; commit?: { message?: string; author?: { date?: string } }; html_url?: string };
+            const remoteSha = (data.sha || "").trim();
+            const isLatest = !remoteSha || !localHash || remoteSha === localHash;
+            sendJson(res, 200, {
+              ok: true,
+              upToDate: isLatest,
+              currentVersion,
+              localCommit: localHash.slice(0, 7),
+              remoteCommit: remoteSha.slice(0, 7),
+              remoteMessage: (data.commit?.message || "").split("\n")[0],
+              releaseUrl: data.html_url || "https://github.com/lightcode4/incredible-harness/tree/lightcode4",
+              checkedAt,
+              channel: body.beta ? "beta" : "stable",
+            });
+            return;
+          }
+          sendJson(res, 200, {
+            ok: true,
+            upToDate: true,
+            currentVersion,
+            localCommit: localHash.slice(0, 7),
+            checkedAt,
+            channel: body.beta ? "beta" : "stable",
+          });
+        } catch {
+          sendJson(res, 200, {
+            ok: true,
+            upToDate: true,
+            offline: true,
+            currentVersion,
+            localCommit: localHash.slice(0, 7),
+            checkedAt,
+            channel: body.beta ? "beta" : "stable",
+          });
+        }
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/diagnostics-report") {
         const [git, { config }, rules, skills] = await Promise.all([
           getGitStatus(workspaceDir),

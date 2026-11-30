@@ -33,6 +33,11 @@ export interface AppSettings {
   darkBg?: string;
   darkFg?: string;
   darkAccent?: string;
+  autoCheckUpdates?: boolean;
+  betaUpdates?: boolean;
+  showWhatsNewBeforeUpdate?: boolean;
+  showWhatsNewAfterUpdate?: boolean;
+  lastUpdateCheckedAt?: number;
 }
 
 export interface HarnessConfig {

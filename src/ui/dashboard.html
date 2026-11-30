@@ -2668,11 +2668,169 @@
   color: var(--text-3);
   padding: 8px 10px 2px;
 }
+
+/* macOS Pill Switch Toggle (About -> Updates) */
+.st-toggle {
+  position: relative;
+  display: inline-block;
+  width: 40px;
+  height: 23px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.st-toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
+.st-toggle-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--tray);
+  border: 1px solid var(--border-strong);
+  transition: background 0.18s, border-color 0.18s;
+}
+.st-toggle-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 0.18s var(--ease);
+}
+.st-toggle input:checked + .st-toggle-track {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.st-toggle input:checked + .st-toggle-track::after {
+  transform: translateX(17px);
+}
+
+/* About Hero Card & What's New Highlights */
+.st-about-hero {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 28px 24px 22px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.st-about-icon {
+  width: 68px;
+  height: 68px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  margin-bottom: 4px;
+}
+.st-about-icon img { width: 100%; height: 100%; object-fit: cover; }
+.st-about-title { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
+.st-about-ver { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.st-about-desc {
+  margin: 6px 0 8px;
+  max-width: 460px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.st-about-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+.st-about-btn {
+  border: 1px solid var(--border);
+  background: var(--tray);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 550;
+  padding: 7px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s;
+}
+.st-about-btn:hover { background: var(--hover); border-color: var(--border-strong); }
+.st-about-link {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 550;
+  text-decoration: none;
+  padding: 6px 6px;
+}
+.st-about-link:hover { text-decoration: underline; }
+.st-about-copy { font-size: 11.5px; color: var(--text-3); margin-top: 8px; }
+.st-upd-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+.st-upd-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #2ecc71;
+  color: #0b1f12;
+  display: inline-grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+.st-upd-dot.is-amber { background: var(--amber); color: #1a150c; }
+.st-wn-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 11px;
+  margin-bottom: 18px;
+}
+.st-wn-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 14px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.st-wn-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.st-wn-card-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.st-wn-card-desc { font-size: 12px; line-height: 1.48; color: var(--text-2); margin: 0; }
+.st-wn-commit {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.st-wn-commit:last-child { border-bottom: none; }
+.st-wn-hash { font-family: var(--mono); font-size: 11px; color: var(--accent); flex-shrink: 0; }
+.st-wn-msg { color: var(--text); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-wn-date { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); flex-shrink: 0; }
 @media (max-width: 720px) {
   .st-modal { flex-direction: column; height: 90vh; }
-  .st-nav { width: 100%; flex-direction: row; border-right: none; border-bottom: 1px solid var(--border); padding: 10px; }
+  .st-nav { width: 100%; flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); padding: 10px; }
   .st-nav-title, .st-save-pill { display: none; }
-  .st-layout-grid { grid-template-columns: 1fr; }
+  .st-layout-grid, .st-wn-grid { grid-template-columns: 1fr; }
 }
 </style>
 </head>
@@ -4254,6 +4412,14 @@
           <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
           <span>Appearance</span>
         </button>
+        <button type="button" class="st-nav-btn" data-st-tab="whatsnew">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 3v4M21 5h-4M4 17v3M5.5 18.5h-3"/></svg>
+          <span>What's New</span>
+        </button>
+        <button type="button" class="st-nav-btn" data-st-tab="about">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <span>About</span>
+        </button>
         <div class="st-save-pill" id="appSettingsSaveStatus">Synced to harness.config.json</div>
       </nav>
 
@@ -4589,6 +4755,139 @@
                   <input type="color" id="stDarkAccentColor" value="#dfbd69" />
                   <input type="text" id="stDarkAccentHex" value="#DFBD69" maxlength="7" aria-label="Dark Accent Hex" />
                 </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: WHAT'S NEW -->
+          <div class="st-tab" id="stTab-whatsnew">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:4px;padding-right:34px">
+              <h2 class="st-h1" style="margin:0">What's New</h2>
+              <span class="tag green" id="stWnVersionBadge" style="font-size:11px">Version 1.0.0</span>
+            </div>
+            <p class="st-sub">Highlights from the latest LightCode⁴ release — everything new across agents, browser QA, themes, security, and GitHub.</p>
+
+            <div class="st-wn-grid">
+              <div class="st-wn-card">
+                <div class="st-wn-card-head">
+                  <span class="st-wn-card-title">Mission Control (Agent Manager)</span>
+                  <span class="tag" style="font-size:10px">Agents</span>
+                </div>
+                <p class="st-wn-card-desc">Launch, pause, resume, guide, and coordinate parallel AI agents across separate folders or isolated git worktrees with per-role model routing.</p>
+              </div>
+              <div class="st-wn-card">
+                <div class="st-wn-card-head">
+                  <span class="st-wn-card-title">Browser Verification &amp; MP4 Recording</span>
+                  <span class="tag" style="font-size:10px">QA</span>
+                </div>
+                <p class="st-wn-card-desc">Built-in Playwright browser captures console/network errors, records H.264 MP4 videos + storyboards, and runs autonomous before/after self-healing checks.</p>
+              </div>
+              <div class="st-wn-card">
+                <div class="st-wn-card-head">
+                  <span class="st-wn-card-title">1-Click Zero-Token GitHub Sign-In</span>
+                  <span class="tag" style="font-size:10px">GitHub</span>
+                </div>
+                <p class="st-wn-card-desc">Connect instantly via your Mac GitHub account or official browser code flow — clone private &amp; public repos and push workflows without pasting tokens.</p>
+              </div>
+              <div class="st-wn-card">
+                <div class="st-wn-card-head">
+                  <span class="st-wn-card-title">Custom Dark Themes &amp; Settings Hub</span>
+                  <span class="tag" style="font-size:10px">UI</span>
+                </div>
+                <p class="st-wn-card-desc">Switch Knowledge Work vs Software Engineering layouts, tune Background/Foreground/Accent colors live, set Browser Actuation Rules, and customize Voice mode.</p>
+              </div>
+              <div class="st-wn-card">
+                <div class="st-wn-card-head">
+                  <span class="st-wn-card-title">Defensive Cyber Security &amp; Stillhunter</span>
+                  <span class="tag" style="font-size:10px">Security</span>
+                </div>
+                <p class="st-wn-card-desc">Switch between Read-Only audit and auto-checkpointed Read &amp; Write patching across 14 defensive scanners (including Stillhunter) plus offline local GGUF models.</p>
+              </div>
+              <div class="st-wn-card">
+                <div class="st-wn-card-head">
+                  <span class="st-wn-card-title">86+ Skills, Hugging Face &amp; Python SDK</span>
+                  <span class="tag" style="font-size:10px">Ecosystem</span>
+                </div>
+                <p class="st-wn-card-desc">Browse &amp; stream <code>.gguf</code> models directly from Hugging Face Hub, install curated skills &amp; MCP connectors, bulk-delete sessions, and automate via the Python SDK.</p>
+              </div>
+            </div>
+
+            <div class="st-sec-title">Recent Changes</div>
+            <div class="st-group" id="stWnCommitsList">
+              <div class="st-wn-commit"><span class="st-wn-msg" style="color:var(--text-3)">Loading recent changes...</span></div>
+            </div>
+          </div>
+
+          <!-- TAB 5: ABOUT -->
+          <div class="st-tab" id="stTab-about">
+            <div class="st-about-hero">
+              <div class="st-about-icon">
+                <img id="stAboutLogoImg" src="/logo.png" alt="LightCode⁴" />
+              </div>
+              <h2 class="st-about-title">LightCode<sup>4</sup></h2>
+              <div class="st-about-ver" id="stAboutVersionText">Version 1.0.0</div>
+              <p class="st-about-desc">
+                An agentic coding &amp; knowledge hub for your Mac.<br/>
+                Mission Control, local &amp; cloud AI models, live browser QA, artifacts, and defensive security.
+              </p>
+              <div class="st-about-actions">
+                <button type="button" class="st-about-btn" id="stReviewIntroBtn">Review introduction</button>
+                <button type="button" class="st-about-btn" id="stReviewHighlightsBtn">Review highlights</button>
+                <a class="st-about-link" id="stViewGithubLink" href="https://github.com/lightcode4/incredible-harness/tree/lightcode4" target="_blank" rel="noopener">View on GitHub</a>
+              </div>
+              <div class="st-about-copy" id="stAboutMetaLine">© 2026 LightCode⁴</div>
+            </div>
+
+            <div class="st-sec-title">Updates</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Check for updates automatically</div>
+                </div>
+                <label class="st-toggle">
+                  <input type="checkbox" id="stAutoUpdateToggle" checked />
+                  <span class="st-toggle-track"></span>
+                </label>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Receive beta updates</div>
+                  <div class="st-row-desc">Beta versions include features in development and may contain bugs or incomplete behavior.</div>
+                </div>
+                <label class="st-toggle">
+                  <input type="checkbox" id="stBetaUpdateToggle" />
+                  <span class="st-toggle-track"></span>
+                </label>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Show what's new before updating</div>
+                  <div class="st-row-desc">What changed in your features still appears after each update.</div>
+                </div>
+                <label class="st-toggle">
+                  <input type="checkbox" id="stShowWnBeforeToggle" checked />
+                  <span class="st-toggle-track"></span>
+                </label>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Show what's new after updating</div>
+                </div>
+                <label class="st-toggle">
+                  <input type="checkbox" id="stShowWnAfterToggle" checked />
+                  <span class="st-toggle-track"></span>
+                </label>
+              </div>
+              <div class="st-row" style="flex-direction:column;align-items:flex-start;gap:12px">
+                <div class="st-upd-status" id="stUpdateStatusRow">
+                  <span class="st-upd-dot" id="stUpdateDot">✓</span>
+                  <span id="stUpdateStatusText">You're on the latest version.</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                  <button type="button" class="st-about-btn" id="stCheckUpdatesBtn">Check now</button>
+                  <a class="st-about-link" id="stUpdateReleaseLink" href="https://github.com/lightcode4/incredible-harness/tree/lightcode4" target="_blank" rel="noopener" style="display:none;font-size:12.5px">View update on GitHub ↗</a>
+                </div>
+                <div id="stLastCheckedText" style="font-size:11.5px;color:var(--text-3)">Last checked: Never</div>
               </div>
             </div>
           </div>
@@ -10923,6 +11222,8 @@ const palCmds = [
   { l: "Generate HARNESS.md (/init)", k: "H", run: () => handleSlashCommand("/init") },
   { l: "Local Models & GGUF Downloader", k: "M", run: () => switchView("models") },
   { l: "Open Settings (General, Browser, Appearance)", k: "⌘,", run: () => window.openAppSettings("general") },
+  { l: "What's New in LightCode⁴", k: "N", run: () => window.openAppSettings("whatsnew") },
+  { l: "About LightCode⁴ & Check for Updates", k: "A", run: () => window.openAppSettings("about") },
   { l: "Hooks, Rules, MCP & Services", k: "R", run: () => switchView("studio") },
   { l: "Switch Workspace Folder", k: "W", run: openWsModal },
   { l: "Keyboard Shortcuts Cheat Sheet", k: "?", run: () => document.getElementById("helpBg").classList.add("open") },
@@ -12643,6 +12944,11 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
     darkBg: "#14110C",
     darkFg: "#F5EFDF",
     darkAccent: "#DFBD69",
+    autoCheckUpdates: true,
+    betaUpdates: false,
+    showWhatsNewBeforeUpdate: true,
+    showWhatsNewAfterUpdate: true,
+    lastUpdateCheckedAt: 0,
   };
 
   let appSettings = { ...DEFAULTS };
@@ -12820,6 +13126,25 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
     setPair("stDarkBgColor", "stDarkBgHex", bgHex);
     setPair("stDarkFgColor", "stDarkFgHex", fgHex);
     setPair("stDarkAccentColor", "stDarkAccentHex", acHex);
+
+    // About -> Updates toggles & timestamp
+    const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = Boolean(val); };
+    setChk("stAutoUpdateToggle", appSettings.autoCheckUpdates !== false);
+    setChk("stBetaUpdateToggle", Boolean(appSettings.betaUpdates));
+    setChk("stShowWnBeforeToggle", appSettings.showWhatsNewBeforeUpdate !== false);
+    setChk("stShowWnAfterToggle", appSettings.showWhatsNewAfterUpdate !== false);
+    const lcEl = document.getElementById("stLastCheckedText");
+    if (lcEl) {
+      if (appSettings.lastUpdateCheckedAt) {
+        const d = new Date(appSettings.lastUpdateCheckedAt);
+        const pad = n => String(n).padStart(2, "0");
+        lcEl.textContent = "Last checked: " + pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear() + ", " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+      } else {
+        lcEl.textContent = "Last checked: Not checked yet";
+      }
+    }
+    const aboutImg = document.getElementById("stAboutLogoImg");
+    if (aboutImg && customUploadedLogoUrl) aboutImg.src = customUploadedLogoUrl;
   }
 
   function persistAppSettings() {
@@ -13178,6 +13503,107 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
   bindColorPair("stDarkBgColor", "stDarkBgHex", "darkBg");
   bindColorPair("stDarkFgColor", "stDarkFgHex", "darkFg");
   bindColorPair("stDarkAccentColor", "stDarkAccentHex", "darkAccent");
+
+  // What's New & About data loader + Updates checker
+  let aboutLoadedOnce = false;
+  async function loadAboutAndWhatsNew() {
+    try {
+      const info = await fetch("/api/about").then(r => r.json());
+      if (!info) return;
+      aboutLoadedOnce = true;
+      const vTxt = "Version " + (info.version || "1.0.0");
+      const av = document.getElementById("stAboutVersionText");
+      if (av) av.textContent = vTxt + (info.commit ? (" (" + info.commit + ")") : "");
+      const wnBadge = document.getElementById("stWnVersionBadge");
+      if (wnBadge) wnBadge.textContent = vTxt;
+      const ghLink = document.getElementById("stViewGithubLink");
+      if (ghLink && info.repoUrl) ghLink.href = info.repoUrl;
+      const meta = document.getElementById("stAboutMetaLine");
+      if (meta) meta.textContent = "© 2026 LightCode⁴ · " + (info.runtime || "") + (info.platform ? (" · " + info.platform) : "");
+      const commitsEl = document.getElementById("stWnCommitsList");
+      if (commitsEl && Array.isArray(info.recentCommits) && info.recentCommits.length > 0) {
+        commitsEl.innerHTML = info.recentCommits.map(c =>
+          '<div class="st-wn-commit">' +
+            '<span class="st-wn-hash">' + esc(c.hash) + '</span>' +
+            '<span class="st-wn-msg">' + esc(c.subject) + '</span>' +
+            '<span class="st-wn-date">' + esc(c.date) + '</span>' +
+          '</div>'
+        ).join("");
+      }
+    } catch {}
+  }
+
+  async function runUpdateCheck(silent = false) {
+    const btn = document.getElementById("stCheckUpdatesBtn");
+    const txt = document.getElementById("stUpdateStatusText");
+    const dot = document.getElementById("stUpdateDot");
+    const relLink = document.getElementById("stUpdateReleaseLink");
+    if (btn && !silent) { btn.disabled = true; btn.textContent = "Checking..."; }
+    try {
+      const r = await fetch("/api/updates/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ beta: Boolean(appSettings.betaUpdates) }),
+      }).then(x => x.json());
+      appSettings.lastUpdateCheckedAt = r.checkedAt || Date.now();
+      if (r.upToDate) {
+        if (dot) { dot.classList.remove("is-amber"); dot.textContent = "✓"; }
+        if (txt) txt.textContent = r.offline
+          ? "You're on the latest installed version (offline)."
+          : "You're on the latest version.";
+        if (relLink) relLink.style.display = "none";
+      } else {
+        if (dot) { dot.classList.add("is-amber"); dot.textContent = "↑"; }
+        if (txt) txt.textContent = "Update available (" + (r.remoteCommit || "new") + "): " + (r.remoteMessage || "New changes on GitHub");
+        if (relLink) {
+          relLink.href = r.releaseUrl || "https://github.com/lightcode4/incredible-harness/tree/lightcode4";
+          relLink.style.display = "inline";
+        }
+      }
+      syncSettingsUi();
+      persistAppSettings();
+    } catch {
+      if (txt && !silent) txt.textContent = "Could not check for updates right now.";
+    } finally {
+      if (btn && !silent) { btn.disabled = false; btn.textContent = "Check now"; }
+    }
+  }
+
+  document.getElementById("stReviewIntroBtn")?.addEventListener("click", () => {
+    document.getElementById("appSettingsBg")?.classList.remove("open");
+    if (typeof openWelcomeWizard === "function") openWelcomeWizard();
+  });
+  document.getElementById("stReviewHighlightsBtn")?.addEventListener("click", () => {
+    selectSettingsTab("whatsnew");
+    if (!aboutLoadedOnce) loadAboutAndWhatsNew();
+  });
+  document.getElementById("stCheckUpdatesBtn")?.addEventListener("click", () => runUpdateCheck(false));
+
+  [
+    ["stAutoUpdateToggle", "autoCheckUpdates"],
+    ["stBetaUpdateToggle", "betaUpdates"],
+    ["stShowWnBeforeToggle", "showWhatsNewBeforeUpdate"],
+    ["stShowWnAfterToggle", "showWhatsNewAfterUpdate"],
+  ].forEach(([elId, key]) => {
+    document.getElementById(elId)?.addEventListener("change", e => {
+      appSettings[key] = e.target.checked;
+      persistAppSettings();
+    });
+  });
+
+  document.querySelectorAll(".st-nav-btn").forEach(b => {
+    b.addEventListener("click", () => {
+      if ((b.dataset.stTab === "about" || b.dataset.stTab === "whatsnew") && !aboutLoadedOnce) {
+        loadAboutAndWhatsNew();
+      }
+    });
+  });
+
+  const origOpenAppSettings = window.openAppSettings;
+  window.openAppSettings = (tabName) => {
+    origOpenAppSettings(tabName);
+    if (!aboutLoadedOnce) loadAboutAndWhatsNew();
+  };
 
   if (window.matchMedia) {
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
