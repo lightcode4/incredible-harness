@@ -30,6 +30,7 @@ import {
   createClaudeAppTools,
   createCodeSearchTool,
   createMemoryTools,
+  createSkillTools,
   createSubagentTool,
   discoverLocalModelFiles,
   downloadGgufModel,
@@ -468,6 +469,7 @@ async function runChat(flags: CliFlags): Promise<void> {
   const tools = new ToolRegistry()
     .registerAll(createBuiltinTools())
     .registerAll(createMemoryTools(memoryStore))
+    .registerAll(createSkillTools())
     .registerAll(createClaudeAppTools())
     .register(createCodeSearchTool(codeIndex));
   tools.register(createSubagentTool({ parentTools: tools, createProvider: () => provider }));

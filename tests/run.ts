@@ -60,15 +60,18 @@ import {
   createNotebookTools,
   createReminderTools,
   createRichMediaTools,
+  createSkillTools,
   createSpy,
   createSubagentTool,
   createTaskTool,
   discoverAgentWorkspaces,
   discoverLocalModelFiles,
+  discoverSkillIndex,
   discoverSlashCommands,
   detectDefensiveScanners,
   detectEcosystemIntegrations,
   downloadGgufModel,
+  expandSkill,
   hydrateWorkspaceContext,
   isNoisyWorkspacePath,
   preprocessPromptWithCommandsAndMentions,
@@ -2824,6 +2827,85 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(sources.includes("https://docs.example.com")).toBe(true);
           expect(multi.finalPrompt).toContain('<context source="src/engine.ts">');
           expect(multi.finalPrompt).toContain("Works great");
+        },
+      );
+    });
+
+    test("3-Level Progressive Disclosure discovers YAML headers only at Level 1, expands SKILL.md at Level 2, and loads references/ & runs scripts/ at Level 3", async () => {
+      await withTempWorkspace(
+        {
+          ".harness/skills/invoice-parser/SKILL.md": [
+            "---",
+            "name: invoice-parser",
+            "description: Extracts line items and totals from PDF invoices. Use whenever the user mentions PDFs, invoices, or receipt parsing.",
+            "---",
+            "# Invoice Parser Workflow",
+            "1. Inspect the invoice and run `scripts/sum_tax.py` for deterministic totals.",
+            "2. Check `references/schema.json` only if JSON output is requested.",
+            "SECRET_LEVEL2_MARKER_NOT_IN_LEVEL1",
+            "",
+          ].join("\n"),
+          ".harness/skills/invoice-parser/references/schema.json":
+            '{"type":"object","required":["subtotal","tax","total"]}\n',
+          ".harness/skills/invoice-parser/scripts/sum_tax.py":
+            'import sys, json\na, b = float(sys.argv[1]), float(sys.argv[2])\nprint(json.dumps({"total": round(a + b, 2)}))\n',
+          ".agents/skills/db-auditor/SKILL.md": [
+            "---",
+            "name: db-auditor",
+            "description: Audits PostgreSQL schemas for missing indexes and RLS policies. Use whenever the user mentions database security or SQL audits.",
+            "---",
+            "# DB Auditor Workflow",
+            "UNRELATED_BODY_STAY_ON_DISK",
+            "",
+          ].join("\n"),
+        },
+        async (dir) => {
+          // Level 1: scans .harness/skills AND .agents/skills, injects ONLY YAML name + description (never body!)
+          const idx = await discoverSkillIndex(dir, { includeGlobal: false });
+          expect(idx.skills.length).toBe(2);
+          const inv = idx.skills.find((s) => s.name === "invoice-parser");
+          expect(Boolean(inv)).toBe(true);
+          expect(inv?.hasReferences).toBe(true);
+          expect(inv?.hasScripts).toBe(true);
+          expect(inv?.warnings.length).toBe(0);
+
+          const enriched = await buildEnrichedSystemPrompt("Base prompt", dir);
+          expect(enriched.systemPrompt).toContain("invoice-parser");
+          expect(enriched.systemPrompt).toContain("db-auditor");
+          expect(enriched.systemPrompt).not.toContain("SECRET_LEVEL2_MARKER_NOT_IN_LEVEL1");
+          expect(enriched.systemPrompt).not.toContain("UNRELATED_BODY_STAY_ON_DISK");
+
+          // Level 2 & Level 3 via AgentHarness built-in skill tools (expand_skill -> read_skill_reference -> run_skill_script)
+          const tools = new ToolRegistry().registerAll(createSkillTools({ includeGlobal: false }));
+          const provider = new MockProvider([
+            {
+              content: "Activating invoice-parser skill",
+              toolCalls: [{ id: "s1", name: "expand_skill", arguments: { skill_name: "invoice-parser" } }],
+            },
+            {
+              content: "Loading schema reference and running deterministic script",
+              toolCalls: [
+                { id: "s2", name: "read_skill_reference", arguments: { skill_name: "invoice-parser", reference_file: "schema.json" } },
+                { id: "s3", name: "run_skill_script", arguments: { skill_name: "invoice-parser", script_name: "sum_tax.py", args: ["100.5", "8.25"] } },
+              ],
+            },
+            { content: "Invoice total verified: 108.75" },
+          ]);
+
+          const harness = new AgentHarness({ provider, workspaceDir: dir, tools });
+          const runRes = await harness.run("Parse invoice totals and validate schema");
+          expect(runRes.stopReason).toBe("completed");
+          expect(runRes.toolRecords[0]?.output.content).toContain("SECRET_LEVEL2_MARKER_NOT_IN_LEVEL1");
+          expect(runRes.toolRecords[1]?.output.content).toContain('"subtotal"');
+          expect(runRes.toolRecords[2]?.output.content).toContain("108.75");
+
+          // Verify path traversal outside references/ is strictly blocked
+          const traversal = await tools.execute(
+            "read_skill_reference",
+            { skill_name: "invoice-parser", reference_file: "../../SKILL.md" },
+            { workspaceDir: dir, sessionId: "pd1", depth: 0, emit: () => {} },
+          );
+          expect(traversal.isError).toBe(true);
         },
       );
     });

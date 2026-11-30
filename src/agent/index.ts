@@ -67,6 +67,19 @@ export {
   type PromptPreprocessResult,
   type MentionResolverHooks,
 } from "./command-context.ts";
+export {
+  discoverSkillIndex,
+  expandSkill,
+  readSkillReferenceFile,
+  runSkillScriptFile,
+  createSkillTools,
+  buildProgressiveSkillPromptSection,
+  parseYamlHeaderOnly,
+  lintSkillMetadata,
+  type SkillIndexEntry,
+  type ExpandedSkillResult,
+  type SkillIndexSummary,
+} from "./skills-loader.ts";
 export { ProjectStore, type HarnessProject } from "./projects.ts";
 export {
   UsageTracker,

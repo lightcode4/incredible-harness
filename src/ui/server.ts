@@ -64,18 +64,21 @@ import {
   createNotebookTools,
   createReminderTools,
   createRichMediaTools,
+  createSkillTools,
   createSubagentTool,
   createTaskTool,
   detectDefensiveScanners,
   detectLocalGitHubAuth,
   discoverAgentWorkspaces,
   discoverLocalModelFiles,
+  discoverSkillIndex,
   discoverSlashCommands,
   dismissImportPath,
   detectEcosystemIntegrations,
   downloadGgufModel,
   estimateTokens,
   estimateUsageCostUsd,
+  expandSkill,
   hydrateWorkspaceContext,
   preprocessPromptWithCommandsAndMentions,
   recordRecentWorkspace,
@@ -1922,6 +1925,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           appSettings: nextConfig.appSettings ?? {},
           browserRules: browser.getActuationRules(),
         });
+        return;
+      }
+
+      /* Progressive Disclosure Skill Index (Level 1) & On-Demand Expander (Level 2/3) */
+      if (req.method === "GET" && url.pathname === "/api/skills/index") {
+        const summary = await discoverSkillIndex(workspaceDir, { includeGlobal: true });
+        sendJson(res, 200, summary);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/skills/expand") {
+        const body = await readJsonBody<{ name?: string }>(req);
+        const result = await expandSkill(workspaceDir, body.name ?? "", { includeGlobal: true });
+        sendJson(res, result.found ? 200 : 404, result);
         return;
       }
 
@@ -4726,6 +4743,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const taskTracker = new TaskTracker();
           const tools = new ToolRegistry()
             .registerAll(createMemoryTools(memoryStore))
+            .registerAll(createSkillTools())
             .registerAll(createReminderTools(reminderStore))
             .registerAll(createClaudeAppTools())
             .registerAll(createRichMediaTools())

@@ -1,0 +1,566 @@
+import { execFile } from "node:child_process";
+import { open, readdir, readFile, stat } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import type { ToolDefinition } from "./types.ts";
+
+export interface SkillIndexEntry {
+  name: string;
+  slug: string;
+  description: string;
+  skillDir: string;
+  skillPath: string;
+  scope: "workspace" | "global";
+  sourceRoot: string;
+  hasReferences: boolean;
+  hasScripts: boolean;
+  referenceFiles: string[];
+  scriptFiles: string[];
+  estimatedBodyChars: number;
+  lineCount?: number;
+  warnings: string[];
+}
+
+export interface ExpandedSkillResult {
+  found: boolean;
+  skill?: SkillIndexEntry;
+  body?: string;
+  lineCount?: number;
+  references: Array<{ name: string; bytes: number }>;
+  scripts: Array<{ name: string; bytes: number }>;
+  error?: string;
+}
+
+export interface SkillIndexSummary {
+  skills: SkillIndexEntry[];
+  rootsScanned: string[];
+  indexPromptChars: number;
+  fullBodiesChars: number;
+  estimatedIndexTokens: number;
+  estimatedFullTokens: number;
+  tokenSavingsPercent: number;
+}
+
+const MAX_HEADER_BYTES = 2400;
+const LEAN_SKILL_MAX_LINES = 500;
+
+function isInsideDir(baseDir: string, targetPath: string): boolean {
+  const rel = path.relative(path.resolve(baseDir), path.resolve(targetPath));
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+/**
+ * Parse ONLY the YAML frontmatter header from the first chunk of a SKILL.md file.
+ * Level 1 discovery avoids loading full SKILL.md bodies into memory or prompts.
+ */
+export function parseYamlHeaderOnly(chunk: string): { name?: string; description?: string; hasFrontmatter: boolean } {
+  const m = chunk.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!m?.[1]) return { hasFrontmatter: false };
+  const meta: Record<string, string> = {};
+  const lines = m[1].split(/\r?\n/);
+  let currentKey = "";
+  for (const line of lines) {
+    const kv = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    if (kv?.[1]) {
+      currentKey = kv[1].toLowerCase();
+      const rawVal = (kv[2] ?? "").trim().replace(/^["']|["']$/g, "");
+      meta[currentKey] = rawVal === "|" || rawVal === ">" ? "" : rawVal;
+    } else if (currentKey && /^\s+/.test(line)) {
+      meta[currentKey] = `${meta[currentKey] ?? ""} ${line.trim()}`.trim();
+    }
+  }
+  return {
+    name: meta.name || undefined,
+    description: meta.description || undefined,
+    hasFrontmatter: true,
+  };
+}
+
+/** Lint a skill's description & size against Progressive Disclosure best practices. */
+export function lintSkillMetadata(opts: {
+  name: string;
+  description: string;
+  estimatedBytes: number;
+  lineCount?: number;
+}): string[] {
+  const warnings: string[] = [];
+  const desc = opts.description.trim();
+  if (desc.length < 24) {
+    warnings.push("Description is very short — add trigger scenarios so the agent routes reliably.");
+  } else if (
+    !/\b(use\s+(when|whenever|for|to|if)|when\s+the\s+user|whenever|trigger|asks?\s+(to|for)|mentions?)\b/i.test(desc)
+  ) {
+    warnings.push(
+      'Tip: make description trigger-first (e.g. "... Use whenever the user mentions <topic>.").',
+    );
+  }
+  if (typeof opts.lineCount === "number" && opts.lineCount > LEAN_SKILL_MAX_LINES) {
+    warnings.push(
+      `SKILL.md is ${opts.lineCount} lines (> ${LEAN_SKILL_MAX_LINES}). Move bulky docs into references/.`,
+    );
+  } else if (opts.estimatedBytes > 24_000) {
+    warnings.push("SKILL.md is large (>24 KB) — consider moving reference schemas into references/.");
+  }
+  return warnings;
+}
+
+async function readHeadChunk(filePath: string, maxBytes = MAX_HEADER_BYTES): Promise<string> {
+  const fh = await open(filePath, "r");
+  try {
+    const buf = Buffer.alloc(maxBytes);
+    const { bytesRead } = await fh.read(buf, 0, maxBytes, 0);
+    return buf.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    await fh.close();
+  }
+}
+
+async function listSubdirFiles(dirPath: string): Promise<Array<{ name: string; bytes: number }>> {
+  try {
+    const entries = await readdir(dirPath, { withFileTypes: true });
+    const out: Array<{ name: string; bytes: number }> = [];
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!e.isFile() || e.name.startsWith(".")) continue;
+      const st = await stat(path.join(dirPath, e.name)).catch(() => null);
+      out.push({ name: e.name, bytes: st?.size ?? 0 });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Level 1 — Lightweight Startup Discovery Index.
+ * Scans `.harness/skills`, `.agents/skills`, and `.claude/skills` (workspace + optional global)
+ * reading ONLY YAML `name` and `description` headers so unrelated skills never consume prompt tokens.
+ */
+export async function discoverSkillIndex(
+  workspaceDir: string,
+  options?: { includeGlobal?: boolean; homeDir?: string },
+): Promise<SkillIndexSummary> {
+  const ws = path.resolve(workspaceDir);
+  const home = path.resolve(options?.homeDir ?? os.homedir());
+  const includeGlobal = options?.includeGlobal ?? true;
+
+  const candidateRoots: Array<{ dir: string; scope: "workspace" | "global"; label: string }> = [
+    { dir: path.join(ws, ".harness", "skills"), scope: "workspace", label: ".harness/skills" },
+    { dir: path.join(ws, ".agents", "skills"), scope: "workspace", label: ".agents/skills" },
+    { dir: path.join(ws, ".claude", "skills"), scope: "workspace", label: ".claude/skills" },
+  ];
+  if (includeGlobal) {
+    candidateRoots.push(
+      { dir: path.join(home, ".harness", "skills"), scope: "global", label: "~/.harness/skills" },
+      { dir: path.join(home, ".agents", "skills"), scope: "global", label: "~/.agents/skills" },
+      { dir: path.join(home, ".claude", "skills"), scope: "global", label: "~/.claude/skills" },
+    );
+  }
+
+  const byKey = new Map<string, SkillIndexEntry>();
+  const rootsScanned: string[] = [];
+
+  for (const root of candidateRoots) {
+    let entries;
+    try {
+      entries = await readdir(root.dir, { withFileTypes: true });
+      rootsScanned.push(root.label);
+    } catch {
+      continue;
+    }
+
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!e.isDirectory() || e.name.startsWith(".")) continue;
+      const skillDir = path.join(root.dir, e.name);
+      const skillPath = path.join(skillDir, "SKILL.md");
+      let st;
+      try {
+        st = await stat(skillPath);
+        if (!st.isFile()) continue;
+      } catch {
+        continue;
+      }
+
+      let headChunk = "";
+      try {
+        headChunk = await readHeadChunk(skillPath, MAX_HEADER_BYTES);
+      } catch {
+        continue;
+      }
+
+      const header = parseYamlHeaderOnly(headChunk);
+      const name = (header.name || e.name).trim();
+      const slug = e.name.toLowerCase();
+      const key = name.toLowerCase();
+      if (byKey.has(key)) continue;
+
+      const description =
+        header.description ||
+        headChunk
+          .replace(/^---[\s\S]*?---/, "")
+          .trim()
+          .split(/\r?\n/)[0]
+          ?.replace(/^#+\s*/, "")
+          .slice(0, 140) ||
+        `Skill "${name}"`;
+
+      const [refFiles, scriptFiles] = await Promise.all([
+        listSubdirFiles(path.join(skillDir, "references")),
+        listSubdirFiles(path.join(skillDir, "scripts")),
+      ]);
+
+      const warnings = lintSkillMetadata({
+        name,
+        description,
+        estimatedBytes: st.size,
+      });
+
+      byKey.set(key, {
+        name,
+        slug,
+        description,
+        skillDir,
+        skillPath,
+        scope: root.scope,
+        sourceRoot: root.label,
+        hasReferences: refFiles.length > 0,
+        hasScripts: scriptFiles.length > 0,
+        referenceFiles: refFiles.map((f) => f.name),
+        scriptFiles: scriptFiles.map((f) => f.name),
+        estimatedBodyChars: st.size,
+        warnings,
+      });
+    }
+  }
+
+  const skills = Array.from(byKey.values());
+  const indexSection = buildProgressiveSkillPromptSection(skills);
+  const indexPromptChars = indexSection.length;
+  const fullBodiesChars = skills.reduce((sum, s) => sum + s.estimatedBodyChars, 0);
+  const estimatedIndexTokens = Math.ceil(indexPromptChars / 4);
+  const estimatedFullTokens = Math.ceil(fullBodiesChars / 4);
+  const tokenSavingsPercent =
+    estimatedFullTokens > 0
+      ? Math.max(0, Math.round(((estimatedFullTokens - estimatedIndexTokens) / estimatedFullTokens) * 100))
+      : 0;
+
+  return {
+    skills,
+    rootsScanned,
+    indexPromptChars,
+    fullBodiesChars,
+    estimatedIndexTokens,
+    estimatedFullTokens,
+    tokenSavingsPercent,
+  };
+}
+
+/**
+ * Format the compact Level-1 Discovery Index injected into the system prompt.
+ * Only `name` and one-line `description` appear — full SKILL.md bodies stay on disk until activated.
+ */
+export function buildProgressiveSkillPromptSection(skills: SkillIndexEntry[]): string {
+  if (skills.length === 0) return "";
+  const lines = skills.map((s) => {
+    const badges: string[] = [];
+    if (s.hasReferences) badges.push(`refs:${s.referenceFiles.length}`);
+    if (s.hasScripts) badges.push(`scripts:${s.scriptFiles.length}`);
+    const tag = badges.length ? ` [${badges.join(", ")}]` : "";
+    return `- **${s.name}**${tag}: ${s.description}`;
+  });
+  return [
+    "## Available Skills (Progressive Disclosure — Level 1 Index)",
+    "Only skill names and one-line trigger descriptions are loaded upfront to save context tokens.",
+    "- **Level 2 (Semantic Routing):** When the user's request matches any skill description below, call `expand_skill` (or `activate_skill`) with the skill name to load its full `SKILL.md` workflow before executing.",
+    "- **Level 3 (On-Demand Resources & Composability):** Once expanded, only call `read_skill_reference` for files in `references/` or `run_skill_script` for deterministic scripts in `scripts/` if the current subtask requires them. For multi-domain tasks, activate and chain multiple skills sequentially or via `spawn_subagent`.",
+    "",
+    ...lines,
+  ].join("\n");
+}
+
+/**
+ * Level 2 — Expand a specific skill on demand, returning its full `SKILL.md` body
+ * plus an inventory of available Level-3 `references/` and `scripts/` files.
+ */
+export async function expandSkill(
+  workspaceDir: string,
+  skillName: string,
+  options?: { includeGlobal?: boolean; homeDir?: string },
+): Promise<ExpandedSkillResult> {
+  const query = skillName.trim().toLowerCase();
+  if (!query) {
+    return { found: false, references: [], scripts: [], error: "skill_name is required." };
+  }
+  const index = await discoverSkillIndex(workspaceDir, options);
+  const match =
+    index.skills.find((s) => s.name.toLowerCase() === query || s.slug === query) ??
+    index.skills.find((s) => s.name.toLowerCase().includes(query) || s.slug.includes(query));
+
+  if (!match) {
+    const available = index.skills.map((s) => s.name).join(", ") || "(none installed)";
+    return {
+      found: false,
+      references: [],
+      scripts: [],
+      error: `Skill "${skillName}" not found. Available skills: ${available}`,
+    };
+  }
+
+  const raw = await readFile(match.skillPath, "utf8");
+  const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
+  const lineCount = raw.split(/\r?\n/).length;
+  const [references, scripts] = await Promise.all([
+    listSubdirFiles(path.join(match.skillDir, "references")),
+    listSubdirFiles(path.join(match.skillDir, "scripts")),
+  ]);
+
+  const enrichedSkill: SkillIndexEntry = {
+    ...match,
+    lineCount,
+    warnings: lintSkillMetadata({
+      name: match.name,
+      description: match.description,
+      estimatedBytes: Buffer.byteLength(raw, "utf8"),
+      lineCount,
+    }),
+  };
+
+  return {
+    found: true,
+    skill: enrichedSkill,
+    body,
+    lineCount,
+    references,
+    scripts,
+  };
+}
+
+/**
+ * Level 3 — Read a single reference document inside `<skill>/references/` on demand.
+ */
+export async function readSkillReferenceFile(
+  workspaceDir: string,
+  skillName: string,
+  referenceFile: string,
+  options?: { includeGlobal?: boolean; homeDir?: string },
+): Promise<{ ok: boolean; path?: string; content?: string; error?: string }> {
+  const expanded = await expandSkill(workspaceDir, skillName, options);
+  if (!expanded.found || !expanded.skill) {
+    return { ok: false, error: expanded.error || `Skill "${skillName}" not found.` };
+  }
+  const refsRoot = path.join(expanded.skill.skillDir, "references");
+  const target = path.resolve(refsRoot, referenceFile.trim());
+  if (!isInsideDir(refsRoot, target)) {
+    return { ok: false, error: "Reference file must be inside the skill's references/ directory." };
+  }
+  try {
+    const content = (await readFile(target, "utf8")).slice(0, 40_000);
+    return { ok: true, path: target, content };
+  } catch (err) {
+    const avail = expanded.references.map((r) => r.name).join(", ") || "(none)";
+    return {
+      ok: false,
+      error: `Could not read reference "${referenceFile}" (${err instanceof Error ? err.message : String(err)}). Available: ${avail}`,
+    };
+  }
+}
+
+/**
+ * Level 3 — Execute a deterministic bundled script inside `<skill>/scripts/`
+ * (Python, Bash, Node/Bun, or executable) instead of making the LLM guess math/validation.
+ */
+export async function runSkillScriptFile(
+  workspaceDir: string,
+  skillName: string,
+  scriptName: string,
+  scriptArgs: string[] = [],
+  options?: { includeGlobal?: boolean; homeDir?: string; timeoutMs?: number },
+): Promise<{ ok: boolean; exitCode: number; stdout: string; stderr: string; error?: string }> {
+  const expanded = await expandSkill(workspaceDir, skillName, options);
+  if (!expanded.found || !expanded.skill) {
+    return { ok: false, exitCode: 1, stdout: "", stderr: "", error: expanded.error || `Skill "${skillName}" not found.` };
+  }
+  const scriptsRoot = path.join(expanded.skill.skillDir, "scripts");
+  const target = path.resolve(scriptsRoot, scriptName.trim());
+  if (!isInsideDir(scriptsRoot, target)) {
+    return { ok: false, exitCode: 1, stdout: "", stderr: "", error: "Script must be inside the skill's scripts/ directory." };
+  }
+  try {
+    const st = await stat(target);
+    if (!st.isFile()) {
+      return { ok: false, exitCode: 1, stdout: "", stderr: "", error: `"${scriptName}" is not a file.` };
+    }
+  } catch {
+    const avail = expanded.scripts.map((s) => s.name).join(", ") || "(none)";
+    return { ok: false, exitCode: 1, stdout: "", stderr: "", error: `Script "${scriptName}" not found. Available: ${avail}` };
+  }
+
+  const ext = path.extname(target).toLowerCase();
+  let cmd = target;
+  let argv = scriptArgs;
+  if (ext === ".py") {
+    cmd = "python3";
+    argv = [target, ...scriptArgs];
+  } else if (ext === ".sh" || ext === ".bash") {
+    cmd = "/bin/bash";
+    argv = [target, ...scriptArgs];
+  } else if (ext === ".ts" || ext === ".js" || ext === ".mjs") {
+    cmd = process.execPath;
+    argv = [target, ...scriptArgs];
+  }
+
+  return new Promise((resolve) => {
+    execFile(
+      cmd,
+      argv,
+      {
+        cwd: path.resolve(workspaceDir),
+        timeout: options?.timeoutMs ?? 20_000,
+        maxBuffer: 1024 * 1024,
+      },
+      (err, stdout, stderr) => {
+        const exitCode = err && typeof (err as { code?: unknown }).code === "number"
+          ? ((err as { code: number }).code)
+          : err
+            ? 1
+            : 0;
+        resolve({
+          ok: !err,
+          exitCode,
+          stdout: (stdout || "").slice(0, 24_000),
+          stderr: (stderr || "").slice(0, 8_000),
+          error: err ? err.message : undefined,
+        });
+      },
+    );
+  });
+}
+
+/**
+ * Create the 4 Progressive Disclosure Skill Tools for AgentHarness:
+ *   - `expand_skill` (Level 2: load full SKILL.md on demand)
+ *   - `activate_skill` (Level 2 alias for semantic routing compatibility)
+ *   - `read_skill_reference` (Level 3: load specific file from references/ on demand)
+ *   - `run_skill_script` (Level 3: execute deterministic script in scripts/)
+ */
+export function createSkillTools(
+  options?: { includeGlobal?: boolean; homeDir?: string },
+): ToolDefinition[] {
+  const executeExpand = async (args: { skill_name: string }, ctx: { workspaceDir: string }) => {
+    const res = await expandSkill(ctx.workspaceDir, args.skill_name, options);
+    if (!res.found || !res.skill) {
+      return { content: res.error || `Skill "${args.skill_name}" not found.`, isError: true };
+    }
+    const refSection = res.references.length
+      ? `\n\n### Level-3 References Available (load via \`read_skill_reference\` only if needed)\n${res.references.map((r) => `- \`${r.name}\` (${r.bytes} bytes)`).join("\n")}`
+      : "";
+    const scriptSection = res.scripts.length
+      ? `\n\n### Level-3 Scripts Available (run via \`run_skill_script\` — pass \`["--help"]\` to inspect usage)\n${res.scripts.map((s) => `- \`${s.name}\` (${s.bytes} bytes)`).join("\n")}`
+      : "";
+    return {
+      content: [
+        `# Activated Skill: ${res.skill.name}`,
+        `Source: \`${res.skill.skillPath}\` (${res.lineCount} lines)`,
+        "",
+        res.body || "",
+        refSection,
+        scriptSection,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    };
+  };
+
+  const expandTool: ToolDefinition<{ skill_name: string }> = {
+    name: "expand_skill",
+    description:
+      "Level 2 Progressive Disclosure loader: pulls the full SKILL.md workflow and lists available references/ and scripts/ for a skill matching the user's task.",
+    readOnly: true,
+    parameters: {
+      type: "object",
+      properties: {
+        skill_name: {
+          type: "string",
+          description: "Exact name or slug of the skill from the Level 1 index.",
+        },
+      },
+      required: ["skill_name"],
+    },
+    execute: executeExpand,
+  };
+
+  const activateTool: ToolDefinition<{ skill_name: string }> = {
+    name: "activate_skill",
+    description:
+      "Alias for expand_skill: activates a skill by name and loads its full SKILL.md instructions into active context.",
+    readOnly: true,
+    parameters: expandTool.parameters,
+    execute: executeExpand,
+  };
+
+  const readRefTool: ToolDefinition<{ skill_name: string; reference_file: string }> = {
+    name: "read_skill_reference",
+    description:
+      "Level 3 loader: reads a specific documentation, schema, or template file from an activated skill's references/ subfolder on demand.",
+    readOnly: true,
+    parameters: {
+      type: "object",
+      properties: {
+        skill_name: { type: "string", description: "Skill name or slug." },
+        reference_file: { type: "string", description: "Filename inside the skill's references/ folder." },
+      },
+      required: ["skill_name", "reference_file"],
+    },
+    async execute(args, ctx) {
+      const r = await readSkillReferenceFile(ctx.workspaceDir, args.skill_name, args.reference_file, options);
+      if (!r.ok) return { content: r.error || "Failed to read reference file.", isError: true };
+      return { content: `# Reference: ${args.skill_name}/references/${args.reference_file}\n\n${r.content}` };
+    },
+  };
+
+  const runScriptTool: ToolDefinition<{ skill_name: string; script_name: string; args?: string[] }> = {
+    name: "run_skill_script",
+    description:
+      "Level 3 deterministic executor: runs a Python, Bash, or JS/TS script inside an activated skill's scripts/ folder (pass ['--help'] to inspect options).",
+    readOnly: false,
+    parameters: {
+      type: "object",
+      properties: {
+        skill_name: { type: "string", description: "Skill name or slug." },
+        script_name: { type: "string", description: "Script filename inside the skill's scripts/ folder." },
+        args: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional CLI arguments passed to the script (e.g. ['--help']).",
+        },
+      },
+      required: ["skill_name", "script_name"],
+    },
+    async execute(args, ctx) {
+      const r = await runSkillScriptFile(
+        ctx.workspaceDir,
+        args.skill_name,
+        args.script_name,
+        args.args ?? [],
+        options,
+      );
+      const out = [
+        r.stdout ? `STDOUT:\n${r.stdout}` : "",
+        r.stderr ? `STDERR:\n${r.stderr}` : "",
+        r.error ? `ERROR: ${r.error}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      return {
+        content: out || `Script exited with code ${r.exitCode}`,
+        isError: !r.ok,
+      };
+    },
+  };
+
+  return [
+    expandTool as ToolDefinition,
+    activateTool as ToolDefinition,
+    readRefTool as ToolDefinition,
+    runScriptTool as ToolDefinition,
+  ];
+}

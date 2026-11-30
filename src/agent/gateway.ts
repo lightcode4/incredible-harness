@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import { buildEnrichedSystemPrompt, createMemoryTools, MemoryStore } from "./customization.ts";
+import { createSkillTools } from "./skills-loader.ts";
 import { AgentHarness } from "./harness.ts";
 import { PermissionEngine, PermissionPresets } from "./permissions.ts";
 import { CodebaseIndex, createCodeSearchTool } from "./rag.ts";
@@ -136,6 +137,7 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<{
         const tools = new ToolRegistry()
           .registerAll(createBuiltinTools())
           .registerAll(createMemoryTools(memoryStore))
+          .registerAll(createSkillTools())
           .register(createCodeSearchTool(codeIndex));
 
         const enriched = await buildEnrichedSystemPrompt(

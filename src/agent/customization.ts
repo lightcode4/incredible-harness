@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadHydratedContextSummary } from "./folder-import.ts";
+import { buildProgressiveSkillPromptSection, discoverSkillIndex } from "./skills-loader.ts";
 import type { ToolDefinition } from "./types.ts";
 
 export interface SkillEntry {
@@ -149,32 +150,45 @@ export async function loadCustomSubagents(workspaceDir: string): Promise<CustomS
 }
 
 /**
- * Discovers reusable skills from `.harness/skills/<name>/SKILL.md` and `.claude/skills/<name>/SKILL.md`.
+ * Discovers reusable skills from `.harness/skills/<name>/SKILL.md`,
+ * `.agents/skills/<name>/SKILL.md`, and `.claude/skills/<name>/SKILL.md`.
  */
 export async function loadWorkspaceSkills(workspaceDir: string): Promise<SkillEntry[]> {
-  const skillsDir = path.join(path.resolve(workspaceDir), ".harness", "skills");
+  const root = path.resolve(workspaceDir);
+  const candidateDirs = [
+    path.join(root, ".harness", "skills"),
+    path.join(root, ".agents", "skills"),
+    path.join(root, ".claude", "skills"),
+  ];
+  const seen = new Set<string>();
   const skills: SkillEntry[] = [];
 
-  try {
-    const entries = await readdir(skillsDir, { withFileTypes: true });
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (!entry.isDirectory()) continue;
-      const skillFile = path.join(skillsDir, entry.name, "SKILL.md");
-      try {
-        const raw = await readFile(skillFile, "utf8");
-        const { meta, body } = parseFrontmatter(raw);
-        skills.push({
-          name: meta.name || entry.name,
-          description: meta.description || `Skill "${entry.name}"`,
-          path: skillFile,
-          body,
-        });
-      } catch {
-        // Folder without SKILL.md
+  for (const skillsDir of candidateDirs) {
+    try {
+      const entries = await readdir(skillsDir, { withFileTypes: true });
+      for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+        if (!entry.isDirectory()) continue;
+        const skillFile = path.join(skillsDir, entry.name, "SKILL.md");
+        try {
+          const raw = await readFile(skillFile, "utf8");
+          const { meta, body } = parseFrontmatter(raw);
+          const name = (meta.name || entry.name).trim();
+          const key = name.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          skills.push({
+            name,
+            description: meta.description || `Skill "${entry.name}"`,
+            path: skillFile,
+            body,
+          });
+        } catch {
+          // Folder without SKILL.md
+        }
       }
+    } catch {
+      // Optional skills root
     }
-  } catch {
-    // No .harness/skills directory
   }
 
   return skills;
@@ -294,12 +308,19 @@ export async function buildEnrichedSystemPrompt(
   memories: MemoryItem[];
 }> {
   const memStore = new MemoryStore(workspaceDir);
-  const [rules, skills, memories, hydratedSummary] = await Promise.all([
+  const [rules, skillIndex, memories, hydratedSummary] = await Promise.all([
     loadWorkspaceRules(workspaceDir),
-    loadWorkspaceSkills(workspaceDir),
+    discoverSkillIndex(workspaceDir, { includeGlobal: true }),
     memStore.list(),
     loadHydratedContextSummary(workspaceDir),
   ]);
+  // Lightweight Level-1 SkillEntry projection (body intentionally omitted until Level 2 expand_skill)
+  const skills: SkillEntry[] = skillIndex.skills.map((s) => ({
+    name: s.name,
+    description: s.description,
+    path: s.skillPath,
+    body: "",
+  }));
 
   const sections = [basePrompt];
 
@@ -314,11 +335,8 @@ export async function buildEnrichedSystemPrompt(
     );
   }
 
-  if (skills.length > 0) {
-    sections.push(
-      "\n## Available Workspace Skills\n" +
-        skills.map((s) => `- **${s.name}**: ${s.description}`).join("\n"),
-    );
+  if (skillIndex.skills.length > 0) {
+    sections.push("\n" + buildProgressiveSkillPromptSection(skillIndex.skills));
   }
 
   if (memories.length > 0) {

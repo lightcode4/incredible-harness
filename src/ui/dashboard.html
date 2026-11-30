@@ -4227,6 +4227,19 @@
               </div>
             </div>
 
+            <!-- 3-Level Progressive Disclosure Skill Loader Status -->
+            <div class="card" id="pdSkillBar" style="margin-bottom:12px;padding:10px 14px;display:flex;flex-direction:column;gap:8px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <strong style="font-size:12.5px">Progressive Disclosure</strong>
+                  <span class="tag green" id="pdIndexBadge" style="font-size:10px">Level 1 Index Active</span>
+                  <span id="pdIndexStats" style="font-size:11.5px;color:var(--text-2)">Loading YAML skill headers…</span>
+                </div>
+                <button type="button" class="btn" id="pdToggleInspectBtn" style="padding:3px 10px;font-size:11px">Inspect Index &amp; Linter</button>
+              </div>
+              <div id="pdIndexList" style="display:none;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid var(--border);max-height:240px;overflow-y:auto"></div>
+            </div>
+
             <div id="mpRegistryBar" style="display:none;gap:6px;margin-bottom:12px">
               <input class="inp mono" id="mpRegistryUrl" placeholder="Add custom Marketplace registry JSON URL (https://.../plugins.json)" style="flex:1" />
               <button class="btn primary" id="addMpRegistryBtn">Add Registry</button>
@@ -4967,7 +4980,7 @@
           <option value="healthcare">Healthcare</option>
         </select>
       </div>
-      <input class="inp" id="newSkillDesc" placeholder="Short description of when to use this skill" />
+      <input class="inp" id="newSkillDesc" placeholder="Trigger-first: what it does + 'Use whenever the user mentions ...'" />
       <textarea class="inp" id="newSkillInstr" rows="5" placeholder="Step-by-step instructions for the agent..."></textarea>
       <div id="newSkillMsg" style="font-size:11.5px;color:var(--text-2)"></div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
@@ -11043,7 +11056,45 @@ document.querySelectorAll("[data-gal]").forEach(btn => {
 });
 document.getElementById("galleryFilterInput").oninput = renderGallery;
 
+async function loadProgressiveSkillIndex() {
+  const statsEl = document.getElementById("pdIndexStats");
+  const badgeEl = document.getElementById("pdIndexBadge");
+  const listEl = document.getElementById("pdIndexList");
+  if (!statsEl) return;
+  try {
+    const d = await fetch("/api/skills/index").then(r => r.json());
+    const count = (d.skills || []).length;
+    if (badgeEl) badgeEl.textContent = count + " indexed · " + (d.tokenSavingsPercent || 0) + "% tokens saved";
+    statsEl.textContent = "Level 1 prompt: ~" + (d.estimatedIndexTokens || 0) + " tok vs ~" + (d.estimatedFullTokens || 0) + " tok full · tools: expand_skill, read_skill_reference, run_skill_script";
+    if (listEl) {
+      listEl.innerHTML = (d.skills || []).map(s =>
+        '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:7px 9px;border-radius:8px;background:var(--tray);border:1px solid var(--border)">' +
+          '<div style="min-width:0;flex:1">' +
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+              '<strong style="font-size:12px">' + esc(s.name) + '</strong>' +
+              '<span class="tag" style="font-size:9.5px">' + esc(s.sourceRoot) + '</span>' +
+              (s.hasReferences ? '<span class="tag green" style="font-size:9.5px">refs: ' + s.referenceFiles.length + '</span>' : '') +
+              (s.hasScripts ? '<span class="tag green" style="font-size:9.5px">scripts: ' + s.scriptFiles.length + '</span>' : '') +
+              (s.warnings?.length ? '<span class="tag amber" style="font-size:9.5px" title="' + esc(s.warnings.join(" | ")) + '">Lint tip</span>' : '<span class="tag green" style="font-size:9.5px">Lean ✓</span>') +
+            '</div>' +
+            '<div style="font-size:11.5px;color:var(--text-2);margin-top:2px">' + esc(s.description) + '</div>' +
+            (s.warnings?.length ? '<div style="font-size:10.5px;color:var(--amber);margin-top:2px">' + esc(s.warnings[0]) + '</div>' : '') +
+          '</div>' +
+        '</div>'
+      ).join("") || '<div style="font-size:11.5px;color:var(--text-3)">No installed skills yet — install any skill below to populate the Level 1 index.</div>';
+    }
+  } catch {}
+}
+document.getElementById("pdToggleInspectBtn")?.addEventListener("click", () => {
+  const listEl = document.getElementById("pdIndexList");
+  if (!listEl) return;
+  const open = listEl.style.display === "flex";
+  listEl.style.display = open ? "none" : "flex";
+  if (!open) loadProgressiveSkillIndex();
+});
+
 async function loadStudio() {
+  loadProgressiveSkillIndex();
   const [pr, m, c, st, lsp, gal, mp, ag, ext, eco] = await Promise.all([
     fetch("/api/permissions").then(r => r.json()),
     fetch("/api/mcp").then(r => r.json()),
