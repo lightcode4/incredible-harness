@@ -4127,6 +4127,118 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "POST" && url.pathname === "/api/sessions/bulk-archive") {
+        const body = await readJsonBody<{ ids: string[]; archived?: boolean }>(req);
+        const ids = Array.isArray(body.ids) ? body.ids.map(String).filter(Boolean) : [];
+        const archived = body.archived !== false;
+        const updated: string[] = [];
+        for (const id of ids) {
+          await sessionStore.updateMeta(id, { archived });
+          updated.push(id);
+        }
+        sendJson(res, 200, { ok: true, updated, archived, count: updated.length });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/sessions/bulk-export") {
+        const body = await readJsonBody<{ ids: string[] }>(req);
+        const ids = Array.isArray(body.ids) ? body.ids.map(String).filter(Boolean) : [];
+        const metaMap = await sessionStore.readAllMeta();
+        const sections: string[] = [];
+        let totalMessages = 0;
+        for (const id of ids) {
+          const msgs = await sessionStore.loadMessages(id);
+          totalMessages += msgs.length;
+          const title = metaMap[id]?.title || id;
+          const rendered = msgs
+            .map((m) =>
+              m.role === "user"
+                ? `### User\n\n${m.content}`
+                : m.role === "assistant"
+                  ? `### Assistant\n\n${m.content}`
+                  : `#### Tool: \`${m.toolName || "tool"}\`\n\n\`\`\`\n${(m.content || "").slice(0, 1200)}\n\`\`\``,
+            )
+            .join("\n\n");
+          sections.push(`# ${title}\n\n_Session ID: \`${id}\` · ${msgs.length} messages_\n\n${rendered || "_No messages_"}`);
+        }
+        const markdown = sections.join("\n\n---\n\n");
+        sendJson(res, 200, {
+          ok: true,
+          sessionCount: ids.length,
+          messageCount: totalMessages,
+          filename: `lightcode4-sessions-${ids.length}.md`,
+          markdown,
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/sessions/bulk-forward") {
+        const body = await readJsonBody<{
+          ids: string[];
+          target: "new_session" | "team" | "project";
+          projectId?: string;
+          note?: string;
+          mode?: "chat" | "code";
+        }>(req);
+        const ids = Array.isArray(body.ids) ? body.ids.map(String).filter(Boolean) : [];
+        if (ids.length === 0) {
+          sendJson(res, 400, { ok: false, error: "Select at least one session." });
+          return;
+        }
+        const metaMap = await sessionStore.readAllMeta();
+        if (body.target === "project") {
+          if (!body.projectId) {
+            sendJson(res, 400, { ok: false, error: "projectId is required" });
+            return;
+          }
+          for (const id of ids) {
+            await sessionStore.updateMeta(id, { projectId: body.projectId });
+            await projectStore.attachSession(body.projectId, id);
+          }
+          sendJson(res, 200, { ok: true, target: "project", projectId: body.projectId, count: ids.length });
+          return;
+        }
+
+        const digests: string[] = [];
+        for (const id of ids) {
+          const msgs = await sessionStore.loadMessages(id);
+          const title = metaMap[id]?.title || id;
+          const tail = msgs
+            .filter((m) => m.role === "user" || m.role === "assistant")
+            .slice(-6)
+            .map((m) => `**${m.role === "user" ? "User" : "Assistant"}:** ${(m.content || "").slice(0, 600)}`)
+            .join("\n");
+          digests.push(`## Forwarded: ${title}\n${tail || "(empty)"}`);
+        }
+        const combinedBody = [body.note?.trim() ? `**Note:** ${body.note.trim()}` : "", ...digests]
+          .filter(Boolean)
+          .join("\n\n---\n\n");
+
+        if (body.target === "team") {
+          const teamData = await teamStore.getState();
+          const author = teamData.members[0]?.id || "owner";
+          await teamStore.postMessage({
+            authorId: author,
+            body: `Forwarded ${ids.length} session(s):\n\n${combinedBody.slice(0, 3500)}`,
+          });
+          sendJson(res, 200, { ok: true, target: "team", count: ids.length });
+          return;
+        }
+
+        // Default: forward into a fresh combined session
+        const newId = `fwd_${randomUUID().slice(0, 6)}`;
+        const title = ids.length === 1 ? `Fwd: ${metaMap[ids[0]!]?.title || ids[0]}` : `Forwarded (${ids.length} sessions)`;
+        await sessionStore.init(newId, { forwardedFrom: ids });
+        await sessionStore.updateMeta(newId, { title, mode: body.mode ?? "code" });
+        await sessionStore.appendMessage(newId, {
+          role: "user",
+          content: combinedBody,
+          timestamp: Date.now(),
+        });
+        sendJson(res, 200, { ok: true, target: "new_session", sessionId: newId, title, count: ids.length });
+        return;
+      }
+
       if (req.method === "DELETE" && url.pathname.startsWith("/api/sessions/")) {
         const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
         await sessionStore.delete(id);

@@ -174,17 +174,21 @@
   .sb-thread {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 9px;
+    gap: 5px;
+    padding: 6px 8px;
     border-radius: 7px;
+    border: 1px solid transparent;
     font-size: 12px;
     color: var(--text-2);
     cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
   }
   .sb-thread:hover, .sb-thread.active { background: var(--hover); color: var(--text); }
-  .sb-thread span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sb-thread button { opacity: 0; border: none; background: transparent; color: var(--text-3); cursor: pointer; padding: 3px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; outline: none; transition: color .12s, background .12s, opacity .12s; }
-  .sb-thread:hover button { opacity: 1; }
+  .sb-thread span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sb-thread .pin-ic { flex: 0 0 auto; color: var(--amber); font-size: 11px; }
+  .sb-thread button { display: none; flex-shrink: 0; border: none; background: transparent; color: var(--text-3); cursor: pointer; padding: 2px; border-radius: 5px; align-items: center; justify-content: center; outline: none; transition: color .12s, background .12s; }
+  .sb-thread:hover button { display: inline-flex; }
   .sb-thread button:hover { color: var(--accent); background: var(--surface); }
   .sb-thread button.sb-del:hover { color: var(--red); }
   .sb-thread button svg { width: 13px; height: 13px; display: block; }
@@ -2826,6 +2830,59 @@
 .st-wn-hash { font-family: var(--mono); font-size: 11px; color: var(--accent); flex-shrink: 0; }
 .st-wn-msg { color: var(--text); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-wn-date { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); flex-shrink: 0; }
+
+/* Press-and-Hold Session Multi-Select Highlight & Action Bar */
+.sb-thread.is-selected {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface)) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--text) !important;
+}
+.sb-thread.is-holding {
+  transform: scale(0.985);
+  transition: transform 0.14s ease;
+}
+.sb-bulk-wrap {
+  display: none;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  margin: 0 4px 6px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+}
+.sb-bulk-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+.sb-bulk-actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.sb-bulk-act {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 5px 2px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--tray);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 9.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+}
+.sb-bulk-act:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
+.sb-bulk-act:disabled { opacity: 0.42; cursor: not-allowed; }
+.sb-bulk-act.is-danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, transparent); }
+.sb-bulk-act svg { width: 12px; height: 12px; }
 @media (max-width: 720px) {
   .st-modal { flex-direction: column; height: 90vh; }
   .st-nav { width: 100%; flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); padding: 10px; }
@@ -2923,16 +2980,37 @@
     <div class="sb-sec">
       <span id="savedChatsHeading">Sessions</span>
       <div style="display:flex;align-items:center;gap:4px">
-        <button class="btn" id="sessionMultiToggleBtn" type="button" style="padding:1px 6px;font-size:10px;border-radius:6px" title="Multi-select sessions to delete">Select</button>
+        <button class="btn" id="sessionArchivedFilterBtn" type="button" style="display:none;padding:1px 6px;font-size:10px;border-radius:6px" title="View archived sessions">Archived</button>
+        <button class="btn" id="sessionMultiToggleBtn" type="button" style="padding:1px 6px;font-size:10px;border-radius:6px" title="Select sessions (or press &amp; hold any session)">Select</button>
         <button class="ic-btn" id="refreshHistoryBtn" style="width:20px;height:20px" title="Refresh history">
           <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
         </button>
       </div>
     </div>
-    <div id="sessionBulkBar" style="display:none;padding:0 4px 6px;gap:5px;align-items:center;justify-content:space-between">
-      <button class="btn" id="sessionSelectAllBtn" type="button" style="padding:2px 7px;font-size:10.5px">All</button>
-      <button class="btn danger" id="sessionBulkDeleteBtn" type="button" style="padding:2px 8px;font-size:10.5px;flex:1" disabled>Delete (0)</button>
-      <button class="btn" id="sessionBulkCancelBtn" type="button" style="padding:2px 7px;font-size:10.5px">Done</button>
+    <div id="sessionBulkBar" class="sb-bulk-wrap">
+      <div class="sb-bulk-top">
+        <button class="btn" id="sessionSelectAllBtn" type="button" style="padding:2px 7px;font-size:10px">All</button>
+        <span id="sessionSelectedCount" style="font-size:10.5px;font-weight:600;color:var(--text-2)">0 selected</span>
+        <button class="btn" id="sessionBulkCancelBtn" type="button" style="padding:2px 7px;font-size:10px">Done</button>
+      </div>
+      <div class="sb-bulk-actions">
+        <button class="sb-bulk-act is-danger" id="sessionBulkDeleteBtn" type="button" disabled title="Delete selected sessions">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+          <span>Delete</span>
+        </button>
+        <button class="sb-bulk-act" id="sessionBulkArchiveBtn" type="button" disabled title="Archive selected sessions">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
+          <span id="sessionBulkArchiveLbl">Archive</span>
+        </button>
+        <button class="sb-bulk-act" id="sessionBulkShareBtn" type="button" disabled title="Share or export selected sessions">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <span>Share</span>
+        </button>
+        <button class="sb-bulk-act" id="sessionBulkForwardBtn" type="button" disabled title="Forward selected sessions to a new chat, Team, or Project">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg>
+          <span>Forward</span>
+        </button>
+      </div>
     </div>
     <div style="padding:0 4px 4px">
       <input class="inp" id="sessionSearchInput" placeholder="Search what was said..." style="width:100%;padding:5px 8px;font-size:11.5px" />
@@ -4423,6 +4501,44 @@
 
   <!-- Command Palette -->
   <div class="modal-bg" id="palBg"><div class="modal"><input class="inp" id="palInput" placeholder="Jump to view or action..." style="width:100%;border:none;border-bottom:1px solid var(--border);border-radius:0;padding:14px 16px;font-size:14px" /><div id="palList" style="padding:8px;max-height:300px;overflow:auto"></div></div></div>
+
+  <!-- Share Selected Sessions Modal -->
+  <div class="modal-bg" id="sessionShareBg"><div class="modal" style="padding:18px 20px;width:540px;max-width:94vw;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong style="font-size:15.5px" id="sessionShareTitle">Share Sessions</strong>
+      <button class="ic-btn" id="sessionShareCloseBtn" type="button" onclick="document.getElementById('sessionShareBg').classList.remove('open')">✕</button>
+    </div>
+    <div id="sessionShareMeta" style="font-size:12px;color:var(--text-2)"></div>
+    <textarea class="inp mono" id="sessionSharePreview" rows="9" readonly style="width:100%;font-size:11px;line-height:1.45"></textarea>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+      <button type="button" class="btn" id="sessionShareCopyBtn">Copy Markdown</button>
+      <button type="button" class="btn primary" id="sessionShareDownloadBtn">Download .md</button>
+      <button type="button" class="btn" id="sessionShareNativeBtn" style="display:none">Share…</button>
+    </div>
+  </div></div>
+
+  <!-- Forward Selected Sessions Modal -->
+  <div class="modal-bg" id="sessionForwardBg"><div class="modal" style="padding:18px 20px;width:460px;max-width:94vw;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong style="font-size:15.5px" id="sessionForwardTitle">Forward Sessions</strong>
+      <button class="ic-btn" type="button" onclick="document.getElementById('sessionForwardBg').classList.remove('open')">✕</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <label style="font-size:11.5px;color:var(--text-2);font-weight:600">Destination</label>
+      <select class="inp" id="sessionForwardTarget">
+        <option value="new_session">New Combined Chat Session</option>
+        <option value="team">Team &amp; People Shared Feed</option>
+        <option value="project">Assign to a Project</option>
+      </select>
+      <select class="inp" id="sessionForwardProject" style="display:none"></select>
+      <input class="inp" id="sessionForwardNote" placeholder="Optional handoff note (e.g. 'Pick up from step 3')" />
+    </div>
+    <div id="sessionForwardMsg" style="font-size:11.5px;color:var(--text-2)"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button type="button" class="btn" onclick="document.getElementById('sessionForwardBg').classList.remove('open')">Cancel</button>
+      <button type="button" class="btn primary" id="sessionForwardConfirmBtn">Forward Now</button>
+    </div>
+  </div></div>
 
   <!-- Sleek Multi-Section Settings Modal (General · Browser · Appearance) -->
   <div class="modal-bg" id="appSettingsBg">
@@ -6264,20 +6380,36 @@ const ACT_RETRY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 const ACT_SPEAK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
 
 let sessionMultiMode = false;
+let sessionShowArchived = false;
 let selectedSessionIds = new Set();
 let visibleSessionIds = [];
+let sessionHoldTimer = null;
+let holdTriggeredSid = null;
+let lastSharePayload = { markdown: "", filename: "lightcode4-sessions.md" };
+
+window.addEventListener("pointerup", () => {
+  if (holdTriggeredSid) {
+    setTimeout(() => { holdTriggeredSid = null; }, 60);
+  }
+});
 
 function updateSessionBulkBar() {
   const bar = document.getElementById("sessionBulkBar");
   const delBtn = document.getElementById("sessionBulkDeleteBtn");
+  const arcBtn = document.getElementById("sessionBulkArchiveBtn");
+  const arcLbl = document.getElementById("sessionBulkArchiveLbl");
+  const shrBtn = document.getElementById("sessionBulkShareBtn");
+  const fwdBtn = document.getElementById("sessionBulkForwardBtn");
+  const cntEl = document.getElementById("sessionSelectedCount");
   const togBtn = document.getElementById("sessionMultiToggleBtn");
   const allBtn = document.getElementById("sessionSelectAllBtn");
+  const n = selectedSessionIds.size;
+
   if (bar) bar.style.display = sessionMultiMode ? "flex" : "none";
   if (togBtn) togBtn.classList.toggle("active", sessionMultiMode);
-  if (delBtn) {
-    delBtn.textContent = "Delete (" + selectedSessionIds.size + ")";
-    delBtn.disabled = selectedSessionIds.size === 0;
-  }
+  if (cntEl) cntEl.textContent = n + " selected";
+  [delBtn, arcBtn, shrBtn, fwdBtn].forEach(b => { if (b) b.disabled = n === 0; });
+  if (arcLbl) arcLbl.textContent = sessionShowArchived ? "Unarchive" : "Archive";
   if (allBtn) {
     const allSelected = visibleSessionIds.length > 0 && visibleSessionIds.every(id => selectedSessionIds.has(id));
     allBtn.textContent = allSelected ? "None" : "All";
@@ -6287,8 +6419,58 @@ function updateSessionBulkBar() {
 window.toggleSessionSelect = (id) => {
   if (selectedSessionIds.has(id)) selectedSessionIds.delete(id);
   else selectedSessionIds.add(id);
+  updateSessionBulkBar();
   loadSavedHistory();
 };
+
+window.enterSessionSelectWith = (id) => {
+  sessionMultiMode = true;
+  selectedSessionIds.add(id);
+  updateSessionBulkBar();
+  loadSavedHistory();
+};
+
+window.onSessionPointerDown = (ev, id, el) => {
+  if (sessionMultiMode || ev.button !== 0) return;
+  if (ev.target?.closest?.("button")) return;
+  clearTimeout(sessionHoldTimer);
+  el?.classList?.add("is-holding");
+  sessionHoldTimer = setTimeout(() => {
+    el?.classList?.remove("is-holding");
+    holdTriggeredSid = id;
+    window.enterSessionSelectWith(id);
+  }, 380);
+};
+
+window.cancelSessionHold = (el) => {
+  clearTimeout(sessionHoldTimer);
+  sessionHoldTimer = null;
+  el?.classList?.remove("is-holding");
+};
+
+window.onSessionRowClick = (ev, id) => {
+  if (holdTriggeredSid && holdTriggeredSid === id) {
+    holdTriggeredSid = null;
+    ev.preventDefault();
+    ev.stopPropagation();
+    return;
+  }
+  holdTriggeredSid = null;
+  if (sessionMultiMode || ev.shiftKey) {
+    sessionMultiMode = true;
+    window.toggleSessionSelect(id);
+    return;
+  }
+  window.openSavedInTab(id);
+};
+
+document.getElementById("sessionArchivedFilterBtn")?.addEventListener("click", () => {
+  sessionShowArchived = !sessionShowArchived;
+  selectedSessionIds.clear();
+  document.getElementById("sessionArchivedFilterBtn")?.classList.toggle("active", sessionShowArchived);
+  updateSessionBulkBar();
+  loadSavedHistory();
+});
 
 document.getElementById("sessionMultiToggleBtn")?.addEventListener("click", () => {
   sessionMultiMode = !sessionMultiMode;
@@ -6309,6 +6491,8 @@ document.getElementById("sessionSelectAllBtn")?.addEventListener("click", () => 
   updateSessionBulkBar();
   loadSavedHistory();
 });
+
+// 1. Bulk Delete
 document.getElementById("sessionBulkDeleteBtn")?.addEventListener("click", async () => {
   const ids = Array.from(selectedSessionIds);
   if (!ids.length) return;
@@ -6338,6 +6522,112 @@ document.getElementById("sessionBulkDeleteBtn")?.addEventListener("click", async
   }
 });
 
+// 2. Bulk Archive / Unarchive
+document.getElementById("sessionBulkArchiveBtn")?.addEventListener("click", async () => {
+  const ids = Array.from(selectedSessionIds);
+  if (!ids.length) return;
+  const targetArchive = !sessionShowArchived;
+  const r = await fetch("/api/sessions/bulk-archive", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids, archived: targetArchive }),
+  }).then(x => x.json());
+  if (r.ok) {
+    selectedSessionIds.clear();
+    sessionMultiMode = false;
+    updateSessionBulkBar();
+    loadSavedHistory();
+  }
+});
+
+// 3. Bulk Share (Copy Markdown, Download .md, or Native Share)
+document.getElementById("sessionBulkShareBtn")?.addEventListener("click", async () => {
+  const ids = Array.from(selectedSessionIds);
+  if (!ids.length) return;
+  const r = await fetch("/api/sessions/bulk-export", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  }).then(x => x.json());
+  if (!r.ok) return;
+  lastSharePayload = { markdown: r.markdown || "", filename: r.filename || "lightcode4-sessions.md" };
+  document.getElementById("sessionShareTitle").textContent = "Share " + r.sessionCount + " Session" + (r.sessionCount === 1 ? "" : "s");
+  document.getElementById("sessionShareMeta").textContent = r.sessionCount + " session(s) · " + r.messageCount + " message(s) packaged as clean Markdown.";
+  document.getElementById("sessionSharePreview").value = lastSharePayload.markdown;
+  const natBtn = document.getElementById("sessionShareNativeBtn");
+  if (natBtn) natBtn.style.display = typeof navigator.share === "function" ? "inline-flex" : "none";
+  document.getElementById("sessionShareBg").classList.add("open");
+});
+
+document.getElementById("sessionShareCopyBtn")?.addEventListener("click", async (e) => {
+  try { await navigator.clipboard.writeText(lastSharePayload.markdown); } catch {}
+  const btn = e.currentTarget;
+  btn.textContent = "Copied ✓";
+  setTimeout(() => { btn.textContent = "Copy Markdown"; }, 1600);
+});
+document.getElementById("sessionShareDownloadBtn")?.addEventListener("click", () => {
+  const blob = new Blob([lastSharePayload.markdown], { type: "text/markdown" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = lastSharePayload.filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+});
+document.getElementById("sessionShareNativeBtn")?.addEventListener("click", async () => {
+  if (typeof navigator.share === "function") {
+    try { await navigator.share({ title: lastSharePayload.filename, text: lastSharePayload.markdown.slice(0, 8000) }); } catch {}
+  }
+});
+
+// 4. Bulk Forward (New Chat Session / Team & People / Project)
+document.getElementById("sessionBulkForwardBtn")?.addEventListener("click", async () => {
+  const ids = Array.from(selectedSessionIds);
+  if (!ids.length) return;
+  document.getElementById("sessionForwardTitle").textContent = "Forward " + ids.length + " Session" + (ids.length === 1 ? "" : "s");
+  document.getElementById("sessionForwardMsg").textContent = "";
+  document.getElementById("sessionForwardNote").value = "";
+  document.getElementById("sessionForwardTarget").value = "new_session";
+  const projSel = document.getElementById("sessionForwardProject");
+  if (projSel) {
+    projSel.style.display = "none";
+    const pr = await fetch("/api/projects").then(x => x.json()).catch(() => ({ projects: [] }));
+    projSel.innerHTML = (pr.projects || []).map(p => '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>').join("") || '<option value="">No projects yet</option>';
+  }
+  document.getElementById("sessionForwardBg").classList.add("open");
+});
+document.getElementById("sessionForwardTarget")?.addEventListener("change", e => {
+  const projSel = document.getElementById("sessionForwardProject");
+  if (projSel) projSel.style.display = e.target.value === "project" ? "block" : "none";
+});
+document.getElementById("sessionForwardConfirmBtn")?.addEventListener("click", async () => {
+  const ids = Array.from(selectedSessionIds);
+  if (!ids.length) return;
+  const target = document.getElementById("sessionForwardTarget").value;
+  const projectId = document.getElementById("sessionForwardProject")?.value || undefined;
+  const note = document.getElementById("sessionForwardNote").value.trim();
+  const msg = document.getElementById("sessionForwardMsg");
+  const r = await fetch("/api/sessions/bulk-forward", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids, target, projectId, note, mode: state.workspaceMode }),
+  }).then(x => x.json());
+  if (!r.ok) {
+    msg.style.color = "var(--red)";
+    msg.textContent = r.error || "Forward failed.";
+    return;
+  }
+  document.getElementById("sessionForwardBg").classList.remove("open");
+  selectedSessionIds.clear();
+  sessionMultiMode = false;
+  updateSessionBulkBar();
+  await loadSavedHistory();
+  if (r.target === "new_session" && r.sessionId) {
+    window.openSavedInTab(r.sessionId);
+  } else if (r.target === "team") {
+    switchView("team");
+  }
+});
+
 async function loadSavedHistory() {
   const q = (document.getElementById("sessionSearchInput")?.value || "").trim();
   const list = document.getElementById("savedChatsList");
@@ -6354,11 +6644,18 @@ async function loadSavedHistory() {
   }
 
   const d = await fetch("/api/sessions").then(r => r.json());
-  const sessions = (d.sessions || []).filter(s => {
+  const modeMatching = (d.sessions || []).filter(s => {
     const modeMatch = (s.mode || "code") === state.workspaceMode;
     const projMatch = !state.activeProjectId || s.projectId === state.activeProjectId;
     return modeMatch && projMatch;
   });
+  const archivedCount = modeMatching.filter(s => s.archived).length;
+  const arcFilterBtn = document.getElementById("sessionArchivedFilterBtn");
+  if (arcFilterBtn) {
+    arcFilterBtn.style.display = (archivedCount > 0 || sessionShowArchived) ? "inline-flex" : "none";
+    arcFilterBtn.textContent = sessionShowArchived ? "Active" : ("Archived (" + archivedCount + ")");
+  }
+  const sessions = modeMatching.filter(s => Boolean(s.archived) === sessionShowArchived);
   const shown = sessions.slice(0, 40);
   visibleSessionIds = shown.map(s => s.sessionId);
   updateSessionBulkBar();
@@ -6366,21 +6663,21 @@ async function loadSavedHistory() {
   list.innerHTML = shown.map(s => {
     const checked = selectedSessionIds.has(s.sessionId);
     if (sessionMultiMode) {
-      return '<div class="sb-thread ' + (checked ? "active" : "") + '" onclick="toggleSessionSelect(' + jarg(s.sessionId) + ')">' +
+      return '<div class="sb-thread ' + (checked ? "is-selected" : "") + '" data-sid="' + esc(s.sessionId) + '" onclick="onSessionRowClick(event,' + jarg(s.sessionId) + ')">' +
         '<input type="checkbox" ' + (checked ? "checked" : "") + ' style="accent-color:var(--accent);flex-shrink:0;pointer-events:none" />' +
         '<span title="' + esc(s.title || s.sessionId) + '">' + esc(s.title || s.sessionId) + '</span>' +
       '</div>';
     }
-    return '<div class="sb-thread ' + (s.sessionId === state.activeTabId ? "active" : "") + '" onclick="openSavedInTab(' + jarg(s.sessionId) + ')">' +
+    return '<div class="sb-thread ' + (s.sessionId === state.activeTabId ? "active" : "") + '" data-sid="' + esc(s.sessionId) + '" onpointerdown="onSessionPointerDown(event,' + jarg(s.sessionId) + ',this)" onpointerup="cancelSessionHold(this)" onpointerleave="cancelSessionHold(this)" onpointercancel="cancelSessionHold(this)" onclick="onSessionRowClick(event,' + jarg(s.sessionId) + ')">' +
       statusMarkHtml(s.sessionId) +
       (s.pinned ? '<span class="pin-ic" title="Pinned">★</span>' : '') +
-      '<span title="' + esc(s.title || s.sessionId) + '">' + esc(s.title || s.sessionId) + '</span>' +
+      '<span title="Click to open · Hold to select">' + esc(s.title || s.sessionId) + '</span>' +
       '<button title="' + (s.pinned ? "Unpin" : "Pin to top") + '" style="' + (s.pinned ? "color:var(--amber)" : "") + '" onclick="event.stopPropagation();togglePinSession(' + jarg(s.sessionId) + ',' + (!s.pinned) + ')">' + (s.pinned ? ACT_STAR_FILL_SVG : ACT_STAR_SVG) + '</button>' +
       '<button title="Rename" onclick="event.stopPropagation();renameSession(' + jarg(s.sessionId) + ',' + jarg(s.title || s.sessionId) + ')">' + ACT_EDIT_SVG + '</button>' +
       '<button title="Fork branch" onclick="event.stopPropagation();forkSaved(' + jarg(s.sessionId) + ')">' + ACT_FORK_SVG + '</button>' +
       '<button class="sb-del" title="Delete session" onclick="event.stopPropagation();deleteSession(' + jarg(s.sessionId) + ',' + jarg(s.title || s.sessionId) + ')">' + ACT_TRASH_SVG + '</button>' +
     '</div>';
-  }).join("") || '<div style="padding:6px 10px;font-size:11.5px;color:var(--text-3)">No ' + (state.workspaceMode === "chat" ? "chats" : "sessions") + ' yet</div>';
+  }).join("") || '<div style="padding:6px 10px;font-size:11.5px;color:var(--text-3)">No ' + (sessionShowArchived ? "archived " : "") + (state.workspaceMode === "chat" ? "chats" : "sessions") + ' yet</div>';
 }
 
 window.deleteSession = async (id, title) => {

@@ -17,6 +17,7 @@ export interface SessionSummary {
   updatedAt: number;
   title?: string;
   pinned?: boolean;
+  archived?: boolean;
   mode?: "chat" | "code";
   projectId?: string;
 }
@@ -24,6 +25,7 @@ export interface SessionSummary {
 export interface SessionMetaRecord {
   title?: string;
   pinned?: boolean;
+  archived?: boolean;
   mode?: "chat" | "code";
   projectId?: string;
 }
@@ -214,14 +216,18 @@ export class SessionStore {
         let updatedAt = 0;
         let firstUserSnippet = "";
         for (const line of lines) {
-          const parsed = JSON.parse(line) as SessionEntry;
-          if (parsed.type === "message") {
-            messageCount++;
-            if (!firstUserSnippet && parsed.message?.role === "user" && parsed.message.content) {
-              firstUserSnippet = parsed.message.content.trim().slice(0, 42);
+          try {
+            const parsed = JSON.parse(line) as SessionEntry;
+            if (parsed.type === "message") {
+              messageCount++;
+              if (!firstUserSnippet && parsed.message?.role === "user" && parsed.message.content) {
+                firstUserSnippet = parsed.message.content.trim().slice(0, 42);
+              }
             }
+            if (parsed.timestamp > updatedAt) updatedAt = parsed.timestamp;
+          } catch {
+            // Skip truncated trailing crash line
           }
-          if (parsed.timestamp > updatedAt) updatedAt = parsed.timestamp;
         }
         const meta = metaMap[sessionId];
         summaries.push({
@@ -230,6 +236,7 @@ export class SessionStore {
           updatedAt,
           title: meta?.title || firstUserSnippet || sessionId,
           pinned: Boolean(meta?.pinned),
+          archived: Boolean(meta?.archived),
           mode: meta?.mode ?? "code",
           projectId: meta?.projectId,
         });
