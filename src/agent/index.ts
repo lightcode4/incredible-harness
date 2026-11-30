@@ -55,6 +55,18 @@ export {
   type RepoSymbolSummary,
   type ContextHydrationReport,
 } from "./folder-import.ts";
+export {
+  BUILT_IN_MENTION_PROVIDERS,
+  discoverSlashCommands,
+  expandSlashCommand,
+  resolveAtMentions,
+  preprocessPromptWithCommandsAndMentions,
+  type SlashCommandDef,
+  type MentionProviderInfo,
+  type ResolvedContextBlock,
+  type PromptPreprocessResult,
+  type MentionResolverHooks,
+} from "./command-context.ts";
 export { ProjectStore, type HarnessProject } from "./projects.ts";
 export {
   UsageTracker,

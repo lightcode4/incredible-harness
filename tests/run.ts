@@ -65,11 +65,13 @@ import {
   createTaskTool,
   discoverAgentWorkspaces,
   discoverLocalModelFiles,
+  discoverSlashCommands,
   detectDefensiveScanners,
   detectEcosystemIntegrations,
   downloadGgufModel,
   hydrateWorkspaceContext,
   isNoisyWorkspacePath,
+  preprocessPromptWithCommandsAndMentions,
   extractQuantization,
   searchHuggingFaceGguf,
   listHuggingFaceRepoFiles,
@@ -2775,6 +2777,53 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(enriched.systemPrompt).toContain("Context Hydration Blueprint");
           expect(enriched.systemPrompt).toContain("computeScore");
           expect(enriched.rules.some((r) => r.name === ".cursorrules")).toBe(true);
+        },
+      );
+    });
+
+    test("Slash Command Router (/) and Context Mention Resolver (@) expand markdown templates and inject <context> blocks", async () => {
+      await withTempWorkspace(
+        {
+          ".harness/commands/brag.md":
+            "---\ndescription: Summarize git wins\n---\nWrite a brag report using @git.\nFocus: $ARGUMENTS\n",
+          "src/engine.ts": "export function runPipeline(x: number): number { return x * 2; }\n",
+          "STATE.md": "# STATE\n## Active Step\n- [/] Testing mentions\n",
+          "lightcode4.md": "# Rules\nKeep tests fast.\n",
+        },
+        async (dir) => {
+          await runWorkspaceCommand(dir, "git init -b main");
+          await runWorkspaceCommand(dir, 'git config user.email "test@example.com"');
+          await runWorkspaceCommand(dir, 'git config user.name "Test"');
+          await runWorkspaceCommand(dir, 'git add -A && git commit -m "feat: add runPipeline"');
+
+          const cmds = await discoverSlashCommands(dir);
+          expect(cmds.some((c) => c.name === "brag")).toBe(true);
+
+          // /brag chains into @git automatically
+          const bragRes = await preprocessPromptWithCommandsAndMentions("/brag Q4 release", dir);
+          expect(bragRes.matchedCommand?.name).toBe("brag");
+          expect(bragRes.resolvedContexts.some((c) => c.source === "git:git")).toBe(true);
+          expect(bragRes.finalPrompt).toContain("feat: add runPipeline");
+          expect(bragRes.finalPrompt).toContain("Focus: Q4 release");
+
+          // Multi-mention resolution (@file, @folder/, @state, @rules, @symbol, @https://, ignoring emails)
+          const multi = await preprocessPromptWithCommandsAndMentions(
+            "Check @src/engine.ts @src/ @state @rules @runPipeline @https://docs.example.com and email a@b.com",
+            dir,
+            {
+              fetchImpl: (async () =>
+                new Response("<html><body><h1>API</h1><p>Works great</p></body></html>", { status: 200 })) as typeof fetch,
+            },
+          );
+          const sources = multi.resolvedContexts.map((c) => c.source);
+          expect(sources.includes("src/engine.ts")).toBe(true);
+          expect(sources.includes("src/")).toBe(true);
+          expect(sources.includes("STATE.md")).toBe(true);
+          expect(sources.includes("workspace-rules")).toBe(true);
+          expect(sources.some((s) => s.includes("runPipeline"))).toBe(true);
+          expect(sources.includes("https://docs.example.com")).toBe(true);
+          expect(multi.finalPrompt).toContain('<context source="src/engine.ts">');
+          expect(multi.finalPrompt).toContain("Works great");
         },
       );
     });

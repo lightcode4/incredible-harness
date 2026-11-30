@@ -36,6 +36,7 @@ import {
   loadHarnessConfig,
   loadWorkspaceRules,
   loadWorkspaceSkills,
+  preprocessPromptWithCommandsAndMentions,
   probeLocalServers,
   resolveCuratedOrUrl,
   startAgentGateway,
@@ -630,8 +631,16 @@ async function runChat(flags: CliFlags): Promise<void> {
         continue;
       }
 
+      const pre = await preprocessPromptWithCommandsAndMentions(line, flags.workspace);
+      if (pre.matchedCommand) {
+        console.log(ansi.dim(`  [/${pre.matchedCommand.name}] expanded from ${pre.matchedCommand.sourcePath}`));
+      }
+      if (pre.resolvedContexts.length > 0) {
+        console.log(ansi.dim(`  [@context] attached ${pre.resolvedContexts.map((c) => c.source).join(", ")}`));
+      }
+
       process.stdout.write(`\n${ansi.bold(ansi.green("agent>"))} `);
-      for await (const event of harness.stream(line)) {
+      for await (const event of harness.stream(pre.finalPrompt)) {
         if (event.type === "text_delta") {
           process.stdout.write(event.text);
         } else if (event.type === "checkpoint_created") {

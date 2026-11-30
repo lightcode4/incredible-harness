@@ -11,6 +11,7 @@ import {
   AutomationEngine,
   BackgroundProcessManager,
   BrowserController,
+  BUILT_IN_MENTION_PROVIDERS,
   CURATED_GGUF_MODELS,
   CheckpointManager,
   CodebaseIndex,
@@ -69,12 +70,14 @@ import {
   detectLocalGitHubAuth,
   discoverAgentWorkspaces,
   discoverLocalModelFiles,
+  discoverSlashCommands,
   dismissImportPath,
   detectEcosystemIntegrations,
   downloadGgufModel,
   estimateTokens,
   estimateUsageCostUsd,
   hydrateWorkspaceContext,
+  preprocessPromptWithCommandsAndMentions,
   recordRecentWorkspace,
   extractOfficeDocument,
   extractPdfPages,
@@ -1919,6 +1922,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           appSettings: nextConfig.appSettings ?? {},
           browserRules: browser.getActuationRules(),
         });
+        return;
+      }
+
+      /* Slash Commands (.harness/commands & .claude/commands) + @-Mention Providers */
+      if (req.method === "GET" && url.pathname === "/api/commands") {
+        const commands = await discoverSlashCommands(workspaceDir);
+        sendJson(res, 200, { commands, mentions: BUILT_IN_MENTION_PROVIDERS });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/commands/preview") {
+        const body = await readJsonBody<{ prompt?: string }>(req);
+        const pre = await preprocessPromptWithCommandsAndMentions(body.prompt ?? "", workspaceDir);
+        sendJson(res, 200, pre);
         return;
       }
 
@@ -4887,7 +4904,45 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           activeHarness = harness;
           if (body.sessionId) await harness.resume();
 
-          for await (const ev of harness.stream(body.prompt, {
+          // Run Slash Command Router (/) + Context Mention Resolver (@) before sending to LLM
+          const preprocessed = await preprocessPromptWithCommandsAndMentions(
+            body.prompt,
+            sessionWorkspaceDir,
+            {
+              getBrowserContext: () => {
+                const snap = browser.getState();
+                const diag = browser.getDiagnostics();
+                return `URL: ${snap.url}\nTitle: ${snap.title}\nConsole Errors: ${diag.consoleErrors.length}\nPage Errors: ${diag.pageErrors.length}\nFailed HTTP: ${diag.failedRequests.length}`;
+              },
+              getGitHubContext: async () => {
+                const st = await githubAuth.getStatus();
+                if (!st.connected || !st.user) return "Not signed into GitHub.";
+                const repos = await githubAuth.listRepos(8);
+                return `GitHub User: @${st.user.login} (${st.user.name})\nRecent Repos:\n${repos.repos.map((r) => `- ${r.fullName} (${r.defaultBranch})`).join("\n")}`;
+              },
+              getMcpContext: (serverName) => {
+                const servers = config.mcpServers ?? [];
+                const matched = serverName
+                  ? servers.filter((s) => s.name.toLowerCase() === serverName.toLowerCase())
+                  : servers;
+                if (!matched.length) return "No matching MCP server configured.";
+                return matched.map((s) => `MCP ${s.name}: ${s.command} ${(s.args ?? []).join(" ")}`).join("\n");
+              },
+            },
+          );
+          if (preprocessed.matchedCommand || preprocessed.resolvedContexts.length > 0) {
+            pushActivity({
+              kind: "session",
+              title: preprocessed.matchedCommand
+                ? `Expanded /${preprocessed.matchedCommand.name}`
+                : `Injected ${preprocessed.resolvedContexts.length} @context block(s)`,
+              detail: preprocessed.resolvedContexts.map((c) => c.source).join(", ") || preprocessed.matchedCommand?.sourcePath,
+              status: "ok",
+              sessionId,
+            });
+          }
+
+          for await (const ev of harness.stream(preprocessed.finalPrompt, {
             signal: controller.signal,
             attachments: processedAttachments,
           })) {

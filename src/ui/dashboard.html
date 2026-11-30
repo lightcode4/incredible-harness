@@ -7774,10 +7774,18 @@ async function rewindAndEdit(msgIdx) {
   inp.focus();
 }
 
-/* Composer Slash Commands (/clear, /plan, /compact, /cost, /model, /review, /init, /export, /help) */
-const SLASH_CMDS = [
-  { cmd: "/plan", desc: "Switch to Plan Mode (read-only checklist before editing)" },
+/* Composer Slash Commands (/clear, /plan, /compact, /brag, /review, /fix, /test, ...) + Dynamic .harness/commands/*.md */
+const BUILTIN_SLASH_CMDS = [
+  { cmd: "/plan ", desc: "Switch to Plan Mode (read-only checklist before editing)" },
+  { cmd: "/brag ", desc: "Summarize recent git commits into an impact status report" },
   { cmd: "/review", desc: "Code review current git diff for bugs & security issues" },
+  { cmd: "/fix ", desc: "Diagnose root cause, apply minimal fix, and verify with tests" },
+  { cmd: "/test ", desc: "Write edge-case unit & integration tests" },
+  { cmd: "/refactor ", desc: "Refactor for clarity & modularity while keeping behavior" },
+  { cmd: "/security ", desc: "Defensive security review (OWASP, injection, secrets)" },
+  { cmd: "/changelog ", desc: "Generate Keep-a-Changelog release notes from git log" },
+  { cmd: "/doc ", desc: "Write concise docs, comments & runnable examples" },
+  { cmd: "/explain ", desc: "Explain code architecture, data flow & trade-offs" },
   { cmd: "/init", desc: "Scan workspace and generate HARNESS.md project instructions" },
   { cmd: "/compact", desc: "Manually compact conversation context now" },
   { cmd: "/cost", desc: "Open Cost, Cache & Token Meter" },
@@ -7786,6 +7794,44 @@ const SLASH_CMDS = [
   { cmd: "/clear", desc: "Clear messages in the current thread tab" },
   { cmd: "/help", desc: "Show keyboard shortcuts & slash commands" },
 ];
+let dynamicSlashCmds = [];
+let dynamicMentionProviders = [
+  { trigger: "@git", description: "Git status, branch & last 12 commits", kind: "git" },
+  { trigger: "@diff", description: "Uncommitted & staged git diff", kind: "git" },
+  { trigger: "@commit", description: "Recent git commit log", kind: "git" },
+  { trigger: "@state", description: "Live STATE.md & .harness/task.md progress", kind: "state" },
+  { trigger: "@rules", description: "Project rules (lightcode4.md / AGENTS.md / CLAUDE.md)", kind: "rules" },
+  { trigger: "@repo", description: "Hydrated repo map (.harness/repo-map.md)", kind: "rules" },
+  { trigger: "@browser", description: "Active Built-in Browser URL, title & errors", kind: "tool" },
+  { trigger: "@github", description: "Connected GitHub account & repos", kind: "tool" },
+  { trigger: "@https://", description: "Fetch live web page / docs URL into context", kind: "web" },
+];
+async function loadDynamicCommands() {
+  try {
+    const r = await fetch("/api/commands").then(x => x.json());
+    if (Array.isArray(r.commands)) {
+      dynamicSlashCmds = r.commands.map(c => ({
+        cmd: "/" + c.name + " ",
+        desc: c.description || ("Template: " + c.name),
+        fromTemplate: true,
+      }));
+    }
+    if (Array.isArray(r.mentions) && r.mentions.length) {
+      dynamicMentionProviders = r.mentions;
+    }
+  } catch {}
+}
+function getAllSlashCmds() {
+  const seen = new Set();
+  const merged = [];
+  for (const c of [...dynamicSlashCmds, ...BUILTIN_SLASH_CMDS]) {
+    const k = c.cmd.trim().toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    merged.push(c);
+  }
+  return merged;
+}
 
 function exportCurrentChatMd() {
   const tab = activeTab();
@@ -7892,10 +7938,10 @@ async function handleSlashCommand(raw) {
 const slashMenuEl = document.getElementById("slashMenu");
 document.getElementById("promptInput").addEventListener("input", async e => {
   const val = e.target.value;
-  // 1. Slash command autocomplete (/plan, /review, ...)
-  if (val.startsWith("/") && !val.includes("\n")) {
-    const q = val.toLowerCase();
-    const matches = SLASH_CMDS.filter(c => c.cmd.toLowerCase().startsWith(q));
+  // 1. Slash command autocomplete (/brag, /plan, /review, /fix, custom .harness/commands/*.md)
+  if (val.startsWith("/") && !val.includes("\n") && !val.includes(" ")) {
+    const q = val.slice(1).toLowerCase();
+    const matches = getAllSlashCmds().filter(c => c.cmd.slice(1).toLowerCase().includes(q)).slice(0, 12);
     if (matches.length) {
       slashMenuEl.innerHTML = matches.map(c =>
         '<div class="slash-opt" data-c="' + esc(c.cmd) + '"><code>' + esc(c.cmd.trim()) + '</code><span style="color:var(--text-2);font-size:11.5px">' + esc(c.desc) + '</span></div>'
@@ -7913,27 +7959,30 @@ document.getElementById("promptInput").addEventListener("input", async e => {
       return;
     }
   }
-  // 2. @-mention file picker (type @filename to attach a workspace file!)
+  // 2. @-mention context palette (@git, @diff, @state, @rules, @repo, @browser, @github, @https://, @workspace files)
   const atMatch = val.match(/(?:^|\s)@([^\s@]*)$/);
-  if (atMatch && state.workspaceMode === "code") {
-    if (state.files.length === 0) await loadFiles();
+  if (atMatch) {
+    if (state.workspaceMode === "code" && state.files.length === 0) await loadFiles();
     const q = (atMatch[1] || "").toLowerCase();
-    const hits = state.files.filter(f => f.toLowerCase().includes(q)).slice(0, 10);
+    const providerHits = dynamicMentionProviders
+      .filter(p => p.trigger.slice(1).toLowerCase().includes(q) || (p.description || "").toLowerCase().includes(q))
+      .slice(0, 6)
+      .map(p => ({ trigger: p.trigger, desc: p.description, kind: "provider" }));
+    const fileHits = state.workspaceMode === "code"
+      ? state.files.filter(f => f.toLowerCase().includes(q)).slice(0, 8).map(f => ({ trigger: "@" + f, desc: "Inject file context", kind: "file" }))
+      : [];
+    const hits = [...providerHits, ...fileHits].slice(0, 12);
     if (hits.length) {
-      slashMenuEl.innerHTML = hits.map(f =>
-        '<div class="slash-opt" data-file="' + esc(f) + '"><code>@' + esc(f) + '</code><span style="color:var(--text-3);font-size:11px">Attach file</span></div>'
+      slashMenuEl.innerHTML = hits.map(h =>
+        '<div class="slash-opt" data-trigger="' + esc(h.trigger) + '"><code>' + esc(h.trigger) + '</code><span style="color:var(--text-3);font-size:11px">' + esc(h.desc) + '</span></div>'
       ).join("");
       slashMenuEl.querySelectorAll(".slash-opt").forEach(el => {
-        el.onclick = async () => {
-          const rel = el.dataset.file;
+        el.onclick = () => {
+          const trig = el.dataset.trigger;
           const inp = document.getElementById("promptInput");
-          inp.value = inp.value.replace(/@[^\s@]*$/, "").trimEnd();
+          const suffix = trig === "@https://" ? "" : " ";
+          inp.value = inp.value.replace(/@[^\s@]*$/, trig + suffix);
           slashMenuEl.classList.remove("open");
-          const d = await fetch("/api/file?path=" + encodeURIComponent(rel)).then(r => r.json());
-          if (!d.error) {
-            state.attachments.push({ kind: "text", mimeType: "text/plain", dataBase64: "", textContent: String(d.content || "").slice(0, 40_000), name: rel });
-            renderAttachments();
-          }
           inp.focus();
         };
       });
@@ -14083,6 +14132,7 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
 applyWorkspaceMode(state.workspaceMode);
 window.hydrateAppSettingsFromServer && window.hydrateAppSettingsFromServer();
 window.checkCrashRecovery && window.checkCrashRecovery();
+loadDynamicCommands();
 renderTabs();
 renderActiveThread();
 initStatus();

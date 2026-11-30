@@ -10,6 +10,12 @@ readme = "README.md"
 requires-python = ">=3.9"
 dependencies = []
 
+[project.optional-dependencies]
+repl = ["prompt_toolkit>=3.0"]
+
+[project.scripts]
+lightcode4-repl = "lightcode4.repl:main"
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["lightcode4*"]
