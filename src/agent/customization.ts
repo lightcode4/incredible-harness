@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { loadHydratedContextSummary } from "./folder-import.ts";
 import type { ToolDefinition } from "./types.ts";
 
 export interface SkillEntry {
@@ -43,7 +44,14 @@ export async function loadWorkspaceRules(workspaceDir: string): Promise<RuleEntr
   const root = path.resolve(workspaceDir);
   const rules: RuleEntry[] = [];
 
-  for (const rootFile of ["lightcode4.md", "CLAUDE.md", "AGENTS.md", "HARNESS.md"]) {
+  for (const rootFile of [
+    "lightcode4.md",
+    "CLAUDE.md",
+    "AGENTS.md",
+    "HARNESS.md",
+    ".cursorrules",
+    ".github/copilot-instructions.md",
+  ]) {
     const abs = path.join(root, rootFile);
     try {
       const content = (await readFile(abs, "utf8")).trim();
@@ -286,13 +294,18 @@ export async function buildEnrichedSystemPrompt(
   memories: MemoryItem[];
 }> {
   const memStore = new MemoryStore(workspaceDir);
-  const [rules, skills, memories] = await Promise.all([
+  const [rules, skills, memories, hydratedSummary] = await Promise.all([
     loadWorkspaceRules(workspaceDir),
     loadWorkspaceSkills(workspaceDir),
     memStore.list(),
+    loadHydratedContextSummary(workspaceDir),
   ]);
 
   const sections = [basePrompt];
+
+  if (hydratedSummary) {
+    sections.push("\n" + hydratedSummary);
+  }
 
   if (rules.length > 0) {
     sections.push(

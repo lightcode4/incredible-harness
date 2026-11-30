@@ -11,6 +11,8 @@ release/
 .harness/workspace-state.db-shm
 .harness/task.md
 .harness/plan.md
+.harness/context-hydration.json
+.harness/repo-map.md
 STATE.md
 STATE.md.tmp.*
 local-benchmark-report.html

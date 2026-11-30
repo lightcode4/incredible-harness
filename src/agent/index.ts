@@ -38,6 +38,23 @@ export {
   type WorkspaceDbMappingRow,
   type CrashRecoveryReport,
 } from "./crash-memory.ts";
+export {
+  discoverAgentWorkspaces,
+  hydrateWorkspaceContext,
+  loadHydratedContextSummary,
+  decodeClaudeProjectDir,
+  isNoisyWorkspacePath,
+  dismissImportPath,
+  loadDismissedImportPaths,
+  recordRecentWorkspace,
+  type DiscoverySource,
+  type DiscoveredWorkspace,
+  type DiscoveryResult,
+  type HydratedInstructionFile,
+  type HydratedManifest,
+  type RepoSymbolSummary,
+  type ContextHydrationReport,
+} from "./folder-import.ts";
 export { ProjectStore, type HarnessProject } from "./projects.ts";
 export {
   UsageTracker,

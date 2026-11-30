@@ -63,10 +63,13 @@ import {
   createSpy,
   createSubagentTool,
   createTaskTool,
+  discoverAgentWorkspaces,
   discoverLocalModelFiles,
   detectDefensiveScanners,
   detectEcosystemIntegrations,
   downloadGgufModel,
+  hydrateWorkspaceContext,
+  isNoisyWorkspacePath,
   extractQuantization,
   searchHuggingFaceGguf,
   listHuggingFaceRepoFiles,
@@ -2686,6 +2689,94 @@ export async function runAllTests(filter?: string): Promise<number> {
           cm.close();
         }
       });
+    });
+
+    test("Folder Import Wizard auto-discovers agent workspaces, filters noise, flags missing folders, and hydrates repo context", async () => {
+      await withTempWorkspace(
+        {
+          "Projects/alpha-app/AGENTS.md": "# Alpha Rules\nUse strict TypeScript.\n",
+          "Projects/alpha-app/.cursorrules": "Always keep functions pure.\n",
+          "Projects/alpha-app/README.md": "# Alpha App\nDemo project.\n",
+          "Projects/alpha-app/package.json": JSON.stringify({
+            name: "alpha-app",
+            scripts: { dev: "vite", build: "tsc && vite build", test: "vitest" },
+            dependencies: { react: "^19.0.0" },
+            devDependencies: { typescript: "^5.8.0", vite: "^6.0.0" },
+          }),
+          "Projects/alpha-app/src/math.ts":
+            'import { clamp } from "./util";\nexport function computeScore(a: number, b: number): number { return clamp(a + b); }\nexport class ScoreEngine {}\n',
+          "Projects/alpha-app/src/helper.py":
+            "import math\ndef calc_ratio(x, y):\n    return x / y\nclass RatioService:\n    pass\n",
+        },
+        async (fakeHome) => {
+          const alphaDir = path.join(fakeHome, "Projects", "alpha-app");
+          const movedDir = path.join(fakeHome, "Projects", "moved-old-repo");
+
+          // Verify noisy path filtering
+          expect(isNoisyWorkspacePath(fakeHome, fakeHome)).toBe(true);
+          expect(isNoisyWorkspacePath("/private/var/folders/xx/T/tmp-proj", fakeHome)).toBe(true);
+          expect(isNoisyWorkspacePath(path.join(fakeHome, ".claude-mem", "observer"), fakeHome)).toBe(true);
+          expect(isNoisyWorkspacePath(alphaDir, fakeHome)).toBe(false);
+
+          // Seed simulated Claude registry entries: 1 active, 1 missing/moved, 1 noisy temp path
+          const { mkdir: mkdirFs } = await import("node:fs/promises");
+          const claudeBase = path.join(fakeHome, ".claude", "projects");
+          await mkdirFs(path.join(claudeBase, "active-alpha"), { recursive: true });
+          await writeFile(
+            path.join(claudeBase, "active-alpha", "t1.jsonl"),
+            JSON.stringify({ cwd: alphaDir, type: "user" }) + "\n",
+            "utf8",
+          );
+          await mkdirFs(path.join(claudeBase, "moved-repo"), { recursive: true });
+          await writeFile(
+            path.join(claudeBase, "moved-repo", "t1.jsonl"),
+            JSON.stringify({ cwd: movedDir, type: "user" }) + "\n",
+            "utf8",
+          );
+          await mkdirFs(path.join(claudeBase, "noisy-temp"), { recursive: true });
+          await writeFile(
+            path.join(claudeBase, "noisy-temp", "t1.jsonl"),
+            JSON.stringify({ cwd: "/private/var/folders/ab/T/scratch-junk", type: "user" }) + "\n",
+            "utf8",
+          );
+
+          await runWorkspaceCommand(alphaDir, "git init -b main");
+          await runWorkspaceCommand(alphaDir, 'git config user.email "test@example.com"');
+          await runWorkspaceCommand(alphaDir, 'git config user.name "Test"');
+          await runWorkspaceCommand(alphaDir, 'git add -A && git commit -m "feat: initial alpha"');
+
+          const disc = await discoverAgentWorkspaces({
+            homeDir: fakeHome,
+            dismissedFilePath: path.join(fakeHome, ".dismissed.json"),
+            recentFilePath: path.join(fakeHome, ".recent.json"),
+          });
+          expect(disc.filteredNoiseCount >= 1).toBe(true);
+          const foundAlpha = disc.projects.find((p) => p.path === alphaDir);
+          expect(Boolean(foundAlpha)).toBe(true);
+          expect(foundAlpha?.sources.includes("claude")).toBe(true);
+          expect(foundAlpha?.markers.includes("AGENTS.md")).toBe(true);
+          expect(foundAlpha?.gitBranch).toBe("main");
+          expect(disc.missing.some((m) => m.path === movedDir && m.exists === false)).toBe(true);
+
+          // Run Context Hydration & Ingestion Pipeline
+          const hyd = await hydrateWorkspaceContext(alphaDir, { persist: true, generateRules: true });
+          expect(hyd.detectedStack.includes("TypeScript")).toBe(true);
+          expect(hyd.detectedStack.includes("React")).toBe(true);
+          expect(hyd.commands.test).toBe("vitest");
+          expect(hyd.instructions.some((i) => i.relativePath === "AGENTS.md")).toBe(true);
+          expect(hyd.instructions.some((i) => i.relativePath === ".cursorrules")).toBe(true);
+          expect(hyd.symbolFiles.some((sf) => sf.exports.some((e) => e.includes("computeScore")))).toBe(true);
+          expect(hyd.symbolFiles.some((sf) => sf.exports.some((e) => e.includes("calc_ratio")))).toBe(true);
+          expect(hyd.git.recentCommits[0]?.subject).toBe("feat: initial alpha");
+          expect(hyd.hasLightCodeRules).toBe(true);
+
+          // Verify buildEnrichedSystemPrompt automatically injects hydrated blueprint + .cursorrules
+          const enriched = await buildEnrichedSystemPrompt("Base", alphaDir);
+          expect(enriched.systemPrompt).toContain("Context Hydration Blueprint");
+          expect(enriched.systemPrompt).toContain("computeScore");
+          expect(enriched.rules.some((r) => r.name === ".cursorrules")).toBe(true);
+        },
+      );
     });
   });
 

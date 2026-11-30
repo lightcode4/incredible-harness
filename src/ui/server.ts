@@ -67,11 +67,15 @@ import {
   createTaskTool,
   detectDefensiveScanners,
   detectLocalGitHubAuth,
+  discoverAgentWorkspaces,
   discoverLocalModelFiles,
+  dismissImportPath,
   detectEcosystemIntegrations,
   downloadGgufModel,
   estimateTokens,
   estimateUsageCostUsd,
+  hydrateWorkspaceContext,
+  recordRecentWorkspace,
   extractOfficeDocument,
   extractPdfPages,
   fetchMarketplaceCatalog,
@@ -684,6 +688,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     await prWatcher.load();
     terminal.switchWorkspace(workspaceDir);
     browser.setWorkspace(workspaceDir);
+    void recordRecentWorkspace(workspaceDir).catch(() => {});
+    void hydrateWorkspaceContext(workspaceDir, { persist: true }).catch(() => {});
     return workspaceDir;
   };
 
@@ -1913,6 +1919,84 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           appSettings: nextConfig.appSettings ?? {},
           browserRules: browser.getActuationRules(),
         });
+        return;
+      }
+
+      /* Brownfield Folder Auto-Discovery, Context Hydration & Import Wizard APIs */
+      if (req.method === "GET" && url.pathname === "/api/import/discover") {
+        const includeDismissed = url.searchParams.get("includeDismissed") === "1";
+        const result = await discoverAgentWorkspaces({ includeDismissed });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/import/hydrate") {
+        const body = await readJsonBody<{ dir?: string; persist?: boolean; generateRules?: boolean }>(req);
+        const dir = (body.dir ?? "").trim().replace(/^~(?=\/|$)/, os.homedir());
+        if (!dir) {
+          sendJson(res, 400, { ok: false, error: "dir is required" });
+          return;
+        }
+        try {
+          const info = await stat(path.resolve(dir));
+          if (!info.isDirectory()) {
+            sendJson(res, 400, { ok: false, error: "Path is not a directory" });
+            return;
+          }
+          const report = await hydrateWorkspaceContext(dir, {
+            persist: body.persist === true,
+            generateRules: body.generateRules === true,
+          });
+          sendJson(res, 200, { ok: true, report });
+        } catch (err) {
+          sendJson(res, 404, { ok: false, error: err instanceof Error ? err.message : "Folder not found" });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/import/confirm") {
+        const body = await readJsonBody<{ dir?: string; generateRules?: boolean; relinkFrom?: string }>(req);
+        const dir = (body.dir ?? "").trim().replace(/^~(?=\/|$)/, os.homedir());
+        if (!dir) {
+          sendJson(res, 400, { ok: false, error: "dir is required" });
+          return;
+        }
+        try {
+          const report = await hydrateWorkspaceContext(dir, {
+            persist: true,
+            generateRules: body.generateRules === true,
+          });
+          const active = await switchWorkspace(dir);
+          if (body.relinkFrom?.trim()) {
+            await dismissImportPath(body.relinkFrom.trim()).catch(() => {});
+          }
+          void codeIndex.rebuild().catch(() => {});
+          pushActivity({
+            kind: "session",
+            title: `Imported & hydrated ${report.projectName}`,
+            detail: `${report.fileCount} files · ${report.totalSymbols} symbols · ${report.instructions.length} rule file(s)`,
+            status: "ok",
+          });
+          sendJson(res, 200, {
+            ok: true,
+            workspaceDir: active,
+            folderName: path.basename(active),
+            report,
+          });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/import/dismiss") {
+        const body = await readJsonBody<{ dir?: string }>(req);
+        if (!body.dir?.trim()) {
+          sendJson(res, 400, { ok: false, error: "dir is required" });
+          return;
+        }
+        const list = await dismissImportPath(body.dir.trim());
+        sendJson(res, 200, { ok: true, dismissedCount: list.length });
         return;
       }
 

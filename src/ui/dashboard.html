@@ -2913,7 +2913,10 @@
 
     <div class="sb-sec">
       <span>Projects</span>
-      <button class="ic-btn" id="newProjectBtn" style="width:20px;height:20px" title="Create new Project with shared files & instructions">+</button>
+      <div style="display:flex;align-items:center;gap:4px">
+        <button class="btn" id="openImportWizardSbBtn" type="button" style="padding:1px 6px;font-size:10px;border-radius:6px" title="Auto-discover & import folders from Claude, Codex, Cursor, Antigravity">Import</button>
+        <button class="ic-btn" id="newProjectBtn" style="width:20px;height:20px" title="Create new Project with shared files & instructions">+</button>
+      </div>
     </div>
     <div id="projectsList" style="display:flex;flex-direction:column;gap:1px;max-height:110px;overflow-y:auto"></div>
 
@@ -4976,7 +4979,10 @@
 
   <!-- Workspace Switcher -->
   <div class="modal-bg" id="wsBg"><div class="modal" style="padding:16px">
-    <div style="font-weight:600;font-size:15px;margin-bottom:4px">Switch Workspace Folder</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px">
+      <div style="font-weight:600;font-size:15px">Switch Workspace Folder</div>
+      <button class="btn primary" id="openImportWizardWsBtn" type="button" style="padding:4px 10px;font-size:11.5px">Auto-Discover &amp; Import Wizard</button>
+    </div>
     <div style="font-size:11.5px;color:var(--text-3);margin-bottom:10px">Reads and edits stay strictly inside the active folder (and any connected folders below).</div>
     <div style="display:flex;gap:8px;margin-bottom:10px"><input class="inp mono" id="wsInput" style="flex:1" placeholder="/path/to/project" /><button class="btn" id="wsBrowseBtn" type="button" title="Choose a folder">Browse…</button><button class="btn primary" id="wsGoBtn">Open</button></div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px">
@@ -4987,6 +4993,98 @@
     <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3);margin-bottom:6px">Recent Workspaces</div>
     <div id="recentWs" style="display:flex;flex-direction:column;gap:4px"></div>
   </div></div>
+
+  <!-- Brownfield Folder Auto-Discovery & Context Hydration Import Wizard -->
+  <div class="modal-bg" id="importWizardBg">
+    <div class="modal" style="padding:20px 22px;width:760px;max-width:95vw;max-height:86vh;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+        <div>
+          <strong style="font-size:18px;font-weight:650;letter-spacing:-0.02em;display:block">Import Folder Wizard</strong>
+          <div style="font-size:12px;color:var(--text-2);margin-top:3px">Auto-discovers previous Claude, Codex, Cursor &amp; Antigravity folders, filters noisy paths, handles moved folders, and hydrates full repo context.</div>
+        </div>
+        <button class="ic-btn" type="button" onclick="document.getElementById('importWizardBg').classList.remove('open')">✕</button>
+      </div>
+
+      <!-- STEP 1: AUTO-DISCOVERY -->
+      <div id="iwStep1" style="display:flex;flex-direction:column;gap:10px;min-height:0;flex:1">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <input class="inp" id="iwSearchInput" placeholder="Filter discovered projects by name, path, or marker..." style="flex:1;min-width:200px" />
+          <button class="btn" id="iwRescanBtn" type="button">Rescan</button>
+          <button class="btn primary" id="iwBrowseAnyBtn" type="button">Browse Folder…</button>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <div class="st-seg" id="iwSourceFilter" style="padding:2px">
+            <button type="button" class="active" data-src="all" style="padding:4px 10px;font-size:11.5px">All</button>
+            <button type="button" data-src="claude" style="padding:4px 10px;font-size:11.5px">Claude</button>
+            <button type="button" data-src="codex" style="padding:4px 10px;font-size:11.5px">Codex</button>
+            <button type="button" data-src="cursor" style="padding:4px 10px;font-size:11.5px">Cursor</button>
+            <button type="button" data-src="antigravity" style="padding:4px 10px;font-size:11.5px">Antigravity</button>
+            <button type="button" data-src="markers" style="padding:4px 10px;font-size:11.5px">Markers</button>
+          </div>
+          <span id="iwScanSummary" style="font-size:11px;color:var(--text-3)">Scanning registries…</span>
+        </div>
+        <div id="iwProjectsList" style="display:flex;flex-direction:column;gap:7px;overflow-y:auto;max-height:360px;padding-right:2px"></div>
+        <details id="iwMissingWrap" style="display:none;border:1px solid var(--border);border-radius:10px;padding:8px 12px;background:var(--surface)">
+          <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--amber);user-select:none">
+            <span id="iwMissingTitle">Missing or Moved Folders (0)</span>
+          </summary>
+          <div id="iwMissingList" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:150px;overflow-y:auto"></div>
+        </details>
+      </div>
+
+      <!-- STEP 2: CONTEXT HYDRATION PREVIEW -->
+      <div id="iwStep2" style="display:none;flex-direction:column;gap:10px;min-height:0;flex:1;overflow-y:auto">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 13px;border-radius:11px;background:var(--surface);border:1px solid var(--border)">
+          <div style="min-width:0">
+            <strong id="iwHydrateName" style="font-size:14.5px;display:block">Project</strong>
+            <div id="iwHydratePath" style="font-family:var(--mono);font-size:11px;color:var(--text-3);word-break:break-all"></div>
+          </div>
+          <div id="iwHydrateStackTags" style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end"></div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div class="card" style="padding:11px 13px">
+            <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);margin-bottom:6px">Cross-Agent Instructions</div>
+            <div id="iwHydrateRules" style="font-size:12px;color:var(--text-2);display:flex;flex-direction:column;gap:4px"></div>
+          </div>
+          <div class="card" style="padding:11px 13px">
+            <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);margin-bottom:6px">Detected Commands &amp; Manifests</div>
+            <div id="iwHydrateManifests" style="font-size:12px;color:var(--text-2);display:flex;flex-direction:column;gap:4px"></div>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1.15fr 1fr;gap:10px">
+          <div class="card" style="padding:11px 13px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <span style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)">Repo Map (Tree &amp; Symbols)</span>
+              <span class="tag" id="iwHydrateStats" style="font-size:10px">0 files</span>
+            </div>
+            <pre id="iwHydrateTree" style="margin:0;max-height:150px;overflow:auto;font-family:var(--mono);font-size:10.5px;line-height:1.45;color:var(--text-2);white-space:pre-wrap"></pre>
+          </div>
+          <div class="card" style="padding:11px 13px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <span style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)">Recent Git Activity</span>
+              <span class="tag" id="iwHydrateGitBadge" style="font-size:10px">git</span>
+            </div>
+            <div id="iwHydrateCommits" style="max-height:150px;overflow:auto;display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--text-2)"></div>
+          </div>
+        </div>
+
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);padding:8px 11px;border-radius:9px;background:var(--surface);border:1px solid var(--border);cursor:pointer">
+          <input type="checkbox" id="iwGenRulesChk" style="accent-color:var(--accent)" />
+          <span id="iwGenRulesLabel">Generate <code>lightcode4.md</code> from discovered cross-agent instructions &amp; manifest commands</span>
+        </label>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:4px">
+          <button type="button" class="btn" id="iwBackBtn">← Back to Discovered Projects</button>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span id="iwConfirmStatus" style="font-size:11.5px;color:var(--text-2)"></span>
+            <button type="button" class="btn primary" id="iwConfirmImportBtn">Import &amp; Open Workspace</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Built-in Hard Drive Browser Modal (Zero osascript XPC errors!) -->
   <div class="modal-bg" id="fsBrowserBg"><div class="modal" style="padding:16px 18px;width:580px;max-width:94vw">
@@ -11271,6 +11369,7 @@ const palCmds = [
   { l: "About LightCode⁴ & Check for Updates", k: "A", run: () => window.openAppSettings("about") },
   { l: "Hooks, Rules, MCP & Services", k: "R", run: () => switchView("studio") },
   { l: "Switch Workspace Folder", k: "W", run: openWsModal },
+  { l: "Import Folder Wizard (Auto-Discover Agent Projects)", k: "I", run: () => window.openImportWizard && window.openImportWizard() },
   { l: "Keyboard Shortcuts Cheat Sheet", k: "?", run: () => document.getElementById("helpBg").classList.add("open") },
   { l: "Toggle Light / Dark Theme", k: "D", run: () => window.toggleLightDarkTheme && window.toggleLightDarkTheme() },
 ];
@@ -13397,9 +13496,9 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
   });
   document.getElementById("stChangeDownloadDirBtn")?.addEventListener("click", async () => {
     await openFsBrowser({
-      mode: "folder",
+      kind: "folder",
       title: "Select Built-in Browser Download Folder",
-      onPick: async (pickedDir) => {
+      onSelect: async (pickedDir) => {
         appSettings.browserDownloadDir = pickedDir;
         syncSettingsUi();
         persistAppSettings();
@@ -13720,6 +13819,236 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
     const rep = await window.checkCrashRecovery();
     btn.textContent = rep?.needsRecovery ? "Recovery Ready!" : "All Clean ✓";
     setTimeout(() => { btn.textContent = "Check Recovery"; }, 1800);
+  });
+
+  /* Brownfield Folder Import Wizard (Auto-Discovery + Missing/Moved Handling + Context Hydration) */
+  let iwDiscoveryData = null;
+  let iwSelectedSource = "all";
+  let iwSelectedDir = "";
+  let iwRelinkFrom = "";
+
+  function fmtRelTime(ms) {
+    if (!ms) return "";
+    const diff = Math.max(0, Date.now() - ms);
+    const mins = Math.floor(diff / 60000);
+    if (mins < 2) return "just now";
+    if (mins < 60) return mins + "m ago";
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return hrs + "h ago";
+    const days = Math.floor(hrs / 24);
+    return days + "d ago";
+  }
+
+  function renderImportDiscoveryList() {
+    const listEl = document.getElementById("iwProjectsList");
+    const missWrap = document.getElementById("iwMissingWrap");
+    const missTitle = document.getElementById("iwMissingTitle");
+    const missList = document.getElementById("iwMissingList");
+    const sumEl = document.getElementById("iwScanSummary");
+    if (!iwDiscoveryData || !listEl) return;
+
+    const q = (document.getElementById("iwSearchInput")?.value || "").trim().toLowerCase();
+    const filtered = (iwDiscoveryData.projects || []).filter(p => {
+      if (iwSelectedSource !== "all" && !(p.sources || []).includes(iwSelectedSource)) return false;
+      if (!q) return true;
+      return (p.name || "").toLowerCase().includes(q) ||
+        (p.path || "").toLowerCase().includes(q) ||
+        (p.markers || []).some(m => m.toLowerCase().includes(q));
+    });
+
+    if (sumEl) {
+      sumEl.textContent = filtered.length + " project(s) · filtered " + (iwDiscoveryData.filteredNoiseCount || 0) + " noisy/temp path(s)";
+    }
+
+    listEl.innerHTML = filtered.map(p => {
+      const srcBadges = (p.sources || []).map(s => '<span class="tag" style="font-size:9.5px">' + esc(s) + '</span>').join("");
+      const ruleMarkers = (p.markers || []).filter(m => m !== ".git").slice(0, 4)
+        .map(m => '<span class="tag green" style="font-size:9.5px">' + esc(m) + '</span>').join("");
+      const gitInfo = p.hasGit
+        ? '<span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);white-space:nowrap;flex-shrink:0">' + esc(p.gitBranch || "main") + (p.gitDirtyCount ? (' · <span style="color:var(--amber)">' + p.gitDirtyCount + ' modified</span>') : '') + '</span>'
+        : '';
+      return '<div class="st-group" style="padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:12px">' +
+        '<div style="min-width:0;flex:1">' +
+          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+            '<strong style="font-size:13.5px;color:var(--text)">' + esc(p.name) + '</strong>' +
+            srcBadges + ruleMarkers +
+          '</div>' +
+          '<div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.path) + '</div>' +
+          '<div style="display:flex;align-items:center;gap:10px;margin-top:4px;font-size:11px;color:var(--text-3);min-width:0">' +
+            gitInfo +
+            '<span style="white-space:nowrap;flex-shrink:0">' + esc(fmtRelTime(p.lastActivityAt)) + '</span>' +
+            (p.lastCommitSubject ? '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">· ' + esc(p.lastCommitSubject) + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+        '<button type="button" class="btn primary" style="padding:5px 12px;font-size:11.5px;flex-shrink:0" onclick="window.inspectImportFolder(' + jarg(p.path) + ')">Inspect &amp; Import →</button>' +
+      '</div>';
+    }).join("") || '<div style="padding:18px;text-align:center;color:var(--text-3);font-size:12.5px">No matching projects found. Click <strong>Browse Folder…</strong> to import any directory.</div>';
+
+    const missing = iwDiscoveryData.missing || [];
+    if (missWrap && missTitle && missList) {
+      if (missing.length > 0) {
+        missWrap.style.display = "block";
+        missTitle.textContent = "Missing or Moved Folders (" + missing.length + ")";
+        missList.innerHTML = missing.map(m =>
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:8px;background:var(--tray)">' +
+            '<div style="min-width:0;flex:1">' +
+              '<div style="display:flex;align-items:center;gap:6px"><strong style="font-size:12px">' + esc(m.name) + '</strong><span class="tag amber" style="font-size:9.5px">Missing / Moved</span></div>' +
+              '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(m.path) + '</div>' +
+            '</div>' +
+            '<div style="display:flex;gap:5px;flex-shrink:0">' +
+              '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="window.locateMovedFolder(' + jarg(m.path) + ')">Locate…</button>' +
+              '<button type="button" class="btn" style="padding:3px 8px;font-size:11px;color:var(--text-3)" onclick="window.hideMissingFolder(' + jarg(m.path) + ')">Hide</button>' +
+            '</div>' +
+          '</div>'
+        ).join("");
+      } else {
+        missWrap.style.display = "none";
+      }
+    }
+  }
+
+  async function runImportDiscovery() {
+    const listEl = document.getElementById("iwProjectsList");
+    const sumEl = document.getElementById("iwScanSummary");
+    if (sumEl) sumEl.textContent = "Scanning Claude, Codex, Cursor, Antigravity & workspace roots…";
+    if (listEl) listEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--text-3);font-size:12px">Auto-discovering agent workspaces…</div>';
+    iwDiscoveryData = await fetch("/api/import/discover").then(r => r.json()).catch(() => ({ projects: [], missing: [], filteredNoiseCount: 0 }));
+    renderImportDiscoveryList();
+  }
+
+  window.openImportWizard = async () => {
+    document.getElementById("wsBg")?.classList.remove("open");
+    document.getElementById("iwStep1").style.display = "flex";
+    document.getElementById("iwStep2").style.display = "none";
+    document.getElementById("importWizardBg")?.classList.add("open");
+    await runImportDiscovery();
+  };
+
+  window.inspectImportFolder = async (dir, relinkFrom) => {
+    iwSelectedDir = dir;
+    iwRelinkFrom = relinkFrom || "";
+    document.getElementById("iwStep1").style.display = "none";
+    document.getElementById("iwStep2").style.display = "flex";
+    document.getElementById("iwHydrateName").textContent = "Hydrating context…";
+    document.getElementById("iwHydratePath").textContent = dir;
+    document.getElementById("iwConfirmStatus").textContent = "";
+    const res = await fetch("/api/import/hydrate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dir, persist: false }),
+    }).then(r => r.json());
+    if (!res.ok || !res.report) {
+      document.getElementById("iwHydrateName").textContent = "Could not inspect folder";
+      document.getElementById("iwConfirmStatus").textContent = res.error || "Folder unavailable";
+      return;
+    }
+    const r = res.report;
+    document.getElementById("iwHydrateName").textContent = r.projectName;
+    document.getElementById("iwHydratePath").textContent = r.workspaceDir;
+    document.getElementById("iwHydrateStackTags").innerHTML = (r.detectedStack || []).map(s => '<span class="tag green" style="font-size:10px">' + esc(s) + '</span>').join("") || '<span class="tag" style="font-size:10px">General</span>';
+
+    document.getElementById("iwHydrateRules").innerHTML = (r.instructions || []).length
+      ? r.instructions.map(i => '<div><code>' + esc(i.relativePath) + '</code> <span style="color:var(--text-3)">(' + i.chars + ' chars)</span></div>').join("")
+      : '<div style="color:var(--text-3)">No AGENTS.md, CLAUDE.md, or .cursorrules found yet.</div>';
+
+    const cmdItems = Object.entries(r.commands || {}).map(([k, v]) => '<div><strong>' + esc(k) + ':</strong> <code>' + esc(v) + '</code></div>');
+    const manItems = (r.manifests || []).map(m => '<span class="tag" style="font-size:10px">' + esc(m.file) + '</span>');
+    document.getElementById("iwHydrateManifests").innerHTML =
+      (manItems.length ? '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px">' + manItems.join("") + '</div>' : '') +
+      (cmdItems.join("") || '<div style="color:var(--text-3)">No build/test scripts detected.</div>');
+
+    document.getElementById("iwHydrateStats").textContent = (r.fileCount || 0) + " files · " + (r.totalSymbols || 0) + " symbols";
+    const symPreview = (r.symbolFiles || []).slice(0, 8).map(sf => sf.file + ": " + sf.exports.slice(0, 4).join(", ")).join("\n");
+    document.getElementById("iwHydrateTree").textContent = (r.repoTree || "(empty)") + (symPreview ? ("\n\n--- Extracted Signatures ---\n" + symPreview) : "");
+
+    const g = r.git || {};
+    document.getElementById("iwHydrateGitBadge").textContent = g.isRepo ? ((g.branch || "main") + (g.dirtyCount ? (" · " + g.dirtyCount + " dirty") : " · clean")) : "no git";
+    document.getElementById("iwHydrateCommits").innerHTML = (g.recentCommits || []).length
+      ? g.recentCommits.slice(0, 8).map(c => '<div><code style="color:var(--accent)">' + esc(c.hash) + '</code> ' + esc(c.subject) + '</div>').join("")
+      : '<div style="color:var(--text-3)">No git commits found.</div>';
+
+    const genChk = document.getElementById("iwGenRulesChk");
+    const genLbl = document.getElementById("iwGenRulesLabel");
+    if (genChk) genChk.checked = !r.hasLightCodeRules;
+    if (genLbl) {
+      genLbl.innerHTML = r.hasLightCodeRules
+        ? "<code>lightcode4.md</code> already exists in this folder (will load automatically)"
+        : "Generate <code>lightcode4.md</code> from discovered cross-agent instructions &amp; manifest commands";
+    }
+  };
+
+  window.locateMovedFolder = async (missingPath) => {
+    await openFsBrowser({
+      kind: "folder",
+      title: "Locate Moved Folder (" + missingPath.split("/").pop() + ")",
+      onSelect: async (pickedDir) => {
+        await window.inspectImportFolder(pickedDir, missingPath);
+      },
+    });
+  };
+
+  window.hideMissingFolder = async (missingPath) => {
+    await fetch("/api/import/dismiss", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dir: missingPath }),
+    });
+    await runImportDiscovery();
+  };
+
+  document.getElementById("openImportWizardSbBtn")?.addEventListener("click", () => window.openImportWizard());
+  document.getElementById("openImportWizardWsBtn")?.addEventListener("click", () => window.openImportWizard());
+  document.getElementById("iwRescanBtn")?.addEventListener("click", () => runImportDiscovery());
+  document.getElementById("iwSearchInput")?.addEventListener("input", () => renderImportDiscoveryList());
+  document.querySelectorAll("#iwSourceFilter button").forEach(b => {
+    b.addEventListener("click", () => {
+      iwSelectedSource = b.dataset.src || "all";
+      document.querySelectorAll("#iwSourceFilter button").forEach(x => x.classList.toggle("active", x === b));
+      renderImportDiscoveryList();
+    });
+  });
+  document.getElementById("iwBrowseAnyBtn")?.addEventListener("click", async () => {
+    await openFsBrowser({
+      kind: "folder",
+      title: "Choose Any Project Folder to Hydrate & Import",
+      onSelect: async (pickedDir) => {
+        await window.inspectImportFolder(pickedDir);
+      },
+    });
+  });
+  document.getElementById("iwBackBtn")?.addEventListener("click", () => {
+    document.getElementById("iwStep2").style.display = "none";
+    document.getElementById("iwStep1").style.display = "flex";
+  });
+  document.getElementById("iwConfirmImportBtn")?.addEventListener("click", async () => {
+    if (!iwSelectedDir) return;
+    const btn = document.getElementById("iwConfirmImportBtn");
+    const st = document.getElementById("iwConfirmStatus");
+    btn.disabled = true;
+    st.textContent = "Hydrating & switching workspace…";
+    try {
+      const r = await fetch("/api/import/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dir: iwSelectedDir,
+          generateRules: Boolean(document.getElementById("iwGenRulesChk")?.checked),
+          relinkFrom: iwRelinkFrom || undefined,
+        }),
+      }).then(x => x.json());
+      if (!r.ok) {
+        st.style.color = "var(--red)";
+        st.textContent = r.error || "Import failed.";
+        return;
+      }
+      document.getElementById("importWizardBg")?.classList.remove("open");
+      state.files = [];
+      await initStatus();
+      window.checkCrashRecovery && window.checkCrashRecovery();
+      switchView("chat");
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   if (window.matchMedia) {
