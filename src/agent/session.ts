@@ -1,5 +1,6 @@
-import { appendFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
+import { appendJsonlFsync, writeFileAtomic } from "./crash-memory.ts";
 import type { Message } from "./types.ts";
 
 export interface SessionEntry {
@@ -59,7 +60,7 @@ export class SessionStore {
       sessionId,
       meta,
     };
-    await appendFile(this.filePath(sessionId), JSON.stringify(entry) + "\n", "utf8");
+    await appendJsonlFsync(this.filePath(sessionId), entry as unknown as Record<string, unknown>);
   }
 
   async appendMessage(sessionId: string, message: Message): Promise<void> {
@@ -70,7 +71,7 @@ export class SessionStore {
       sessionId,
       message,
     };
-    await appendFile(this.filePath(sessionId), JSON.stringify(entry) + "\n", "utf8");
+    await appendJsonlFsync(this.filePath(sessionId), entry as unknown as Record<string, unknown>);
   }
 
   async saveMessages(sessionId: string, messages: Message[]): Promise<void> {
@@ -83,7 +84,7 @@ export class SessionStore {
         message,
       } satisfies SessionEntry),
     );
-    await writeFile(this.filePath(sessionId), lines.join("\n") + (lines.length ? "\n" : ""), "utf8");
+    await writeFileAtomic(this.filePath(sessionId), lines.join("\n") + (lines.length ? "\n" : ""));
   }
 
   async loadMessages(sessionId: string): Promise<Message[]> {
@@ -92,9 +93,13 @@ export class SessionStore {
       const messages: Message[] = [];
       for (const line of raw.split("\n")) {
         if (!line.trim()) continue;
-        const parsed = JSON.parse(line) as SessionEntry;
-        if (parsed.type === "message" && parsed.message) {
-          messages.push(parsed.message);
+        try {
+          const parsed = JSON.parse(line) as SessionEntry;
+          if (parsed.type === "message" && parsed.message) {
+            messages.push(parsed.message);
+          }
+        } catch {
+          // Skip partial/corrupted JSON line caused by sudden power cut or crash
         }
       }
       return messages;
@@ -115,7 +120,7 @@ export class SessionStore {
     if (Object.prototype.hasOwnProperty.call(all, sessionId)) {
       delete all[sessionId];
       await mkdir(this.dir, { recursive: true });
-      await writeFile(this.metaPath(), JSON.stringify(all, null, 2), "utf8");
+      await writeFileAtomic(this.metaPath(), JSON.stringify(all, null, 2));
     }
   }
 
@@ -140,7 +145,7 @@ export class SessionStore {
     const all = await this.readAllMeta();
     const next: SessionMetaRecord = { ...(all[sessionId] ?? {}), ...patch };
     all[sessionId] = next;
-    await writeFile(this.metaPath(), JSON.stringify(all, null, 2) + "\n", "utf8");
+    await writeFileAtomic(this.metaPath(), JSON.stringify(all, null, 2) + "\n");
     return next;
   }
 

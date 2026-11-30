@@ -14,6 +14,7 @@ import {
   CheckpointManager,
   CodebaseIndex,
   ContextManager,
+  CrashResilientMemory,
   EvalRunner,
   GALLERY_CONNECTORS,
   GALLERY_SKILLS,
@@ -2584,6 +2585,106 @@ export async function runAllTests(filter?: string): Promise<number> {
 
         browser.clearHistory();
         expect(browser.getHistory()).toEqual([]);
+      });
+    });
+
+    test("CrashResilientMemory implements 4 storage layers (fsync JSONL, lightcode4.md, atomic STATE.md/task.md, SQLite WAL) and startup recovery", async () => {
+      await withTempWorkspace({ "app.ts": "export const x = 1;\n" }, async (dir) => {
+        await runWorkspaceCommand(dir, "git init -b main");
+        await runWorkspaceCommand(dir, 'git config user.email "test@example.com"');
+        await runWorkspaceCommand(dir, 'git config user.name "Harness Test"');
+        await runWorkspaceCommand(dir, 'git add -A && git commit -m "init"');
+
+        const cm = new CrashResilientMemory(dir);
+        try {
+          // Layer 2: lightcode4.md static rules discovered automatically
+          const rulesInit = await cm.ensureRulesFile("# Rules\nAlways write tests.\n");
+          expect(rulesInit.created).toBe(true);
+          const loadedRules = await loadWorkspaceRules(dir);
+          expect(loadedRules.some((r) => r.name === "lightcode4.md")).toBe(true);
+
+          // Layer 4: SQLite WAL mode verified on both Bun and Node.js
+          const wal = await cm.getStateDb().getJournalMode();
+          expect(wal.journalMode).toBe("wal");
+
+          // Layer 3 + AgentHarness micro-checkpoints before & after every tool execution
+          const taskTracker = new TaskTracker();
+          const tools = new ToolRegistry()
+            .registerAll(createBuiltinTools())
+            .register(createTaskTool(taskTracker));
+          const provider = new MockProvider([
+            {
+              content: "Updating tasks and reading file",
+              toolCalls: [
+                {
+                  id: "tc1",
+                  name: "task_write",
+                  arguments: {
+                    tasks: [
+                      { id: "t1", title: "Inspect app.ts", status: "completed" },
+                      { id: "t2", title: "Patch logic", status: "in_progress" },
+                    ],
+                  },
+                },
+                { id: "tc2", name: "read_file", arguments: { path: "app.ts" } },
+              ],
+            },
+            { content: "All done!" },
+          ]);
+
+          const sessionStore = new SessionStore(path.join(dir, ".harness", "sessions"));
+          const harness = new AgentHarness({
+            provider,
+            workspaceDir: dir,
+            tools,
+            sessionStore,
+            sessionId: "crash_test_1",
+            crashMemory: cm,
+          });
+          const res = await harness.run("Inspect app.ts and plan next patch");
+          expect(res.stopReason).toBe("completed");
+
+          // Verify STATE.md, .harness/task.md, SQLite mapping, and fsync JSONL were written
+          const stateAfterRun = await cm.readState();
+          expect(stateAfterRun.data?.status).toBe("completed");
+          expect((stateAfterRun.data?.completedSteps.length ?? 0) >= 2).toBe(true);
+          const persistedTasks = await cm.readTasks();
+          expect(persistedTasks.some((t) => t.title === "Patch logic" && t.status === "in_progress")).toBe(true);
+          const wsMap = await cm.getStateDb().getWorkspaceMapping(dir);
+          expect(wsMap?.active_session_id).toBe("crash_test_1");
+
+          // Simulate a sudden power cut mid-tool:
+          // 1) Start a tool call without finishing it
+          await cm.onRunStart("crash_test_2", "Refactor app.ts exports");
+          await cm.onBeforeTool("crash_test_2", 1, "edit_file", { path: "app.ts" });
+          // 2) Leave an uncommitted partial edit in git
+          await writeFile(path.join(dir, "app.ts"), "export const x = 2;\n// partial edit\n", "utf8");
+          // 3) Append a corrupted truncated partial JSON line to .harness/session.jsonl and session store
+          const fsMod = await import("node:fs/promises");
+          await fsMod.appendFile(cm.jsonlPath, '{"ts":123,"type":"tool_end","broken_half_line', "utf8");
+          await fsMod.appendFile(
+            path.join(dir, ".harness", "sessions", "crash_test_1.jsonl"),
+            '{"type":"message","broken_power_cut',
+            "utf8",
+          );
+
+          // SessionStore tolerates corrupted trailing line and recovers prior messages intact
+          const recoveredMsgs = await sessionStore.loadMessages("crash_test_1");
+          expect(recoveredMsgs.length >= 3).toBe(true);
+
+          // Startup Recovery Routine detects the crash, skips the corrupted line, inspects git diff, and emits recovery prompt
+          const report = await cm.runStartupRecoveryCheck();
+          expect(report.needsRecovery).toBe(true);
+          expect(report.corruptedLinesSkipped).toBe(1);
+          expect(report.gitDirtyCount >= 1).toBe(true);
+          expect(report.walSessionsInterrupted.some((s) => s.session_id === "crash_test_2")).toBe(true);
+          expect(report.recoveryPrompt).toContain(
+            "The previous session ended unexpectedly. Review lightcode4.md, STATE.md, and the current git diff.",
+          );
+          expect(report.recoveryPrompt).toContain("edit_file");
+        } finally {
+          cm.close();
+        }
       });
     });
   });

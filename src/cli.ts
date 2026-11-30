@@ -10,6 +10,7 @@ import {
   CURATED_GGUF_MODELS,
   CheckpointManager,
   CodebaseIndex,
+  CrashResilientMemory,
   GeminiProvider,
   LocalGgufProvider,
   LocalProviders,
@@ -461,6 +462,7 @@ async function runChat(flags: CliFlags): Promise<void> {
   }
 
   const memoryStore = new MemoryStore(flags.workspace);
+  const crashMemory = new CrashResilientMemory(flags.workspace);
   const codeIndex = new CodebaseIndex(flags.workspace);
   const tools = new ToolRegistry()
     .registerAll(createBuiltinTools())
@@ -485,6 +487,7 @@ async function runChat(flags: CliFlags): Promise<void> {
     sessionStore,
     sessionId: flags.session,
     checkpoints,
+    crashMemory,
     parallelTools: config.parallelTools ?? true,
     maxTurns: config.maxTurns,
     maxTokenBudget: config.maxTokenBudget,
@@ -504,6 +507,24 @@ async function runChat(flags: CliFlags): Promise<void> {
       configPath,
     }),
   );
+
+  // Startup Recovery Routine: inspect git status/diff, lightcode4.md, STATE.md, task.md, session.jsonl, SQLite WAL
+  const recovery = await crashMemory.runStartupRecoveryCheck();
+  if (recovery.needsRecovery) {
+    console.log(ansi.yellow("\n[Crash Recovery] Previous session ended unexpectedly:"));
+    for (const r of recovery.reasons) console.log(ansi.dim(`  - ${r}`));
+    const ans = (await rl.question(ansi.yellow("Inject recovery prompt and resume now? [Y/n] "))).trim().toLowerCase();
+    if (!ans || ans === "y" || ans === "yes") {
+      console.log(ansi.dim("\nRunning startup recovery prompt..."));
+      for await (const ev of harness.stream(recovery.recoveryPrompt)) {
+        if (ev.type === "text_delta") process.stdout.write(ev.text);
+        else if (ev.type === "tool_start") console.log(ansi.dim(`\n[tool] ${ev.call.name}`));
+      }
+      console.log();
+    } else {
+      await crashMemory.markRecoveredOrDismissed();
+    }
+  }
 
   try {
     while (true) {

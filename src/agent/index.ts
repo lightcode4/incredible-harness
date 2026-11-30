@@ -20,6 +20,24 @@ export {
   type SessionMetaRecord,
   type SessionSearchHit,
 } from "./session.ts";
+export {
+  CrashResilientMemory,
+  WorkspaceStateDb,
+  CRASH_RESILIENT_SYSTEM_PROTOCOL,
+  appendJsonlFsync,
+  writeFileAtomic,
+  readLastValidJsonlLines,
+  renderStateMarkdown,
+  parseStateMarkdown,
+  renderTaskMarkdown,
+  parseTaskMarkdown,
+  type SessionLogEvent,
+  type StateRunStatus,
+  type DynamicStateData,
+  type WorkspaceDbSessionRow,
+  type WorkspaceDbMappingRow,
+  type CrashRecoveryReport,
+} from "./crash-memory.ts";
 export { ProjectStore, type HarnessProject } from "./projects.ts";
 export {
   UsageTracker,

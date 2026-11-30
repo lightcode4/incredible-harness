@@ -5,6 +5,14 @@ release/
 .harness/checkpoints/
 .harness/index.json
 .harness/screenshots/
+.harness/session.jsonl
+.harness/workspace-state.db
+.harness/workspace-state.db-wal
+.harness/workspace-state.db-shm
+.harness/task.md
+.harness/plan.md
+STATE.md
+STATE.md.tmp.*
 local-benchmark-report.html
 *.part
 *.log

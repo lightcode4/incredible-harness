@@ -3023,6 +3023,19 @@
               <button class="ic-btn" onclick="document.getElementById('noticeBanner').classList.remove('visible')" style="width:22px;height:22px">×</button>
             </div>
 
+            <!-- Automatic Startup Crash Recovery Banner (4-Layer Memory) -->
+            <div class="notice-banner" id="crashRecoveryBanner" style="align-items:center">
+              <svg class="ic" style="color:var(--amber);flex-shrink:0" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <div style="flex:1;min-width:0">
+                <div class="nt" id="crashRecTitle">Previous session ended unexpectedly</div>
+                <div class="nb" id="crashRecBody">Review lightcode4.md, STATE.md, and git diff to verify the Active Step and resume.</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-shrink:0">
+                <button type="button" class="btn primary" id="crashRecResumeBtn" style="padding:4px 10px;font-size:11.5px">Resume &amp; Recover</button>
+                <button type="button" class="btn" id="crashRecDismissBtn" style="padding:4px 9px;font-size:11.5px">Dismiss</button>
+              </div>
+            </div>
+
             <!-- In-Chat Search Bar (⌘F) -->
             <div class="chat-find" id="chatFindBar">
               <input class="inp" id="chatFindInput" placeholder="Find in this chat..." style="flex:1;padding:4px 8px;font-size:12px" />
@@ -4577,6 +4590,38 @@
                   <input type="range" class="st-slider" id="stVoiceVolume" min="0" max="100" value="100" />
                   <span id="stVoiceVolumeVal" style="font-size:12.5px;font-variant-numeric:tabular-nums;min-width:38px;text-align:right;color:var(--text)">100%</span>
                 </div>
+              </div>
+            </div>
+
+            <div class="st-sec-title">Crash-Resilient Memory (4 Storage Layers)</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">1. Append-Only Session Log (<code>fsync</code>)</div>
+                  <div class="st-row-desc" id="stLayerJsonlDesc">.harness/session.jsonl · Immediate disk flush after every event</div>
+                </div>
+                <span class="tag green" id="stLayerJsonlBadge">Active</span>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">2. Living Project Rules (<code>lightcode4.md</code>)</div>
+                  <div class="st-row-desc" id="stLayerRulesDesc">Permanent stack, build/test commands, and constraints</div>
+                </div>
+                <button type="button" class="st-pill-btn" id="stInitRulesFileBtn">Create lightcode4.md</button>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">3. Atomic Progress (<code>STATE.md</code> &amp; <code>task.md</code>)</div>
+                  <div class="st-row-desc" id="stLayerStateDesc">Micro-checkpointed via atomic .tmp rename before &amp; after every tool</div>
+                </div>
+                <span class="tag" id="stLayerStateBadge">Ready</span>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">4. Local SQLite WAL Database</div>
+                  <div class="st-row-desc" id="stLayerSqliteDesc">.harness/workspace-state.db · Write-Ahead Logging (WAL)</div>
+                </div>
+                <button type="button" class="st-pill-btn" id="stRunRecoveryCheckBtn">Check Recovery</button>
               </div>
             </div>
           </div>
@@ -13603,7 +13648,79 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
   window.openAppSettings = (tabName) => {
     origOpenAppSettings(tabName);
     if (!aboutLoadedOnce) loadAboutAndWhatsNew();
+    window.checkCrashRecovery && window.checkCrashRecovery();
   };
+
+  /* Startup Crash Recovery & 4-Layer Memory Inspector */
+  let lastRecoveryReport = null;
+  window.checkCrashRecovery = async () => {
+    try {
+      const rep = await fetch("/api/recovery/status").then(r => r.json());
+      lastRecoveryReport = rep;
+      const banner = document.getElementById("crashRecoveryBanner");
+      if (banner) {
+        if (rep?.needsRecovery) {
+          document.getElementById("crashRecTitle").textContent =
+            "Previous session ended unexpectedly" + (rep.gitDirtyCount ? (" · " + rep.gitDirtyCount + " uncommitted file(s)") : "");
+          document.getElementById("crashRecBody").textContent =
+            (rep.reasons || []).slice(0, 2).join(" · ") || "Review lightcode4.md, STATE.md, and git diff to resume.";
+          banner.classList.add("visible");
+        } else {
+          banner.classList.remove("visible");
+        }
+      }
+      const L = rep?.layers;
+      if (L) {
+        const jBadge = document.getElementById("stLayerJsonlBadge");
+        if (jBadge) jBadge.textContent = (L.jsonlValidEvents || 0) + " events";
+        const rDesc = document.getElementById("stLayerRulesDesc");
+        const rBtn = document.getElementById("stInitRulesFileBtn");
+        if (rDesc) rDesc.textContent = L.rulesFile ? ("Loaded " + L.rulesFile + " automatically on startup") : "Not created yet — click to create lightcode4.md";
+        if (rBtn) {
+          rBtn.textContent = L.rulesFile ? (L.rulesFile + " ✓") : "Create lightcode4.md";
+          rBtn.disabled = Boolean(L.rulesFile);
+        }
+        const sBadge = document.getElementById("stLayerStateBadge");
+        if (sBadge) {
+          sBadge.textContent = rep.needsRecovery ? "Interrupted" : (L.stateExists ? "Synced ✓" : "Ready");
+          sBadge.className = "tag " + (rep.needsRecovery ? "amber" : (L.stateExists ? "green" : ""));
+        }
+        const sqDesc = document.getElementById("stLayerSqliteDesc");
+        if (sqDesc) {
+          sqDesc.textContent = ".harness/workspace-state.db · " +
+            String(L.sqliteJournalMode || "wal").toUpperCase() + " (" + (L.sqliteDriver || "sqlite") + ") · " +
+            (L.checkpointCount || 0) + " micro-checkpoints";
+        }
+      }
+      return rep;
+    } catch {
+      return null;
+    }
+  };
+
+  document.getElementById("crashRecResumeBtn")?.addEventListener("click", () => {
+    const prompt = lastRecoveryReport?.recoveryPrompt ||
+      "The previous session ended unexpectedly. Review lightcode4.md, STATE.md, and the current git diff. Verify the integrity of the Active Step, fix any partial edits, and resume execution.";
+    document.getElementById("crashRecoveryBanner")?.classList.remove("visible");
+    switchView("chat");
+    sendPrompt(prompt);
+  });
+  document.getElementById("crashRecDismissBtn")?.addEventListener("click", async () => {
+    await fetch("/api/recovery/dismiss", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) }).catch(() => {});
+    document.getElementById("crashRecoveryBanner")?.classList.remove("visible");
+    window.checkCrashRecovery();
+  });
+  document.getElementById("stInitRulesFileBtn")?.addEventListener("click", async () => {
+    await fetch("/api/recovery/init-rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+    window.checkCrashRecovery();
+  });
+  document.getElementById("stRunRecoveryCheckBtn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.textContent = "Checking...";
+    const rep = await window.checkCrashRecovery();
+    btn.textContent = rep?.needsRecovery ? "Recovery Ready!" : "All Clean ✓";
+    setTimeout(() => { btn.textContent = "Check Recovery"; }, 1800);
+  });
 
   if (window.matchMedia) {
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
@@ -13636,6 +13753,7 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
 /* Boot */
 applyWorkspaceMode(state.workspaceMode);
 window.hydrateAppSettingsFromServer && window.hydrateAppSettingsFromServer();
+window.checkCrashRecovery && window.checkCrashRecovery();
 renderTabs();
 renderActiveThread();
 initStatus();

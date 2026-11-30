@@ -36,13 +36,14 @@ function parseFrontmatter(raw: string): { meta: Record<string, string>; body: st
 }
 
 /**
- * Discovers workspace rules from `HARNESS.md` and `.harness/rules/*.md`.
+ * Discovers workspace rules from `lightcode4.md`, `CLAUDE.md`, `AGENTS.md`, `HARNESS.md`,
+ * and `.harness/rules/*.md`.
  */
 export async function loadWorkspaceRules(workspaceDir: string): Promise<RuleEntry[]> {
   const root = path.resolve(workspaceDir);
   const rules: RuleEntry[] = [];
 
-  for (const rootFile of ["CLAUDE.md", "HARNESS.md", "AGENTS.md"]) {
+  for (const rootFile of ["lightcode4.md", "CLAUDE.md", "AGENTS.md", "HARNESS.md"]) {
     const abs = path.join(root, rootFile);
     try {
       const content = (await readFile(abs, "utf8")).trim();

@@ -1,3 +1,5 @@
+import path from "node:path";
+import { renderTaskMarkdown, writeFileAtomic } from "./crash-memory.ts";
 import type { ToolDefinition } from "./types.ts";
 
 export type TaskStatus = "pending" | "in_progress" | "completed";
@@ -65,7 +67,7 @@ export function createTaskTool(
       },
       required: ["tasks"],
     },
-    execute(args, ctx) {
+    async execute(args, ctx) {
       const updated = tracker.set(
         args.tasks.map((t, idx) => ({
           id: t.id ?? `t${idx + 1}`,
@@ -73,13 +75,23 @@ export function createTaskTool(
           status: t.status,
         })),
       );
+      if (ctx.workspaceDir) {
+        try {
+          await writeFileAtomic(
+            path.join(ctx.workspaceDir, ".harness", "task.md"),
+            renderTaskMarkdown(updated),
+          );
+        } catch {
+          // non-fatal if workspace is read-only
+        }
+      }
       ctx.emit({ type: "tasks_updated", tasks: updated });
       const done = updated.filter((t) => t.status === "completed").length;
       return {
         content: `Updated task list (${done}/${updated.length} completed):\n${updated
           .map(
             (t) =>
-              `- [${t.status === "completed" ? "x" : t.status === "in_progress" ? "~" : " "}] ${t.title}`,
+              `- [${t.status === "completed" ? "x" : t.status === "in_progress" ? "/" : " "}] ${t.title}`,
           )
           .join("\n")}`,
       };

@@ -15,6 +15,7 @@ import {
   CheckpointManager,
   CodebaseIndex,
   ContextManager,
+  CrashResilientMemory,
   DEFENSIVE_SECURITY_GUARD_INSTRUCTION,
   GALLERY_CONNECTORS,
   GALLERY_SKILLS,
@@ -387,6 +388,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const recentWorkspaces = new Set<string>([workspaceDir]);
   let sessionStore = new SessionStore(path.join(workspaceDir, ".harness", "sessions"));
   let checkpoints = new CheckpointManager(workspaceDir);
+  let crashMemory = new CrashResilientMemory(workspaceDir);
   let memoryStore = new MemoryStore(workspaceDir);
   let projectStore = new ProjectStore(workspaceDir);
   let teamStore = new TeamStore(workspaceDir);
@@ -643,6 +645,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     recentWorkspaces.add(workspaceDir);
     sessionStore = new SessionStore(path.join(workspaceDir, ".harness", "sessions"));
     checkpoints = new CheckpointManager(workspaceDir);
+    crashMemory.close();
+    crashMemory = new CrashResilientMemory(workspaceDir);
     memoryStore = new MemoryStore(workspaceDir);
     projectStore = new ProjectStore(workspaceDir);
     teamStore = new TeamStore(workspaceDir);
@@ -1909,6 +1913,28 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           appSettings: nextConfig.appSettings ?? {},
           browserRules: browser.getActuationRules(),
         });
+        return;
+      }
+
+      /* Crash-Resilient 4-Layer Memory & Startup Recovery Endpoints */
+      if (req.method === "GET" && url.pathname === "/api/recovery/status") {
+        const report = await crashMemory.runStartupRecoveryCheck();
+        sendJson(res, 200, report);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/recovery/init-rules") {
+        const body = await readJsonBody<{ content?: string }>(req);
+        const resRules = await crashMemory.ensureRulesFile(body.content);
+        sendJson(res, 200, { ok: true, ...resRules });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/recovery/dismiss") {
+        const body = await readJsonBody<{ sessionId?: string }>(req);
+        await crashMemory.markRecoveredOrDismissed(body.sessionId);
+        const report = await crashMemory.runStartupRecoveryCheck();
+        sendJson(res, 200, { ok: true, report });
         return;
       }
 
@@ -4687,6 +4713,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             sessionWorkspaceDir,
           );
 
+          const sessionCrashMemory =
+            workspaceMode === "code"
+              ? sessionWorkspaceDir === workspaceDir
+                ? crashMemory
+                : new CrashResilientMemory(sessionWorkspaceDir)
+              : undefined;
+
           const harness = new AgentHarness({
             provider,
             model: body.model || undefined,
@@ -4699,6 +4732,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             sessionId,
             maxTurns: config.maxTurns ?? 24,
             checkpoints: workspaceMode === "code" ? sessionCheckpoints : undefined,
+            crashMemory: sessionCrashMemory,
             permissions,
             maxSpendUsd: body.maxSpendUsd,
             hooks: {
@@ -4865,6 +4899,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   costUsd,
                 })
                 .catch(() => {});
+              if (isPlanMode && ev.result.output.trim() && sessionCrashMemory) {
+                await sessionCrashMemory.writePlan(ev.result.output).catch(() => {});
+              }
               sendEvent({ ...ev, costUsd, planMode: isPlanMode });
             } else {
               sendEvent(ev);
@@ -4890,6 +4927,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   });
 
   await new Promise<void>((resolve) => server.listen(port, host, resolve));
+  // Pre-flight startup crash recovery check (4 storage layers)
+  void crashMemory.runStartupRecoveryCheck().then((rep) => {
+    if (rep.needsRecovery) {
+      pushActivity({
+        kind: "session",
+        title: "Interrupted session detected — ready to recover",
+        detail: rep.reasons[0] || "Review STATE.md and git diff to resume execution.",
+        status: "warn",
+      });
+    }
+  }).catch(() => {});
   const addr = server.address();
   const actualPort = typeof addr === "object" && addr ? addr.port : port;
   const actualUrl = `http://${host}:${actualPort}`;
@@ -4901,6 +4949,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     terminal.close();
     lspManager.closeAll();
     closeAllMcp();
+    crashMemory.close();
     void browser.close();
     unloadWarmGguf();
     for (const [, p] of pendingApprovals) {

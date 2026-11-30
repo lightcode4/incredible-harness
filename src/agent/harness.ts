@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import os from "node:os";
 import type { CheckpointManager } from "./checkpoint.ts";
 import { ContextManager } from "./context.ts";
+import { CRASH_RESILIENT_SYSTEM_PROTOCOL, type CrashResilientMemory } from "./crash-memory.ts";
 import { PermissionEngine, PermissionPresets } from "./permissions.ts";
 import { SessionStore } from "./session.ts";
 import { createBuiltinTools } from "./tools/builtins.ts";
@@ -35,6 +36,8 @@ export interface AgentHarnessOptions {
   sessionStore?: SessionStore;
   sessionId?: string;
   checkpoints?: CheckpointManager;
+  /** Optional 4-layer crash-resilient memory coordinator (STATE.md atomic micro-checkpoints, fsync JSONL, SQLite WAL). */
+  crashMemory?: CrashResilientMemory;
   /** Execute multiple read-only tool calls in a single turn concurrently (default: true). */
   parallelTools?: boolean;
   hooks?: AgentHooks;
@@ -158,6 +161,7 @@ export class AgentHarness {
 
   private model?: string;
   private readonly systemPrompt: string;
+  private readonly crashMemory?: CrashResilientMemory;
   private readonly hooks: AgentHooks;
   private readonly maxTurns: number;
   private readonly maxTokenBudget?: number;
@@ -170,7 +174,11 @@ export class AgentHarness {
   constructor(options: AgentHarnessOptions) {
     this.provider = options.provider;
     this.model = options.model;
-    this.systemPrompt = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
+    this.crashMemory = options.crashMemory;
+    const baseSys = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
+    this.systemPrompt = this.crashMemory
+      ? `${baseSys}\n\n${CRASH_RESILIENT_SYSTEM_PROTOCOL}`
+      : baseSys;
     this.workspaceDir = options.workspaceDir ?? process.cwd();
     this.allowedDirs = (options.allowedDirs ?? []).map((d) => path.resolve(d));
     this.sessionId = options.sessionId ?? `sess_${randomUUID().slice(0, 8)}`;
@@ -270,6 +278,9 @@ export class AgentHarness {
     this.context.add(userMsg);
     if (this.sessionStore) {
       await this.sessionStore.appendMessage(this.sessionId, userMsg);
+    }
+    if (this.crashMemory) {
+      await this.crashMemory.onRunStart(this.sessionId, prompt).catch(() => {});
     }
 
     yield emitEvent({ type: "run_start", sessionId: this.sessionId, prompt });
@@ -489,6 +500,11 @@ export class AgentHarness {
       const toolEmittedEvents: AgentEvent[] = [];
       const runOneTool = async (item: (typeof preparedCalls)[number]): Promise<ToolExecutionRecord> => {
         const toolStart = Date.now();
+        if (this.crashMemory) {
+          await this.crashMemory
+            .onBeforeTool(this.sessionId, turns, item.call.name, item.call.arguments)
+            .catch(() => {});
+        }
         let output;
         if (!item.permResult.allowed) {
           output = {
@@ -507,6 +523,11 @@ export class AgentHarness {
               this.hooks.onEvent?.(ev);
             },
           });
+        }
+        if (this.crashMemory) {
+          await this.crashMemory
+            .onAfterTool(this.sessionId, turns, item.call.name, Boolean(output.isError), output.content)
+            .catch(() => {});
         }
         return {
           turn: turns,
@@ -582,6 +603,10 @@ export class AgentHarness {
         stopReason = "max_turns";
         finalOutput = response.content;
       }
+    }
+
+    if (this.crashMemory) {
+      await this.crashMemory.onRunEnd(this.sessionId, stopReason, turns, finalOutput || errorMessage).catch(() => {});
     }
 
     const result: AgentRunResult = {
