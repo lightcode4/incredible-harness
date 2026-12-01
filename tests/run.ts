@@ -61,6 +61,13 @@ import {
   createReminderTools,
   createRichMediaTools,
   createSkillTools,
+  createSkillRouterTools,
+  buildSkillSystemPromptBlock,
+  parseSkillRegistryYaml,
+  loadSkillRegistry,
+  routeUserPrompt,
+  listCandidateSkills,
+  promoteCandidateToSkill,
   createSpy,
   createSubagentTool,
   createTaskTool,
@@ -2906,6 +2913,143 @@ export async function runAllTests(filter?: string): Promise<number> {
             { workspaceDir: dir, sessionId: "pd1", depth: 0, emit: () => {} },
           );
           expect(traversal.isError).toBe(true);
+        },
+      );
+    });
+
+    test("Skill System Prompt, YAML/JSON Manifest Registry, Core-Objective Routing, Lazy Tool Schemas & Un-skillified Candidate Logger work end-to-end", async () => {
+      const registryYaml = `skills:
+  - id: sheet-builder
+    name: Spreadsheet Work
+    description: "Create, read, analyze, and transform local Excel/CSV and online sheets."
+    triggers:
+      keywords: [excel, csv, xlsx, sheet, spreadsheet, formula, chart]
+      intents: [create_table, analyze_data, transform_rows]
+    tools:
+      - id: read_file
+        params: { path: string, format: enum[csv,xlsx] }
+      - id: write_file
+      - id: run_python
+    reference_files: ["skills/sheet-builder/rules.md"]
+    params:
+      required: [file_or_schema]
+      optional: [output_format, sheet_name]
+    delivery:
+      artifact_type: file
+      output_dir: "./output"
+  - id: doc-writer
+    name: Document Authoring
+    description: "Write, structure, and format polished documents, reports, and memos."
+    triggers:
+      keywords: [document, report, memo, docx, brief]
+      intents: [write_document, draft_report]
+    tools:
+      - id: write_file
+    delivery:
+      artifact_type: file
+      output_dir: "./output"
+`;
+
+      await withTempWorkspace(
+        {
+          ".harness/skills/registry.yaml": registryYaml,
+          "skills/sheet-builder/rules.md": "# Sheet Builder Rules\nAlways preserve formulas.\n",
+        },
+        async (dir) => {
+          // Part A & C: Harness-level system prompt & routing rules
+          const sysBlock = buildSkillSystemPromptBlock();
+          expect(sysBlock).toContain("# Skill system");
+          expect(sysBlock).toContain("# Routing");
+          expect(sysBlock).toContain("inputs -> steps -> verification -> delivery");
+          expect(sysBlock).toContain("un-skillified");
+
+          const enriched = await buildEnrichedSystemPrompt("Base prompt.", dir);
+          expect(enriched.systemPrompt).toContain("# Skill system");
+          expect(enriched.systemPrompt).toContain("# Routing");
+
+          // Part B: YAML registry schema parsing
+          const parsed = parseSkillRegistryYaml(registryYaml);
+          expect(parsed.length).toBe(2);
+          expect(parsed[0]?.id).toBe("sheet-builder");
+          expect(parsed[0]?.triggers?.keywords).toContain("xlsx");
+          expect(parsed[0]?.triggers?.intents).toContain("create_table");
+          expect(parsed[0]?.tools?.[0]?.params?.format).toBe("enum[csv,xlsx]");
+          expect(parsed[0]?.delivery?.output_dir).toBe("./output");
+
+          const loaded = await loadSkillRegistry(dir, { includeGlobal: false, includeSkillMd: false });
+          expect(loaded.length).toBe(2);
+
+          // Part C: Core objective > surface keyword ("Write a document with a chart" -> doc-writer, NOT sheet-builder)
+          const tools = new ToolRegistry().registerAll(createBuiltinTools());
+          tools.registerAll(createSkillRouterTools(dir, tools));
+
+          const docRoute = await routeUserPrompt(dir, "Write a document with a chart of Q4 revenue", {
+            toolRegistry: tools,
+            includeGlobal: false,
+          });
+          expect(docRoute.matched).toBe(true);
+          expect(docRoute.path).toBe("skillified");
+          expect(docRoute.manifest?.id).toBe("doc-writer");
+
+          // Part D (Match + Lazy Tool Schemas + Reference verification)
+          const sheetRoute = await routeUserPrompt(dir, "Create a table from this Excel CSV and analyze data", {
+            toolRegistry: tools,
+            includeGlobal: false,
+          });
+          expect(sheetRoute.matched).toBe(true);
+          expect(sheetRoute.manifest?.id).toBe("sheet-builder");
+          expect(sheetRoute.referenceFiles?.[0]?.exists).toBe(true);
+          expect(sheetRoute.loadedToolSchemas?.some((t) => t.id === "read_file" && t.registered && Boolean(t.parameters))).toBe(true);
+          expect(sheetRoute.loadedToolSchemas?.some((t) => t.id === "run_python" && !t.registered)).toBe(true);
+
+          // Lazy tool schema discovery tool returns exact JSON Schema
+          const schemaRes = await tools.execute(
+            "discover_tool_schema",
+            { tool_names: ["read_file", "nonexistent_tool"] },
+            { workspaceDir: dir, sessionId: "sr1", depth: 0, emit: () => {} },
+          );
+          const schemaArr = JSON.parse(schemaRes.content) as Array<{ id: string; found: boolean; parameters?: unknown }>;
+          expect(schemaArr[0]?.found).toBe(true);
+          expect(Boolean(schemaArr[0]?.parameters)).toBe(true);
+          expect(schemaArr[1]?.found).toBe(false);
+
+          // Part D (No Match -> un-skillified + Candidate Skill Logger + Promotion)
+          const noMatch = await routeUserPrompt(dir, "Compose a medieval lute sonata in D minor", {
+            toolRegistry: tools,
+            includeGlobal: false,
+            recordCandidate: true,
+          });
+          expect(noMatch.matched).toBe(false);
+          expect(noMatch.path).toBe("un-skillified");
+          expect(Boolean(noMatch.candidateRecorded?.id)).toBe(true);
+
+          const candidates = await listCandidateSkills(dir);
+          expect(candidates.length).toBe(1);
+          const promoted = await promoteCandidateToSkill(dir, candidates[0]!.id);
+          expect(promoted.ok).toBe(true);
+
+          // End-to-end AgentHarness integration emits skill_routed & injects active_skill_route
+          const seenEvents: string[] = [];
+          let capturedSystemPrompt = "";
+          const spyProvider: LLMProvider = {
+            name: "spy",
+            defaultModel: "spy-1",
+            async complete(req) {
+              capturedSystemPrompt = req.systemPrompt ?? "";
+              return { content: "Routed cleanly!", toolCalls: [], usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 } };
+            },
+          };
+          const harness = new AgentHarness({
+            provider: spyProvider,
+            workspaceDir: dir,
+            tools,
+            enableSkillRouting: true,
+            hooks: { onEvent: (e) => seenEvents.push(e.type) },
+          });
+          const runOut = await harness.run("Analyze data in my sales spreadsheet CSV");
+          expect(runOut.stopReason).toBe("completed");
+          expect(seenEvents).toContain("skill_routed");
+          expect(capturedSystemPrompt).toContain('<active_skill_route path="skillified" id="sheet-builder"');
         },
       );
     });

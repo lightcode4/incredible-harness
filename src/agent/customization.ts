@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadHydratedContextSummary } from "./folder-import.ts";
+import { buildSkillSystemPromptBlock } from "./skill-router.ts";
 import { buildProgressiveSkillPromptSection, discoverSkillIndex } from "./skills-loader.ts";
 import type { ToolDefinition } from "./types.ts";
 
@@ -336,7 +337,10 @@ export async function buildEnrichedSystemPrompt(
   }
 
   if (skillIndex.skills.length > 0) {
+    sections.push("\n" + buildSkillSystemPromptBlock());
     sections.push("\n" + buildProgressiveSkillPromptSection(skillIndex.skills));
+  } else {
+    sections.push("\n" + buildSkillSystemPromptBlock());
   }
 
   if (memories.length > 0) {

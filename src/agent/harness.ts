@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import type { CheckpointManager } from "./checkpoint.ts";
 import { ContextManager } from "./context.ts";
 import { CRASH_RESILIENT_SYSTEM_PROTOCOL, type CrashResilientMemory } from "./crash-memory.ts";
 import { PermissionEngine, PermissionPresets } from "./permissions.ts";
 import { SessionStore } from "./session.ts";
+import { routeUserPrompt } from "./skill-router.ts";
 import { createBuiltinTools } from "./tools/builtins.ts";
 import { ToolRegistry } from "./tools/registry.ts";
 import type {
@@ -38,6 +41,10 @@ export interface AgentHarnessOptions {
   checkpoints?: CheckpointManager;
   /** Optional 4-layer crash-resilient memory coordinator (STATE.md atomic micro-checkpoints, fsync JSONL, SQLite WAL). */
   crashMemory?: CrashResilientMemory;
+  /** Automatically run the Skill Registry matching loop before each user prompt (default: auto when .harness/skills exists). */
+  enableSkillRouting?: boolean;
+  /** Minimum score threshold for automatic skill routing (default: 2.4). */
+  skillRoutingThreshold?: number;
   /** Execute multiple read-only tool calls in a single turn concurrently (default: true). */
   parallelTools?: boolean;
   hooks?: AgentHooks;
@@ -162,6 +169,8 @@ export class AgentHarness {
   private model?: string;
   private readonly systemPrompt: string;
   private readonly crashMemory?: CrashResilientMemory;
+  private readonly enableSkillRouting?: boolean;
+  private readonly skillRoutingThreshold?: number;
   private readonly hooks: AgentHooks;
   private readonly maxTurns: number;
   private readonly maxTokenBudget?: number;
@@ -175,6 +184,8 @@ export class AgentHarness {
     this.provider = options.provider;
     this.model = options.model;
     this.crashMemory = options.crashMemory;
+    this.enableSkillRouting = options.enableSkillRouting;
+    this.skillRoutingThreshold = options.skillRoutingThreshold;
     const baseSys = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
     this.systemPrompt = this.crashMemory
       ? `${baseSys}\n\n${CRASH_RESILIENT_SYSTEM_PROTOCOL}`
@@ -285,6 +296,33 @@ export class AgentHarness {
 
     yield emitEvent({ type: "run_start", sessionId: this.sessionId, prompt });
 
+    // Minimal Skill Matching Loop (index -> score -> lazy tool schema load or un-skillified candidate log)
+    let effectiveSystemPrompt = this.systemPrompt;
+    const shouldRouteSkills =
+      this.enableSkillRouting === true ||
+      (this.enableSkillRouting !== false &&
+        existsSync(path.join(this.workspaceDir, ".harness", "skills")));
+    if (shouldRouteSkills) {
+      const route = await routeUserPrompt(this.workspaceDir, prompt, {
+        threshold: this.skillRoutingThreshold,
+        toolRegistry: this.tools,
+        recordCandidate: true,
+      }).catch(() => null);
+      if (route) {
+        effectiveSystemPrompt = `${this.systemPrompt}\n\n${route.promptDirective}`;
+        yield emitEvent({
+          type: "skill_routed",
+          matched: route.matched,
+          path: route.path,
+          skillId: route.manifest?.id,
+          skillName: route.manifest?.name,
+          score: route.score,
+          declaredTools: route.loadedToolSchemas?.map((t) => t.id),
+          candidateId: route.candidateRecorded?.id,
+        });
+      }
+    }
+
     let turns = 0;
     let finalOutput = "";
     let stopReason: StopReason = "completed";
@@ -345,7 +383,7 @@ export class AgentHarness {
         try {
           const req = {
             model: this.model,
-            systemPrompt: this.systemPrompt,
+            systemPrompt: effectiveSystemPrompt,
             messages: this.context.getMessages(),
             tools: this.tools.toProviderSpecs(),
             temperature: this.temperature,

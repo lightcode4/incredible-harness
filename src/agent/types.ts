@@ -170,6 +170,16 @@ export type AgentEvent =
   | { type: "tool_start"; turn: number; call: ToolCall }
   | { type: "tool_end"; turn: number; record: ToolExecutionRecord }
   | { type: "context_compacted"; beforeCount: number; afterCount: number; estimatedTokens: number }
+  | {
+      type: "skill_routed";
+      matched: boolean;
+      path: "skillified" | "un-skillified";
+      skillId?: string;
+      skillName?: string;
+      score: number;
+      declaredTools?: string[];
+      candidateId?: string;
+    }
   | { type: "retry_scheduled"; turn: number; attempt: number; maxAttempts: number; delayMs: number; reason: string }
   | { type: "turn_end"; turn: number }
   | { type: "error"; turn: number; error: string }

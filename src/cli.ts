@@ -31,6 +31,7 @@ import {
   createCodeSearchTool,
   createMemoryTools,
   createSkillTools,
+  createSkillRouterTools,
   createSubagentTool,
   discoverLocalModelFiles,
   downloadGgufModel,
@@ -473,6 +474,7 @@ async function runChat(flags: CliFlags): Promise<void> {
     .registerAll(createClaudeAppTools())
     .register(createCodeSearchTool(codeIndex));
   tools.register(createSubagentTool({ parentTools: tools, createProvider: () => provider }));
+  tools.registerAll(createSkillRouterTools(flags.workspace, tools));
   const mcpClients = await attachMcpServers(tools, config);
   const enriched = await buildEnrichedSystemPrompt(
     config.systemPrompt ??

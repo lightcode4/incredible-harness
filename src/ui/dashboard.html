@@ -687,10 +687,10 @@
   }
   .wel-prov-btn:hover, .wel-prov-btn.selected { border-color: var(--accent); background: var(--accent-soft); }
 
-  /* Composer + Tucked-under Sub-tray (Matches Reference Screenshot!) */
+  /* Composer + Tucked-under Sub-tray (Measured 22px Rounded Box + Ambient Slate Halo) */
   .composer-dock {
     width: 100%;
-    max-width: 720px;
+    max-width: 780px;
     margin: 0 auto;
     padding: 0 24px 18px;
   }
@@ -714,17 +714,50 @@
   .task-item.in_progress .task-dot { border-color: var(--accent); background: var(--accent-soft); }
 
   .composer-card {
+    --cb-radius: 22px;
+    --cb-border: color-mix(in srgb, #434E62 72%, var(--border-strong));
     position: relative;
     z-index: 2;
+    min-height: 100px;
     background: var(--composer);
-    border: 1px solid var(--border-strong);
-    border-radius: 18px;
-    padding: 14px 14px 10px;
-    box-shadow: var(--shadow);
-    transition: border-color 0.15s;
+    border: 1px solid var(--cb-border);
+    border-radius: var(--cb-radius);
+    padding: 15px 18px 11px;
+    /* Subtle ambient slate outer halo + soft dark drop (flat fill, no inner highlight) */
+    box-shadow:
+      0 0 0 1px rgba(67, 78, 98, 0.12),
+      0 0 16px rgba(67, 78, 98, 0.10),
+      0 10px 30px rgba(13, 19, 27, 0.35);
+    transition: border-color 200ms ease, box-shadow 200ms ease;
   }
-  .composer-card:focus-within { border-color: rgba(255, 255, 255, 0.28); }
-  [data-theme="light"] .composer-card:focus-within { border-color: rgba(0, 0, 0, 0.28); }
+  .composer-card:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 38%, #434E62);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--accent) 20%, rgba(67, 78, 98, 0.18)),
+      0 0 24px color-mix(in srgb, var(--accent) 16%, rgba(67, 78, 98, 0.12)),
+      0 12px 32px rgba(13, 19, 27, 0.42);
+  }
+  [data-theme="light"] .composer-card {
+    --cb-border: rgba(15, 23, 42, 0.14);
+    box-shadow:
+      0 0 0 1px rgba(15, 23, 42, 0.04),
+      0 6px 22px rgba(15, 23, 42, 0.07),
+      0 0 16px color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+  [data-theme="light"] .composer-card:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 42%, rgba(15, 23, 42, 0.22));
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent),
+      0 8px 26px rgba(15, 23, 42, 0.10),
+      0 0 22px color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .comp-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--border-strong);
+    margin: 0 3px;
+    flex-shrink: 0;
+  }
 
   .attach-row { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 8px; }
   .attach-row:empty { display: none; }
@@ -955,9 +988,9 @@
   .model-input:focus { border-color: var(--border-strong); }
 
   .send-btn {
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
     border: none;
     background: var(--accent);
     color: #fcf9f1;
@@ -3243,6 +3276,7 @@
                     <button class="ic-btn" id="plusAttachBtn" title="Attach images, PDFs, Word/Excel/PPT, audio/video, or code files">
                       <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
                     </button>
+                    <span class="comp-sep" aria-hidden="true"></span>
 
                     <!-- Shield Mode Selector (Tight, zero-bloat chevron) -->
                     <label class="ghost-select code-only-tool" title="Permission & Plan Mode">
@@ -3255,6 +3289,11 @@
                       </select>
                       <svg class="ic ic-sm" style="opacity:.6;margin-left:-2px;pointer-events:none" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                     </label>
+
+                    <button type="button" class="ghost-select" id="compSkillsBtn" onclick="switchView('studio')" title="Skill Registry, Router &amp; Connectors (⇧⌘S)">
+                      <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+                      <span id="compSkillsLabel">Skills</span>
+                    </button>
                   </div>
 
                   <div class="comp-right">
@@ -4377,15 +4416,31 @@
               </div>
             </div>
 
-            <!-- 3-Level Progressive Disclosure Skill Loader Status -->
-            <div class="card" id="pdSkillBar" style="margin-bottom:12px;padding:10px 14px;display:flex;flex-direction:column;gap:8px">
+            <!-- 3-Level Progressive Disclosure & Skill Router Status -->
+            <div class="card" id="pdSkillBar" style="margin-bottom:12px;padding:11px 14px;display:flex;flex-direction:column;gap:8px">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                  <strong style="font-size:12.5px">Progressive Disclosure</strong>
-                  <span class="tag green" id="pdIndexBadge" style="font-size:10px">Level 1 Index Active</span>
-                  <span id="pdIndexStats" style="font-size:11.5px;color:var(--text-2)">Loading YAML skill headers…</span>
+                  <strong style="font-size:12.5px">Skill Registry &amp; Router</strong>
+                  <span id="pdIndexBadge" style="font-size:11.5px;color:var(--green);font-weight:500">Level 1 Index Active</span>
+                  <span style="opacity:.35">·</span>
+                  <span id="pdIndexStats" style="font-size:11.5px;color:var(--text-3)">Loading YAML/JSON skill headers…</span>
                 </div>
-                <button type="button" class="btn" id="pdToggleInspectBtn" style="padding:3px 10px;font-size:11px">Inspect Index &amp; Linter</button>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <button type="button" class="inline-link-btn" id="pdToggleRouterBtn">Test Router &amp; Candidates</button>
+                  <button type="button" class="inline-link-btn" id="pdToggleInspectBtn">Inspect Index</button>
+                </div>
+              </div>
+              <div id="pdRouterPanel" style="display:none;flex-direction:column;gap:10px;padding-top:9px;border-top:1px solid var(--border)">
+                <div style="display:flex;gap:8px;align-items:center">
+                  <input class="inp" id="skillRouterTestInput" placeholder="Test matching loop (e.g. 'Create an Excel budget table' or 'Write a document with a chart')…" style="flex:1;padding:6px 10px;font-size:12px" />
+                  <button type="button" class="btn primary" id="skillRouterTestBtn" style="padding:5px 12px;font-size:11.5px">Route</button>
+                </div>
+                <div id="skillRouterTestOut" style="display:none;padding:9px 11px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);font-size:11.5px;line-height:1.5"></div>
+                <div style="display:flex;align-items:center;justify-content:space-between">
+                  <span style="font-size:11.5px;font-weight:600;color:var(--text-2)" id="skillCandidatesHdr">Un-skillified Candidate Requests</span>
+                  <button type="button" class="inline-link-btn" id="skillCandidatesClearBtn" style="font-size:11px">Clear</button>
+                </div>
+                <div id="skillCandidatesList" style="display:flex;flex-direction:column;gap:5px;max-height:160px;overflow-y:auto"></div>
               </div>
               <div id="pdIndexList" style="display:none;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid var(--border);max-height:240px;overflow-y:auto"></div>
             </div>
@@ -8532,6 +8587,9 @@ async function sendPrompt(overridePrompt, overrideMode) {
           notice.className = "chat-sys-note";
           notice.textContent = "Context compacted · " + ev.beforeCount + " → " + ev.afterCount + " msgs (~" + ev.estimatedTokens + " tok)";
           inner.appendChild(notice);
+        } else if (ev.type === "skill_routed") {
+          const lbl = document.getElementById("compSkillsLabel");
+          if (lbl) lbl.textContent = ev.matched && ev.skillName ? ev.skillName : "Skills";
         } else if (ev.type === "retry_scheduled") {
           clearRetryBanner();
           const rb = document.createElement("div");
@@ -11468,6 +11526,83 @@ document.getElementById("pdToggleInspectBtn")?.addEventListener("click", () => {
   const open = listEl.style.display === "flex";
   listEl.style.display = open ? "none" : "flex";
   if (!open) loadProgressiveSkillIndex();
+});
+
+async function loadSkillRegistryAndCandidates() {
+  const listEl = document.getElementById("skillCandidatesList");
+  const hdrEl = document.getElementById("skillCandidatesHdr");
+  if (!listEl) return;
+  try {
+    const d = await fetch("/api/skills/registry").then(r => r.json());
+    const cands = d.candidates || [];
+    const manifests = d.manifests || [];
+    if (hdrEl) hdrEl.textContent = "Un-skillified Candidates (" + cands.length + ") · " + manifests.length + " workspace manifests";
+    if (cands.length === 0) {
+      listEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:4px 2px">No un-skillified candidate requests recorded yet. Requests that miss the registry are logged here automatically.</div>';
+      return;
+    }
+    listEl.innerHTML = cands.map(c =>
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 8px;border-radius:7px;border:1px solid var(--border);background:var(--surface)">' +
+        '<div style="min-width:0;flex:1">' +
+          '<div style="font-size:12px;font-weight:600;color:var(--text)">' + esc(c.id) + ' <span style="font-weight:400;color:var(--text-3)">· ' + c.count + '×</span></div>' +
+          '<div style="font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(c.samplePrompt) + '</div>' +
+        '</div>' +
+        '<button type="button" class="inline-link-btn accent" onclick="promoteSkillCandidate(' + jarg(c.id) + ')">Promote →</button>' +
+      '</div>'
+    ).join("");
+  } catch {}
+}
+
+window.promoteSkillCandidate = async (id) => {
+  const r = await fetch("/api/skills/candidates/promote", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  }).then(x => x.json());
+  if (r.ok) {
+    loadSkillRegistryAndCandidates();
+    loadProgressiveSkillIndex();
+  }
+};
+
+document.getElementById("pdToggleRouterBtn")?.addEventListener("click", () => {
+  const panel = document.getElementById("pdRouterPanel");
+  if (!panel) return;
+  const open = panel.style.display === "flex";
+  panel.style.display = open ? "none" : "flex";
+  if (!open) loadSkillRegistryAndCandidates();
+});
+
+document.getElementById("skillRouterTestBtn")?.addEventListener("click", async () => {
+  const inp = document.getElementById("skillRouterTestInput");
+  const out = document.getElementById("skillRouterTestOut");
+  if (!inp || !out) return;
+  const prompt = inp.value.trim();
+  if (!prompt) return;
+  out.style.display = "block";
+  out.textContent = "Scoring against registry…";
+  const r = await fetch("/api/skills/route", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt, recordCandidate: true }),
+  }).then(x => x.json());
+  if (r.matched && r.manifest) {
+    const tools = (r.loadedToolSchemas || []).map(t => t.id + (t.registered ? "" : " (declared)")).join(", ") || "none";
+    out.innerHTML =
+      '<div style="color:var(--green);font-weight:600">Matched · ' + esc(r.manifest.name) + ' (' + esc(r.manifest.id) + ') · score ' + r.score + '</div>' +
+      '<div style="color:var(--text-2);margin-top:3px">' + esc(r.manifest.description) + '</div>' +
+      '<div style="color:var(--text-3);margin-top:4px;font-family:var(--mono);font-size:10.5px">Lazy tools: ' + esc(tools) + '</div>';
+  } else {
+    out.innerHTML =
+      '<div style="color:var(--amber);font-weight:600">Path: un-skillified (top score ' + (r.score || 0) + ' &lt; threshold ' + (r.threshold || 2.4) + ')</div>' +
+      '<div style="color:var(--text-3);margin-top:3px">Generic fallback path active.' + (r.candidateRecorded ? ' Recorded candidate: <code>' + esc(r.candidateRecorded.id) + '</code>.' : '') + '</div>';
+  }
+  loadSkillRegistryAndCandidates();
+});
+
+document.getElementById("skillCandidatesClearBtn")?.addEventListener("click", async () => {
+  await fetch("/api/skills/candidates", { method: "DELETE" });
+  loadSkillRegistryAndCandidates();
 });
 
 async function loadStudio() {

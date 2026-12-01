@@ -80,6 +80,31 @@ export {
   type ExpandedSkillResult,
   type SkillIndexSummary,
 } from "./skills-loader.ts";
+export {
+  SKILL_SYSTEM_PROMPT,
+  SKILL_ROUTING_RULES_PROMPT,
+  buildSkillSystemPromptBlock,
+  parseSkillRegistryYaml,
+  loadSkillRegistry,
+  saveSkillManifest,
+  extractCoreObjectiveClause,
+  buildSearchableSkillIndex,
+  scoreSkillEntry,
+  resolveDeclaredToolSchemas,
+  recordCandidateSkill,
+  listCandidateSkills,
+  clearCandidateSkills,
+  promoteCandidateToSkill,
+  routeUserPrompt,
+  createSkillRouterTools,
+  type SkillToolDecl,
+  type SkillManifest,
+  type LoadedToolSchema,
+  type SkillScoreBreakdown,
+  type SkillRouteResult,
+  type CandidateSkillEntry,
+  type SearchableSkillEntry,
+} from "./skill-router.ts";
 export { ProjectStore, type HarnessProject } from "./projects.ts";
 export {
   UsageTracker,

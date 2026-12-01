@@ -65,6 +65,14 @@ import {
   createReminderTools,
   createRichMediaTools,
   createSkillTools,
+  createSkillRouterTools,
+  loadSkillRegistry,
+  saveSkillManifest,
+  routeUserPrompt,
+  listCandidateSkills,
+  clearCandidateSkills,
+  promoteCandidateToSkill,
+  type SkillManifest,
   createSubagentTool,
   createTaskTool,
   detectDefensiveScanners,
@@ -1939,6 +1947,64 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const body = await readJsonBody<{ name?: string }>(req);
         const result = await expandSkill(workspaceDir, body.name ?? "", { includeGlobal: true });
         sendJson(res, result.found ? 200 : 404, result);
+        return;
+      }
+
+      /* Skill Manifest Registry, Minimal Matching Loop Router & Candidate Un-Skillified Log */
+      if (req.method === "GET" && url.pathname === "/api/skills/registry") {
+        const [manifests, candidates] = await Promise.all([
+          loadSkillRegistry(workspaceDir, { includeGlobal: false, includeSkillMd: true }),
+          listCandidateSkills(workspaceDir),
+        ]);
+        sendJson(res, 200, { ok: true, manifests, candidates });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/skills/registry") {
+        const body = await readJsonBody<Partial<SkillManifest>>(req);
+        if (!body.id && !body.name) {
+          sendJson(res, 400, { ok: false, error: "Manifest id or name is required." });
+          return;
+        }
+        const saved = await saveSkillManifest(workspaceDir, {
+          id: body.id ?? body.name ?? "custom-skill",
+          name: body.name ?? body.id ?? "Custom Skill",
+          description: body.description ?? "",
+          triggers: body.triggers,
+          tools: body.tools,
+          reference_files: body.reference_files,
+          params: body.params,
+          delivery: body.delivery,
+        });
+        sendJson(res, 200, { ok: true, manifest: saved });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/skills/route") {
+        const body = await readJsonBody<{ prompt?: string; threshold?: number; recordCandidate?: boolean }>(req);
+        const previewTools = new ToolRegistry()
+          .registerAll(createBuiltinTools())
+          .registerAll(createSkillTools());
+        const result = await routeUserPrompt(workspaceDir, body.prompt ?? "", {
+          threshold: body.threshold,
+          toolRegistry: previewTools,
+          recordCandidate: Boolean(body.recordCandidate),
+          includeGlobal: false,
+        });
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/skills/candidates/promote") {
+        const body = await readJsonBody<{ id?: string }>(req);
+        const promoted = await promoteCandidateToSkill(workspaceDir, body.id ?? "");
+        sendJson(res, promoted.ok ? 200 : 404, promoted);
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname === "/api/skills/candidates") {
+        await clearCandidateSkills(workspaceDir);
+        sendJson(res, 200, { ok: true });
         return;
       }
 
@@ -4864,6 +4930,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             .register(readArchiveTool)
             .register(readMediaTool)
             .register(createTaskTool(taskTracker));
+          tools.registerAll(createSkillRouterTools(workspaceDir, tools));
 
           let activeHarness: AgentHarness | null = null;
           let mcpTools: ToolDefinition[] = [];
