@@ -352,24 +352,58 @@
     position: relative;
   }
 
-  /* Subtle Amber Status Notice (like reference image, dismissible) */
+  /* Quiet Dismissible Status Strip (no heavy pill clutter) */
   .notice-banner {
     max-width: 680px;
     width: calc(100% - 48px);
-    margin: 14px auto 0;
-    padding: 11px 14px;
-    border-radius: 12px;
-    background: var(--amber-soft);
-    border: 1px solid var(--amber-border);
+    margin: 12px auto 0;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
     display: none;
-    align-items: flex-start;
+    align-items: center;
     gap: 10px;
     font-size: 12.5px;
     line-height: 1.45;
   }
   .notice-banner.visible { display: flex; }
-  .notice-banner .nt { color: var(--amber); font-weight: 600; }
-  .notice-banner .nb { color: var(--text-2); }
+  .notice-banner .nt { color: var(--text); font-weight: 550; }
+  .notice-banner .nb { color: var(--text-3); font-size: 12px; }
+  .inline-link-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 3px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: color 0.12s, background 0.12s;
+  }
+  .inline-link-btn:hover { color: var(--text); background: var(--hover); }
+  .inline-link-btn.accent { color: var(--accent); font-weight: 600; }
+  .inline-link-btn.accent:hover { background: var(--accent-soft); }
+  .inline-link-btn.danger { color: var(--red); }
+  .inline-link-btn.danger:hover { background: var(--red-soft); }
+  .sb-sec-link {
+    border: none;
+    background: transparent;
+    color: var(--text-3);
+    font-family: var(--sans);
+    font-size: 10.5px;
+    font-weight: 500;
+    padding: 2px 5px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: color 0.12s, background 0.12s;
+  }
+  .sb-sec-link:hover { color: var(--text); background: var(--hover); }
+  .sb-sec-link.active { color: var(--accent); background: var(--accent-soft); }
 
   /* Scrollable Thread Area */
   .chat-scroll {
@@ -2162,7 +2196,43 @@
   /* Inline User Edit Box & Rewind Confirmation Card */
   .inline-edit-box { width: 82%; display: flex; flex-direction: column; gap: 7px; background: var(--composer); border: 1px solid var(--border-strong); border-radius: 14px; padding: 10px 12px; }
   .inline-edit-box textarea { width: 100%; background: transparent; border: none; color: var(--text); font: inherit; font-size: 13.5px; resize: vertical; outline: none; min-height: 54px; }
-  .retry-banner { padding: 8px 12px; border-radius: 10px; background: var(--amber-soft); border: 1px solid var(--amber-border); color: var(--amber); font-size: 12px; font-family: var(--mono); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .retry-banner {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 2px;
+    margin-top: 2px;
+    background: transparent;
+    border: none;
+    color: var(--text-3);
+    font-size: 12.5px;
+    font-family: var(--sans);
+    line-height: 1.4;
+  }
+  .retry-banner-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--amber);
+    opacity: 0.85;
+    flex-shrink: 0;
+  }
+  .retry-banner-sep { opacity: 0.38; user-select: none; }
+  .chat-sys-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 2px;
+    color: var(--text-3);
+    font-size: 11.5px;
+    font-family: var(--sans);
+  }
+  .chat-sys-note::before, .chat-sys-note::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
 
   /* Tiny Session Status Marks (gold pulse = waiting, spinner = running, ✓ = done away) */
   @keyframes spinRing { to { transform: rotate(360deg); } }
@@ -2190,15 +2260,15 @@
   .katex-display { overflow-x: auto; padding: 6px 0; }
 
   /* Queued Message Strip & In-Chat Search Bar (⌘F) */
-  .queue-bar { display: none; margin-bottom: 8px; padding: 7px 12px; border-radius: 10px; background: var(--surface); border: 1px dashed var(--accent); font-size: 12px; color: var(--text-2); align-items: center; justify-content: space-between; gap: 8px; }
+  .queue-bar { display: none; margin-bottom: 6px; padding: 4px 4px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-3); align-items: center; justify-content: space-between; gap: 8px; }
   .queue-bar.visible { display: flex; }
   .chat-find { display: none; padding: 7px 14px; background: var(--surface); border-bottom: 1px solid var(--border); align-items: center; gap: 8px; font-size: 12px; }
   .chat-find.open { display: flex; }
   mark.find-hit { background: rgba(229, 160, 68, 0.35); color: var(--text); border-radius: 3px; padding: 0 2px; }
   mark.find-hit.cur { background: var(--accent); color: #fff; }
 
-  /* Active Project Pill & Diagnostics Strip */
-  .proj-pill { display: none; margin-bottom: 8px; padding: 5px 10px; border-radius: 8px; background: var(--accent-soft); border: 1px solid rgba(224,122,95,0.28); font-size: 11.5px; color: var(--text); align-items: center; justify-content: space-between; }
+  /* Active Project Bar & Diagnostics Strip */
+  .proj-pill { display: none; margin-bottom: 6px; padding: 4px 4px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-2); align-items: center; justify-content: space-between; gap: 8px; }
   .proj-pill.visible { display: flex; }
   .diag-strip { padding: 5px 10px; font-family: var(--mono); font-size: 11px; border-top: 1px solid var(--border); background: var(--surface); max-height: 78px; overflow-y: auto; }
   .ctx-seg-bar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--hover); gap: 1px; margin: 6px 0; }
@@ -2844,23 +2914,24 @@
 .sb-bulk-wrap {
   display: none;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   padding: 6px;
   margin: 0 4px 6px;
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--surface);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
 }
 .sb-bulk-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 5px;
+  padding: 0 2px;
 }
 .sb-bulk-actions {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  gap: 2px;
 }
 .sb-bulk-act {
   display: flex;
@@ -2869,20 +2940,21 @@
   justify-content: center;
   gap: 2px;
   padding: 5px 2px;
-  border-radius: 7px;
-  border: 1px solid var(--border);
-  background: var(--tray);
-  color: var(--text);
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
   font-family: var(--sans);
   font-size: 9.5px;
-  font-weight: 550;
+  font-weight: 500;
   cursor: pointer;
-  transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+  transition: background 0.14s, color 0.14s, opacity 0.14s;
 }
-.sb-bulk-act:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
-.sb-bulk-act:disabled { opacity: 0.42; cursor: not-allowed; }
-.sb-bulk-act.is-danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, transparent); }
-.sb-bulk-act svg { width: 12px; height: 12px; }
+.sb-bulk-act:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.sb-bulk-act:disabled { opacity: 0.36; cursor: not-allowed; }
+.sb-bulk-act.is-danger { color: var(--red); }
+.sb-bulk-act.is-danger:hover:not(:disabled) { background: var(--red-soft); color: var(--red); }
+.sb-bulk-act svg { width: 12.5px; height: 12.5px; }
 @media (max-width: 720px) {
   .st-modal { flex-direction: column; height: 90vh; }
   .st-nav { width: 100%; flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); padding: 10px; }
@@ -2971,7 +3043,7 @@
     <div class="sb-sec">
       <span>Projects</span>
       <div style="display:flex;align-items:center;gap:4px">
-        <button class="btn" id="openImportWizardSbBtn" type="button" style="padding:1px 6px;font-size:10px;border-radius:6px" title="Auto-discover & import folders from Claude, Codex, Cursor, Antigravity">Import</button>
+        <button class="sb-sec-link" id="openImportWizardSbBtn" type="button" title="Auto-discover & import folders from Claude, Codex, Cursor, Antigravity">Import</button>
         <button class="ic-btn" id="newProjectBtn" style="width:20px;height:20px" title="Create new Project with shared files & instructions">+</button>
       </div>
     </div>
@@ -2980,8 +3052,8 @@
     <div class="sb-sec">
       <span id="savedChatsHeading">Sessions</span>
       <div style="display:flex;align-items:center;gap:4px">
-        <button class="btn" id="sessionArchivedFilterBtn" type="button" style="display:none;padding:1px 6px;font-size:10px;border-radius:6px" title="View archived sessions">Archived</button>
-        <button class="btn" id="sessionMultiToggleBtn" type="button" style="padding:1px 6px;font-size:10px;border-radius:6px" title="Select sessions (or press &amp; hold any session)">Select</button>
+        <button class="sb-sec-link" id="sessionArchivedFilterBtn" type="button" style="display:none" title="View archived sessions">Archived</button>
+        <button class="sb-sec-link" id="sessionMultiToggleBtn" type="button" title="Select sessions (or press &amp; hold any session)">Select</button>
         <button class="ic-btn" id="refreshHistoryBtn" style="width:20px;height:20px" title="Refresh history">
           <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
         </button>
@@ -2989,9 +3061,9 @@
     </div>
     <div id="sessionBulkBar" class="sb-bulk-wrap">
       <div class="sb-bulk-top">
-        <button class="btn" id="sessionSelectAllBtn" type="button" style="padding:2px 7px;font-size:10px">All</button>
+        <button class="sb-sec-link" id="sessionSelectAllBtn" type="button">All</button>
         <span id="sessionSelectedCount" style="font-size:10.5px;font-weight:600;color:var(--text-2)">0 selected</span>
-        <button class="btn" id="sessionBulkCancelBtn" type="button" style="padding:2px 7px;font-size:10px">Done</button>
+        <button class="sb-sec-link" id="sessionBulkCancelBtn" type="button" style="color:var(--accent)">Done</button>
       </div>
       <div class="sb-bulk-actions">
         <button class="sb-bulk-act is-danger" id="sessionBulkDeleteBtn" type="button" disabled title="Delete selected sessions">
@@ -3104,16 +3176,16 @@
               <button class="ic-btn" onclick="document.getElementById('noticeBanner').classList.remove('visible')" style="width:22px;height:22px">×</button>
             </div>
 
-            <!-- Automatic Startup Crash Recovery Banner (4-Layer Memory) -->
+            <!-- Automatic Startup Crash Recovery Strip (4-Layer Memory) -->
             <div class="notice-banner" id="crashRecoveryBanner" style="align-items:center">
-              <svg class="ic" style="color:var(--amber);flex-shrink:0" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <span class="retry-banner-dot"></span>
               <div style="flex:1;min-width:0">
                 <div class="nt" id="crashRecTitle">Previous session ended unexpectedly</div>
                 <div class="nb" id="crashRecBody">Review lightcode4.md, STATE.md, and git diff to verify the Active Step and resume.</div>
               </div>
-              <div style="display:flex;gap:6px;flex-shrink:0">
-                <button type="button" class="btn primary" id="crashRecResumeBtn" style="padding:4px 10px;font-size:11.5px">Resume &amp; Recover</button>
-                <button type="button" class="btn" id="crashRecDismissBtn" style="padding:4px 9px;font-size:11.5px">Dismiss</button>
+              <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+                <button type="button" class="inline-link-btn accent" id="crashRecResumeBtn">Resume →</button>
+                <button type="button" class="inline-link-btn" id="crashRecDismissBtn" title="Dismiss">×</button>
               </div>
             </div>
 
@@ -3142,10 +3214,10 @@
               </button>
               <div class="proj-pill" id="activeProjPill">
                 <span id="activeProjLabel">Project</span>
-                <div style="display:flex;gap:5px">
-                  <button class="btn" id="editActiveProjBtn" style="padding:1px 7px;font-size:10.5px">Settings</button>
-                  <button class="btn" id="exportActiveProjBtn" style="padding:1px 7px;font-size:10.5px">Export Project</button>
-                  <button class="btn" id="clearActiveProjBtn" style="padding:1px 6px;font-size:10.5px">×</button>
+                <div style="display:flex;align-items:center;gap:2px">
+                  <button class="inline-link-btn" id="editActiveProjBtn" style="font-size:11px">Settings</button>
+                  <button class="inline-link-btn" id="exportActiveProjBtn" style="font-size:11px">Export</button>
+                  <button class="inline-link-btn" id="clearActiveProjBtn" style="font-size:13px" title="Close project">×</button>
                 </div>
               </div>
               <div class="task-bar" id="taskBar">
@@ -3154,7 +3226,7 @@
               </div>
               <div class="queue-bar" id="queueBar">
                 <span id="queueBarText"></span>
-                <button class="btn danger" id="clearQueueBtn" style="padding:2px 7px;font-size:10.5px">Clear queue</button>
+                <button class="inline-link-btn danger" id="clearQueueBtn" style="font-size:11.5px">Clear queue</button>
               </div>
 
               <div class="composer-card">
@@ -7239,7 +7311,7 @@ function renderActiveThread() {
         if (m.artifactIdx !== undefined && state.artifacts[m.artifactIdx]) {
           const art = state.artifacts[m.artifactIdx];
           const card = document.createElement("div"); card.className = "art-inline-card";
-          card.innerHTML = '<div><strong>' + esc(art.title) + '</strong><div style="font-size:11px;color:var(--text-3)">Click to open in Artifacts panel · ' + esc(art.kind) + '</div></div><span class="tag green">Open</span>';
+          card.innerHTML = '<div><strong>' + esc(art.title) + '</strong><div style="font-size:11px;color:var(--text-3)">Click to open in Artifacts panel · ' + esc(art.kind) + '</div></div><span style="font-size:12px;color:var(--text-3);font-weight:500">Open →</span>';
           card.onclick = () => selectArtifactIndex(m.artifactIdx);
           d.appendChild(card);
         }
@@ -7257,13 +7329,19 @@ function renderActiveThread() {
       }
     });
     postRenderRichBlocks(inner);
-    // Mid-reply recovery banner if app was closed before assistant finished replying
+    // Quiet inline recovery cue if app was closed before assistant finished replying
     const lastMsg = tab.messages[tab.messages.length - 1];
     if (!tab.streaming && lastMsg && (lastMsg.role === "user" || lastMsg.role === "tool")) {
       const bar = document.createElement("div");
       bar.className = "retry-banner";
-      bar.innerHTML = '<span>Reply was interrupted before finishing.</span><button class="btn primary" style="padding:3px 9px;font-size:11px">Continue</button>';
-      bar.querySelector("button").onclick = () => { bar.remove(); sendPrompt("Continue where you left off."); };
+      bar.innerHTML =
+        '<span class="retry-banner-dot"></span>' +
+        '<span>Reply stopped early</span>' +
+        '<span class="retry-banner-sep">·</span>' +
+        '<button type="button" class="inline-link-btn accent" data-act="continue">Continue →</button>' +
+        '<button type="button" class="inline-link-btn" data-act="dismiss" title="Dismiss" style="padding:2px 4px;font-size:14px">×</button>';
+      bar.querySelector('[data-act="continue"]').onclick = () => { bar.remove(); sendPrompt("Continue where you left off."); };
+      bar.querySelector('[data-act="dismiss"]').onclick = () => { bar.remove(); };
       inner.appendChild(bar);
     }
   }
@@ -8440,7 +8518,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
           const artIdx = showArtifact(ev.artifact);
           agentMsg.artifactIdx = artIdx;
           const card = document.createElement("div"); card.className = "art-inline-card";
-          card.innerHTML = '<div><strong>' + esc(ev.artifact.title) + '</strong><div style="font-size:11px;color:var(--text-3)">Running in Artifacts panel · ' + esc(ev.artifact.kind) + '</div></div><span class="tag green">Open</span>';
+          card.innerHTML = '<div><strong>' + esc(ev.artifact.title) + '</strong><div style="font-size:11px;color:var(--text-3)">Running in Artifacts panel · ' + esc(ev.artifact.kind) + '</div></div><span style="font-size:12px;color:var(--text-3);font-weight:500">Open →</span>';
           card.onclick = () => selectArtifactIndex(artIdx);
           turnEl.appendChild(card);
         } else if (ev.type === "approval_request") {
@@ -8451,8 +8529,8 @@ async function sendPrompt(overridePrompt, overrideMode) {
           showApprovalCard(ev.approvalId, ev.request, ev.diffPreview, ev.hunks || [], ev.allowMeta || null);
         } else if (ev.type === "context_compacted") {
           const notice = document.createElement("div");
-          notice.className = "tag amber";
-          notice.textContent = "Auto-compacted context: " + ev.beforeCount + " → " + ev.afterCount + " msgs (~" + ev.estimatedTokens + " tok)";
+          notice.className = "chat-sys-note";
+          notice.textContent = "Context compacted · " + ev.beforeCount + " → " + ev.afterCount + " msgs (~" + ev.estimatedTokens + " tok)";
           inner.appendChild(notice);
         } else if (ev.type === "retry_scheduled") {
           clearRetryBanner();
@@ -8461,7 +8539,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
           inner.appendChild(rb);
           let rem = Math.max(1, Math.round((ev.delayMs || 1000) / 1000));
           const updateLabel = () => {
-            rb.innerHTML = '<span>Connection hiccup — Retrying in ' + rem + 's… (attempt ' + ev.attempt + '/' + ev.maxAttempts + ')</span><span style="font-size:11px;opacity:.75">Press Esc to stop</span>';
+            rb.innerHTML = '<span class="retry-banner-dot"></span><span>Reconnecting in ' + rem + 's… (' + ev.attempt + '/' + ev.maxAttempts + ')</span><span class="retry-banner-sep">·</span><span style="opacity:.7">Esc to stop</span>';
           };
           updateLabel();
           rb._iv = setInterval(() => {
