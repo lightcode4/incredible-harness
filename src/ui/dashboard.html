@@ -3544,26 +3544,159 @@
     box-shadow: 0 0 0 3px var(--accent-soft);
     animation: actPulse 1.1s ease-in-out infinite;
   }
-  .ov-task-row {
+  /* Session Task Tracker inside Floating Overview Tab */
+  @keyframes ovSpin { to { transform: rotate(360deg); } }
+  .ov-task-card {
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .ov-task-hdr {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ov-task-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .ov-task-toggle:hover { color: var(--accent); }
+  .ov-task-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .ov-task-pill.all-done {
+    color: var(--green);
+    border-color: color-mix(in srgb, var(--green) 45%, var(--border));
+    background: color-mix(in srgb, var(--green) 10%, var(--bg));
+  }
+  .ov-task-pill.is-active {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    background: var(--accent-soft);
+  }
+  .ov-task-spinner {
+    width: 12px;
+    height: 12px;
+    display: inline-block;
+    flex-shrink: 0;
+    animation: ovSpin 0.9s linear infinite;
+  }
+  .ov-task-meter {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .ov-task-meter > span {
+    display: block;
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: var(--green);
+    transition: width 0.25s ease;
+  }
+  .ov-task-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 180px;
+    overflow-y: auto;
+  }
+  .ov-task-row {
+    display: flex;
+    align-items: flex-start;
     gap: 8px;
     padding: 5px 6px;
     border-radius: 7px;
     font-size: 12px;
+    line-height: 1.35;
     color: var(--text);
     cursor: pointer;
     transition: background 0.12s;
   }
   .ov-task-row:hover { background: var(--hover); }
-  .ov-task-row.completed { color: var(--text-3); text-decoration: line-through; }
+  .ov-task-row.completed { color: var(--text-3); }
+  .ov-task-row.completed .ov-task-txt { text-decoration: line-through; }
+  .ov-task-row.in_progress .ov-task-txt { font-weight: 600; color: var(--text); }
+  .ov-task-ico {
+    width: 15px;
+    height: 15px;
+    margin-top: 1px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ov-task-txt {
+    flex: 1;
+    min-width: 0;
+    word-break: break-word;
+  }
+  .ov-task-del {
+    opacity: 0;
+    background: none;
+    border: none;
+    color: var(--text-3);
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+    padding: 0 3px;
+    border-radius: 4px;
+    flex-shrink: 0;
+    transition: opacity 0.12s, color 0.12s;
+  }
+  .ov-task-row:hover .ov-task-del { opacity: 1; }
+  .ov-task-del:hover { color: var(--red); }
   .ov-task-add {
     display: flex;
     gap: 5px;
-    margin-top: 6px;
     padding-top: 6px;
     border-top: 1px solid var(--border);
+    align-items: center;
   }
+  .lc-orb-task-chip {
+    position: absolute;
+    top: -7px;
+    left: -8px;
+    display: none;
+    align-items: center;
+    gap: 3px;
+    padding: 1.5px 5.5px;
+    border-radius: 999px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    background: var(--surface);
+    color: var(--text);
+    border: 1.5px solid var(--border-strong);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .lc-orb-task-chip.visible { display: inline-flex; }
+  .lc-orb-task-chip.all-done { background: var(--green); color: #052e16; border-color: var(--green); }
 
   /* ── Movable Floating LightCode⁴ Overview Orb & Pop-Open Panel ── */
   .lc-float-wrap {
@@ -7191,6 +7324,7 @@
   <div class="lc-float-wrap" id="floatingOverview">
     <div class="lc-orb" id="lcOrbBtn" title="LightCode⁴ Run Overview — drag anywhere or click to pop open">
       <span class="lc-orb-slot" id="lcOrbLogoSlot"></span>
+      <span class="lc-orb-task-chip" id="lcOrbTaskChip" title="Session tasks completed"></span>
       <span class="lc-orb-badge" id="lcOrbBadge">0%</span>
     </div>
 
@@ -7226,6 +7360,33 @@
             <div class="ov-stat">
               <span class="ov-stat-lbl">Cost</span>
               <span class="ov-stat-val" id="ovModelCost">$0.0000</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Session Task Tracker (Green check = done, Hollow circle = pending, Live Done X/Y + Spinner) -->
+        <div class="card ov-task-card" id="ovTaskBoard">
+          <div class="ov-task-hdr">
+            <button type="button" class="ov-task-toggle" id="ovTaskCollapseBtn" title="Collapse or expand session tasks">
+              <span>Session Tasks</span>
+              <svg class="ic ic-sm" id="ovTaskChev" style="width:13px;height:13px;opacity:.7;transition:transform .15s" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button type="button" class="inline-link-btn" id="ovTaskClearDoneBtn" style="display:none;font-size:10.5px" onclick="clearCompletedOverviewTasks()" title="Remove completed tasks">Clear done</button>
+              <span class="ov-task-pill" id="ovTaskProgress">
+                <span id="ovTaskProgressIcon"></span>
+                <span id="ovTaskProgressText">Done 0/0</span>
+              </span>
+            </div>
+          </div>
+          <div class="ov-task-meter" id="ovTaskMeterWrap" style="display:none"><span id="ovTaskMeterBar"></span></div>
+          <div id="ovTaskBodyWrap">
+            <div class="ov-task-list" id="ovTaskItems">
+              <div style="font-size:11.5px;color:var(--text-3);padding:2px 0">No session tasks yet. Agent to-dos appear here live, or add one below.</div>
+            </div>
+            <div class="ov-task-add">
+              <input class="inp" id="ovTaskAddIn" placeholder="Add session task…" style="flex:1;padding:4px 8px;font-size:11.5px" />
+              <button type="button" class="inline-link-btn accent" id="ovTaskAddBtn" style="font-size:11.5px">Add</button>
             </div>
           </div>
         </div>
@@ -7337,21 +7498,6 @@
               </div>
               <div id="ovOutputs" style="display:flex;flex-wrap:wrap;gap:4px;font-family:var(--mono);font-size:11px;color:var(--text-2)">No files changed yet</div>
             </div>
-          </div>
-        </div>
-
-        <!-- Live Task Board -->
-        <div class="card" id="ovTaskBoard" style="padding:11px">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-            <strong style="font-size:12px">Task Board</strong>
-            <span id="ovTaskProgress" style="font-family:var(--mono);font-size:11px;color:var(--text-3)">0/0</span>
-          </div>
-          <div id="ovTaskItems" style="display:flex;flex-direction:column;gap:2px;max-height:150px;overflow-y:auto">
-            <div style="font-size:11.5px;color:var(--text-3);padding:2px 0">No active tasks yet.</div>
-          </div>
-          <div class="ov-task-add">
-            <input class="inp" id="ovTaskAddIn" placeholder="Add task to board…" style="flex:1;padding:4px 8px;font-size:11.5px" />
-            <button type="button" class="inline-link-btn accent" id="ovTaskAddBtn" style="font-size:11.5px">Add</button>
           </div>
         </div>
 
@@ -9603,36 +9749,94 @@ function buildReplyActionsBar(msg, idx) {
 window.copyPre = btn => { navigator.clipboard?.writeText(btn.closest(".code-block").querySelector("pre").textContent || ""); btn.textContent = "Copied"; setTimeout(() => btn.textContent = "Copy", 1000); };
 window.openCodePreview = (btn, lang) => showArtifact({ title: "Code Preview", kind: lang.toLowerCase() === "svg" ? "svg" : "html", content: btn.closest(".code-block").querySelector("pre").textContent || "" });
 
-/* Render Active Thread & Task Checklist & Cost Meter */
+const TASK_ICO_DONE = '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="var(--green)"/><path d="M6.4 10.3l2.3 2.3 5-5.2" stroke="#052e16" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const TASK_ICO_PENDING = '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5" stroke="var(--text-3)" stroke-width="1.6"/></svg>';
+const TASK_ICO_SPIN = '<svg class="ov-task-spinner" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5" stroke="var(--border-strong)" stroke-width="2"/><path d="M10 2.5a7.5 7.5 0 0 1 7.5 7.5" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"/></svg>';
+const TASK_ICO_DONE_SM = '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="var(--green)"/><path d="M6.4 10.3l2.3 2.3 5-5.2" stroke="#052e16" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function taskStatusIconHtml(status) {
+  if (status === "completed") return TASK_ICO_DONE;
+  if (status === "in_progress") return TASK_ICO_SPIN;
+  return TASK_ICO_PENDING;
+}
+
+/* Render Active Thread & Session Task Tracker & Cost Meter */
 function renderTasks(tasks) {
   const list = Array.isArray(tasks) ? tasks : [];
   const bar = document.getElementById("taskBar");
   const done = list.filter(t => t.status === "completed").length;
-  if (!list.length) {
+  const total = list.length;
+  const inProg = list.filter(t => t.status === "in_progress").length;
+  const allDone = total > 0 && done === total;
+  const isBusy = inProg > 0 || (Boolean(state.running) && total > 0 && done < total);
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+
+  if (!total) {
     bar.classList.remove("visible");
   } else {
     bar.classList.add("visible");
-    document.getElementById("taskProgress").textContent = done + "/" + list.length;
+    document.getElementById("taskProgress").textContent = "Done " + done + "/" + total;
     document.getElementById("taskItems").innerHTML = list.map(t =>
-      '<div class="task-item ' + t.status + '"><span class="task-dot">' + (t.status === "completed" ? "✓" : t.status === "in_progress" ? "•" : "") + '</span><span>' + esc(t.title) + '</span></div>'
+      '<div class="task-item ' + esc(t.status || "pending") + '"><span class="ov-task-ico">' + taskStatusIconHtml(t.status) + '</span><span>' + esc(t.title) + '</span></div>'
     ).join("");
   }
-  const ovProg = document.getElementById("ovTaskProgress");
+
+  const ovPill = document.getElementById("ovTaskProgress");
+  const ovPillIcon = document.getElementById("ovTaskProgressIcon");
+  const ovPillText = document.getElementById("ovTaskProgressText");
+  const ovMeterWrap = document.getElementById("ovTaskMeterWrap");
+  const ovMeterBar = document.getElementById("ovTaskMeterBar");
+  const ovClearBtn = document.getElementById("ovTaskClearDoneBtn");
   const ovItems = document.getElementById("ovTaskItems");
-  if (ovProg) ovProg.textContent = done + "/" + list.length;
+  const orbChip = document.getElementById("lcOrbTaskChip");
+
+  if (ovPill) {
+    ovPill.classList.toggle("all-done", allDone);
+    ovPill.classList.toggle("is-active", !allDone && isBusy);
+  }
+  if (ovPillIcon) {
+    ovPillIcon.innerHTML = allDone ? TASK_ICO_DONE_SM : isBusy ? TASK_ICO_SPIN : "";
+  }
+  if (ovPillText) {
+    ovPillText.textContent = "Done " + done + "/" + total;
+  }
+  if (ovMeterWrap && ovMeterBar) {
+    ovMeterWrap.style.display = total > 0 ? "block" : "none";
+    ovMeterBar.style.width = pct + "%";
+  }
+  if (ovClearBtn) {
+    ovClearBtn.style.display = done > 0 ? "inline-flex" : "none";
+  }
+  if (orbChip) {
+    orbChip.classList.toggle("visible", total > 0);
+    orbChip.classList.toggle("all-done", allDone);
+    if (total > 0) {
+      orbChip.innerHTML = (allDone ? "✓ " : isBusy ? '<span class="ov-task-spinner" style="width:9px;height:9px;border:1.5px solid var(--border-strong);border-top-color:var(--accent);border-radius:50%"></span>' : "") + done + "/" + total;
+    }
+  }
   if (ovItems) {
-    if (!list.length) {
-      ovItems.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:2px 0">No active tasks yet.</div>';
+    if (!total) {
+      ovItems.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:2px 0">No session tasks yet. Agent to-dos appear here live, or add one below.</div>';
     } else {
       ovItems.innerHTML = list.map((t, idx) =>
-        '<div class="ov-task-row ' + esc(t.status || "pending") + '" onclick="cycleOverviewTask(' + idx + ')" title="Click to toggle status">' +
-          '<span class="task-dot">' + (t.status === "completed" ? "✓" : t.status === "in_progress" ? "•" : "") + '</span>' +
-          '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(t.title) + '</span>' +
+        '<div class="ov-task-row ' + esc(t.status || "pending") + '" onclick="cycleOverviewTask(' + idx + ')" title="Click to toggle: pending → in progress → done">' +
+          '<span class="ov-task-ico">' + taskStatusIconHtml(t.status) + '</span>' +
+          '<span class="ov-task-txt">' + esc(t.title) + '</span>' +
+          '<button type="button" class="ov-task-del" title="Remove task" onclick="event.stopPropagation();removeOverviewTask(' + idx + ')">×</button>' +
         '</div>'
       ).join("");
     }
   }
 }
+
+document.getElementById("ovTaskCollapseBtn")?.addEventListener("click", () => {
+  const body = document.getElementById("ovTaskBodyWrap");
+  const chev = document.getElementById("ovTaskChev");
+  if (!body) return;
+  const hidden = body.style.display === "none";
+  body.style.display = hidden ? "block" : "none";
+  if (chev) chev.style.transform = hidden ? "" : "rotate(-90deg)";
+});
 
 window.cycleOverviewTask = (idx) => {
   const tab = activeTab();
@@ -9640,6 +9844,20 @@ window.cycleOverviewTask = (idx) => {
   const order = ["pending", "in_progress", "completed"];
   const cur = order.indexOf(tab.tasks[idx].status || "pending");
   tab.tasks[idx].status = order[(cur + 1) % order.length];
+  renderTasks(tab.tasks);
+};
+
+window.removeOverviewTask = (idx) => {
+  const tab = activeTab();
+  if (!tab || !Array.isArray(tab.tasks)) return;
+  tab.tasks.splice(idx, 1);
+  renderTasks(tab.tasks);
+};
+
+window.clearCompletedOverviewTasks = () => {
+  const tab = activeTab();
+  if (!tab || !Array.isArray(tab.tasks)) return;
+  tab.tasks = tab.tasks.filter(t => t.status !== "completed");
   renderTasks(tab.tasks);
 };
 
