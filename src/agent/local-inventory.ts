@@ -9,6 +9,7 @@ export type LocalModelState = "running" | "loaded" | "stopped" | "server_down" |
 
 export interface ModelCapabilities {
   tools: ToolSupportLevel;
+  toolsVerified?: boolean;
   vision: boolean;
   reasoning: boolean;
   contextWindow: number;
@@ -28,6 +29,37 @@ export interface ModelBenchmarkRecord {
   source: "test" | "chat";
   testedAt: number;
   error?: string;
+  verifiedTools?: ToolSupportLevel;
+  toolsVerifiedAt?: number;
+}
+
+export interface LocalModelSettings {
+  contextSize?: number;
+  temperature?: number;
+  keepAlive?: string;
+  gpuLayers?: number;
+}
+
+export interface ServiceModelSelection {
+  provider: string;
+  model: string;
+  modelPath?: string;
+  displayName?: string;
+  updatedAt: number;
+}
+
+export interface RecentModelEntry {
+  provider: string;
+  model: string;
+  modelPath?: string;
+  displayName?: string;
+  isLocal: boolean;
+  usedAt: number;
+}
+
+export interface ServiceModelsState {
+  serviceModels: Record<string, ServiceModelSelection>;
+  recentModels: RecentModelEntry[];
 }
 
 export interface NormalizedLocalModel {
@@ -37,6 +69,7 @@ export interface NormalizedLocalModel {
   displayName: string;
   family: string;
   params: string;
+  paramsBillions?: number;
   quant: string;
   sizeBytes: number;
   ramEstimateBytes: number;
@@ -51,6 +84,7 @@ export interface NormalizedLocalModel {
   mtimeMs?: number;
   pinned?: boolean;
   tools: ToolSupportLevel;
+  toolsVerified?: boolean;
   vision: boolean;
   reasoning: boolean;
   languages: string[];
@@ -60,6 +94,8 @@ export interface NormalizedLocalModel {
   lastTestedAt?: number;
   lastTestOk?: boolean;
   vramBytes?: number;
+  settings?: LocalModelSettings;
+  lastUsedAt?: number;
 }
 
 export interface LocalRuntimeHealth {
@@ -91,6 +127,7 @@ export interface RoutingSettings {
   fallbackEnabled: boolean;
   fallbackProvider: string;
   fallbackModel: string;
+  offlineLock?: boolean;
 }
 
 export interface LocalInventorySnapshot {
@@ -98,6 +135,8 @@ export interface LocalInventorySnapshot {
   models: NormalizedLocalModel[];
   machine: MachineResourcesInfo;
   routing: RoutingSettings;
+  serviceModels: Record<string, ServiceModelSelection>;
+  recentModels: RecentModelEntry[];
   collectedAt: number;
 }
 
@@ -381,8 +420,43 @@ export class ModelBenchmarkStore {
 
   async record(entry: Omit<ModelBenchmarkRecord, "key"> & { key?: string }): Promise<ModelBenchmarkRecord> {
     const key = entry.key ?? makeBenchmarkKey(entry.provider, entry.model);
-    const full: ModelBenchmarkRecord = { ...entry, key };
     const all = await this.getAll();
+    const prev = all[key];
+    const full: ModelBenchmarkRecord = {
+      ...prev,
+      ...entry,
+      key,
+      verifiedTools: entry.verifiedTools ?? prev?.verifiedTools,
+      toolsVerifiedAt: entry.toolsVerifiedAt ?? prev?.toolsVerifiedAt,
+    };
+    all[key] = full;
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, JSON.stringify(all, null, 2), "utf8");
+    return full;
+  }
+
+  async recordToolVerification(
+    key: string,
+    provider: string,
+    model: string,
+    verifiedTools: ToolSupportLevel,
+  ): Promise<ModelBenchmarkRecord> {
+    const all = await this.getAll();
+    const prev = all[key];
+    const full: ModelBenchmarkRecord = {
+      key,
+      provider: prev?.provider ?? provider,
+      model: prev?.model ?? model,
+      ok: prev?.ok ?? true,
+      tokensPerSec: prev?.tokensPerSec ?? 0,
+      ttftMs: prev?.ttftMs,
+      latencyMs: prev?.latencyMs ?? 0,
+      outputTokens: prev?.outputTokens,
+      source: prev?.source ?? "test",
+      testedAt: prev?.testedAt ?? Date.now(),
+      verifiedTools,
+      toolsVerifiedAt: Date.now(),
+    };
     all[key] = full;
     await mkdir(path.dirname(this.filePath), { recursive: true });
     await writeFile(this.filePath, JSON.stringify(all, null, 2), "utf8");
@@ -397,6 +471,7 @@ export const DEFAULT_ROUTING_SETTINGS: RoutingSettings = {
   fallbackEnabled: true,
   fallbackProvider: "",
   fallbackModel: "",
+  offlineLock: false,
 };
 
 export class RoutingConfigStore {
@@ -428,10 +503,122 @@ export class RoutingConfigStore {
       fallbackEnabled: typeof patch.fallbackEnabled === "boolean" ? patch.fallbackEnabled : cur.fallbackEnabled,
       fallbackProvider: typeof patch.fallbackProvider === "string" ? patch.fallbackProvider : cur.fallbackProvider,
       fallbackModel: typeof patch.fallbackModel === "string" ? patch.fallbackModel : cur.fallbackModel,
+      offlineLock: typeof patch.offlineLock === "boolean" ? patch.offlineLock : Boolean(cur.offlineLock),
     };
     await mkdir(path.dirname(this.filePath), { recursive: true });
     await writeFile(this.filePath, JSON.stringify(next, null, 2), "utf8");
     return next;
+  }
+}
+
+export class LocalModelSettingsStore {
+  private readonly filePath: string;
+
+  constructor(filePath?: string) {
+    this.filePath = filePath ?? path.join(os.homedir(), ".harness", "local-model-settings.json");
+  }
+
+  async getAll(): Promise<Record<string, LocalModelSettings>> {
+    try {
+      const raw = await readFile(this.filePath, "utf8");
+      const parsed = JSON.parse(raw) as Record<string, LocalModelSettings>;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  async get(key: string): Promise<LocalModelSettings | undefined> {
+    const all = await this.getAll();
+    return all[key];
+  }
+
+  async save(key: string, patch: LocalModelSettings): Promise<LocalModelSettings> {
+    const all = await this.getAll();
+    const prev = all[key] ?? {};
+    const next: LocalModelSettings = {};
+    const ctx = patch.contextSize !== undefined ? patch.contextSize : prev.contextSize;
+    if (typeof ctx === "number" && Number.isFinite(ctx) && ctx >= 512) {
+      next.contextSize = Math.round(ctx);
+    }
+    const temp = patch.temperature !== undefined ? patch.temperature : prev.temperature;
+    if (typeof temp === "number" && Number.isFinite(temp) && temp >= 0 && temp <= 2) {
+      next.temperature = Number(temp.toFixed(2));
+    }
+    const ka = patch.keepAlive !== undefined ? patch.keepAlive : prev.keepAlive;
+    if (typeof ka === "string" && ka.trim()) {
+      next.keepAlive = ka.trim();
+    }
+    const ngl = patch.gpuLayers !== undefined ? patch.gpuLayers : prev.gpuLayers;
+    if (typeof ngl === "number" && Number.isFinite(ngl) && ngl >= 0) {
+      next.gpuLayers = Math.round(ngl);
+    }
+    all[key] = next;
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, JSON.stringify(all, null, 2), "utf8");
+    return next;
+  }
+}
+
+export class ServiceModelsStore {
+  private readonly filePath: string;
+
+  constructor(filePath?: string) {
+    this.filePath = filePath ?? path.join(os.homedir(), ".harness", "service-models.json");
+  }
+
+  async load(): Promise<ServiceModelsState> {
+    try {
+      const raw = await readFile(this.filePath, "utf8");
+      const parsed = JSON.parse(raw) as Partial<ServiceModelsState>;
+      return {
+        serviceModels: parsed.serviceModels && typeof parsed.serviceModels === "object" ? parsed.serviceModels : {},
+        recentModels: Array.isArray(parsed.recentModels) ? parsed.recentModels : [],
+      };
+    } catch {
+      return { serviceModels: {}, recentModels: [] };
+    }
+  }
+
+  async recordSelection(input: {
+    provider: string;
+    model: string;
+    modelPath?: string;
+    displayName?: string;
+    isLocal: boolean;
+  }): Promise<ServiceModelsState> {
+    const prov = input.provider.trim().toLowerCase();
+    const mod = (input.model || "").trim();
+    const mp = (input.modelPath || "").trim();
+    if (!prov || (!mod && !mp)) return this.load();
+
+    const state = await this.load();
+    const now = Date.now();
+    state.serviceModels[prov] = {
+      provider: prov,
+      model: mod || path.basename(mp),
+      modelPath: mp || undefined,
+      displayName: input.displayName || mod || path.basename(mp),
+      updatedAt: now,
+    };
+
+    const dedupKey = `${prov}:${(mp || mod).toLowerCase()}`;
+    const filtered = state.recentModels.filter(
+      (r) => `${r.provider.toLowerCase()}:${(r.modelPath || r.model).toLowerCase()}` !== dedupKey,
+    );
+    filtered.unshift({
+      provider: prov,
+      model: mod || path.basename(mp),
+      modelPath: mp || undefined,
+      displayName: input.displayName || mod || path.basename(mp),
+      isLocal: input.isLocal,
+      usedAt: now,
+    });
+    state.recentModels = filtered.slice(0, 12);
+
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, JSON.stringify(state, null, 2), "utf8");
+    return state;
   }
 }
 
@@ -442,6 +629,8 @@ export interface CollectLocalInventoryOptions {
   customEndpoints?: Array<{ id: string; name: string; baseUrl: string }>;
   benchmarkStore?: ModelBenchmarkStore;
   routingStore?: RoutingConfigStore;
+  settingsStore?: LocalModelSettingsStore;
+  serviceModelsStore?: ServiceModelsStore;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
   ollamaHost?: string;
@@ -524,6 +713,8 @@ export async function collectLocalInventory(
 
   const benchmarkStore = opts.benchmarkStore ?? new ModelBenchmarkStore();
   const routingStore = opts.routingStore ?? new RoutingConfigStore();
+  const settingsStore = opts.settingsStore ?? new LocalModelSettingsStore();
+  const serviceModelsStore = opts.serviceModelsStore ?? new ServiceModelsStore();
 
   const [
     ollamaTagsRes,
@@ -535,6 +726,8 @@ export async function collectLocalInventory(
     diskEntries,
     benchmarks,
     routing,
+    allSettings,
+    serviceState,
   ] = await Promise.all([
     fetchJsonWithTimeout<{ models?: OllamaTagModel[] }>(fetchImpl, `${ollamaBase}/api/tags`, timeoutMs),
     fetchJsonWithTimeout<{ models?: OllamaPsModel[] }>(fetchImpl, `${ollamaBase}/api/ps`, timeoutMs),
@@ -554,7 +747,15 @@ export async function collectLocalInventory(
     opts.skipDiskScan ? Promise.resolve<LocalModelEntry[]>([]) : discoverLocalModelFiles(opts.extraDirs ?? []),
     benchmarkStore.getAll(),
     routingStore.load(),
+    settingsStore.getAll(),
+    serviceModelsStore.load(),
   ]);
+
+  const recentByKey = new Map<string, number>();
+  for (const r of serviceState.recentModels) {
+    const k = makeBenchmarkKey(r.provider, r.modelPath || r.model);
+    if (!recentByKey.has(k)) recentByKey.set(k, r.usedAt);
+  }
 
   const health: LocalRuntimeHealth[] = [];
   const models: NormalizedLocalModel[] = [];
@@ -563,7 +764,16 @@ export async function collectLocalInventory(
   const attachBenchmarkAndRam = (
     partial: Omit<
       NormalizedLocalModel,
-      "ramEstimateBytes" | "exceedsRam" | "ramWarning" | "tok_s" | "ttftMs" | "lastTestedAt" | "lastTestOk"
+      | "ramEstimateBytes"
+      | "exceedsRam"
+      | "ramWarning"
+      | "tok_s"
+      | "ttftMs"
+      | "lastTestedAt"
+      | "lastTestOk"
+      | "paramsBillions"
+      | "settings"
+      | "lastUsedAt"
     >,
     paramsBillions?: number,
   ): NormalizedLocalModel => {
@@ -576,8 +786,22 @@ export async function collectLocalInventory(
       benchmarks[partial.key] ||
       (partial.path ? benchmarks[makeBenchmarkKey("gguf", partial.path)] : undefined) ||
       benchmarks[makeBenchmarkKey(partial.source, partial.id)];
+    const settings =
+      allSettings[partial.key] ||
+      (partial.path ? allSettings[makeBenchmarkKey("gguf", partial.path)] : undefined) ||
+      allSettings[makeBenchmarkKey(partial.source, partial.id)];
+    const lastUsedAt =
+      recentByKey.get(partial.key) ||
+      (partial.path ? recentByKey.get(makeBenchmarkKey("gguf", partial.path)) : undefined) ||
+      recentByKey.get(makeBenchmarkKey(partial.source, partial.id));
+    const resolvedTools = bench?.verifiedTools ?? partial.tools;
     return {
       ...partial,
+      tools: resolvedTools,
+      toolsVerified: Boolean(bench?.verifiedTools),
+      chatOnly: resolvedTools === "no",
+      paramsBillions,
+      context: settings?.contextSize || partial.context,
       ramEstimateBytes,
       exceedsRam,
       ramWarning,
@@ -585,6 +809,8 @@ export async function collectLocalInventory(
       ttftMs: bench?.ttftMs,
       lastTestedAt: bench?.testedAt,
       lastTestOk: bench ? bench.ok : undefined,
+      settings,
+      lastUsedAt,
     };
   };
 
@@ -1049,6 +1275,8 @@ export async function collectLocalInventory(
       modelsDir,
     },
     routing,
+    serviceModels: serviceState.serviceModels,
+    recentModels: serviceState.recentModels,
     collectedAt: Date.now(),
   };
 }

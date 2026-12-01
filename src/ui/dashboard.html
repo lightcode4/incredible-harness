@@ -2475,6 +2475,49 @@
   }
   .model-used-pill.is-local { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--border)); }
   .model-used-pill.is-fallback { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, var(--border)); }
+  .lm-recent-strip {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: -4px 0 12px;
+    font-size: 11px;
+    color: var(--text-3);
+  }
+  .lm-recent-strip.visible { display: flex; }
+  .lm-recent-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-2);
+    font-family: var(--mono);
+    font-size: 11px;
+    cursor: pointer;
+    transition: all .12s;
+  }
+  .lm-recent-chip:hover { border-color: var(--accent); color: var(--text); background: var(--surface-2); }
+  .lm-cfg-drawer {
+    display: none;
+    margin-top: 4px;
+    padding: 9px 11px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    flex-direction: column;
+    gap: 8px;
+  }
+  .lm-cfg-drawer.open { display: flex; }
+  .lm-cfg-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 8px;
+  }
+  .lm-cfg-field { display: flex; flex-direction: column; gap: 3px; font-size: 10.5px; color: var(--text-3); }
+  .lm-cfg-field input, .lm-cfg-field select { padding: 4px 7px; font-size: 11.5px; }
 
   /* Multi-User Team & Live Presence (Refined Daybreak Layout) */
   .presence-stack { display: inline-flex; align-items: center; margin-right: 4px; cursor: pointer; }
@@ -5184,6 +5227,8 @@
                 <button data-msec="local">On This Machine</button>
                 <button data-msec="hf">Hugging Face Hub</button>
               </div>
+              <button class="btn" type="button" onclick="exportLocalModelsProfile()" title="Export local model list, routing &amp; per-model settings">Export</button>
+              <button class="btn" type="button" onclick="importLocalModelsProfile()" title="Import saved local models profile JSON">Import</button>
               <button class="btn" id="refreshModelsBtn">Refresh</button>
             </div>
           </div>
@@ -5200,11 +5245,20 @@
             </div>
           </div>
 
-          <!-- Unified Model Search + Capability / Scope / Family Filter Bar -->
+          <!-- Recently Used Models Quick Strip -->
+          <div class="lm-recent-strip" id="recentModelsStrip"></div>
+
+          <!-- Unified Model Search + Family / Size / Capability Filter Bar -->
           <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
             <input class="inp" id="globalModelSearch" placeholder="Search all cloud &amp; local models by name, family, quantization, or runtime (e.g. qwen2.5-coder, llama, Q4_K_M, claude)..." style="flex:1;min-width:220px;padding:8px 12px;border-radius:10px" />
             <select class="inp" id="modelFamilyFilter" style="width:auto;padding:7px 10px;font-size:12px" title="Filter by model family">
               <option value="all">All families</option>
+            </select>
+            <select class="inp" id="modelSizeFilter" style="width:auto;padding:7px 10px;font-size:12px" title="Filter local models by parameter size">
+              <option value="all">All sizes</option>
+              <option value="small">Small (≤4B)</option>
+              <option value="medium">Medium (5–14B)</option>
+              <option value="large">Large (15B+)</option>
             </select>
             <span class="tag" id="totalModelsCount">0 models</span>
           </div>
@@ -5212,6 +5266,7 @@
             <button type="button" class="lm-fchip active" data-mf="all">All</button>
             <button type="button" class="lm-fchip" data-mf="local">💻 Local</button>
             <button type="button" class="lm-fchip" data-mf="cloud">☁️ Cloud</button>
+            <button type="button" class="lm-fchip" data-mf="recent">Recent</button>
             <button type="button" class="lm-fchip" data-mf="tools">Tools ✓</button>
             <button type="button" class="lm-fchip" data-mf="vision">Vision</button>
             <button type="button" class="lm-fchip" data-mf="reasoning">Reasoning</button>
@@ -5256,7 +5311,11 @@
                     <input type="checkbox" id="rtFallbackEnabledChk" checked style="accent-color:var(--accent)" />
                     Auto-fallback to cloud if local runtime is unreachable
                   </label>
-                  <span id="rtSaveStatus" style="font-size:11px;color:var(--text-3)">💻 Local requests never leave this machine · ☁️ Cloud requests use provider APIs</span>
+                  <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--text);cursor:pointer">
+                    <input type="checkbox" id="rtOfflineLockChk" style="accent-color:var(--accent)" />
+                    Offline lock mode (block all cloud API calls)
+                  </label>
+                  <span id="rtSaveStatus" style="font-size:11px;color:var(--text-3)">💻 Local requests never leave this machine ($0) · ☁️ Cloud requests use provider APIs</span>
                 </div>
               </div>
             </div>
@@ -9703,13 +9762,16 @@ function buildReplyActionsBar(msg, idx) {
         '</span>'
       : '') +
     (msg.modelUsed
-      ? '<span class="model-used-pill ' + (msg.modelUsed.fallback ? "is-fallback" : msg.modelUsed.isLocal ? "is-local" : "") + '" title="' + esc(msg.fallbackInfo ? ("Local unavailable (" + msg.fallbackInfo.reason + ") — fell back to cloud") : (msg.modelUsed.isLocal ? "Ran 100% locally on this machine" : "Sent to cloud provider API")) + '">' +
+      ? '<span class="model-used-pill ' + (msg.modelUsed.fallback ? "is-fallback" : msg.modelUsed.isLocal ? "is-local" : "") + '" title="' + esc(msg.fallbackInfo ? ("Local unavailable (" + msg.fallbackInfo.reason + ") — fell back to cloud") : (msg.modelUsed.isLocal ? "Ran 100% locally on this machine ($0)" : "Sent to cloud provider API")) + '">' +
           (msg.modelUsed.fallback
             ? ('☁️ fallback → ' + esc(msg.modelUsed.model))
             : msg.modelUsed.isLocal
-              ? ('💻 ' + esc(msg.modelUsed.model) + (msg.modelUsed.tokPerSec ? (' · ' + msg.modelUsed.tokPerSec + ' tok/s') : ''))
+              ? ('💻 ' + esc(msg.modelUsed.model) + ' · $0' + (msg.modelUsed.tokPerSec ? (' · ' + msg.modelUsed.tokPerSec + ' tok/s') : ''))
               : ('☁️ ' + esc(msg.modelUsed.model))) +
-        '</span>'
+        '</span>' +
+        (msg.modelUsed.isLocal && !msg.modelUsed.fallback
+          ? '<button type="button" class="inline-link-btn" data-a="retry-cloud" style="font-size:10.5px;margin-left:3px" title="Retry this prompt using your cloud fallback model">Retry on cloud</button>'
+          : '')
       : '') +
     (msg.checkpointId ? '<button class="btn" data-a="undo-cp" style="padding:1px 8px;font-size:11px;margin-left:4px" title="Restore files to the snapshot captured before this turn">↺ Undo edits</button>' : '') +
     '<span class="reply-time">' + timeStr + '</span>';
@@ -9729,6 +9791,8 @@ function buildReplyActionsBar(msg, idx) {
   if (vNext) vNext.onclick = () => window.switchReplyVariant(idx, 1);
   const undoCpBtn = bar.querySelector('[data-a="undo-cp"]');
   if (undoCpBtn) undoCpBtn.onclick = () => window.undoTurnCheckpoint(msg.checkpointId, undoCpBtn);
+  const retryCloudBtn = bar.querySelector('[data-a="retry-cloud"]');
+  if (retryCloudBtn) retryCloudBtn.onclick = () => window.retryReplyOnCloud(idx);
   wrap.appendChild(bar);
   if (hasTrail) {
     const panel = document.createElement("div");
@@ -11797,6 +11861,28 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
   let prompt = (overridePrompt ?? inp.value).trim();
   if (!prompt) return;
 
+  // Hard guardrail: block chat-only local models (tools === "no") in Code/Agent mode unless XML prompt-tools is enabled
+  const activeLocal = typeof findActiveLocalModel === "function" ? findActiveLocalModel() : null;
+  const effectiveMode = overrideMode || state.workspaceMode || "code";
+  if (activeLocal && activeLocal.chatOnly && effectiveMode === "code" && !document.getElementById("promptTools")?.checked) {
+    if (typeof updateChatOnlyGuardrail === "function") updateChatOnlyGuardrail();
+    const b = document.getElementById("chatOnlyModelBanner");
+    if (b) {
+      b.classList.add("open");
+      b.style.borderColor = "var(--red)";
+      setTimeout(() => { b.style.borderColor = ""; }, 1800);
+    }
+    return;
+  }
+
+  // Capability-aware composer: warn/block image attachments on text-only local models
+  const hasImageAttach = (state.attachments || []).some(a => a.kind === "image" || (a.mimeType || "").startsWith("image/"));
+  if (activeLocal && !activeLocal.vision && hasImageAttach) {
+    if (!confirm((activeLocal.displayName || activeLocal.id) + " does not support vision/images. Send text only anyway?")) {
+      return;
+    }
+  }
+
   // #6 Secret & PII Scan Before Send (local check before anything leaves the Mac)
   if (!sendOpts.skipSecretScan && document.getElementById("secretScanChk")?.checked) {
     const scanRes = await fetch("/api/secrets/scan", {
@@ -13251,8 +13337,11 @@ document.getElementById("customDlBtn").onclick = () => { const v = document.getE
 /* Unified Models Hub: API Providers + Local Models + Hugging Face Hub */
 let apiProvidersCache = [];
 let localInventoryCache = null;
+let serviceModelsCache = (() => { try { return JSON.parse(localStorage.getItem("lightcode4-service-models") || "{}"); } catch { return {}; } })();
+let recentModelsCache = [];
 let activeModelFilterChip = "all";
 let activeModelFamilyFilter = "all";
+let activeModelSizeFilter = "all";
 let allSearchableModels = []; // { providerId, providerName, modelId, isLocal, path?, hasKey, family?, params?, quant?, tools?, vision?, reasoning?, chatOnly?, tok_s?, state? }
 let hfLoadedOnce = false;
 let hfSearchTimer = null;
@@ -13432,12 +13521,45 @@ document.querySelectorAll("#hfQuickChips button").forEach(btn => {
   };
 });
 
+function persistServiceModelSelection(providerId, modelId, ggufPath, displayName) {
+  const pid = String(providerId || "").toLowerCase();
+  if (!pid || pid === "mock") return;
+  const isLocal = isLocalProviderSelection(pid);
+  const entry = {
+    provider: pid,
+    model: modelId || (ggufPath ? ggufPath.split("/").pop() : ""),
+    modelPath: ggufPath || undefined,
+    displayName: displayName || modelId || (ggufPath ? ggufPath.split("/").pop() : pid),
+    updatedAt: Date.now(),
+  };
+  serviceModelsCache[pid] = entry;
+  try { localStorage.setItem("lightcode4-service-models", JSON.stringify(serviceModelsCache)); } catch {}
+  fetch("/api/models/service-models", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      provider: pid,
+      model: entry.model,
+      modelPath: entry.modelPath,
+      displayName: entry.displayName,
+      isLocal,
+    }),
+  }).then(r => r.json()).then(d => {
+    if (d?.serviceModels) serviceModelsCache = { ...serviceModelsCache, ...d.serviceModels };
+    if (Array.isArray(d?.recentModels)) {
+      recentModelsCache = d.recentModels;
+      if (typeof renderRecentModelsStrip === "function") renderRecentModelsStrip();
+    }
+  }).catch(() => {});
+}
+
 window.selectModelChoice = (providerId, modelId, ggufPath) => {
   if (ggufPath) {
     state.ggufPath = ggufPath;
     document.getElementById("provider").value = "gguf";
     document.getElementById("modelInput").value = ggufPath;
     document.getElementById("promptTools").checked = true;
+    persistServiceModelSelection("gguf", modelId || ggufPath.split("/").pop(), ggufPath, modelId);
   } else {
     const provSel = document.getElementById("provider");
     if (provSel && !Array.from(provSel.options).some(o => o.value === providerId)) {
@@ -13451,6 +13573,7 @@ window.selectModelChoice = (providerId, modelId, ggufPath) => {
     provSel.value = providerId;
     document.getElementById("modelInput").value = modelId;
     document.getElementById("promptTools").checked = false;
+    persistServiceModelSelection(providerId, modelId, "", modelId);
   }
   updateModelPillLabel();
   modelPopover.classList.remove("open");
@@ -13510,6 +13633,7 @@ function rebuildSearchableModels(providers, localFiles, localServers, normalized
         hasKey: true,
         family: lm.family,
         params: lm.params,
+        paramsBillions: lm.paramsBillions,
         quant: lm.quant,
         tools: lm.tools,
         vision: lm.vision,
@@ -13517,6 +13641,7 @@ function rebuildSearchableModels(providers, localFiles, localServers, normalized
         chatOnly: lm.chatOnly,
         tok_s: lm.tok_s,
         state: lm.state,
+        lastUsedAt: lm.lastUsedAt,
       });
     }
   } else {
@@ -13562,13 +13687,25 @@ function rebuildSearchableModels(providers, localFiles, localServers, normalized
   renderPopModelSearch(document.getElementById("popModelSearch")?.value || "");
 }
 
+function matchesSizeBucket(paramsBillions) {
+  if (activeModelSizeFilter === "all") return true;
+  const b = Number(paramsBillions);
+  if (!Number.isFinite(b) || b <= 0) return false;
+  if (activeModelSizeFilter === "small") return b <= 4.5;
+  if (activeModelSizeFilter === "medium") return b > 4.5 && b <= 14.9;
+  if (activeModelSizeFilter === "large") return b >= 15;
+  return true;
+}
+
 function matchesModelFilters(x, needle) {
   if (activeModelFilterChip === "local" && !x.isLocal) return false;
   if (activeModelFilterChip === "cloud" && x.isLocal) return false;
+  if (activeModelFilterChip === "recent" && !x.lastUsedAt) return false;
   if (activeModelFilterChip === "tools" && x.tools !== "yes") return false;
   if (activeModelFilterChip === "vision" && !x.vision) return false;
   if (activeModelFilterChip === "reasoning" && !x.reasoning) return false;
   if (activeModelFamilyFilter !== "all" && (x.family || "").toLowerCase() !== activeModelFamilyFilter.toLowerCase()) return false;
+  if (activeModelSizeFilter !== "all" && !matchesSizeBucket(x.paramsBillions)) return false;
   if (!needle) return true;
   const hay = [x.modelId, x.displayName, x.providerName, x.providerId, x.family, x.params, x.quant].filter(Boolean).join(" ").toLowerCase();
   return hay.includes(needle);
@@ -13578,7 +13715,7 @@ function renderGlobalModelSearch(q) {
   const box = document.getElementById("globalModelMatches");
   if (!box) return;
   const needle = (q || "").trim().toLowerCase();
-  const hasFilter = Boolean(needle) || activeModelFilterChip !== "all" || activeModelFamilyFilter !== "all";
+  const hasFilter = Boolean(needle) || activeModelFilterChip !== "all" || activeModelFamilyFilter !== "all" || activeModelSizeFilter !== "all";
   if (typeof renderOverviewLocalGrid === "function") renderOverviewLocalGrid();
   if (!hasFilter) { box.style.display = "none"; return; }
   const hits = allSearchableModels
@@ -13605,6 +13742,10 @@ function renderGlobalModelSearch(q) {
 document.getElementById("globalModelSearch").oninput = e => renderGlobalModelSearch(e.target.value);
 document.getElementById("modelFamilyFilter")?.addEventListener("change", e => {
   activeModelFamilyFilter = e.target.value || "all";
+  renderGlobalModelSearch(document.getElementById("globalModelSearch")?.value || "");
+});
+document.getElementById("modelSizeFilter")?.addEventListener("change", e => {
+  activeModelSizeFilter = e.target.value || "all";
   renderGlobalModelSearch(document.getElementById("globalModelSearch")?.value || "");
 });
 document.querySelectorAll("#modelFilterChips .lm-fchip").forEach(btn => {
@@ -14872,6 +15013,22 @@ window.switchToChatModeForLocal = () => {
 
 document.getElementById("promptTools")?.addEventListener("change", updateChatOnlyGuardrail);
 
+function renderRecentModelsStrip() {
+  const el = document.getElementById("recentModelsStrip");
+  if (!el) return;
+  const list = (recentModelsCache || []).slice(0, 6);
+  el.classList.toggle("visible", list.length > 0);
+  if (!list.length) { el.innerHTML = ""; return; }
+  el.innerHTML = '<span style="font-weight:600;text-transform:uppercase;letter-spacing:.04em;font-size:10px">Recently used</span>' +
+    list.map(r =>
+      '<button type="button" class="lm-recent-chip" title="Switch to ' + esc(r.displayName || r.model) + ' (' + esc(r.provider) + ')" onclick="selectModelChoice(' + jarg(r.provider) + ',' + jarg(r.model) + ',' + jarg(r.modelPath || "") + ')">' +
+        '<span>' + (r.isLocal ? '💻' : '☁️') + '</span>' +
+        '<span>' + esc((r.displayName || r.model).slice(0, 28)) + '</span>' +
+      '</button>'
+    ).join("");
+}
+window.renderRecentModelsStrip = renderRecentModelsStrip;
+
 function renderLocalModelCard(m, prefix, idx) {
   const activeProv = (document.getElementById("provider")?.value || "").toLowerCase();
   const activeMod = (document.getElementById("modelInput")?.value || "").trim();
@@ -14879,12 +15036,15 @@ function renderLocalModelCard(m, prefix, idx) {
   const provId = isGguf ? "gguf" : m.source === "llamacpp" ? "llamacpp" : m.source;
   const isSelected = (isGguf && activeProv === "gguf" && activeMod === m.path) || (!isGguf && activeProv === provId && activeMod === m.id);
   const statusId = prefix + "TestStatus_" + idx;
+  const cfgId = prefix + "Cfg_" + idx;
+  const cfg = m.settings || {};
 
+  const verMark = m.toolsVerified ? " (verified)" : "";
   const toolBadge = m.tools === "yes"
-    ? '<span class="cap-badge ok" title="Supports native tool/function calling for Agent mode">tools ✓</span>'
+    ? '<span class="cap-badge ok" title="Supports native tool/function calling for Agent mode' + verMark + '">tools ✓' + (m.toolsVerified ? '★' : '') + '</span>'
     : m.tools === "partial"
-      ? '<span class="cap-badge warn" title="Partial tool support — may benefit from XML prompt-tool fallback">tools partial</span>'
-      : '<span class="cap-badge bad" title="No reliable tool calling — best used in Chat mode only">chat only · tools ✗</span>';
+      ? '<span class="cap-badge warn" title="Partial tool support — works best with XML prompt-tool fallback' + verMark + '">tools partial</span>'
+      : '<span class="cap-badge bad" title="No reliable tool calling — blocked from Agent mode unless XML tools enabled' + verMark + '">chat only · tools ✗</span>';
 
   const visBadge = m.vision
     ? '<span class="cap-badge info" title="Supports image / multimodal input">vision ✓</span>'
@@ -14912,6 +15072,7 @@ function renderLocalModelCard(m, prefix, idx) {
     esc(m.sourceLabel || m.source),
     stateChip,
     m.baseUrl ? esc(m.baseUrl.replace(/^https?:\/\//, "")) : null,
+    m.lastUsedAt ? ('used ' + esc(fmtAgoShort(m.lastUsedAt))) : null,
   ].filter(Boolean);
 
   const benchText = m.tok_s
@@ -14928,9 +15089,21 @@ function renderLocalModelCard(m, prefix, idx) {
   const useOnclick = isGguf
     ? ('useGguf(' + jarg(m.path) + ')')
     : ('selectModelChoice(' + jarg(provId) + ',' + jarg(m.id) + ',\'\')');
+  const canLoadToggle = m.source === "ollama" || isGguf;
+  const isLoaded = m.state === "loaded" || m.state === "running";
+  const loadBtn = canLoadToggle
+    ? '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" title="' + (isLoaded ? 'Unload weights from RAM/VRAM' : 'Pre-load model into RAM/VRAM') + '" onclick="loadOrUnloadLocalModel(' + jarg(isLoaded ? "unload" : "load") + ',' + jarg(m.source) + ',' + jarg(m.id) + ',' + jarg(m.path || "") + ',' + jarg(m.baseUrl || "") + ',this,' + jarg(statusId) + ')">' + (isLoaded ? 'Unload' : 'Load') + '</button>'
+    : '';
+  const verifyBtn = '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Run live function-calling probe on this model" onclick="verifyLocalModelTools(' + testPayload + ',this,' + jarg(statusId) + ')">Verify Tools</button>';
+  const importOllamaBtn = isGguf && m.path
+    ? '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Register this .gguf file into Ollama via ollama create" onclick="importGgufToOllama(' + jarg(m.path) + ',this,' + jarg(statusId) + ')">→ Ollama</button>'
+    : '';
+  const revealBtn = m.path
+    ? '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Reveal file/folder in Finder" onclick="openLocalModelFolder(' + jarg(m.path) + ')">Reveal</button>'
+    : '';
   const canDelete = (m.source === "ollama") || (isGguf && m.path);
   const delBtn = canDelete
-    ? '<button type="button" class="btn" style="padding:3px 9px;font-size:11px;color:var(--red)" title="Delete downloaded model" onclick="deleteLocalModel(' + jarg(m.source) + ',' + jarg(m.id) + ',' + jarg(m.path || "") + ',' + jarg(m.baseUrl || "") + ')">Remove</button>'
+    ? '<button type="button" class="btn" style="padding:3px 8px;font-size:11px;color:var(--red)" title="Delete downloaded model" onclick="deleteLocalModel(' + jarg(m.source) + ',' + jarg(m.id) + ',' + jarg(m.path || "") + ',' + jarg(m.baseUrl || "") + ')">Remove</button>'
     : '';
 
   return '<div class="lm-card">' +
@@ -14946,11 +15119,36 @@ function renderLocalModelCard(m, prefix, idx) {
     (m.path ? '<div class="pv-host" title="' + esc(m.path) + '" style="font-size:10.5px">' + esc(m.path) + '</div>' : '') +
     '<div class="lm-card-foot">' +
       '<div class="lm-bench-stat">' + benchText + '</div>' +
-      '<div class="pv-right">' +
-        '<button type="button" class="btn" style="padding:3px 10px;font-size:11px" onclick="testLocalModel(' + testPayload + ',this,' + jarg(statusId) + ')">Test</button>' +
-        '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" title="Run same prompt against this local model vs cloud" onclick="compareLocalVsCloud(' + jarg(provId) + ',' + jarg(isGguf ? m.path : m.id) + ')">vs Cloud</button>' +
+      '<div class="pv-right" style="flex-wrap:wrap">' +
+        loadBtn +
+        '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="testLocalModel(' + testPayload + ',this,' + jarg(statusId) + ')">Test</button>' +
+        verifyBtn +
+        '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Run same prompt against this local model vs cloud" onclick="compareLocalVsCloud(' + jarg(provId) + ',' + jarg(isGguf ? m.path : m.id) + ')">vs Cloud</button>' +
+        '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Per-model context size, temperature, keep-alive &amp; GPU layers" onclick="toggleLocalModelSettings(' + jarg(cfgId) + ')">⚙</button>' +
+        importOllamaBtn +
+        revealBtn +
         '<button type="button" class="btn ' + (isSelected ? '' : 'primary') + '" style="padding:3px 11px;font-size:11px" onclick="' + useOnclick + '">' + (isSelected ? 'Active' : (m.chatOnly ? 'Use (Chat)' : 'Use')) + '</button>' +
         delBtn +
+      '</div>' +
+    '</div>' +
+    '<div class="lm-cfg-drawer" id="' + cfgId + '">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:11.5px">Per-Model Runtime Settings</strong><span style="font-size:10.5px;color:var(--text-3)">Applied automatically on load &amp; chat</span></div>' +
+      '<div class="lm-cfg-grid">' +
+        '<label class="lm-cfg-field"><span>Context window</span><input type="number" class="inp mono" data-cf="ctx" value="' + esc(cfg.contextSize || m.context || 8192) + '" step="1024" min="1024" /></label>' +
+        '<label class="lm-cfg-field"><span>Temperature</span><input type="number" class="inp mono" data-cf="temp" value="' + esc(cfg.temperature !== undefined ? cfg.temperature : "") + '" placeholder="default" step="0.1" min="0" max="2" /></label>' +
+        '<label class="lm-cfg-field"><span>Keep-alive (Ollama)</span><select class="inp" data-cf="ka">' +
+          '<option value=""' + (!cfg.keepAlive ? ' selected' : '') + '>Runtime default (5m)</option>' +
+          '<option value="0"' + (cfg.keepAlive === "0" ? ' selected' : '') + '>0 (unload immediately)</option>' +
+          '<option value="5m"' + (cfg.keepAlive === "5m" ? ' selected' : '') + '>5 minutes</option>' +
+          '<option value="15m"' + (cfg.keepAlive === "15m" ? ' selected' : '') + '>15 minutes</option>' +
+          '<option value="1h"' + (cfg.keepAlive === "1h" ? ' selected' : '') + '>1 hour</option>' +
+          '<option value="-1"' + (cfg.keepAlive === "-1" ? ' selected' : '') + '>-1 (keep resident)</option>' +
+        '</select></label>' +
+        '<label class="lm-cfg-field"><span>GPU layers (-ngl)</span><input type="number" class="inp mono" data-cf="ngl" value="' + esc(cfg.gpuLayers !== undefined ? cfg.gpuLayers : 99) + '" min="0" max="999" title="99 = full GPU offload, 0 = CPU only" /></label>' +
+      '</div>' +
+      '<div style="display:flex;justify-content:flex-end;gap:6px">' +
+        '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="toggleLocalModelSettings(' + jarg(cfgId) + ')">Close</button>' +
+        '<button type="button" class="btn primary" style="padding:3px 11px;font-size:11px" onclick="saveLocalModelSettings(' + jarg(m.key) + ',' + jarg(cfgId) + ',' + jarg(statusId) + ')">Save Settings</button>' +
       '</div>' +
     '</div>' +
     '<div id="' + statusId + '" style="display:none;font-size:11.5px;font-family:var(--mono);padding:4px 8px;border-radius:6px;background:var(--bg)"></div>' +
@@ -14963,14 +15161,19 @@ function renderOverviewLocalGrid() {
   const needle = (document.getElementById("globalModelSearch")?.value || "").trim().toLowerCase();
   const filtered = (localInventoryCache.models || []).filter(m => {
     if (activeModelFilterChip === "cloud") return false;
+    if (activeModelFilterChip === "recent" && !m.lastUsedAt) return false;
     if (activeModelFilterChip === "tools" && m.tools !== "yes") return false;
     if (activeModelFilterChip === "vision" && !m.vision) return false;
     if (activeModelFilterChip === "reasoning" && !m.reasoning) return false;
     if (activeModelFamilyFilter !== "all" && (m.family || "").toLowerCase() !== activeModelFamilyFilter.toLowerCase()) return false;
+    if (activeModelSizeFilter !== "all" && !matchesSizeBucket(m.paramsBillions)) return false;
     if (!needle) return true;
     const hay = [m.id, m.displayName, m.family, m.params, m.quant, m.sourceLabel, m.path].filter(Boolean).join(" ").toLowerCase();
     return hay.includes(needle);
   });
+  if (activeModelFilterChip === "recent") {
+    filtered.sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0));
+  }
   ovGrid.innerHTML = filtered.length
     ? filtered.map((m, i) => renderLocalModelCard(m, "ovLm", i)).join("")
     : '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">' +
@@ -14983,16 +15186,28 @@ window.renderOverviewLocalGrid = renderOverviewLocalGrid;
 
 function renderLocalInventory(inv) {
   if (!inv) return;
-  const healthHtml = (inv.health || []).map(h =>
-    '<div class="lm-health-pill">' +
+  if (inv.serviceModels) {
+    serviceModelsCache = { ...serviceModelsCache, ...inv.serviceModels };
+    try { localStorage.setItem("lightcode4-service-models", JSON.stringify(serviceModelsCache)); } catch {}
+  }
+  if (Array.isArray(inv.recentModels)) {
+    recentModelsCache = inv.recentModels;
+    renderRecentModelsStrip();
+  }
+  const healthHtml = (inv.health || []).map(h => {
+    const canStart = !h.reachable && (h.runtime === "ollama" || h.runtime === "lmstudio");
+    return '<div class="lm-health-pill">' +
       '<div class="lm-health-top">' +
         '<span style="display:inline-flex;align-items:center;gap:6px"><span class="pv-dot ' + (h.reachable ? 'ok' : '') + '"></span>' + esc(h.label) + '</span>' +
-        '<span class="tag ' + (h.reachable ? 'green' : '') + '" style="font-size:10px">' + (h.reachable ? ('Reachable · ' + h.latencyMs + 'ms') : 'Down') + '</span>' +
+        '<div style="display:flex;align-items:center;gap:5px">' +
+          (canStart ? '<button type="button" class="btn" style="padding:1px 7px;font-size:10px" onclick="startLocalRuntime(' + jarg(h.runtime) + ',this)">Start</button>' : '') +
+          '<span class="tag ' + (h.reachable ? 'green' : '') + '" style="font-size:10px">' + (h.reachable ? ('Reachable · ' + h.latencyMs + 'ms') : 'Down') + '</span>' +
+        '</div>' +
       '</div>' +
       '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
       (!h.reachable && h.startHint ? '<div class="lm-health-hint">' + esc(h.startHint) + '</div>' : '') +
-    '</div>'
-  ).join("");
+    '</div>';
+  }).join("");
   const strip1 = document.getElementById("lmHealthStrip");
   const strip2 = document.getElementById("lmHealthStripLocal");
   if (strip1) strip1.innerHTML = healthHtml;
@@ -15004,13 +15219,15 @@ function renderLocalInventory(inv) {
     diskBar.innerHTML =
       '<span>💾 Local models disk: <strong>' + esc(fmtB(m.localModelsDiskBytes || 0)) + '</strong> (' + (inv.models?.length || 0) + ' models)</span>' +
       '<span>Free disk: <strong>' + esc(m.freeDiskBytes ? fmtB(m.freeDiskBytes) : "—") + '</strong></span>' +
-      '<span>Machine RAM: <strong>' + esc(m.totalRamBytes ? fmtB(m.totalRamBytes) : "—") + '</strong> (free: ' + esc(m.freeRamBytes ? fmtB(m.freeRamBytes) : "—") + ')</span>';
+      '<span>Machine RAM: <strong>' + esc(m.totalRamBytes ? fmtB(m.totalRamBytes) : "—") + '</strong> (free: ' + esc(m.freeRamBytes ? fmtB(m.freeRamBytes) : "—") + ')</span>' +
+      '<button type="button" class="btn" style="padding:2px 9px;font-size:11px" onclick="openLocalModelFolder(' + jarg(m.modelsDir || "") + ')">Open Folder</button>';
   }
 
   // Populate Routing & Fallback selects
   const fastSel = document.getElementById("rtFastModelSelect");
   const fbSel = document.getElementById("rtFallbackModelSelect");
   const fbChk = document.getElementById("rtFallbackEnabledChk");
+  const offChk = document.getElementById("rtOfflineLockChk");
   const rt = inv.routing || {};
   if (fastSel) {
     const localOpts = ['<option value="">Auto-detect best loaded local model</option>'];
@@ -15046,6 +15263,7 @@ function renderLocalInventory(inv) {
     }
   }
   if (fbChk) fbChk.checked = rt.fallbackEnabled !== false;
+  if (offChk) offChk.checked = Boolean(rt.offlineLock);
 
   renderOverviewLocalGrid();
   const localGrid = document.getElementById("localFilesGrid");
@@ -15055,6 +15273,192 @@ function renderLocalInventory(inv) {
       : '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">No local models found yet. Pull an Ollama tag above or click <strong>Browse Hard Drive (.gguf)</strong> / <strong>Add Folder…</strong>.</div>';
   }
 }
+
+window.toggleLocalModelSettings = (cfgId) => {
+  document.getElementById(cfgId)?.classList.toggle("open");
+};
+
+window.saveLocalModelSettings = async (key, cfgId, statusId) => {
+  const box = document.getElementById(cfgId);
+  const st = document.getElementById(statusId);
+  if (!box) return;
+  const ctxVal = Number(box.querySelector('[data-cf="ctx"]')?.value);
+  const tempRaw = box.querySelector('[data-cf="temp"]')?.value?.trim();
+  const kaVal = box.querySelector('[data-cf="ka"]')?.value || "";
+  const nglRaw = box.querySelector('[data-cf="ngl"]')?.value?.trim();
+  const settings = {
+    contextSize: Number.isFinite(ctxVal) && ctxVal >= 512 ? ctxVal : undefined,
+    temperature: tempRaw !== "" && Number.isFinite(Number(tempRaw)) ? Number(tempRaw) : undefined,
+    keepAlive: kaVal || undefined,
+    gpuLayers: nglRaw !== "" && Number.isFinite(Number(nglRaw)) ? Number(nglRaw) : undefined,
+  };
+  const r = await fetch("/api/local-models/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key, settings }),
+  }).then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
+  if (st) {
+    st.style.display = "block";
+    st.style.color = r.ok ? "var(--green)" : "var(--red)";
+    st.textContent = r.ok ? "✓ Saved per-model runtime settings." : ("✗ " + (r.error || "Save failed"));
+  }
+  if (r.ok) {
+    box.classList.remove("open");
+    await loadModels();
+  }
+};
+
+window.loadOrUnloadLocalModel = async (action, source, id, filePath, baseUrl, btnEl, statusId) => {
+  const st = document.getElementById(statusId);
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = action === "load" ? "Loading…" : "Unloading…"; }
+  if (st) { st.style.display = "block"; st.style.color = "var(--text-3)"; st.textContent = action === "load" ? "Loading model into RAM/VRAM…" : "Unloading model from memory…"; }
+  try {
+    const r = await fetch(action === "load" ? "/api/local-models/load" : "/api/local-models/unload-one", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source, id, path: filePath || undefined, baseUrl: baseUrl || undefined }),
+    }).then(x => x.json());
+    if (st) {
+      st.style.color = r.ok ? "var(--green)" : "var(--red)";
+      st.textContent = r.ok ? (action === "load" ? "✓ Loaded into memory" : "✓ Unloaded from memory") : ("✗ " + (r.error || "Failed"));
+    }
+    if (r.ok) await loadModels();
+  } catch (err) {
+    if (st) { st.style.color = "var(--red)"; st.textContent = "✗ " + String(err); }
+  } finally {
+    if (btnEl) { btnEl.disabled = false; }
+  }
+};
+
+window.verifyLocalModelTools = async (opts, btnEl, statusId) => {
+  const st = document.getElementById(statusId);
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Probing…"; }
+  if (st) { st.style.display = "block"; st.style.color = "var(--text-3)"; st.textContent = "Testing live function/tool calling compatibility…"; }
+  try {
+    const r = await fetch("/api/local-models/verify-tools", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(opts),
+    }).then(x => x.json());
+    if (st) {
+      st.style.color = r.ok ? (r.tools === "yes" ? "var(--green)" : r.tools === "partial" ? "var(--amber)" : "var(--red)") : "var(--red)";
+      st.textContent = r.ok ? ("Tool probe: " + r.detail) : ("✗ Probe failed: " + (r.error || "Unknown error"));
+    }
+    if (r.ok) await loadModels();
+  } catch (err) {
+    if (st) { st.style.color = "var(--red)"; st.textContent = "✗ " + String(err); }
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = "Verify Tools"; }
+  }
+};
+
+window.openLocalModelFolder = async (p) => {
+  const r = await fetch("/api/local-models/open-folder", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: p || "" }),
+  }).then(x => x.json()).catch(() => null);
+  if (r && !r.ok) showLocalPathStatus("Could not open folder: " + (r.error || ""), true);
+};
+
+window.importGgufToOllama = async (modelPath, btnEl, statusId) => {
+  const suggested = modelPath.split("/").pop().replace(/\.gguf$/i, "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").slice(0, 42);
+  const tagName = prompt("Register this .gguf into Ollama as tag name:", suggested);
+  if (tagName === null) return;
+  const st = document.getElementById(statusId);
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Importing…"; }
+  if (st) { st.style.display = "block"; st.style.color = "var(--text-3)"; st.textContent = "Running `ollama create " + (tagName || suggested) + "`…"; }
+  try {
+    const r = await fetch("/api/local-models/import-ollama", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ modelPath, tagName: tagName.trim() || suggested }),
+    }).then(x => x.json());
+    if (st) {
+      st.style.color = r.ok ? "var(--green)" : "var(--red)";
+      st.textContent = r.ok ? ("✓ Imported into Ollama as `" + r.tag + "`") : ("✗ " + (r.error || "Import failed"));
+    }
+    if (r.ok) await loadModels();
+  } catch (err) {
+    if (st) { st.style.color = "var(--red)"; st.textContent = "✗ " + String(err); }
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = "→ Ollama"; }
+  }
+};
+
+window.startLocalRuntime = async (runtime, btnEl) => {
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Starting…"; }
+  try {
+    const r = await fetch("/api/local-models/start-runtime", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ runtime }),
+    }).then(x => x.json());
+    if (r.ok) {
+      showLocalPathStatus(r.message || ("Started " + runtime), false);
+      setTimeout(() => loadModels(), 2200);
+    } else {
+      alert(r.error || ("Could not start " + runtime));
+    }
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = "Start"; }
+  }
+};
+
+window.exportLocalModelsProfile = async () => {
+  const data = await fetch("/api/local-models/export-profile").then(r => r.json());
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "lightcode4-local-models-profile.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+window.importLocalModelsProfile = () => {
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = ".json,application/json";
+  inp.onchange = async () => {
+    const file = inp.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const r = await fetch("/api/local-models/import-profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed),
+      }).then(x => x.json());
+      if (r.ok) {
+        await loadModels();
+        alert("Restored local models profile & settings.");
+      }
+    } catch (err) {
+      alert("Invalid profile JSON: " + String(err));
+    }
+  };
+  inp.click();
+};
+
+window.retryReplyOnCloud = (msgIdx) => {
+  const tab = activeTab();
+  if (!tab || !Array.isArray(tab.messages)) return;
+  let userPrompt = "";
+  for (let i = msgIdx - 1; i >= 0; i--) {
+    if (tab.messages[i]?.role === "user") { userPrompt = tab.messages[i].content || ""; break; }
+  }
+  if (!userPrompt) return;
+  const rt = localInventoryCache?.routing || {};
+  const readyCloud = (apiProvidersCache || []).find(p => p.hasKey && !isLocalProviderSelection(p.id));
+  const cloudProv = rt.fallbackProvider || readyCloud?.id;
+  const cloudMod = rt.fallbackModel || readyCloud?.models?.[0] || "";
+  if (!cloudProv) {
+    alert("No cloud provider API key configured yet. Add one in Models → Cloud APIs.");
+    return;
+  }
+  selectModelChoice(cloudProv, cloudMod, "");
+  sendPrompt(userPrompt);
+};
 
 function renderOverviewCloudAndCustom(providers) {
   const cloudEl = document.getElementById("overviewCloudGrid");
@@ -15111,6 +15515,7 @@ window.saveRoutingSettings = async () => {
   const fastRaw = document.getElementById("rtFastModelSelect")?.value || "";
   const fbRaw = document.getElementById("rtFallbackModelSelect")?.value || "";
   const fallbackEnabled = Boolean(document.getElementById("rtFallbackEnabledChk")?.checked);
+  const offlineLock = Boolean(document.getElementById("rtOfflineLockChk")?.checked);
   let fast = { provider: "ollama", model: "", modelPath: "" };
   let fb = { provider: "", model: "" };
   try { if (fastRaw) fast = JSON.parse(fastRaw); } catch {}
@@ -15127,11 +15532,14 @@ window.saveRoutingSettings = async () => {
         fallbackEnabled,
         fallbackProvider: fb.provider || "",
         fallbackModel: fb.model || "",
+        offlineLock,
       }),
     }).then(x => x.json());
     if (r.ok && stEl) {
       stEl.style.color = "var(--green)";
-      stEl.textContent = "✓ Saved routing & fallback settings · 💻 Local stays on-device · ☁️ Cloud fallback " + (fallbackEnabled ? "enabled" : "off");
+      stEl.textContent = offlineLock
+        ? "✓ Saved · 🔒 Offline Lock ON (all cloud calls blocked)"
+        : ("✓ Saved routing & fallback · 💻 Local stays on-device ($0) · ☁️ Cloud fallback " + (fallbackEnabled ? "enabled" : "off"));
       if (localInventoryCache) localInventoryCache.routing = r.routing;
     }
   } catch (err) {
@@ -15305,7 +15713,7 @@ async function loadModels() {
     '</div>'
   ).join("");
 }
-window.useGguf = p => { state.ggufPath = p; document.getElementById("provider").value = "gguf"; document.getElementById("modelInput").value = p; document.getElementById("promptTools").checked = true; updateModelPillLabel(); switchView("chat"); };
+window.useGguf = p => { state.ggufPath = p; document.getElementById("provider").value = "gguf"; document.getElementById("modelInput").value = p; document.getElementById("promptTools").checked = true; persistServiceModelSelection("gguf", p.split("/").pop(), p, p.split("/").pop()); updateModelPillLabel(); switchView("chat"); };
 document.getElementById("refreshModelsBtn").onclick = loadModels;
 
 /* ── Mission Control (Agent Manager + Multi-Model Role Routing) ── */
@@ -16835,9 +17243,19 @@ document.getElementById("provider")?.addEventListener("change", () => {
   const models = getModelsForProvider(prov);
   const curMod = (document.getElementById("modelInput")?.value || "").trim().toLowerCase();
   const stillValid = models.some(m => m.modelId.toLowerCase() === curMod || (m.path && m.path.toLowerCase() === curMod));
+  const savedForProv = serviceModelsCache?.[prov];
   if (prov === "mock") {
     document.getElementById("modelInput").value = "";
     document.getElementById("promptTools").checked = false;
+  } else if (savedForProv && (savedForProv.modelPath || savedForProv.model)) {
+    if (prov === "gguf" && savedForProv.modelPath) {
+      state.ggufPath = savedForProv.modelPath;
+      document.getElementById("modelInput").value = savedForProv.modelPath;
+      document.getElementById("promptTools").checked = true;
+    } else {
+      document.getElementById("modelInput").value = savedForProv.model || "";
+      document.getElementById("promptTools").checked = false;
+    }
   } else if (!stillValid && models.length > 0) {
     const first = models[0];
     if (first.path) {
@@ -20032,7 +20450,17 @@ document.getElementById("promptInput")?.addEventListener("input", (e) => {
     }).then(x => x.json()).catch(() => null);
     if (r && prevEl) {
       const sec = (r.estimatedLatencyMs / 1000).toFixed(1) + "s";
-      prevEl.textContent = "~" + r.inputTokens + " tok · " + (r.tier === "local" ? "Local $0" : ("$" + r.estimatedCostUsd.toFixed(4))) + " · ~" + sec;
+      const localMatch = typeof findActiveLocalModel === "function" ? findActiveLocalModel() : null;
+      const ctxLimit = localMatch?.context || 0;
+      const ctxRatio = ctxLimit > 0 ? r.inputTokens / ctxLimit : 0;
+      let txt = "~" + r.inputTokens + " tok · " + (r.tier === "local" ? "Local $0" : ("$" + r.estimatedCostUsd.toFixed(4))) + " · ~" + sec;
+      if (ctxLimit > 0 && ctxRatio >= 0.8) {
+        txt += " · ⚠ " + Math.round(ctxRatio * 100) + "% of " + fmtCtx(ctxLimit);
+        prevEl.style.color = ctxRatio >= 0.95 ? "var(--red)" : "var(--amber)";
+      } else {
+        prevEl.style.color = "var(--text-3)";
+      }
+      prevEl.textContent = txt;
     }
   }, 260);
 

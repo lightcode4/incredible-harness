@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
@@ -61,8 +61,11 @@ import {
   collectLocalInventory,
   ModelBenchmarkStore,
   RoutingConfigStore,
+  LocalModelSettingsStore,
+  ServiceModelsStore,
   makeBenchmarkKey,
   type RoutingSettings,
+  type LocalModelSettings,
   type JournalFileChange,
   MissionControlManager,
   MockProvider,
@@ -473,6 +476,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const providerKeys = new ProviderKeyStore();
   const modelBenchmarks = new ModelBenchmarkStore();
   const routingConfig = new RoutingConfigStore();
+  const localModelSettings = new LocalModelSettingsStore();
+  const serviceModels = new ServiceModelsStore();
   const githubAuth = new GitHubAuthStore();
   const ghWebLogin = new GhWebLoginManager();
   let prWatcher = new PrWatcher({
@@ -802,21 +807,31 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
     if (body.modelPath) {
       const resolvedPath = path.resolve(body.modelPath);
+      const perModelCfg = await localModelSettings.get(makeBenchmarkKey("gguf", resolvedPath)).catch(() => undefined);
+      const wantCtx = perModelCfg?.contextSize ?? 8192;
+      const wantNgl = perModelCfg?.gpuLayers ?? 99;
       if (
         !warmGguf ||
         warmGguf.modelPath !== resolvedPath ||
-        warmGguf.promptTools !== promptTools
+        warmGguf.promptTools !== promptTools ||
+        (warmGguf as { contextSize?: number }).contextSize !== wantCtx ||
+        (warmGguf as { gpuLayers?: number }).gpuLayers !== wantNgl
       ) {
         unloadWarmGguf();
-        warmGguf = {
-          modelPath: resolvedPath,
-          promptTools,
-          provider: new LocalGgufProvider({
+        warmGguf = Object.assign(
+          {
             modelPath: resolvedPath,
-            promptToolCalling: promptTools,
-          }),
-          loadedAt: Date.now(),
-        };
+            promptTools,
+            provider: new LocalGgufProvider({
+              modelPath: resolvedPath,
+              contextSize: wantCtx,
+              gpuLayers: wantNgl,
+              promptToolCalling: promptTools,
+            }),
+            loadedAt: Date.now(),
+          },
+          { contextSize: wantCtx, gpuLayers: wantNgl },
+        );
       }
       return warmGguf.provider;
     }
@@ -859,12 +874,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     }
 
     switch (provKey) {
-      case "ollama":
+      case "ollama": {
+        const perModelCfg = body.model
+          ? await localModelSettings.get(makeBenchmarkKey("ollama", body.model)).catch(() => undefined)
+          : undefined;
         return LocalProviders.ollama({
           baseUrl: body.baseUrl,
           defaultModel: body.model,
+          keepAlive: perModelCfg?.keepAlive,
+          numCtx: perModelCfg?.contextSize,
           promptToolCalling: promptTools,
         });
+      }
       case "lmstudio":
         return LocalProviders.lmStudio({
           baseUrl: body.baseUrl,
@@ -3504,8 +3525,415 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           customEndpoints: customLocalEndpoints,
           benchmarkStore: modelBenchmarks,
           routingStore: routingConfig,
+          settingsStore: localModelSettings,
+          serviceModelsStore: serviceModels,
         });
         sendJson(res, 200, inventory);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/local-models/settings") {
+        const body = await readJsonBody<{ key?: string; settings?: LocalModelSettings }>(req);
+        const key = (body.key ?? "").trim();
+        if (!key) {
+          sendJson(res, 400, { ok: false, error: "Model key is required" });
+          return;
+        }
+        const saved = await localModelSettings.save(key, body.settings ?? {});
+        sendJson(res, 200, { ok: true, key, settings: saved });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/local-models/load") {
+        const body = await readJsonBody<{
+          source?: string;
+          id?: string;
+          path?: string;
+          baseUrl?: string;
+        }>(req);
+        if (body.source === "ollama" && body.id) {
+          const base = (body.baseUrl || process.env.OLLAMA_HOST || "http://127.0.0.1:11434")
+            .replace(/\/v1\/?$/, "")
+            .replace(/\/+$/, "");
+          const cfg = await localModelSettings.get(makeBenchmarkKey("ollama", body.id)).catch(() => undefined);
+          try {
+            const payload: Record<string, unknown> = {
+              model: body.id,
+              prompt: "",
+              keep_alive: cfg?.keepAlive || "15m",
+            };
+            if (cfg?.contextSize) payload.options = { num_ctx: cfg.contextSize };
+            const r = await fetch(`${base}/api/generate`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            if (!r.ok) {
+              const txt = await r.text().catch(() => `HTTP ${r.status}`);
+              sendJson(res, 200, { ok: false, error: `Ollama load failed (${r.status}): ${txt}` });
+              return;
+            }
+            sendJson(res, 200, { ok: true, state: "loaded", id: body.id, source: "ollama" });
+          } catch (err) {
+            sendJson(res, 200, {
+              ok: false,
+              error: `Could not reach Ollama at ${base}: ${err instanceof Error ? err.message : String(err)}`,
+            });
+          }
+          return;
+        }
+        if (body.path) {
+          try {
+            const prov = await resolveChatProvider({
+              provider: "gguf",
+              modelPath: body.path,
+              promptTools: false,
+            });
+            // Trigger llama-server startup & warm weights in memory
+            await prov.complete({
+              model: path.basename(body.path),
+              systemPrompt: "Reply OK.",
+              messages: [{ role: "user", content: "OK" }],
+              tools: [],
+              maxTokens: 2,
+              temperature: 0,
+            });
+            sendJson(res, 200, { ok: true, state: "loaded", path: body.path, source: "gguf" });
+          } catch (err) {
+            sendJson(res, 200, { ok: false, error: err instanceof Error ? err.message : String(err) });
+          }
+          return;
+        }
+        sendJson(res, 400, { ok: false, error: "Provide { source: 'ollama', id } or { path }" });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/local-models/unload-one") {
+        const body = await readJsonBody<{
+          source?: string;
+          id?: string;
+          path?: string;
+          baseUrl?: string;
+        }>(req);
+        if (body.source === "ollama" && body.id) {
+          const base = (body.baseUrl || process.env.OLLAMA_HOST || "http://127.0.0.1:11434")
+            .replace(/\/v1\/?$/, "")
+            .replace(/\/+$/, "");
+          try {
+            const r = await fetch(`${base}/api/generate`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ model: body.id, prompt: "", keep_alive: 0 }),
+            });
+            if (!r.ok) {
+              const txt = await r.text().catch(() => `HTTP ${r.status}`);
+              sendJson(res, 200, { ok: false, error: `Ollama unload failed (${r.status}): ${txt}` });
+              return;
+            }
+            sendJson(res, 200, { ok: true, state: "stopped", id: body.id, source: "ollama" });
+          } catch (err) {
+            sendJson(res, 200, {
+              ok: false,
+              error: `Could not reach Ollama at ${base}: ${err instanceof Error ? err.message : String(err)}`,
+            });
+          }
+          return;
+        }
+        const unloaded = unloadWarmGguf();
+        sendJson(res, 200, { ok: true, unloaded, state: "stopped", source: "gguf" });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/local-models/open-folder") {
+        const body = await readJsonBody<{ path?: string }>(req);
+        const raw = (body.path ?? "").trim();
+        let target = raw ? path.resolve(expandHome(raw)) : path.join(os.homedir(), "models");
+        let isFile = false;
+        try {
+          const st = await stat(target);
+          isFile = st.isFile();
+        } catch {
+          if (!raw) {
+            await mkdir(target, { recursive: true }).catch(() => {});
+          } else {
+            target = path.dirname(target);
+          }
+        }
+        const opened = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+          const cmd =
+            process.platform === "darwin"
+              ? "open"
+              : process.platform === "win32"
+                ? "explorer"
+                : "xdg-open";
+          const args =
+            process.platform === "darwin"
+              ? isFile
+                ? ["-R", target]
+                : [target]
+              : [isFile ? path.dirname(target) : target];
+          execFile(cmd, args, { timeout: 10_000 }, (err) => {
+            if (err) resolve({ ok: false, error: err.message });
+            else resolve({ ok: true });
+          });
+        });
+        sendJson(res, 200, { ...opened, path: target });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/local-models/import-ollama") {
+        const body = await readJsonBody<{ modelPath?: string; tagName?: string }>(req);
+        const rawPath = (body.modelPath ?? "").trim();
+        if (!rawPath) {
+          sendJson(res, 400, { ok: false, error: "modelPath is required" });
+          return;
+        }
+        const abs = path.resolve(expandHome(rawPath));
+        if (!abs.toLowerCase().endsWith(".gguf")) {
+          sendJson(res, 400, { ok: false, error: "Only .gguf files can be imported into Ollama." });
+          return;
+        }
+        try {
+          const st = await stat(abs);
+          if (!st.isFile()) {
+            sendJson(res, 400, { ok: false, error: "GGUF file not found on disk." });
+            return;
+          }
+        } catch {
+          sendJson(res, 404, { ok: false, error: `File not found: ${abs}` });
+          return;
+        }
+        const defaultTag = path
+          .basename(abs, ".gguf")
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 48) || "imported-local";
+        const tag = ((body.tagName ?? "").trim() || defaultTag).replace(/[^a-zA-Z0-9._:/-]+/g, "-");
+        const tmpModelfile = path.join(os.tmpdir(), `lightcode4-Modelfile-${Date.now()}`);
+        await writeFile(tmpModelfile, `FROM "${abs}"\n`, "utf8");
+        const result = await new Promise<{ ok: boolean; tag: string; output?: string; error?: string }>((resolve) => {
+          execFile("ollama", ["create", tag, "-f", tmpModelfile], { timeout: 180_000 }, (err, stdout, stderr) => {
+            if (err) {
+              resolve({
+                ok: false,
+                tag,
+                error: (stderr || err.message || "ollama create failed").trim() +
+                  " (ensure Ollama CLI is installed and `ollama serve` is running)",
+              });
+            } else {
+              resolve({ ok: true, tag, output: (stdout || stderr || "Imported").trim().slice(0, 400) });
+            }
+          });
+        });
+        await unlink(tmpModelfile).catch(() => {});
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/models/service-models") {
+        sendJson(res, 200, await serviceModels.load());
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/service-models") {
+        const body = await readJsonBody<{
+          provider?: string;
+          model?: string;
+          modelPath?: string;
+          displayName?: string;
+          isLocal?: boolean;
+        }>(req);
+        if (!body.provider) {
+          sendJson(res, 400, { ok: false, error: "provider is required" });
+          return;
+        }
+        const saved = await serviceModels.recordSelection({
+          provider: body.provider,
+          model: body.model ?? "",
+          modelPath: body.modelPath,
+          displayName: body.displayName,
+          isLocal: Boolean(body.isLocal),
+        });
+        sendJson(res, 200, { ok: true, ...saved });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/local-models/start-runtime") {
+        const body = await readJsonBody<{ runtime?: string }>(req);
+        const rt = (body.runtime ?? "").toLowerCase();
+        if (rt === "ollama") {
+          const started = await new Promise<{ ok: boolean; message?: string; error?: string }>((resolve) => {
+            if (process.platform === "darwin") {
+              execFile("open", ["-a", "Ollama"], { timeout: 6000 }, (appErr) => {
+                if (!appErr) {
+                  resolve({ ok: true, message: "Launched Ollama.app — wait 2–3 seconds and click Test Endpoints." });
+                  return;
+                }
+                try {
+                  const child = spawn("ollama", ["serve"], { detached: true, stdio: "ignore" });
+                  child.unref();
+                  resolve({ ok: true, message: "Started `ollama serve` in background." });
+                } catch (e) {
+                  resolve({ ok: false, error: `Ollama not found (${e instanceof Error ? e.message : String(e)}). Install from ollama.com.` });
+                }
+              });
+            } else {
+              try {
+                const child = spawn("ollama", ["serve"], { detached: true, stdio: "ignore" });
+                child.unref();
+                resolve({ ok: true, message: "Started `ollama serve` in background." });
+              } catch (e) {
+                resolve({ ok: false, error: `Could not launch ollama: ${e instanceof Error ? e.message : String(e)}` });
+              }
+            }
+          });
+          sendJson(res, 200, started);
+          return;
+        }
+        if (rt === "lmstudio") {
+          if (process.platform === "darwin") {
+            const started = await new Promise<{ ok: boolean; message?: string; error?: string }>((resolve) => {
+              execFile("open", ["-a", "LM Studio"], { timeout: 6000 }, (err) => {
+                if (!err) resolve({ ok: true, message: "Opened LM Studio — enable Local Server on port 1234." });
+                else resolve({ ok: false, error: "LM Studio.app not found in /Applications. Download from lmstudio.ai." });
+              });
+            });
+            sendJson(res, 200, started);
+            return;
+          }
+          sendJson(res, 200, { ok: false, error: "Open LM Studio manually and start Local Server on port 1234." });
+          return;
+        }
+        sendJson(res, 400, { ok: false, error: `One-click launch is supported for Ollama and LM Studio (got: ${rt || "empty"}).` });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/local-models/verify-tools") {
+        const body = await readJsonBody<{ provider?: string; model?: string; modelPath?: string }>(req);
+        const provId = body.modelPath ? "gguf" : (body.provider || "ollama");
+        const modelTarget = body.modelPath || body.model || "";
+        const benchKey = makeBenchmarkKey(provId, modelTarget);
+        const pingTool = {
+          name: "ping_tool",
+          description: "Returns pong for the given token. Always call this tool when asked to ping.",
+          parameters: {
+            type: "object",
+            properties: { token: { type: "string", description: "Short token to echo" } },
+            required: ["token"],
+          },
+        };
+        const testReq = {
+          model: body.model,
+          systemPrompt: "You MUST call the `ping_tool` tool with token 'lc4'. Do not answer in plain text.",
+          messages: [{ role: "user" as const, content: "Call ping_tool with token 'lc4' right now." }],
+          tools: [pingTool],
+          maxTokens: 96,
+          temperature: 0,
+        };
+        try {
+          const nativeProv = await resolveChatProvider({
+            provider: provId,
+            model: body.model,
+            modelPath: body.modelPath,
+            promptTools: false,
+          });
+          const nativeResp = await nativeProv.complete({
+            ...testReq,
+            model: body.model || nativeProv.defaultModel,
+          });
+          const nativeCalled = (nativeResp.toolCalls ?? []).some((tc) => tc.name === "ping_tool");
+          if (nativeCalled) {
+            await modelBenchmarks.recordToolVerification(benchKey, provId, path.basename(modelTarget) || nativeProv.defaultModel, "yes");
+            sendJson(res, 200, { ok: true, tools: "yes", mode: "native", detail: "Native function calling verified ✓" });
+            return;
+          }
+          // Try XML prompt-tool fallback
+          const promptProv = await resolveChatProvider({
+            provider: provId,
+            model: body.model,
+            modelPath: body.modelPath,
+            promptTools: true,
+          });
+          const promptResp = await promptProv.complete({
+            ...testReq,
+            model: body.model || promptProv.defaultModel,
+          });
+          const promptCalled = (promptResp.toolCalls ?? []).some((tc) => tc.name === "ping_tool");
+          const verdict = promptCalled ? "partial" : "no";
+          await modelBenchmarks.recordToolVerification(benchKey, provId, path.basename(modelTarget) || promptProv.defaultModel, verdict);
+          sendJson(res, 200, {
+            ok: true,
+            tools: verdict,
+            mode: promptCalled ? "prompt-fallback" : "none",
+            detail: promptCalled
+              ? "Works via XML prompt-tool fallback (partial)"
+              : "Did not emit valid tool calls — marked chat-only",
+          });
+        } catch (err) {
+          sendJson(res, 200, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/local-models/export-profile") {
+        const [paths, routing, settings, svc, benchmarks] = await Promise.all([
+          loadLocalModelPaths(),
+          routingConfig.load(),
+          localModelSettings.getAll(),
+          serviceModels.load(),
+          modelBenchmarks.getAll(),
+        ]);
+        sendJson(res, 200, {
+          format: "lightcode4-local-models-profile-v1",
+          exportedAt: new Date().toISOString(),
+          localPaths: paths,
+          routing,
+          modelSettings: settings,
+          serviceModels: svc.serviceModels,
+          recentModels: svc.recentModels,
+          benchmarks,
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/local-models/import-profile") {
+        const body = await readJsonBody<{
+          localPaths?: { folders?: string[]; files?: string[] };
+          routing?: Partial<RoutingSettings>;
+          modelSettings?: Record<string, LocalModelSettings>;
+          serviceModels?: Record<string, { provider: string; model: string; modelPath?: string; displayName?: string }>;
+        }>(req);
+        if (body.localPaths) {
+          const cur = await loadLocalModelPaths();
+          const folders = Array.from(new Set([...cur.folders, ...(body.localPaths.folders ?? [])]));
+          const files = Array.from(new Set([...cur.files, ...(body.localPaths.files ?? [])]));
+          await saveLocalModelPaths({ folders, files });
+        }
+        if (body.routing) {
+          await routingConfig.save(body.routing);
+        }
+        if (body.modelSettings && typeof body.modelSettings === "object") {
+          for (const [k, v] of Object.entries(body.modelSettings)) {
+            if (k && v && typeof v === "object") {
+              await localModelSettings.save(k, v);
+            }
+          }
+        }
+        if (body.serviceModels && typeof body.serviceModels === "object") {
+          for (const [prov, sel] of Object.entries(body.serviceModels)) {
+            if (prov && sel && (sel.model || sel.modelPath)) {
+              await serviceModels.recordSelection({
+                provider: prov,
+                model: sel.model || "",
+                modelPath: sel.modelPath,
+                displayName: sel.displayName,
+                isLocal: ["ollama", "lmstudio", "llamacpp", "mlx", "vllm", "gguf"].includes(prov.toLowerCase()),
+              });
+            }
+          }
+        }
+        sendJson(res, 200, { ok: true, restored: true });
         return;
       }
 
@@ -6185,6 +6613,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             fallbackEnabled: true,
             fallbackProvider: "",
             fallbackModel: "",
+            offlineLock: false,
           }));
 
           const isLocalProvId = (p?: string): boolean => {
@@ -6199,6 +6628,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               low === "local-gguf"
             );
           };
+
+          const offlineLocked = Boolean(savedRouting.offlineLock || body.offline);
+          const requestedProv = body.modelPath ? "gguf" : (body.provider || "mock");
+          if (offlineLocked && !isLocalProvId(requestedProv) && requestedProv !== "mock") {
+            sendEvent({
+              type: "error",
+              turn: 0,
+              error: `Offline Lock is enabled — blocked cloud request to "${requestedProv}". Switch to a local model or disable Offline Lock in Models → Routing.`,
+            });
+            return;
+          }
 
           let effectiveBody = body;
           if (body.hybridRouting) {
@@ -6256,7 +6696,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           let usedFallback = false;
 
           const pickFallbackCloudSpec = async (): Promise<{ provider: string; model: string } | null> => {
-            if (!savedRouting.fallbackEnabled || body.offline) return null;
+            if (!savedRouting.fallbackEnabled || body.offline || savedRouting.offlineLock) return null;
             if (savedRouting.fallbackProvider && !isLocalProvId(savedRouting.fallbackProvider)) {
               return {
                 provider: savedRouting.fallbackProvider,
@@ -6303,6 +6743,22 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           }
 
           if (!activeModelLabel) activeModelLabel = provider.defaultModel || "default";
+          if (activeProviderId !== "mock") {
+            void serviceModels
+              .recordSelection({
+                provider: activeProviderId,
+                model: activeProviderId === "gguf" ? path.basename(effectiveBody.modelPath || activeModelLabel) : activeModelLabel,
+                modelPath: effectiveBody.modelPath,
+                displayName: activeModelLabel,
+                isLocal: isLocalProvId(activeProviderId),
+              })
+              .catch(() => {});
+          }
+          const activeLocalCfg = isLocalProvId(activeProviderId)
+            ? await localModelSettings
+                .get(makeBenchmarkKey(activeProviderId, effectiveBody.modelPath || activeModelLabel))
+                .catch(() => undefined)
+            : undefined;
           sendEvent({
             type: "model_used",
             provider: activeProviderId,
@@ -6486,9 +6942,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             new AgentHarness({
               provider: runProv,
               model: runModel || undefined,
-              temperature: typeof body.temperature === "number" && Number.isFinite(body.temperature)
-                ? Math.max(0, Math.min(1.5, body.temperature))
-                : undefined,
+              temperature:
+                typeof body.temperature === "number" && Number.isFinite(body.temperature)
+                  ? Math.max(0, Math.min(1.5, body.temperature))
+                  : typeof activeLocalCfg?.temperature === "number"
+                    ? activeLocalCfg.temperature
+                    : undefined,
               effort: body.effort || config.thinkingEffort,
               systemPrompt: enriched.systemPrompt,
               workspaceDir: sessionWorkspaceDir,

@@ -55,6 +55,8 @@ import {
   inferModelCapabilities,
   ModelBenchmarkStore,
   RoutingConfigStore,
+  LocalModelSettingsStore,
+  ServiceModelsStore,
   makeBenchmarkKey,
   collectLocalInventory,
   MissionControlManager,
@@ -3623,6 +3625,8 @@ export async function runAllTests(filter?: string): Promise<number> {
       await withTempWorkspace({}, async (dir) => {
         const benchStore = new ModelBenchmarkStore(path.join(dir, "benchmarks.json"));
         const routingStore = new RoutingConfigStore(path.join(dir, "routing.json"));
+        const settingsStore = new LocalModelSettingsStore(path.join(dir, "model-settings.json"));
+        const svcStore = new ServiceModelsStore(path.join(dir, "service-models.json"));
         await benchStore.record({
           key: makeBenchmarkKey("ollama", "qwen2.5-coder:7b"),
           provider: "ollama",
@@ -3634,15 +3638,34 @@ export async function runAllTests(filter?: string): Promise<number> {
           source: "test",
           testedAt: Date.now(),
         });
+        await benchStore.recordToolVerification(
+          makeBenchmarkKey("ollama", "qwen2.5-coder:7b"),
+          "ollama",
+          "qwen2.5-coder:7b",
+          "yes",
+        );
+        await settingsStore.save(makeBenchmarkKey("ollama", "qwen2.5-coder:7b"), {
+          contextSize: 65536,
+          temperature: 0.2,
+          keepAlive: "30m",
+          gpuLayers: 99,
+        });
+        await svcStore.recordSelection({
+          provider: "ollama",
+          model: "qwen2.5-coder:7b",
+          isLocal: true,
+        });
         const savedRt = await routingStore.save({
           fastProvider: "ollama",
           fastModel: "qwen2.5-coder:7b",
           fallbackEnabled: true,
           fallbackProvider: "anthropic",
           fallbackModel: "claude-sonnet-4-20250514",
+          offlineLock: true,
         });
         expect(savedRt.fastModel).toBe("qwen2.5-coder:7b");
         expect(savedRt.fallbackProvider).toBe("anthropic");
+        expect(savedRt.offlineLock).toBe(true);
 
         const fakeFetch: typeof fetch = async (input) => {
           const url = String(input);
@@ -3688,6 +3711,8 @@ export async function runAllTests(filter?: string): Promise<number> {
           fetchImpl: fakeFetch,
           benchmarkStore: benchStore,
           routingStore,
+          settingsStore,
+          serviceModelsStore: svcStore,
           skipDiskScan: true,
           totalRamBytesOverride: 16 * 1024 ** 3, // 16 GB machine
           customEndpoints: [{ id: "my-llama", name: "My llama.cpp", baseUrl: "http://127.0.0.1:9090" }],
@@ -3702,9 +3727,15 @@ export async function runAllTests(filter?: string): Promise<number> {
         const mQwen = inv.models.find((m) => m.id === "qwen2.5-coder:7b");
         expect(mQwen?.state).toBe("loaded");
         expect(mQwen?.tools).toBe("yes");
+        expect(mQwen?.toolsVerified).toBe(true);
+        expect(mQwen?.context).toBe(65536);
+        expect(mQwen?.settings?.keepAlive).toBe("30m");
         expect(mQwen?.tok_s).toBe(48.5);
         expect(mQwen?.ttftMs).toBe(132);
         expect(mQwen?.exceedsRam).toBe(false);
+        expect(Boolean(mQwen?.lastUsedAt)).toBe(true);
+        expect(inv.serviceModels.ollama?.model).toBe("qwen2.5-coder:7b");
+        expect(inv.recentModels.length).toBe(1);
 
         const m70b = inv.models.find((m) => m.id === "llama3.1:70b");
         expect(m70b?.state).toBe("stopped");

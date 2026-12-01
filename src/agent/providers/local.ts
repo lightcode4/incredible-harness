@@ -217,6 +217,8 @@ export interface OllamaProviderOptions {
   baseUrl?: string;
   defaultModel?: string;
   keepAlive?: string;
+  /** Optional Ollama `options.num_ctx` context window override. */
+  numCtx?: number;
   /** Pass true to fall back to `<tool_call>` prompting instead of native Ollama tools. */
   promptToolCalling?: boolean;
   /** Custom fetch implementation for middleware, proxies, or offline testing. */
@@ -269,6 +271,7 @@ export class OllamaProvider implements LLMProvider {
   readonly defaultModel: string;
   readonly baseUrl: string;
   private readonly keepAlive?: string;
+  private readonly numCtx?: number;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: OllamaProviderOptions = {}) {
@@ -278,6 +281,7 @@ export class OllamaProvider implements LLMProvider {
     );
     this.defaultModel = options.defaultModel ?? process.env.OLLAMA_MODEL ?? "qwen2.5-coder:7b";
     this.keepAlive = options.keepAlive;
+    this.numCtx = options.numCtx;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
   }
 
@@ -315,6 +319,7 @@ export class OllamaProvider implements LLMProvider {
     const opts: Record<string, unknown> = {};
     if (request.temperature !== undefined) opts.temperature = request.temperature;
     if (request.maxTokens !== undefined) opts.num_predict = request.maxTokens;
+    if (this.numCtx !== undefined && this.numCtx > 0) opts.num_ctx = this.numCtx;
     if (Object.keys(opts).length > 0) body.options = opts;
     return body;
   }
