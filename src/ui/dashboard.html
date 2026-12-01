@@ -683,10 +683,30 @@
   /* Mascot Picker Grid (Settings -> Appearance) & Quick-Switch Popover */
   .mascot-picker-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     padding: 12px 14px;
   }
+  /* 18x16 Theme-Adaptive Pixel Grid Mascot (colored purely via CSS theme tokens) */
+  .px-mascot-svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges; overflow: visible; }
+  .px-mascot-svg .body { fill: var(--accent); }
+  .px-mascot-svg .ink { fill: color-mix(in srgb, var(--bg) 74%, var(--text)); }
+  .px-mascot-svg .ray { fill: var(--accent); }
+  .px-mascot-svg .eye { fill: color-mix(in srgb, var(--bg) 86%, #000); transform-origin: center; transform-box: fill-box; animation: mascotBlink 4.2s ease-in-out infinite; }
+  .px-mascot-svg .cheek { fill: color-mix(in srgb, var(--red) 62%, var(--accent)); opacity: .78; }
+  .px-mascot-svg .shine { fill: color-mix(in srgb, var(--accent) 42%, #ffffff); opacity: .75; }
+  .px-mascot-svg .shade { fill: color-mix(in srgb, var(--accent) 68%, var(--bg)); }
+  .px-mascot-svg .horizon { fill: var(--border-strong); opacity: .85; }
+  [data-theme="light"] .px-mascot-svg .ink { fill: color-mix(in srgb, var(--text) 78%, var(--accent)); }
+  [data-theme="light"] .px-mascot-svg .eye { fill: var(--text); }
+  .px-mascot-svg .px-bob { animation: pxBob 2.4s ease-in-out infinite; }
+  .px-mascot-svg .r1 { animation: mascotTwinkle 1.8s ease-in-out 0s infinite; }
+  .px-mascot-svg .r2 { animation: mascotTwinkle 1.8s ease-in-out .55s infinite; }
+  .px-mascot-svg .r3 { animation: mascotTwinkle 1.8s ease-in-out 1.1s infinite; }
+  .is-working .px-mascot-svg .px-bob,
+  .px-mascot-svg.work .px-bob { animation: pxWorkBob .55s cubic-bezier(.28,.84,.42,1) infinite; }
+  @keyframes pxBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.6px); } }
+  @keyframes pxWorkBob { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-1.4px); } }
   .mascot-card {
     position: relative;
     display: flex;
@@ -9045,8 +9065,47 @@ const MASCOT_GHOST_SVG =
     '<g class="m-hand-r"><circle cx="49.2" cy="49.5" r="2.7" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.8"/></g>' +
   '</svg>';
 
+function buildPixelMascotSvg(working = false) {
+  const R = (x, y, w = 1, h = 1, c = "body") =>
+    '<rect class="' + c + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '"/>';
+  return (
+    '<svg class="px-mascot-svg' + (working ? " work" : "") + '" viewBox="0 -1 18 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      '<g class="px-bob">' +
+        // 3 twinkling pixel rays (.r1 top, .r2 upper-left, .r3 upper-right)
+        '<g class="r1">' + R(8, -1, 2, 1, "ray") + '</g>' +
+        '<g class="r2">' + R(4, 0, 1, 1, "ray") + R(5, 1, 1, 1, "ray") + '</g>' +
+        '<g class="r3">' + R(13, 0, 1, 1, "ray") + R(12, 1, 1, 1, "ray") + '</g>' +
+        // Traced dark ink outline
+        R(6, 2, 6, 1, "ink") +
+        R(5, 3, 1, 1, "ink") + R(12, 3, 1, 1, "ink") +
+        R(4, 4, 1, 6, "ink") + R(13, 4, 1, 6, "ink") +
+        R(5, 10, 1, 1, "ink") + R(12, 10, 1, 1, "ink") +
+        R(6, 11, 6, 1, "ink") +
+        // Theme-colored rounded pixel body
+        R(6, 3, 6, 1, "body") +
+        R(5, 4, 8, 6, "body") +
+        R(6, 10, 6, 1, "body") +
+        // Top shine highlight & bottom shade row
+        R(6, 4, 3, 1, "shine") + R(6, 5, 1, 1, "shine") +
+        R(6, 10, 6, 1, "shade") + R(5, 9, 1, 1, "shade") + R(12, 9, 1, 1, "shade") +
+        // Face: eyes, rosy cheeks & small mouth
+        R(7, 6, 1, 2, "eye") + R(10, 6, 1, 2, "eye") +
+        R(6, 8, 1, 1, "cheek") + R(11, 8, 1, 1, "cheek") +
+        R(8, 8, 2, 1, "ink") +
+        // Two pixel feet
+        R(6, 12, 2, 1, "ink") + R(6, 13, 1, 1, "ink") +
+        R(10, 12, 2, 1, "ink") + R(11, 13, 1, 1, "ink") +
+      '</g>' +
+      // Crisp pixel horizon line
+      R(2, 14, 14, 1, "horizon") +
+    '</svg>'
+  );
+}
+const MASCOT_PIXEL_SVG = buildPixelMascotSvg(false);
+
 const MASCOT_CATALOG = [
   { id: "lux", name: "Lux", sub: "Daybreak", svg: LIGHTCODE_MASCOT_SVG },
+  { id: "pixel", name: "Pixel Lux", sub: "Theme Pixel", svg: MASCOT_PIXEL_SVG },
   { id: "cat", name: "Mochi", sub: "Pixel Cat", svg: MASCOT_CAT_SVG },
   { id: "robot", name: "Bolt", sub: "Mini Bot", svg: MASCOT_ROBOT_SVG },
   { id: "owl", name: "Hoot", sub: "Night Owl", svg: MASCOT_OWL_SVG },
