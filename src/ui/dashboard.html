@@ -2637,8 +2637,146 @@
   .katex-display { overflow-x: auto; padding: 6px 0; }
 
   /* Queued Message Strip & In-Chat Search Bar (⌘F) */
-  .queue-bar { display: none; margin-bottom: 6px; padding: 4px 4px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-3); align-items: center; justify-content: space-between; gap: 8px; }
-  .queue-bar.visible { display: flex; }
+  .queue-bubbles {
+    display: none;
+    flex-direction: column;
+    gap: 5px;
+    margin-bottom: 24px;
+  }
+  .queue-bubbles.visible { display: flex; }
+  .queue-bubbles-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px;
+    font-size: 11px;
+    color: var(--text-3);
+  }
+  .queue-bubble {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 11px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    border-top-color: var(--border-strong);
+    background: var(--bg-soft);
+    font-size: 12.5px;
+    color: var(--text-2);
+    transition: border-color .14s, background .14s;
+  }
+  .queue-bubble:hover { border-color: var(--border-strong); background: var(--surface); }
+  .queue-bubble.is-running { border-color: rgba(134, 161, 211, .42); }
+  .queue-bubble.is-done { opacity: .68; }
+  .queue-bubble.is-failed { border-color: rgba(239, 68, 68, .42); }
+  .qb-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--text-3);
+  }
+  .queue-bubble.is-running .qb-dot { background: var(--accent); animation: qbPulse 1.1s ease-in-out infinite; }
+  .queue-bubble.is-done .qb-dot { background: var(--green); }
+  .queue-bubble.is-failed .qb-dot { background: var(--red); }
+  @keyframes qbPulse { 0%, 100% { opacity: .4; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.15); } }
+  .qb-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .qb-text:hover { color: var(--text); }
+  .qb-status {
+    font-size: 10.5px;
+    color: var(--text-3);
+    text-transform: capitalize;
+    flex-shrink: 0;
+  }
+  .qb-rm {
+    border: none;
+    background: transparent;
+    color: var(--text-3);
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    padding: 1px 4px;
+    border-radius: 5px;
+    flex-shrink: 0;
+  }
+  .qb-rm:hover { color: var(--red); background: var(--hover); }
+
+  /* Session Context Menu (Right-click / ⋯) */
+  .session-ctx-menu {
+    position: fixed;
+    z-index: 260;
+    width: 236px;
+    background: var(--bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 13px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, .5);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .session-ctx-menu[hidden] { display: none !important; }
+  [data-theme="light"] .session-ctx-menu {
+    background: #ffffff;
+    box-shadow: 0 14px 36px rgba(15, 23, 42, .16);
+  }
+  .sctx-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 450;
+    padding: 7px 9px;
+    border-radius: 8px;
+    cursor: pointer;
+    text-align: left;
+    transition: background .12s, color .12s;
+  }
+  .sctx-item:hover { background: var(--hover); }
+  .sctx-item.danger { color: var(--red); }
+  .sctx-item.danger:hover { background: rgba(239, 68, 68, .12); }
+  .sctx-item svg { width: 14px; height: 14px; flex-shrink: 0; opacity: .82; }
+  .sctx-item.danger svg { opacity: .95; }
+  .sctx-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sctx-kbd { font-size: 11px; color: var(--text-3); font-family: var(--sans); letter-spacing: .02em; flex-shrink: 0; }
+  .sctx-check { font-size: 11.5px; color: var(--accent); font-weight: 600; flex-shrink: 0; }
+  .sctx-sep { height: 1px; background: var(--border); margin: 4px 6px; }
+
+  /* Unified Attached-Context Ghost Chip Variants */
+  .attach-chip.ctx-skill { border-color: rgba(134, 161, 211, .35); background: rgba(134, 161, 211, .08); color: var(--text); }
+  .attach-chip.ctx-project { border-color: rgba(16, 185, 129, .32); background: rgba(16, 185, 129, .08); color: var(--text); }
+  .attach-chip svg { width: 12px; height: 12px; flex-shrink: 0; opacity: .8; }
+
+  /* Live Artifact Breadcrumb tucked under Composer */
+  .artifact-breadcrumb {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 7px 14px 0;
+    padding: 5px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    font-size: 11.5px;
+    color: var(--text-2);
+  }
+  .artifact-breadcrumb.visible { display: flex; }
+  .art-bc-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+  .art-bc-title { font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .art-bc-kind { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); flex-shrink: 0; }
+  .art-bc-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
   .chat-find { display: none; padding: 7px 14px; background: var(--surface); border-bottom: 1px solid var(--border); align-items: center; gap: 8px; font-size: 12px; }
   .chat-find.open { display: flex; }
   mark.find-hit { background: rgba(229, 160, 68, 0.35); color: var(--text); border-radius: 3px; padding: 0 2px; }
@@ -3745,9 +3883,12 @@
                 <div class="task-bar-hdr"><span>Task Checklist</span><span id="taskProgress">0/0</span></div>
                 <div id="taskItems"></div>
               </div>
-              <div class="queue-bar" id="queueBar">
-                <span id="queueBarText"></span>
-                <button class="inline-link-btn danger" id="clearQueueBtn" style="font-size:11.5px">Clear queue</button>
+              <div class="queue-bubbles" id="queueBubbles" aria-live="polite">
+                <div class="queue-bubbles-hdr" id="queueBubblesHdr" style="display:none">
+                  <span id="queueBarText">Queued</span>
+                  <button type="button" class="inline-link-btn danger" id="clearQueueBtn" style="font-size:11px">Clear all</button>
+                </div>
+                <div id="queueBubblesList" style="display:flex;flex-direction:column;gap:5px"></div>
               </div>
 
               <div class="composer-card">
@@ -3936,6 +4077,20 @@
                   <button class="tray-btn tray-mono" id="bgTrayBtn" title="Background commands">
                     <span id="bgMeter">BG: 0</span>
                   </button>
+                </div>
+              </div>
+
+              <!-- Live Artifact Breadcrumb (latest generated HTML/ECharts/Mermaid/SVG artifact) -->
+              <div class="artifact-breadcrumb" id="artifactBreadcrumb" aria-live="polite">
+                <div class="art-bc-left">
+                  <svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+                  <span class="art-bc-title" id="artBcTitle">Artifact</span>
+                  <span class="art-bc-kind" id="artBcKind">html</span>
+                </div>
+                <div class="art-bc-actions">
+                  <button type="button" class="inline-link-btn accent" id="artBcPreviewBtn" style="font-size:11.5px">Preview</button>
+                  <button type="button" class="inline-link-btn" id="artBcBrowserBtn" style="font-size:11.5px">Open in browser</button>
+                  <button type="button" class="inline-link-btn" id="artBcDismissBtn" title="Dismiss" style="font-size:13px;padding:0 3px">×</button>
                 </div>
               </div>
             </div>
@@ -6586,6 +6741,9 @@
     </div>
   </div></div>
 
+  <!-- Session Context Menu (Right-click / ⋯) -->
+  <div id="sessionCtxMenu" class="session-ctx-menu" hidden role="menu" aria-label="Session options"></div>
+
 <script>
 const esc = s => String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 const jarg = v => esc(JSON.stringify(v));
@@ -6618,6 +6776,9 @@ const state = {
   pendingApprovals: 0,
   messageQueue: [],
   attachedSkills: new Set(),
+  autoReadoutSessions: new Set(),
+  savedSessionsCache: [],
+  artifactBreadcrumbDismissed: false,
   folderName: "my-harness",
   workspaceDir: "",
   branch: "",
@@ -7276,12 +7437,14 @@ function updateActiveProjectPill() {
   pill.classList.add("visible");
   document.getElementById("activeProjLabel").textContent =
     "Project: " + proj.name + (proj.referenceFiles?.length ? (" · " + proj.referenceFiles.length + " ref file(s)") : "");
+  renderAttachments();
 }
 
 window.selectProject = id => {
   state.activeProjectId = state.activeProjectId === id ? "" : id;
   loadProjects();
   loadSavedHistory();
+  renderAttachments();
 };
 
 window.openProjectModal = id => {
@@ -7306,7 +7469,7 @@ window.openProjectModal = id => {
 
 document.getElementById("newProjectBtn").onclick = () => window.openProjectModal(null);
 document.getElementById("editActiveProjBtn").onclick = () => window.openProjectModal(state.activeProjectId);
-document.getElementById("clearActiveProjBtn").onclick = () => { state.activeProjectId = ""; loadProjects(); loadSavedHistory(); };
+document.getElementById("clearActiveProjBtn").onclick = () => { state.activeProjectId = ""; loadProjects(); loadSavedHistory(); renderAttachments(); };
 document.getElementById("projBg").onclick = e => { if (e.target.id === "projBg") e.target.classList.remove("open"); };
 
 document.getElementById("saveProjBtn").onclick = async () => {
@@ -7635,7 +7798,8 @@ async function loadSavedHistory() {
   }
 
   const d = await fetch("/api/sessions").then(r => r.json());
-  const modeMatching = (d.sessions || []).filter(s => {
+  state.savedSessionsCache = d.sessions || [];
+  const modeMatching = state.savedSessionsCache.filter(s => {
     const modeMatch = (s.mode || "code") === state.workspaceMode;
     const projMatch = !state.activeProjectId || s.projectId === state.activeProjectId;
     return modeMatch && projMatch;
@@ -7659,17 +7823,114 @@ async function loadSavedHistory() {
         '<span title="' + esc(s.title || s.sessionId) + '">' + esc(s.title || s.sessionId) + '</span>' +
       '</div>';
     }
-    return '<div class="sb-thread ' + (s.sessionId === state.activeTabId ? "active" : "") + '" data-sid="' + esc(s.sessionId) + '" onpointerdown="onSessionPointerDown(event,' + jarg(s.sessionId) + ',this)" onpointerup="cancelSessionHold(this)" onpointerleave="cancelSessionHold(this)" onpointercancel="cancelSessionHold(this)" onclick="onSessionRowClick(event,' + jarg(s.sessionId) + ')">' +
+    return '<div class="sb-thread ' + (s.sessionId === state.activeTabId ? "active" : "") + '" data-sid="' + esc(s.sessionId) + '" onpointerdown="onSessionPointerDown(event,' + jarg(s.sessionId) + ',this)" onpointerup="cancelSessionHold(this)" onpointerleave="cancelSessionHold(this)" onpointercancel="cancelSessionHold(this)" oncontextmenu="openSessionCtxMenu(event,' + jarg(s.sessionId) + ')" onclick="onSessionRowClick(event,' + jarg(s.sessionId) + ')">' +
       statusMarkHtml(s.sessionId) +
       (s.pinned ? '<span class="pin-ic" title="Pinned">★</span>' : '') +
-      '<span title="Click to open · Hold to select">' + esc(s.title || s.sessionId) + '</span>' +
-      '<button title="' + (s.pinned ? "Unpin" : "Pin to top") + '" style="' + (s.pinned ? "color:var(--amber)" : "") + '" onclick="event.stopPropagation();togglePinSession(' + jarg(s.sessionId) + ',' + (!s.pinned) + ')">' + (s.pinned ? ACT_STAR_FILL_SVG : ACT_STAR_SVG) + '</button>' +
-      '<button title="Rename" onclick="event.stopPropagation();renameSession(' + jarg(s.sessionId) + ',' + jarg(s.title || s.sessionId) + ')">' + ACT_EDIT_SVG + '</button>' +
-      '<button title="Fork branch" onclick="event.stopPropagation();forkSaved(' + jarg(s.sessionId) + ')">' + ACT_FORK_SVG + '</button>' +
-      '<button class="sb-del" title="Delete session" onclick="event.stopPropagation();deleteSession(' + jarg(s.sessionId) + ',' + jarg(s.title || s.sessionId) + ')">' + ACT_TRASH_SVG + '</button>' +
+      '<span title="Click to open · Right-click for menu · Hold to select">' + esc(s.title || s.sessionId) + '</span>' +
+      '<button class="sb-more" title="Session options" aria-label="Session options" onclick="event.stopPropagation();openSessionCtxMenu(event,' + jarg(s.sessionId) + ',this)">' +
+        '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>' +
+      '</button>' +
     '</div>';
   }).join("") || '<div style="padding:6px 10px;font-size:11.5px;color:var(--text-3)">No ' + (sessionShowArchived ? "archived " : "") + (state.workspaceMode === "chat" ? "chats" : "sessions") + ' yet</div>';
 }
+
+const ACT_ARCHIVE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>';
+const ACT_POPOUT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+
+function closeSessionCtxMenu() {
+  const m = document.getElementById("sessionCtxMenu");
+  if (m) m.hidden = true;
+}
+
+window.toggleArchiveSession = async (id, archived) => {
+  await fetch("/api/sessions/bulk-archive", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids: [id], archived }),
+  });
+  loadSavedHistory();
+};
+
+window.toggleAutoReadoutSession = (id) => {
+  if (state.autoReadoutSessions.has(id)) state.autoReadoutSessions.delete(id);
+  else state.autoReadoutSessions.add(id);
+};
+
+window.openSessionPopout = (id) => {
+  const sid = id || state.activeTabId;
+  const url = "/?popout=1&session=" + encodeURIComponent(sid);
+  window.open(url, "lc4_popout_" + sid.replace(/[^a-zA-Z0-9_]/g, ""), "width=560,height=780,resizable=yes,scrollbars=yes");
+};
+
+window.openSessionCtxMenu = (ev, id, anchorEl) => {
+  ev.preventDefault();
+  ev.stopPropagation();
+  const menu = document.getElementById("sessionCtxMenu");
+  if (!menu) return;
+  const s = state.savedSessionsCache.find(x => x.sessionId === id) || { sessionId: id, title: id, pinned: false, archived: false };
+  const autoOn = state.autoReadoutSessions.has(id);
+  menu.innerHTML =
+    '<button type="button" class="sctx-item" data-sctx="pin" role="menuitem">' + (s.pinned ? ACT_STAR_FILL_SVG : ACT_STAR_SVG) + '<span class="sctx-lbl">' + (s.pinned ? "Unpin" : "Pin") + '</span><span class="sctx-kbd">⇧⌘P</span></button>' +
+    '<button type="button" class="sctx-item" data-sctx="rename" role="menuitem">' + ACT_EDIT_SVG + '<span class="sctx-lbl">Rename</span><span class="sctx-kbd">⇧⌘R</span></button>' +
+    '<button type="button" class="sctx-item" data-sctx="archive" role="menuitem">' + ACT_ARCHIVE_SVG + '<span class="sctx-lbl">' + (s.archived ? "Unarchive" : "Archive") + '</span></button>' +
+    '<button type="button" class="sctx-item" data-sctx="fork" role="menuitem">' + ACT_FORK_SVG + '<span class="sctx-lbl">Fork branch</span></button>' +
+    '<div class="sctx-sep" role="separator"></div>' +
+    '<button type="button" class="sctx-item" data-sctx="readout" role="menuitemcheckbox" aria-checked="' + String(autoOn) + '">' + ACT_SPEAK_SVG + '<span class="sctx-lbl">Auto-readout</span>' + (autoOn ? '<span class="sctx-check">✓</span>' : '') + '</button>' +
+    '<button type="button" class="sctx-item" data-sctx="popout" role="menuitem">' + ACT_POPOUT_SVG + '<span class="sctx-lbl">Open in pop-out window</span></button>' +
+    '<div class="sctx-sep" role="separator"></div>' +
+    '<button type="button" class="sctx-item danger" data-sctx="delete" role="menuitem">' + ACT_TRASH_SVG + '<span class="sctx-lbl">Delete</span><span class="sctx-kbd">⌘D</span></button>';
+
+  menu.hidden = false;
+  const mw = 236;
+  const mh = menu.offsetHeight || 260;
+  let x = ev.clientX;
+  let y = ev.clientY;
+  if (anchorEl) {
+    let r = anchorEl.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) {
+      const row = anchorEl.closest(".sb-thread");
+      if (row) r = row.getBoundingClientRect();
+    }
+    x = r.right + 6;
+    y = r.top - 4;
+  }
+  if (x + mw > window.innerWidth - 10) x = Math.max(10, window.innerWidth - mw - 10);
+  if (y + mh > window.innerHeight - 10) y = Math.max(10, window.innerHeight - mh - 10);
+  menu.style.left = x + "px";
+  menu.style.top = y + "px";
+
+  menu.querySelector('[data-sctx="pin"]').onclick = () => { closeSessionCtxMenu(); togglePinSession(id, !s.pinned); };
+  menu.querySelector('[data-sctx="rename"]').onclick = () => { closeSessionCtxMenu(); renameSession(id, s.title || id); };
+  menu.querySelector('[data-sctx="archive"]').onclick = () => { closeSessionCtxMenu(); toggleArchiveSession(id, !s.archived); };
+  menu.querySelector('[data-sctx="fork"]').onclick = () => { closeSessionCtxMenu(); forkSaved(id); };
+  menu.querySelector('[data-sctx="readout"]').onclick = () => { toggleAutoReadoutSession(id); closeSessionCtxMenu(); };
+  menu.querySelector('[data-sctx="popout"]').onclick = () => { closeSessionCtxMenu(); openSessionPopout(id); };
+  menu.querySelector('[data-sctx="delete"]').onclick = () => { closeSessionCtxMenu(); deleteSession(id, s.title || id); };
+};
+
+document.addEventListener("click", (e) => {
+  const m = document.getElementById("sessionCtxMenu");
+  if (m && !m.hidden && !e.target.closest("#sessionCtxMenu, .sb-more")) closeSessionCtxMenu();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeSessionCtxMenu();
+  const isMod = e.metaKey || e.ctrlKey;
+  if (!isMod) return;
+  const inInput = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") || document.activeElement?.isContentEditable;
+  const key = e.key.toLowerCase();
+  const curId = state.activeTabId;
+  const curSess = state.savedSessionsCache.find(x => x.sessionId === curId);
+  if (e.shiftKey && key === "p" && curId) {
+    e.preventDefault();
+    togglePinSession(curId, !(curSess?.pinned));
+  } else if (e.shiftKey && key === "r" && curId) {
+    e.preventDefault();
+    renameSession(curId, curSess?.title || activeTab()?.title || curId);
+  } else if (!e.shiftKey && key === "d" && !inInput && curId) {
+    e.preventDefault();
+    deleteSession(curId, curSess?.title || activeTab()?.title || curId);
+  }
+});
 
 window.deleteSession = async (id, title) => {
   if (!confirm('Delete "' + (title || id) + '"? This cannot be undone.')) return;
@@ -7782,9 +8043,13 @@ const STEP_BRAIN_SVG = '<svg class="step-ico step-ico-brain" viewBox="0 0 24 24"
 const STEP_CHEV_SVG = '<svg class="step-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
 const STEP_CMD_SVG = '<svg class="step-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>';
 
-function renderThinkStepHtml(thought, isStreaming) {
+function renderThinkStepHtml(thought, isStreaming, durationSec) {
+  const sec = typeof durationSec === "number" && durationSec > 0 ? Math.max(1, Math.round(durationSec)) : 0;
+  const label = isStreaming
+    ? (sec > 0 ? ("Thinking… " + sec + "s") : "Thinking…")
+    : (sec > 0 ? ("Thought for " + sec + "s") : "Thought process");
   return '<details class="step step-think' + (isStreaming ? ' is-thinking' : '') + '">' +
-    '<summary>' + STEP_BRAIN_SVG + '<span>Thought process</span>' + STEP_CHEV_SVG + '</summary>' +
+    '<summary>' + STEP_BRAIN_SVG + '<span>' + label + '</span>' + STEP_CHEV_SVG + '</summary>' +
     '<div class="step-body">' + esc(thought || "Thinking...") + '</div>' +
     '</details>';
 }
@@ -7818,12 +8083,12 @@ function renderCmdBodyHtml(opts) {
   return out;
 }
 
-function renderMdPreservingOpen(el, md) {
+function renderMdPreservingOpen(el, md, opts) {
   const openSet = new Set();
   el.querySelectorAll("details.step").forEach((d, idx) => {
     if (d.open) openSet.add(idx);
   });
-  el.innerHTML = renderMd(md);
+  el.innerHTML = renderMd(md, opts);
   if (openSet.size > 0) {
     el.querySelectorAll("details.step").forEach((d, idx) => {
       if (openSet.has(idx)) d.open = true;
@@ -7831,8 +8096,9 @@ function renderMdPreservingOpen(el, md) {
   }
 }
 
-function renderMd(md) {
+function renderMd(md, opts) {
   if (!md) return "";
+  const thinkSec = opts && typeof opts.thinkSeconds === "number" ? opts.thinkSeconds : 0;
   const thinks = [];
   let work = md.replace(/<think>([\s\S]*?)<\/think>/gi, (_m, inner) => {
     thinks.push({ text: inner.trim(), streaming: false });
@@ -7875,7 +8141,7 @@ function renderMd(md) {
       if (inList) { html += "</ul>"; inList = false; }
       const i = Number(line.trim().match(/\d+/)[0]);
       const th = thinks[i] || { text: "", streaming: false };
-      html += renderThinkStepHtml(th.text, th.streaming);
+      html += renderThinkStepHtml(th.text, th.streaming, i === 0 ? thinkSec : 0);
       continue;
     }
     if (/^%%MB_(\d+)%%$/.test(line.trim())) {
@@ -8007,6 +8273,7 @@ function buildReplyActionsBar(msg, idx) {
   bar.innerHTML =
     '<button class="reply-act" data-a="copy" title="Copy reply" aria-label="Copy reply">' + ACT_COPY_SVG + '</button>' +
     '<button class="reply-act" data-a="retry" title="Retry" aria-label="Retry">' + ACT_RETRY_SVG + '</button>' +
+    '<button class="reply-act" data-a="fork" title="Fork from here" aria-label="Fork from here">' + ACT_FORK_SVG + '</button>' +
     '<button class="reply-act" data-a="speak" title="Read aloud" aria-label="Read aloud">' + ACT_SPEAK_SVG + '</button>' +
     (msg.checkpointId ? '<button class="btn" data-a="undo-cp" style="padding:1px 8px;font-size:11px;margin-left:4px" title="Restore files to the snapshot captured before this turn">↺ Undo edits</button>' : '') +
     '<span class="reply-time">' + timeStr + '</span>';
@@ -8018,6 +8285,7 @@ function buildReplyActionsBar(msg, idx) {
     setTimeout(() => { b.innerHTML = ACT_COPY_SVG; b.classList.remove("copied"); }, 1100);
   };
   bar.querySelector('[data-a="retry"]').onclick = () => window.retryAssistantAt(idx);
+  bar.querySelector('[data-a="fork"]').onclick = () => forkFromMessage(idx);
   bar.querySelector('[data-a="speak"]').onclick = e => window.readReplyAloud(e.currentTarget, msg.content || "");
   const undoCpBtn = bar.querySelector('[data-a="undo-cp"]');
   if (undoCpBtn) undoCpBtn.onclick = () => window.undoTurnCheckpoint(msg.checkpointId, undoCpBtn);
@@ -8275,7 +8543,7 @@ function renderActiveThread() {
         inner.appendChild(d);
       } else if (m.role === "assistant") {
         const d = document.createElement("div"); d.className = "turn agent";
-        const p = document.createElement("div"); p.className = "prose"; p.innerHTML = renderMd(m.content);
+        const p = document.createElement("div"); p.className = "prose"; p.innerHTML = renderMd(m.content, { thinkSeconds: m.thinkSeconds });
         d.appendChild(p);
         if (m.artifactIdx !== undefined && state.artifacts[m.artifactIdx]) {
           const art = state.artifacts[m.artifactIdx];
@@ -8437,7 +8705,56 @@ function selectArtifactIndex(idx) {
   }
   setArtifactPaneMode("preview");
   openDrawer("artifact");
+  updateArtifactBreadcrumb();
 }
+
+function buildStandaloneArtifactHtml(art) {
+  if (!art) return "";
+  if (art.kind === "html") return art.content || "";
+  if (art.kind === "svg") {
+    return '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(art.title || "SVG Artifact") + '</title></head><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#121212">' + (art.content || "") + '</body></html>';
+  }
+  return '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(art.title || "Artifact") + '</title></head><body style="margin:0;padding:28px;font-family:system-ui,-apple-system,sans-serif;background:#121212;color:#ececec">' + renderMd(art.content || "") + '</body></html>';
+}
+
+function updateArtifactBreadcrumb() {
+  const bar = document.getElementById("artifactBreadcrumb");
+  if (!bar) return;
+  const idx = state.activeArtifactIdx >= 0 ? state.activeArtifactIdx : (state.artifacts.length - 1);
+  const art = state.artifacts[idx];
+  if (!art || state.artifactBreadcrumbDismissed) {
+    bar.classList.remove("visible");
+    return;
+  }
+  const titleEl = document.getElementById("artBcTitle");
+  const kindEl = document.getElementById("artBcKind");
+  if (titleEl) titleEl.textContent = art.title || "Live artifact";
+  if (kindEl) kindEl.textContent = art.kind || "html";
+  bar.classList.add("visible");
+}
+
+function openArtifactInBrowser(idx) {
+  const art = state.artifacts[idx >= 0 ? idx : state.activeArtifactIdx];
+  if (!art) return;
+  const html = buildStandaloneArtifactHtml(art);
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  window.open(url, "_blank", "noopener");
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+document.getElementById("artBcPreviewBtn")?.addEventListener("click", () => {
+  const idx = state.activeArtifactIdx >= 0 ? state.activeArtifactIdx : (state.artifacts.length - 1);
+  if (idx >= 0) selectArtifactIndex(idx);
+});
+document.getElementById("artBcBrowserBtn")?.addEventListener("click", () => {
+  const idx = state.activeArtifactIdx >= 0 ? state.activeArtifactIdx : (state.artifacts.length - 1);
+  if (idx >= 0) openArtifactInBrowser(idx);
+});
+document.getElementById("artBcDismissBtn")?.addEventListener("click", () => {
+  state.artifactBreadcrumbDismissed = true;
+  updateArtifactBreadcrumb();
+});
 document.getElementById("artVersionSelect").onchange = e => selectArtifactIndex(Number(e.target.value));
 document.getElementById("artCopyBtn").onclick = () => {
   const art = state.artifacts[state.activeArtifactIdx];
@@ -8613,8 +8930,10 @@ document.getElementById("artShareCopyBtn").onclick = () => {
 
 function showArtifact(art) {
   state.artifacts.push(art);
+  state.artifactBreadcrumbDismissed = false;
   const idx = state.artifacts.length - 1;
   selectArtifactIndex(idx);
+  updateArtifactBreadcrumb();
   return idx;
 }
 
@@ -9350,18 +9669,67 @@ document.getElementById("promptInput").addEventListener("input", async e => {
   slashMenuEl.classList.remove("open");
 });
 
-/* Message Queue Helpers (Send next message while agent is still working!) */
-function renderQueueBar() {
-  const bar = document.getElementById("queueBar");
-  if (!state.messageQueue.length) { bar.classList.remove("visible"); return; }
-  bar.classList.add("visible");
-  document.getElementById("queueBarText").textContent =
-    "Queued (" + state.messageQueue.length + "): \"" + state.messageQueue[0].slice(0, 64) + (state.messageQueue[0].length > 64 ? "…" : "") + "\"";
+/* Pending-Queue Bubbles above Composer (queued / running / done / failed, click to edit, × to remove) */
+function makeQueueItem(text, status = "queued") {
+  return { id: "q_" + Math.random().toString(36).slice(2, 8), text: String(text || ""), status };
 }
-document.getElementById("clearQueueBtn").onclick = () => { state.messageQueue = []; renderQueueBar(); };
+function normalizeQueueItem(item) {
+  return typeof item === "string" ? makeQueueItem(item, "queued") : item;
+}
+function renderQueueBar() {
+  const wrap = document.getElementById("queueBubbles");
+  const hdr = document.getElementById("queueBubblesHdr");
+  const list = document.getElementById("queueBubblesList");
+  if (!wrap || !list) return;
+  state.messageQueue = state.messageQueue.map(normalizeQueueItem);
+  const items = state.messageQueue;
+  if (!items.length) {
+    wrap.classList.remove("visible");
+    list.innerHTML = "";
+    return;
+  }
+  wrap.classList.add("visible");
+  const pendingCount = items.filter(x => x.status === "queued" || x.status === "running").length;
+  if (hdr) {
+    hdr.style.display = items.length > 1 ? "flex" : "none";
+    const lbl = document.getElementById("queueBarText");
+    if (lbl) lbl.textContent = "Pending queue (" + pendingCount + ")";
+  }
+  list.innerHTML = items.map((item, idx) => {
+    const st = item.status || "queued";
+    const editable = st === "queued" || st === "failed";
+    return '<div class="queue-bubble is-' + esc(st) + '" data-qid="' + esc(item.id) + '">' +
+      '<span class="qb-dot" title="' + esc(st) + '"></span>' +
+      '<span class="qb-text" title="' + (editable ? "Click to edit in composer" : esc(item.text)) + '" ' + (editable ? ('onclick="editQueuedMessage(' + idx + ')"') : '') + '>' + esc(item.text) + '</span>' +
+      '<span class="qb-status">' + esc(st) + '</span>' +
+      '<button type="button" class="qb-rm" title="Remove from queue" aria-label="Remove from queue" onclick="removeQueuedMessage(' + idx + ')">×</button>' +
+    '</div>';
+  }).join("");
+}
+window.editQueuedMessage = (idx) => {
+  const item = state.messageQueue[idx];
+  if (!item) return;
+  const text = typeof item === "string" ? item : item.text;
+  state.messageQueue.splice(idx, 1);
+  renderQueueBar();
+  const inp = document.getElementById("promptInput");
+  if (inp) {
+    inp.value = text;
+    inp.focus();
+    inp.dispatchEvent(new Event("input"));
+  }
+};
+window.removeQueuedMessage = (idx) => {
+  state.messageQueue.splice(idx, 1);
+  renderQueueBar();
+};
+document.getElementById("clearQueueBtn")?.addEventListener("click", () => {
+  state.messageQueue = state.messageQueue.filter(x => x && x.status === "running");
+  renderQueueBar();
+});
 
 /* Streaming Send, Message Queue, Effort Switch, Notifications & Stop Button */
-async function sendPrompt(overridePrompt, overrideMode) {
+async function sendPrompt(overridePrompt, overrideMode, queueItemId) {
   const tab = activeTab();
   const inp = document.getElementById("promptInput");
   const prompt = (overridePrompt ?? inp.value).trim();
@@ -9371,7 +9739,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
 
   if (tab.streaming) {
     if (window.getAppQueuedMode && window.getAppQueuedMode() === "immediate") {
-      state.messageQueue.unshift(prompt);
+      state.messageQueue.unshift(makeQueueItem(prompt, "queued"));
       renderQueueBar();
       fetch("/api/chat/stop", {
         method: "POST",
@@ -9380,7 +9748,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
       }).catch(() => {});
       return;
     }
-    state.messageQueue.push(prompt);
+    state.messageQueue.push(makeQueueItem(prompt, "queued"));
     renderQueueBar();
     return;
   }
@@ -9426,6 +9794,12 @@ async function sendPrompt(overridePrompt, overrideMode) {
   let waitBubble = null;
   let turnEl = null;
   let proseEl = null;
+  let thinkStartedAt = 0;
+  let thinkTimer = null;
+  let runHadError = false;
+  const stopThinkTimer = () => {
+    if (thinkTimer) { clearInterval(thinkTimer); thinkTimer = null; }
+  };
 
   const addWaitBubble = () => {
     if (turnEl || waitBubble) return;
@@ -9568,7 +9942,20 @@ async function sendPrompt(overridePrompt, overrideMode) {
           if (ev.text) ensureTurnEl();
           if (proseEl) {
             agentMsg.content += ev.text;
-            renderMdPreservingOpen(proseEl, agentMsg.content);
+            const hasOpenThink = /<think>/i.test(agentMsg.content) && !/<\/think>/i.test(agentMsg.content);
+            if (hasOpenThink && !thinkStartedAt) {
+              thinkStartedAt = Date.now();
+              thinkTimer = setInterval(() => {
+                if (!thinkStartedAt || !proseEl) { stopThinkTimer(); return; }
+                agentMsg.thinkSeconds = Math.max(1, Math.round((Date.now() - thinkStartedAt) / 1000));
+                renderMdPreservingOpen(proseEl, agentMsg.content, { thinkSeconds: agentMsg.thinkSeconds });
+              }, 1000);
+            } else if (!hasOpenThink && thinkStartedAt) {
+              agentMsg.thinkSeconds = Math.max(1, Math.round((Date.now() - thinkStartedAt) / 1000));
+              thinkStartedAt = 0;
+              stopThinkTimer();
+            }
+            renderMdPreservingOpen(proseEl, agentMsg.content, { thinkSeconds: agentMsg.thinkSeconds });
           }
           scrollChatToLatest(false);
           scheduleRealtimeOverview();
@@ -9627,7 +10014,12 @@ async function sendPrompt(overridePrompt, overrideMode) {
           if (proseEl) postRenderRichBlocks(proseEl);
           if (agentMsg.content.trim() || agentMsg.checkpointId) {
             ensureTurnEl();
-            turnEl.appendChild(buildReplyActionsBar(agentMsg, agentMsgIdx));
+            const actionsBar = buildReplyActionsBar(agentMsg, agentMsgIdx);
+            turnEl.appendChild(actionsBar);
+            if (state.autoReadoutSessions.has(tab.id) && agentMsg.content.trim()) {
+              const speakBtn = actionsBar.querySelector('[data-a="speak"]');
+              if (speakBtn) window.readReplyAloud(speakBtn, agentMsg.content);
+            }
           }
           tab.inputTokens += ev.result.usage.inputTokens;
           tab.outputTokens += ev.result.usage.outputTokens;
@@ -9670,31 +10062,50 @@ async function sendPrompt(overridePrompt, overrideMode) {
             }
           }
         } else if (ev.type === "error") {
+          runHadError = true;
           clearRetryBanner();
           clearWaitBubble();
           ensureTurnEl();
           agentMsg.content += "\n\n**Error:** `" + ev.error + "`";
-          proseEl.innerHTML = renderMd(agentMsg.content);
+          proseEl.innerHTML = renderMd(agentMsg.content, { thinkSeconds: agentMsg.thinkSeconds });
         }
       }
     }
   } finally {
+    stopThinkTimer();
     clearRetryBanner();
     clearWaitBubble();
     tab.streaming = false;
     syncMascotWorkingState();
     syncOverviewRealtime();
-  if (window.syncComposerActionBtn) window.syncComposerActionBtn();
+    if (window.syncComposerActionBtn) window.syncComposerActionBtn();
     updateJumpBottomBtn();
     if (state.sessionStates[tab.id] === "running") delete state.sessionStates[tab.id];
     updateAttentionBadge();
     loadSavedHistory();
     syncComposerActionBtn();
-    // Auto-drain next queued message!
-    if (state.messageQueue.length > 0) {
-      const nextQueued = state.messageQueue.shift();
+    // Update completed queued bubble status (done / failed) and auto-drain next queued message!
+    if (queueItemId) {
+      const finishedItem = state.messageQueue.find(x => x && x.id === queueItemId);
+      if (finishedItem) {
+        finishedItem.status = runHadError ? "failed" : "done";
+        renderQueueBar();
+        if (!runHadError) {
+          setTimeout(() => {
+            const idx = state.messageQueue.findIndex(x => x && x.id === queueItemId && x.status === "done");
+            if (idx >= 0) { state.messageQueue.splice(idx, 1); renderQueueBar(); }
+          }, 1800);
+        }
+      }
+    }
+    const nextQueued = state.messageQueue.find(x => x && (typeof x === "string" || x.status === "queued"));
+    if (nextQueued) {
+      const qObj = normalizeQueueItem(nextQueued);
+      const qIdx = state.messageQueue.indexOf(nextQueued);
+      if (qIdx >= 0) state.messageQueue[qIdx] = qObj;
+      qObj.status = "running";
       renderQueueBar();
-      setTimeout(() => sendPrompt(nextQueued), 80);
+      setTimeout(() => sendPrompt(qObj.text, undefined, qObj.id), 80);
     }
   }
 }
@@ -9899,6 +10310,7 @@ function syncComposerSkillsButton() {
       lbl.textContent = "Skills · " + n;
     }
   }
+  renderAttachments();
 }
 
 async function fetchComposerSkills(forceRefresh = false) {
@@ -10051,16 +10463,59 @@ document.getElementById("skillMenuManageBtn")?.addEventListener("click", (e) => 
   switchView("studio");
 });
 
-/* Multi-File & Image Attachments (Images, PDFs, Text/Code) */
+/* Unified Attached-Context Chip Row (Active Project · Attached Skills · Files & Images) */
 function renderAttachments() {
-  document.getElementById("attachRow").innerHTML = state.attachments.map((a, i) =>
-    '<div class="attach-chip">' +
-      (a.kind === "image" ? '<img src="data:' + esc(a.mimeType) + ';base64,' + a.dataBase64 + '" />' : '<span class="tag">' + esc(a.kind.toUpperCase()) + '</span>') +
-      '<span>' + esc(a.name) + '</span><button onclick="rmAtt(' + i + ')">×</button></div>'
-  ).join("");
+  const row = document.getElementById("attachRow");
+  if (!row) return;
+  const chips = [];
+  if (state.activeProjectId) {
+    const proj = (state.projects || []).find(p => p.id === state.activeProjectId);
+    if (proj) {
+      chips.push(
+        '<div class="attach-chip ctx-project" title="Scoped to project: ' + esc(proj.name) + '">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' +
+          '<span>' + esc(proj.name) + '</span>' +
+          '<button type="button" title="Clear active project" onclick="rmCtxProject()">×</button>' +
+        '</div>'
+      );
+    }
+  }
+  for (const sid of state.attachedSkills) {
+    const match = (composerSkillCache || []).find(s => s.id === sid);
+    const label = match?.name || sid;
+    chips.push(
+      '<div class="attach-chip ctx-skill" title="Scoped skill for next turn: ' + esc(label) + '">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>' +
+        '<span>' + esc(label) + '</span>' +
+        '<button type="button" title="Detach skill" onclick="rmCtxSkill(' + jarg(sid) + ')">×</button>' +
+      '</div>'
+    );
+  }
+  state.attachments.forEach((a, i) => {
+    chips.push(
+      '<div class="attach-chip">' +
+        (a.kind === "image" ? '<img src="data:' + esc(a.mimeType) + ';base64,' + a.dataBase64 + '" />' : '<span class="tag">' + esc(a.kind.toUpperCase()) + '</span>') +
+        '<span>' + esc(a.name) + '</span><button type="button" title="Remove attachment" onclick="rmAtt(' + i + ')">×</button></div>'
+    );
+  });
+  row.innerHTML = chips.join("");
   syncComposerActionBtn();
 }
 window.rmAtt = i => { state.attachments.splice(i, 1); renderAttachments(); };
+window.rmCtxSkill = id => {
+  state.attachedSkills.delete(id);
+  if (typeof renderComposerSkillMenu === "function" && document.getElementById("skillMenuPopover")?.classList.contains("open")) {
+    renderComposerSkillMenu();
+  } else {
+    syncComposerSkillsButton();
+  }
+};
+window.rmCtxProject = () => {
+  state.activeProjectId = "";
+  loadProjects();
+  loadSavedHistory();
+  renderAttachments();
+};
 
 function ingestFiles(list) {
   for (const f of Array.from(list || [])) {
