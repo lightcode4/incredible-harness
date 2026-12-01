@@ -30,9 +30,14 @@ import {
   createClaudeAppTools,
   createCodeSearchTool,
   createMemoryTools,
+  createRichMediaTools,
   createSkillTools,
   createSkillRouterTools,
   createSubagentTool,
+  readArchiveTool,
+  readDocumentTool,
+  readMediaTool,
+  readPdfTool,
   discoverLocalModelFiles,
   downloadGgufModel,
   loadHarnessConfig,
@@ -472,6 +477,11 @@ async function runChat(flags: CliFlags): Promise<void> {
     .registerAll(createMemoryTools(memoryStore))
     .registerAll(createSkillTools())
     .registerAll(createClaudeAppTools())
+    .registerAll(createRichMediaTools())
+    .register(readPdfTool)
+    .register(readDocumentTool)
+    .register(readArchiveTool)
+    .register(readMediaTool)
     .register(createCodeSearchTool(codeIndex));
   tools.register(createSubagentTool({ parentTools: tools, createProvider: () => provider }));
   tools.registerAll(createSkillRouterTools(flags.workspace, tools));

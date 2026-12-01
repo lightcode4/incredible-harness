@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import { loadHarnessConfig } from "../config.ts";
+import { ProviderKeyStore } from "../providers/registry.ts";
 import { resolveSafePath } from "./builtins.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
 
@@ -168,18 +169,20 @@ export const mapPlacesTool: ToolDefinition<{
  */
 export const generateImageTool: ToolDefinition<{
   prompt: string;
+  sourceImage?: string;
   outputPath?: string;
   size?: string;
 }> = {
   name: "generate_image",
   description:
-    "Generate an image using OpenAI Images, Replicate, or fal.ai (configured in Settings -> Services) and save it to the workspace.",
+    "Generate or edit an image using OpenAI Images, Replicate, or fal.ai (configured in Settings -> Services) and save it to the workspace. Pass `sourceImage` to edit an existing workspace image.",
   readOnly: false,
   timeoutMs: 60_000,
   parameters: {
     type: "object",
     properties: {
-      prompt: { type: "string", description: "Detailed visual prompt describing the image to generate." },
+      prompt: { type: "string", description: "Detailed visual prompt describing the image to generate or the edit to apply." },
+      sourceImage: { type: "string", description: "Optional workspace path to an existing image (PNG/JPEG/WebP) to edit." },
       outputPath: { type: "string", description: "Optional workspace path to save the PNG (default .harness/generated-<id>.png)." },
       size: { type: "string", description: "Optional image size (e.g. '1024x1024')." },
     },
@@ -188,10 +191,11 @@ export const generateImageTool: ToolDefinition<{
   async execute(args, ctx) {
     const { config } = await loadHarnessConfig(ctx.workspaceDir);
     const provider = (config.imageProvider ?? "openai").toLowerCase();
+    const savedKeys = await new ProviderKeyStore().readAll().catch(() => ({} as Record<string, { apiKey?: string }>));
     const apiKey =
       config.imageApiKey ||
       (provider === "openai"
-        ? process.env.OPENAI_API_KEY
+        ? process.env.OPENAI_API_KEY || savedKeys.openai?.apiKey
         : provider === "replicate"
           ? process.env.REPLICATE_API_TOKEN
           : process.env.FAL_KEY) ||
@@ -204,18 +208,44 @@ export const generateImageTool: ToolDefinition<{
       };
     }
 
+    let sourceBuf: Buffer | null = null;
+    let sourceMime = "image/png";
+    let sourceName = "source.png";
+    if (args.sourceImage) {
+      const srcAbs = resolveSafePath(ctx.workspaceDir, args.sourceImage);
+      sourceBuf = await readFile(srcAbs);
+      sourceName = path.basename(srcAbs);
+      const ext = path.extname(srcAbs).toLowerCase();
+      sourceMime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+    }
+
     let imgBuffer: Buffer;
     if (provider === "openai") {
-      const res = await fetch("https://api.openai.com/v1/images/generations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({
-          model: "gpt-image-1",
-          prompt: args.prompt,
-          size: args.size || "1024x1024",
-        }),
-        signal: ctx.signal,
-      });
+      let res: Response;
+      if (sourceBuf) {
+        const form = new FormData();
+        form.append("model", "gpt-image-1");
+        form.append("prompt", args.prompt);
+        form.append("size", args.size || "1024x1024");
+        form.append("image", new Blob([new Uint8Array(sourceBuf)], { type: sourceMime }), sourceName);
+        res = await fetch("https://api.openai.com/v1/images/edits", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiKey}` },
+          body: form,
+          signal: ctx.signal,
+        });
+      } else {
+        res = await fetch("https://api.openai.com/v1/images/generations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({
+            model: "gpt-image-1",
+            prompt: args.prompt,
+            size: args.size || "1024x1024",
+          }),
+          signal: ctx.signal,
+        });
+      }
       if (!res.ok) {
         return { content: `OpenAI Images error (${res.status}): ${await res.text()}`, isError: true };
       }
@@ -229,10 +259,16 @@ export const generateImageTool: ToolDefinition<{
         return { content: "OpenAI Images returned no image data.", isError: true };
       }
     } else if (provider === "fal") {
-      const res = await fetch("https://fal.run/fal-ai/flux/schnell", {
+      const endpoint = sourceBuf
+        ? "https://fal.run/fal-ai/flux/dev/image-to-image"
+        : "https://fal.run/fal-ai/flux/schnell";
+      const payload = sourceBuf
+        ? { prompt: args.prompt, image_url: `data:${sourceMime};base64,${sourceBuf.toString("base64")}`, strength: 0.72 }
+        : { prompt: args.prompt };
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Key ${apiKey}` },
-        body: JSON.stringify({ prompt: args.prompt }),
+        body: JSON.stringify(payload),
         signal: ctx.signal,
       });
       if (!res.ok) {
@@ -243,14 +279,20 @@ export const generateImageTool: ToolDefinition<{
       if (!imgUrl) return { content: "fal.ai returned no image URL.", isError: true };
       imgBuffer = Buffer.from(await (await fetch(imgUrl)).arrayBuffer());
     } else if (provider === "replicate") {
-      const res = await fetch("https://api.replicate.com/v1/models/black-forest-labs/flux-schnell/predictions", {
+      const endpoint = sourceBuf
+        ? "https://api.replicate.com/v1/models/black-forest-labs/flux-kontext-pro/predictions"
+        : "https://api.replicate.com/v1/models/black-forest-labs/flux-schnell/predictions";
+      const input = sourceBuf
+        ? { prompt: args.prompt, input_image: `data:${sourceMime};base64,${sourceBuf.toString("base64")}` }
+        : { prompt: args.prompt };
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
           Prefer: "wait",
         },
-        body: JSON.stringify({ input: { prompt: args.prompt } }),
+        body: JSON.stringify({ input }),
         signal: ctx.signal,
       });
       if (!res.ok) {
@@ -264,7 +306,7 @@ export const generateImageTool: ToolDefinition<{
       return { content: `Unsupported image provider: ${provider}`, isError: true };
     }
 
-    const relPath = args.outputPath || `.harness/generated-${randomUUID().slice(0, 6)}.png`;
+    const relPath = args.outputPath || `.harness/${sourceBuf ? "edited" : "generated"}-${randomUUID().slice(0, 6)}.png`;
     const abs = resolveSafePath(ctx.workspaceDir, relPath);
     await mkdir(path.dirname(abs), { recursive: true });
     await writeFile(abs, imgBuffer);
@@ -279,13 +321,13 @@ export const generateImageTool: ToolDefinition<{
       type: "artifact_created",
       artifact: {
         id: `img_${Date.now()}`,
-        title: `Generated: ${args.prompt.slice(0, 32)}`,
+        title: `${sourceBuf ? "Edited" : "Generated"}: ${args.prompt.slice(0, 32)}`,
         kind: "html",
         content: `<!doctype html><html><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#121212"><img src="data:image/png;base64,${b64}" style="max-width:100%;max-height:100vh;border-radius:10px"/></body></html>`,
       },
     });
     return {
-      content: `Generated image saved to ${relPath} (${Math.round(imgBuffer.byteLength / 1024)} KB).`,
+      content: `${sourceBuf ? "Edited" : "Generated"} image saved to ${relPath} (${Math.round(imgBuffer.byteLength / 1024)} KB).`,
       metadata: { path: relPath, attachment },
     };
   },
@@ -406,15 +448,18 @@ function runBin(bin: string, args: string[], cwd: string): Promise<{ ok: boolean
   });
 }
 
-async function transcribeAudioFile(audioPath: string, apiKey: string): Promise<string> {
-  if (apiKey) {
+async function transcribeAudioFile(
+  audioPath: string,
+  keys: { openaiKey?: string; groqKey?: string },
+): Promise<string> {
+  if (keys.openaiKey) {
     const audioBuf = await readFile(audioPath);
     const form = new FormData();
-    form.append("file", new Blob([audioBuf]), path.basename(audioPath));
+    form.append("file", new Blob([new Uint8Array(audioBuf)]), path.basename(audioPath));
     form.append("model", "whisper-1");
     const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
       method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}` },
+      headers: { Authorization: `Bearer ${keys.openaiKey}` },
       body: form,
     });
     if (res.ok) {
@@ -422,17 +467,34 @@ async function transcribeAudioFile(audioPath: string, apiKey: string): Promise<s
       return data.text ?? "";
     }
   }
-  // Optional local whisper CLI fallback
-  const local = await runBin("whisper", [audioPath, "--output_format", "txt", "--output_dir", os.tmpdir()], path.dirname(audioPath));
-  if (local.ok) return local.stdout.trim();
-  return "(Audio transcription requires OPENAI_API_KEY or local `whisper` CLI.)";
+  if (keys.groqKey) {
+    const audioBuf = await readFile(audioPath);
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array(audioBuf)]), path.basename(audioPath));
+    form.append("model", "whisper-large-v3-turbo");
+    const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${keys.groqKey}` },
+      body: form,
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { text?: string };
+      return data.text ?? "";
+    }
+  }
+  // Optional local whisper / whisper-cli fallback
+  for (const bin of ["whisper", "whisper-cli"]) {
+    const local = await runBin(bin, [audioPath, "--output_format", "txt", "--output_dir", os.tmpdir()], path.dirname(audioPath));
+    if (local.ok && local.stdout.trim()) return local.stdout.trim();
+  }
+  return "(Audio transcription requires an OpenAI or Groq key in Models, or local `whisper` CLI.)";
 }
 
 /**
  * Audio & Video analysis tool:
- * - Audio (.mp3/.wav/.m4a/.ogg): transcribes speech via Whisper API or local whisper CLI
- * - Video (.mp4/.mov/.mkv/.webm): uses `ffmpeg` to extract key frames (sent as visual attachments!)
- *   plus extracts & transcribes the soundtrack.
+ * - Audio (.mp3/.wav/.m4a/.ogg): transcribes speech via OpenAI/Groq Whisper API or local whisper CLI
+ * - Video (.mp4/.mov/.mkv/.webm): uses `ffmpeg` to extract key frames (sent as visual attachments
+ *   + rendered as a contact-sheet artifact) plus extracts & transcribes the soundtrack.
  */
 export const analyzeMediaTool: ToolDefinition<{
   path: string;
@@ -440,24 +502,28 @@ export const analyzeMediaTool: ToolDefinition<{
 }> = {
   name: "analyze_media",
   description:
-    "Inspect an audio or video file in the workspace: transcribes audio, and for videos extracts key frames (with ffmpeg) for visual inspection plus soundtrack transcription.",
+    "Inspect an audio or video file in the workspace: transcribes audio (OpenAI/Groq Whisper or local whisper), and for videos extracts key frames (with ffmpeg) for visual inspection plus soundtrack transcription.",
   readOnly: true,
   timeoutMs: 60_000,
   parameters: {
     type: "object",
     properties: {
       path: { type: "string", description: "Relative path to an audio or video file." },
-      maxFrames: { type: "integer", description: "Max video key frames to extract (default 4)." },
+      maxFrames: { type: "integer", description: "Max video key frames to extract (default 4, max 8)." },
     },
     required: ["path"],
   },
   async execute(args, ctx) {
     const abs = resolveSafePath(ctx.workspaceDir, args.path);
     const ext = path.extname(args.path).toLowerCase();
-    const apiKey = process.env.OPENAI_API_KEY || "";
+    const savedKeys = await new ProviderKeyStore().readAll().catch(() => ({} as Record<string, { apiKey?: string }>));
+    const keys = {
+      openaiKey: process.env.OPENAI_API_KEY || savedKeys.openai?.apiKey || "",
+      groqKey: process.env.GROQ_API_KEY || savedKeys.groq?.apiKey || "",
+    };
 
     if ([".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"].includes(ext)) {
-      const transcript = await transcribeAudioFile(abs, apiKey);
+      const transcript = await transcribeAudioFile(abs, keys);
       return { content: `Audio transcript for "${args.path}":\n\n${transcript}` };
     }
 
@@ -478,18 +544,37 @@ export const analyzeMediaTool: ToolDefinition<{
         );
 
         const files = (await readdir(tmpDir)).filter((f) => f.endsWith(".png")).sort();
+        const frameDataUris: string[] = [];
         let firstFrameAttachment: ImageAttachment | undefined;
-        if (files[0]) {
-          const frameBuf = await readFile(path.join(tmpDir, files[0]));
-          firstFrameAttachment = {
-            kind: "image",
-            mimeType: "image/png",
-            dataBase64: frameBuf.toString("base64"),
-            name: `${path.basename(args.path)}-${files[0]}`,
-          };
+        for (const f of files) {
+          const frameBuf = await readFile(path.join(tmpDir, f));
+          const b64 = frameBuf.toString("base64");
+          frameDataUris.push(`data:image/png;base64,${b64}`);
+          if (!firstFrameAttachment) {
+            firstFrameAttachment = {
+              kind: "image",
+              mimeType: "image/png",
+              dataBase64: b64,
+              name: `${path.basename(args.path)}-${f}`,
+            };
+          }
         }
 
-        const transcript = audRes.ok ? await transcribeAudioFile(audioOut, apiKey) : "(No audio track found)";
+        const transcript = audRes.ok ? await transcribeAudioFile(audioOut, keys) : "(No audio track found)";
+        if (frameDataUris.length > 0) {
+          const cards = frameDataUris
+            .map((uri, idx) => `<figure style="margin:0"><img src="${uri}" style="width:100%;border-radius:8px;display:block"/><figcaption style="font-size:11px;color:#9ca3af;margin-top:4px">Frame ${idx + 1}</figcaption></figure>`)
+            .join("");
+          ctx.emit({
+            type: "artifact_created",
+            artifact: {
+              id: `vid_${Date.now()}`,
+              title: `Video Keyframes: ${path.basename(args.path)}`,
+              kind: "html",
+              content: `<!doctype html><html><body style="margin:0;padding:16px;background:#121212;color:#ececec;font-family:system-ui"><h3 style="margin:0 0 12px;font-size:14px">${path.basename(args.path)} · ${frameDataUris.length} key frames</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">${cards}</div><pre style="margin-top:14px;padding:12px;border-radius:8px;background:#1c1c1e;white-space:pre-wrap;font-size:12px">${transcript.replace(/</g, "&lt;")}</pre></body></html>`,
+            },
+          });
+        }
         return {
           content:
             `Video "${args.path}" analyzed (${files.length} key frame(s) extracted${ffRes.ok ? "" : "; ffmpeg failed"}):\n\n` +

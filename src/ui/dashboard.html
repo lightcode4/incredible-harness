@@ -5241,6 +5241,10 @@
           <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
           <span>Browser</span>
         </button>
+        <button type="button" class="st-nav-btn" data-st-tab="services">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+          <span>Services &amp; Media</span>
+        </button>
         <button type="button" class="st-nav-btn" data-st-tab="appearance">
           <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
           <span>Appearance</span>
@@ -5753,6 +5757,146 @@
                   <a class="st-about-link" id="stUpdateReleaseLink" href="https://github.com/lightcode4/incredible-harness/tree/lightcode4" target="_blank" rel="noopener" style="display:none;font-size:12.5px">View update on GitHub ↗</a>
                 </div>
                 <div id="stLastCheckedText" style="font-size:11.5px;color:var(--text-3)">Last checked: Never</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 6: SERVICES & MEDIA -->
+          <div class="st-tab" id="stTab-services">
+            <h2 class="st-h1">Services &amp; Media</h2>
+            <p class="st-sub">Configure Web Search, Image Generation &amp; Editing, S3/R2 Cloud Hosting, Playbook Skills, and built-in media tools.</p>
+
+            <div class="st-sec-title">Web Search</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-meta">
+                  <div class="st-row-label">Search Engine</div>
+                  <div class="st-row-desc">DuckDuckGo and self-hosted SearXNG need no key; Tavily, Brave &amp; Exa use your API key.</div>
+                </div>
+                <select class="st-select" id="stSvcSearchProvider">
+                  <option value="duckduckgo">DuckDuckGo (Free)</option>
+                  <option value="tavily">Tavily</option>
+                  <option value="brave">Brave Search</option>
+                  <option value="exa">Exa</option>
+                  <option value="searxng">SearXNG (Free, Self-Hosted)</option>
+                </select>
+              </div>
+              <div class="st-row">
+                <div class="st-row-meta">
+                  <div class="st-row-label">Search API Key</div>
+                  <div class="st-row-desc">Used for Tavily, Brave, or Exa.</div>
+                </div>
+                <input type="password" class="inp mono" id="stSvcSearchKey" placeholder="tvly-... / BSA... / exa-..." style="width:240px;padding:6px 9px;font-size:12px" />
+              </div>
+              <div class="st-row">
+                <div class="st-row-meta">
+                  <div class="st-row-label">SearXNG URL</div>
+                  <div class="st-row-desc">Optional base URL when using SearXNG (no key needed).</div>
+                </div>
+                <input class="inp mono" id="stSvcSearxngUrl" placeholder="http://localhost:8080" style="width:240px;padding:6px 9px;font-size:12px" />
+              </div>
+            </div>
+
+            <div class="st-sec-title">Image Generation &amp; Editing</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-meta">
+                  <div class="st-row-label">Image Provider</div>
+                  <div class="st-row-desc">Supports both generation and editing existing workspace images via <code>generate_image</code>.</div>
+                </div>
+                <select class="st-select" id="stSvcImgProvider">
+                  <option value="openai">OpenAI Images (gpt-image-1)</option>
+                  <option value="replicate">Replicate (FLUX / Kontext)</option>
+                  <option value="fal">fal.ai (FLUX)</option>
+                </select>
+              </div>
+              <div class="st-row">
+                <div class="st-row-meta">
+                  <div class="st-row-label">Image API Key</div>
+                  <div class="st-row-desc">OpenAI also falls back automatically to your saved OpenAI Models key.</div>
+                </div>
+                <input type="password" class="inp mono" id="stSvcImgKey" placeholder="sk-... / r8_... / fal-..." style="width:240px;padding:6px 9px;font-size:12px" />
+              </div>
+            </div>
+
+            <div class="st-sec-title">Cloud File Hosting (Amazon S3 / Cloudflare R2)</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-meta">
+                  <div class="st-row-label">Endpoint &amp; Bucket</div>
+                  <div class="st-row-desc">Used by <code>upload_cloud_file</code> (pure SigV4, no external SDK).</div>
+                </div>
+                <div style="display:flex;gap:6px">
+                  <input class="inp mono" id="stSvcS3Endpoint" placeholder="https://&lt;acct&gt;.r2.cloudflarestorage.com" style="width:185px;padding:6px 8px;font-size:11.5px" />
+                  <input class="inp mono" id="stSvcS3Bucket" placeholder="bucket-name" style="width:110px;padding:6px 8px;font-size:11.5px" />
+                </div>
+              </div>
+              <div class="st-row">
+                <div class="st-row-meta">
+                  <div class="st-row-label">Access Key &amp; Secret</div>
+                  <div class="st-row-desc">S3 / R2 credentials (Region defaults to <code>auto</code>).</div>
+                </div>
+                <div style="display:flex;gap:6px">
+                  <input class="inp mono" id="stSvcS3Access" placeholder="Access Key ID" style="width:140px;padding:6px 8px;font-size:11.5px" />
+                  <input type="password" class="inp mono" id="stSvcS3Secret" placeholder="Secret Key" style="width:155px;padding:6px 8px;font-size:11.5px" />
+                </div>
+              </div>
+              <div class="st-row">
+                <div class="st-row-meta">
+                  <div class="st-row-label">Public Base URL &amp; Region</div>
+                  <div class="st-row-desc">Custom domain / R2.dev URL returned for uploaded links.</div>
+                </div>
+                <div style="display:flex;gap:6px">
+                  <input class="inp mono" id="stSvcS3Public" placeholder="https://files.example.com" style="width:205px;padding:6px 8px;font-size:11.5px" />
+                  <input class="inp mono" id="stSvcS3Region" placeholder="auto" style="width:90px;padding:6px 8px;font-size:11.5px" />
+                </div>
+              </div>
+              <div class="st-row" style="justify-content:flex-end;gap:10px">
+                <span id="stSvcSaveMsg" style="font-size:12px;color:var(--green)"></span>
+                <button type="button" class="btn primary" id="stSvcSaveBtn" style="padding:6px 14px;font-size:12px">Save Services</button>
+              </div>
+            </div>
+
+            <div class="st-sec-title">Essential Playbook Skills (6-Pack)</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-meta">
+                  <div class="st-row-label">analysis · research · frontend · brand · file-organizer · internal-comms</div>
+                  <div class="st-row-desc" id="stPlaybookPackStatus">Checking installed playbooks…</div>
+                </div>
+                <button type="button" class="btn primary" id="stInstallPlaybookPackBtn" style="padding:6px 12px;font-size:12px">Install All 6</button>
+              </div>
+            </div>
+
+            <div class="st-sec-title">Built-In Capabilities (No Key Required)</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-meta">
+                  <div class="st-row-label">Maps &amp; Places (OpenStreetMap)</div>
+                  <div class="st-row-desc">Geocoding via Nominatim + POIs via Overpass rendered as a live interactive map artifact (<code>map_places</code>).</div>
+                </div>
+                <span style="font-size:12px;color:var(--green);font-weight:550">Ready ✓</span>
+              </div>
+              <div class="st-row">
+                <div class="st-row-meta">
+                  <div class="st-row-label">Interactive Offline Charts (ECharts)</div>
+                  <div class="st-row-desc">Built-in offline <code>create_chart</code> tool &amp; inline <code>```echarts</code> blocks rendered locally.</div>
+                </div>
+                <span style="font-size:12px;color:var(--green);font-weight:550">Ready ✓</span>
+              </div>
+              <div class="st-row">
+                <div class="st-row-meta">
+                  <div class="st-row-label">Document Parsing (PDF · DOCX · PPTX · XLSX)</div>
+                  <div class="st-row-desc">Zero-dependency parsers for Word, PowerPoint, Excel, and PDF via <code>read_document</code> &amp; <code>read_pdf</code>.</div>
+                </div>
+                <span style="font-size:12px;color:var(--green);font-weight:550">Ready ✓</span>
+              </div>
+              <div class="st-row">
+                <div class="st-row-meta">
+                  <div class="st-row-label">Audio &amp; Video Analysis (ffmpeg + Whisper)</div>
+                  <div class="st-row-desc">Transcribes audio (OpenAI/Groq Whisper or local CLI) and extracts video key frames + soundtrack via <code>analyze_media</code>.</div>
+                </div>
+                <span style="font-size:12px;color:var(--green);font-weight:550">Ready ✓</span>
               </div>
             </div>
           </div>
@@ -15706,11 +15850,97 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
     });
   });
 
+  const PLAYBOOK_SIX_IDS = ["analysis", "research", "frontend", "brand", "file-organizer", "internal-comms"];
+
+  async function loadServicesSettings() {
+    try {
+      const [st, gal] = await Promise.all([
+        fetch("/api/settings").then(r => r.json()).catch(() => ({ config: {} })),
+        fetch("/api/gallery").then(r => r.json()).catch(() => ({ skills: [] })),
+      ]);
+      const cfg = st.config || {};
+      const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ""; };
+      setV("stSvcSearchProvider", cfg.searchProvider || "duckduckgo");
+      setV("stSvcSearchKey", cfg.searchApiKey || "");
+      setV("stSvcSearxngUrl", cfg.searxngUrl || "");
+      setV("stSvcImgProvider", cfg.imageProvider || "openai");
+      setV("stSvcImgKey", cfg.imageApiKey || "");
+      setV("stSvcS3Endpoint", cfg.s3Endpoint || "");
+      setV("stSvcS3Bucket", cfg.s3Bucket || "");
+      setV("stSvcS3Region", cfg.s3Region || "auto");
+      setV("stSvcS3Access", cfg.s3AccessKeyId || "");
+      setV("stSvcS3Secret", cfg.s3SecretAccessKey || "");
+      setV("stSvcS3Public", cfg.s3PublicBaseUrl || "");
+
+      const installedSet = new Set((gal.skills || []).filter(s => s.installed).map(s => s.id));
+      const installedSix = PLAYBOOK_SIX_IDS.filter(id => installedSet.has(id));
+      const statusEl = document.getElementById("stPlaybookPackStatus");
+      const btnEl = document.getElementById("stInstallPlaybookPackBtn");
+      if (statusEl) {
+        statusEl.textContent = installedSix.length === PLAYBOOK_SIX_IDS.length
+          ? "All 6 essential playbooks installed (" + installedSix.join(", ") + ")."
+          : installedSix.length + " of 6 installed (" + (PLAYBOOK_SIX_IDS.filter(id => !installedSet.has(id)).join(", ")) + " missing).";
+      }
+      if (btnEl) {
+        btnEl.textContent = installedSix.length === PLAYBOOK_SIX_IDS.length ? "All 6 Installed ✓" : "Install All 6";
+      }
+    } catch {}
+  }
+
+  document.getElementById("stSvcSaveBtn")?.addEventListener("click", async () => {
+    const msg = document.getElementById("stSvcSaveMsg");
+    const getV = (id) => (document.getElementById(id)?.value || "").trim();
+    const payload = {
+      searchProvider: getV("stSvcSearchProvider") || "duckduckgo",
+      searchApiKey: getV("stSvcSearchKey"),
+      searxngUrl: getV("stSvcSearxngUrl"),
+      imageProvider: getV("stSvcImgProvider") || "openai",
+      imageApiKey: getV("stSvcImgKey"),
+      s3Endpoint: getV("stSvcS3Endpoint"),
+      s3Bucket: getV("stSvcS3Bucket"),
+      s3Region: getV("stSvcS3Region") || "auto",
+      s3AccessKeyId: getV("stSvcS3Access"),
+      s3SecretAccessKey: getV("stSvcS3Secret"),
+      s3PublicBaseUrl: getV("stSvcS3Public"),
+    };
+    try {
+      await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (msg) {
+        msg.textContent = "Saved ✓";
+        setTimeout(() => { msg.textContent = ""; }, 2200);
+      }
+    } catch {
+      if (msg) msg.textContent = "Save failed";
+    }
+  });
+
+  document.getElementById("stInstallPlaybookPackBtn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = "Installing…";
+    for (const id of PLAYBOOK_SIX_IDS) {
+      await fetch("/api/gallery/install-skill", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      }).catch(() => {});
+    }
+    btn.disabled = false;
+    composerSkillCache = null;
+    await loadServicesSettings();
+    if (typeof loadProgressiveSkillIndex === "function") loadProgressiveSkillIndex();
+  });
+
   document.querySelectorAll(".st-nav-btn").forEach(b => {
     b.addEventListener("click", () => {
       if ((b.dataset.stTab === "about" || b.dataset.stTab === "whatsnew") && !aboutLoadedOnce) {
         loadAboutAndWhatsNew();
       }
+      if (b.dataset.stTab === "services") loadServicesSettings();
     });
   });
 
@@ -15718,6 +15948,7 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
   window.openAppSettings = (tabName) => {
     origOpenAppSettings(tabName);
     if (!aboutLoadedOnce) loadAboutAndWhatsNew();
+    loadServicesSettings();
     window.checkCrashRecovery && window.checkCrashRecovery();
   };
 

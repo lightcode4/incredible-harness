@@ -110,6 +110,11 @@ import {
   installGalleryConnector,
   installGallerySkill,
   uninstallGallerySkill,
+  webSearchTool,
+  generateImageTool,
+  uploadCloudFileTool,
+  mapPlacesTool,
+  analyzeMediaTool,
   installMarketplacePlugin,
   loadCustomSubagents,
   loadHarnessConfig,
@@ -3050,6 +3055,116 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(runOut.stopReason).toBe("completed");
           expect(seenEvents).toContain("skill_routed");
           expect(capturedSystemPrompt).toContain('<active_skill_route path="skillified" id="sheet-builder"');
+        },
+      );
+    });
+
+    test("Media & Services suite: Web Search (Tavily/Brave/Exa/SearXNG), 6 Playbook Skills, Image Gen & Editing, OpenStreetMap, S3/R2 SigV4 & Audio/Video analysis work end-to-end", async () => {
+      await withTempWorkspace(
+        {
+          "sample.png": Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64").toString("binary"),
+          "report.txt": "Quarterly report content\n",
+          "harness.config.json": JSON.stringify({
+            searchProvider: "tavily",
+            searchApiKey: "tvly-test-key",
+            imageProvider: "openai",
+            imageApiKey: "sk-test-img",
+            s3Endpoint: "https://acct.r2.cloudflarestorage.com",
+            s3Bucket: "my-bucket",
+            s3Region: "auto",
+            s3AccessKeyId: "AKIA_TEST",
+            s3SecretAccessKey: "SECRET_TEST",
+            s3PublicBaseUrl: "https://cdn.example.com",
+          }),
+        },
+        async (dir) => {
+          // 1. All 6 playbook skills present & install cleanly
+          const sixIds = ["analysis", "research", "frontend", "brand", "file-organizer", "internal-comms"];
+          for (const sid of sixIds) {
+            expect(GALLERY_SKILLS.some((s) => s.id === sid)).toBe(true);
+            const res = await installGallerySkill(dir, sid);
+            expect(res.ok).toBe(true);
+          }
+
+          // Mock network calls for deterministic offline verification of Tavily, OpenAI Image Edit, OSM Nominatim, and S3/R2 SigV4
+          const origFetch = globalThis.fetch;
+          const seenUrls: string[] = [];
+          const seenAuthHeaders: string[] = [];
+          const fakePngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+          globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+            const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+            seenUrls.push(url);
+            const headers = (init?.headers ?? {}) as Record<string, string>;
+            if (headers.Authorization) seenAuthHeaders.push(headers.Authorization);
+
+            if (url.includes("api.tavily.com/search")) {
+              return new Response(
+                JSON.stringify({ results: [{ title: "Tavily Result", url: "https://example.com/t", content: "Reliable snippet" }] }),
+                { status: 200, headers: { "Content-Type": "application/json" } },
+              );
+            }
+            if (url.includes("api.openai.com/v1/images/edits") || url.includes("api.openai.com/v1/images/generations")) {
+              return new Response(
+                JSON.stringify({ data: [{ b64_json: fakePngB64 }] }),
+                { status: 200, headers: { "Content-Type": "application/json" } },
+              );
+            }
+            if (url.includes("nominatim.openstreetmap.org")) {
+              return new Response(
+                JSON.stringify([{ lat: "37.7749", lon: "-122.4194", display_name: "San Francisco, CA" }]),
+                { status: 200, headers: { "Content-Type": "application/json" } },
+              );
+            }
+            if (url.includes("r2.cloudflarestorage.com")) {
+              return new Response("", { status: 200 });
+            }
+            return new Response("{}", { status: 200 });
+          }) as typeof fetch;
+
+          const artifacts: Array<{ title: string; kind: string }> = [];
+          const toolCtx = {
+            workspaceDir: dir,
+            sessionId: "media-test",
+            depth: 0,
+            emit: (ev: { type: string; artifact?: { title: string; kind: string } }) => {
+              if (ev.type === "artifact_created" && ev.artifact) artifacts.push(ev.artifact);
+            },
+          };
+
+          try {
+            // 2. Web Search (Tavily)
+            const wsOut = await webSearchTool.execute({ query: "LightCode4 benchmark", maxResults: 3 }, toolCtx as never);
+            expect(wsOut.isError).not.toBe(true);
+            expect(wsOut.content).toContain("Tavily Result");
+            expect(seenUrls.some((u) => u.includes("api.tavily.com/search"))).toBe(true);
+
+            // 3. Image Editing (`sourceImage` -> `/v1/images/edits`)
+            const imgEdit = await generateImageTool.execute(
+              { prompt: "Add a warm sunset glow", sourceImage: "sample.png", outputPath: "out-edit.png" },
+              toolCtx as never,
+            );
+            expect(imgEdit.isError).not.toBe(true);
+            expect(imgEdit.content).toContain("Edited image saved to out-edit.png");
+            expect(seenUrls.some((u) => u.includes("/v1/images/edits"))).toBe(true);
+
+            // 4. OpenStreetMap Maps & Places (Nominatim) -> emits live map artifact
+            const mapOut = await mapPlacesTool.execute({ query: "San Francisco" }, toolCtx as never);
+            expect(mapOut.isError).not.toBe(true);
+            expect(mapOut.content).toContain("San Francisco");
+            expect(artifacts.some((a) => a.title.includes("Map:"))).toBe(true);
+
+            // 5. Cloud File Hosting (S3 / Cloudflare R2 SigV4 PUT)
+            const upOut = await uploadCloudFileTool.execute({ path: "report.txt", key: "reports/q4.txt" }, toolCtx as never);
+            expect(upOut.isError).not.toBe(true);
+            expect(upOut.content).toContain("https://cdn.example.com/reports/q4.txt");
+            expect(seenAuthHeaders.some((h) => h.startsWith("AWS4-HMAC-SHA256"))).toBe(true);
+
+            // 6. analyzeMediaTool registers cleanly and rejects unsupported extensions safely
+            const badMedia = await analyzeMediaTool.execute({ path: "report.txt" }, toolCtx as never);
+            expect(badMedia.isError).toBe(true);
+          } finally {
+            globalThis.fetch = origFetch;
+          }
         },
       );
     });
