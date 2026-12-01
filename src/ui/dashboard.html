@@ -668,6 +668,89 @@
   }
   .composer-mascot-perch.is-working .composer-mascot-status { display: inline-flex; }
   .chat-col.is-empty .composer-mascot-perch { display: none; }
+  body.mascot-hidden .lc-mascot-perch,
+  body.mascot-hidden .lc-mascot-inline,
+  body.mascot-hidden .composer-mascot-perch { display: none !important; }
+  .lc-mascot-custom-img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    border-radius: 10px;
+    animation: mascotBob 2.6s ease-in-out infinite;
+  }
+
+  /* Mascot Picker Grid (Settings -> Appearance) & Quick-Switch Popover */
+  .mascot-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    padding: 12px 14px;
+  }
+  .mascot-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 6px 9px;
+    border-radius: 11px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-2);
+    cursor: pointer;
+    transition: border-color .14s, background .14s, transform .14s;
+    outline: none;
+  }
+  .mascot-card:hover { border-color: var(--border-strong); background: var(--hover); color: var(--text); transform: translateY(-1px); }
+  .mascot-card.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .mascot-card-art {
+    width: 56px;
+    height: 46px;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+  }
+  .mascot-card-name { font-size: 11.5px; font-weight: 550; line-height: 1.1; }
+  .mascot-card-sub { font-size: 10px; color: var(--text-3); line-height: 1.1; }
+  .mascot-quick-pop {
+    position: fixed;
+    z-index: 265;
+    width: 288px;
+    background: var(--bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, .52);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .mascot-quick-pop[hidden] { display: none !important; }
+  [data-theme="light"] .mascot-quick-pop {
+    background: #ffffff;
+    box-shadow: 0 14px 36px rgba(15, 23, 42, .18);
+  }
+  .mascot-quick-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .mascot-quick-grid .mascot-card { padding: 7px 4px 6px; gap: 4px; }
+  .mascot-quick-grid .mascot-card-art { width: 46px; height: 38px; }
+  .mascot-quick-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
   .chat-col:not(.is-empty) .composer-dock { padding-top: 38px; }
   @keyframes composerMascotHop { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-10px) scale(1.05); } }
 
@@ -4087,7 +4170,7 @@
               </div>
 
               <div class="composer-card">
-                <div class="composer-mascot-perch" id="composerMascot" title="LightCode⁴ Mascot — click to hop!" onclick="event.stopPropagation();hopMascot(this)">
+                <div class="composer-mascot-perch" id="composerMascot" title="Click to hop · Right-click to change mascot" onclick="event.stopPropagation();hopMascot(this)" oncontextmenu="openMascotQuickPop(event)">
                   <span class="composer-mascot-svg" id="composerMascotSvg"></span>
                   <span class="composer-mascot-status" id="composerMascotStatus">LightCode⁴ is working…</span>
                 </div>
@@ -5910,6 +5993,21 @@
               </div>
             </div>
 
+            <div class="st-sec-title">Mascot</div>
+            <div class="st-group">
+              <div class="st-row" style="border-bottom:1px solid var(--border)">
+                <div class="st-row-col">
+                  <div class="st-row-title">Companion Mascot</div>
+                  <div class="st-row-desc">Choose an animated mascot, upload your own PNG/GIF/SVG, or hide it. Right-click the mascot anytime to switch.</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+                  <input type="file" id="stMascotFileInput" accept="image/*,.svg,.gif" style="display:none" />
+                  <button type="button" class="btn" id="stMascotUploadBtn">Upload image…</button>
+                </div>
+              </div>
+              <div class="mascot-picker-grid" id="stMascotGrid" role="radiogroup" aria-label="Mascot picker"></div>
+            </div>
+
             <div class="st-sec-title">Dark Theme</div>
             <div class="st-group">
               <div class="st-row">
@@ -6938,6 +7036,8 @@
 
   <!-- Session Context Menu (Right-click / ⋯) -->
   <div id="sessionCtxMenu" class="session-ctx-menu" hidden role="menu" aria-label="Session options"></div>
+  <!-- Mascot Quick-Switch Popover (Right-click any mascot) -->
+  <div id="mascotQuickPop" class="mascot-quick-pop" hidden role="dialog" aria-label="Switch mascot"></div>
 
 <script>
 const esc = s => String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
@@ -8805,55 +8905,340 @@ function updateCostAndContext() {
   if (ctxBar) ctxBar.style.width = pct + "%";
 }
 
-/* Animated LightCode⁴ Mascot (Lux) perched on LightCode⁴ typing on a glowing laptop */
+/* Animated LightCode⁴ Mascot Catalog (Lux · Mochi Cat · Bolt Bot · Hoot Owl · Ember Fox · Wisp Ghost + Custom Upload + Hide) */
+const MASCOT_LAPTOP_SVG =
+  '<g>' +
+    '<path d="M51 35l19-2.8c1.3-.2 2.4.8 2.2 2.1l-2.3 13.8c-.2 1-.9 1.7-1.9 1.8L50 51.5z" fill="#2b2419" stroke="#7a623a" stroke-width="2.1" stroke-linejoin="round"/>' +
+    '<path class="m-screen-glow" d="M53.3 37.2l15.4-2.1-1.7 10.7-15.2 1.4z" fill="#dfbd69" opacity=".28"/>' +
+    '<line class="m-code-1" x1="55.3" y1="39.5" x2="64.5" y2="38.3" stroke="#f3dd9c" stroke-width="1.5" stroke-linecap="round"/>' +
+    '<line class="m-code-2" x1="54.8" y1="43" x2="62.2" y2="42" stroke="#dfbd69" stroke-width="1.5" stroke-linecap="round"/>' +
+    '<path d="M37 51.5h28.5c1.2 0 2 .9 1.7 2l-.6 2.1H37.8c-1.1 0-1.9-.9-1.7-2l.9-2.1z" fill="#9c8154" stroke="#6c5633" stroke-width="2" stroke-linejoin="round"/>' +
+  '</g>';
+
 const LIGHTCODE_MASCOT_SVG =
   '<svg class="lc-mascot-svg" viewBox="0 0 84 68" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-    '<!-- Individually twinkling crown sun-rays -->' +
     '<g stroke="#8b6c35" stroke-width="2.6" stroke-linecap="round">' +
       '<line class="m-ray-c" x1="39" y1="3.5" x2="39" y2="9.5"/>' +
       '<line class="m-ray-l" x1="25.5" y1="8" x2="29.2" y2="12.5"/>' +
       '<line class="m-ray-r" x1="52.5" y1="8" x2="48.8" y2="12.5"/>' +
     '</g>' +
-    '<!-- Floating golden code spark above laptop -->' +
     '<path class="m-spark" d="M68 23l1.2 3.1 3.1 1.2-3.1 1.2-1.2 3.1-1.2-3.1-3.1-1.2 3.1-1.2z" fill="#dfbd69"/>' +
-    '<!-- Dangling legs sitting on top of LightCode⁴ -->' +
-    '<g class="m-leg-l">' +
-      '<path d="M31 50v11.5c0 1.4-1.2 2.4-2.8 2.4h-2" stroke="#8b6c35" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>' +
-    '</g>' +
-    '<g class="m-leg-r">' +
-      '<path d="M43 50v11.5c0 1.4 1.2 2.4 2.8 2.4h2" stroke="#8b6c35" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>' +
-    '</g>' +
-    '<!-- Golden Daybreak Mascot Body -->' +
+    '<g class="m-leg-l"><path d="M31 50v11.5c0 1.4-1.2 2.4-2.8 2.4h-2" stroke="#8b6c35" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></g>' +
+    '<g class="m-leg-r"><path d="M43 50v11.5c0 1.4 1.2 2.4 2.8 2.4h2" stroke="#8b6c35" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></g>' +
     '<g class="m-body">' +
       '<rect x="22" y="14" width="34" height="36" rx="16" fill="#dfbd69" stroke="#8b6c35" stroke-width="2.6"/>' +
       '<ellipse cx="39" cy="24" rx="11" ry="6" fill="#f3dd9c" opacity=".48"/>' +
-      '<!-- Expressive blinking eyes & warm rosy cheeks -->' +
       '<circle class="m-eye" cx="33.5" cy="29.5" r="2.2" fill="#2b2113"/>' +
       '<circle class="m-eye" cx="44.5" cy="29.5" r="2.2" fill="#2b2113"/>' +
       '<circle cx="29.2" cy="33" r="2.1" fill="#d97757" opacity=".45"/>' +
       '<circle cx="48.8" cy="33" r="2.1" fill="#d97757" opacity=".45"/>' +
       '<path d="M36.3 34.3c1.6 1.6 3.8 1.6 5.4 0" stroke="#5c431f" stroke-width="1.9" stroke-linecap="round"/>' +
     '</g>' +
-    '<!-- Tiny Glowing Laptop -->' +
-    '<g>' +
-      '<!-- Laptop Screen -->' +
-      '<path d="M51 35l19-2.8c1.3-.2 2.4.8 2.2 2.1l-2.3 13.8c-.2 1-.9 1.7-1.9 1.8L50 51.5z" fill="#2b2419" stroke="#8b6c35" stroke-width="2.1" stroke-linejoin="round"/>' +
-      '<path class="m-screen-glow" d="M53.3 37.2l15.4-2.1-1.7 10.7-15.2 1.4z" fill="#dfbd69" opacity=".24"/>' +
-      '<line class="m-code-1" x1="55.3" y1="39.5" x2="64.5" y2="38.3" stroke="#f3dd9c" stroke-width="1.5" stroke-linecap="round"/>' +
-      '<line class="m-code-2" x1="54.8" y1="43" x2="62.2" y2="42" stroke="#dfbd69" stroke-width="1.5" stroke-linecap="round"/>' +
-      '<!-- Laptop Keyboard Base -->' +
-      '<path d="M37 51.5h28.5c1.2 0 2 .9 1.7 2l-.6 2.1H37.8c-1.1 0-1.9-.9-1.7-2l.9-2.1z" fill="#b8944c" stroke="#8b6c35" stroke-width="2" stroke-linejoin="round"/>' +
-    '</g>' +
-    '<!-- Animated Typing Hands pressing the keyboard -->' +
-    '<g class="m-hand-l">' +
-      '<path d="M27.5 40c3 2.5 8 5.2 13 9.2" stroke="#8b6c35" stroke-width="3.2" stroke-linecap="round"/>' +
-      '<circle cx="41.5" cy="49.5" r="2.7" fill="#dfbd69" stroke="#8b6c35" stroke-width="1.9"/>' +
-    '</g>' +
-    '<g class="m-hand-r">' +
-      '<path d="M49.5 40c1 2.8 1.2 5.4 0 9.2" stroke="#8b6c35" stroke-width="3.2" stroke-linecap="round"/>' +
-      '<circle cx="49.2" cy="49.5" r="2.7" fill="#dfbd69" stroke="#8b6c35" stroke-width="1.9"/>' +
-    '</g>' +
+    MASCOT_LAPTOP_SVG +
+    '<g class="m-hand-l"><path d="M27.5 40c3 2.5 8 5.2 13 9.2" stroke="#8b6c35" stroke-width="3.2" stroke-linecap="round"/><circle cx="41.5" cy="49.5" r="2.7" fill="#dfbd69" stroke="#8b6c35" stroke-width="1.9"/></g>' +
+    '<g class="m-hand-r"><path d="M49.5 40c1 2.8 1.2 5.4 0 9.2" stroke="#8b6c35" stroke-width="3.2" stroke-linecap="round"/><circle cx="49.2" cy="49.5" r="2.7" fill="#dfbd69" stroke="#8b6c35" stroke-width="1.9"/></g>' +
   '</svg>';
+
+const MASCOT_CAT_SVG =
+  '<svg class="lc-mascot-svg" viewBox="0 0 84 68" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+    '<path class="m-spark" d="M68 22l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2z" fill="#f59e0b"/>' +
+    '<path class="m-leg-l" d="M22 46c-8 1-11-5-7-10" stroke="#9a6438" stroke-width="3.4" stroke-linecap="round"/>' +
+    '<g class="m-leg-l"><path d="M30 51v10.5c0 1.3-1 2.2-2.5 2.2h-2" stroke="#9a6438" stroke-width="3.1" stroke-linecap="round"/></g>' +
+    '<g class="m-leg-r"><path d="M42 51v10.5c0 1.3 1 2.2 2.5 2.2h2" stroke="#9a6438" stroke-width="3.1" stroke-linecap="round"/></g>' +
+    '<g class="m-body">' +
+      '<path d="M24 23L21 10l10 6z" fill="#f3c58f" stroke="#9a6438" stroke-width="2.4" stroke-linejoin="round"/>' +
+      '<path d="M52 23L55 10l-10 6z" fill="#f3c58f" stroke="#9a6438" stroke-width="2.4" stroke-linejoin="round"/>' +
+      '<path d="M24.2 19.5L22.8 13.5l5.4 3.4z" fill="#f4978e" opacity=".75"/>' +
+      '<path d="M51.8 19.5L53.2 13.5l-5.4 3.4z" fill="#f4978e" opacity=".75"/>' +
+      '<rect x="20" y="15" width="36" height="36" rx="16" fill="#f3c58f" stroke="#9a6438" stroke-width="2.5"/>' +
+      '<ellipse cx="38" cy="39" rx="11" ry="8.5" fill="#fff5e4"/>' +
+      '<path d="M34 15.5v4M38 15v5M42 15.5v4" stroke="#c87d44" stroke-width="2" stroke-linecap="round"/>' +
+      '<circle class="m-eye" cx="31.5" cy="29.5" r="2.3" fill="#2a1d13"/>' +
+      '<circle class="m-eye" cx="44.5" cy="29.5" r="2.3" fill="#2a1d13"/>' +
+      '<polygon points="36.2,32.5 39.8,32.5 38,34.8" fill="#e07a7a"/>' +
+      '<path d="M34.5 35.5c1.2 1.3 2.4 1.3 3.5 0 1.1 1.3 2.3 1.3 3.5 0" stroke="#7a4c28" stroke-width="1.6" stroke-linecap="round"/>' +
+      '<path d="M16 31.5h6M16.5 35h5.5M54 31.5h6M54 35h5.5" stroke="#9a6438" stroke-width="1.5" stroke-linecap="round" opacity=".75"/>' +
+    '</g>' +
+    MASCOT_LAPTOP_SVG +
+    '<g class="m-hand-l"><circle cx="41.5" cy="49.5" r="2.9" fill="#fff5e4" stroke="#9a6438" stroke-width="1.9"/></g>' +
+    '<g class="m-hand-r"><circle cx="49.2" cy="49.5" r="2.9" fill="#fff5e4" stroke="#9a6438" stroke-width="1.9"/></g>' +
+  '</svg>';
+
+const MASCOT_ROBOT_SVG =
+  '<svg class="lc-mascot-svg" viewBox="0 0 84 68" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+    '<g class="m-ray-c"><line x1="38" y1="7" x2="38" y2="14" stroke="#64748b" stroke-width="2.6" stroke-linecap="round"/><circle cx="38" cy="5.5" r="3" fill="#38bdf8" stroke="#0369a1" stroke-width="1.6"/></g>' +
+    '<path class="m-spark" d="M68 22l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2z" fill="#38bdf8"/>' +
+    '<g class="m-leg-l"><path d="M31 51v10.5c0 1.3-1.1 2.2-2.6 2.2h-2" stroke="#475569" stroke-width="3.2" stroke-linecap="round"/></g>' +
+    '<g class="m-leg-r"><path d="M43 51v10.5c0 1.3 1.1 2.2 2.6 2.2h2" stroke="#475569" stroke-width="3.2" stroke-linecap="round"/></g>' +
+    '<g class="m-body">' +
+      '<rect x="20" y="14" width="36" height="36" rx="11" fill="#94a3b8" stroke="#475569" stroke-width="2.5"/>' +
+      '<rect x="25" y="21" width="26" height="14" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1.8"/>' +
+      '<rect class="m-eye" x="29.5" y="25.5" width="5.5" height="5" rx="2.2" fill="#38bdf8"/>' +
+      '<rect class="m-eye" x="41" y="25.5" width="5.5" height="5" rx="2.2" fill="#38bdf8"/>' +
+      '<rect x="30" y="39" width="16" height="3.2" rx="1.6" fill="#334155"/>' +
+      '<circle cx="17.5" cy="30" r="2.6" fill="#64748b"/>' +
+      '<circle cx="58.5" cy="30" r="2.6" fill="#64748b"/>' +
+    '</g>' +
+    MASCOT_LAPTOP_SVG +
+    '<g class="m-hand-l"><path d="M27.5 41c3 2.5 8 5 13 8.5" stroke="#475569" stroke-width="3" stroke-linecap="round"/><circle cx="41.5" cy="49.5" r="2.7" fill="#cbd5e1" stroke="#475569" stroke-width="1.8"/></g>' +
+    '<g class="m-hand-r"><path d="M49.5 41c1 2.5 1.1 5 0 8.5" stroke="#475569" stroke-width="3" stroke-linecap="round"/><circle cx="49.2" cy="49.5" r="2.7" fill="#cbd5e1" stroke="#475569" stroke-width="1.8"/></g>' +
+  '</svg>';
+
+const MASCOT_OWL_SVG =
+  '<svg class="lc-mascot-svg" viewBox="0 0 84 68" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+    '<path class="m-spark" d="M68 22l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2z" fill="#c084fc"/>' +
+    '<g class="m-leg-l"><path d="M31 51v10c0 1.2-1 2-2.2 2h-2" stroke="#d97706" stroke-width="3" stroke-linecap="round"/></g>' +
+    '<g class="m-leg-r"><path d="M43 51v10c0 1.2 1 2 2.2 2h2" stroke="#d97706" stroke-width="3" stroke-linecap="round"/></g>' +
+    '<g class="m-body">' +
+      '<path d="M23 19l-3-8 10 4z" fill="#6366f1" stroke="#3730a3" stroke-width="2.2" stroke-linejoin="round"/>' +
+      '<path d="M53 19l3-8-10 4z" fill="#6366f1" stroke="#3730a3" stroke-width="2.2" stroke-linejoin="round"/>' +
+      '<rect x="20" y="14" width="36" height="37" rx="17" fill="#6366f1" stroke="#3730a3" stroke-width="2.5"/>' +
+      '<ellipse cx="38" cy="41" rx="11.5" ry="9" fill="#e0e7ff"/>' +
+      '<circle cx="31.5" cy="27.5" r="6.2" fill="#eef2ff" stroke="#3730a3" stroke-width="1.8"/>' +
+      '<circle cx="44.5" cy="27.5" r="6.2" fill="#eef2ff" stroke="#3730a3" stroke-width="1.8"/>' +
+      '<circle class="m-eye" cx="31.5" cy="27.5" r="2.7" fill="#1e1b4b"/>' +
+      '<circle class="m-eye" cx="44.5" cy="27.5" r="2.7" fill="#1e1b4b"/>' +
+      '<polygon points="35.6,31.2 40.4,31.2 38,35.4" fill="#f59e0b" stroke="#b45309" stroke-width="1.2" stroke-linejoin="round"/>' +
+    '</g>' +
+    MASCOT_LAPTOP_SVG +
+    '<g class="m-hand-l"><circle cx="41.5" cy="49.5" r="2.8" fill="#818cf8" stroke="#3730a3" stroke-width="1.8"/></g>' +
+    '<g class="m-hand-r"><circle cx="49.2" cy="49.5" r="2.8" fill="#818cf8" stroke="#3730a3" stroke-width="1.8"/></g>' +
+  '</svg>';
+
+const MASCOT_FOX_SVG =
+  '<svg class="lc-mascot-svg" viewBox="0 0 84 68" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+    '<path class="m-spark" d="M68 22l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2z" fill="#fb923c"/>' +
+    '<path class="m-leg-l" d="M21 47c-8 2-12-4-8-10 3-4 6-1 7 3" fill="#f97316" stroke="#9a3412" stroke-width="2.2" stroke-linejoin="round"/>' +
+    '<g class="m-leg-l"><path d="M30 51v10.5c0 1.2-1 2.2-2.4 2.2h-2" stroke="#9a3412" stroke-width="3.1" stroke-linecap="round"/></g>' +
+    '<g class="m-leg-r"><path d="M42 51v10.5c0 1.2 1 2.2 2.4 2.2h2" stroke="#9a3412" stroke-width="3.1" stroke-linecap="round"/></g>' +
+    '<g class="m-body">' +
+      '<path d="M23 22L19 8l12 7z" fill="#f97316" stroke="#9a3412" stroke-width="2.4" stroke-linejoin="round"/>' +
+      '<path d="M53 22L57 8l-12 7z" fill="#f97316" stroke="#9a3412" stroke-width="2.4" stroke-linejoin="round"/>' +
+      '<path d="M20.3 11.5L19 8l4.5 2.6z" fill="#292524"/>' +
+      '<path d="M55.7 11.5L57 8l-4.5 2.6z" fill="#292524"/>' +
+      '<rect x="20" y="15" width="36" height="36" rx="16" fill="#f97316" stroke="#9a3412" stroke-width="2.5"/>' +
+      '<path d="M21 35c5-4 12-4 17 2 5-6 12-6 17-2v3c0 8-7 13-17 13s-17-5-17-13z" fill="#fff7ed"/>' +
+      '<circle class="m-eye" cx="31.5" cy="29" r="2.3" fill="#292524"/>' +
+      '<circle class="m-eye" cx="44.5" cy="29" r="2.3" fill="#292524"/>' +
+      '<ellipse cx="38" cy="33.5" rx="2.3" ry="1.7" fill="#292524"/>' +
+      '<path d="M35 36.8c1.5 1.4 4.5 1.4 6 0" stroke="#7c2d12" stroke-width="1.6" stroke-linecap="round"/>' +
+    '</g>' +
+    MASCOT_LAPTOP_SVG +
+    '<g class="m-hand-l"><circle cx="41.5" cy="49.5" r="2.8" fill="#fff7ed" stroke="#9a3412" stroke-width="1.8"/></g>' +
+    '<g class="m-hand-r"><circle cx="49.2" cy="49.5" r="2.8" fill="#fff7ed" stroke="#9a3412" stroke-width="1.8"/></g>' +
+  '</svg>';
+
+const MASCOT_GHOST_SVG =
+  '<svg class="lc-mascot-svg" viewBox="0 0 84 68" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+    '<path class="m-spark" d="M68 21l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2z" fill="#5eead4"/>' +
+    '<path class="m-ray-l" d="M18 17l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9z" fill="#c4b5fd"/>' +
+    '<g class="m-body">' +
+      '<path d="M21 31c0-10.5 7.6-18 17-18s17 7.5 17 18v23.5c0 1.4-1.6 2.1-2.7 1.2l-3.3-2.9c-1-.9-2.5-.9-3.5 0l-2.3 2c-1 .9-2.4.9-3.4 0l-2.3-2c-1-.9-2.5-.9-3.5 0l-2.3 2c-1 .9-2.4.9-3.4 0l-2.3-2c-1-.9-2.5-.9-3.5 0l-1.5 1.3c-1.1.9-2.7.2-2.7-1.2z" fill="#ede9fe" stroke="#7c3aed" stroke-width="2.4" stroke-linejoin="round"/>' +
+      '<circle class="m-eye" cx="32.5" cy="29.5" r="2.5" fill="#3b0764"/>' +
+      '<circle class="m-eye" cx="43.5" cy="29.5" r="2.5" fill="#3b0764"/>' +
+      '<circle cx="28" cy="33.5" r="2.3" fill="#f472b6" opacity=".5"/>' +
+      '<circle cx="48" cy="33.5" r="2.3" fill="#f472b6" opacity=".5"/>' +
+      '<path d="M35.5 34.5c1.4 1.5 3.6 1.5 5 0" stroke="#5b21b6" stroke-width="1.8" stroke-linecap="round"/>' +
+    '</g>' +
+    MASCOT_LAPTOP_SVG +
+    '<g class="m-hand-l"><circle cx="41.5" cy="49.5" r="2.7" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.8"/></g>' +
+    '<g class="m-hand-r"><circle cx="49.2" cy="49.5" r="2.7" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.8"/></g>' +
+  '</svg>';
+
+const MASCOT_CATALOG = [
+  { id: "lux", name: "Lux", sub: "Daybreak", svg: LIGHTCODE_MASCOT_SVG },
+  { id: "cat", name: "Mochi", sub: "Pixel Cat", svg: MASCOT_CAT_SVG },
+  { id: "robot", name: "Bolt", sub: "Mini Bot", svg: MASCOT_ROBOT_SVG },
+  { id: "owl", name: "Hoot", sub: "Night Owl", svg: MASCOT_OWL_SVG },
+  { id: "fox", name: "Ember", sub: "Kitsune", svg: MASCOT_FOX_SVG },
+  { id: "ghost", name: "Wisp", sub: "Code Sprite", svg: MASCOT_GHOST_SVG },
+];
+
+const MASCOT_ID_KEY = "lightcode4-mascot-id";
+const MASCOT_CUSTOM_KEY = "lightcode4-mascot-custom";
+
+function getActiveMascotId() {
+  try {
+    return localStorage.getItem(MASCOT_ID_KEY) || "lux";
+  } catch {
+    return "lux";
+  }
+}
+function getCustomMascotDataUrl() {
+  try {
+    return localStorage.getItem(MASCOT_CUSTOM_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+function getActiveMascotHtml() {
+  const id = getActiveMascotId();
+  if (id === "none") return "";
+  if (id === "custom") {
+    const dataUrl = getCustomMascotDataUrl();
+    if (dataUrl) return '<img class="lc-mascot-custom-img" src="' + esc(dataUrl) + '" alt="Custom mascot" />';
+  }
+  const found = MASCOT_CATALOG.find(m => m.id === id);
+  return (found || MASCOT_CATALOG[0]).svg;
+}
+
+window.applyActiveMascot = () => {
+  const id = getActiveMascotId();
+  const isHidden = id === "none";
+  document.body.classList.toggle("mascot-hidden", isHidden);
+  const html = getActiveMascotHtml();
+  const compSvg = document.getElementById("composerMascotSvg");
+  if (compSvg) compSvg.innerHTML = html;
+  document.querySelectorAll(".lc-mascot-perch, .lc-mascot-inline").forEach(el => {
+    el.innerHTML = html;
+  });
+  const welSlot = document.getElementById("welMascotSlot");
+  if (welSlot) welSlot.innerHTML = html || LIGHTCODE_MASCOT_SVG;
+  renderMascotPickerGrid();
+};
+
+window.setActiveMascot = (id, skipSettingsSync = false) => {
+  const valid = id === "none" || id === "custom" || MASCOT_CATALOG.some(m => m.id === id);
+  const nextId = valid ? id : "lux";
+  if (nextId === "custom" && !getCustomMascotDataUrl()) {
+    document.getElementById("stMascotFileInput")?.click();
+    return;
+  }
+  try { localStorage.setItem(MASCOT_ID_KEY, nextId); } catch {}
+  if (!skipSettingsSync && typeof window.updateAppSetting === "function") {
+    window.updateAppSetting("mascotId", nextId);
+  }
+  window.applyActiveMascot();
+  closeMascotQuickPop();
+};
+
+function handleMascotFileUpload(file) {
+  if (!file) return;
+  if (file.size > 3_500_000) {
+    alert("Please choose an image or GIF under 3.5 MB.");
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const res = String(reader.result || "");
+    if (!res.startsWith("data:image/")) return;
+    try {
+      localStorage.setItem(MASCOT_CUSTOM_KEY, res);
+      localStorage.setItem(MASCOT_ID_KEY, "custom");
+    } catch {
+      alert("Image is too large for browser storage — try a smaller PNG, SVG, or GIF.");
+      return;
+    }
+    if (typeof window.updateAppSetting === "function") {
+      window.updateAppSetting("mascotId", "custom");
+    }
+    window.applyActiveMascot();
+    closeMascotQuickPop();
+  };
+  reader.readAsDataURL(file);
+}
+
+function renderMascotPickerGrid() {
+  const grid = document.getElementById("stMascotGrid");
+  if (!grid) return;
+  const activeId = getActiveMascotId();
+  const customUrl = getCustomMascotDataUrl();
+  const cards = MASCOT_CATALOG.map(m =>
+    '<button type="button" class="mascot-card' + (activeId === m.id ? " active" : "") + '" data-mascot="' + esc(m.id) + '" role="radio" aria-checked="' + String(activeId === m.id) + '">' +
+      '<span class="mascot-card-art">' + m.svg + '</span>' +
+      '<span class="mascot-card-name">' + esc(m.name) + '</span>' +
+      '<span class="mascot-card-sub">' + esc(m.sub) + '</span>' +
+    '</button>'
+  );
+  cards.push(
+    '<button type="button" class="mascot-card' + (activeId === "custom" ? " active" : "") + '" data-mascot="custom" role="radio" aria-checked="' + String(activeId === "custom") + '">' +
+      '<span class="mascot-card-art">' +
+        (customUrl
+          ? '<img class="lc-mascot-custom-img" src="' + esc(customUrl) + '" alt="Custom" />'
+          : '<svg class="ic" style="width:22px;height:22px;opacity:.7" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>') +
+      '</span>' +
+      '<span class="mascot-card-name">Custom</span>' +
+      '<span class="mascot-card-sub">' + (customUrl ? "Uploaded" : "PNG/GIF/SVG") + '</span>' +
+    '</button>'
+  );
+  cards.push(
+    '<button type="button" class="mascot-card' + (activeId === "none" ? " active" : "") + '" data-mascot="none" role="radio" aria-checked="' + String(activeId === "none") + '">' +
+      '<span class="mascot-card-art"><svg class="ic" style="width:22px;height:22px;opacity:.65" viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg></span>' +
+      '<span class="mascot-card-name">Hidden</span>' +
+      '<span class="mascot-card-sub">No mascot</span>' +
+    '</button>'
+  );
+  grid.innerHTML = cards.join("");
+  grid.querySelectorAll("[data-mascot]").forEach(btn => {
+    btn.onclick = () => window.setActiveMascot(btn.getAttribute("data-mascot"));
+  });
+}
+
+function closeMascotQuickPop() {
+  const pop = document.getElementById("mascotQuickPop");
+  if (pop) pop.hidden = true;
+}
+
+window.openMascotQuickPop = (ev) => {
+  ev.preventDefault();
+  ev.stopPropagation();
+  const pop = document.getElementById("mascotQuickPop");
+  if (!pop) return;
+  const activeId = getActiveMascotId();
+  pop.innerHTML =
+    '<div style="display:flex;align-items:center;justify-content:space-between;padding:0 2px">' +
+      '<span style="font-size:11.5px;font-weight:600;color:var(--text)">Switch Mascot</span>' +
+      '<button type="button" class="inline-link-btn" data-mq="settings" style="font-size:11px">All options ›</button>' +
+    '</div>' +
+    '<div class="mascot-quick-grid">' +
+      MASCOT_CATALOG.map(m =>
+        '<button type="button" class="mascot-card' + (activeId === m.id ? " active" : "") + '" data-mq-pick="' + esc(m.id) + '">' +
+          '<span class="mascot-card-art">' + m.svg + '</span>' +
+          '<span class="mascot-card-name">' + esc(m.name) + '</span>' +
+        '</button>'
+      ).join("") +
+    '</div>' +
+    '<div class="mascot-quick-foot">' +
+      '<button type="button" class="inline-link-btn accent" data-mq="upload" style="font-size:11.5px">Upload image/GIF…</button>' +
+      '<button type="button" class="inline-link-btn" data-mq="hide" style="font-size:11.5px">Hide mascot</button>' +
+    '</div>';
+  pop.hidden = false;
+  const pw = 288;
+  const ph = pop.offsetHeight || 240;
+  let x = ev.clientX + 8;
+  let y = ev.clientY - ph - 8;
+  if (y < 12) y = ev.clientY + 12;
+  if (x + pw > window.innerWidth - 10) x = Math.max(10, window.innerWidth - pw - 10);
+  if (y + ph > window.innerHeight - 10) y = Math.max(10, window.innerHeight - ph - 10);
+  pop.style.left = x + "px";
+  pop.style.top = y + "px";
+
+  pop.querySelectorAll("[data-mq-pick]").forEach(b => {
+    b.onclick = () => window.setActiveMascot(b.getAttribute("data-mq-pick"));
+  });
+  pop.querySelector('[data-mq="upload"]').onclick = () => { closeMascotQuickPop(); document.getElementById("stMascotFileInput")?.click(); };
+  pop.querySelector('[data-mq="hide"]').onclick = () => window.setActiveMascot("none");
+  pop.querySelector('[data-mq="settings"]').onclick = () => {
+    closeMascotQuickPop();
+    if (typeof window.openAppSettings === "function") window.openAppSettings("appearance");
+  };
+};
+
+document.addEventListener("click", (e) => {
+  const pop = document.getElementById("mascotQuickPop");
+  if (pop && !pop.hidden && !e.target.closest("#mascotQuickPop")) closeMascotQuickPop();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeMascotQuickPop();
+});
+document.getElementById("stMascotUploadBtn")?.addEventListener("click", () => {
+  document.getElementById("stMascotFileInput")?.click();
+});
+document.getElementById("stMascotFileInput")?.addEventListener("change", (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (file) handleMascotFileUpload(file);
+});
 
 let ghCurrentUser = null;
 
@@ -8909,7 +9294,8 @@ window.hopMascot = el => {
 function syncMascotWorkingState() {
   const anyWorking = state.tabs.some(t => t.streaming);
   const compSvg = document.getElementById("composerMascotSvg");
-  if (compSvg && !compSvg.innerHTML) compSvg.innerHTML = LIGHTCODE_MASCOT_SVG;
+  if (compSvg && !compSvg.innerHTML) compSvg.innerHTML = getActiveMascotHtml();
+  document.body.classList.toggle("mascot-hidden", getActiveMascotId() === "none");
   document.querySelectorAll(".lc-mascot-perch, .lc-mascot-inline, .composer-mascot-perch").forEach(el => {
     el.classList.toggle("is-working", anyWorking);
   });
@@ -8926,9 +9312,10 @@ function renderActiveThread() {
     const isChat = state.workspaceMode === "chat";
     const g = getTimeGreeting();
     const displayFolder = heroDisplayFolderName();
+    const activeMascotHtml = getActiveMascotHtml();
     inner.innerHTML = isChat
       ? '<div class="hero-block" id="heroBlock">' +
-          '<div class="lc-mascot-inline" style="width:74px;height:60px" title="LightCode⁴ Mascot — coding away!" onclick="hopMascot(this)">' + LIGHTCODE_MASCOT_SVG + '</div>' +
+          '<div class="lc-mascot-inline" style="width:74px;height:60px" title="Click to hop · Right-click to change mascot" onclick="hopMascot(this)" oncontextmenu="openMascotQuickPop(event)">' + activeMascotHtml + '</div>' +
           '<div><div class="hero-eyebrow" id="heroEyebrow">' + g.icon + '<span>' + esc(g.text) + '</span></div></div>' +
           '<h1>What can I help you with?</h1>' +
         '</div>'
@@ -8936,7 +9323,7 @@ function renderActiveThread() {
           '<div class="hero-eyebrow" id="heroEyebrow" style="margin-bottom:44px">' + g.icon + '<span>' + esc(g.text) + '</span></div>' +
           '<h1>What should we build in ' +
             '<span class="hero-folder-wrap">' +
-              '<span class="lc-mascot-perch" title="LightCode⁴ Mascot — coding away!" onclick="event.stopPropagation();hopMascot(this)">' + LIGHTCODE_MASCOT_SVG + '</span>' +
+              '<span class="lc-mascot-perch" title="Click to hop · Right-click to change mascot" onclick="event.stopPropagation();hopMascot(this)" oncontextmenu="openMascotQuickPop(event)">' + activeMascotHtml + '</span>' +
               '<span class="hero-folder" id="heroFolderName" title="Workspace: ' + esc(state.workspaceDir || state.folderName) + ' (Click to switch folder)">' + esc(displayFolder) + '</span>' +
             '</span>' +
           '</h1>' +
@@ -14988,7 +15375,7 @@ window.setWelcomeStep = step => {
 };
 
 window.openWelcomeWizard = () => {
-  document.getElementById("welMascotSlot").innerHTML = LIGHTCODE_MASCOT_SVG;
+  document.getElementById("welMascotSlot").innerHTML = getActiveMascotHtml() || LIGHTCODE_MASCOT_SVG;
   document.getElementById("welProvGrid").innerHTML = WELCOME_PROVIDERS.map(p => {
     const logo = p.id === "local"
       ? '<span class="pv-logo" style="background:var(--accent-soft);color:var(--accent)">' + LOCAL_DRIVE_SVG + '</span>'
@@ -16140,6 +16527,7 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
     browserAllowedUrls: [],
     browserDeniedUrls: [],
     conversationSteps: "default",
+    mascotId: localStorage.getItem("lightcode4-mascot-id") || "lux",
     themeMode: localStorage.getItem("lightcode4-theme") || "light",
     contrast: "default",
     fontFamily: "system",
@@ -16309,6 +16697,10 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
     if (cntEl) cntEl.textContent = rCnt + (rCnt === 1 ? " rule" : " rules");
 
     // Appearance
+    if (appSettings.mascotId && appSettings.mascotId !== getActiveMascotId()) {
+      try { localStorage.setItem(MASCOT_ID_KEY, appSettings.mascotId); } catch {}
+    }
+    window.applyActiveMascot && window.applyActiveMascot();
     setSegActive("stStepsSeg", appSettings.conversationSteps || "default");
     setSegActive("stThemeSeg", appSettings.themeMode || "light");
     setSegActive("stContrastSeg", appSettings.contrast || "default");
