@@ -4739,7 +4739,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           probeLocalServers(450).catch(() => []),
           discoverLocalModelFiles([]).catch(() => []),
           getGitStatus(workspaceDir).catch(() => null),
-          providerKeys.list().catch(() => []),
+          providerKeys.listPublic().catch(() => []),
           loadWorkspaceExtensions(workspaceDir).catch(() => []),
         ]);
         const checks: Array<{ id: string; group: string; name: string; status: "ok" | "warn" | "error"; detail: string }> = [];
@@ -4759,14 +4759,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           status: ggufs.length > 0 ? "ok" : "warn",
           detail: ggufs.length > 0 ? `${ggufs.length} .gguf file(s) discovered` : "No .gguf models downloaded yet",
         });
-        const configuredCloud = savedKeys.filter((k) => k.configured);
+        const configuredCloud = savedKeys.filter((k) => k.hasKey);
         checks.push({
           id: "cloud-keys",
           group: "Cloud Providers",
           name: "API Credentials",
           status: configuredCloud.length > 0 ? "ok" : "warn",
           detail: configuredCloud.length > 0
-            ? `${configuredCloud.length} configured (${configuredCloud.slice(0, 4).map((k) => k.provider).join(", ")})`
+            ? `${configuredCloud.length} configured (${configuredCloud.slice(0, 4).map((k) => k.name || k.id).join(", ")})`
             : "No cloud API keys saved yet (Mock mode available)",
         });
         for (const mcp of config.mcpServers || []) {
