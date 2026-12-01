@@ -4100,48 +4100,85 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const id = decodeURIComponent(
           url.pathname.slice("/api/sessions/".length, -"/context-overview".length),
         );
-        const [messages, rules, skills, { config }, git] = await Promise.all([
+        const qProvider = (url.searchParams.get("provider") || "").trim();
+        const qModel = (url.searchParams.get("model") || "").trim();
+        const [messages, rules, skillIndex, memories, { config }, git] = await Promise.all([
           sessionStore.loadMessages(id),
           loadWorkspaceRules(workspaceDir),
-          loadWorkspaceSkills(workspaceDir),
+          discoverSkillIndex(workspaceDir, { includeGlobal: true }),
+          memoryStore.list(),
           loadHarnessConfig(workspaceDir),
           getGitStatus(workspaceDir),
         ]);
-        const maxContextTokens = 200_000;
-        const msgTokens = estimateTokens(messages.filter((m) => m.role !== "tool"));
-        const toolTokens = estimateTokens(messages.filter((m) => m.role === "tool"));
-        const sysTokens = Math.ceil(
-          (rules.reduce((s, r) => s + r.content.length, 0) + 1200) / 4,
+
+        const selectedProvider = qProvider || config.provider || "mock";
+        const selectedModel = qModel || config.model || selectedProvider;
+        const mLow = selectedModel.toLowerCase();
+        const pLow = selectedProvider.toLowerCase();
+        const resolveContextWindow = (): number => {
+          if (/gemini|1m|1000k|gpt-4\.1/.test(mLow) || pLow === "gemini") return 1_000_000;
+          if (/gpt-5|o3|o4|codex/.test(mLow)) return 400_000;
+          if (/claude|sonnet|opus|haiku/.test(mLow) || pLow === "anthropic") return 200_000;
+          if (/gpt-4|deepseek|grok|mistral|llama-3|qwen|gemma/.test(mLow)) return 128_000;
+          if (pLow === "gguf" || pLow === "ollama" || pLow === "lmstudio" || pLow === "mlx") return 64_000;
+          return 200_000;
+        };
+
+        const maxContextTokens = resolveContextWindow();
+        const msgTokens = estimateTokens(messages);
+        const toolMsgTokens = estimateTokens(messages.filter((m) => m.role === "tool"));
+        const mcpServers = (config.mcpServers ?? []).map((m) => ({
+          name: m.name,
+          transport: m.url ? "http" : "stdio",
+        }));
+        const mcpToolsTokens = mcpServers.length * 610;
+        const systemToolsTokens = 4_800 + Math.min(20_000, toolMsgTokens);
+        const systemPromptTokens = Math.ceil(
+          (rules.reduce((s, r) => s + r.content.length, 0) + 4200) / 4,
         );
-        const skillsTokens = Math.ceil(
-          skills.reduce((s, sk) => s + sk.description.length + sk.content.length, 0) / 4,
+        const skillsTokens = skillIndex.estimatedIndexTokens;
+        const mcpInstructionsTokens = Math.ceil(
+          (memories.slice(-20).reduce((s, m) => s + m.key.length + m.value.length, 0) + mcpServers.length * 480) / 4,
         );
-        const connectorTokens = (config.mcpServers ?? []).length * 380;
-        const usedTokens = msgTokens + toolTokens + sysTokens + skillsTokens + connectorTokens;
-        const freeTokens = Math.max(0, maxContextTokens - usedTokens);
-        const pct = Math.min(100, Math.round((usedTokens / maxContextTokens) * 100));
+        const autocompactBuffer = Math.round(maxContextTokens * 0.033);
+        const usedTokens =
+          msgTokens + mcpToolsTokens + systemToolsTokens + systemPromptTokens + skillsTokens + mcpInstructionsTokens;
+        const freeTokens = Math.max(0, maxContextTokens - usedTokens - autocompactBuffer);
+        const pct = Math.min(100, Math.round(((usedTokens + autocompactBuffer) / maxContextTokens) * 100));
+        const systemToolsDeferred = 25_000;
+        const mcpToolsDeferred = mcpServers.length > 0 ? mcpServers.length * 520 : 0;
         const compactThreshold = Math.round(maxContextTokens * 0.78);
         const tokensUntilCompact = Math.max(0, compactThreshold - usedTokens);
         const msgsUntilCompact = Math.max(1, Math.round(tokensUntilCompact / 1200));
 
         sendJson(res, 200, {
           sessionId: id,
+          selectedProvider,
+          selectedModel,
           usedTokens,
           maxContextTokens,
           percent: pct,
           breakdown: {
             messages: msgTokens,
-            tools: toolTokens,
-            connectors: connectorTokens,
-            systemPrompt: sysTokens,
+            mcpTools: mcpToolsTokens,
+            systemTools: systemToolsTokens,
+            tools: systemToolsTokens,
+            connectors: mcpToolsTokens,
+            systemPrompt: systemPromptTokens,
             skills: skillsTokens,
+            mcpInstructions: mcpInstructionsTokens,
+            autocompactBuffer,
             free: freeTokens,
+            systemToolsDeferred,
+            mcpToolsDeferred,
           },
           msgsUntilCompact,
           outputs: Array.from(sessionChangedFiles.get(id) ?? []),
           branch: git.isRepo ? git.branch : "",
-          connectorCount: (config.mcpServers ?? []).length,
-          skillCount: skills.length,
+          connectorCount: mcpServers.length,
+          mcpServers,
+          skillCount: skillIndex.skills.length,
+          workspaceSkillCount: skillIndex.skills.filter((s) => s.scope === "workspace").length,
         });
         return;
       }
@@ -5296,6 +5333,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   });
 
   await new Promise<void>((resolve) => server.listen(port, host, resolve));
+  // Warm Level-1 Progressive Disclosure skill index in background so Overview & Skills UI respond in <5ms
+  void discoverSkillIndex(workspaceDir, { includeGlobal: true }).catch(() => {});
   // Pre-flight startup crash recovery check (4 storage layers)
   void crashMemory.runStartupRecoveryCheck().then((rep) => {
     if (rep.needsRecovery) {

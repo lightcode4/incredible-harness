@@ -2671,7 +2671,88 @@
   .proj-pill { display: none; margin-bottom: 6px; padding: 4px 4px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-2); align-items: center; justify-content: space-between; gap: 8px; }
   .proj-pill.visible { display: flex; }
   .diag-strip { padding: 5px 10px; font-family: var(--mono); font-size: 11px; border-top: 1px solid var(--border); background: var(--surface); max-height: 78px; overflow-y: auto; }
-  .ctx-seg-bar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--hover); gap: 1px; margin: 6px 0; }
+  .ctx-seg-bar { display: flex; height: 6px; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.08); gap: 1.5px; margin: 8px 0 12px; }
+  [data-theme="light"] .ctx-seg-bar { background: rgba(15, 23, 42, 0.08); }
+  .ctx-seg-bar span { height: 100%; border-radius: 2px; transition: width 200ms ease; }
+  .ov-model-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 11px 12px;
+    border-radius: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .ov-model-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ov-model-name { font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ov-model-prov { font-size: 11px; color: var(--text-3); font-family: var(--mono); flex-shrink: 0; }
+  .ov-model-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+  .ov-stat { display: flex; flex-direction: column; gap: 1px; }
+  .ov-stat-lbl { font-size: 10px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
+  .ov-stat-val { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+  .ctx-hdr-btn {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 550;
+    cursor: pointer;
+  }
+  .ctx-hero {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .ctx-hero-pct { font-size: 14px; font-weight: 550; color: var(--text); font-variant-numeric: tabular-nums; }
+  .ctx-hero-ratio { font-size: 12.5px; color: var(--text-3); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .ctx-tbl { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+  .ctx-row {
+    display: grid;
+    grid-template-columns: 11px minmax(0, 1fr) auto 44px;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .ctx-row.is-dim { color: var(--text-3); }
+  .ctx-sw { width: 9px; height: 9px; border-radius: 2.5px; flex-shrink: 0; }
+  .ctx-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ctx-lbl.is-link { text-decoration: underline dotted var(--text-3); text-underline-offset: 3px; cursor: pointer; }
+  .ctx-lbl.is-link:hover { color: var(--text); }
+  .ctx-val { font-family: var(--mono); font-size: 11.5px; color: var(--text-3); text-align: right; }
+  .ctx-pct { font-family: var(--mono); font-size: 11.5px; color: var(--text); text-align: right; }
+  .ctx-row.is-dim .ctx-pct { color: var(--text-3); }
+  .ctx-gap { height: 5px; }
+  .ctx-mcp-foot {
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px solid var(--border);
+  }
+  .ctx-mcp-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 5px 7px;
+    border-radius: 7px;
+    border: 0;
+    background: transparent;
+    color: var(--text-2);
+    font-family: var(--sans);
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+  .ctx-mcp-btn:hover { background: var(--hover); color: var(--text); }
+  .ctx-mcp-list { display: none; flex-direction: column; gap: 3px; padding: 5px 8px 2px; font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+  .ctx-mcp-list.open { display: flex; }
 
   /* ── Movable Floating LightCode⁴ Overview Orb & Pop-Open Panel ── */
   .lc-float-wrap {
@@ -5874,33 +5955,130 @@
       </div>
 
       <div class="lc-panel-body">
-        <div class="card" style="padding:11px">
-          <div style="display:flex;justify-content:space-between;align-items:baseline;font-family:var(--mono);font-size:12px">
-            <strong id="ctxPct">0%</strong>
-            <span id="ctxUsedRatio" style="color:var(--text-2)">0 / 200K</span>
+        <!-- Selected Model & Session Token Usage -->
+        <div class="ov-model-card">
+          <div class="ov-model-top">
+            <span class="ov-model-name" id="ovModelName">Mock</span>
+            <span class="ov-model-prov" id="ovProviderName">mock</span>
           </div>
-          <div class="ctx-seg-bar" id="ctxSegBar">
-            <span id="ctxBar" style="width:0%;background:var(--accent)"></span>
-          </div>
-          <div id="ctxBreakdown" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-family:var(--mono);font-size:11px;color:var(--text-2);margin:7px 0">
-            <div>Messages: <strong id="cbMsg">0</strong></div>
-            <div>Tools: <strong id="cbTool">0</strong></div>
-            <div>Connectors: <strong id="cbConn">0</strong></div>
-            <div>System: <strong id="cbSys">0</strong></div>
-            <div>Skills: <strong id="cbSkill">0</strong></div>
-            <div>Free space: <strong id="cbFree">200K</strong></div>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text-2)">
-            <span id="ctxCompactEta">~130 until auto-compact</span>
-            <button class="btn primary" id="compactBtn" style="padding:3px 8px;font-size:11px">Compact</button>
-          </div>
-          <div style="margin-top:7px;padding-top:7px;border-top:1px solid var(--border);font-size:11.5px;display:flex;flex-direction:column;gap:5px">
-            <div style="display:flex;align-items:center;gap:6px">
-              <span>Branch:</span>
-              <button class="tag green" id="ovBranch" style="cursor:pointer" onclick="shrinkOverview();switchView('git')" title="Open Git & Shell">—</button>
+          <div class="ov-model-stats">
+            <div class="ov-stat">
+              <span class="ov-stat-lbl">Tokens used</span>
+              <span class="ov-stat-val" id="ovModelTokensUsed">0</span>
             </div>
-            <div>
-              <div style="margin-bottom:3px;color:var(--text-3);font-size:10.5px">Outputs changed (click to open):</div>
+            <div class="ov-stat">
+              <span class="ov-stat-lbl">Window</span>
+              <span class="ov-stat-val" id="ovModelWindow">200K</span>
+            </div>
+            <div class="ov-stat">
+              <span class="ov-stat-lbl">Cost</span>
+              <span class="ov-stat-val" id="ovModelCost">$0.0000</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Detailed Context Window Breakdown -->
+        <div class="card" style="padding:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <button type="button" class="ctx-hdr-btn" id="ctxCollapseBtn">
+              <span>Context</span>
+              <svg class="ic ic-sm" id="ctxCollapseChev" style="width:13px;height:13px;opacity:.7;transition:transform .15s" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <button class="inline-link-btn accent" id="compactBtn" style="font-size:11.5px;padding:2px 6px">Compact</button>
+          </div>
+
+          <div id="ctxBodyWrap">
+            <div class="ctx-hero">
+              <span class="ctx-hero-pct" id="ctxPct">0% used</span>
+              <span class="ctx-hero-ratio" id="ctxUsedRatio">0 / 200K</span>
+            </div>
+            <div class="ctx-seg-bar" id="ctxSegBar">
+              <span id="ctxBar" style="width:0%;background:#3b82f6"></span>
+            </div>
+
+            <div class="ctx-tbl" id="ctxBreakdown">
+              <div class="ctx-row">
+                <span class="ctx-sw" style="background:#3b82f6"></span>
+                <span class="ctx-lbl">Messages</span>
+                <span class="ctx-val" id="cbMsg">0</span>
+                <span class="ctx-pct" id="cbMsgPct">0.0%</span>
+              </div>
+              <div class="ctx-row">
+                <span class="ctx-sw" style="background:#ea580c"></span>
+                <span class="ctx-lbl is-link" onclick="document.getElementById('ctxMcpToggleBtn')?.click()">MCP tools</span>
+                <span class="ctx-val" id="cbConn">0</span>
+                <span class="ctx-pct" id="cbConnPct">0.0%</span>
+              </div>
+              <div class="ctx-row">
+                <span class="ctx-sw" style="background:#10b981"></span>
+                <span class="ctx-lbl">System tools</span>
+                <span class="ctx-val" id="cbTool">0</span>
+                <span class="ctx-pct" id="cbToolPct">0.0%</span>
+              </div>
+              <div class="ctx-row">
+                <span class="ctx-sw" style="background:#d97706"></span>
+                <span class="ctx-lbl">System prompt</span>
+                <span class="ctx-val" id="cbSys">0</span>
+                <span class="ctx-pct" id="cbSysPct">0.0%</span>
+              </div>
+              <div class="ctx-row">
+                <span class="ctx-sw" style="background:#9ca3af"></span>
+                <span class="ctx-lbl is-link" onclick="shrinkOverview();switchView('studio')">Skills</span>
+                <span class="ctx-val" id="cbSkill">0</span>
+                <span class="ctx-pct" id="cbSkillPct">0.0%</span>
+              </div>
+              <div class="ctx-row">
+                <span class="ctx-sw" style="background:#6b7280"></span>
+                <span class="ctx-lbl is-link" onclick="shrinkOverview();switchView('studio')">MCP server instructions</span>
+                <span class="ctx-val" id="cbMcpInst">0</span>
+                <span class="ctx-pct" id="cbMcpInstPct">0.0%</span>
+              </div>
+
+              <div class="ctx-gap"></div>
+
+              <div class="ctx-row is-dim">
+                <span class="ctx-sw" style="background:#52525b"></span>
+                <span class="ctx-lbl">Autocompact buffer</span>
+                <span class="ctx-val" id="cbCompactBuf">0</span>
+                <span class="ctx-pct" id="cbCompactBufPct">3.3%</span>
+              </div>
+              <div class="ctx-row is-dim">
+                <span class="ctx-sw" style="background:#27272a;border:1px solid var(--border)"></span>
+                <span class="ctx-lbl">Free space</span>
+                <span class="ctx-val" id="cbFree">200K</span>
+                <span class="ctx-pct" id="cbFreePct">100%</span>
+              </div>
+              <div class="ctx-row is-dim">
+                <span class="ctx-sw" style="background:#52525b"></span>
+                <span class="ctx-lbl">System tools (deferred)</span>
+                <span class="ctx-val" id="cbSysDef">25K</span>
+                <span class="ctx-pct">—</span>
+              </div>
+              <div class="ctx-row is-dim">
+                <span class="ctx-sw" style="background:#52525b"></span>
+                <span class="ctx-lbl">MCP tools (deferred)</span>
+                <span class="ctx-val" id="cbMcpDef">0</span>
+                <span class="ctx-pct">—</span>
+              </div>
+            </div>
+
+            <div class="ctx-mcp-foot">
+              <button type="button" class="ctx-mcp-btn" id="ctxMcpToggleBtn">
+                <span style="display:inline-flex;align-items:center;gap:6px">
+                  <svg class="ic ic-sm" id="ctxMcpChev" style="width:12px;height:12px;opacity:.7;transition:transform .15s" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                  <span>MCP tools</span>
+                </span>
+                <span id="ctxMcpCount" style="font-family:var(--mono);font-size:11.5px;color:var(--text-3)">0</span>
+              </button>
+              <div class="ctx-mcp-list" id="ctxMcpList"></div>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;padding-top:6px;border-top:1px solid var(--border);font-size:11px;color:var(--text-3)">
+              <span id="ctxCompactEta">~130 until auto-compact</span>
+              <button class="inline-link-btn" id="ovBranch" style="font-family:var(--mono);font-size:11px;color:var(--green)" onclick="shrinkOverview();switchView('git')" title="Open Git & Shell">—</button>
+            </div>
+            <div style="margin-top:5px">
+              <div style="margin-bottom:3px;color:var(--text-3);font-size:10.5px">Outputs changed:</div>
               <div id="ovOutputs" style="display:flex;flex-wrap:wrap;gap:4px;font-family:var(--mono);font-size:11px;color:var(--text-2)">none yet</div>
             </div>
           </div>
@@ -7686,6 +7864,13 @@ function renderTasks(tasks) {
   ).join("");
 }
 
+function fmtTokShort(n) {
+  const v = Number(n) || 0;
+  if (v >= 1_000_000) return (v % 1_000_000 === 0 ? String(v / 1_000_000) : (v / 1_000_000).toFixed(1).replace(/\.0$/, "")) + "M";
+  if (v >= 1_000) return (v % 1_000 === 0 ? String(v / 1_000) : (v / 1_000).toFixed(1).replace(/\.0$/, "")) + "K";
+  return String(Math.round(v));
+}
+
 function updateCostAndContext() {
   const tab = activeTab();
   const totalTok = tab.inputTokens + tab.outputTokens;
@@ -7696,8 +7881,22 @@ function updateCostAndContext() {
   document.getElementById("insCache").textContent = String(tab.cacheReadTokens);
   document.getElementById("insTok").textContent = tab.inputTokens + " / " + tab.outputTokens;
   document.getElementById("insTps").textContent = Math.round(tab.lastTps) + " tok/s";
+  const provEl = document.getElementById("provider");
+  const modEl = document.getElementById("modelInput");
+  const provVal = provEl?.value || "mock";
+  const provLabel = provEl?.options?.[provEl.selectedIndex]?.textContent || provVal;
+  const modVal = (modEl?.value || "").trim() || document.getElementById("modelPillLabel")?.textContent?.trim() || provLabel;
+  const ovMod = document.getElementById("ovModelName");
+  const ovProv = document.getElementById("ovProviderName");
+  const ovTok = document.getElementById("ovModelTokensUsed");
+  const ovCost = document.getElementById("ovModelCost");
+  if (ovMod) ovMod.textContent = modVal;
+  if (ovProv) ovProv.textContent = provVal;
+  if (ovTok) ovTok.textContent = fmtTokShort(totalTok);
+  if (ovCost) ovCost.textContent = "$" + tab.costUsd.toFixed(4);
   const pct = Math.min(100, Math.round((totalTok / 200000) * 100));
-  document.getElementById("ctxPct").textContent = pct + "%";
+  const ctxPctEl = document.getElementById("ctxPct");
+  if (ctxPctEl && ctxPctEl.textContent === "0% used") ctxPctEl.textContent = pct + "% used";
   const orbB = document.getElementById("lcOrbBadge");
   if (orbB) orbB.textContent = pct + "%";
   const ctxBar = document.getElementById("ctxBar");
@@ -9685,56 +9884,120 @@ document.getElementById("termStartBgBtn").onclick = async () => {
 };
 window.stopBg = async id => { await fetch("/api/bg/" + encodeURIComponent(id) + "/stop", { method: "POST" }); loadBgJobs(); };
 
-/* Run Overview (Sun Button): Context Breakdown, Outputs, Branch & Full Undo History */
-function fmtK(n) { return n >= 1000 ? (n / 1000).toFixed(1) + "K" : String(n || 0); }
+/* Run Overview (LightCode⁴ Orb & Util Menu): Model, Tokens Used, Context Breakdown, Outputs & Undo */
+function fmtK(n) { return fmtTokShort(n); }
+function fmtPct(part, total) {
+  if (!total) return "0.0%";
+  const p = (part / total) * 100;
+  return p >= 100 ? "100%" : p.toFixed(1) + "%";
+}
 
 async function loadRunOverview() {
+  updateCostAndContext();
   const wt = activeTab()?.worktreeDir || "";
+  const provVal = document.getElementById("provider")?.value || "mock";
+  const modVal = (document.getElementById("modelInput")?.value || "").trim() || document.getElementById("modelPillLabel")?.textContent?.trim() || provVal;
   const cpUrl = wt ? ("/api/checkpoints?workspace=" + encodeURIComponent(wt)) : "/api/checkpoints";
+  const ovUrl = "/api/sessions/" + encodeURIComponent(state.activeTabId) + "/context-overview?provider=" + encodeURIComponent(provVal) + "&model=" + encodeURIComponent(modVal);
   const [ov, cp] = await Promise.all([
-    fetch("/api/sessions/" + encodeURIComponent(state.activeTabId) + "/context-overview").then(r => r.json()).catch(() => null),
+    fetch(ovUrl).then(r => r.json()).catch(() => null),
     fetch(cpUrl).then(r => r.json()).catch(() => ({ checkpoints: [] })),
   ]);
   if (ov && ov.breakdown) {
-    document.getElementById("ctxPct").textContent = ov.percent + "%";
+    const b = ov.breakdown;
+    const total = ov.maxContextTokens || 200000;
+    const tab = activeTab();
+    const sessionUsedTok = (tab?.inputTokens || 0) + (tab?.outputTokens || 0);
+    const displayUsed = Math.max(ov.usedTokens || 0, sessionUsedTok);
+
+    const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setTxt("ovModelName", ov.selectedModel || modVal);
+    setTxt("ovProviderName", ov.selectedProvider || provVal);
+    setTxt("ovModelWindow", fmtTokShort(total));
+    setTxt("ovModelTokensUsed", fmtTokShort(sessionUsedTok || displayUsed));
+    setTxt("ovModelCost", "$" + (tab?.costUsd || 0).toFixed(4));
+
+    setTxt("ctxPct", ov.percent + "% used");
     const orbBadge = document.getElementById("lcOrbBadge");
     if (orbBadge) orbBadge.textContent = ov.percent + "%";
-    document.getElementById("ctxUsedRatio").textContent = fmtK(ov.usedTokens) + " / " + fmtK(ov.maxContextTokens);
-    document.getElementById("cbMsg").textContent = fmtK(ov.breakdown.messages);
-    document.getElementById("cbTool").textContent = fmtK(ov.breakdown.tools);
-    document.getElementById("cbConn").textContent = fmtK(ov.breakdown.connectors) + " (" + ov.connectorCount + ")";
-    document.getElementById("cbSys").textContent = fmtK(ov.breakdown.systemPrompt);
-    document.getElementById("cbSkill").textContent = fmtK(ov.breakdown.skills) + " (" + ov.skillCount + ")";
-    document.getElementById("cbFree").textContent = fmtK(ov.breakdown.free);
-    document.getElementById("ctxCompactEta").textContent = "~" + ov.msgsUntilCompact + " until auto-compact";
-    document.getElementById("ovBranch").textContent = ov.branch || "no git";
+    setTxt("ctxUsedRatio", fmtTokShort(ov.usedTokens) + " / " + fmtTokShort(total));
+
+    setTxt("cbMsg", fmtTokShort(b.messages));
+    setTxt("cbMsgPct", fmtPct(b.messages, total));
+    setTxt("cbConn", fmtTokShort(b.mcpTools ?? b.connectors ?? 0));
+    setTxt("cbConnPct", fmtPct(b.mcpTools ?? b.connectors ?? 0, total));
+    setTxt("cbTool", fmtTokShort(b.systemTools ?? b.tools ?? 0));
+    setTxt("cbToolPct", fmtPct(b.systemTools ?? b.tools ?? 0, total));
+    setTxt("cbSys", fmtTokShort(b.systemPrompt ?? 0));
+    setTxt("cbSysPct", fmtPct(b.systemPrompt ?? 0, total));
+    setTxt("cbSkill", fmtTokShort(b.skills ?? 0));
+    setTxt("cbSkillPct", fmtPct(b.skills ?? 0, total));
+    setTxt("cbMcpInst", fmtTokShort(b.mcpInstructions ?? 0));
+    setTxt("cbMcpInstPct", fmtPct(b.mcpInstructions ?? 0, total));
+    setTxt("cbCompactBuf", fmtTokShort(b.autocompactBuffer ?? 0));
+    setTxt("cbCompactBufPct", fmtPct(b.autocompactBuffer ?? 0, total));
+    setTxt("cbFree", fmtTokShort(b.free ?? 0));
+    setTxt("cbFreePct", fmtPct(b.free ?? 0, total));
+    setTxt("cbSysDef", fmtTokShort(b.systemToolsDeferred ?? 0));
+    setTxt("cbMcpDef", fmtTokShort(b.mcpToolsDeferred ?? 0));
+
+    setTxt("ctxMcpCount", String(ov.connectorCount ?? 0));
+    const mcpListEl = document.getElementById("ctxMcpList");
+    if (mcpListEl) {
+      const srvs = ov.mcpServers || [];
+      mcpListEl.innerHTML = srvs.length
+        ? srvs.map(s => '<div>· ' + esc(s.name) + ' <span style="opacity:.6">(' + esc(s.transport) + ')</span></div>').join("")
+        : '<div style="opacity:.7">No MCP servers connected</div>';
+    }
+
+    setTxt("ctxCompactEta", "~" + ov.msgsUntilCompact + " until auto-compact");
+    setTxt("ovBranch", ov.branch || "no git");
     const outEl = document.getElementById("ovOutputs");
     if (ov.outputs?.length) {
       outEl.innerHTML = ov.outputs.map(f =>
-        '<button class="lc-chip" style="font-family:var(--mono);font-size:10.5px;padding:2px 7px" onclick="shrinkOverview();switchView(\'chat\');openDrawer(\'files\');openFile(' + jarg(f) + ')">' + esc(f) + '</button>'
+        '<button class="inline-link-btn" style="font-family:var(--mono);font-size:10.5px;padding:1px 5px" onclick="shrinkOverview();switchView(\'chat\');openDrawer(\'files\');openFile(' + jarg(f) + ')">' + esc(f) + '</button>'
       ).join("");
     } else {
       outEl.textContent = "none yet";
     }
-    const total = ov.maxContextTokens || 200000;
+
     const seg = document.getElementById("ctxSegBar");
+    const segW = (n) => (n > 0 ? Math.max(0.6, (n / total) * 100) : 0);
     seg.innerHTML =
-      '<span style="width:' + Math.max(0.5, (ov.breakdown.systemPrompt / total) * 100) + '%;background:#60a5fa" title="System"></span>' +
-      '<span style="width:' + ((ov.breakdown.tools / total) * 100) + '%;background:#a78bfa" title="Tools"></span>' +
-      '<span style="width:' + ((ov.breakdown.connectors / total) * 100) + '%;background:#34d399" title="Connectors"></span>' +
-      '<span style="width:' + ((ov.breakdown.skills / total) * 100) + '%;background:#fbbf24" title="Skills"></span>' +
-      '<span id="ctxBar" style="width:' + ((ov.breakdown.messages / total) * 100) + '%;background:var(--accent)" title="Messages"></span>';
+      '<span id="ctxBar" style="width:' + segW(b.messages) + '%;background:#3b82f6" title="Messages"></span>' +
+      '<span style="width:' + segW(b.mcpTools ?? b.connectors ?? 0) + '%;background:#ea580c" title="MCP tools"></span>' +
+      '<span style="width:' + segW(b.systemTools ?? b.tools ?? 0) + '%;background:#10b981" title="System tools"></span>' +
+      '<span style="width:' + segW(b.systemPrompt ?? 0) + '%;background:#d97706" title="System prompt"></span>' +
+      '<span style="width:' + segW(b.skills ?? 0) + '%;background:#9ca3af" title="Skills"></span>' +
+      '<span style="width:' + segW(b.mcpInstructions ?? 0) + '%;background:#6b7280" title="MCP server instructions"></span>';
   }
   const cpEl = document.getElementById("checkpointHistoryList");
   const list = cp.checkpoints || [];
   cpEl.innerHTML = list.length ? list.slice(0, 15).map(c =>
     '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 7px;border:1px solid var(--border);border-radius:7px;font-size:11px">' +
       '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(c.label) + '">' + esc(c.label || c.id) + '</span>' +
-      '<button class="btn" style="padding:1px 6px;font-size:10px" onclick="restoreCheckpointById(' + jarg(c.id) + ')">Restore</button>' +
+      '<button class="inline-link-btn accent" style="font-size:10.5px;padding:1px 5px" onclick="restoreCheckpointById(' + jarg(c.id) + ')">Restore</button>' +
     '</div>'
   ).join("") : '<div style="font-size:11px;color:var(--text-3)">No checkpoints recorded yet.</div>';
 }
 document.getElementById("refreshCtxBtn").onclick = loadRunOverview;
+document.getElementById("ctxCollapseBtn")?.addEventListener("click", () => {
+  const wrap = document.getElementById("ctxBodyWrap");
+  const chev = document.getElementById("ctxCollapseChev");
+  if (!wrap) return;
+  const hidden = wrap.style.display === "none";
+  wrap.style.display = hidden ? "block" : "none";
+  if (chev) chev.style.transform = hidden ? "" : "rotate(-90deg)";
+});
+document.getElementById("ctxMcpToggleBtn")?.addEventListener("click", () => {
+  const list = document.getElementById("ctxMcpList");
+  const chev = document.getElementById("ctxMcpChev");
+  if (!list) return;
+  const open = list.classList.toggle("open");
+  if (chev) chev.style.transform = open ? "rotate(180deg)" : "";
+});
+document.getElementById("provider")?.addEventListener("change", () => { updateCostAndContext(); if (floatWrap?.classList.contains("expanded")) loadRunOverview(); });
+document.getElementById("modelInput")?.addEventListener("change", () => { updateCostAndContext(); if (floatWrap?.classList.contains("expanded")) loadRunOverview(); });
 
 window.restoreCheckpointById = async id => {
   const wt = activeTab()?.worktreeDir || undefined;
