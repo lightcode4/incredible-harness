@@ -51,6 +51,12 @@ import {
   exportPortableSessionBundle,
   importPortableSessionBundle,
   renderCompanionHtml,
+  parseModelMetadataFromName,
+  inferModelCapabilities,
+  ModelBenchmarkStore,
+  RoutingConfigStore,
+  makeBenchmarkKey,
+  collectLocalInventory,
   MissionControlManager,
   MockProvider,
   OllamaProvider,
@@ -3575,6 +3581,138 @@ export async function runAllTests(filter?: string): Promise<number> {
         const compHtml = renderCompanionHtml();
         expect(compHtml).toContain("LightCode<sup>4</sup> Companion");
         expect(compHtml).toContain("/api/companion/state");
+      });
+    });
+
+    test("Local Models Inventory, Capabilities, Benchmarks, RAM Warnings, Runtime Health & Routing Config", async () => {
+      // 1. Filename / tag metadata parsing
+      const qwen = parseModelMetadataFromName("Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf");
+      expect(qwen.family).toBe("Qwen2.5-Coder");
+      expect(qwen.params).toBe("7B");
+      expect(qwen.quant).toBe("Q4_K_M");
+
+      const r1 = parseModelMetadataFromName("DeepSeek-R1-Distill-Qwen-14B-Q5_K_M.gguf");
+      expect(r1.family).toBe("DeepSeek-R1");
+      expect(r1.params).toBe("14B");
+      expect(r1.quant).toBe("Q5_K_M");
+
+      const tiny = parseModelMetadataFromName("TinyLlama-1.1B-Chat-v1.0.Q4_0.gguf");
+      expect(tiny.family).toBe("TinyLlama");
+      expect(tiny.params).toBe("1.1B");
+      expect(tiny.quant).toBe("Q4_0");
+
+      // 2. Capability classification & chat-only guardrail
+      const qwenCaps = inferModelCapabilities({ name: "qwen2.5-coder:7b", family: qwen.family, paramsBillions: 7 });
+      expect(qwenCaps.tools).toBe("yes");
+      expect(qwenCaps.chatOnly).toBe(false);
+      expect(qwenCaps.contextWindow).toBe(32768);
+      expect(qwenCaps.languages).toContain("Code");
+
+      const tinyCaps = inferModelCapabilities({ name: "TinyLlama-1.1B-Chat", family: tiny.family, paramsBillions: 1.1 });
+      expect(tinyCaps.tools).toBe("no");
+      expect(tinyCaps.chatOnly).toBe(true);
+
+      const visCaps = inferModelCapabilities({ name: "llama3.2-vision:11b" });
+      expect(visCaps.vision).toBe(true);
+      expect(visCaps.tools).toBe("yes");
+
+      const reasonCaps = inferModelCapabilities({ name: "deepseek-r1:14b" });
+      expect(reasonCaps.reasoning).toBe(true);
+
+      // 3. Benchmark persistence + RoutingConfig persistence + Normalized Inventory collector
+      await withTempWorkspace({}, async (dir) => {
+        const benchStore = new ModelBenchmarkStore(path.join(dir, "benchmarks.json"));
+        const routingStore = new RoutingConfigStore(path.join(dir, "routing.json"));
+        await benchStore.record({
+          key: makeBenchmarkKey("ollama", "qwen2.5-coder:7b"),
+          provider: "ollama",
+          model: "qwen2.5-coder:7b",
+          ok: true,
+          tokensPerSec: 48.5,
+          ttftMs: 132,
+          latencyMs: 420,
+          source: "test",
+          testedAt: Date.now(),
+        });
+        const savedRt = await routingStore.save({
+          fastProvider: "ollama",
+          fastModel: "qwen2.5-coder:7b",
+          fallbackEnabled: true,
+          fallbackProvider: "anthropic",
+          fallbackModel: "claude-sonnet-4-20250514",
+        });
+        expect(savedRt.fastModel).toBe("qwen2.5-coder:7b");
+        expect(savedRt.fallbackProvider).toBe("anthropic");
+
+        const fakeFetch: typeof fetch = async (input) => {
+          const url = String(input);
+          if (url.endsWith("/api/tags")) {
+            return new Response(
+              JSON.stringify({
+                models: [
+                  {
+                    name: "qwen2.5-coder:7b",
+                    size: 4_700_000_000,
+                    details: { family: "qwen2", parameter_size: "7.6B", quantization_level: "Q4_K_M" },
+                  },
+                  {
+                    name: "llama3.1:70b",
+                    size: 40_000_000_000,
+                    details: { family: "llama", parameter_size: "70B", quantization_level: "Q4_K_M" },
+                  },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          if (url.endsWith("/api/ps")) {
+            return new Response(
+              JSON.stringify({
+                models: [{ name: "qwen2.5-coder:7b", size_vram: 4_900_000_000 }],
+              }),
+              { status: 200 },
+            );
+          }
+          if (url.includes(":1234/api/v0/models")) {
+            return new Response(
+              JSON.stringify({
+                data: [{ id: "mistral-nemo-12b-q4_k_m", state: "loaded", quantization: "Q4_K_M", max_context_length: 131072 }],
+              }),
+              { status: 200 },
+            );
+          }
+          throw new Error("Connection refused");
+        };
+
+        const inv = await collectLocalInventory({
+          fetchImpl: fakeFetch,
+          benchmarkStore: benchStore,
+          routingStore,
+          skipDiskScan: true,
+          totalRamBytesOverride: 16 * 1024 ** 3, // 16 GB machine
+          customEndpoints: [{ id: "my-llama", name: "My llama.cpp", baseUrl: "http://127.0.0.1:9090" }],
+        });
+
+        expect(inv.health.find((h) => h.id === "ollama")?.reachable).toBe(true);
+        expect(inv.health.find((h) => h.id === "ollama")?.loadedCount).toBe(1);
+        expect(inv.health.find((h) => h.id === "lmstudio")?.reachable).toBe(true);
+        expect(inv.health.find((h) => h.id === "llamacpp")?.reachable).toBe(false);
+        expect(inv.health.find((h) => h.id === "my-llama")?.isCustom).toBe(true);
+
+        const mQwen = inv.models.find((m) => m.id === "qwen2.5-coder:7b");
+        expect(mQwen?.state).toBe("loaded");
+        expect(mQwen?.tools).toBe("yes");
+        expect(mQwen?.tok_s).toBe(48.5);
+        expect(mQwen?.ttftMs).toBe(132);
+        expect(mQwen?.exceedsRam).toBe(false);
+
+        const m70b = inv.models.find((m) => m.id === "llama3.1:70b");
+        expect(m70b?.state).toBe("stopped");
+        expect(m70b?.exceedsRam).toBe(true);
+        expect(m70b?.ramWarning).toContain("exceeds 80%");
+
+        expect(inv.routing.fastModel).toBe("qwen2.5-coder:7b");
+        expect(inv.machine.totalRamBytes).toBe(16 * 1024 ** 3);
       });
     });
   });

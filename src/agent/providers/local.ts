@@ -388,6 +388,8 @@ export class OllamaProvider implements LLMProvider {
     const toolCalls: ToolCall[] = [];
     let inputTokens = 0;
     let outputTokens = 0;
+    let evalDurationNs = 0;
+    let promptEvalDurationNs = 0;
 
     while (true) {
       const { value, done } = await reader.read();
@@ -409,6 +411,8 @@ export class OllamaProvider implements LLMProvider {
           };
           prompt_eval_count?: number;
           eval_count?: number;
+          eval_duration?: number;
+          prompt_eval_duration?: number;
         };
         try {
           parsed = JSON.parse(line);
@@ -452,6 +456,8 @@ export class OllamaProvider implements LLMProvider {
         }
         if (parsed.prompt_eval_count !== undefined) inputTokens = parsed.prompt_eval_count;
         if (parsed.eval_count !== undefined) outputTokens = parsed.eval_count;
+        if (parsed.eval_duration !== undefined) evalDurationNs = parsed.eval_duration;
+        if (parsed.prompt_eval_duration !== undefined) promptEvalDurationNs = parsed.prompt_eval_duration;
       }
     }
     if (inThinking) {
@@ -461,11 +467,22 @@ export class OllamaProvider implements LLMProvider {
     }
 
     const usage = { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens };
+    const tokPerSec =
+      outputTokens > 0 && evalDurationNs > 0
+        ? Number((outputTokens / (evalDurationNs / 1e9)).toFixed(1))
+        : undefined;
     const response: ProviderResponse = {
       content,
       toolCalls,
       usage,
       stopReason: toolCalls.length > 0 ? "tool_use" : "end_turn",
+      raw: {
+        eval_count: outputTokens,
+        eval_duration: evalDurationNs,
+        prompt_eval_count: inputTokens,
+        prompt_eval_duration: promptEvalDurationNs,
+        tok_s: tokPerSec,
+      },
     };
 
     yield { type: "usage", usage };
@@ -518,11 +535,16 @@ export class LocalGgufProvider implements LLMProvider {
   private proc?: ChildProcess;
   private delegate?: LLMProvider;
   private starting?: Promise<LLMProvider>;
+  private liveBaseUrl?: string;
 
   constructor(options: LocalGgufProviderOptions) {
     this.modelPath = path.resolve(options.modelPath);
     this.defaultModel = path.basename(this.modelPath);
     this.options = options;
+  }
+
+  getBaseUrl(): string | undefined {
+    return this.liveBaseUrl;
   }
 
   private async ensureStarted(): Promise<LLMProvider> {
@@ -606,6 +628,7 @@ export class LocalGgufProvider implements LLMProvider {
         }
       }
 
+      this.liveBaseUrl = baseUrl;
       const openai = new OpenAIProvider({
         baseUrl: `${baseUrl}/v1`,
         apiKey: "local-gguf",
@@ -648,6 +671,7 @@ export class LocalGgufProvider implements LLMProvider {
     }
     this.delegate = undefined;
     this.starting = undefined;
+    this.liveBaseUrl = undefined;
   }
 }
 

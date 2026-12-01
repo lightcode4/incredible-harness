@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -58,6 +58,11 @@ import {
   exportPortableSessionBundle,
   importPortableSessionBundle,
   renderCompanionHtml,
+  collectLocalInventory,
+  ModelBenchmarkStore,
+  RoutingConfigStore,
+  makeBenchmarkKey,
+  type RoutingSettings,
   type JournalFileChange,
   MissionControlManager,
   MockProvider,
@@ -466,6 +471,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   let codeIndex = new CodebaseIndex(workspaceDir);
   const lspManager = new LspManager(workspaceDir);
   const providerKeys = new ProviderKeyStore();
+  const modelBenchmarks = new ModelBenchmarkStore();
+  const routingConfig = new RoutingConfigStore();
   const githubAuth = new GitHubAuthStore();
   const ghWebLogin = new GhWebLoginManager();
   let prWatcher = new PrWatcher({
@@ -3477,6 +3484,191 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/local-models") {
+        const saved = await loadLocalModelPaths();
+        const extraDirs = [...(options.modelsDirs ?? []), ...saved.folders];
+        const allProvs = await providerKeys.listPublic().catch(() => []);
+        const customLocalEndpoints = allProvs
+          .filter((p) => p.isCustom && p.baseUrl && /(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/i.test(p.baseUrl))
+          .map((p) => ({ id: p.id, name: p.name, baseUrl: p.baseUrl }));
+        const inventory = await collectLocalInventory({
+          extraDirs,
+          pinnedFiles: saved.files,
+          warmModel: warmGguf
+            ? {
+                modelPath: warmGguf.modelPath,
+                baseUrl: warmGguf.provider.getBaseUrl(),
+                loadedAt: warmGguf.loadedAt,
+              }
+            : null,
+          customEndpoints: customLocalEndpoints,
+          benchmarkStore: modelBenchmarks,
+          routingStore: routingConfig,
+        });
+        sendJson(res, 200, inventory);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/local-models/routing") {
+        const body = await readJsonBody<Partial<RoutingSettings>>(req);
+        const routing = await routingConfig.save(body);
+        sendJson(res, 200, { ok: true, routing });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/local-models/pull") {
+        const body = await readJsonBody<{ tag?: string; baseUrl?: string }>(req);
+        const tag = (body.tag ?? "").trim();
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const send = (ev: unknown) => {
+          if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
+        };
+        if (!tag) {
+          send({ type: "error", error: "Model tag is required (e.g. qwen2.5-coder:7b)" });
+          res.end();
+          return;
+        }
+        const controller = new AbortController();
+        req.on("close", () => controller.abort());
+        const base = (body.baseUrl || process.env.OLLAMA_HOST || "http://127.0.0.1:11434")
+          .replace(/\/v1\/?$/, "")
+          .replace(/\/+$/, "");
+        try {
+          send({ type: "start", tag, base });
+          const pullRes = await fetch(`${base}/api/pull`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: tag, stream: true }),
+            signal: controller.signal,
+          });
+          if (!pullRes.ok || !pullRes.body) {
+            const errText = await pullRes.text().catch(() => `HTTP ${pullRes.status}`);
+            send({ type: "error", error: `Ollama pull failed (${pullRes.status}): ${errText}` });
+            res.end();
+            return;
+          }
+          const reader = pullRes.body.getReader();
+          const dec = new TextDecoder();
+          let buf = "";
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            const lines = buf.split("\n");
+            buf = lines.pop() ?? "";
+            for (const line of lines) {
+              if (!line.trim()) continue;
+              try {
+                const ev = JSON.parse(line) as {
+                  status?: string;
+                  completed?: number;
+                  total?: number;
+                  error?: string;
+                };
+                if (ev.error) {
+                  send({ type: "error", error: ev.error });
+                  res.end();
+                  return;
+                }
+                const percent =
+                  ev.total && ev.total > 0 && ev.completed !== undefined
+                    ? Math.min(100, Math.round((ev.completed / ev.total) * 100))
+                    : undefined;
+                send({
+                  type: "progress",
+                  status: ev.status || "pulling",
+                  completed: ev.completed ?? 0,
+                  total: ev.total ?? 0,
+                  percent,
+                });
+              } catch {}
+            }
+          }
+          send({ type: "done", tag });
+        } catch (err) {
+          send({
+            type: "error",
+            error:
+              err instanceof Error
+                ? `${err.message} (make sure Ollama is running via \`ollama serve\`)`
+                : String(err),
+          });
+        } finally {
+          if (!res.writableEnded) res.end();
+        }
+        return;
+      }
+
+      if (
+        (req.method === "DELETE" && url.pathname === "/api/local-models") ||
+        (req.method === "POST" && url.pathname === "/api/local-models/delete")
+      ) {
+        const body = await readJsonBody<{
+          source?: string;
+          id?: string;
+          path?: string;
+          baseUrl?: string;
+        }>(req);
+        if (body.source === "ollama" && body.id) {
+          const base = (body.baseUrl || process.env.OLLAMA_HOST || "http://127.0.0.1:11434")
+            .replace(/\/v1\/?$/, "")
+            .replace(/\/+$/, "");
+          try {
+            const delRes = await fetch(`${base}/api/delete`, {
+              method: "DELETE",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ name: body.id }),
+            });
+            if (!delRes.ok) {
+              const txt = await delRes.text().catch(() => `HTTP ${delRes.status}`);
+              sendJson(res, 200, { ok: false, error: `Ollama delete failed (${delRes.status}): ${txt}` });
+              return;
+            }
+            sendJson(res, 200, { ok: true, removed: body.id, source: "ollama" });
+          } catch (err) {
+            sendJson(res, 200, {
+              ok: false,
+              error: `Could not reach Ollama at ${base}: ${err instanceof Error ? err.message : String(err)}`,
+            });
+          }
+          return;
+        }
+        if (body.path) {
+          const abs = path.resolve(expandHome(body.path));
+          if (!abs.toLowerCase().endsWith(".gguf")) {
+            sendJson(res, 400, { ok: false, error: "Only .gguf model files may be deleted from disk." });
+            return;
+          }
+          try {
+            const st = await stat(abs);
+            if (!st.isFile()) {
+              sendJson(res, 400, { ok: false, error: "Target is not a regular file." });
+              return;
+            }
+            if (warmGguf && path.resolve(warmGguf.modelPath) === abs) {
+              unloadWarmGguf();
+            }
+            await unlink(abs);
+            const saved = await loadLocalModelPaths();
+            saved.files = saved.files.filter((f) => path.resolve(expandHome(f)) !== abs);
+            await saveLocalModelPaths(saved);
+            sendJson(res, 200, { ok: true, removed: abs, freedBytes: st.size, source: "gguf" });
+          } catch (err) {
+            sendJson(res, 200, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+        sendJson(res, 400, { ok: false, error: "Provide { source: 'ollama', id } or { path: '/path/to/model.gguf' }" });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/models/test") {
         const body = await readJsonBody<{
           modelPath?: string;
@@ -3485,39 +3677,112 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           prompt?: string;
         }>(req);
         const started = Date.now();
+        const resolvedProviderName = body.modelPath ? "gguf" : (body.provider || "ollama");
+        const modelKeyTarget = body.modelPath || body.model || "default";
         try {
           const prov = await resolveChatProvider({
-            provider: body.modelPath ? "gguf" : (body.provider || "ollama"),
+            provider: resolvedProviderName,
             model: body.model,
             modelPath: body.modelPath,
             promptTools: false,
           });
-          const resp = await prov.complete({
+          const reqPayload = {
             model: body.model || prov.defaultModel,
             systemPrompt: "You are running a quick health check. Answer concisely.",
-            messages: [{ role: "user", content: body.prompt?.trim() || "Reply with exactly: OK" }],
+            messages: [{ role: "user" as const, content: body.prompt?.trim() || "Reply with exactly: OK" }],
             tools: [],
             maxTokens: 32,
             temperature: 0,
-          });
+          };
+
+          let ttftMs: number | undefined;
+          let resp;
+          if (prov.stream) {
+            const gen = prov.stream(reqPayload);
+            let doneResp;
+            while (true) {
+              const step = await gen.next();
+              if (step.done) {
+                doneResp = step.value;
+                break;
+              }
+              if (step.value.type === "text_delta" && ttftMs === undefined) {
+                ttftMs = Math.max(1, Date.now() - started);
+              } else if (step.value.type === "done" && step.value.response) {
+                doneResp = step.value.response;
+              }
+            }
+            resp = doneResp ?? (await prov.complete(reqPayload));
+          } else {
+            resp = await prov.complete(reqPayload);
+          }
+
           const latencyMs = Math.max(1, Date.now() - started);
+          if (ttftMs === undefined) ttftMs = latencyMs;
           const outTok = resp.usage?.outputTokens || Math.max(1, Math.ceil((resp.content || "").length / 4));
-          const tokensPerSec = Number((outTok / (latencyMs / 1000)).toFixed(1));
+          const rawObj = (resp.raw && typeof resp.raw === "object" ? resp.raw : {}) as {
+            eval_count?: number;
+            eval_duration?: number;
+            tok_s?: number;
+          };
+          const ollamaTokPerSec =
+            typeof rawObj.tok_s === "number" && rawObj.tok_s > 0
+              ? rawObj.tok_s
+              : rawObj.eval_count && rawObj.eval_duration && rawObj.eval_duration > 0
+                ? Number((rawObj.eval_count / (rawObj.eval_duration / 1e9)).toFixed(1))
+                : undefined;
+          const genDurationMs = Math.max(1, latencyMs - (ttftMs < latencyMs ? ttftMs : 0));
+          const tokensPerSec = ollamaTokPerSec ?? Number((outTok / (genDurationMs / 1000)).toFixed(1));
+          const testedAt = Date.now();
+          const modelDisplay = body.modelPath ? path.basename(body.modelPath) : (body.model || prov.defaultModel);
+
+          await modelBenchmarks
+            .record({
+              key: makeBenchmarkKey(resolvedProviderName, body.modelPath || body.model || prov.defaultModel),
+              provider: resolvedProviderName,
+              model: modelDisplay,
+              ok: true,
+              tokensPerSec,
+              ttftMs,
+              latencyMs,
+              outputTokens: outTok,
+              source: "test",
+              testedAt,
+            })
+            .catch(() => {});
+
           sendJson(res, 200, {
             ok: true,
-            model: body.modelPath ? path.basename(body.modelPath) : (body.model || prov.defaultModel),
+            model: modelDisplay,
             modelPath: body.modelPath,
             reply: (resp.content || "").trim().slice(0, 200),
             latencyMs,
+            ttftMs,
             outputTokens: outTok,
             tokensPerSec,
             warm: Boolean(warmGguf),
+            testedAt,
           });
         } catch (err) {
+          const latencyMs = Math.max(1, Date.now() - started);
+          const errMsg = err instanceof Error ? err.message : String(err);
+          await modelBenchmarks
+            .record({
+              key: makeBenchmarkKey(resolvedProviderName, modelKeyTarget),
+              provider: resolvedProviderName,
+              model: body.modelPath ? path.basename(body.modelPath) : modelKeyTarget,
+              ok: false,
+              tokensPerSec: 0,
+              latencyMs,
+              source: "test",
+              testedAt: Date.now(),
+              error: errMsg,
+            })
+            .catch(() => {});
           sendJson(res, 200, {
             ok: false,
-            latencyMs: Date.now() - started,
-            error: err instanceof Error ? err.message : String(err),
+            latencyMs,
+            error: errMsg,
           });
         }
         return;
@@ -5913,6 +6178,28 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           // 8. Per-project sandbox policy
           const activeSandbox = await projectSandboxStore.get(body.projectId || "__global__").catch(() => null);
 
+          const savedRouting = await routingConfig.load().catch(() => ({
+            fastProvider: "ollama",
+            fastModel: "",
+            fastModelPath: "",
+            fallbackEnabled: true,
+            fallbackProvider: "",
+            fallbackModel: "",
+          }));
+
+          const isLocalProvId = (p?: string): boolean => {
+            const low = (p || "").toLowerCase();
+            return (
+              low === "ollama" ||
+              low === "lmstudio" ||
+              low === "llamacpp" ||
+              low === "mlx" ||
+              low === "vllm" ||
+              low === "gguf" ||
+              low === "local-gguf"
+            );
+          };
+
           let effectiveBody = body;
           if (body.hybridRouting) {
             const [servers, ggufs] = await Promise.all([
@@ -5920,16 +6207,29 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               discoverLocalModelFiles([]).catch(() => []),
             ]);
             const onlineServer = servers.find((s) => s.online && s.models.length > 0);
-            const localAvailable = Boolean(onlineServer || ggufs.length > 0);
-            const localProv = onlineServer ? onlineServer.provider : ggufs.length > 0 ? "gguf" : "ollama";
+            const localAvailable = Boolean(onlineServer || ggufs.length > 0 || savedRouting.fastModelPath);
+            const serverProvId = onlineServer
+              ? onlineServer.name.toLowerCase().includes("ollama")
+                ? "ollama"
+                : onlineServer.name.toLowerCase().includes("lm")
+                  ? "lmstudio"
+                  : onlineServer.name.toLowerCase().includes("vllm")
+                    ? "vllm"
+                    : "llamacpp"
+              : "";
+            const localProv =
+              (savedRouting.fastModel || savedRouting.fastModelPath ? savedRouting.fastProvider : "") ||
+              serverProvId ||
+              (ggufs.length > 0 ? "gguf" : "ollama");
             const localMod =
               body.localModel ||
-              (onlineServer ? onlineServer.models[0]?.id : ggufs[0]?.path) ||
+              (localProv === "gguf" ? savedRouting.fastModelPath || ggufs[0]?.path : savedRouting.fastModel) ||
+              (onlineServer ? onlineServer.models[0] : ggufs[0]?.path) ||
               "llama3.2";
             const decision = decideHybridRoute({
               prompt: body.prompt,
-              cloudProvider: body.provider || "anthropic",
-              cloudModel: body.model || "claude-sonnet-4-20250514",
+              cloudProvider: savedRouting.fallbackProvider || body.provider || "anthropic",
+              cloudModel: savedRouting.fallbackModel || body.model || "claude-sonnet-4-20250514",
               localAvailable,
               localProvider: localProv,
               localModel: localMod,
@@ -5949,7 +6249,67 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             }
           }
 
-          const provider = await resolveChatProvider(effectiveBody);
+          let activeProviderId = effectiveBody.modelPath ? "gguf" : (effectiveBody.provider || "mock");
+          let activeModelLabel = effectiveBody.modelPath
+            ? path.basename(effectiveBody.modelPath)
+            : effectiveBody.model || "";
+          let usedFallback = false;
+
+          const pickFallbackCloudSpec = async (): Promise<{ provider: string; model: string } | null> => {
+            if (!savedRouting.fallbackEnabled || body.offline) return null;
+            if (savedRouting.fallbackProvider && !isLocalProvId(savedRouting.fallbackProvider)) {
+              return {
+                provider: savedRouting.fallbackProvider,
+                model: savedRouting.fallbackModel || "",
+              };
+            }
+            const pub = await providerKeys.listPublic().catch(() => []);
+            const readyCloud = pub.find((p) => p.hasKey && !isLocalProvId(p.id));
+            if (readyCloud) {
+              return {
+                provider: readyCloud.id,
+                model: readyCloud.models[0] || "",
+              };
+            }
+            return null;
+          };
+
+          let provider: LLMProvider;
+          try {
+            provider = await resolveChatProvider(effectiveBody);
+          } catch (primaryErr) {
+            const fbSpec = isLocalProvId(activeProviderId) ? await pickFallbackCloudSpec() : null;
+            if (!fbSpec) throw primaryErr;
+            const fromProv = activeProviderId;
+            const fromMod = activeModelLabel || "local";
+            effectiveBody = {
+              ...effectiveBody,
+              provider: fbSpec.provider,
+              model: fbSpec.model,
+              modelPath: undefined,
+            };
+            provider = await resolveChatProvider(effectiveBody);
+            activeProviderId = fbSpec.provider;
+            activeModelLabel = fbSpec.model || provider.defaultModel;
+            usedFallback = true;
+            sendEvent({
+              type: "fallback_used",
+              fromProvider: fromProv,
+              fromModel: fromMod,
+              toProvider: activeProviderId,
+              toModel: activeModelLabel,
+              reason: primaryErr instanceof Error ? primaryErr.message : String(primaryErr),
+            });
+          }
+
+          if (!activeModelLabel) activeModelLabel = provider.defaultModel || "default";
+          sendEvent({
+            type: "model_used",
+            provider: activeProviderId,
+            model: activeModelLabel,
+            isLocal: isLocalProvId(activeProviderId),
+            fallback: usedFallback,
+          });
           if (warmGguf) {
             sendEvent({
               type: "warm_model",
@@ -6122,149 +6482,151 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 : new CrashResilientMemory(sessionWorkspaceDir)
               : undefined;
 
-          const harness = new AgentHarness({
-            provider,
-            model: body.model || undefined,
-            temperature: typeof body.temperature === "number" && Number.isFinite(body.temperature)
-              ? Math.max(0, Math.min(1.5, body.temperature))
-              : undefined,
-            effort: body.effort || config.thinkingEffort,
-            systemPrompt: enriched.systemPrompt,
-            workspaceDir: sessionWorkspaceDir,
-            allowedDirs: config.connectedFolders,
-            tools,
-            sessionStore,
-            sessionId,
-            maxTurns: config.maxTurns ?? 24,
-            checkpoints: workspaceMode === "code" ? sessionCheckpoints : undefined,
-            crashMemory: sessionCrashMemory,
-            permissions,
-            maxSpendUsd: body.maxSpendUsd,
-            hooks: {
-              beforeTool: async (call) => {
-                if (activeSandbox && (call.name === "run_shell" || call.name === "run_background")) {
-                  const cmd = typeof call.arguments.command === "string" ? call.arguments.command : "";
-                  const check = projectSandboxStore.evaluateCommand(activeSandbox, cmd);
-                  if (!check.allowed) {
-                    throw new Error(check.reason || "Blocked by project sandbox allowlist.");
+          const buildTurnHarness = (runProv: LLMProvider, runModel?: string) =>
+            new AgentHarness({
+              provider: runProv,
+              model: runModel || undefined,
+              temperature: typeof body.temperature === "number" && Number.isFinite(body.temperature)
+                ? Math.max(0, Math.min(1.5, body.temperature))
+                : undefined,
+              effort: body.effort || config.thinkingEffort,
+              systemPrompt: enriched.systemPrompt,
+              workspaceDir: sessionWorkspaceDir,
+              allowedDirs: config.connectedFolders,
+              tools,
+              sessionStore,
+              sessionId,
+              maxTurns: config.maxTurns ?? 24,
+              checkpoints: workspaceMode === "code" ? sessionCheckpoints : undefined,
+              crashMemory: sessionCrashMemory,
+              permissions,
+              maxSpendUsd: body.maxSpendUsd,
+              hooks: {
+                beforeTool: async (call) => {
+                  if (activeSandbox && (call.name === "run_shell" || call.name === "run_background")) {
+                    const cmd = typeof call.arguments.command === "string" ? call.arguments.command : "";
+                    const check = projectSandboxStore.evaluateCommand(activeSandbox, cmd);
+                    if (!check.allowed) {
+                      throw new Error(check.reason || "Blocked by project sandbox allowlist.");
+                    }
                   }
-                }
-                if (["write_file", "edit_file", "multi_edit", "delete_file"].includes(call.name)) {
-                  const p = typeof call.arguments.path === "string" ? call.arguments.path : "";
-                  if (p && !turnPreSnapshots.has(p)) {
-                    const abs = path.resolve(sessionWorkspaceDir, p);
-                    const prev = await readFile(abs, "utf8").catch(() => null);
-                    turnPreSnapshots.set(p, prev);
+                  if (["write_file", "edit_file", "multi_edit", "delete_file"].includes(call.name)) {
+                    const p = typeof call.arguments.path === "string" ? call.arguments.path : "";
+                    if (p && !turnPreSnapshots.has(p)) {
+                      const abs = path.resolve(sessionWorkspaceDir, p);
+                      const prev = await readFile(abs, "utf8").catch(() => null);
+                      turnPreSnapshots.set(p, prev);
+                    }
                   }
-                }
-                if (config.hooks?.some((h) => h.event === "before_tool")) {
-                  const res = await runConfiguredHooks(
-                    sessionWorkspaceDir,
-                    config.hooks,
-                    "before_tool",
-                    call.name,
-                  );
-                  for (const hr of res) {
+                  if (config.hooks?.some((h) => h.event === "before_tool")) {
+                    const res = await runConfiguredHooks(
+                      sessionWorkspaceDir,
+                      config.hooks,
+                      "before_tool",
+                      call.name,
+                    );
+                    for (const hr of res) {
+                      pushActivity({
+                        kind: "hook",
+                        title: `Hook before_tool (${call.name})`,
+                        detail: hr.output.slice(0, 120) || hr.command,
+                        status: hr.exitCode === 0 ? "ok" : "error",
+                        sessionId,
+                      });
+                    }
+                  }
+                  return call;
+                },
+                afterTool: async (record) => {
+                  const isEdit =
+                    record.call.name === "write_file" ||
+                    record.call.name === "edit_file" ||
+                    record.call.name === "multi_edit";
+                  const filePath =
+                    typeof record.call.arguments.path === "string" ? record.call.arguments.path : "";
+                  if (isEdit && record.approved && filePath) {
+                    const set = sessionChangedFiles.get(sessionId) ?? new Set<string>();
+                    set.add(filePath);
+                    sessionChangedFiles.set(sessionId, set);
+                  }
+                  if (
+                    ["write_file", "edit_file", "multi_edit", "delete_file"].includes(record.call.name) &&
+                    record.approved &&
+                    !record.output.isError &&
+                    filePath
+                  ) {
+                    const beforeContent = turnPreSnapshots.has(filePath) ? turnPreSnapshots.get(filePath)! : undefined;
+                    const abs = path.resolve(sessionWorkspaceDir, filePath);
+                    const afterContent =
+                      record.call.name === "delete_file"
+                        ? null
+                        : await readFile(abs, "utf8").catch(() => null);
+                    const action: JournalFileChange["action"] =
+                      record.call.name === "delete_file"
+                        ? "delete"
+                        : beforeContent === null
+                          ? "add"
+                          : "modify";
+                    const diffStr = typeof record.output.metadata?.diff === "string" ? record.output.metadata.diff : "";
+                    turnJournalFiles.push({
+                      path: filePath,
+                      action,
+                      diff: diffStr || `--- a/${filePath}\n+++ b/${filePath}\n(${action})`,
+                      beforeContent,
+                      afterContent,
+                    });
+                  }
+                  await auditStore
+                    .append({
+                      sessionId,
+                      projectId: body.projectId,
+                      type: classifyToolAuditType(record.call.name),
+                      toolName: record.call.name,
+                      summary:
+                        typeof record.call.arguments.command === "string"
+                          ? record.call.arguments.command
+                          : filePath ||
+                            (typeof record.call.arguments.url === "string" ? record.call.arguments.url : record.call.name),
+                      command: typeof record.call.arguments.command === "string" ? record.call.arguments.command : undefined,
+                      path: filePath || undefined,
+                      url: typeof record.call.arguments.url === "string" ? record.call.arguments.url : undefined,
+                      outcome: !record.approved ? "denied" : record.output.isError ? "error" : "allowed",
+                      durationMs: record.durationMs,
+                    })
+                    .catch(() => {});
+                  const diag = record.output.metadata?.diagnostic as
+                    | { ok: boolean; checker: string; output: string; file: string }
+                    | undefined;
+                  if (diag) {
                     pushActivity({
-                      kind: "hook",
-                      title: `Hook before_tool (${call.name})`,
-                      detail: hr.output.slice(0, 120) || hr.command,
-                      status: hr.exitCode === 0 ? "ok" : "error",
+                      kind: "diagnostic",
+                      title: `${diag.ok ? "Check passed" : "Diagnostic error"}: ${diag.file}`,
+                      detail: `${diag.checker}: ${diag.output.slice(0, 140)}`,
+                      status: diag.ok ? "ok" : "error",
                       sessionId,
                     });
                   }
-                }
-                return call;
-              },
-              afterTool: async (record) => {
-                const isEdit =
-                  record.call.name === "write_file" ||
-                  record.call.name === "edit_file" ||
-                  record.call.name === "multi_edit";
-                const filePath =
-                  typeof record.call.arguments.path === "string" ? record.call.arguments.path : "";
-                if (isEdit && record.approved && filePath) {
-                  const set = sessionChangedFiles.get(sessionId) ?? new Set<string>();
-                  set.add(filePath);
-                  sessionChangedFiles.set(sessionId, set);
-                }
-                if (
-                  ["write_file", "edit_file", "multi_edit", "delete_file"].includes(record.call.name) &&
-                  record.approved &&
-                  !record.output.isError &&
-                  filePath
-                ) {
-                  const beforeContent = turnPreSnapshots.has(filePath) ? turnPreSnapshots.get(filePath)! : undefined;
-                  const abs = path.resolve(sessionWorkspaceDir, filePath);
-                  const afterContent =
-                    record.call.name === "delete_file"
-                      ? null
-                      : await readFile(abs, "utf8").catch(() => null);
-                  const action: JournalFileChange["action"] =
-                    record.call.name === "delete_file"
-                      ? "delete"
-                      : beforeContent === null
-                        ? "add"
-                        : "modify";
-                  const diffStr = typeof record.output.metadata?.diff === "string" ? record.output.metadata.diff : "";
-                  turnJournalFiles.push({
-                    path: filePath,
-                    action,
-                    diff: diffStr || `--- a/${filePath}\n+++ b/${filePath}\n(${action})`,
-                    beforeContent,
-                    afterContent,
-                  });
-                }
-                await auditStore
-                  .append({
-                    sessionId,
-                    projectId: body.projectId,
-                    type: classifyToolAuditType(record.call.name),
-                    toolName: record.call.name,
-                    summary:
-                      typeof record.call.arguments.command === "string"
-                        ? record.call.arguments.command
-                        : filePath ||
-                          (typeof record.call.arguments.url === "string" ? record.call.arguments.url : record.call.name),
-                    command: typeof record.call.arguments.command === "string" ? record.call.arguments.command : undefined,
-                    path: filePath || undefined,
-                    url: typeof record.call.arguments.url === "string" ? record.call.arguments.url : undefined,
-                    outcome: !record.approved ? "denied" : record.output.isError ? "error" : "allowed",
-                    durationMs: record.durationMs,
-                  })
-                  .catch(() => {});
-                const diag = record.output.metadata?.diagnostic as
-                  | { ok: boolean; checker: string; output: string; file: string }
-                  | undefined;
-                if (diag) {
-                  pushActivity({
-                    kind: "diagnostic",
-                    title: `${diag.ok ? "Check passed" : "Diagnostic error"}: ${diag.file}`,
-                    detail: `${diag.checker}: ${diag.output.slice(0, 140)}`,
-                    status: diag.ok ? "ok" : "error",
-                    sessionId,
-                  });
-                }
-                if (isEdit && record.approved && config.hooks?.some((h) => h.event === "after_edit")) {
-                  const res = await runConfiguredHooks(
-                    sessionWorkspaceDir,
-                    config.hooks,
-                    "after_edit",
-                    filePath,
-                  );
-                  for (const hr of res) {
-                    pushActivity({
-                      kind: "hook",
-                      title: `Hook after_edit (${filePath})`,
-                      detail: hr.output.slice(0, 120) || hr.command,
-                      status: hr.exitCode === 0 ? "ok" : "error",
-                      sessionId,
-                    });
+                  if (isEdit && record.approved && config.hooks?.some((h) => h.event === "after_edit")) {
+                    const res = await runConfiguredHooks(
+                      sessionWorkspaceDir,
+                      config.hooks,
+                      "after_edit",
+                      filePath,
+                    );
+                    for (const hr of res) {
+                      pushActivity({
+                        kind: "hook",
+                        title: `Hook after_edit (${filePath})`,
+                        detail: hr.output.slice(0, 120) || hr.command,
+                        status: hr.exitCode === 0 ? "ok" : "error",
+                        sessionId,
+                      });
+                    }
                   }
-                }
+                },
               },
-            },
-          });
+            });
+          let harness = buildTurnHarness(provider, effectiveBody.model || undefined);
           activeHarness = harness;
           if (body.sessionId) await harness.resume();
 
@@ -6306,152 +6668,262 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             });
           }
 
-          for await (const ev of harness.stream(preprocessed.finalPrompt, {
-            signal: controller.signal,
-            attachments: processedAttachments,
-          })) {
-            if (ev.type === "checkpoint_created") {
-              turnCheckpointIdForJournal = ev.checkpointId;
-            }
-            if (ev.type === "artifact_created") {
-              await artifactStore
-                .create({
-                  id: ev.artifact.id,
-                  title: ev.artifact.title,
-                  kind: ev.artifact.kind,
-                  content: ev.artifact.content,
-                })
-                .catch(() => {});
-            } else if (ev.type === "tool_start") {
-              const summary =
-                typeof ev.call.arguments.command === "string"
-                  ? ev.call.arguments.command
-                  : typeof ev.call.arguments.path === "string"
-                    ? ev.call.arguments.path
-                    : typeof ev.call.arguments.pattern === "string"
-                      ? ev.call.arguments.pattern
-                      : typeof ev.call.arguments.query === "string"
-                        ? ev.call.arguments.query
-                        : JSON.stringify(ev.call.arguments);
-              pushActivity({
-                stepId: ev.call.id,
-                kind: classifyToolActivityKind(ev.call.name),
-                title: ev.call.name,
-                detail: summary.slice(0, 120),
-                status: "running",
-                sessionId,
-              });
-            } else if (ev.type === "tool_end") {
-              const summary =
-                typeof ev.record.call.arguments.command === "string"
-                  ? ev.record.call.arguments.command
-                  : typeof ev.record.call.arguments.path === "string"
-                    ? ev.record.call.arguments.path
-                    : ev.record.output.content;
-              pushActivity({
-                stepId: ev.record.call.id,
-                kind: classifyToolActivityKind(ev.record.call.name),
-                title: `${ev.record.call.name}`,
-                detail: summary.slice(0, 120),
-                status: !ev.record.approved || ev.record.output.isError ? "error" : "ok",
-                durationMs: ev.record.durationMs,
-                sessionId,
-              });
-            } else if (ev.type === "error") {
-              pushActivity({
-                kind: "error",
-                title: "Agent error",
-                detail: ev.error.slice(0, 160),
-                status: "error",
-                sessionId,
-              });
-            }
+          const runTurnStream = async (
+            turnHarness: AgentHarness,
+            turnProvider: LLMProvider,
+            allowCloudFallback: boolean,
+          ): Promise<void> => {
+            const turnStartedAt = Date.now();
+            let firstDeltaAt: number | undefined;
+            let emittedText = false;
+            let streamErrForFallback: string | null = null;
 
-            if (ev.type === "run_end") {
-              if (config.hooks?.some((h) => h.event === "before_finish")) {
-                const res = await runConfiguredHooks(
-                  sessionWorkspaceDir,
-                  config.hooks,
-                  "before_finish",
-                  sessionId,
-                );
-                for (const hr of res) {
+            const tryCloudFallback = async (reason: string): Promise<boolean> => {
+              if (!allowCloudFallback || emittedText || !isLocalProvId(activeProviderId)) return false;
+              const fbSpec = await pickFallbackCloudSpec();
+              if (!fbSpec) return false;
+              const fromProv = activeProviderId;
+              const fromMod = activeModelLabel;
+              const fbProvider = await resolveChatProvider({
+                ...effectiveBody,
+                provider: fbSpec.provider,
+                model: fbSpec.model,
+                modelPath: undefined,
+              });
+              activeProviderId = fbSpec.provider;
+              activeModelLabel = fbSpec.model || fbProvider.defaultModel || "default";
+              usedFallback = true;
+              sendEvent({
+                type: "fallback_used",
+                fromProvider: fromProv,
+                fromModel: fromMod,
+                toProvider: activeProviderId,
+                toModel: activeModelLabel,
+                reason,
+              });
+              sendEvent({
+                type: "model_used",
+                provider: activeProviderId,
+                model: activeModelLabel,
+                isLocal: false,
+                fallback: true,
+              });
+              const fbHarness = buildTurnHarness(fbProvider, fbSpec.model || undefined);
+              activeHarness = fbHarness;
+              if (body.sessionId) await fbHarness.resume();
+              await runTurnStream(fbHarness, fbProvider, false);
+              return true;
+            };
+
+            try {
+              for await (const ev of turnHarness.stream(preprocessed.finalPrompt, {
+                signal: controller.signal,
+                attachments: processedAttachments,
+              })) {
+                if (ev.type === "text_delta" && ev.text) {
+                  if (firstDeltaAt === undefined) firstDeltaAt = Date.now();
+                  emittedText = true;
+                }
+                if (ev.type === "checkpoint_created") {
+                  turnCheckpointIdForJournal = ev.checkpointId;
+                }
+                if (ev.type === "artifact_created") {
+                  await artifactStore
+                    .create({
+                      id: ev.artifact.id,
+                      title: ev.artifact.title,
+                      kind: ev.artifact.kind,
+                      content: ev.artifact.content,
+                    })
+                    .catch(() => {});
+                } else if (ev.type === "tool_start") {
+                  const summary =
+                    typeof ev.call.arguments.command === "string"
+                      ? ev.call.arguments.command
+                      : typeof ev.call.arguments.path === "string"
+                        ? ev.call.arguments.path
+                        : typeof ev.call.arguments.pattern === "string"
+                          ? ev.call.arguments.pattern
+                          : typeof ev.call.arguments.query === "string"
+                            ? ev.call.arguments.query
+                            : JSON.stringify(ev.call.arguments);
                   pushActivity({
-                    kind: "hook",
-                    title: `Hook before_finish: ${hr.command}`,
-                    detail: hr.output.slice(0, 120),
-                    status: hr.exitCode === 0 ? "ok" : "error",
+                    stepId: ev.call.id,
+                    kind: classifyToolActivityKind(ev.call.name),
+                    title: ev.call.name,
+                    detail: summary.slice(0, 120),
+                    status: "running",
+                    sessionId,
+                  });
+                } else if (ev.type === "tool_end") {
+                  const summary =
+                    typeof ev.record.call.arguments.command === "string"
+                      ? ev.record.call.arguments.command
+                      : typeof ev.record.call.arguments.path === "string"
+                        ? ev.record.call.arguments.path
+                        : ev.record.output.content;
+                  pushActivity({
+                    stepId: ev.record.call.id,
+                    kind: classifyToolActivityKind(ev.record.call.name),
+                    title: `${ev.record.call.name}`,
+                    detail: summary.slice(0, 120),
+                    status: !ev.record.approved || ev.record.output.isError ? "error" : "ok",
+                    durationMs: ev.record.durationMs,
+                    sessionId,
+                  });
+                } else if (ev.type === "error") {
+                  if (allowCloudFallback && !emittedText && isLocalProvId(activeProviderId)) {
+                    streamErrForFallback = ev.error;
+                    break;
+                  }
+                  pushActivity({
+                    kind: "error",
+                    title: "Agent error",
+                    detail: ev.error.slice(0, 160),
+                    status: "error",
                     sessionId,
                   });
                 }
-              }
-              const costUsd = estimateUsageCostUsd(
-                ev.result.usage,
-                provider.name,
-                harness.getModel(),
-              );
-              await usageTracker
-                .record({
-                  ts: Date.now(),
-                  sessionId,
-                  projectId: body.projectId,
-                  mode: workspaceMode,
-                  provider: provider.name,
-                  model: harness.getModel(),
-                  inputTokens: ev.result.usage.inputTokens,
-                  outputTokens: ev.result.usage.outputTokens,
-                  cacheReadTokens: ev.result.usage.cacheReadTokens ?? 0,
-                  totalTokens: ev.result.usage.totalTokens,
-                  costUsd,
-                })
-                .catch(() => {});
-              if (isPlanMode && ev.result.output.trim() && sessionCrashMemory) {
-                await sessionCrashMemory.writePlan(ev.result.output).catch(() => {});
-              }
-              if (turnJournalFiles.length > 0) {
-                const journalEntry = await changeJournal
-                  .recordTurn({
-                    sessionId,
-                    turnIndex: ev.result.turns || 1,
-                    promptPreview: body.prompt.slice(0, 120),
-                    checkpointId: turnCheckpointIdForJournal,
-                    files: turnJournalFiles,
-                  })
-                  .catch(() => null);
-                if (journalEntry) {
-                  sendEvent({ type: "journal_entry", entry: journalEntry });
+
+                if (ev.type === "run_end") {
+                  if (config.hooks?.some((h) => h.event === "before_finish")) {
+                    const res = await runConfiguredHooks(
+                      sessionWorkspaceDir,
+                      config.hooks,
+                      "before_finish",
+                      sessionId,
+                    );
+                    for (const hr of res) {
+                      pushActivity({
+                        kind: "hook",
+                        title: `Hook before_finish: ${hr.command}`,
+                        detail: hr.output.slice(0, 120),
+                        status: hr.exitCode === 0 ? "ok" : "error",
+                        sessionId,
+                      });
+                    }
+                  }
+                  const costUsd = estimateUsageCostUsd(
+                    ev.result.usage,
+                    turnProvider.name,
+                    turnHarness.getModel(),
+                  );
+                  await usageTracker
+                    .record({
+                      ts: Date.now(),
+                      sessionId,
+                      projectId: body.projectId,
+                      mode: workspaceMode,
+                      provider: turnProvider.name,
+                      model: turnHarness.getModel(),
+                      inputTokens: ev.result.usage.inputTokens,
+                      outputTokens: ev.result.usage.outputTokens,
+                      cacheReadTokens: ev.result.usage.cacheReadTokens ?? 0,
+                      totalTokens: ev.result.usage.totalTokens,
+                      costUsd,
+                    })
+                    .catch(() => {});
+
+                  const latencyMs = Math.max(1, Date.now() - turnStartedAt);
+                  const ttftMs = firstDeltaAt ? Math.max(1, firstDeltaAt - turnStartedAt) : undefined;
+                  const outTok = ev.result.usage.outputTokens || Math.max(1, Math.ceil((ev.result.output || "").length / 4));
+                  const genMs = Math.max(1, latencyMs - (ttftMs && ttftMs < latencyMs ? ttftMs : 0));
+                  const measuredTokPerSec = outTok > 0 ? Number((outTok / (genMs / 1000)).toFixed(1)) : undefined;
+                  if (isLocalProvId(activeProviderId) && measuredTokPerSec && measuredTokPerSec > 0) {
+                    const benchTarget =
+                      activeProviderId === "gguf" && effectiveBody.modelPath
+                        ? effectiveBody.modelPath
+                        : turnHarness.getModel() || activeModelLabel;
+                    await modelBenchmarks
+                      .record({
+                        key: makeBenchmarkKey(activeProviderId, benchTarget),
+                        provider: activeProviderId,
+                        model: activeModelLabel,
+                        ok: true,
+                        tokensPerSec: measuredTokPerSec,
+                        ttftMs,
+                        latencyMs,
+                        outputTokens: outTok,
+                        source: "chat",
+                        testedAt: Date.now(),
+                      })
+                      .catch(() => {});
+                  }
+
+                  if (isPlanMode && ev.result.output.trim() && sessionCrashMemory) {
+                    await sessionCrashMemory.writePlan(ev.result.output).catch(() => {});
+                  }
+                  if (turnJournalFiles.length > 0) {
+                    const journalEntry = await changeJournal
+                      .recordTurn({
+                        sessionId,
+                        turnIndex: ev.result.turns || 1,
+                        promptPreview: body.prompt.slice(0, 120),
+                        checkpointId: turnCheckpointIdForJournal,
+                        files: turnJournalFiles,
+                      })
+                      .catch(() => null);
+                    if (journalEntry) {
+                      sendEvent({ type: "journal_entry", entry: journalEntry });
+                    }
+                  }
+                  const savedFacts = await memoryLedger
+                    .extractAndSaveFromTurn({
+                      userPrompt: body.prompt,
+                      assistantReply: ev.result.output || "",
+                      sessionId,
+                      sessionTitle: body.prompt.slice(0, 48),
+                      projectId: body.projectId,
+                    })
+                    .catch(() => []);
+                  if (savedFacts.length > 0) {
+                    sendEvent({ type: "facts_saved", facts: savedFacts });
+                  }
+                  const savedAdrs = await adrStore
+                    .extractFromTurn({
+                      userPrompt: body.prompt,
+                      assistantReply: ev.result.output || "",
+                      sessionId,
+                      sessionTitle: body.prompt.slice(0, 48),
+                      turnIndex: ev.result.turns || 1,
+                      projectId: body.projectId,
+                    })
+                    .catch(() => []);
+                  if (savedAdrs.length > 0) {
+                    sendEvent({ type: "adrs_saved", adrs: savedAdrs });
+                  }
+                  sendEvent({
+                    ...ev,
+                    costUsd,
+                    planMode: isPlanMode,
+                    modelUsed: {
+                      provider: activeProviderId,
+                      model: turnHarness.getModel() || activeModelLabel,
+                      isLocal: isLocalProvId(activeProviderId),
+                      fallback: usedFallback,
+                      tokPerSec: measuredTokPerSec,
+                    },
+                  });
+                } else {
+                  sendEvent(ev);
                 }
               }
-              const savedFacts = await memoryLedger
-                .extractAndSaveFromTurn({
-                  userPrompt: body.prompt,
-                  assistantReply: ev.result.output || "",
-                  sessionId,
-                  sessionTitle: body.prompt.slice(0, 48),
-                  projectId: body.projectId,
-                })
-                .catch(() => []);
-              if (savedFacts.length > 0) {
-                sendEvent({ type: "facts_saved", facts: savedFacts });
-              }
-              const savedAdrs = await adrStore
-                .extractFromTurn({
-                  userPrompt: body.prompt,
-                  assistantReply: ev.result.output || "",
-                  sessionId,
-                  sessionTitle: body.prompt.slice(0, 48),
-                  turnIndex: ev.result.turns || 1,
-                  projectId: body.projectId,
-                })
-                .catch(() => []);
-              if (savedAdrs.length > 0) {
-                sendEvent({ type: "adrs_saved", adrs: savedAdrs });
-              }
-              sendEvent({ ...ev, costUsd, planMode: isPlanMode });
-            } else {
-              sendEvent(ev);
+            } catch (streamErr) {
+              const msg = streamErr instanceof Error ? streamErr.message : String(streamErr);
+              const recovered = await tryCloudFallback(msg);
+              if (!recovered) throw streamErr;
+              return;
             }
-          }
+
+            if (streamErrForFallback) {
+              const recovered = await tryCloudFallback(streamErrForFallback);
+              if (!recovered) {
+                sendEvent({ type: "error", turn: 1, error: streamErrForFallback });
+              }
+            }
+          };
+
+          await runTurnStream(harness, provider, true);
         } catch (err) {
           sendEvent({
             type: "error",

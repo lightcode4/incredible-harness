@@ -2395,6 +2395,87 @@
   .lm-row + .lm-row { border-top: 1px solid var(--border); }
   .lm-row:hover { background: var(--surface-2); }
 
+  /* Local Models Inventory, Runtime Monitor, Capability Badges & Routing Card */
+  .lm-current-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  .lm-current-main { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; min-width: 0; }
+  .lm-current-lbl { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
+  .lm-current-name { font-family: var(--mono); font-size: 12.5px; font-weight: 600; color: var(--text); padding: 3px 9px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); }
+  .lm-privacy-cue { font-size: 11px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--text-2); display: inline-flex; align-items: center; gap: 5px; }
+  .lm-privacy-cue.is-local { border-color: color-mix(in srgb, var(--green) 40%, var(--border)); color: var(--green); }
+  .lm-privacy-cue.is-cloud { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); color: var(--text-2); }
+  .lm-filter-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .lm-fchip {
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
+    border-radius: 999px; padding: 4px 10px; font-size: 11.5px; cursor: pointer; transition: all .12s;
+  }
+  .lm-fchip:hover { border-color: var(--border-strong); color: var(--text); }
+  .lm-fchip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .lm-health-strip {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin-bottom: 10px;
+  }
+  .lm-health-pill {
+    display: flex; flex-direction: column; gap: 3px; padding: 9px 11px;
+    border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
+  }
+  .lm-health-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 600; }
+  .lm-health-sub { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lm-health-hint { font-size: 10.5px; color: var(--amber); margin-top: 1px; }
+  .lm-disk-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
+    font-family: var(--mono); font-size: 11.5px; color: var(--text-2); margin-bottom: 14px;
+  }
+  .lm-card {
+    display: flex; flex-direction: column; gap: 7px; padding: 12px 14px;
+    transition: background .12s ease;
+  }
+  .lm-card + .lm-card { border-top: 1px solid var(--border); }
+  .lm-card:hover { background: var(--surface-2); }
+  .lm-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .lm-card-title { font-size: 13.5px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .lm-card-badges { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .cap-badge {
+    font-family: var(--mono); font-size: 10.5px; padding: 2px 7px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--bg); color: var(--text-2); white-space: nowrap;
+  }
+  .cap-badge.ok { border-color: color-mix(in srgb, var(--green) 42%, var(--border)); color: var(--green); }
+  .cap-badge.warn { border-color: color-mix(in srgb, var(--amber) 45%, var(--border)); color: var(--amber); }
+  .cap-badge.bad { border-color: color-mix(in srgb, var(--red) 45%, var(--border)); color: var(--red); }
+  .cap-badge.info { border-color: color-mix(in srgb, var(--accent) 42%, var(--border)); color: var(--accent); }
+  .lm-card-meta { font-family: var(--mono); font-size: 11px; color: var(--text-3); display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .lm-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .lm-bench-stat { font-family: var(--mono); font-size: 11px; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .lm-routing-card {
+    border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+    padding: 12px 14px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .lm-routing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+  .chat-only-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 7px 12px; margin-bottom: 7px; border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--border));
+    background: var(--surface); font-size: 11.5px; color: var(--text-2);
+  }
+  .chat-only-banner.open { display: flex; }
+  .model-used-pill {
+    font-family: var(--mono); font-size: 10.5px; padding: 1px 7px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-3);
+    display: inline-flex; align-items: center; gap: 4px; margin-left: 4px;
+  }
+  .model-used-pill.is-local { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--border)); }
+  .model-used-pill.is-fallback { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, var(--border)); }
+
   /* Multi-User Team & Live Presence (Refined Daybreak Layout) */
   .presence-stack { display: inline-flex; align-items: center; margin-right: 4px; cursor: pointer; }
   .presence-av {
@@ -4522,6 +4603,13 @@
                 <div id="queueBubblesList" style="display:flex;flex-direction:column;gap:5px"></div>
               </div>
 
+              <div class="chat-only-banner" id="chatOnlyModelBanner" role="status">
+                <span>⚠ <strong id="chatOnlyModelName">This local model</strong> is labeled <strong>chat only</strong> (no reliable tool calling) — agent actions may fail in Code mode.</span>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <button type="button" class="btn" style="padding:2px 9px;font-size:11px" onclick="enablePromptToolsFallback()">Enable XML tools</button>
+                  <button type="button" class="btn" style="padding:2px 9px;font-size:11px" onclick="switchToChatModeForLocal()">Switch to Chat</button>
+                </div>
+              </div>
               <div class="composer-card">
                 <div class="composer-mascot-perch" id="composerMascot" title="Click to hop · Right-click to change mascot" onclick="event.stopPropagation();hopMascot(this)" oncontextmenu="openMascotQuickPop(event)">
                   <span class="composer-mascot-svg" id="composerMascotSvg"></span>
@@ -4657,6 +4745,8 @@
                             <option value="gguf">Local GGUF</option>
                             <option value="ollama">Ollama</option>
                             <option value="lmstudio">LM Studio</option>
+                            <option value="llamacpp">llama.cpp</option>
+                            <option value="vllm">vLLM</option>
                             <option value="mlx">MLX</option>
                             <option value="mock" selected>Mock (offline demo)</option>
                           </select>
@@ -4953,26 +5043,118 @@
       <section id="view-models" class="view">
         <div class="page"><div class="page-wrap">
           <div class="page-head">
-            <div><h1>Models</h1><p>Connect major API providers with one key (auto base URL + live model fetch) or run local GGUF / Ollama models.</p></div>
-            <div style="display:flex;gap:8px;align-items:center">
+            <div><h1>Models</h1><p>Machine inventory, local runtime monitor, capability guardrails, and cloud provider routing.</p></div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <div class="seg" id="modelsSecTabs">
-                <button class="active" data-msec="api">API Providers</button>
-                <button data-msec="local">Local Models</button>
+                <button class="active" data-msec="overview">Overview</button>
+                <button data-msec="api">Cloud APIs</button>
+                <button data-msec="local">On This Machine</button>
                 <button data-msec="hf">Hugging Face Hub</button>
               </div>
               <button class="btn" id="refreshModelsBtn">Refresh</button>
             </div>
           </div>
 
-          <!-- Unified Model Search across ALL connected API providers & Local weights -->
-          <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
-            <input class="inp" id="globalModelSearch" placeholder="Search all fetched API &amp; local models (e.g. claude, gpt-4o, openrouter, gemini, deepseek, qwen)..." style="flex:1;padding:8px 12px;border-radius:10px" />
+          <!-- Current Active Model Banner + Privacy Cue -->
+          <div class="lm-current-banner" id="currentModelBanner">
+            <div class="lm-current-main">
+              <span class="lm-current-lbl">Current</span>
+              <span class="lm-current-name" id="curModBannerName">Mock (offline demo)</span>
+              <span style="font-family:var(--mono);font-size:11.5px;color:var(--text-2)" id="curModBannerMeta">offline demo</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span class="lm-privacy-cue is-local" id="curModPrivacyCue">💻 On-device · never leaves this machine</span>
+            </div>
+          </div>
+
+          <!-- Unified Model Search + Capability / Scope / Family Filter Bar -->
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+            <input class="inp" id="globalModelSearch" placeholder="Search all cloud &amp; local models by name, family, quantization, or runtime (e.g. qwen2.5-coder, llama, Q4_K_M, claude)..." style="flex:1;min-width:220px;padding:8px 12px;border-radius:10px" />
+            <select class="inp" id="modelFamilyFilter" style="width:auto;padding:7px 10px;font-size:12px" title="Filter by model family">
+              <option value="all">All families</option>
+            </select>
             <span class="tag" id="totalModelsCount">0 models</span>
           </div>
-          <div id="globalModelMatches" style="display:none;margin-bottom:14px;max-height:220px;overflow-y:auto;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px"></div>
+          <div class="lm-filter-bar" id="modelFilterChips">
+            <button type="button" class="lm-fchip active" data-mf="all">All</button>
+            <button type="button" class="lm-fchip" data-mf="local">💻 Local</button>
+            <button type="button" class="lm-fchip" data-mf="cloud">☁️ Cloud</button>
+            <button type="button" class="lm-fchip" data-mf="tools">Tools ✓</button>
+            <button type="button" class="lm-fchip" data-mf="vision">Vision</button>
+            <button type="button" class="lm-fchip" data-mf="reasoning">Reasoning</button>
+          </div>
+          <div id="globalModelMatches" style="display:none;margin-bottom:14px;max-height:240px;overflow-y:auto;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:6px"></div>
+
+          <!-- Section 0: Unified Grouped Overview (On This Machine + Cloud Providers + Custom Endpoints + Routing) -->
+          <div id="msec-overview">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:2px 0 8px;flex-wrap:wrap">
+              <div class="sec-lbl" style="margin:0">Local Runtime Health</div>
+              <button type="button" class="btn" style="padding:3px 10px;font-size:11px" onclick="loadModels()">Test Endpoints</button>
+            </div>
+            <div class="lm-health-strip" id="lmHealthStrip"></div>
+            <div class="lm-disk-bar" id="lmDiskRamBar">
+              <span>Scanning local disk &amp; memory…</span>
+            </div>
+
+            <!-- Routing & Fallback Card -->
+            <div class="lm-routing-card" id="lmRoutingCard">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <div>
+                  <div style="font-size:12.5px;font-weight:600;color:var(--text)">Routing, Fast Offload &amp; Cloud Fallback</div>
+                  <div style="font-size:11px;color:var(--text-3)">Offload quick summaries/edits to a local <code>fast_model</code> ($0, stays on-device); use cloud for heavy coding/planning or automatic fallback if local server is down.</div>
+                </div>
+                <button type="button" class="btn primary" id="saveRoutingBtn" style="padding:4px 12px;font-size:11.5px" onclick="saveRoutingSettings()">Save Routing</button>
+              </div>
+              <div class="lm-routing-grid">
+                <div style="display:flex;flex-direction:column;gap:4px">
+                  <label style="font-size:11px;font-weight:600;color:var(--text-2)" for="rtFastModelSelect">Fast / Local Offload Model (<code>fast_model</code>)</label>
+                  <select class="inp" id="rtFastModelSelect" style="padding:6px 9px;font-size:12px">
+                    <option value="">Auto-detect best loaded local model</option>
+                  </select>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:4px">
+                  <label style="font-size:11px;font-weight:600;color:var(--text-2)" for="rtFallbackModelSelect">Cloud Fallback Model</label>
+                  <select class="inp" id="rtFallbackModelSelect" style="padding:6px 9px;font-size:12px">
+                    <option value="">Auto (first configured cloud provider)</option>
+                  </select>
+                </div>
+                <div style="display:flex;flex-direction:column;justify-content:center;gap:5px;padding-top:4px">
+                  <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--text);cursor:pointer">
+                    <input type="checkbox" id="rtFallbackEnabledChk" checked style="accent-color:var(--accent)" />
+                    Auto-fallback to cloud if local runtime is unreachable
+                  </label>
+                  <span id="rtSaveStatus" style="font-size:11px;color:var(--text-3)">💻 Local requests never leave this machine · ☁️ Cloud requests use provider APIs</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Group 1: On This Machine -->
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 8px;flex-wrap:wrap">
+              <div class="sec-lbl" style="margin:0">💻 On this machine</div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="setModelsSubTab('local')">Manage Files / Pull Ollama…</button>
+                <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="openHuggingFaceTab()">Download GGUF…</button>
+              </div>
+            </div>
+            <div class="pv-list" id="overviewLocalGrid" style="margin-bottom:16px"></div>
+
+            <!-- Group 2: Cloud Providers -->
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 8px;flex-wrap:wrap">
+              <div class="sec-lbl" style="margin:0">☁️ Cloud providers</div>
+              <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="setModelsSubTab('api')">Manage Keys &amp; Models →</button>
+            </div>
+            <div class="pv-list" id="overviewCloudGrid" style="margin-bottom:16px"></div>
+
+            <!-- Group 3: Custom Endpoints -->
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 8px;flex-wrap:wrap">
+              <div class="sec-lbl" style="margin:0">🔌 Custom endpoints (llama.cpp / OpenAI-compatible)</div>
+              <button type="button" class="btn primary" style="padding:4px 11px;font-size:11.5px" onclick="openAddProviderModal('', 'custom')">+ Add Custom Endpoint</button>
+            </div>
+            <div class="pv-list" id="overviewCustomGrid"></div>
+          </div>
 
           <!-- Section A: Major API Model Providers (FreeLLMAPI-style Directory + Checklist + Rows) -->
-          <div id="msec-api">
+          <div id="msec-api" style="display:none">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 8px;flex-wrap:wrap">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                 <div class="sec-lbl" style="margin:0">API Providers</div>
@@ -4997,23 +5179,34 @@
             </div>
           </div>
 
-          <!-- Section B: Local Models (Hard Drive Picker + Downloaded Weights + Local Servers) -->
+          <!-- Section B: Local Models (Hard Drive Picker + Ollama Pull + Downloaded Weights + Local Servers) -->
           <div id="msec-local" style="display:none">
-            <div class="sec-lbl" style="margin-top:4px">Use a Model from Your Hard Drive</div>
-            <div class="lm-toolbar">
-              <button class="btn primary" id="browseGgufBtn" type="button">Browse Hard Drive (.gguf)</button>
+            <div class="sec-lbl" style="margin-top:4px">Pull Ollama Model Tag or Add Local GGUF</div>
+            <div class="lm-toolbar" style="margin-bottom:8px">
+              <input class="inp mono" id="ollamaPullInput" placeholder="Ollama tag to pull (e.g. qwen2.5-coder:7b, llama3.1:8b, deepseek-r1:14b)" style="flex:1;min-width:220px;padding:6px 10px;font-size:11.5px" />
+              <button class="btn primary" id="ollamaPullBtn" type="button" onclick="pullOllamaTag()">Pull Ollama Tag</button>
+              <button class="btn" id="browseGgufBtn" type="button">Browse Hard Drive (.gguf)</button>
               <button class="btn" id="browseFolderBtn" type="button">Add Folder…</button>
-              <button class="btn" type="button" onclick="openHuggingFaceTab()">Download from Hugging Face</button>
+              <button class="btn" type="button" onclick="openHuggingFaceTab()">Hugging Face Hub</button>
+            </div>
+            <div class="card" id="ollamaPullBox" style="display:none;margin-bottom:10px;padding:10px 12px">
+              <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:11.5px;margin-bottom:6px"><span id="ollamaPullTitle"></span><span id="ollamaPullStats"></span></div>
+              <div class="meter"><span id="ollamaPullBar" style="width:0%"></span></div>
+            </div>
+            <div class="lm-toolbar">
               <input class="inp mono" id="manualLocalPath" placeholder="Or paste /path/to/model.gguf or /Volumes/Drive/models" style="flex:1;min-width:200px;padding:6px 10px;font-size:11.5px" />
-              <button class="btn" id="addLocalPathBtn" type="button">Add</button>
+              <button class="btn" id="addLocalPathBtn" type="button">Add Path</button>
             </div>
             <div id="localPathMsg" style="font-size:11.5px;color:var(--text-2);margin-bottom:8px;display:none"></div>
             <div class="lm-folders" id="localFoldersBar" style="display:none"></div>
 
-            <div class="sec-lbl">Available Local Models on Disk</div>
+            <div class="sec-lbl">Local Runtime Health</div>
+            <div class="lm-health-strip" id="lmHealthStripLocal"></div>
+
+            <div class="sec-lbl">Available Local Models on This Machine</div>
             <div class="pv-list" id="localFilesGrid"></div>
 
-            <div class="sec-lbl">Local Inference Servers</div>
+            <div class="sec-lbl">Detected Inference Servers</div>
             <div class="pv-list" id="serversGrid"></div>
 
             <details class="step" style="margin-top:14px">
@@ -7716,6 +7909,7 @@ function applyWorkspaceMode(mode) {
   }
   renderActiveThread();
   loadSavedHistory();
+  if (typeof updateChatOnlyGuardrail === "function") updateChatOnlyGuardrail();
 }
 document.querySelectorAll("#workspaceModeSwitch button").forEach(b => {
   b.onclick = () => {
@@ -8952,6 +9146,7 @@ window.openSavedInTab = async id => {
   renderTabs();
   renderActiveThread();
   loadSavedHistory();
+  if (typeof updateChatOnlyGuardrail === "function") updateChatOnlyGuardrail();
 };
 
 window.forkSaved = async id => {
@@ -9359,6 +9554,15 @@ function buildReplyActionsBar(msg, idx) {
           (msg.routeDecision.tier === "local"
             ? ('Local · Saved $' + Number(msg.routeDecision.estimatedSavedUsd || 0).toFixed(3))
             : ('Cloud · ' + esc(msg.routeDecision.complexity || "standard"))) +
+        '</span>'
+      : '') +
+    (msg.modelUsed
+      ? '<span class="model-used-pill ' + (msg.modelUsed.fallback ? "is-fallback" : msg.modelUsed.isLocal ? "is-local" : "") + '" title="' + esc(msg.fallbackInfo ? ("Local unavailable (" + msg.fallbackInfo.reason + ") — fell back to cloud") : (msg.modelUsed.isLocal ? "Ran 100% locally on this machine" : "Sent to cloud provider API")) + '">' +
+          (msg.modelUsed.fallback
+            ? ('☁️ fallback → ' + esc(msg.modelUsed.model))
+            : msg.modelUsed.isLocal
+              ? ('💻 ' + esc(msg.modelUsed.model) + (msg.modelUsed.tokPerSec ? (' · ' + msg.modelUsed.tokPerSec + ' tok/s') : ''))
+              : ('☁️ ' + esc(msg.modelUsed.model))) +
         '</span>'
       : '') +
     (msg.checkpointId ? '<button class="btn" data-a="undo-cp" style="padding:1px 8px;font-size:11px;margin-left:4px" title="Restore files to the snapshot captured before this turn">↺ Undo edits</button>' : '') +
@@ -11567,6 +11771,20 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         const ev = JSON.parse(part.slice(6));
         if (ev.type === "warm_model") {
           document.getElementById("warmInfo").textContent = "Warm: " + ev.name;
+        } else if (ev.type === "model_used") {
+          agentMsg.modelUsed = {
+            provider: ev.provider,
+            model: ev.model,
+            isLocal: Boolean(ev.isLocal),
+            fallback: Boolean(ev.fallback),
+          };
+        } else if (ev.type === "fallback_used") {
+          agentMsg.fallbackInfo = ev;
+          const fbNote = document.createElement("div");
+          fbNote.className = "chat-sys-note";
+          fbNote.style.color = "var(--amber)";
+          fbNote.textContent = "⚡ Local runtime unreachable (" + (ev.fromModel || ev.fromProvider) + ") — seamlessly fell back to cloud: " + ev.toModel;
+          inner.appendChild(fbNote);
         } else if (ev.type === "route_decision" && ev.decision) {
           agentMsg.routeDecision = ev.decision;
           if (typeof refreshHybridRoutingHint === "function") refreshHybridRoutingHint(ev.stats, ev.decision);
@@ -11733,6 +11951,9 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         } else if (ev.type === "run_end") {
           clearRetryBanner();
           clearWaitBubble();
+          if (ev.modelUsed) {
+            agentMsg.modelUsed = ev.modelUsed;
+          }
           if (turnCheckpointId && !agentMsg.checkpointId) agentMsg.checkpointId = turnCheckpointId;
           if (turnTrail.files.length || turnTrail.commands.length || turnTrail.approvals.length) {
             agentMsg.turnTrail = {
@@ -12818,18 +13039,24 @@ document.getElementById("customDlBtn").onclick = () => { const v = document.getE
 
 /* Unified Models Hub: API Providers + Local Models + Hugging Face Hub */
 let apiProvidersCache = [];
-let allSearchableModels = []; // { providerId, providerName, modelId, isLocal, path?, hasKey }
+let localInventoryCache = null;
+let activeModelFilterChip = "all";
+let activeModelFamilyFilter = "all";
+let allSearchableModels = []; // { providerId, providerName, modelId, isLocal, path?, hasKey, family?, params?, quant?, tools?, vision?, reasoning?, chatOnly?, tok_s?, state? }
 let hfLoadedOnce = false;
 let hfSearchTimer = null;
 const hfFilesCache = new Map();
 
 function setModelsSubTab(sec) {
   document.querySelectorAll("#modelsSecTabs button").forEach(b => b.classList.toggle("active", b.dataset.msec === sec));
+  const ov = document.getElementById("msec-overview");
+  if (ov) ov.style.display = sec === "overview" ? "block" : "none";
   document.getElementById("msec-api").style.display = sec === "api" ? "block" : "none";
   document.getElementById("msec-local").style.display = sec === "local" ? "block" : "none";
   document.getElementById("msec-hf").style.display = sec === "hf" ? "block" : "none";
   if (sec === "hf" && !hfLoadedOnce) loadHuggingFaceModels();
 }
+window.setModelsSubTab = setModelsSubTab;
 
 window.openHuggingFaceTab = (query) => {
   switchView("models");
@@ -13020,75 +13247,162 @@ window.selectModelChoice = (providerId, modelId, ggufPath) => {
   switchView("chat");
 };
 
-function rebuildSearchableModels(providers, localFiles, localServers) {
+function rebuildSearchableModels(providers, localFiles, localServers, normalizedLocal) {
   const list = [];
+  const familySet = new Set();
+  const inferCloudFamily = (id) => {
+    const s = String(id || "").toLowerCase();
+    if (s.includes("claude")) return "Claude";
+    if (s.includes("gpt") || /^o[134]/.test(s)) return "OpenAI GPT";
+    if (s.includes("gemini")) return "Gemini";
+    if (s.includes("deepseek")) return "DeepSeek";
+    if (s.includes("qwen")) return "Qwen";
+    if (s.includes("llama")) return "Llama";
+    if (s.includes("mistral") || s.includes("mixtral") || s.includes("codestral")) return "Mistral";
+    if (s.includes("grok")) return "Grok";
+    return "Cloud";
+  };
   for (const p of providers || []) {
     for (const m of p.models || []) {
+      const fam = inferCloudFamily(m);
+      familySet.add(fam);
+      const low = String(m).toLowerCase();
       list.push({
         providerId: p.id,
         providerName: p.name,
         modelId: m,
         isLocal: false,
         hasKey: Boolean(p.hasKey || p.configured),
+        family: fam,
+        tools: "yes",
+        vision: /claude-3|claude-sonnet-4|claude-opus-4|gpt-4o|gpt-4\.1|gpt-5|gemini|pixtral|vision|vl/i.test(low),
+        reasoning: /r1|o1|o3|o4|reason|think|opus|sonnet-4|gemini-2\.5/i.test(low),
+        chatOnly: false,
       });
     }
   }
-  for (const f of localFiles || []) {
-    if (f.source === "gguf-file" || f.source === "lmstudio") {
+  const seenLocal = new Set();
+  if (Array.isArray(normalizedLocal) && normalizedLocal.length) {
+    for (const lm of normalizedLocal) {
+      if (lm.family) familySet.add(lm.family);
+      const pid = lm.source === "gguf" ? "gguf" : lm.source === "llamacpp" ? "llamacpp" : lm.source;
+      const dedup = pid + ":" + (lm.path || lm.id).toLowerCase();
+      if (seenLocal.has(dedup)) continue;
+      seenLocal.add(dedup);
       list.push({
-        providerId: "gguf",
-        providerName: f.pinned ? "Hard Drive GGUF" : "Local GGUF",
-        modelId: f.id,
+        providerId: pid,
+        providerName: lm.sourceLabel || lm.source,
+        modelId: lm.id,
+        displayName: lm.displayName,
         isLocal: true,
-        path: f.path,
+        path: lm.source === "gguf" || (lm.path && lm.path.toLowerCase().endsWith(".gguf")) ? lm.path : undefined,
         hasKey: true,
-      });
-    } else if (f.source === "ollama") {
-      list.push({
-        providerId: "ollama",
-        providerName: "Ollama (Local)",
-        modelId: f.id,
-        isLocal: true,
-        hasKey: true,
+        family: lm.family,
+        params: lm.params,
+        quant: lm.quant,
+        tools: lm.tools,
+        vision: lm.vision,
+        reasoning: lm.reasoning,
+        chatOnly: lm.chatOnly,
+        tok_s: lm.tok_s,
+        state: lm.state,
       });
     }
-  }
-  for (const s of localServers || []) {
-    if (s.online && Array.isArray(s.models)) {
-      const pid = s.name.toLowerCase().includes("ollama") ? "ollama" : s.name.toLowerCase().includes("lm") ? "lmstudio" : "mlx";
-      for (const m of s.models) {
-        list.push({ providerId: pid, providerName: s.name, modelId: m, isLocal: true, hasKey: true });
+  } else {
+    for (const f of localFiles || []) {
+      if (f.source === "gguf-file" || f.source === "lmstudio") {
+        list.push({
+          providerId: "gguf",
+          providerName: f.pinned ? "Hard Drive GGUF" : "Local GGUF",
+          modelId: f.id,
+          isLocal: true,
+          path: f.path,
+          hasKey: true,
+        });
+      } else if (f.source === "ollama") {
+        list.push({
+          providerId: "ollama",
+          providerName: "Ollama (Local)",
+          modelId: f.id,
+          isLocal: true,
+          hasKey: true,
+        });
+      }
+    }
+    for (const s of localServers || []) {
+      if (s.online && Array.isArray(s.models)) {
+        const pid = s.name.toLowerCase().includes("ollama") ? "ollama" : s.name.toLowerCase().includes("lm") ? "lmstudio" : "mlx";
+        for (const m of s.models) {
+          list.push({ providerId: pid, providerName: s.name, modelId: m, isLocal: true, hasKey: true });
+        }
       }
     }
   }
   allSearchableModels = list;
+  const famSel = document.getElementById("modelFamilyFilter");
+  if (famSel) {
+    const prev = famSel.value || "all";
+    const sortedFams = Array.from(familySet).sort((a, b) => a.localeCompare(b));
+    famSel.innerHTML = '<option value="all">All families</option>' + sortedFams.map(f => '<option value="' + esc(f) + '">' + esc(f) + '</option>').join("");
+    if (sortedFams.includes(prev)) famSel.value = prev;
+  }
   const countEl = document.getElementById("totalModelsCount");
   if (countEl) countEl.textContent = list.length + " models";
   renderPopModelSearch(document.getElementById("popModelSearch")?.value || "");
 }
 
+function matchesModelFilters(x, needle) {
+  if (activeModelFilterChip === "local" && !x.isLocal) return false;
+  if (activeModelFilterChip === "cloud" && x.isLocal) return false;
+  if (activeModelFilterChip === "tools" && x.tools !== "yes") return false;
+  if (activeModelFilterChip === "vision" && !x.vision) return false;
+  if (activeModelFilterChip === "reasoning" && !x.reasoning) return false;
+  if (activeModelFamilyFilter !== "all" && (x.family || "").toLowerCase() !== activeModelFamilyFilter.toLowerCase()) return false;
+  if (!needle) return true;
+  const hay = [x.modelId, x.displayName, x.providerName, x.providerId, x.family, x.params, x.quant].filter(Boolean).join(" ").toLowerCase();
+  return hay.includes(needle);
+}
+
 function renderGlobalModelSearch(q) {
   const box = document.getElementById("globalModelMatches");
   if (!box) return;
-  const needle = q.trim().toLowerCase();
-  if (!needle) { box.style.display = "none"; return; }
+  const needle = (q || "").trim().toLowerCase();
+  const hasFilter = Boolean(needle) || activeModelFilterChip !== "all" || activeModelFamilyFilter !== "all";
+  if (typeof renderOverviewLocalGrid === "function") renderOverviewLocalGrid();
+  if (!hasFilter) { box.style.display = "none"; return; }
   const hits = allSearchableModels
-    .filter(x => x.modelId.toLowerCase().includes(needle) || x.providerName.toLowerCase().includes(needle) || x.providerId.toLowerCase().includes(needle))
-    .slice(0, 36);
+    .filter(x => matchesModelFilters(x, needle))
+    .slice(0, 40);
   box.style.display = "grid";
   box.innerHTML = hits.map(h => {
     const miniLogo = h.isLocal
       ? '<span class="pv-logo" style="width:24px;height:24px;border-radius:6px;background:var(--accent-soft);color:var(--accent)">' + LOCAL_DRIVE_SVG + '</span>'
       : '<span style="transform:scale(.82);transform-origin:left center;display:inline-flex">' + providerLogoHtml(h.providerId) + '</span>';
+    const badges = [
+      h.isLocal ? (h.tools === "yes" ? "tools ✓" : h.tools === "partial" ? "tools ~" : "chat only") : null,
+      h.quant || null,
+      h.tok_s ? (h.tok_s + " tok/s") : null,
+    ].filter(Boolean).join(" · ");
     return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface)">' +
       '<div style="display:flex;align-items:center;gap:7px;min-width:0">' + miniLogo +
-      '<div style="min-width:0"><div style="font-family:var(--mono);font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(h.modelId) + '</div>' +
-      '<div style="font-size:10.5px;color:var(--text-3)">' + esc(h.providerName) + (h.hasKey ? ' · ready' : ' · add key') + '</div></div></div>' +
+      '<div style="min-width:0"><div style="font-family:var(--mono);font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(h.displayName || h.modelId) + '</div>' +
+      '<div style="font-size:10.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(h.providerName) + (badges ? (' · ' + esc(badges)) : (h.hasKey ? ' · ready' : ' · add key')) + '</div></div></div>' +
       '<button class="btn primary" style="padding:3px 9px;font-size:11px;flex-shrink:0" onclick="selectModelChoice(' + jarg(h.providerId) + ',' + jarg(h.modelId) + ',' + jarg(h.path || "") + ')">Use</button>' +
     '</div>';
-  }).join("") || '<div style="font-size:12px;color:var(--text-3)">No models matching "' + esc(q) + '".</div>';
+  }).join("") || '<div style="font-size:12px;color:var(--text-3);padding:6px">No models matching current search &amp; filter.</div>';
 }
 document.getElementById("globalModelSearch").oninput = e => renderGlobalModelSearch(e.target.value);
+document.getElementById("modelFamilyFilter")?.addEventListener("change", e => {
+  activeModelFamilyFilter = e.target.value || "all";
+  renderGlobalModelSearch(document.getElementById("globalModelSearch")?.value || "");
+});
+document.querySelectorAll("#modelFilterChips .lm-fchip").forEach(btn => {
+  btn.onclick = () => {
+    activeModelFilterChip = btn.dataset.mf || "all";
+    document.querySelectorAll("#modelFilterChips .lm-fchip").forEach(b => b.classList.toggle("active", b === btn));
+    renderGlobalModelSearch(document.getElementById("globalModelSearch")?.value || "");
+  };
+});
 
 function getModelsForProvider(provId) {
   const pid = (provId || "").toLowerCase();
@@ -13145,9 +13459,16 @@ function renderPopModelSearch(q) {
 
   box.innerHTML = pool.map(h => {
     const isActive = h.providerId.toLowerCase() === curProv && (h.modelId.toLowerCase() === curMod || (h.path && h.path.toLowerCase() === curMod));
+    const badgeText = h.isLocal
+      ? [
+          h.tools === "yes" ? "tools ✓" : h.tools === "partial" ? "tools ~" : "chat only",
+          h.tok_s ? (h.tok_s + " tok/s") : (h.quant || h.providerName || h.providerId),
+        ].join(" · ")
+      : (h.providerName || h.providerId);
+    const badgeColor = h.isLocal && h.chatOnly ? ' style="color:var(--amber)"' : '';
     return '<button type="button" class="mp-model-row' + (isActive ? ' active' : '') + '" title="' + esc(h.path || h.modelId) + '" onclick="selectModelChoice(' + jarg(h.providerId) + ',' + jarg(h.modelId) + ',' + jarg(h.path || "") + ')">' +
-      '<span class="mp-model-name">' + (isActive ? '✓ ' : '') + esc(h.modelId) + '</span>' +
-      '<span class="mp-model-badge">' + esc(h.providerName || h.providerId) + '</span>' +
+      '<span class="mp-model-name">' + (isActive ? '✓ ' : '') + esc(h.displayName || h.modelId) + '</span>' +
+      '<span class="mp-model-badge"' + badgeColor + '>' + esc(badgeText) + '</span>' +
     '</button>';
   }).join("");
 }
@@ -14170,7 +14491,7 @@ window.browseLocalModel = async (kind) => {
 window.testLocalModel = async (opts, btnEl, statusElId) => {
   const statusEl = document.getElementById(statusElId);
   if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Testing…"; }
-  if (statusEl) { statusEl.style.display = "block"; statusEl.style.color = "var(--text-3)"; statusEl.textContent = "Loading model & running test prompt…"; }
+  if (statusEl) { statusEl.style.display = "block"; statusEl.style.color = "var(--text-3)"; statusEl.textContent = "Loading model & measuring TTFT + tok/s…"; }
   try {
     const r = await fetch("/api/models/test", {
       method: "POST",
@@ -14180,9 +14501,15 @@ window.testLocalModel = async (opts, btnEl, statusElId) => {
     if (r.ok) {
       if (statusEl) {
         statusEl.style.color = "var(--green)";
-        statusEl.textContent = "✓ Working · " + r.latencyMs + "ms · " + r.tokensPerSec + " tok/s · Reply: \"" + (r.reply || "OK").slice(0, 80) + "\"";
+        statusEl.textContent = "✓ Working · " + r.tokensPerSec + " tok/s · TTFT " + (r.ttftMs || r.latencyMs) + "ms · total " + r.latencyMs + "ms · Reply: \"" + (r.reply || "OK").slice(0, 64) + "\"";
       }
       if (r.warm) document.getElementById("warmInfo").textContent = "Warm: " + r.model;
+      // Refresh normalized inventory so persisted speed/timestamp shows on the card
+      fetch("/api/local-models").then(x => x.json()).then(inv => {
+        localInventoryCache = inv;
+        renderLocalInventory(inv);
+        updateCurrentModelBanner();
+      }).catch(() => {});
     } else {
       if (statusEl) {
         statusEl.style.color = "var(--red)";
@@ -14233,13 +14560,487 @@ document.getElementById("manualLocalPath").addEventListener("keydown", e => {
   if (e.key === "Enter") { e.preventDefault(); addLocalPathManual(); }
 });
 
+function fmtCtx(n) {
+  if (!n) return "8k ctx";
+  return n >= 1000 ? Math.round(n / 1024) + "k ctx" : n + " ctx";
+}
+
+function fmtAgoShort(ts) {
+  if (!ts) return "";
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (s < 60) return s + "s ago";
+  if (s < 3600) return Math.floor(s / 60) + "m ago";
+  if (s < 86400) return Math.floor(s / 3600) + "h ago";
+  return Math.floor(s / 86400) + "d ago";
+}
+
+function isLocalProviderSelection(prov) {
+  const p = String(prov || "").toLowerCase();
+  return p === "ollama" || p === "lmstudio" || p === "llamacpp" || p === "mlx" || p === "vllm" || p === "gguf";
+}
+
+function findActiveLocalModel() {
+  const prov = (document.getElementById("provider")?.value || "").toLowerCase();
+  const mod = (document.getElementById("modelInput")?.value || "").trim().toLowerCase();
+  if (!isLocalProviderSelection(prov) || !localInventoryCache?.models?.length) return null;
+  return localInventoryCache.models.find(m => {
+    if (prov === "gguf") return m.path && m.path.toLowerCase() === mod;
+    return (m.source === prov || (prov === "mlx" && m.source === "llamacpp")) && m.id.toLowerCase() === mod;
+  }) || null;
+}
+
+function updateCurrentModelBanner() {
+  const nameEl = document.getElementById("curModBannerName");
+  const metaEl = document.getElementById("curModBannerMeta");
+  const privEl = document.getElementById("curModPrivacyCue");
+  if (!nameEl || !metaEl || !privEl) return;
+
+  const prov = (document.getElementById("provider")?.value || "mock").toLowerCase();
+  const rawMod = (document.getElementById("modelInput")?.value || "").trim();
+  const localMatch = findActiveLocalModel();
+
+  if (localMatch) {
+    const titleBits = [localMatch.displayName || localMatch.id, localMatch.params, localMatch.quant].filter(Boolean);
+    nameEl.textContent = titleBits.join(" · ");
+    const stateTxt = localMatch.state === "server_down" ? "downloaded · server stopped" : localMatch.state;
+    const metaBits = [
+      "💻 " + (localMatch.sourceLabel || localMatch.source),
+      stateTxt,
+      localMatch.tok_s ? (localMatch.tok_s + " tok/s") : null,
+      localMatch.chatOnly ? "chat only" : ("tools " + (localMatch.tools === "yes" ? "✓" : "~")),
+    ].filter(Boolean);
+    metaEl.textContent = metaBits.join(" · ");
+    privEl.className = "lm-privacy-cue is-local";
+    privEl.textContent = "💻 On-device · never leaves this machine";
+  } else if (prov === "mock") {
+    nameEl.textContent = "Mock (offline demo)";
+    metaEl.textContent = "offline demo · no API calls";
+    privEl.className = "lm-privacy-cue is-local";
+    privEl.textContent = "💻 Offline demo · no network requests";
+  } else if (isLocalProviderSelection(prov)) {
+    nameEl.textContent = rawMod ? rawMod.split("/").pop() : prov;
+    metaEl.textContent = "💻 local · " + prov;
+    privEl.className = "lm-privacy-cue is-local";
+    privEl.textContent = "💻 On-device · never leaves this machine";
+  } else {
+    const pInfo = apiProvidersCache.find(p => p.id.toLowerCase() === prov);
+    nameEl.textContent = rawMod || pInfo?.name || prov;
+    metaEl.textContent = "☁️ " + (pInfo?.name || prov) + (pInfo?.hasKey ? " · API key ready" : " · add API key");
+    privEl.className = "lm-privacy-cue is-cloud";
+    privEl.textContent = "☁️ Cloud API · prompts sent to " + (pInfo?.name || prov);
+  }
+}
+window.updateCurrentModelBanner = updateCurrentModelBanner;
+
+function updateChatOnlyGuardrail() {
+  const banner = document.getElementById("chatOnlyModelBanner");
+  const nameEl = document.getElementById("chatOnlyModelName");
+  if (!banner) return;
+  const activeTab = typeof getActiveTab === "function" ? getActiveTab() : null;
+  const mode = activeTab?.mode || state.workspaceMode || "code";
+  const promptToolsOn = Boolean(document.getElementById("promptTools")?.checked);
+  const localMatch = findActiveLocalModel();
+  const shouldWarn = Boolean(localMatch && localMatch.chatOnly && mode === "code" && !promptToolsOn);
+  banner.classList.toggle("open", shouldWarn);
+  if (shouldWarn && nameEl) {
+    nameEl.textContent = localMatch.displayName || localMatch.id;
+  }
+}
+window.updateChatOnlyGuardrail = updateChatOnlyGuardrail;
+
+window.enablePromptToolsFallback = () => {
+  const chk = document.getElementById("promptTools");
+  if (chk) chk.checked = true;
+  updateChatOnlyGuardrail();
+};
+
+window.switchToChatModeForLocal = () => {
+  if (typeof applyWorkspaceMode === "function") applyWorkspaceMode("chat");
+  updateChatOnlyGuardrail();
+};
+
+document.getElementById("promptTools")?.addEventListener("change", updateChatOnlyGuardrail);
+
+function renderLocalModelCard(m, prefix, idx) {
+  const activeProv = (document.getElementById("provider")?.value || "").toLowerCase();
+  const activeMod = (document.getElementById("modelInput")?.value || "").trim();
+  const isGguf = m.source === "gguf" || (m.path && m.path.toLowerCase().endsWith(".gguf"));
+  const provId = isGguf ? "gguf" : m.source === "llamacpp" ? "llamacpp" : m.source;
+  const isSelected = (isGguf && activeProv === "gguf" && activeMod === m.path) || (!isGguf && activeProv === provId && activeMod === m.id);
+  const statusId = prefix + "TestStatus_" + idx;
+
+  const toolBadge = m.tools === "yes"
+    ? '<span class="cap-badge ok" title="Supports native tool/function calling for Agent mode">tools ✓</span>'
+    : m.tools === "partial"
+      ? '<span class="cap-badge warn" title="Partial tool support — may benefit from XML prompt-tool fallback">tools partial</span>'
+      : '<span class="cap-badge bad" title="No reliable tool calling — best used in Chat mode only">chat only · tools ✗</span>';
+
+  const visBadge = m.vision
+    ? '<span class="cap-badge info" title="Supports image / multimodal input">vision ✓</span>'
+    : '<span class="cap-badge" style="opacity:.6">vision ✗</span>';
+  const reasonBadge = m.reasoning
+    ? '<span class="cap-badge info" title="Reasoning / thinking model">reasoning</span>'
+    : '';
+  const ctxBadge = '<span class="cap-badge" title="Context window size">' + esc(fmtCtx(m.context)) + '</span>';
+  const langBadge = (m.languages && m.languages.length)
+    ? '<span class="cap-badge" title="Supported languages">' + esc(m.languages.join(" · ")) + '</span>'
+    : '';
+  const ramBadge = m.exceedsRam
+    ? '<span class="cap-badge bad" title="' + esc(m.ramWarning || "May exceed machine RAM") + '">⚠ Exceeds RAM (' + esc(fmtB(m.ramEstimateBytes)) + ')</span>'
+    : '';
+
+  const stateChip = m.state === "loaded" || m.state === "running"
+    ? '<span style="color:var(--green);font-weight:600">● ' + esc(m.state) + '</span>'
+    : m.state === "server_down"
+      ? '<span style="color:var(--amber);font-weight:600">● downloaded · server stopped</span>'
+      : '<span style="color:var(--text-3)">○ stopped</span>';
+
+  const metaBits = [
+    m.family ? esc(m.family) : null,
+    m.sizeBytes ? esc(fmtB(m.sizeBytes)) : null,
+    esc(m.sourceLabel || m.source),
+    stateChip,
+    m.baseUrl ? esc(m.baseUrl.replace(/^https?:\/\//, "")) : null,
+  ].filter(Boolean);
+
+  const benchText = m.tok_s
+    ? ('<span style="color:var(--green);font-weight:600">' + esc(m.tok_s) + ' tok/s</span>' +
+       (m.ttftMs ? (' · TTFT ' + esc(m.ttftMs) + 'ms') : '') +
+       (m.lastTestedAt ? (' · tested ' + esc(fmtAgoShort(m.lastTestedAt))) : ''))
+    : (m.lastTestOk === false
+      ? '<span style="color:var(--red)">Last test failed</span>'
+      : '<span style="color:var(--text-3)">Not benchmarked yet</span>');
+
+  const testPayload = isGguf
+    ? ('{modelPath:' + jarg(m.path) + '}')
+    : ('{provider:' + jarg(provId) + ',model:' + jarg(m.id) + '}');
+  const useOnclick = isGguf
+    ? ('useGguf(' + jarg(m.path) + ')')
+    : ('selectModelChoice(' + jarg(provId) + ',' + jarg(m.id) + ',\'\')');
+  const canDelete = (m.source === "ollama") || (isGguf && m.path);
+  const delBtn = canDelete
+    ? '<button type="button" class="btn" style="padding:3px 9px;font-size:11px;color:var(--red)" title="Delete downloaded model" onclick="deleteLocalModel(' + jarg(m.source) + ',' + jarg(m.id) + ',' + jarg(m.path || "") + ',' + jarg(m.baseUrl || "") + ')">Remove</button>'
+    : '';
+
+  return '<div class="lm-card">' +
+    '<div class="lm-card-top">' +
+      '<div class="lm-card-title">' +
+        '<span>' + esc(m.displayName || m.id) + '</span>' +
+        (m.params ? '<span class="tag" style="font-size:10px">' + esc(m.params) + '</span>' : '') +
+        (m.quant ? '<span class="tag" style="font-size:10px;font-family:var(--mono)">' + esc(m.quant) + '</span>' : '') +
+      '</div>' +
+      '<div class="lm-card-badges">' + toolBadge + visBadge + reasonBadge + ctxBadge + langBadge + ramBadge + '</div>' +
+    '</div>' +
+    '<div class="lm-card-meta">' + metaBits.join(" · ") + '</div>' +
+    (m.path ? '<div class="pv-host" title="' + esc(m.path) + '" style="font-size:10.5px">' + esc(m.path) + '</div>' : '') +
+    '<div class="lm-card-foot">' +
+      '<div class="lm-bench-stat">' + benchText + '</div>' +
+      '<div class="pv-right">' +
+        '<button type="button" class="btn" style="padding:3px 10px;font-size:11px" onclick="testLocalModel(' + testPayload + ',this,' + jarg(statusId) + ')">Test</button>' +
+        '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" title="Run same prompt against this local model vs cloud" onclick="compareLocalVsCloud(' + jarg(provId) + ',' + jarg(isGguf ? m.path : m.id) + ')">vs Cloud</button>' +
+        '<button type="button" class="btn ' + (isSelected ? '' : 'primary') + '" style="padding:3px 11px;font-size:11px" onclick="' + useOnclick + '">' + (isSelected ? 'Active' : (m.chatOnly ? 'Use (Chat)' : 'Use')) + '</button>' +
+        delBtn +
+      '</div>' +
+    '</div>' +
+    '<div id="' + statusId + '" style="display:none;font-size:11.5px;font-family:var(--mono);padding:4px 8px;border-radius:6px;background:var(--bg)"></div>' +
+  '</div>';
+}
+
+function renderOverviewLocalGrid() {
+  const ovGrid = document.getElementById("overviewLocalGrid");
+  if (!ovGrid || !localInventoryCache) return;
+  const needle = (document.getElementById("globalModelSearch")?.value || "").trim().toLowerCase();
+  const filtered = (localInventoryCache.models || []).filter(m => {
+    if (activeModelFilterChip === "cloud") return false;
+    if (activeModelFilterChip === "tools" && m.tools !== "yes") return false;
+    if (activeModelFilterChip === "vision" && !m.vision) return false;
+    if (activeModelFilterChip === "reasoning" && !m.reasoning) return false;
+    if (activeModelFamilyFilter !== "all" && (m.family || "").toLowerCase() !== activeModelFamilyFilter.toLowerCase()) return false;
+    if (!needle) return true;
+    const hay = [m.id, m.displayName, m.family, m.params, m.quant, m.sourceLabel, m.path].filter(Boolean).join(" ").toLowerCase();
+    return hay.includes(needle);
+  });
+  ovGrid.innerHTML = filtered.length
+    ? filtered.map((m, i) => renderLocalModelCard(m, "ovLm", i)).join("")
+    : '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">' +
+        ((localInventoryCache.models || []).length
+          ? 'No local models match the active filter.'
+          : 'No local models detected on this machine yet. Pull an Ollama tag, browse a .gguf file, or download from Hugging Face Hub.') +
+      '</div>';
+}
+window.renderOverviewLocalGrid = renderOverviewLocalGrid;
+
+function renderLocalInventory(inv) {
+  if (!inv) return;
+  const healthHtml = (inv.health || []).map(h =>
+    '<div class="lm-health-pill">' +
+      '<div class="lm-health-top">' +
+        '<span style="display:inline-flex;align-items:center;gap:6px"><span class="pv-dot ' + (h.reachable ? 'ok' : '') + '"></span>' + esc(h.label) + '</span>' +
+        '<span class="tag ' + (h.reachable ? 'green' : '') + '" style="font-size:10px">' + (h.reachable ? ('Reachable · ' + h.latencyMs + 'ms') : 'Down') + '</span>' +
+      '</div>' +
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
+      (!h.reachable && h.startHint ? '<div class="lm-health-hint">' + esc(h.startHint) + '</div>' : '') +
+    '</div>'
+  ).join("");
+  const strip1 = document.getElementById("lmHealthStrip");
+  const strip2 = document.getElementById("lmHealthStripLocal");
+  if (strip1) strip1.innerHTML = healthHtml;
+  if (strip2) strip2.innerHTML = healthHtml;
+
+  const diskBar = document.getElementById("lmDiskRamBar");
+  if (diskBar && inv.machine) {
+    const m = inv.machine;
+    diskBar.innerHTML =
+      '<span>💾 Local models disk: <strong>' + esc(fmtB(m.localModelsDiskBytes || 0)) + '</strong> (' + (inv.models?.length || 0) + ' models)</span>' +
+      '<span>Free disk: <strong>' + esc(m.freeDiskBytes ? fmtB(m.freeDiskBytes) : "—") + '</strong></span>' +
+      '<span>Machine RAM: <strong>' + esc(m.totalRamBytes ? fmtB(m.totalRamBytes) : "—") + '</strong> (free: ' + esc(m.freeRamBytes ? fmtB(m.freeRamBytes) : "—") + ')</span>';
+  }
+
+  // Populate Routing & Fallback selects
+  const fastSel = document.getElementById("rtFastModelSelect");
+  const fbSel = document.getElementById("rtFallbackModelSelect");
+  const fbChk = document.getElementById("rtFallbackEnabledChk");
+  const rt = inv.routing || {};
+  if (fastSel) {
+    const localOpts = ['<option value="">Auto-detect best loaded local model</option>'];
+    for (const m of inv.models || []) {
+      const isGguf = m.source === "gguf" || (m.path && m.path.toLowerCase().endsWith(".gguf"));
+      const val = JSON.stringify({ provider: isGguf ? "gguf" : m.source, model: isGguf ? "" : m.id, modelPath: isGguf ? m.path : "" });
+      const lbl = (m.displayName || m.id) + (m.quant ? (" · " + m.quant) : "") + " [" + (m.sourceLabel || m.source) + (m.tools === "yes" ? " · tools ✓" : "") + "]";
+      localOpts.push('<option value="' + esc(val) + '">' + esc(lbl) + '</option>');
+    }
+    fastSel.innerHTML = localOpts.join("");
+    const targetFast = JSON.stringify({ provider: rt.fastProvider || "ollama", model: rt.fastModel || "", modelPath: rt.fastModelPath || "" });
+    if (rt.fastModel || rt.fastModelPath) {
+      for (const opt of fastSel.options) {
+        if (opt.value === targetFast) { fastSel.value = opt.value; break; }
+      }
+    }
+  }
+  if (fbSel) {
+    const cloudOpts = ['<option value="">Auto (first configured cloud provider)</option>'];
+    for (const p of apiProvidersCache || []) {
+      if (!p.hasKey && !p.configured) continue;
+      for (const mid of (p.models || []).slice(0, 8)) {
+        const val = JSON.stringify({ provider: p.id, model: mid });
+        cloudOpts.push('<option value="' + esc(val) + '">' + esc(p.name + " · " + mid) + '</option>');
+      }
+    }
+    fbSel.innerHTML = cloudOpts.join("");
+    if (rt.fallbackProvider) {
+      const targetFb = JSON.stringify({ provider: rt.fallbackProvider, model: rt.fallbackModel || "" });
+      for (const opt of fbSel.options) {
+        if (opt.value === targetFb) { fbSel.value = opt.value; break; }
+      }
+    }
+  }
+  if (fbChk) fbChk.checked = rt.fallbackEnabled !== false;
+
+  renderOverviewLocalGrid();
+  const localGrid = document.getElementById("localFilesGrid");
+  if (localGrid) {
+    localGrid.innerHTML = (inv.models || []).length
+      ? (inv.models || []).map((m, i) => renderLocalModelCard(m, "lm", i)).join("")
+      : '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">No local models found yet. Pull an Ollama tag above or click <strong>Browse Hard Drive (.gguf)</strong> / <strong>Add Folder…</strong>.</div>';
+  }
+}
+
+function renderOverviewCloudAndCustom(providers) {
+  const cloudEl = document.getElementById("overviewCloudGrid");
+  const customEl = document.getElementById("overviewCustomGrid");
+  const all = providers || [];
+  const cloudList = all.filter(p => !p.isCustom);
+  const customList = all.filter(p => p.isCustom);
+
+  if (cloudEl) {
+    const sorted = [...cloudList].sort((a, b) => Number(Boolean(b.hasKey || b.configured)) - Number(Boolean(a.hasKey || a.configured)));
+    cloudEl.innerHTML = sorted.slice(0, 10).map(p => {
+      const ready = Boolean(p.hasKey || p.configured);
+      const topModels = (p.models || []).slice(0, 4);
+      return '<div class="lm-row" style="flex-direction:column;align-items:stretch;gap:6px">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +
+          '<div class="pv-left">' +
+            providerLogoHtml(p.id) +
+            '<div style="min-width:0">' +
+              '<div style="display:flex;align-items:center;gap:7px"><span class="pv-title">' + esc(p.name) + '</span>' +
+              '<span class="tag ' + (ready ? 'green' : '') + '" style="font-size:10px">' + (ready ? ('Connected · ' + (p.models?.length || 0) + ' models') : 'Key not set') + '</span></div>' +
+              '<div class="pv-host">' + esc(p.baseUrl || "") + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="pv-right">' +
+            '<button type="button" class="btn" style="padding:3px 10px;font-size:11px" onclick="setModelsSubTab(\'api\');openAddProviderModal(' + jarg(p.id) + ',\'provider\')">' + (ready ? 'Configure' : 'Add Key') + '</button>' +
+          '</div>' +
+        '</div>' +
+        (ready && topModels.length
+          ? '<div class="pv-models">' + topModels.map(m => '<button type="button" class="pv-chip" onclick="selectModelChoice(' + jarg(p.id) + ',' + jarg(m) + ',\'\')">' + esc(m) + '</button>').join("") + '</div>'
+          : '') +
+      '</div>';
+    }).join("") || '<div class="lm-row" style="color:var(--text-3);font-size:12px">No cloud providers loaded.</div>';
+  }
+
+  if (customEl) {
+    customEl.innerHTML = customList.length
+      ? customList.map(p =>
+          '<div class="lm-row">' +
+            '<div class="pv-left">' +
+              providerLogoHtml(p.id) +
+              '<div style="min-width:0"><div class="pv-title">' + esc(p.name) + '</div><div class="pv-host">' + esc(p.baseUrl || "") + '</div></div>' +
+            '</div>' +
+            '<div class="pv-right">' +
+              '<span class="tag" style="font-size:10px">' + (p.models?.length || 0) + ' models</span>' +
+              '<button type="button" class="btn" style="padding:3px 10px;font-size:11px" onclick="setModelsSubTab(\'api\')">Manage</button>' +
+            '</div>' +
+          '</div>'
+        ).join("")
+      : '<div class="lm-row" style="color:var(--text-3);font-size:12px">No custom endpoints configured yet. Add any custom llama.cpp, vLLM, or OpenAI-compatible server URL.</div>';
+  }
+}
+
+window.saveRoutingSettings = async () => {
+  const fastRaw = document.getElementById("rtFastModelSelect")?.value || "";
+  const fbRaw = document.getElementById("rtFallbackModelSelect")?.value || "";
+  const fallbackEnabled = Boolean(document.getElementById("rtFallbackEnabledChk")?.checked);
+  let fast = { provider: "ollama", model: "", modelPath: "" };
+  let fb = { provider: "", model: "" };
+  try { if (fastRaw) fast = JSON.parse(fastRaw); } catch {}
+  try { if (fbRaw) fb = JSON.parse(fbRaw); } catch {}
+  const stEl = document.getElementById("rtSaveStatus");
+  try {
+    const r = await fetch("/api/local-models/routing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fastProvider: fast.provider || "ollama",
+        fastModel: fast.model || "",
+        fastModelPath: fast.modelPath || "",
+        fallbackEnabled,
+        fallbackProvider: fb.provider || "",
+        fallbackModel: fb.model || "",
+      }),
+    }).then(x => x.json());
+    if (r.ok && stEl) {
+      stEl.style.color = "var(--green)";
+      stEl.textContent = "✓ Saved routing & fallback settings · 💻 Local stays on-device · ☁️ Cloud fallback " + (fallbackEnabled ? "enabled" : "off");
+      if (localInventoryCache) localInventoryCache.routing = r.routing;
+    }
+  } catch (err) {
+    if (stEl) { stEl.style.color = "var(--red)"; stEl.textContent = "Failed to save: " + String(err); }
+  }
+};
+
+window.compareLocalVsCloud = (localProv, localModelOrPath) => {
+  if (typeof window.openPowerHub !== "function") return;
+  window.openPowerHub("ab");
+  setTimeout(() => {
+    const rt = localInventoryCache?.routing || {};
+    const readyCloud = (apiProvidersCache || []).find(p => p.hasKey && !isLocalProviderSelection(p.id));
+    const cloudProv = rt.fallbackProvider || readyCloud?.id || "anthropic";
+    const cloudMod = rt.fallbackModel || readyCloud?.models?.[0] || "";
+    const pA = document.getElementById("abProvA");
+    const mA = document.getElementById("abModA");
+    const pB = document.getElementById("abProvB");
+    const mB = document.getElementById("abModB");
+    const pr = document.getElementById("abPromptIn");
+    if (pA) pA.value = localProv;
+    if (mA) mA.value = localModelOrPath;
+    if (pB) pB.value = cloudProv;
+    if (mB) mB.value = cloudMod;
+    if (pr && !pr.value.trim()) pr.value = "Write a concise 3-line TypeScript debounce utility with types.";
+  }, 40);
+};
+
+window.deleteLocalModel = async (source, id, filePath, baseUrl) => {
+  const targetName = source === "ollama" ? ("Ollama model " + id) : ("file " + (filePath || id));
+  if (!confirm("Permanently remove " + targetName + " from this machine?")) return;
+  try {
+    const r = await fetch("/api/local-models", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source, id, path: filePath || undefined, baseUrl: baseUrl || undefined }),
+    }).then(x => x.json());
+    if (!r.ok) {
+      showLocalPathStatus(r.error || "Could not remove model.", true);
+      return;
+    }
+    showLocalPathStatus("Removed " + targetName + (r.freedBytes ? (" (freed " + fmtB(r.freedBytes) + ")") : ""), false);
+    await loadModels();
+  } catch (err) {
+    showLocalPathStatus("Remove failed: " + String(err), true);
+  }
+};
+
+window.pullOllamaTag = async () => {
+  const inp = document.getElementById("ollamaPullInput");
+  const btn = document.getElementById("ollamaPullBtn");
+  const box = document.getElementById("ollamaPullBox");
+  const titleEl = document.getElementById("ollamaPullTitle");
+  const statsEl = document.getElementById("ollamaPullStats");
+  const barEl = document.getElementById("ollamaPullBar");
+  const tag = (inp?.value || "").trim();
+  if (!tag) { showLocalPathStatus("Enter an Ollama tag first (e.g. qwen2.5-coder:7b)", true); return; }
+  if (btn) { btn.disabled = true; btn.textContent = "Pulling…"; }
+  if (box) box.style.display = "block";
+  if (titleEl) titleEl.textContent = "Pulling " + tag + "…";
+  if (statsEl) statsEl.textContent = "Connecting to Ollama…";
+  if (barEl) barEl.style.width = "4%";
+  try {
+    const res = await fetch("/api/local-models/pull", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tag }),
+    });
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split("\n\n");
+      buf = parts.pop() || "";
+      for (const part of parts) {
+        if (!part.startsWith("data: ")) continue;
+        const ev = JSON.parse(part.slice(6));
+        if (ev.type === "progress") {
+          if (statsEl) statsEl.textContent = ev.status + (ev.percent !== undefined ? (" · " + ev.percent + "%") : "");
+          if (barEl && ev.percent !== undefined) barEl.style.width = ev.percent + "%";
+        } else if (ev.type === "done") {
+          if (barEl) barEl.style.width = "100%";
+          if (statsEl) statsEl.textContent = "✓ Pulled " + tag;
+          if (inp) inp.value = "";
+          showLocalPathStatus("Pulled Ollama model: " + tag, false);
+          await loadModels();
+        } else if (ev.type === "error") {
+          if (statsEl) statsEl.textContent = "✗ " + ev.error;
+          showLocalPathStatus(ev.error, true);
+        }
+      }
+    }
+  } catch (err) {
+    if (statsEl) statsEl.textContent = "✗ " + String(err);
+    showLocalPathStatus("Ollama pull failed: " + String(err), true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Pull Ollama Tag"; }
+  }
+};
+
+document.getElementById("ollamaPullInput")?.addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); pullOllamaTag(); }
+});
+
 async function loadModels() {
-  const [d, pv] = await Promise.all([
+  const [d, pv, inv] = await Promise.all([
     fetch("/api/models").then(r => r.json()),
     fetch("/api/providers").then(r => r.json()).catch(() => ({ providers: [] })),
+    fetch("/api/local-models").then(r => r.json()).catch(() => null),
   ]);
+  localInventoryCache = inv;
   renderApiProviders(pv.providers || []);
-  rebuildSearchableModels(pv.providers || [], d.files || [], d.servers || []);
+  renderOverviewCloudAndCustom(pv.providers || []);
+  rebuildSearchableModels(pv.providers || [], d.files || [], d.servers || [], inv?.models || []);
+  if (inv) renderLocalInventory(inv);
+  updateCurrentModelBanner();
+  updateChatOnlyGuardrail();
 
   // Custom hard-drive folders bar
   const foldersBar = document.getElementById("localFoldersBar");
@@ -14256,53 +15057,12 @@ async function loadModels() {
     }
   }
 
-  const activeProv = document.getElementById("provider")?.value || "";
-  const activeMod = document.getElementById("modelInput")?.value || "";
   const have = new Set((d.files || []).map(f => f.id.toLowerCase()));
   localDownloadedByName = new Map();
   for (const f of d.files || []) {
     if (f.id && f.path) localDownloadedByName.set(String(f.id).toLowerCase(), f.path);
   }
   if (!hfLoadedOnce) loadHuggingFaceModels();
-
-  document.getElementById("localFilesGrid").innerHTML = (d.files || []).map((f, idx) => {
-    const isGguf = f.source === "gguf-file" || f.source === "lmstudio";
-    const isOllama = f.source === "ollama";
-    const isSelected = (isGguf && activeProv === "gguf" && activeMod === f.path) || (isOllama && activeProv === "ollama" && activeMod === f.id);
-    const srcLabel = f.pinned ? "Hard Drive" : f.source === "gguf-file" ? "GGUF" : f.source;
-    const statusId = "lmTestStatus_" + idx;
-    const testBtn = isGguf
-      ? '<button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="testLocalModel({modelPath:' + jarg(f.path) + '},this,' + jarg(statusId) + ')">Test</button>'
-      : isOllama
-        ? '<button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="testLocalModel({provider:\'ollama\',model:' + jarg(f.id) + '},this,' + jarg(statusId) + ')">Test</button>'
-        : '';
-    const useBtn = isGguf
-      ? '<button type="button" class="btn ' + (isSelected ? '' : 'primary') + '" style="padding:4px 11px;font-size:11.5px" onclick="useGguf(' + jarg(f.path) + ')">' + (isSelected ? 'Active' : 'Use') + '</button>'
-      : isOllama
-        ? '<button type="button" class="btn ' + (isSelected ? '' : 'primary') + '" style="padding:4px 11px;font-size:11.5px" onclick="selectModelChoice(\'ollama\',' + jarg(f.id) + ',\'\')">' + (isSelected ? 'Active' : 'Use') + '</button>'
-        : '<span class="tag">' + esc(srcLabel) + '</span>';
-    return '<div class="lm-row" style="flex-direction:column;align-items:stretch;gap:6px">' +
-      '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
-        '<div class="pv-left">' +
-          '<span class="pv-logo" style="background:var(--accent-soft);color:var(--accent)">' + LOCAL_DRIVE_SVG + '</span>' +
-          '<div style="min-width:0">' +
-            '<div style="display:flex;align-items:center;gap:7px">' +
-              '<span class="pv-title" style="overflow:hidden;text-overflow:ellipsis">' + esc(f.id) + '</span>' +
-              '<span class="tag" style="font-size:10px">' + esc(srcLabel) + '</span>' +
-              (f.sizeBytes ? '<span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">' + fmtB(f.sizeBytes) + '</span>' : '') +
-            '</div>' +
-            '<div class="pv-host" title="' + esc(f.path) + '">' + esc(f.path) + '</div>' +
-          '</div>' +
-        '</div>' +
-        '<div class="pv-right">' +
-          testBtn +
-          useBtn +
-          (f.pinned ? '<button type="button" class="btn" style="padding:3px 7px;font-size:11px" title="Remove from list (file stays on disk)" onclick="removeLocalPath(\'remove_file\',' + jarg(f.path) + ')">×</button>' : '') +
-        '</div>' +
-      '</div>' +
-      '<div id="' + statusId + '" style="display:none;font-size:11.5px;font-family:var(--mono);padding:4px 8px;border-radius:6px;background:var(--bg)"></div>' +
-    '</div>';
-  }).join("") || '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">No local models found yet. Click <strong>Browse Hard Drive (.gguf)</strong> or <strong>Add Folder…</strong> above to select any downloaded model from your disk.</div>';
 
   document.getElementById("serversGrid").innerHTML = (d.servers || []).map(s => {
     const pid = s.name.toLowerCase().includes("ollama") ? "ollama" : s.name.toLowerCase().includes("lm") ? "lmstudio" : s.name.toLowerCase().includes("vllm") ? "vllm" : "mlx";
@@ -15841,6 +16601,8 @@ function updateModelPillLabel() {
   if (isClaude) label += " · " + effLabel;
   if (st && st !== "normal") label += " · " + st[0].toUpperCase() + st.slice(1);
   document.getElementById("modelPillLabel").textContent = label;
+  if (typeof updateCurrentModelBanner === "function") updateCurrentModelBanner();
+  if (typeof updateChatOnlyGuardrail === "function") updateChatOnlyGuardrail();
 }
 modelPopBtn.onclick = e => {
   e.stopPropagation();
