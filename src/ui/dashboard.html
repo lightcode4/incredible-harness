@@ -2964,24 +2964,27 @@
   #browserShotImg:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
   .thread-tab.drag-over { box-shadow: inset 2px 0 0 var(--accent); }
 
-  /* Compact Icon-Only Chat / Code Mode Pill (Daybreak palette!) */
+  /* Compact Icon-Only Chat / Code Mode Pill (100% theme-token adaptive) */
   .mode-switch {
     display: inline-grid;
     grid-template-columns: 1fr 1fr;
     width: 64px;
-    background: #e3d8be;
-    border: 1px solid rgba(139, 108, 53, 0.16);
+    background: var(--bg);
+    border: 1px solid var(--border);
     border-radius: 8px;
     padding: 2px;
     gap: 2px;
     flex-shrink: 0;
   }
-  [data-theme="dark"] .mode-switch { background: #262017; border-color: rgba(223, 189, 105, 0.14); }
+  [data-theme="dark"] .mode-switch {
+    background: var(--bg);
+    border-color: var(--border);
+  }
   .mode-switch button {
     height: 22px;
     border: 1px solid transparent;
     background: transparent;
-    color: var(--text-2);
+    color: var(--text-3);
     border-radius: 6px;
     display: grid;
     place-items: center;
@@ -2992,15 +2995,15 @@
   }
   .mode-switch button:hover { color: var(--text); }
   .mode-switch button.active {
-    background: #fcf9f1;
-    border-color: rgba(139, 108, 53, 0.28);
-    color: #8b6c35;
-    box-shadow: 0 1px 2px rgba(96, 72, 31, 0.10);
+    background: var(--surface);
+    border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+    color: var(--accent);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
   }
   [data-theme="dark"] .mode-switch button.active {
-    background: #352c1f;
-    border-color: rgba(223, 189, 105, 0.28);
-    color: #dfbd69;
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+    border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+    color: var(--accent);
   }
   .mode-switch svg { width: 12.5px; height: 12.5px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -3493,32 +3496,35 @@
     width: 48px;
     height: 48px;
     border-radius: 15px;
-    border: 1.5px solid var(--border-strong);
+    border: 1.5px solid color-mix(in srgb, var(--accent) 30%, var(--border-strong));
     background: var(--surface);
-    padding: 3px;
+    padding: 4px;
     cursor: grab;
-    box-shadow: 0 10px 28px rgba(85, 62, 24, 0.22), 0 0 0 0 rgba(223, 189, 105, 0.35);
-    transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22), 0 0 0 0 color-mix(in srgb, var(--accent) 32%, transparent);
+    transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease), border-color 0.2s, background 0.2s;
     display: grid;
     place-items: center;
   }
-  .lc-orb:hover { transform: scale(1.07); box-shadow: 0 14px 34px rgba(85, 62, 24, 0.28), 0 0 0 4px rgba(223, 189, 105, 0.22); }
+  .lc-orb:hover { transform: scale(1.07); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28), 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); }
   .lc-orb:active { cursor: grabbing; transform: scale(0.98); }
   [data-theme="dark"] .lc-orb {
-    background: #1f1a12;
-    border-color: rgba(223, 189, 105, 0.28);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 0 rgba(223, 189, 105, 0.25);
+    background: var(--surface);
+    border-color: color-mix(in srgb, var(--accent) 34%, var(--border-strong));
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 0 color-mix(in srgb, var(--accent) 25%, transparent);
   }
   [data-theme="dark"] .lc-orb:hover {
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.65), 0 0 0 4px rgba(223, 189, 105, 0.18);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.65), 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
   }
-  .lc-orb img { width: 100%; height: 100%; border-radius: 11px; object-fit: cover; pointer-events: none; display: block; }
+  .lc-orb img, .lc-orb svg { width: 100%; height: 100%; border-radius: 10px; object-fit: cover; pointer-events: none; display: block; }
+  .lc-orb-slot { width: 100%; height: 100%; display: grid; place-items: center; pointer-events: none; }
+  .lc-panel-title .lc-panel-logo-slot { width: 22px; height: 22px; display: inline-grid; place-items: center; flex-shrink: 0; }
+  .lc-panel-title .lc-panel-logo-slot svg, .lc-panel-title .lc-panel-logo-slot img { width: 22px; height: 22px; border-radius: 6px; display: block; }
   .lc-orb-badge {
     position: absolute;
     bottom: -6px;
     right: -6px;
     background: var(--accent);
-    color: #fcf9f1;
+    color: var(--bg);
     font-family: var(--mono);
     font-size: 9.5px;
     font-weight: 700;
@@ -3527,7 +3533,7 @@
     border: 1.5px solid var(--bg);
     pointer-events: none;
   }
-  [data-theme="dark"] .lc-orb-badge { color: #1a150c; }
+  [data-theme="dark"] .lc-orb-badge { color: var(--bg); }
   .lc-orb.has-alert::after {
     content: "";
     position: absolute;
@@ -6974,14 +6980,14 @@
   <!-- Movable Floating LightCode⁴ Overview Orb & Pop-Open Panel -->
   <div class="lc-float-wrap" id="floatingOverview">
     <div class="lc-orb" id="lcOrbBtn" title="LightCode⁴ Run Overview — drag anywhere or click to pop open">
-      <img id="lcOrbImg" src="/logo.png" alt="LightCode⁴" />
+      <span class="lc-orb-slot" id="lcOrbLogoSlot"></span>
       <span class="lc-orb-badge" id="lcOrbBadge">0%</span>
     </div>
 
     <div class="lc-float-panel" id="lcFloatPanel">
       <div class="lc-panel-hdr" id="lcPanelDragHandle" title="Drag to move anywhere">
         <div class="lc-panel-title">
-          <img id="lcPanelImg" src="/logo.png" alt="LightCode⁴" />
+          <span class="lc-panel-logo-slot" id="lcPanelLogoSlot"></span>
           <span>LightCode⁴ Overview</span>
           <span class="ov-live-dot" id="ovLiveDot" title="Realtime live sync"></span>
         </div>
@@ -7698,26 +7704,46 @@ window.toggleLightDarkTheme = () => {
 const themeBtnEl = document.getElementById("themeBtn");
 if (themeBtnEl) themeBtnEl.onclick = window.toggleLightDarkTheme;
 
-/* Custom Logo Loader & Uploader (Automatically matches Light / Dark theme!) */
+/* Theme-Adaptive LightCode⁴ Sunrise Emblem (recolors cleanly with every Light/Dark preset!) */
+const LIGHTCODE_BRAND_SVG =
+  '<svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+    '<rect x="2" y="2" width="36" height="36" rx="10" fill="var(--bg)" stroke="color-mix(in srgb, var(--accent) 28%, var(--border-strong))" stroke-width="1.5"/>' +
+    '<g stroke="var(--accent)" stroke-width="2.1" stroke-linecap="round">' +
+      '<line x1="20" y1="8.5" x2="20" y2="12"/>' +
+      '<line x1="12.2" y1="11.8" x2="14.6" y2="14.2"/>' +
+      '<line x1="27.8" y1="11.8" x2="25.4" y2="14.2"/>' +
+    '</g>' +
+    '<path d="M13.5 22.5a6.5 6.5 0 0 1 13 0" fill="color-mix(in srgb, var(--accent) 45%, transparent)" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>' +
+    '<g stroke="var(--accent)" stroke-width="2" stroke-linecap="round">' +
+      '<line x1="10.5" y1="25" x2="29.5" y2="25"/>' +
+      '<line x1="13.5" y1="28.5" x2="26.5" y2="28.5" opacity=".78"/>' +
+      '<line x1="16.5" y1="32" x2="23.5" y2="32" opacity=".55"/>' +
+    '</g>' +
+  '</svg>';
+
+/* Custom Logo Loader & Uploader (Automatically matches every Light / Dark preset!) */
 function applyAppLogo(dataUrl) {
   customUploadedLogoUrl = dataUrl || "";
   const isDark = document.documentElement.dataset.theme === "dark";
   const src = customUploadedLogoUrl || (isDark ? "/logo-dark.svg" : "/logo.png");
-  const html = '<img src="' + src + '" alt="LightCode⁴" />';
+  const html = customUploadedLogoUrl
+    ? '<img src="' + esc(customUploadedLogoUrl) + '" alt="LightCode⁴" />'
+    : LIGHTCODE_BRAND_SVG;
   const b = document.getElementById("brandLogoSlot");
   const q = document.getElementById("quickLogoSlot");
+  const orbSlot = document.getElementById("lcOrbLogoSlot");
+  const panSlot = document.getElementById("lcPanelLogoSlot");
   if (b) b.innerHTML = html;
   if (q) q.innerHTML = html;
-  const orbImg = document.getElementById("lcOrbImg");
-  const panImg = document.getElementById("lcPanelImg");
-  if (orbImg) orbImg.src = src;
-  if (panImg) panImg.src = src;
+  if (orbSlot) orbSlot.innerHTML = html;
+  if (panSlot) panSlot.innerHTML = html;
   const fav = document.getElementById("appFavicon");
   if (fav) fav.href = src;
   const st = document.getElementById("logoStatus");
-  if (st) st.textContent = customUploadedLogoUrl ? "Custom logo active" : (isDark ? "Showing LightCode⁴ Dusk logo" : "Showing LightCode⁴ Daybreak logo");
+  if (st) st.textContent = customUploadedLogoUrl ? "Custom logo active" : "Theme-adaptive LightCode⁴ emblem active";
 }
 syncThemeIcons();
+applyAppLogo("");
 fetch("/api/logo").then(r => r.json()).then(d => { if (d?.dataUrl) applyAppLogo(d.dataUrl); }).catch(() => {});
 document.getElementById("uploadLogoBtn").onclick = () => document.getElementById("uploadLogoFile").click();
 document.getElementById("uploadLogoFile").onchange = e => {
