@@ -64,6 +64,20 @@ import {
   LocalModelSettingsStore,
   ServiceModelsStore,
   makeBenchmarkKey,
+  SecurityTriageStore,
+  SecurityBaselineStore,
+  SecurityScopeStore,
+  enrichFindingsWithLifecycle,
+  formatAuditGradeMarkdown,
+  formatSarifReport,
+  runSecretDeepScan,
+  runDependencyLicenseAudit,
+  buildAttackSurfaceAndThreatModel,
+  buildRedactedFindingPoc,
+  runLlmAppSecuritySuite,
+  analyzeLocalBinaryArtifact,
+  runFullAuditWithLifecycle,
+  type TriageStatus,
   type RoutingSettings,
   type LocalModelSettings,
   type JournalFileChange,
@@ -4706,16 +4720,141 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* Defensive Security Audit, Scanners, Markdown Report, Guard Toggle & Read-Only Audit Chat */
+      /* Defensive Security Audit, Finding Lifecycle, Secret Deep-Scan, SCA, Attack Surface, STRIDE, Scope Lab Replay, LLM Guardrails & Local REA */
       if (req.method === "GET" && url.pathname === "/api/security/audit") {
-        const [{ config }, report] = await Promise.all([
+        const [{ config }, { report, findings, baselineDiff }] = await Promise.all([
           loadHarnessConfig(workspaceDir),
-          runDefensiveSecurityAudit(workspaceDir),
+          runFullAuditWithLifecycle(workspaceDir),
         ]);
         sendJson(res, 200, {
           ...report,
+          findings,
+          baselineDiff,
           guardEnabled: Boolean(config.securityGuard),
         });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/triage") {
+        const body = await readJsonBody<{ fingerprint?: string; status?: TriageStatus; reason?: string }>(req);
+        if (!body.fingerprint || !body.status) {
+          sendJson(res, 400, { ok: false, error: "fingerprint and status are required" });
+          return;
+        }
+        const triageStore = new SecurityTriageStore(workspaceDir);
+        const record = await triageStore.set(body.fingerprint, body.status, body.reason);
+        sendJson(res, 200, { ok: true, record });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/baseline") {
+        const { report, findings } = await runFullAuditWithLifecycle(workspaceDir);
+        const baselineStore = new SecurityBaselineStore(workspaceDir);
+        const snapshot = await baselineStore.saveBaseline(findings, report.score);
+        sendJson(res, 200, { ok: true, snapshot });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/security/report.sarif") {
+        const { findings } = await runFullAuditWithLifecycle(workspaceDir);
+        const sarif = formatSarifReport(findings, workspaceDir);
+        res.writeHead(200, {
+          "Content-Type": "application/sarif+json; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="lightcode4-security.sarif.json"',
+        });
+        res.end(JSON.stringify(sarif, null, 2));
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/security/deep-secrets") {
+        const deep = await runSecretDeepScan(workspaceDir);
+        const { findings, baselineDiff } = await enrichFindingsWithLifecycle(workspaceDir, [], deep.findings);
+        sendJson(res, 200, {
+          ...deep,
+          findings,
+          baselineDiff,
+        });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/security/dependencies") {
+        sendJson(res, 200, await runDependencyLicenseAudit(workspaceDir));
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/security/attack-surface") {
+        const { findings } = await runFullAuditWithLifecycle(workspaceDir);
+        sendJson(res, 200, await buildAttackSurfaceAndThreatModel(workspaceDir, findings));
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/security/scope") {
+        const scopeStore = new SecurityScopeStore(workspaceDir);
+        sendJson(res, 200, await scopeStore.load());
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/scope") {
+        const body = await readJsonBody<{ allowedHosts?: string[] }>(req);
+        const scopeStore = new SecurityScopeStore(workspaceDir);
+        sendJson(res, 200, { ok: true, ...(await scopeStore.save(body.allowedHosts ?? [])) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/lab-replay") {
+        const body = await readJsonBody<{ url?: string; method?: string }>(req);
+        const targetUrl = (body.url ?? "").trim();
+        const scopeStore = new SecurityScopeStore(workspaceDir);
+        const check = await scopeStore.isUrlAllowed(targetUrl);
+        if (!check.allowed) {
+          sendJson(res, 403, { ok: false, blocked: true, error: check.reason });
+          return;
+        }
+        const method = (body.method || "GET").toUpperCase();
+        if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+          sendJson(res, 400, { ok: false, error: "Lab replay supports read-only GET/HEAD/OPTIONS verification requests." });
+          return;
+        }
+        const started = Date.now();
+        try {
+          const r = await fetch(targetUrl, { method });
+          const text = await r.text().catch(() => "");
+          sendJson(res, 200, {
+            ok: true,
+            status: r.status,
+            latencyMs: Date.now() - started,
+            headers: {
+              "content-type": r.headers.get("content-type"),
+              "access-control-allow-origin": r.headers.get("access-control-allow-origin"),
+              "x-frame-options": r.headers.get("x-frame-options"),
+              "content-security-policy": r.headers.get("content-security-policy"),
+            },
+            preview: text.slice(0, 600),
+          });
+        } catch (err) {
+          sendJson(res, 200, { ok: false, latencyMs: Date.now() - started, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/llm-suite") {
+        sendJson(res, 200, await runLlmAppSecuritySuite(workspaceDir));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/rea-analyze") {
+        const body = await readJsonBody<{ filePath?: string }>(req);
+        const raw = (body.filePath ?? "").trim();
+        if (!raw) {
+          sendJson(res, 400, { ok: false, error: "filePath is required" });
+          return;
+        }
+        try {
+          const report = await analyzeLocalBinaryArtifact(expandHome(raw));
+          sendJson(res, 200, { ok: true, report });
+        } catch (err) {
+          sendJson(res, 200, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
         return;
       }
 
@@ -4725,8 +4864,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (req.method === "GET" && url.pathname === "/api/security/report.md") {
-        const report = await runDefensiveSecurityAudit(workspaceDir);
-        const md = formatSecurityAuditMarkdown(report);
+        const { report, findings, baselineDiff } = await runFullAuditWithLifecycle(workspaceDir);
+        const md = formatAuditGradeMarkdown(report, findings, baselineDiff);
         res.writeHead(200, {
           "Content-Type": "text/markdown; charset=utf-8",
           "Content-Disposition": 'attachment; filename="security-review-report.md"',

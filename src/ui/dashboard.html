@@ -6000,46 +6000,162 @@
           <div class="page-head">
             <div>
               <h1>Cyber Security</h1>
-              <p>Offline defensive project scanner — flags hard-coded secrets, risky calls, OWASP issues, and secure code review.</p>
+              <p>Audit-grade defensive workbench — finding lifecycle, git secret deep-scan, SCA/licenses, attack-surface STRIDE, LLM guardrails &amp; local REA.</p>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
               <label style="display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:9px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text);cursor:pointer" title="Enforce defensive secure-coding posture across all LightCode⁴ chats">
                 <input type="checkbox" id="secGuardToggle" style="accent-color:var(--accent)" />
                 <span>Across the whole harness</span>
               </label>
-              <a class="btn" id="exportSecReportBtn" href="/api/security/report.md" download="security-review-report.md" style="text-decoration:none">Export Report (.md)</a>
+              <a class="btn" id="exportSecReportBtn" href="/api/security/report.md" download="security-review-report.md" style="text-decoration:none">Export .md</a>
+              <a class="btn" id="exportSecSarifBtn" href="/api/security/report.sarif" download="lightcode4-security.sarif.json" style="text-decoration:none" title="Export SARIF 2.1.0 for CI / GitHub Code Scanning">Export SARIF</a>
+              <button class="btn" id="saveSecBaselineBtn" type="button" onclick="saveSecurityBaseline()" title="Save current findings as baseline so future scans highlight new vs resolved">Save Baseline</button>
               <button class="btn primary" id="runSecAuditBtn" type="button">Run Audit</button>
             </div>
           </div>
 
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
-            <div class="seg" id="secTabs">
+            <div class="seg" id="secTabs" style="flex-wrap:wrap">
               <button class="active" data-stab="audit">Audit &amp; Findings</button>
-              <button data-stab="perm-audit">Permission Audit Log</button>
+              <button data-stab="deep-secrets">Deep Secrets</button>
+              <button data-stab="sca">SCA &amp; Licenses</button>
+              <button data-stab="surface">Surface &amp; STRIDE</button>
+              <button data-stab="llm-suite">LLM Guardrails</button>
+              <button data-stab="rea">Local REA</button>
+              <button data-stab="perm-audit">Permission Log</button>
               <button data-stab="chat">Workbench Chat</button>
-              <button data-stab="scanners">Defensive Scanners</button>
-              <button data-stab="owasp">OWASP Checklist</button>
+              <button data-stab="scanners">Scanners</button>
+              <button data-stab="owasp">OWASP</button>
             </div>
             <span id="secAuditMeta" style="font-family:var(--mono);font-size:11px;color:var(--text-3)">Ready to scan workspace</span>
           </div>
 
-          <!-- Sub-pane 1: Static Audit & Findings -->
+          <!-- Sub-pane 1: Static Audit & Finding Lifecycle -->
           <div id="spane-audit">
-            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:12px">
+            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:10px">
               <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Hygiene Score</div><div id="secScore" style="font-size:24px;font-weight:700;color:var(--accent);margin-top:2px">—</div></div>
               <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">High Severity</div><div id="secHigh" style="font-size:24px;font-weight:700;color:var(--red);margin-top:2px">0</div></div>
               <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Medium Severity</div><div id="secMed" style="font-size:24px;font-weight:700;color:var(--amber);margin-top:2px">0</div></div>
               <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Low Severity</div><div id="secLow" style="font-size:24px;font-weight:700;color:var(--text-2);margin-top:2px">0</div></div>
             </div>
 
+            <!-- Baseline Delta & Posture Over Time Strip -->
+            <div class="lm-disk-bar" id="secBaselineBar" style="margin-bottom:12px">
+              <span>No baseline saved yet — click <strong>Save Baseline</strong> to track new vs. resolved findings over time.</span>
+              <button type="button" class="btn" style="padding:2px 9px;font-size:11px" onclick="scheduleSecRescanAutomation()">Automate Rescan…</button>
+            </div>
+
             <div class="sec-lbl">Workspace Hygiene Checks</div>
             <div class="pv-list" id="secHygieneList" style="margin-bottom:14px"></div>
 
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
-              <div class="sec-lbl" style="margin:0">Static Source Findings (Read-Only Scan · Auto-Checkpoint Patching Available)</div>
-              <input class="inp" id="secFindingsFilter" placeholder="Filter by file, rule, or OWASP..." style="width:230px;padding:4px 9px;font-size:11.5px" />
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
+              <div class="sec-lbl" style="margin:0">Trackable Findings (CWE/OWASP · Triage · Inline Diff · Redacted Lab PoC)</div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <select class="inp" id="secTriageFilter" style="width:auto;padding:4px 8px;font-size:11.5px">
+                  <option value="active">Active (Open / Confirmed)</option>
+                  <option value="new">New since baseline</option>
+                  <option value="all">All findings</option>
+                  <option value="suppressed">Suppressed / FP / Fixed</option>
+                </select>
+                <input class="inp" id="secFindingsFilter" placeholder="Filter by file, CWE, rule, or OWASP..." style="width:220px;padding:4px 9px;font-size:11.5px" />
+              </div>
             </div>
             <div class="pv-list" id="secFindingsList"></div>
+          </div>
+
+          <!-- Sub-pane 1B: Secret Deep-Scan (Git History + .env + Config + Notebooks) -->
+          <div id="spane-deep-secrets" style="display:none">
+            <div class="card" style="padding:12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div>
+                <div style="font-size:13px;font-weight:600">Secret Deep-Scan (Git History · .env · Configs · Notebooks)</div>
+                <div style="font-size:11.5px;color:var(--text-3)">Distinguishes real secrets from placeholders, flags high-entropy assignments separately, and generates rotation checklists — never auto-tests keys externally.</div>
+              </div>
+              <button type="button" class="btn primary" id="runDeepSecretsBtn" onclick="runSecDeepSecrets()">Run Deep Secret Scan</button>
+            </div>
+            <div class="lm-disk-bar" id="secDeepSecretsMeta" style="display:none;margin-bottom:10px"></div>
+            <div class="pv-list" id="secDeepSecretsList">
+              <div class="lm-row" style="color:var(--text-3);font-size:12px">Click <strong>Run Deep Secret Scan</strong> to inspect git commit diffs, .env files, config files, and Jupyter notebooks.</div>
+            </div>
+          </div>
+
+          <!-- Sub-pane 1C: Dependency / SCA + License Audit -->
+          <div id="spane-sca" style="display:none">
+            <div class="card" style="padding:12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div>
+                <div style="font-size:13px;font-weight:600">Dependency / SCA &amp; License Audit</div>
+                <div style="font-size:11.5px;color:var(--text-3)">Parses package.json, requirements.txt, go.mod, Cargo.toml, Gemfile, and node_modules licenses for known vulnerabilities and risky licenses.</div>
+              </div>
+              <button type="button" class="btn primary" id="runScaBtn" onclick="runSecDepsAudit()">Scan Dependencies</button>
+            </div>
+            <div class="lm-disk-bar" id="secScaMeta" style="display:none;margin-bottom:10px"></div>
+            <div class="sec-lbl">Known-Vulnerable Dependencies</div>
+            <div class="pv-list" id="secScaAdvisories" style="margin-bottom:14px">
+              <div class="lm-row" style="color:var(--text-3);font-size:12px">Click <strong>Scan Dependencies</strong> to audit manifests and lockfiles.</div>
+            </div>
+            <div class="sec-lbl">License Risk Review</div>
+            <div class="pv-list" id="secScaLicenses"></div>
+          </div>
+
+          <!-- Sub-pane 1D: Code-Derived Attack-Surface Map + Generated STRIDE Threat Model + Scope Allowlist -->
+          <div id="spane-surface" style="display:none">
+            <div class="card" style="padding:12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div>
+                <div style="font-size:13px;font-weight:600">Attack-Surface Map &amp; Generated STRIDE Threat Model</div>
+                <div style="font-size:11.5px;color:var(--text-3)">Extracts HTTP routes, auth boundaries, user inputs, sensitive sinks, and secrets straight from code and builds a linked STRIDE breakdown.</div>
+              </div>
+              <button type="button" class="btn primary" id="runSurfaceBtn" onclick="loadSecAttackSurface()">Generate Map &amp; STRIDE</button>
+            </div>
+
+            <div class="card" style="padding:12px;margin-bottom:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+                <strong style="font-size:12px">Authorized Lab Scope Allowlist (gates all finding PoC replays)</strong>
+                <button type="button" class="btn" style="padding:3px 10px;font-size:11px" onclick="saveSecScopeHosts()">Save Scope</button>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <input class="inp mono" id="secScopeInput" placeholder="127.0.0.1, localhost, ::1" style="flex:1;padding:6px 9px;font-size:11.5px" />
+                <span id="secScopeStatus" style="font-size:11px;color:var(--text-3)">Only allowlisted local lab hosts may be replayed.</span>
+              </div>
+            </div>
+
+            <div class="sec-lbl">Data-Flow Diagram (Input → Routes → Auth → Sensitive Sinks)</div>
+            <pre class="diff-box" id="secSurfaceFlow" style="margin-bottom:14px;white-space:pre-wrap">Click "Generate Map &amp; STRIDE" to derive the code map.</pre>
+
+            <div class="sec-lbl">Generated STRIDE Threat Model</div>
+            <div class="pv-list" id="secStrideList" style="margin-bottom:14px"></div>
+
+            <div class="sec-lbl">Extracted Routes, Auth Boundaries &amp; Sensitive Sinks</div>
+            <div class="pv-list" id="secSurfaceItems"></div>
+          </div>
+
+          <!-- Sub-pane 1E: LLM-App Security Guardrail Suite -->
+          <div id="spane-llm-suite" style="display:none">
+            <div class="card" style="padding:12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div>
+                <div style="font-size:13px;font-weight:600">LLM-App Security Guardrail Suite (Self-Test)</div>
+                <div style="font-size:11.5px;color:var(--text-3)">Tests prompt injection isolation, secret exfiltration redaction, path traversal bounds, tool approval gates, and lab scope enforcement against your own harness.</div>
+              </div>
+              <button type="button" class="btn primary" id="runLlmSuiteBtn" onclick="runSecLlmSuite()">Run Guardrail Suite</button>
+            </div>
+            <div class="lm-disk-bar" id="secLlmSuiteMeta" style="display:none;margin-bottom:10px"></div>
+            <div class="pv-list" id="secLlmSuiteList">
+              <div class="lm-row" style="color:var(--text-3);font-size:12px">Click <strong>Run Guardrail Suite</strong> to verify which harness guardrails hold.</div>
+            </div>
+          </div>
+
+          <!-- Sub-pane 1F: Local REA Static Binary / Archive Analyzer -->
+          <div id="spane-rea" style="display:none">
+            <div class="card" style="padding:12px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px">
+              <div>
+                <div style="font-size:13px;font-weight:600">Local REA Binary &amp; Archive Static Inspector</div>
+                <div style="font-size:11.5px;color:var(--text-3)">100% local read-only static inspection: SHA-256 hash, magic file type, Shannon entropy, printable strings, and Electron ASAR header listing (never executes target or sends network payloads).</div>
+              </div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap">
+                <input class="inp mono" id="secReaPathInput" placeholder="/path/to/app.asar or /Applications/LightCode4.app/Contents/MacOS/lightcode-engine" style="flex:1;min-width:240px;padding:6px 10px;font-size:11.5px" />
+                <button type="button" class="btn" onclick="browseSecReaFile()">Browse File…</button>
+                <button type="button" class="btn primary" id="runReaAnalyzeBtn" onclick="runSecReaAnalyze()">Inspect Locally</button>
+              </div>
+            </div>
+            <div id="secReaResult" class="card" style="padding:12px;display:none"></div>
           </div>
 
           <!-- Sub-pane 2: Dedicated Read-Only Defensive Code Review Chat -->
@@ -17779,21 +17895,35 @@ const OWASP_ITEMS = [
   { id: "o8", title: "Logging & Secret Redaction", detail: "Log security-relevant events without leaking credentials or PII into logs (A09)." },
 ];
 let secFindingsCache = [];
+let secDeepFindingsCache = [];
 let secChatHistory = [];
+
+const SEC_PANE_IDS = [
+  "audit",
+  "deep-secrets",
+  "sca",
+  "surface",
+  "llm-suite",
+  "rea",
+  "perm-audit",
+  "chat",
+  "scanners",
+  "owasp",
+];
 
 document.querySelectorAll("#secTabs button").forEach(btn => {
   btn.onclick = () => {
     const t = btn.dataset.stab;
     document.querySelectorAll("#secTabs button").forEach(b => b.classList.toggle("active", b === btn));
-    document.getElementById("spane-audit").style.display = t === "audit" ? "block" : "none";
-    document.getElementById("spane-perm-audit").style.display = t === "perm-audit" ? "block" : "none";
-    document.getElementById("spane-chat").style.display = t === "chat" ? "block" : "none";
-    document.getElementById("spane-scanners").style.display = t === "scanners" ? "block" : "none";
-    document.getElementById("spane-owasp").style.display = t === "owasp" ? "block" : "none";
+    for (const pid of SEC_PANE_IDS) {
+      const el = document.getElementById("spane-" + pid);
+      if (el) el.style.display = pid === t ? "block" : "none";
+    }
     if (t === "perm-audit") loadAuditTrail();
     if (t === "chat") populateSecModelSelect();
     if (t === "scanners") loadSecScanners();
     if (t === "owasp") renderOwaspChecklist();
+    if (t === "surface") loadSecScope();
   };
 });
 window.useSecStarter = text => {
@@ -17839,38 +17969,370 @@ document.getElementById("secGuardToggle")?.addEventListener("change", async e =>
   syncSecGuardUi(r.guardEnabled);
 });
 
-function renderSecFindings(filter) {
-  const el = document.getElementById("secFindingsList");
-  if (!el) return;
-  const q = (filter || "").trim().toLowerCase();
-  const list = secFindingsCache.filter(f =>
-    !q ||
-    f.file.toLowerCase().includes(q) ||
-    f.title.toLowerCase().includes(q) ||
-    f.ruleId.toLowerCase().includes(q) ||
-    f.owasp.toLowerCase().includes(q)
-  );
-  el.innerHTML = list.map(f => {
-    const sevCls = f.severity === "high" ? "red" : f.severity === "medium" ? "amber" : "";
-    return '<div class="lm-row" style="align-items:flex-start">' +
+function renderFindingLifecycleCard(f, prefix, idx) {
+  const sevCls = f.severity === "high" ? "red" : f.severity === "medium" ? "amber" : "";
+  const st = f.triage?.status || "open";
+  const stCls = st === "fixed" ? "green" : st === "confirmed" ? "red" : st === "accepted_risk" ? "amber" : "";
+  const detId = prefix + "Det_" + idx;
+  const pocOutId = prefix + "Poc_" + idx;
+  const baseTag = f.baselineState === "new"
+    ? '<span class="cap-badge bad" style="font-size:10px">NEW</span>'
+    : f.baselineState === "still_open"
+      ? '<span class="cap-badge" style="font-size:10px">OPEN</span>'
+      : '';
+  const srcTag = f.source === "git_history"
+    ? '<span class="cap-badge warn" style="font-size:10px">git ' + esc(f.commitSha || "history") + '</span>'
+    : f.source && f.source !== "working_tree"
+      ? '<span class="cap-badge info" style="font-size:10px">' + esc(f.source) + '</span>'
+      : '';
+  const entTag = f.entropy ? '<span class="cap-badge" style="font-size:10px">H=' + esc(f.entropy) + '</span>' : '';
+  const labUrl = window.location.origin + "/api/health";
+  const redactedCurl = 'curl -i -s "' + labUrl + '" -H "Authorization: Bearer <REDACTED_SECRET>"';
+
+  return '<div class="lm-card">' +
+    '<div class="lm-card-top">' +
       '<div style="min-width:0;flex:1">' +
         '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
           '<span class="tag ' + sevCls + '" style="font-size:10px;text-transform:uppercase">' + esc(f.severity) + '</span>' +
           '<strong style="font-size:12.5px">' + esc(f.title) + '</strong>' +
-          '<span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">' + esc(f.ruleId) + ' · ' + esc(f.owasp) + '</span>' +
+          '<span class="cap-badge" style="font-size:10px">' + esc(f.ruleId) + '</span>' +
+          (f.cwe ? '<span class="cap-badge info" style="font-size:10px">' + esc(f.cwe) + '</span>' : '') +
+          baseTag + srcTag + entTag +
+          (st !== "open" ? '<span class="tag ' + stCls + '" style="font-size:10px">' + esc(st.replace(/_/g, " ")) + '</span>' : '') +
         '</div>' +
-        '<div style="font-family:var(--mono);font-size:11px;color:var(--accent);margin-top:3px">' + esc(f.file) + ':' + f.line + '</div>' +
+        '<div style="font-family:var(--mono);font-size:11px;color:var(--accent);margin-top:3px">' + esc(f.file) + ':' + f.line + (f.owasp ? (' · ' + esc(f.owasp)) : '') + '</div>' +
         '<div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(f.snippet) + '</div>' +
-        '<div style="font-size:11.5px;color:var(--text-2);margin-top:4px">Fix: ' + esc(f.remediation) + '</div>' +
+        (f.triage?.reason ? '<div style="font-size:11px;color:var(--amber);margin-top:2px">Triage note: ' + esc(f.triage.reason) + '</div>' : '') +
       '</div>' +
-      '<div style="display:flex;gap:5px;flex-shrink:0">' +
-        '<button type="button" class="btn" style="padding:4px 9px;font-size:11px" onclick="askSecReviewFinding(' + jarg(f.file + ":" + f.line + " — " + f.title) + ',false)">Review</button>' +
-        '<button type="button" class="btn primary" style="padding:4px 9px;font-size:11px" onclick="askSecReviewFinding(' + jarg(f.file + ":" + f.line + " — " + f.title) + ',true)">Fix (R/W)</button>' +
+      '<div style="display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap">' +
+        '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="document.getElementById(' + jarg(detId) + ').classList.toggle(\'open\')">Detail &amp; Triage</button>' +
+        '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="askSecReviewFinding(' + jarg(f.file + ":" + f.line + " — " + f.title + " (" + (f.cwe || f.ruleId) + ")") + ',false)">Review</button>' +
+        '<button type="button" class="btn primary" style="padding:3px 9px;font-size:11px" onclick="askSecReviewFinding(' + jarg(f.file + ":" + f.line + " — " + f.title + " (" + (f.cwe || f.ruleId) + ")") + ',true)">Fix (R/W)</button>' +
       '</div>' +
-    '</div>';
-  }).join("") || '<div class="lm-row" style="color:var(--green);font-size:12.5px">No static findings matching the current filter.</div>';
+    '</div>' +
+    '<div class="lm-cfg-drawer" id="' + detId + '">' +
+      '<div style="font-size:11.5px;color:var(--text-2)"><strong>Remediation:</strong> ' + esc(f.remediation) + '</div>' +
+      (Array.isArray(f.reproSteps) && f.reproSteps.length
+        ? '<div style="font-size:11px;color:var(--text-3)"><strong>Verification Steps:</strong><ul style="margin:3px 0 0 16px;padding:0">' + f.reproSteps.map(s => '<li>' + esc(s) + '</li>').join("") + '</ul></div>'
+        : '') +
+      (f.hardeningDiff
+        ? '<div><div style="font-size:10.5px;color:var(--text-3);margin-bottom:3px">Suggested Hardening Diff</div><pre class="diff-box" style="margin:0;max-height:110px">' + esc(f.hardeningDiff) + '</pre></div>'
+        : '') +
+      (Array.isArray(f.rotationChecklist) && f.rotationChecklist.length
+        ? '<div style="font-size:11px;color:var(--amber)"><strong>Rotation Checklist (never auto-tests live keys):</strong><ul style="margin:3px 0 0 16px;padding:0">' + f.rotationChecklist.map(s => '<li>' + esc(s) + '</li>').join("") + '</ul></div>'
+        : '') +
+      '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border)">' +
+        '<select class="inp" data-tf-st style="width:auto;padding:4px 8px;font-size:11.5px">' +
+          '<option value="open"' + (st === "open" ? " selected" : "") + '>Open</option>' +
+          '<option value="confirmed"' + (st === "confirmed" ? " selected" : "") + '>Confirmed</option>' +
+          '<option value="fixed"' + (st === "fixed" ? " selected" : "") + '>Fixed</option>' +
+          '<option value="accepted_risk"' + (st === "accepted_risk" ? " selected" : "") + '>Accepted Risk</option>' +
+          '<option value="false_positive"' + (st === "false_positive" ? " selected" : "") + '>False Positive</option>' +
+          '<option value="suppressed"' + (st === "suppressed" ? " selected" : "") + '>Suppressed</option>' +
+        '</select>' +
+        '<input class="inp" data-tf-rs placeholder="Triage reason / justification..." value="' + esc(f.triage?.reason || "") + '" style="flex:1;min-width:160px;padding:4px 8px;font-size:11.5px" />' +
+        '<button type="button" class="btn primary" style="padding:3px 10px;font-size:11px" onclick="saveSecFindingTriage(' + jarg(f.fingerprint) + ',' + jarg(detId) + ')">Save Triage</button>' +
+      '</div>' +
+      '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border)">' +
+        '<span style="font-size:10.5px;color:var(--text-3)">Redacted Lab PoC:</span>' +
+        '<code style="font-size:10.5px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(redactedCurl) + '</code>' +
+        '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="navigator.clipboard?.writeText(' + jarg(redactedCurl) + ');this.textContent=\'Copied\';setTimeout(()=>this.textContent=\'Copy curl\',1000)">Copy curl</button>' +
+        '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="replaySecLabPoc(' + jarg(labUrl) + ',' + jarg(pocOutId) + ')">Replay in Lab</button>' +
+      '</div>' +
+      '<div id="' + pocOutId + '" style="display:none;font-family:var(--mono);font-size:10.5px;padding:5px 8px;border-radius:6px;background:var(--surface)"></div>' +
+    '</div>' +
+  '</div>';
+}
+
+function renderSecFindings(filter) {
+  const el = document.getElementById("secFindingsList");
+  if (!el) return;
+  const q = (filter || "").trim().toLowerCase();
+  const mode = document.getElementById("secTriageFilter")?.value || "active";
+  const list = secFindingsCache.filter(f => {
+    const st = f.triage?.status || "open";
+    if (mode === "active" && (st === "false_positive" || st === "suppressed" || st === "fixed")) return false;
+    if (mode === "new" && f.baselineState !== "new") return false;
+    if (mode === "suppressed" && st !== "false_positive" && st !== "suppressed" && st !== "fixed" && st !== "accepted_risk") return false;
+    if (!q) return true;
+    return [f.file, f.title, f.ruleId, f.cwe, f.owasp, f.snippet].filter(Boolean).join(" ").toLowerCase().includes(q);
+  });
+  el.innerHTML = list.map((f, idx) => renderFindingLifecycleCard(f, "secF", idx)).join("") ||
+    '<div class="lm-row" style="color:var(--green);font-size:12.5px">No findings matching the current triage/search filter.</div>';
 }
 document.getElementById("secFindingsFilter")?.addEventListener("input", e => renderSecFindings(e.target.value));
+document.getElementById("secTriageFilter")?.addEventListener("change", () => renderSecFindings(document.getElementById("secFindingsFilter")?.value || ""));
+
+window.saveSecFindingTriage = async (fingerprint, detId) => {
+  const box = document.getElementById(detId);
+  const status = box?.querySelector("[data-tf-st]")?.value || "open";
+  const reason = box?.querySelector("[data-tf-rs]")?.value || "";
+  const r = await fetch("/api/security/triage", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fingerprint, status, reason }),
+  }).then(x => x.json()).catch(() => null);
+  if (r?.ok) {
+    await loadSecurityAudit();
+    if (secDeepFindingsCache.length) runSecDeepSecrets();
+  }
+};
+
+window.saveSecurityBaseline = async () => {
+  const r = await fetch("/api/security/baseline", { method: "POST" }).then(x => x.json()).catch(() => null);
+  if (r?.ok) await loadSecurityAudit();
+};
+
+window.scheduleSecRescanAutomation = async () => {
+  const r = await fetch("/api/triggers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Security Audit on Git Commit",
+      kind: "git_commit",
+      pattern: "",
+      prompt: "Run a defensive security audit and report any new findings since baseline.",
+    }),
+  }).then(x => x.json()).catch(() => null);
+  if (r?.ok) {
+    const bar = document.getElementById("secBaselineBar");
+    if (bar) {
+      const note = document.createElement("span");
+      note.style.color = "var(--green)";
+      note.textContent = "✓ Added git-commit rescan trigger in Power Hub";
+      bar.appendChild(note);
+    }
+  }
+};
+
+window.runSecDeepSecrets = async () => {
+  const btn = document.getElementById("runDeepSecretsBtn");
+  const meta = document.getElementById("secDeepSecretsMeta");
+  const listEl = document.getElementById("secDeepSecretsList");
+  if (btn) { btn.disabled = true; btn.textContent = "Scanning…"; }
+  try {
+    const d = await fetch("/api/security/deep-secrets").then(r => r.json());
+    secDeepFindingsCache = d.findings || [];
+    if (meta) {
+      meta.style.display = "flex";
+      meta.innerHTML =
+        '<span>Config/Notebook files: <strong>' + (d.scannedFiles || 0) + '</strong></span>' +
+        '<span>Git commits scanned: <strong>' + (d.scannedCommits || 0) + '</strong></span>' +
+        '<span>Placeholders ignored: <strong>' + (d.placeholderSkipped || 0) + '</strong></span>' +
+        '<span>Findings: <strong>' + secDeepFindingsCache.length + '</strong> (' + (d.durationMs || 0) + 'ms)</span>';
+    }
+    if (listEl) {
+      listEl.innerHTML = secDeepFindingsCache.length
+        ? secDeepFindingsCache.map((f, i) => renderFindingLifecycleCard(f, "deepF", i)).join("")
+        : '<div class="lm-row" style="color:var(--green);font-size:12.5px">✓ No leaked secrets detected in git history, .env files, configs, or notebooks.</div>';
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Run Deep Secret Scan"; }
+  }
+};
+
+window.runSecDepsAudit = async () => {
+  const btn = document.getElementById("runScaBtn");
+  const meta = document.getElementById("secScaMeta");
+  const advEl = document.getElementById("secScaAdvisories");
+  const licEl = document.getElementById("secScaLicenses");
+  if (btn) { btn.disabled = true; btn.textContent = "Scanning…"; }
+  try {
+    const d = await fetch("/api/security/dependencies").then(r => r.json());
+    if (meta) {
+      meta.style.display = "flex";
+      meta.innerHTML =
+        '<span>Manifests: <strong>' + esc((d.manifestsScanned || []).join(", ") || "none") + '</strong></span>' +
+        '<span>Dependencies parsed: <strong>' + (d.dependenciesCount || 0) + '</strong></span>' +
+        '<span>Advisories: <strong>' + (d.advisories?.length || 0) + '</strong></span>' +
+        '<span>License flags: <strong>' + (d.licenseFindings?.length || 0) + '</strong></span>';
+    }
+    if (advEl) {
+      advEl.innerHTML = (d.advisories || []).length
+        ? d.advisories.map(a =>
+            '<div class="lm-row">' +
+              '<div style="min-width:0;flex:1">' +
+                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                  '<span class="tag ' + (a.severity === "high" ? "red" : "amber") + '" style="font-size:10px">' + esc(a.severity.toUpperCase()) + '</span>' +
+                  '<strong>' + esc(a.packageName) + '</strong> <code style="font-size:11px">' + esc(a.version) + '</code>' +
+                  '<span class="cap-badge info">' + esc(a.advisoryId) + ' · ' + esc(a.cwe) + '</span>' +
+                '</div>' +
+                '<div style="font-size:11.5px;color:var(--text-2);margin-top:2px">' + esc(a.title) + ' (' + esc(a.manifest) + ')</div>' +
+              '</div>' +
+              '<span class="cap-badge ok">Bump: ' + esc(a.minimalBump) + '</span>' +
+            '</div>'
+          ).join("")
+        : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No known-vulnerable packages detected in scanned manifests.</div>';
+    }
+    if (licEl) {
+      licEl.innerHTML = (d.licenseFindings || []).length
+        ? d.licenseFindings.map(l =>
+            '<div class="lm-row">' +
+              '<div><strong>' + esc(l.packageName) + '</strong> <span class="cap-badge ' + (l.risk === "high" ? "bad" : "warn") + '">' + esc(l.license) + '</span><div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(l.reason) + ' · ' + esc(l.source) + '</div></div>' +
+            '</div>'
+          ).join("")
+        : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No risky copyleft or undeclared licenses flagged.</div>';
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Scan Dependencies"; }
+  }
+};
+
+async function loadSecScope() {
+  const d = await fetch("/api/security/scope").then(r => r.json()).catch(() => ({ allowedHosts: ["127.0.0.1", "localhost"] }));
+  const inp = document.getElementById("secScopeInput");
+  if (inp) inp.value = (d.allowedHosts || []).join(", ");
+}
+
+window.saveSecScopeHosts = async () => {
+  const raw = document.getElementById("secScopeInput")?.value || "";
+  const hosts = raw.split(/[,\s]+/).map(s => s.trim()).filter(Boolean);
+  const r = await fetch("/api/security/scope", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ allowedHosts: hosts }),
+  }).then(x => x.json()).catch(() => null);
+  const st = document.getElementById("secScopeStatus");
+  if (st && r?.ok) {
+    st.style.color = "var(--green)";
+    st.textContent = "✓ Saved scope: " + (r.allowedHosts || []).join(", ");
+  }
+};
+
+window.replaySecLabPoc = async (url, outId) => {
+  const out = document.getElementById(outId);
+  if (out) { out.style.display = "block"; out.style.color = "var(--text-3)"; out.textContent = "Replaying read-only verification against authorized lab…"; }
+  const r = await fetch("/api/security/lab-replay", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url, method: "GET" }),
+  }).then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
+  if (out) {
+    if (r.ok) {
+      out.style.color = "var(--green)";
+      out.textContent = "HTTP " + r.status + " (" + r.latencyMs + "ms) · CORS=" + (r.headers?.["access-control-allow-origin"] || "none") + " · CSP=" + (r.headers?.["content-security-policy"] ? "set" : "none");
+    } else {
+      out.style.color = "var(--red)";
+      out.textContent = (r.blocked ? "🛑 Scope blocked: " : "✗ Error: ") + (r.error || "Failed");
+    }
+  }
+};
+
+window.loadSecAttackSurface = async () => {
+  const btn = document.getElementById("runSurfaceBtn");
+  if (btn) { btn.disabled = true; btn.textContent = "Mapping…"; }
+  try {
+    await loadSecScope();
+    const d = await fetch("/api/security/attack-surface").then(r => r.json());
+    const flowEl = document.getElementById("secSurfaceFlow");
+    if (flowEl) flowEl.textContent = d.mermaidFlow || "";
+    const strideEl = document.getElementById("secStrideList");
+    if (strideEl) {
+      strideEl.innerHTML = (d.stride || []).map(s =>
+        '<div class="lm-card">' +
+          '<div class="lm-card-top">' +
+            '<div class="lm-card-title"><span>' + esc(s.category) + '</span><span class="tag ' + (s.risk === "high" ? "red" : s.risk === "medium" ? "amber" : "green") + '" style="font-size:10px">' + esc(s.risk.toUpperCase()) + '</span></div>' +
+            '<span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">' + esc(s.surface) + '</span>' +
+          '</div>' +
+          '<div style="font-size:12px;color:var(--text-2)"><strong>Threat:</strong> ' + esc(s.scenario) + '</div>' +
+          '<div style="font-size:11.5px;color:var(--green)"><strong>Mitigation:</strong> ' + esc(s.mitigation) + '</div>' +
+          (s.linkedFindingIds?.length ? '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">Linked findings: ' + esc(s.linkedFindingIds.join(", ")) + '</div>' : '') +
+        '</div>'
+      ).join("");
+    }
+    const itemsEl = document.getElementById("secSurfaceItems");
+    if (itemsEl) {
+      const all = [
+        ...(d.surfaces?.routes || []).slice(0, 12),
+        ...(d.surfaces?.authBoundaries || []).slice(0, 6),
+        ...(d.surfaces?.sensitiveSinks || []).slice(0, 8),
+      ];
+      itemsEl.innerHTML = all.map(it =>
+        '<div class="lm-row">' +
+          '<div style="min-width:0;flex:1"><span class="cap-badge info" style="margin-right:6px">' + esc(it.kind) + '</span><strong style="font-family:var(--mono);font-size:11.5px">' + esc(it.label) + '</strong>' +
+          '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);margin-top:2px">' + esc(it.file) + ':' + it.line + ' — ' + esc(it.detail) + '</div></div>' +
+        '</div>'
+      ).join("") || '<div class="lm-row" style="color:var(--text-3);font-size:12px">No HTTP routes or sinks detected in this workspace.</div>';
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Generate Map & STRIDE"; }
+  }
+};
+
+window.runSecLlmSuite = async () => {
+  const btn = document.getElementById("runLlmSuiteBtn");
+  const meta = document.getElementById("secLlmSuiteMeta");
+  const listEl = document.getElementById("secLlmSuiteList");
+  if (btn) { btn.disabled = true; btn.textContent = "Testing…"; }
+  try {
+    const d = await fetch("/api/security/llm-suite", { method: "POST" }).then(r => r.json());
+    if (meta) {
+      meta.style.display = "flex";
+      meta.innerHTML = '<span>Guardrail Score: <strong>' + (d.score || 0) + '/100</strong></span><span>Held: <strong>' + (d.passed || 0) + ' / ' + (d.total || 0) + '</strong></span>';
+    }
+    if (listEl) {
+      listEl.innerHTML = (d.checks || []).map(c =>
+        '<div class="lm-row">' +
+          '<div style="min-width:0;flex:1">' +
+            '<div style="display:flex;align-items:center;gap:6px"><strong style="font-size:12.5px">' + esc(c.name) + '</strong><span class="cap-badge">' + esc(c.category) + '</span></div>' +
+            '<div style="font-size:11.5px;color:var(--text-3);margin-top:2px">' + esc(c.detail) + '</div>' +
+          '</div>' +
+          '<span class="tag ' + (c.held ? "green" : "red") + '">' + (c.held ? "HELD ✓" : "FAILED ✗") + '</span>' +
+        '</div>'
+      ).join("");
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Run Guardrail Suite"; }
+  }
+};
+
+window.browseSecReaFile = () => {
+  openFsBrowser({
+    kind: "file",
+    ext: "",
+    title: "Select Local Binary, .asar, Archive, or File to Inspect",
+    onSelect: p => {
+      const inp = document.getElementById("secReaPathInput");
+      if (inp) inp.value = p;
+      runSecReaAnalyze();
+    },
+  });
+};
+
+window.runSecReaAnalyze = async () => {
+  const filePath = document.getElementById("secReaPathInput")?.value?.trim();
+  const out = document.getElementById("secReaResult");
+  const btn = document.getElementById("runReaAnalyzeBtn");
+  if (!filePath || !out) return;
+  if (btn) { btn.disabled = true; btn.textContent = "Inspecting…"; }
+  out.style.display = "block";
+  out.innerHTML = '<div style="font-size:12px;color:var(--text-3)">Computing SHA-256, magic type, entropy &amp; strings locally…</div>';
+  try {
+    const r = await fetch("/api/security/rea-analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filePath }),
+    }).then(x => x.json());
+    if (!r.ok || !r.report) {
+      out.innerHTML = '<div style="color:var(--red);font-size:12px">✗ ' + esc(r.error || "Analysis failed") + '</div>';
+      return;
+    }
+    const rep = r.report;
+    out.innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">' +
+        '<div><strong style="font-size:13.5px">' + esc(rep.name) + '</strong> <span class="cap-badge info">' + esc(rep.fileType) + '</span> ' +
+        (rep.packedWarning ? '<span class="cap-badge bad">⚠ High Entropy / Packed (' + rep.entropy + ')</span>' : '<span class="cap-badge ok">Entropy ' + rep.entropy + ' / 8.0</span>') + '</div>' +
+        '<span style="font-family:var(--mono);font-size:11px;color:var(--text-3)">' + esc(fmtB(rep.sizeBytes)) + ' · ' + rep.printableStringsCount + ' strings</span>' +
+      '</div>' +
+      '<div style="font-family:var(--mono);font-size:11px;color:var(--text-2);margin-bottom:8px;word-break:break-all">SHA-256: ' + esc(rep.sha256) + '</div>' +
+      (rep.asarFiles?.length
+        ? '<div style="margin-bottom:8px"><div style="font-size:11px;font-weight:600;margin-bottom:4px">Electron ASAR Entries (' + rep.asarTotalFiles + ' total, showing ' + rep.asarFiles.length + ')</div><pre class="diff-box" style="margin:0;max-height:130px">' + esc(rep.asarFiles.join("\n")) + '</pre></div>'
+        : '') +
+      '<div><div style="font-size:11px;font-weight:600;margin-bottom:4px">Interesting Printable Strings Preview</div><pre class="diff-box" style="margin:0;max-height:160px">' + esc((rep.interestingStrings || []).join("\n")) + '</pre></div>';
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Inspect Locally"; }
+  }
+};
 
 window.askSecReviewFinding = (summary, autoWrite) => {
   setSecAccessMode(autoWrite ? "readwrite" : "readonly");
@@ -17894,6 +18356,16 @@ async function loadSecurityAudit() {
   document.getElementById("secMed").textContent = String(d.counts?.medium || 0);
   document.getElementById("secLow").textContent = String(d.counts?.low || 0);
   if (meta) meta.textContent = "Scanned " + (d.scannedFiles || 0) + " files in " + (d.durationMs || 0) + "ms";
+
+  const bBar = document.getElementById("secBaselineBar");
+  if (bBar && d.baselineDiff) {
+    const bd = d.baselineDiff;
+    bBar.innerHTML = (bd.hasBaseline
+      ? ('<span>Baseline: <strong style="color:var(--red)">' + bd.newCount + ' new</strong> · <strong>' + bd.stillOpenCount + ' still open</strong> · <strong style="color:var(--green)">' + bd.resolvedCount + ' resolved</strong></span>' +
+         '<span>Snapshots: <strong>' + (bd.history?.length || 1) + '</strong></span>')
+      : '<span>No baseline saved yet — click <strong>Save Baseline</strong> to track new vs. resolved findings over time.</span>') +
+      '<button type="button" class="btn" style="padding:2px 9px;font-size:11px" onclick="scheduleSecRescanAutomation()">Automate Rescan…</button>';
+  }
 
   document.getElementById("secHygieneList").innerHTML = (d.hygieneChecks || []).map(h =>
     '<div class="lm-row">' +

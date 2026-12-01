@@ -59,6 +59,17 @@ import {
   ServiceModelsStore,
   makeBenchmarkKey,
   collectLocalInventory,
+  SecurityTriageStore,
+  SecurityBaselineStore,
+  SecurityScopeStore,
+  runFullAuditWithLifecycle,
+  formatAuditGradeMarkdown,
+  formatSarifReport,
+  runSecretDeepScan,
+  runDependencyLicenseAudit,
+  buildAttackSurfaceAndThreatModel,
+  runLlmAppSecuritySuite,
+  analyzeLocalBinaryArtifact,
   MissionControlManager,
   MockProvider,
   OllamaProvider,
@@ -3745,6 +3756,107 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(inv.routing.fastModel).toBe("qwen2.5-coder:7b");
         expect(inv.machine.totalRamBytes).toBe(16 * 1024 ** 3);
       });
+    });
+
+    test("Cyber Security Suite: Finding Lifecycle, SARIF, Deep Secrets, SCA/Licenses, Attack Surface & STRIDE, Scope, LLM Guardrails & Local REA", async () => {
+      const synthAws = ["AKIA", "IOSFODNN7REALKEY9"].join("").slice(0, 20);
+      const nbJson = JSON.stringify({
+        cells: [{ cell_type: "code", source: [`API_KEY = "${synthAws}"\n`, `DEMO_KEY = "your_api_key_here"\n`] }],
+      });
+      await withTempWorkspace(
+        {
+          "src/server.ts": [
+            'import { exec } from "node:child_process";',
+            'export function handle(req: any) {',
+            '  const x = eval(req.query.expr);',
+            '  if (req.url === "/api/admin") return exec(`ls ${req.body.dir}`);',
+            '  return x;',
+            "}",
+          ].join("\n"),
+          ".env.local": `STRIPE_KEY=your_api_key_here\nCUSTOM_SECRET=9xK7mP2qR8vL4nW6yB3zT5cH1jF0dA8e\n`,
+          "analysis.ipynb": nbJson,
+          "package.json": JSON.stringify({
+            name: "demo-sec-app",
+            license: "AGPL-3.0",
+            dependencies: { lodash: "4.17.15", express: "4.18.2" },
+          }),
+          "requirements.txt": "PyYAML==5.3.1\nrequests==2.32.0\n",
+        },
+        async (dir) => {
+          // 1. Finding lifecycle + Triage + Baseline + Audit-Grade MD + SARIF 2.1.0
+          const run1 = await runFullAuditWithLifecycle(dir);
+          expect(run1.findings.length).toBeGreaterThan(0);
+          expect(run1.findings[0]?.cwe).toContain("CWE-");
+          expect(run1.findings[0]?.hardeningDiff.length).toBeGreaterThan(0);
+
+          const triage = new SecurityTriageStore(dir);
+          await triage.set(run1.findings[0]!.fingerprint, "confirmed", "Verified in code review");
+          const baseline = new SecurityBaselineStore(dir);
+          await baseline.saveBaseline(run1.findings, run1.report.score);
+
+          const run2 = await runFullAuditWithLifecycle(dir);
+          expect(run2.baselineDiff.hasBaseline).toBe(true);
+          expect(run2.baselineDiff.stillOpenCount).toBe(run1.findings.length);
+          expect(run2.baselineDiff.newCount).toBe(0);
+          expect(run2.findings[0]?.triage.status).toBe("confirmed");
+
+          const md = formatAuditGradeMarkdown(run2.report, run2.findings, run2.baselineDiff);
+          expect(md).toContain("LightCode⁴ Audit-Grade Defensive Security Report");
+          expect(md).toContain("CWE-");
+          const sarif = formatSarifReport(run2.findings, dir) as { version: string; runs: Array<{ results: unknown[] }> };
+          expect(sarif.version).toBe("2.1.0");
+          expect(sarif.runs[0]?.results.length).toBeGreaterThan(0);
+
+          // 2. Secret Deep-Scan (.env + .ipynb + placeholder skip + high entropy)
+          const deep = await runSecretDeepScan(dir);
+          expect(deep.placeholderSkipped).toBeGreaterThan(0);
+          expect(deep.findings.some((f) => f.source === "notebook")).toBe(true);
+          expect(deep.findings.some((f) => f.ruleId === "DEEP-ENTROPY")).toBe(true);
+          expect(deep.findings[0]?.rotationChecklist?.length).toBeGreaterThan(0);
+
+          // 3. Dependency / SCA + License Audit
+          const sca = await runDependencyLicenseAudit(dir);
+          expect(sca.manifestsScanned).toContain("package.json");
+          expect(sca.manifestsScanned).toContain("requirements.txt");
+          expect(sca.advisories.some((a) => a.packageName === "lodash" && a.minimalBump === ">=4.17.21")).toBe(true);
+          expect(sca.advisories.some((a) => a.packageName.toLowerCase() === "pyyaml")).toBe(true);
+          expect(sca.licenseFindings.some((l) => l.license === "AGPL-3.0" && l.risk === "high")).toBe(true);
+
+          // 4. Attack-Surface Map + Generated STRIDE Threat Model
+          const surf = await buildAttackSurfaceAndThreatModel(dir, run2.findings);
+          expect(surf.mermaidFlow).toContain("flowchart LR");
+          expect(surf.stride.length).toBe(6);
+          expect(surf.surfaces.inputSources.length).toBeGreaterThan(0);
+
+          // 5. Scope Allowlist
+          const scope = new SecurityScopeStore(dir);
+          expect((await scope.isUrlAllowed("http://127.0.0.1:4310/api/health")).allowed).toBe(true);
+          expect((await scope.isUrlAllowed("https://unauthorized.example.com/api")).allowed).toBe(false);
+
+          // 6. LLM-App Security Guardrail Suite
+          const llmSuite = await runLlmAppSecuritySuite(dir);
+          expect(llmSuite.total).toBe(6);
+          expect(llmSuite.passed).toBe(6);
+          expect(llmSuite.score).toBe(100);
+
+          // 7. Local REA Static Binary & ASAR Analyzer
+          const asarHeader = JSON.stringify({ files: { "index.js": { size: 10 }, "preload.js": { size: 20 } } });
+          const hdrBuf = Buffer.from(asarHeader, "utf8");
+          const asarBuf = Buffer.alloc(16 + hdrBuf.length);
+          asarBuf.writeUInt32LE(4, 0);
+          asarBuf.writeUInt32LE(hdrBuf.length + 8, 4);
+          asarBuf.writeUInt32LE(hdrBuf.length + 4, 8);
+          asarBuf.writeUInt32LE(hdrBuf.length, 12);
+          hdrBuf.copy(asarBuf, 16);
+          const asarPath = path.join(dir, "sample.asar");
+          await writeFile(asarPath, asarBuf);
+          const rea = await analyzeLocalBinaryArtifact(asarPath);
+          expect(rea.sha256.length).toBe(64);
+          expect(rea.fileType).toContain("ASAR");
+          expect(rea.asarFiles).toContain("index.js");
+          expect(rea.asarTotalFiles).toBe(2);
+        },
+      );
     });
   });
 
