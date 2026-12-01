@@ -126,6 +126,7 @@
     overflow: hidden;
   }
   .sidebar.collapsed { margin-left: -280px; border-right: none; }
+  .sidebar.collapsed ~ .main-col { --col-max: 1180px; }
   .ic-btn.sb-peek-pin { display: none; }
   @media (hover: hover) {
     .sidebar.collapsed.peek {
@@ -500,10 +501,10 @@
     position: relative;
   }
 
-  /* Quiet Dismissible Status Strip (aligned to 760px column measure) */
+  /* Quiet Dismissible Status Strip (aligned to fluid column measure) */
   .notice-banner {
-    max-width: 716px;
-    width: calc(100% - 44px);
+    max-width: calc(var(--col-max, 1040px) - 56px);
+    width: calc(100% - 56px);
     margin: 12px auto 0;
     padding: 9px 12px;
     border-radius: 10px;
@@ -553,7 +554,7 @@
   .sb-sec-link:hover { color: var(--text); background: var(--hover); }
   .sb-sec-link.active { color: var(--accent); background: var(--accent-soft); }
 
-  /* Scrollable Thread Area — 760px centered editorial measure */
+  /* Scrollable Thread Area — generous desktop measure (expands when sidebar collapses) */
   .chat-scroll {
     flex: 1;
     overflow-y: auto;
@@ -564,9 +565,9 @@
   }
   .chat-inner {
     width: 100%;
-    max-width: 760px;
+    max-width: var(--col-max, 1040px);
     margin: 0 auto;
-    padding: 0 22px;
+    padding: 0 28px;
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -836,21 +837,21 @@
   }
   .wel-prov-btn:hover, .wel-prov-btn.selected { border-color: var(--accent); background: var(--accent-soft); }
 
-  /* Composer + Tucked-under Sub-tray (tracks the 760px column measure) */
+  /* Composer + Tucked-under Sub-tray (tracks the fluid column measure) */
   .composer-dock {
     width: 100%;
-    max-width: 760px;
+    max-width: var(--col-max, 1040px);
     margin: 0 auto;
-    padding: 0 22px 18px;
+    padding: 0 28px 18px;
     box-sizing: border-box;
   }
   .chat-col.is-empty .composer-dock { padding-bottom: 14vh; }
 
-  /* Live Pinned Task Checklist above Composer (same 760px measure) */
+  /* Live Pinned Task Checklist above Composer */
   .task-bar {
     display: none;
     width: 100%;
-    max-width: 760px;
+    max-width: var(--col-max, 1040px);
     margin-bottom: 10px;
     padding: 10px 14px;
     border-radius: 14px;
@@ -7293,7 +7294,7 @@ if (sidebarEl) {
   // Click-to-close overlay when opening a view, session, project, or footer tool from peek
   sidebarEl.addEventListener("click", (e) => {
     if (!sidebarEl.classList.contains("peek")) return;
-    if (e.target.closest(".sb-btn[data-view], .sb-thread, #quickChatBtn, #openSettingsBtn")) {
+    if (e.target.closest(".sb-btn[data-view], .sb-thread, #quickChatOpenBtn, #openAppSettingsBtn")) {
       if (!e.target.closest(".sb-more")) closeSidebarPeek();
     }
   });
