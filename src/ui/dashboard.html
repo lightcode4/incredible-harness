@@ -707,6 +707,187 @@
   .px-mascot-svg.work .px-bob { animation: pxWorkBob .55s cubic-bezier(.28,.84,.42,1) infinite; }
   @keyframes pxBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.6px); } }
   @keyframes pxWorkBob { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-1.4px); } }
+
+  /* 6-Placement Unified Mascot System: Working Bar, Update Pill, About Logo, Ambient Scenes & Swatches */
+  .px-mascot-svg, .lc-mascot-svg { image-rendering: pixelated; }
+
+  /* 2. Working bar pinned above composer (.lost desaturates, .back bounces excitedly) */
+  .workbar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    max-width: var(--col-max, 1040px);
+    margin-bottom: 8px;
+    padding: 6px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    font-size: 12px;
+    color: var(--text-2);
+    transition: border-color .2s, opacity .2s, filter .2s;
+  }
+  .workbar.visible { display: flex; }
+  .workbar-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .workbar .wbm { width: 28px; height: 24px; display: inline-grid; place-items: center; flex-shrink: 0; }
+  .workbar-txt { font-weight: 500; color: var(--text); }
+  .workbar-elapsed { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+  .workbar-hint { font-size: 11px; color: var(--text-3); flex-shrink: 0; }
+  .workbar.lost { border-color: rgba(245, 158, 11, .4); }
+  .workbar.lost .wbm { filter: grayscale(1); opacity: .55; }
+  .workbar.lost .wbm * { animation-play-state: paused !important; }
+  .workbar.back { border-color: rgba(16, 185, 129, .45); }
+  .workbar.back .wbm { animation: wbBackBounce .48s cubic-bezier(.22,1,.36,1) 2; }
+  @keyframes wbBackBounce { 0%, 100% { transform: translateY(0) scale(1); } 45% { transform: translateY(-6px) scale(1.1); } }
+
+  /* 3. Collapsible Update Ready Pill in Sidebar Footer */
+  .sb-upd-pill {
+    display: none;
+    flex-direction: column;
+    gap: 7px;
+    margin-bottom: 6px;
+    padding: 7px 9px;
+    border-radius: 11px;
+    border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+    font-size: 12px;
+    color: var(--text);
+  }
+  .sb-upd-pill.visible { display: flex; }
+  .sb-upd-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .sb-upd-masc { width: 24px; height: 21px; flex-shrink: 0; display: inline-grid; place-items: center; }
+  .sb-upd-acts {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+  .sb-upd-pill.expanded .sb-upd-acts { display: flex; }
+
+  /* 4. About Dialog Large Mascot Logo (84x76) */
+  .st-about-icon.has-mascot {
+    width: 84px;
+    height: 76px;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+  }
+  .st-about-icon .abt-mascot-slot { width: 84px; height: 76px; display: grid; place-items: center; }
+
+  /* 5. Ambient Animated Scene Backdrop (Mascot doubles as Sun / Companion / Orbital Core) */
+  .hero-scene-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 0;
+    opacity: 0;
+    transition: opacity .35s var(--ease);
+  }
+  .chat-col.is-empty .hero-scene-layer.active { opacity: 1; }
+  .chat-col > *:not(.hero-scene-layer) { position: relative; z-index: 1; }
+  .scene-glow {
+    position: absolute;
+    left: 50%;
+    top: 18%;
+    width: 440px;
+    height: 440px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--accent) 22%, transparent) 0%, transparent 68%);
+  }
+  .scene-sun-masc {
+    position: absolute;
+    left: 50%;
+    top: 12%;
+    width: 58px;
+    height: 50px;
+    transform: translateX(-50%);
+    opacity: .38;
+    filter: drop-shadow(0 0 18px color-mix(in srgb, var(--accent) 45%, transparent));
+  }
+  .scene-orbit-ring {
+    position: absolute;
+    left: 50%;
+    top: 17%;
+    width: 220px;
+    height: 220px;
+    margin: -110px 0 0 -110px;
+    border-radius: 50%;
+    border: 1px dashed color-mix(in srgb, var(--accent) 24%, transparent);
+    animation: sceneSpin 28s linear infinite;
+  }
+  .scene-orbit-dot {
+    position: absolute;
+    top: -4px;
+    left: 50%;
+    width: 7px;
+    height: 7px;
+    margin-left: -3.5px;
+    border-radius: 50%;
+    background: var(--accent);
+    opacity: .65;
+  }
+  .scene-horizon-band {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 36%;
+    background: linear-gradient(to top, color-mix(in srgb, var(--accent) 10%, transparent), transparent);
+    border-top: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  @keyframes sceneSpin { to { transform: rotate(360deg); } }
+
+  /* 6. Scene-Picker Preview Swatches (each non-photo scene displays a mini live mascot) */
+  .scene-swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px 14px 12px;
+  }
+  .scene-swatch {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 7px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-2);
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 500;
+    transition: border-color .14s, background .14s;
+  }
+  .scene-swatch:hover { border-color: var(--border-strong); color: var(--text); }
+  .scene-swatch.active { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+  .scene-swatch-box {
+    width: 100%;
+    height: 44px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    position: relative;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+  }
+  .scene-swatch-box.sc-daybreak { background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--accent) 26%, var(--bg-soft)), var(--bg)); }
+  .scene-swatch-box.sc-orbit { background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 18%, var(--bg-soft)), var(--bg)); }
+  .scene-swatch-box.sc-horizon { background: linear-gradient(to top, color-mix(in srgb, var(--accent) 22%, var(--bg)) 0%, var(--bg-soft) 55%, var(--bg) 100%); }
+  .scene-swatch-mini { width: 26px; height: 22px; display: grid; place-items: center; }
   .mascot-card {
     position: relative;
     display: flex;
@@ -4003,6 +4184,17 @@
     <div class="sb-threads" id="savedChatsList"></div>
 
     <div class="sb-foot">
+      <div class="sb-upd-pill" id="sbUpdatePill" role="status">
+        <div class="sb-upd-head" id="sbUpdateHead">
+          <span class="sb-upd-masc" id="banMasc"></span>
+          <span style="flex:1;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" id="sbUpdateTitle">Update ready</span>
+          <svg class="ic ic-sm" style="opacity:.65" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </div>
+        <div class="sb-upd-acts">
+          <a class="inline-link-btn accent" id="sbUpdateInstallBtn" href="https://github.com/lightcode4/incredible-harness/releases" target="_blank" rel="noopener" style="font-size:11px;text-decoration:none">Install update</a>
+          <button type="button" class="inline-link-btn" id="sbUpdateLaterBtn" style="font-size:11px">Later</button>
+        </div>
+      </div>
       <button class="sb-btn" id="quickChatOpenBtn" style="justify-content:space-between">
         <span style="display:flex;align-items:center;gap:8px"><svg class="ic" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Quick Chat</span>
         <span class="kbd">⌥Space</span>
@@ -4123,6 +4315,7 @@
       <section id="view-chat" class="view active">
         <div class="chat-split">
           <div class="chat-col is-empty" id="chatCol">
+            <div class="hero-scene-layer" id="heroSceneLayer" aria-hidden="true"></div>
             <!-- Optional subtle provider/status alert banner (matches screenshot style) -->
             <div class="notice-banner" id="noticeBanner">
               <svg class="ic" style="color:var(--amber);margin-top:2px" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
@@ -4180,6 +4373,14 @@
               <div class="task-bar" id="taskBar">
                 <div class="task-bar-hdr"><span>Task Checklist</span><span id="taskProgress">0/0</span></div>
                 <div id="taskItems"></div>
+              </div>
+              <div class="workbar" id="workbar" role="status" aria-live="polite">
+                <div class="workbar-left">
+                  <span class="wbm" id="workbarMasc"></span>
+                  <span class="workbar-txt" id="workbarText">Working…</span>
+                  <span class="workbar-elapsed" id="workbarElapsed">0s</span>
+                </div>
+                <span class="workbar-hint">Esc to stop</span>
               </div>
               <div class="queue-bubbles" id="queueBubbles" aria-live="polite">
                 <div class="queue-bubbles-hdr" id="queueBubblesHdr" style="display:none">
@@ -6028,6 +6229,17 @@
               <div class="mascot-picker-grid" id="stMascotGrid" role="radiogroup" aria-label="Mascot picker"></div>
             </div>
 
+            <div class="st-sec-title">Ambient Scene</div>
+            <div class="st-group">
+              <div class="st-row" style="border-bottom:1px solid var(--border)">
+                <div class="st-row-col">
+                  <div class="st-row-title">Home Backdrop</div>
+                  <div class="st-row-desc">Let your mascot double as the glowing sun or orbital companion on the home screen.</div>
+                </div>
+              </div>
+              <div class="scene-swatch-grid" id="stSceneSwatches" role="radiogroup" aria-label="Ambient scene picker"></div>
+            </div>
+
             <div class="st-sec-title">Dark Theme</div>
             <div class="st-group">
               <div class="st-row">
@@ -6135,7 +6347,7 @@
           <!-- TAB 5: ABOUT -->
           <div class="st-tab" id="stTab-about">
             <div class="st-about-hero">
-              <div class="st-about-icon">
+              <div class="st-about-icon" id="abtLogo">
                 <img id="stAboutLogoImg" src="/logo.png" alt="LightCode⁴" />
               </div>
               <h2 class="st-about-title">LightCode<sup>4</sup></h2>
@@ -9130,29 +9342,215 @@ function getCustomMascotDataUrl() {
     return "";
   }
 }
-function getActiveMascotHtml() {
+const AMBIENT_SCENE_KEY = "lightcode4-ambient-scene";
+const AMBIENT_SCENES = [
+  { id: "minimal", label: "Minimal", hasMascot: false },
+  { id: "daybreak", label: "Daybreak", hasMascot: true },
+  { id: "orbit", label: "Orbit", hasMascot: true },
+  { id: "horizon", label: "Horizon", hasMascot: true },
+];
+
+function getActiveAmbientScene() {
+  try {
+    return localStorage.getItem(AMBIENT_SCENE_KEY) || "daybreak";
+  } catch {
+    return "daybreak";
+  }
+}
+
+function getActiveMascotHtml(opts = {}) {
   const id = getActiveMascotId();
   if (id === "none") return "";
+  if (id === "pixel") return buildPixelMascotSvg(Boolean(opts.working));
   if (id === "custom") {
     const dataUrl = getCustomMascotDataUrl();
     if (dataUrl) return '<img class="lc-mascot-custom-img" src="' + esc(dataUrl) + '" alt="Custom mascot" />';
   }
   const found = MASCOT_CATALOG.find(m => m.id === id);
-  return (found || MASCOT_CATALOG[0]).svg;
+  const svg = (found || MASCOT_CATALOG[0]).svg;
+  return opts.working ? svg.replace('class="lc-mascot-svg"', 'class="lc-mascot-svg work"') : svg;
 }
+
+function sceneHTML(sceneId) {
+  const mHtml = getActiveMascotHtml();
+  if (sceneId === "daybreak") {
+    return '<div class="scene-glow"></div>' +
+      (mHtml ? '<div class="scene-sun-masc">' + mHtml + '</div>' : '');
+  }
+  if (sceneId === "orbit") {
+    return '<div class="scene-glow"></div>' +
+      '<div class="scene-orbit-ring"><span class="scene-orbit-dot"></span></div>' +
+      (mHtml ? '<div class="scene-sun-masc">' + mHtml + '</div>' : '');
+  }
+  if (sceneId === "horizon") {
+    return '<div class="scene-glow"></div>' +
+      (mHtml ? '<div class="scene-sun-masc" style="top:54%">' + mHtml + '</div>' : '') +
+      '<div class="scene-horizon-band"></div>';
+  }
+  return "";
+}
+
+function renderAmbientScene() {
+  const layer = document.getElementById("heroSceneLayer");
+  if (!layer) return;
+  const sc = getActiveAmbientScene();
+  const isHidden = getActiveMascotId() === "none";
+  if (sc === "minimal" || isHidden) {
+    layer.classList.remove("active");
+    layer.innerHTML = "";
+  } else {
+    layer.innerHTML = sceneHTML(sc);
+    layer.classList.add("active");
+  }
+}
+
+function renderSceneSwatches() {
+  const wrap = document.getElementById("stSceneSwatches");
+  if (!wrap) return;
+  const activeSc = getActiveAmbientScene();
+  const miniMasc = getActiveMascotHtml() || MASCOT_PIXEL_SVG;
+  wrap.innerHTML = AMBIENT_SCENES.map(s =>
+    '<button type="button" class="scene-swatch' + (activeSc === s.id ? " active" : "") + '" data-scene="' + esc(s.id) + '" role="radio" aria-checked="' + String(activeSc === s.id) + '">' +
+      '<span class="scene-swatch-box sc-' + esc(s.id) + '">' +
+        (s.hasMascot ? '<span class="scene-swatch-mini">' + miniMasc + '</span>' : '<span style="font-size:10px;color:var(--text-3)">Clean</span>') +
+      '</span>' +
+      '<span>' + esc(s.label) + '</span>' +
+    '</button>'
+  ).join("");
+  wrap.querySelectorAll("[data-scene]").forEach(btn => {
+    btn.onclick = () => window.setAmbientScene(btn.getAttribute("data-scene"));
+  });
+}
+
+window.setAmbientScene = (sceneId, skipSettingsSync = false) => {
+  const valid = AMBIENT_SCENES.some(s => s.id === sceneId) ? sceneId : "daybreak";
+  try { localStorage.setItem(AMBIENT_SCENE_KEY, valid); } catch {}
+  if (!skipSettingsSync && typeof window.updateAppSetting === "function") {
+    window.updateAppSetting("ambientScene", valid);
+  }
+  renderAmbientScene();
+  renderSceneSwatches();
+};
+
+/* 2. Working Bar Controller (Normal working · .lost desaturated · .back excited bounce) */
+let workbarTimer = null;
+let workbarStartedAt = 0;
+let workbarState = "idle";
+let workbarHideTimer = null;
+
+window.showWorkingBar = (mode, customText) => {
+  const bar = document.getElementById("workbar");
+  const masc = document.getElementById("workbarMasc");
+  const txt = document.getElementById("workbarText");
+  const elEl = document.getElementById("workbarElapsed");
+  if (!bar) return;
+  clearTimeout(workbarHideTimer);
+  if (mode === "idle") {
+    clearInterval(workbarTimer);
+    workbarTimer = null;
+    workbarState = "idle";
+    bar.classList.remove("visible", "lost", "back");
+    return;
+  }
+  if (masc && !masc.innerHTML) masc.innerHTML = getActiveMascotHtml({ working: true });
+  bar.classList.add("visible");
+  bar.classList.toggle("lost", mode === "lost");
+  bar.classList.toggle("back", mode === "back");
+  if (mode === "working") {
+    if (workbarState === "idle") workbarStartedAt = Date.now();
+    workbarState = "working";
+    if (txt) txt.textContent = customText || "Working…";
+    if (!workbarTimer) {
+      workbarTimer = setInterval(() => {
+        if (elEl && workbarStartedAt) {
+          elEl.textContent = Math.max(0, Math.round((Date.now() - workbarStartedAt) / 1000)) + "s";
+        }
+      }, 1000);
+    }
+    if (elEl) elEl.textContent = Math.max(0, Math.round((Date.now() - workbarStartedAt) / 1000)) + "s";
+  } else if (mode === "lost") {
+    workbarState = "lost";
+    if (txt) txt.textContent = customText || "Connection lost — reconnecting…";
+  } else if (mode === "back") {
+    workbarState = "back";
+    clearInterval(workbarTimer);
+    workbarTimer = null;
+    if (txt) txt.textContent = customText || "Done!";
+    workbarHideTimer = setTimeout(() => {
+      if (workbarState === "back") window.showWorkingBar("idle");
+    }, 1150);
+  }
+};
+
+window.addEventListener("offline", () => {
+  if (workbarState === "working") window.showWorkingBar("lost", "Offline — waiting for connection…");
+});
+window.addEventListener("online", () => {
+  if (workbarState === "lost") window.showWorkingBar("working", "Back online · working…");
+});
+
+/* 3. Collapsible Update Ready Pill in Sidebar Footer */
+window.showUpdateReadyPill = (info = {}) => {
+  const pill = document.getElementById("sbUpdatePill");
+  const masc = document.getElementById("banMasc");
+  const title = document.getElementById("sbUpdateTitle");
+  const link = document.getElementById("sbUpdateInstallBtn");
+  if (!pill) return;
+  if (masc) masc.innerHTML = getActiveMascotHtml() || MASCOT_PIXEL_SVG;
+  if (title) title.textContent = info.version ? ("Update ready · " + info.version) : "Update ready";
+  if (link && info.url) link.href = info.url;
+  pill.classList.add("visible");
+};
+document.getElementById("sbUpdateHead")?.addEventListener("click", () => {
+  document.getElementById("sbUpdatePill")?.classList.toggle("expanded");
+});
+document.getElementById("sbUpdateLaterBtn")?.addEventListener("click", () => {
+  const pill = document.getElementById("sbUpdatePill");
+  if (pill) { pill.classList.remove("visible", "expanded"); }
+});
 
 window.applyActiveMascot = () => {
   const id = getActiveMascotId();
   const isHidden = id === "none";
   document.body.classList.toggle("mascot-hidden", isHidden);
   const html = getActiveMascotHtml();
+  const workHtml = getActiveMascotHtml({ working: true });
+
+  // 1. Home greeting & composer perch
   const compSvg = document.getElementById("composerMascotSvg");
   if (compSvg) compSvg.innerHTML = html;
   document.querySelectorAll(".lc-mascot-perch, .lc-mascot-inline").forEach(el => {
     el.innerHTML = html;
   });
+
+  // 2. Working bar
+  const wbMasc = document.getElementById("workbarMasc");
+  if (wbMasc) wbMasc.innerHTML = workHtml;
+
+  // 3. Update pill
+  const banMasc = document.getElementById("banMasc");
+  if (banMasc) banMasc.innerHTML = html || MASCOT_PIXEL_SVG;
+
+  // 4. About dialog logo (84x76)
+  const abtLogo = document.getElementById("abtLogo");
+  if (abtLogo) {
+    if (!isHidden && html && !(typeof customUploadedLogoUrl !== "undefined" && customUploadedLogoUrl)) {
+      abtLogo.classList.add("has-mascot");
+      abtLogo.innerHTML = '<div class="abt-mascot-slot">' + html + '</div>';
+    } else {
+      abtLogo.classList.remove("has-mascot");
+      const src = (typeof customUploadedLogoUrl !== "undefined" && customUploadedLogoUrl) ? customUploadedLogoUrl : "/logo.png";
+      abtLogo.innerHTML = '<img id="stAboutLogoImg" src="' + esc(src) + '" alt="LightCode⁴" />';
+    }
+  }
+
+  // Welcome slot
   const welSlot = document.getElementById("welMascotSlot");
   if (welSlot) welSlot.innerHTML = html || LIGHTCODE_MASCOT_SVG;
+
+  // 5 & 6. Ambient scene + scene-picker swatches + mascot grid
+  renderAmbientScene();
+  renderSceneSwatches();
   renderMascotPickerGrid();
 };
 
@@ -9390,7 +9788,7 @@ function renderActiveThread() {
     const hf = document.getElementById("heroFolderName");
     if (hf) hf.onclick = openWsModal;
     syncMascotWorkingState();
-  if (window.syncComposerActionBtn) window.syncComposerActionBtn();
+    if (window.syncComposerActionBtn) window.syncComposerActionBtn();
   } else {
     inner.innerHTML = "";
     tab.messages.forEach((m, idx) => {
@@ -10756,6 +11154,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     }
   };
   syncMascotWorkingState();
+  window.showWorkingBar && window.showWorkingBar("working", "Working…");
   if (window.syncComposerActionBtn) window.syncComposerActionBtn();
   scrollChatToLatest(true);
 
@@ -10835,6 +11234,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
             if (lbl) lbl.textContent = ev.matched && ev.skillName ? ev.skillName : "Skills";
           }
         } else if (ev.type === "retry_scheduled") {
+          window.showWorkingBar && window.showWorkingBar("lost", "Connection lost — reconnecting…");
           clearRetryBanner();
           const rb = document.createElement("div");
           rb.className = "retry-banner live-retry-banner";
@@ -10851,6 +11251,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
           }, 1000);
           sc.scrollTop = sc.scrollHeight;
         } else if (ev.type === "text_delta") {
+          if (workbarState === "lost") window.showWorkingBar("working", "Back online · working…");
           clearRetryBanner();
           if (ev.text) ensureTurnEl();
           if (proseEl) {
@@ -11009,6 +11410,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     clearWaitBubble();
     tab.streaming = false;
     syncMascotWorkingState();
+    window.showWorkingBar && window.showWorkingBar(runHadError ? "idle" : "back", "Done!");
     syncOverviewRealtime();
     if (window.syncComposerActionBtn) window.syncComposerActionBtn();
     updateJumpBottomBtn();
@@ -16587,6 +16989,7 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
     browserDeniedUrls: [],
     conversationSteps: "default",
     mascotId: localStorage.getItem("lightcode4-mascot-id") || "lux",
+    ambientScene: localStorage.getItem("lightcode4-ambient-scene") || "daybreak",
     themeMode: localStorage.getItem("lightcode4-theme") || "light",
     contrast: "default",
     fontFamily: "system",
@@ -16758,6 +17161,9 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
     // Appearance
     if (appSettings.mascotId && appSettings.mascotId !== getActiveMascotId()) {
       try { localStorage.setItem(MASCOT_ID_KEY, appSettings.mascotId); } catch {}
+    }
+    if (appSettings.ambientScene && appSettings.ambientScene !== getActiveAmbientScene()) {
+      try { localStorage.setItem(AMBIENT_SCENE_KEY, appSettings.ambientScene); } catch {}
     }
     window.applyActiveMascot && window.applyActiveMascot();
     setSegActive("stStepsSeg", appSettings.conversationSteps || "default");
@@ -17215,6 +17621,10 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
           relLink.href = r.releaseUrl || "https://github.com/lightcode4/incredible-harness/tree/lightcode4";
           relLink.style.display = "inline";
         }
+        window.showUpdateReadyPill && window.showUpdateReadyPill({
+          version: r.remoteCommit || "",
+          url: r.releaseUrl || "https://github.com/lightcode4/incredible-harness/releases",
+        });
       }
       syncSettingsUi();
       persistAppSettings();
