@@ -6248,6 +6248,7 @@
                 </div>
                 <select class="st-select" id="stDarkPresetSelect">
                   <option value="daybreak-dusk">Daybreak Dusk</option>
+                  <option value="natural-charcoal">Natural Charcoal</option>
                   <option value="default-dark">Default Dark</option>
                   <option value="obsidian-slate">Obsidian Slate</option>
                   <option value="nordic-night">Nordic Night</option>
@@ -16960,11 +16961,12 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
 (function initLightCodeSettingsModule() {
   const STORAGE_KEY = "lightcode4-app-settings";
   const DARK_PRESETS = {
-    "daybreak-dusk": { bg: "#14110C", fg: "#F5EFDF", accent: "#DFBD69" },
-    "default-dark":  { bg: "#070708", fg: "#FFFFFF", accent: "#2F71E3" },
-    "obsidian-slate":{ bg: "#0F1117", fg: "#E6EDF3", accent: "#58A6FF" },
-    "nordic-night":  { bg: "#141923", fg: "#ECEFF4", accent: "#88C0D0" },
-    "emerald-noir":  { bg: "#09110E", fg: "#ECFDF5", accent: "#34D399" },
+    "daybreak-dusk":    { bg: "#14110C", fg: "#F5EFDF", accent: "#DFBD69" },
+    "natural-charcoal": { bg: "#1C1C1E", fg: "#EAEAE8", accent: "#C89B6E" },
+    "default-dark":     { bg: "#070708", fg: "#FFFFFF", accent: "#2F71E3" },
+    "obsidian-slate":   { bg: "#0F1117", fg: "#E6EDF3", accent: "#58A6FF" },
+    "nordic-night":     { bg: "#141923", fg: "#ECEFF4", accent: "#88C0D0" },
+    "emerald-noir":     { bg: "#09110E", fg: "#ECFDF5", accent: "#34D399" },
   };
   const FONT_STACKS = {
     "system":      '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif',
