@@ -111,20 +111,21 @@
   svg.ic { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
   svg.ic-sm { width: 13px; height: 13px; }
 
-  /* ── Left Sidebar ──────────────────────────────────────── */
+  /* ── Left Sidebar (280px rail, slides fully off when collapsed) ── */
   .sidebar {
-    width: 236px;
+    width: 280px;
     flex-shrink: 0;
     background: var(--sidebar);
     border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    padding: 10px 10px 12px;
+    padding: 14px 10px 10px;
     gap: 8px;
-    transition: margin-left 0.22s var(--ease);
+    min-height: 0;
+    transition: margin-left 0.2s var(--ease);
     overflow: hidden;
   }
-  .sidebar.collapsed { margin-left: -236px; border-right: none; }
+  .sidebar.collapsed { margin-left: -280px; border-right: none; }
   .sb-peek-pin { display: none; }
   @media (hover: hover) {
     .sidebar.collapsed.peek {
@@ -132,8 +133,8 @@
       left: 0;
       top: 0;
       bottom: 0;
-      width: 236px;
-      padding: 10px 10px 12px;
+      width: 280px;
+      padding: 14px 10px 10px;
       margin-left: 0;
       z-index: 40;
       border-right: 1px solid var(--border-strong);
@@ -499,10 +500,10 @@
     position: relative;
   }
 
-  /* Quiet Dismissible Status Strip (no heavy pill clutter) */
+  /* Quiet Dismissible Status Strip (aligned to 760px column measure) */
   .notice-banner {
-    max-width: 680px;
-    width: calc(100% - 48px);
+    max-width: 716px;
+    width: calc(100% - 44px);
     margin: 12px auto 0;
     padding: 9px 12px;
     border-radius: 10px;
@@ -552,19 +553,20 @@
   .sb-sec-link:hover { color: var(--text); background: var(--hover); }
   .sb-sec-link.active { color: var(--accent); background: var(--accent-soft); }
 
-  /* Scrollable Thread Area */
+  /* Scrollable Thread Area — 760px centered editorial measure */
   .chat-scroll {
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 20px 24px 12px;
+    padding: 20px 0 12px;
     display: flex;
     flex-direction: column;
   }
   .chat-inner {
     width: 100%;
-    max-width: 720px;
+    max-width: 760px;
     margin: 0 auto;
+    padding: 0 22px;
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -834,21 +836,24 @@
   }
   .wel-prov-btn:hover, .wel-prov-btn.selected { border-color: var(--accent); background: var(--accent-soft); }
 
-  /* Composer + Tucked-under Sub-tray (Measured 22px Rounded Box + Ambient Slate Halo) */
+  /* Composer + Tucked-under Sub-tray (tracks the 760px column measure) */
   .composer-dock {
     width: 100%;
-    max-width: 780px;
+    max-width: 760px;
     margin: 0 auto;
-    padding: 0 24px 18px;
+    padding: 0 22px 18px;
+    box-sizing: border-box;
   }
   .chat-col.is-empty .composer-dock { padding-bottom: 14vh; }
 
-  /* Live Pinned Task Checklist above Composer */
+  /* Live Pinned Task Checklist above Composer (same 760px measure) */
   .task-bar {
     display: none;
+    width: 100%;
+    max-width: 760px;
     margin-bottom: 10px;
     padding: 10px 14px;
-    border-radius: 12px;
+    border-radius: 14px;
     background: var(--surface);
     border: 1px solid var(--border);
   }
@@ -1463,11 +1468,12 @@
     word-break: break-word;
     white-space: pre-wrap;
   }
-  .code-block { margin: 10px 0; border-radius: 10px; overflow: hidden; background: var(--code-bg); border: 1px solid var(--border); color: #e5e5e5; }
+  .code-block { max-width: 100%; margin: 10px 0; border-radius: 10px; overflow: hidden; background: var(--code-bg); border: 1px solid var(--border); color: #e5e5e5; }
   .code-hdr { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; border-bottom: 1px solid rgba(255,255,255,0.07); font-family: var(--mono); font-size: 11px; color: #888; }
   .code-btn { background: transparent; border: 1px solid rgba(255,255,255,0.14); color: #ccc; border-radius: 6px; padding: 2px 8px; font-size: 10.5px; cursor: pointer; }
   .code-btn:hover { border-color: var(--accent); color: var(--accent); }
   .code-block pre { margin: 0; padding: 12px 14px; overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.52; }
+  .prose table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 
   details.step {
     border: none;
