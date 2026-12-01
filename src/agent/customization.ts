@@ -2,7 +2,11 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadHydratedContextSummary } from "./folder-import.ts";
 import { buildSkillSystemPromptBlock } from "./skill-router.ts";
-import { buildProgressiveSkillPromptSection, discoverSkillIndex } from "./skills-loader.ts";
+import {
+  buildProgressiveSkillPromptSection,
+  discoverSkillIndex,
+  isSkillAllowedByScope,
+} from "./skills-loader.ts";
 import type { ToolDefinition } from "./types.ts";
 
 export interface SkillEntry {
@@ -299,9 +303,19 @@ export function createMemoryTools(store: MemoryStore): ToolDefinition[] {
  * Builds an enriched system prompt incorporating workspace rules, available skills,
  * and recent persistent memories.
  */
+export interface EnrichedPromptOptions {
+  /** When non-empty, hard-filters the Level-1 skill index strictly to these skill names/slugs for this turn. */
+  allowedSkills?: string[];
+  /** When true, omits persistent workspace memory from the system prompt for a clean-room turn. */
+  skipMemory?: boolean;
+  /** Whether to scan global skill directories (~/.harness/skills, ~/.agents/skills, ~/.claude/skills). */
+  includeGlobalSkills?: boolean;
+}
+
 export async function buildEnrichedSystemPrompt(
   basePrompt: string,
   workspaceDir: string,
+  options?: EnrichedPromptOptions,
 ): Promise<{
   systemPrompt: string;
   rules: RuleEntry[];
@@ -311,12 +325,20 @@ export async function buildEnrichedSystemPrompt(
   const memStore = new MemoryStore(workspaceDir);
   const [rules, skillIndex, memories, hydratedSummary] = await Promise.all([
     loadWorkspaceRules(workspaceDir),
-    discoverSkillIndex(workspaceDir, { includeGlobal: true }),
-    memStore.list(),
+    discoverSkillIndex(workspaceDir, { includeGlobal: options?.includeGlobalSkills ?? true }),
+    options?.skipMemory ? Promise.resolve([] as MemoryItem[]) : memStore.list(),
     loadHydratedContextSummary(workspaceDir),
   ]);
+  const allowedSkills =
+    Array.isArray(options?.allowedSkills) && options.allowedSkills.length > 0
+      ? options.allowedSkills.map((s) => s.trim()).filter(Boolean)
+      : undefined;
+  const scopedIndexSkills = allowedSkills
+    ? skillIndex.skills.filter((s) => isSkillAllowedByScope(s, allowedSkills))
+    : skillIndex.skills;
+
   // Lightweight Level-1 SkillEntry projection (body intentionally omitted until Level 2 expand_skill)
-  const skills: SkillEntry[] = skillIndex.skills.map((s) => ({
+  const skills: SkillEntry[] = scopedIndexSkills.map((s) => ({
     name: s.name,
     description: s.description,
     path: s.skillPath,
@@ -336,9 +358,9 @@ export async function buildEnrichedSystemPrompt(
     );
   }
 
-  if (skillIndex.skills.length > 0) {
+  if (scopedIndexSkills.length > 0) {
     sections.push("\n" + buildSkillSystemPromptBlock());
-    sections.push("\n" + buildProgressiveSkillPromptSection(skillIndex.skills));
+    sections.push("\n" + buildProgressiveSkillPromptSection(scopedIndexSkills));
   } else {
     sections.push("\n" + buildSkillSystemPromptBlock());
   }

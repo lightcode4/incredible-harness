@@ -2897,6 +2897,30 @@
   .tt-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .tt-row code { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tt-meta { color: var(--text-3); font-size: 10.5px; flex-shrink: 0; }
+
+  /* #13 Pop-out Session Window Mode */
+  .popout-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    height: 40px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-soft);
+    flex-shrink: 0;
+  }
+  body.is-popout .popout-bar { display: flex; }
+  body.is-popout .sidebar,
+  body.is-popout .tabbar,
+  body.is-popout #floatingOverview { display: none !important; }
+  body.is-popout .app { grid-template-columns: 1fr !important; }
+  body.is-popout .chat-inner { max-width: 100%; padding-left: 16px; padding-right: 16px; }
+  body.is-popout .composer-wrap { padding-left: 12px; padding-right: 12px; }
+  .popout-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  .popout-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); }
+  .popout-title { font-size: 12.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .popout-sync { font-size: 11px; color: var(--text-3); flex-shrink: 0; }
   .chat-find { display: none; padding: 7px 14px; background: var(--surface); border-bottom: 1px solid var(--border); align-items: center; gap: 8px; font-size: 12px; }
   .chat-find.open { display: flex; }
   mark.find-hit { background: rgba(229, 160, 68, 0.35); color: var(--text); border-radius: 3px; padding: 0 2px; }
@@ -3919,6 +3943,10 @@
                 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
                 <span>Run overview</span>
               </button>
+              <button type="button" role="menuitem" id="utilPopout">
+                <svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                <span>Pop out session</span>
+              </button>
               <button type="button" role="menuitem" id="utilHelp">
                 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/></svg>
                 <span>Help &amp; shortcuts</span>
@@ -3937,6 +3965,17 @@
             </div>
           </span>
         </div>
+      </div>
+    </div>
+
+    <div class="popout-bar" id="popoutBar">
+      <div class="popout-left">
+        <span class="popout-dot" title="Synced with workspace session"></span>
+        <span class="popout-title" id="popoutTitle">LightCode⁴ Session</span>
+        <span class="popout-sync" id="popoutSyncStatus">Live</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
+        <button type="button" class="inline-link-btn accent" id="popoutFullBtn" style="font-size:11.5px">Open full window</button>
       </div>
     </div>
 
@@ -7265,6 +7304,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeUtilMenu();
 });
 document.getElementById("utilInspector")?.addEventListener("click", () => { closeUtilMenu(); toggleOverview(); });
+document.getElementById("utilPopout")?.addEventListener("click", () => { closeUtilMenu(); window.openSessionPopout(state.activeTabId); });
 document.getElementById("utilHelp")?.addEventListener("click", () => {
   closeUtilMenu();
   document.getElementById("helpBg")?.classList.add("open");
@@ -17069,6 +17109,10 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
 })();
 
 /* Boot */
+const _bootParams = new URLSearchParams(location.search);
+const IS_POPOUT_WIN = location.pathname === "/popout" || _bootParams.get("popout") === "1";
+const BOOT_SESSION_ID = (_bootParams.get("session") || "").trim();
+
 applyWorkspaceMode(state.workspaceMode);
 window.hydrateAppSettingsFromServer && window.hydrateAppSettingsFromServer();
 window.checkCrashRecovery && window.checkCrashRecovery();
@@ -17084,10 +17128,56 @@ loadTeam().then(() => {
 });
 loadModels().then(() => {
   const hasAnyKey = apiProvidersCache.some(p => p.hasKey);
-  if (!localStorage.getItem("lightcode4-welcomed-v1") && !hasAnyKey) {
+  if (!IS_POPOUT_WIN && !localStorage.getItem("lightcode4-welcomed-v1") && !hasAnyKey) {
     openWelcomeWizard();
   }
 });
+
+if (BOOT_SESSION_ID) {
+  window.openSavedInTab(BOOT_SESSION_ID).catch(() => {});
+}
+
+if (IS_POPOUT_WIN) {
+  document.body.classList.add("is-popout");
+  const titleEl = document.getElementById("popoutTitle");
+  const syncEl = document.getElementById("popoutSyncStatus");
+  const fullBtn = document.getElementById("popoutFullBtn");
+  if (fullBtn) {
+    fullBtn.onclick = () => {
+      const sid = activeTab()?.id || BOOT_SESSION_ID;
+      window.open(sid ? ("/?session=" + encodeURIComponent(sid)) : "/", "_blank");
+    };
+  }
+  let lastSyncSig = "";
+  const syncPopoutSession = async () => {
+    const tab = activeTab();
+    const sid = BOOT_SESSION_ID || tab?.id;
+    if (!sid || !tab || tab.streaming) return;
+    try {
+      const d = await fetch("/api/sessions/" + encodeURIComponent(sid)).then(r => r.json());
+      const msgs = Array.isArray(d.messages) ? d.messages : [];
+      const sig = msgs.length + ":" + (msgs[msgs.length - 1]?.content?.length || 0);
+      const tTitle = (d.meta?.title || msgs.find(m => m.role === "user")?.content?.slice(0, 36) || sid);
+      if (titleEl) titleEl.textContent = tTitle;
+      document.title = tTitle + " · LightCode⁴";
+      if (sig !== lastSyncSig && msgs.length > 0) {
+        lastSyncSig = sig;
+        tab.title = tTitle;
+        tab.messages = msgs.map(m => ({
+          role: m.role,
+          content: m.content || "",
+          toolName: m.toolName,
+          isError: m.isError,
+        }));
+        tab.inputTokens = d.estimatedTokens || tab.inputTokens;
+        renderActiveThread();
+        if (syncEl) syncEl.textContent = "Synced " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      }
+    } catch {}
+  };
+  setTimeout(syncPopoutSession, 450);
+  setInterval(syncPopoutSession, 2500);
+}
 </script>
 </body>
 </html>

@@ -3168,6 +3168,57 @@ export async function runAllTests(filter?: string): Promise<number> {
         },
       );
     });
+
+    test("Per-turn context scoping hard-filters Level-1 prompt skills & restricts expand_skill / search_skills", async () => {
+      await withTempWorkspace(
+        {
+          ".harness/skills/alpha-skill/SKILL.md": [
+            "---",
+            "name: alpha-skill",
+            "description: Alpha analytical playbook for financial tables.",
+            "---",
+            "# Alpha Skill",
+            "Run step A then step B.",
+          ].join("\n"),
+          ".harness/skills/beta-skill/SKILL.md": [
+            "---",
+            "name: beta-skill",
+            "description: Beta deployment playbook for Kubernetes clusters.",
+            "---",
+            "# Beta Skill",
+            "Deploy manifests cleanly.",
+          ].join("\n"),
+        },
+        async (dir) => {
+          // 1. Hard-filtered prompt includes ONLY alpha-skill and excludes beta-skill
+          const scoped = await buildEnrichedSystemPrompt("Base prompt.", dir, {
+            allowedSkills: ["alpha-skill"],
+            includeGlobalSkills: false,
+          });
+          expect(scoped.skills.map((s) => s.name)).toEqual(["alpha-skill"]);
+          expect(scoped.systemPrompt).toContain("alpha-skill");
+          expect(scoped.systemPrompt).not.toContain("beta-skill");
+
+          // 2. Scoped skill tools allow alpha-skill but block beta-skill in expand_skill & search_skills
+          const scopedTools = new ToolRegistry().registerAll(
+            createSkillTools({ includeGlobal: false, allowedSkills: ["alpha-skill"] }),
+          );
+          const ctx = { workspaceDir: dir, sessionId: "scope-test", depth: 0, emit: () => {} };
+
+          const expandAlpha = await scopedTools.get("expand_skill")!.execute({ skill_name: "alpha-skill" }, ctx as never);
+          expect(expandAlpha.isError).not.toBe(true);
+          expect(expandAlpha.content).toContain("Run step A then step B.");
+
+          const expandBeta = await scopedTools.get("expand_skill")!.execute({ skill_name: "beta-skill" }, ctx as never);
+          expect(expandBeta.isError).toBe(true);
+          expect(expandBeta.content).toContain("outside this turn's scoped skills");
+
+          const searchBeta = await scopedTools.get("search_skills")!.execute({ query: "Kubernetes" }, ctx as never);
+          expect(searchBeta.content).toContain("No skills matched");
+          expect(searchBeta.content).not.toContain("beta-skill");
+        },
+      );
+    });
   });
 
   const summary = await th.run({ filter });

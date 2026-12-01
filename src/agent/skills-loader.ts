@@ -475,13 +475,48 @@ export async function runSkillScriptFile(
  *   - `read_skill_reference` (Level 3: load specific file from references/ on demand)
  *   - `run_skill_script` (Level 3: execute deterministic script in scripts/)
  */
+function normalizeSkillKey(name: string): string {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+export function isSkillAllowedByScope(
+  skill: { name: string; slug?: string },
+  allowedSkills?: string[],
+): boolean {
+  if (!allowedSkills || allowedSkills.length === 0) return true;
+  const allowSet = new Set(allowedSkills.map(normalizeSkillKey).filter(Boolean));
+  if (allowSet.size === 0) return true;
+  const nameKey = normalizeSkillKey(skill.name);
+  const slugKey = skill.slug ? normalizeSkillKey(skill.slug) : "";
+  return allowSet.has(nameKey) || (Boolean(slugKey) && allowSet.has(slugKey));
+}
+
 export function createSkillTools(
-  options?: { includeGlobal?: boolean; homeDir?: string },
+  options?: { includeGlobal?: boolean; homeDir?: string; allowedSkills?: string[] },
 ): ToolDefinition[] {
+  const allowedList =
+    Array.isArray(options?.allowedSkills) && options.allowedSkills.length > 0
+      ? options.allowedSkills.map((s) => s.trim()).filter(Boolean)
+      : undefined;
+
+  const checkScope = (requested: string): string | null => {
+    if (!allowedList || allowedList.length === 0) return null;
+    if (isSkillAllowedByScope({ name: requested, slug: requested }, allowedList)) return null;
+    return `Skill "${requested}" is outside this turn's scoped skills (${allowedList.join(", ")}).`;
+  };
+
   const executeExpand = async (args: { skill_name: string }, ctx: { workspaceDir: string }) => {
+    const scopeErr = checkScope(args.skill_name);
+    if (scopeErr) return { content: scopeErr, isError: true };
     const res = await expandSkill(ctx.workspaceDir, args.skill_name, options);
     if (!res.found || !res.skill) {
       return { content: res.error || `Skill "${args.skill_name}" not found.`, isError: true };
+    }
+    if (allowedList && !isSkillAllowedByScope(res.skill, allowedList)) {
+      return {
+        content: `Skill "${res.skill.name}" is outside this turn's scoped skills (${allowedList.join(", ")}).`,
+        isError: true,
+      };
     }
     const refSection = res.references.length
       ? `\n\n### Level-3 References Available (load via \`read_skill_reference\` only if needed)\n${res.references.map((r) => `- \`${r.name}\` (${r.bytes} bytes)`).join("\n")}`
@@ -544,6 +579,8 @@ export function createSkillTools(
       required: ["skill_name", "reference_file"],
     },
     async execute(args, ctx) {
+      const scopeErr = checkScope(args.skill_name);
+      if (scopeErr) return { content: scopeErr, isError: true };
       const r = await readSkillReferenceFile(ctx.workspaceDir, args.skill_name, args.reference_file, options);
       if (!r.ok) return { content: r.error || "Failed to read reference file.", isError: true };
       return { content: `# Reference: ${args.skill_name}/references/${args.reference_file}\n\n${r.content}` };
@@ -569,6 +606,8 @@ export function createSkillTools(
       required: ["skill_name", "script_name"],
     },
     async execute(args, ctx) {
+      const scopeErr = checkScope(args.skill_name);
+      if (scopeErr) return { content: scopeErr, isError: true };
       const r = await runSkillScriptFile(
         ctx.workspaceDir,
         args.skill_name,
@@ -605,9 +644,12 @@ export function createSkillTools(
     },
     async execute(args, ctx) {
       const idx = await discoverSkillIndex(ctx.workspaceDir, options);
+      const pool = allowedList
+        ? idx.skills.filter((s) => isSkillAllowedByScope(s, allowedList))
+        : idx.skills;
       const terms = args.query.toLowerCase().split(/\s+/).filter(Boolean);
       const maxRes = Math.min(30, Math.max(1, Number(args.limit) || 12));
-      const scored = idx.skills
+      const scored = pool
         .map((s) => {
           const hay = `${s.name} ${s.description}`.toLowerCase();
           let score = 0;
@@ -623,11 +665,11 @@ export function createSkillTools(
         .slice(0, maxRes);
 
       if (scored.length === 0) {
-        return { content: `No skills matched "${args.query}" across ${idx.skills.length} indexed skills.` };
+        return { content: `No skills matched "${args.query}" across ${pool.length} indexed skills.` };
       }
       return {
         content: [
-          `Found ${scored.length} matching skill(s) out of ${idx.skills.length} indexed (call \`expand_skill\` to activate):`,
+          `Found ${scored.length} matching skill(s) out of ${pool.length} indexed (call \`expand_skill\` to activate):`,
           ...scored.map(({ s }) => `- **${s.name}** (${s.sourceRoot}): ${s.description.slice(0, 180)}`),
         ].join("\n"),
       };

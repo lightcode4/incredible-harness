@@ -944,7 +944,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     };
 
     try {
-      if (req.method === "GET" && url.pathname === "/") {
+      if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/popout")) {
         const htmlBuf = await readFirstExisting([
           path.join(resourcesRoot, "ui", "dashboard.html"),
           path.join(resourcesRoot, "src", "ui", "dashboard.html"),
@@ -4972,10 +4972,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             }
           }
 
+          const pinnedSkillIds = Array.isArray(body.attachedSkills)
+            ? body.attachedSkills.map((s) => String(s).trim()).filter(Boolean).slice(0, 8)
+            : [];
+          const scopedSkillOpts = pinnedSkillIds.length > 0 ? { allowedSkills: pinnedSkillIds } : undefined;
+
           const taskTracker = new TaskTracker();
           const tools = new ToolRegistry()
             .registerAll(createMemoryTools(memoryStore))
-            .registerAll(createSkillTools())
+            .registerAll(createSkillTools(scopedSkillOpts))
             .registerAll(createReminderTools(reminderStore))
             .registerAll(createClaudeAppTools())
             .registerAll(createRichMediaTools())
@@ -5061,9 +5066,6 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             : "";
 
           let attachedSkillsAddendum = "";
-          const pinnedSkillIds = Array.isArray(body.attachedSkills)
-            ? body.attachedSkills.map((s) => String(s).trim()).filter(Boolean).slice(0, 8)
-            : [];
           if (pinnedSkillIds.length > 0) {
             const expandedBlocks: string[] = [];
             for (const sid of pinnedSkillIds) {
@@ -5075,7 +5077,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               }
             }
             attachedSkillsAddendum =
-              `\n\n## USER-ATTACHED SKILLS FOR THIS MESSAGE\nThe user explicitly attached the following skill(s) for this turn. Prioritize and follow their workflows:\n\n${expandedBlocks.join("\n\n")}`;
+              `\n\n## USER-ATTACHED SKILLS FOR THIS MESSAGE (STRICT PER-TURN SCOPE)\nThe user explicitly scoped this turn to ONLY the attached skill(s) below. Unattached skills have been excluded from this turn:\n\n${expandedBlocks.join("\n\n")}`;
           }
 
           const variantAddendum = body.variantHint
@@ -5085,6 +5087,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const enriched = await buildEnrichedSystemPrompt(
             basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + guardAddendum + attachedSkillsAddendum + variantAddendum,
             sessionWorkspaceDir,
+            scopedSkillOpts,
           );
 
           const sessionCrashMemory =
