@@ -9771,15 +9771,8 @@ function renderTasks(tasks) {
   const isBusy = inProg > 0 || (Boolean(state.running) && total > 0 && done < total);
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
 
-  if (!total) {
-    bar.classList.remove("visible");
-  } else {
-    bar.classList.add("visible");
-    document.getElementById("taskProgress").textContent = "Done " + done + "/" + total;
-    document.getElementById("taskItems").innerHTML = list.map(t =>
-      '<div class="task-item ' + esc(t.status || "pending") + '"><span class="ov-task-ico">' + taskStatusIconHtml(t.status) + '</span><span>' + esc(t.title) + '</span></div>'
-    ).join("");
-  }
+  // Session Task Tracker lives exclusively in the floating Overview panel & orb chip
+  if (bar) bar.classList.remove("visible");
 
   const ovPill = document.getElementById("ovTaskProgress");
   const ovPillIcon = document.getElementById("ovTaskProgressIcon");
