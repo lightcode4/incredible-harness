@@ -24,6 +24,14 @@ import {
   InteractiveTerminal,
   LspManager,
   MemoryStore,
+  MemoryLedgerStore,
+  ChangeJournalStore,
+  PermissionAuditStore,
+  PlaybookStore,
+  RoutingStatsStore,
+  decideHybridRoute,
+  renderPlaybookTemplate,
+  searchCrossChatGrouped,
   MissionControlManager,
   MockProvider,
   OllamaProvider,
@@ -3216,6 +3224,152 @@ export async function runAllTests(filter?: string): Promise<number> {
           const searchBeta = await scopedTools.get("search_skills")!.execute({ query: "Kubernetes" }, ctx as never);
           expect(searchBeta.content).toContain("No skills matched");
           expect(searchBeta.content).not.toContain("beta-skill");
+        },
+      );
+    });
+
+    test("6 High-Moat Intelligence Features: Memory Ledger, Change Journal, Audit Trail, Playbooks, Local/Cloud Routing & Cross-Chat Rollup", async () => {
+      await withTempWorkspace(
+        {
+          "src/a.ts": "export const a = 1;\n",
+          "src/b.ts": "export const b = 2;\n",
+        },
+        async (dir) => {
+          // 1. Editable Fact-Level Memory Ledger + auto-extraction
+          const ledger = new MemoryLedgerStore(dir);
+          const extracted = await ledger.extractAndSaveFromTurn({
+            userPrompt: "Remember that we always use PostgreSQL with Drizzle ORM. Never use raw string SQL concatenation.",
+            assistantReply: "Decision: Standardize database queries on Drizzle parameterized builders.",
+            sessionId: "sess-db",
+            sessionTitle: "DB Architecture",
+            projectId: "proj-core",
+          });
+          expect(extracted.length).toBeGreaterThan(1);
+          const first = extracted[0]!;
+          const starred = await ledger.update(first.id, { starred: true, fact: "Always use PostgreSQL with Drizzle ORM" });
+          expect(starred?.starred).toBe(true);
+          expect(starred?.fact).toContain("PostgreSQL");
+          const block = await ledger.buildPromptBlock("proj-core");
+          expect(block).toContain("[★]");
+          expect(await ledger.remove(extracted[1]!.id)).toBe(true);
+
+          // 2. Per-Turn Change Journal with surgical single-file restore (without nuking later edits)
+          const journal = new ChangeJournalStore(dir);
+          await writeFile(path.join(dir, "src/a.ts"), "export const a = 99;\n", "utf8");
+          await writeFile(path.join(dir, "src/b.ts"), "export const b = 200;\n", "utf8");
+          const entry = await journal.recordTurn({
+            sessionId: "sess-db",
+            turnIndex: 1,
+            promptPreview: "Bump constants in a.ts and b.ts",
+            files: [
+              {
+                path: "src/a.ts",
+                action: "modify",
+                diff: "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-export const a = 1;\n+export const a = 99;",
+                beforeContent: "export const a = 1;\n",
+                afterContent: "export const a = 99;\n",
+              },
+              {
+                path: "src/b.ts",
+                action: "modify",
+                diff: "--- a/src/b.ts\n+++ b/src/b.ts\n@@ -1 +1 @@\n-export const b = 2;\n+export const b = 200;",
+                beforeContent: "export const b = 2;\n",
+                afterContent: "export const b = 200;\n",
+              },
+            ],
+          });
+          expect(entry).toBeTruthy();
+          const tagged = await journal.setTag(entry!.id, "before");
+          expect(tagged?.tag).toBe("before");
+          const restored = await journal.restoreSingleFile(entry!.id, "src/a.ts", "before");
+          expect(restored.ok).toBe(true);
+          expect(await readFile(path.join(dir, "src/a.ts"), "utf8")).toBe("export const a = 1;\n");
+          // src/b.ts remains untouched!
+          expect(await readFile(path.join(dir, "src/b.ts"), "utf8")).toBe("export const b = 200;\n");
+
+          // 3. Permission Audit Trail (JSONL logging, filtering & CSV export)
+          const audit = new PermissionAuditStore(dir);
+          await audit.append({
+            sessionId: "sess-db",
+            projectId: "proj-core",
+            type: "command",
+            toolName: "run_shell",
+            summary: "npm run migrate",
+            command: "npm run migrate",
+            outcome: "denied",
+            decision: "deny",
+          });
+          await audit.append({
+            sessionId: "sess-db",
+            projectId: "proj-core",
+            type: "file_write",
+            toolName: "edit_file",
+            summary: "src/a.ts",
+            path: "src/a.ts",
+            outcome: "allowed",
+          });
+          const deniedOnly = await audit.list({ outcome: "denied" });
+          expect(deniedOnly.length).toBe(1);
+          expect(deniedOnly[0]?.command).toBe("npm run migrate");
+          const csv = await audit.exportFormatted("csv");
+          expect(csv.content).toContain("npm run migrate");
+
+          // 4. Saved Playbooks (parameterized workflows grouped by project)
+          const playbooks = new PlaybookStore(dir);
+          const pb = await playbooks.save({
+            name: "PR Security Review",
+            projectId: "proj-core",
+            promptTemplate: "Review {{branch}} for {{focus}} regressions and summarize findings.",
+            attachedSkills: ["code-reviewer"],
+            model: "claude-sonnet-4-20250514",
+            effort: "high",
+            expectedSteps: ["run_shell", "code_review"],
+          });
+          expect(pb.variables).toEqual(["branch", "focus"]);
+          expect(renderPlaybookTemplate(pb.promptTemplate, { branch: "feat/auth", focus: "JWT" })).toBe(
+            "Review feat/auth for JWT regressions and summarize findings.",
+          );
+
+          // 5. Local/Cloud Hybrid Routing with visible decision & cost savings
+          const trivialRoute = decideHybridRoute({
+            prompt: "Summarize this changelog in 3 bullets",
+            cloudProvider: "anthropic",
+            cloudModel: "claude-sonnet-4-20250514",
+            localAvailable: true,
+            localProvider: "ollama",
+            localModel: "qwen2.5-coder:7b",
+          });
+          expect(trivialRoute.tier).toBe("local");
+          expect(trivialRoute.estimatedSavedUsd).toBeGreaterThan(0);
+
+          const heavyRoute = decideHybridRoute({
+            prompt: "Architect a multi-file database schema migration and audit race conditions across the payment pipeline",
+            cloudProvider: "anthropic",
+            cloudModel: "claude-sonnet-4-20250514",
+            localAvailable: true,
+            localProvider: "ollama",
+            localModel: "qwen2.5-coder:7b",
+          });
+          expect(heavyRoute.tier).toBe("cloud");
+
+          const rStatsStore = new RoutingStatsStore(dir);
+          const rStats = await rStatsStore.record(trivialRoute);
+          expect(rStats.localTurns).toBe(1);
+          expect(rStats.totalSavedUsd).toBeGreaterThan(0);
+
+          // 6. Cross-Chat Search + Knowledge Rollup grouped by project
+          const sessions = new SessionStore(path.join(dir, ".harness", "sessions"));
+          const projects = new ProjectStore(dir);
+          const proj = await projects.create({ name: "Core API" });
+          await sessions.appendMessage("s-auth-1", {
+            role: "user",
+            content: "We decided to use Ed25519 JWT signing keys with 15 minute rotation.",
+          });
+          await sessions.updateMeta("s-auth-1", { title: "Auth Tokens", projectId: proj.id });
+          const rollup = await searchCrossChatGrouped(sessions, projects, "Ed25519 signing");
+          expect(rollup.totalHits).toBe(1);
+          expect(rollup.groups[0]?.projectName).toBe("Core API");
+          expect(rollup.decisions.length).toBeGreaterThan(0);
         },
       );
     });

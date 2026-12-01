@@ -888,6 +888,123 @@
   .scene-swatch-box.sc-orbit { background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 18%, var(--bg-soft)), var(--bg)); }
   .scene-swatch-box.sc-horizon { background: linear-gradient(to top, color-mix(in srgb, var(--accent) 22%, var(--bg)) 0%, var(--bg-soft) 55%, var(--bg) 100%); }
   .scene-swatch-mini { width: 26px; height: 22px; display: grid; place-items: center; }
+
+  /* 6 High-Moat Intelligence Features CSS */
+  .fact-toast {
+    position: fixed;
+    right: 22px;
+    bottom: 76px;
+    z-index: 250;
+    display: none;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 13px;
+    border-radius: 11px;
+    background: var(--bg);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .42);
+    font-size: 12px;
+    color: var(--text);
+  }
+  .fact-toast.visible { display: flex; animation: sbPeekIn .18s var(--ease) both; }
+  .mem-row {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .mem-row:last-child { border-bottom: none; }
+  .mem-row-top { display: flex; align-items: flex-start; gap: 8px; }
+  .mem-star {
+    border: none;
+    background: transparent;
+    color: var(--text-3);
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    padding: 1px 2px;
+  }
+  .mem-star.starred { color: var(--amber); }
+  .mem-fact-text { flex: 1; font-size: 12.5px; color: var(--text); line-height: 1.45; }
+  .mem-row-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 10.5px;
+    color: var(--text-3);
+    padding-left: 22px;
+  }
+  .jrn-card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .jrn-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .jrn-file {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-soft);
+    padding: 7px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .jrn-file-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-family: var(--mono); font-size: 11px; }
+  .route-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 1px 7px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    font-size: 10.5px;
+    color: var(--text-2);
+    margin-left: 4px;
+  }
+  .route-pill.is-local { border-color: rgba(16, 185, 129, .4); color: var(--green); }
+  .audit-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .audit-row:last-child { border-bottom: none; }
+  .xsearch-group {
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    background: var(--bg);
+    overflow: hidden;
+    margin-bottom: 10px;
+  }
+  .xsearch-ghdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 11px;
+    background: var(--bg-soft);
+    border-bottom: 1px solid var(--border);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .xsearch-hit {
+    padding: 8px 11px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background .12s;
+  }
+  .xsearch-hit:last-child { border-bottom: none; }
+  .xsearch-hit:hover { background: var(--hover); }
   .mascot-card {
     position: relative;
     display: flex;
@@ -4178,8 +4295,9 @@
         </button>
       </div>
     </div>
-    <div style="padding:0 4px 4px">
-      <input class="inp" id="sessionSearchInput" placeholder="Search what was said..." style="width:100%;padding:5px 8px;font-size:11.5px" />
+    <div style="padding:0 4px 4px;display:flex;gap:4px;align-items:center">
+      <input class="inp" id="sessionSearchInput" placeholder="Search chats..." style="flex:1;min-width:0;padding:5px 8px;font-size:11.5px" />
+      <button type="button" class="sb-sec-link" id="openCrossSearchBtn" title="Cross-chat search &amp; knowledge rollup (⌘⇧F)" style="flex-shrink:0;padding:4px 6px">Rollup</button>
     </div>
     <div class="sb-threads" id="savedChatsList"></div>
 
@@ -4547,6 +4665,12 @@
                       <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-2);cursor:pointer;padding-top:1px">
                         <input type="checkbox" id="promptTools" style="accent-color:var(--accent)" /> XML prompt tool fallback (local models)
                       </label>
+                      <div style="border-top:1px solid var(--border);padding-top:7px;margin-top:2px;display:flex;flex-direction:column;gap:3px">
+                        <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text);cursor:pointer;font-weight:500">
+                          <input type="checkbox" id="hybridRoutingChk" style="accent-color:var(--accent)" /> Auto Local/Cloud routing
+                        </label>
+                        <span id="hybridRoutingHint" style="font-size:10.5px;color:var(--text-3);padding-left:20px">Routes summaries &amp; quick edits locally ($0) · heavy coding to cloud</span>
+                      </div>
                     </div>
 
                     <!-- Unified 3-State Circular Action Button (Mic <-> Send <-> Stop) -->
@@ -4600,6 +4724,7 @@
             <div class="drawer-top">
               <div class="seg" style="overflow-x:auto">
                 <button class="active" data-dp="files">Files</button>
+                <button data-dp="journal">Journal</button>
                 <button data-dp="activity">Activity (<span id="activityTabCount">0</span>)</button>
                 <button data-dp="artifact">Artifacts</button>
                 <button data-dp="terminal">Terminal</button>
@@ -4758,6 +4883,20 @@
               </div>
               <iframe id="previewFrame" style="display:none;flex:1;width:100%;border:none;background:#fff" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
               <pre class="code-view" id="previewCodeBox" style="display:none"></pre>
+            </div>
+
+            <!-- Pane 6: Per-Turn Change Journal with Diff-Level Single-File Restore -->
+            <div class="dpane" id="dp-journal">
+              <div style="padding:8px 10px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:6px;background:var(--surface)">
+                <span style="font-size:12px;font-weight:600;color:var(--text)">Per-Turn Change Journal</span>
+                <div style="display:flex;gap:5px;align-items:center">
+                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text-3);cursor:pointer">
+                    <input type="checkbox" id="jrnAllSessionsChk" style="accent-color:var(--accent)" /> All chats
+                  </label>
+                  <button type="button" class="btn" id="jrnRefreshBtn" style="padding:3px 8px;font-size:11px">Refresh</button>
+                </div>
+              </div>
+              <div id="journalTimelineList" style="flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:9px"></div>
             </div>
           </aside>
         </div>
@@ -5468,6 +5607,7 @@
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
             <div class="seg" id="secTabs">
               <button class="active" data-stab="audit">Audit &amp; Findings</button>
+              <button data-stab="perm-audit">Permission Audit Log</button>
               <button data-stab="chat">Workbench Chat</button>
               <button data-stab="scanners">Defensive Scanners</button>
               <button data-stab="owasp">OWASP Checklist</button>
@@ -5546,6 +5686,31 @@
             </div>
             <div class="pv-list" id="owaspChecklist"></div>
           </div>
+
+          <!-- Sub-pane 4: Persistent Local Permission Audit Trail -->
+          <div id="spane-perm-audit" style="display:none">
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:10px">
+              <input class="inp" id="auditFilterSearch" placeholder="Filter commands, paths, tools…" style="flex:1;min-width:170px;padding:6px 9px;font-size:12px" />
+              <select class="inp" id="auditFilterType" style="padding:6px 8px;font-size:12px">
+                <option value="">All types</option>
+                <option value="command">Commands</option>
+                <option value="file_write">File writes</option>
+                <option value="network">Network</option>
+                <option value="approval">Approvals</option>
+                <option value="tool">Other tools</option>
+              </select>
+              <select class="inp" id="auditFilterOutcome" style="padding:6px 8px;font-size:12px">
+                <option value="">All outcomes</option>
+                <option value="allowed">Allowed</option>
+                <option value="denied">Denied</option>
+                <option value="error">Error</option>
+              </select>
+              <a class="btn" href="/api/audit/export?format=json" download="lightcode4-audit-trail.json" style="text-decoration:none;font-size:11.5px;padding:5px 9px">Export JSON</a>
+              <a class="btn" href="/api/audit/export?format=csv" download="lightcode4-audit-trail.csv" style="text-decoration:none;font-size:11.5px;padding:5px 9px">Export CSV</a>
+              <button type="button" class="btn" id="auditRefreshBtn" style="font-size:11.5px;padding:5px 9px">Refresh</button>
+            </div>
+            <div class="card" id="auditTrailList" style="padding:0;overflow:hidden"></div>
+          </div>
         </div></div>
       </section>
 
@@ -5560,6 +5725,7 @@
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <div class="seg" id="studioTopSeg">
                 <button class="active" data-gal="skills">Skills</button>
+                <button data-gal="playbooks">Playbooks</button>
                 <button data-gal="connectors">Connectors</button>
                 <button data-gal="integrations">Integrations</button>
                 <button data-gal="marketplace">Registries</button>
@@ -5876,6 +6042,10 @@
           <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
           <span>Services &amp; Media</span>
         </button>
+        <button type="button" class="st-nav-btn" data-st-tab="memory">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>
+          <span>Memory</span>
+        </button>
         <button type="button" class="st-nav-btn" data-st-tab="appearance">
           <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
           <span>Appearance</span>
@@ -6139,6 +6309,36 @@
                 </div>
               </div>
             </div>
+          </div>
+
+          <!-- TAB: MEMORY LEDGER (Editable Fact-Level Memory) -->
+          <div class="st-tab" id="stTab-memory">
+            <h2 class="st-h1">Memory Ledger</h2>
+            <p class="st-sub">Inspect, edit, star, or forget every stored claim. Facts auto-extract at turn end and link back to their source chat.</p>
+
+            <div class="st-sec-title">Add Fact</div>
+            <div class="st-group" style="padding:10px 12px;display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+              <input class="inp" id="memNewFactIn" placeholder="e.g., Always use PostgreSQL + Drizzle ORM for persistence" style="flex:1;min-width:220px;padding:6px 10px;font-size:12px" />
+              <select class="inp" id="memNewCatSel" style="padding:6px 8px;font-size:12px">
+                <option value="preference">Preference</option>
+                <option value="decision">Decision</option>
+                <option value="architecture">Architecture</option>
+                <option value="constraint">Constraint</option>
+                <option value="fact">Fact</option>
+              </select>
+              <button type="button" class="btn primary" id="memAddFactBtn" style="padding:6px 12px;font-size:12px">Save fact</button>
+            </div>
+
+            <div class="st-sec-title" style="display:flex;justify-content:space-between;align-items:center">
+              <span>Stored Facts (<span id="memLedgerCount">0</span>)</span>
+              <div style="display:flex;gap:7px;align-items:center">
+                <input class="inp" id="memSearchIn" placeholder="Filter facts…" style="width:170px;padding:4px 8px;font-size:11.5px;text-transform:none;letter-spacing:0" />
+                <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;text-transform:none;letter-spacing:0;cursor:pointer">
+                  <input type="checkbox" id="memStarOnlyChk" style="accent-color:var(--accent)" /> Starred
+                </label>
+              </div>
+            </div>
+            <div class="st-group" id="memLedgerList" style="padding:0"></div>
           </div>
 
           <!-- TAB 3: APPEARANCE -->
@@ -7271,6 +7471,54 @@
   <div id="sessionCtxMenu" class="session-ctx-menu" hidden role="menu" aria-label="Session options"></div>
   <!-- Mascot Quick-Switch Popover (Right-click any mascot) -->
   <div id="mascotQuickPop" class="mascot-quick-pop" hidden role="dialog" aria-label="Switch mascot"></div>
+  <!-- #1 Saved Facts Toast -->
+  <div id="factToast" class="fact-toast" role="status" aria-live="polite">
+    <span id="factToastText">Saved 1 fact</span>
+    <button type="button" class="inline-link-btn accent" id="factToastViewBtn" style="font-size:11.5px">View ledger</button>
+    <button type="button" class="inline-link-btn" id="factToastCloseBtn" style="font-size:13px;padding:0 3px">×</button>
+  </div>
+
+  <!-- #4 Parameterized Playbook Replay Modal -->
+  <div class="modal-bg" id="playbookRunBg"><div class="modal" style="padding:18px 20px;width:520px;max-width:94vw;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong id="pbRunTitle">Run Playbook</strong>
+      <button type="button" class="ic-btn" onclick="document.getElementById('playbookRunBg').classList.remove('open')">×</button>
+    </div>
+    <div id="pbRunDesc" style="font-size:12px;color:var(--text-2)"></div>
+    <div id="pbRunVarsWrap" style="display:flex;flex-direction:column;gap:8px"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+      <button type="button" class="btn" onclick="document.getElementById('playbookRunBg').classList.remove('open')">Cancel</button>
+      <button type="button" class="btn primary" id="pbRunLaunchBtn">Launch Fresh Session</button>
+    </div>
+  </div></div>
+
+  <!-- #6 Cross-Chat Search & Knowledge Rollup Modal -->
+  <div class="modal-bg" id="crossSearchBg"><div class="modal" style="padding:18px 20px;width:720px;max-width:95vw;max-height:84vh;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div>
+        <strong>Cross-Chat Search &amp; Knowledge Rollup</strong>
+        <div style="font-size:11.5px;color:var(--text-3)">Search decisions across every session grouped by project, then roll takeaways into your Memory Ledger.</div>
+      </div>
+      <button type="button" class="ic-btn" onclick="document.getElementById('crossSearchBg').classList.remove('open')">×</button>
+    </div>
+    <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+      <input class="inp" id="xsQueryIn" placeholder="e.g., What did we decide about auth tokens last week?" style="flex:1;min-width:220px;padding:7px 10px;font-size:12.5px" />
+      <select class="inp" id="xsDaysSel" style="padding:7px 8px;font-size:12px">
+        <option value="0">Any time</option>
+        <option value="7">Last 7 days</option>
+        <option value="30">Last 30 days</option>
+      </select>
+      <button type="button" class="btn primary" id="xsRunBtn" style="padding:7px 13px;font-size:12px">Search</button>
+    </div>
+    <div id="xsRollupBox" style="display:none;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb, var(--accent) 40%, var(--border));background:var(--bg-soft);flex-direction:column;gap:7px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span style="font-size:11.5px;font-weight:600;color:var(--text)">Synthesized Decisions</span>
+        <button type="button" class="btn accent" id="xsPromoteBtn" style="padding:4px 10px;font-size:11.5px">Save to Memory Ledger</button>
+      </div>
+      <div id="xsDecisionsList" style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-2)"></div>
+    </div>
+    <div id="xsResultsWrap" style="flex:1;overflow-y:auto;min-height:140px"></div>
+  </div></div>
 
 <script>
 const esc = s => String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
@@ -7682,6 +7930,7 @@ function openDrawer(pane) {
   document.getElementById("openTerminalBtn").classList.toggle("active", pane === "terminal");
   document.getElementById("openPreviewBtn").classList.toggle("active", pane === "preview");
   if (pane === "files" && state.files.length === 0) loadFiles();
+  if (pane === "journal") loadChangeJournal();
   if (pane === "activity") { connectActivityStream(); renderActivityFeed(); }
   if (pane === "artifact") loadSavedArtifactsPanel();
   if (pane === "terminal") { connectLiveTerminal(); loadBgJobs(); setTimeout(() => { fitXterm(); xtermInst?.focus(); }, 160); }
@@ -8486,6 +8735,7 @@ window.openSessionCtxMenu = (ev, id, anchorEl) => {
     '<button type="button" class="sctx-item" data-sctx="rename" role="menuitem">' + ACT_EDIT_SVG + '<span class="sctx-lbl">Rename</span><span class="sctx-kbd">⇧⌘R</span></button>' +
     '<button type="button" class="sctx-item" data-sctx="archive" role="menuitem">' + ACT_ARCHIVE_SVG + '<span class="sctx-lbl">' + (s.archived ? "Unarchive" : "Archive") + '</span></button>' +
     '<button type="button" class="sctx-item" data-sctx="fork" role="menuitem">' + ACT_FORK_SVG + '<span class="sctx-lbl">Fork branch</span></button>' +
+    '<button type="button" class="sctx-item" data-sctx="playbook" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span class="sctx-lbl">Save as playbook</span></button>' +
     '<div class="sctx-sep" role="separator"></div>' +
     '<button type="button" class="sctx-item" data-sctx="readout" role="menuitemcheckbox" aria-checked="' + String(autoOn) + '">' + ACT_SPEAK_SVG + '<span class="sctx-lbl">Auto-readout</span>' + (autoOn ? '<span class="sctx-check">✓</span>' : '') + '</button>' +
     '<button type="button" class="sctx-item" data-sctx="popout" role="menuitem">' + ACT_POPOUT_SVG + '<span class="sctx-lbl">Open in pop-out window</span></button>' +
@@ -8515,6 +8765,7 @@ window.openSessionCtxMenu = (ev, id, anchorEl) => {
   menu.querySelector('[data-sctx="rename"]').onclick = () => { closeSessionCtxMenu(); renameSession(id, s.title || id); };
   menu.querySelector('[data-sctx="archive"]').onclick = () => { closeSessionCtxMenu(); toggleArchiveSession(id, !s.archived); };
   menu.querySelector('[data-sctx="fork"]').onclick = () => { closeSessionCtxMenu(); forkSaved(id); };
+  menu.querySelector('[data-sctx="playbook"]').onclick = () => { closeSessionCtxMenu(); window.saveSessionAsPlaybook(id, s.title || id); };
   menu.querySelector('[data-sctx="readout"]').onclick = () => { toggleAutoReadoutSession(id); closeSessionCtxMenu(); };
   menu.querySelector('[data-sctx="popout"]').onclick = () => { closeSessionCtxMenu(); openSessionPopout(id); };
   menu.querySelector('[data-sctx="delete"]').onclick = () => { closeSessionCtxMenu(); deleteSession(id, s.title || id); };
@@ -9020,6 +9271,13 @@ function buildReplyActionsBar(msg, idx) {
       : '') +
     (hasTrail
       ? '<button type="button" class="inline-link-btn" data-a="trail" style="font-size:11px;margin-left:4px" title="Inspect files edited, commands run, and approvals in this turn">' + esc(trailParts.join(" · ")) + ' ▾</button>'
+      : '') +
+    (msg.routeDecision
+      ? '<span class="route-pill ' + (msg.routeDecision.tier === "local" ? "is-local" : "") + '" title="' + esc(msg.routeDecision.reason || "") + '">' +
+          (msg.routeDecision.tier === "local"
+            ? ('Local · Saved $' + Number(msg.routeDecision.estimatedSavedUsd || 0).toFixed(3))
+            : ('Cloud · ' + esc(msg.routeDecision.complexity || "standard"))) +
+        '</span>'
       : '') +
     (msg.checkpointId ? '<button class="btn" data-a="undo-cp" style="padding:1px 8px;font-size:11px;margin-left:4px" title="Restore files to the snapshot captured before this turn">↺ Undo edits</button>' : '') +
     '<span class="reply-time">' + timeStr + '</span>';
@@ -11180,6 +11438,8 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         attachedSkills: Array.from(state.attachedSkills),
         temperature: typeof sendOpts.temperature === "number" ? sendOpts.temperature : undefined,
         variantHint: sendOpts.variantHint || undefined,
+        hybridRouting: Boolean(document.getElementById("hybridRoutingChk")?.checked),
+        offline: typeof navigator !== "undefined" ? !navigator.onLine : false,
         maxSpendUsd: capVal > 0 ? capVal : undefined,
       }),
     });
@@ -11198,6 +11458,13 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         const ev = JSON.parse(part.slice(6));
         if (ev.type === "warm_model") {
           document.getElementById("warmInfo").textContent = "Warm: " + ev.name;
+        } else if (ev.type === "route_decision" && ev.decision) {
+          agentMsg.routeDecision = ev.decision;
+          if (typeof refreshHybridRoutingHint === "function") refreshHybridRoutingHint(ev.stats, ev.decision);
+        } else if (ev.type === "journal_entry") {
+          if (activeDrawerPane === "journal") loadChangeJournal();
+        } else if (ev.type === "facts_saved" && Array.isArray(ev.facts) && ev.facts.length > 0) {
+          showFactSavedToast(ev.facts);
         } else if (ev.type === "checkpoint_created") {
           const cid = ev.checkpointId || ev.checkpoint?.id;
           if (!turnCheckpointId && cid) {
@@ -14569,6 +14836,10 @@ function renderGallery() {
     }).join("") || '<div class="sk-card" style="color:var(--text-3)">No matching integrations.</div>';
     return;
   }
+  if (galleryTab === "playbooks") {
+    loadAndRenderPlaybooks();
+    return;
+  }
   if (galleryTab === "marketplace") {
     const list = (galleryData.marketplace || []).filter(p =>
       !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q) || p.kind.toLowerCase().includes(q),
@@ -15991,9 +16262,11 @@ document.querySelectorAll("#secTabs button").forEach(btn => {
     const t = btn.dataset.stab;
     document.querySelectorAll("#secTabs button").forEach(b => b.classList.toggle("active", b === btn));
     document.getElementById("spane-audit").style.display = t === "audit" ? "block" : "none";
+    document.getElementById("spane-perm-audit").style.display = t === "perm-audit" ? "block" : "none";
     document.getElementById("spane-chat").style.display = t === "chat" ? "block" : "none";
     document.getElementById("spane-scanners").style.display = t === "scanners" ? "block" : "none";
     document.getElementById("spane-owasp").style.display = t === "owasp" ? "block" : "none";
+    if (t === "perm-audit") loadAuditTrail();
     if (t === "chat") populateSecModelSelect();
     if (t === "scanners") loadSecScanners();
     if (t === "owasp") renderOwaspChecklist();
@@ -17295,6 +17568,7 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
   function selectSettingsTab(tabName) {
     document.querySelectorAll(".st-nav-btn").forEach(b => b.classList.toggle("active", b.dataset.stTab === tabName));
     document.querySelectorAll(".st-tab").forEach(t => t.classList.toggle("active", t.id === "stTab-" + tabName));
+    if (tabName === "memory" && typeof window.loadMemoryLedger === "function") window.loadMemoryLedger();
   }
 
   document.querySelectorAll(".st-nav-btn").forEach(b => {
@@ -18089,6 +18363,490 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
     } catch {}
   };
 })();
+
+/* ============================================================================
+ * 6 High-Moat Intelligence Features UI Controllers
+ * (Memory Ledger · Change Journal · Audit Trail · Playbooks · Hybrid Router · Cross-Chat Rollup)
+ * ============================================================================ */
+
+/* 1. Editable Fact-Level Memory Ledger + Saved Facts Toast */
+let factToastTimer = null;
+function showFactSavedToast(facts) {
+  const el = document.getElementById("factToast");
+  const txt = document.getElementById("factToastText");
+  if (!el || !txt || !facts?.length) return;
+  txt.textContent = "Saved " + facts.length + (facts.length === 1 ? " fact" : " facts") + " to memory";
+  el.classList.add("visible");
+  clearTimeout(factToastTimer);
+  factToastTimer = setTimeout(() => el.classList.remove("visible"), 6000);
+}
+document.getElementById("factToastViewBtn")?.addEventListener("click", () => {
+  document.getElementById("factToast")?.classList.remove("visible");
+  window.openAppSettings && window.openAppSettings("memory");
+});
+document.getElementById("factToastCloseBtn")?.addEventListener("click", () => {
+  document.getElementById("factToast")?.classList.remove("visible");
+});
+
+window.loadMemoryLedger = async () => {
+  const listEl = document.getElementById("memLedgerList");
+  const cntEl = document.getElementById("memLedgerCount");
+  if (!listEl) return;
+  const q = (document.getElementById("memSearchIn")?.value || "").trim();
+  const starred = document.getElementById("memStarOnlyChk")?.checked ? "1" : "";
+  const qs = new URLSearchParams();
+  if (q) qs.set("q", q);
+  if (starred) qs.set("starred", "1");
+  const d = await fetch("/api/memory-ledger?" + qs.toString()).then(r => r.json()).catch(() => ({ facts: [] }));
+  const facts = d.facts || [];
+  if (cntEl) cntEl.textContent = String(facts.length);
+  if (!facts.length) {
+    listEl.innerHTML = '<div style="padding:14px;font-size:12px;color:var(--text-3);text-align:center">No facts stored yet. Facts auto-extract from preferences and decisions, or add one above.</div>';
+    return;
+  }
+  const projMap = new Map((state.projects || []).map(p => [p.id, p.name]));
+  listEl.innerHTML = facts.map(f => {
+    const dt = new Date(f.updatedAt || f.createdAt || Date.now()).toLocaleDateString([], { month: "short", day: "numeric" });
+    const confPct = Math.round((f.confidence || 0.85) * 100);
+    const projName = f.projectId ? (projMap.get(f.projectId) || f.projectId) : "";
+    return '<div class="mem-row" data-fid="' + esc(f.id) + '">' +
+      '<div class="mem-row-top">' +
+        '<button type="button" class="mem-star ' + (f.starred ? "starred" : "") + '" title="' + (f.starred ? "Unstar" : "Star fact") + '" onclick="toggleMemoryFactStar(' + jarg(f.id) + ',' + (!f.starred) + ')">' + (f.starred ? "★" : "☆") + '</button>' +
+        '<div class="mem-fact-text">' + esc(f.fact) + '</div>' +
+        '<button type="button" class="inline-link-btn" style="font-size:11px" onclick="editMemoryFact(' + jarg(f.id) + ',' + jarg(f.fact) + ')">Edit</button>' +
+        '<button type="button" class="inline-link-btn danger" style="font-size:11px" onclick="forgetMemoryFact(' + jarg(f.id) + ')">Forget</button>' +
+      '</div>' +
+      '<div class="mem-row-meta">' +
+        '<span class="tag" style="font-size:9.5px;padding:0 5px">' + esc(f.category || "fact") + '</span>' +
+        '<span>' + confPct + '% confidence</span>' +
+        '<span>· ' + esc(dt) + '</span>' +
+        (projName ? ('<span>· Project: ' + esc(projName) + '</span>') : '') +
+        (f.sourceSessionId
+          ? ('<button type="button" class="inline-link-btn accent" style="font-size:10.5px;padding:0 3px" onclick="jumpToMemorySourceChat(' + jarg(f.sourceSessionId) + ')">↗ ' + esc(f.sourceSessionTitle || f.sourceSessionId) + '</button>')
+          : '') +
+      '</div>' +
+    '</div>';
+  }).join("");
+};
+window.toggleMemoryFactStar = async (id, starred) => {
+  await fetch("/api/memory-ledger/" + encodeURIComponent(id), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ starred }),
+  });
+  window.loadMemoryLedger();
+};
+window.editMemoryFact = async (id, current) => {
+  const next = prompt("Edit memory fact:", current || "");
+  if (!next || !next.trim() || next.trim() === current) return;
+  await fetch("/api/memory-ledger/" + encodeURIComponent(id), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fact: next.trim() }),
+  });
+  window.loadMemoryLedger();
+};
+window.forgetMemoryFact = async (id) => {
+  await fetch("/api/memory-ledger/" + encodeURIComponent(id), { method: "DELETE" });
+  window.loadMemoryLedger();
+};
+window.jumpToMemorySourceChat = (sid) => {
+  document.getElementById("appSettingsBg")?.classList.remove("open");
+  window.openSavedInTab && window.openSavedInTab(sid);
+};
+document.getElementById("memAddFactBtn")?.addEventListener("click", async () => {
+  const inp = document.getElementById("memNewFactIn");
+  const cat = document.getElementById("memNewCatSel")?.value || "fact";
+  const text = (inp?.value || "").trim();
+  if (!text) return;
+  await fetch("/api/memory-ledger", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fact: text,
+      category: cat,
+      projectId: state.activeProjectId || undefined,
+      sourceSessionId: state.activeTabId || undefined,
+      sourceSessionTitle: activeTab()?.title || undefined,
+      confidence: 0.98,
+    }),
+  });
+  if (inp) inp.value = "";
+  window.loadMemoryLedger();
+});
+document.getElementById("memSearchIn")?.addEventListener("input", () => window.loadMemoryLedger());
+document.getElementById("memStarOnlyChk")?.addEventListener("change", () => window.loadMemoryLedger());
+
+/* 2. Per-Turn Change Journal with Side-by-Side Diff & Surgical Single-File Restore */
+let journalEntriesCache = [];
+async function loadChangeJournal() {
+  const list = document.getElementById("journalTimelineList");
+  if (!list) return;
+  const all = document.getElementById("jrnAllSessionsChk")?.checked;
+  const qs = !all && state.activeTabId ? ("?sessionId=" + encodeURIComponent(state.activeTabId)) : "";
+  const d = await fetch("/api/change-journal" + qs).then(r => r.json()).catch(() => ({ entries: [] }));
+  journalEntriesCache = d.entries || [];
+  if (!journalEntriesCache.length) {
+    list.innerHTML = '<div style="padding:18px 10px;font-size:12px;color:var(--text-3);text-align:center">No file edits recorded in this thread yet. Every turn that modifies files logs full per-file diffs here.</div>';
+    return;
+  }
+  list.innerHTML = journalEntriesCache.map((e, eIdx) => {
+    const tStr = new Date(e.ts || Date.now()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const filesHtml = (e.files || []).map((f, fIdx) => {
+      const uid = "jrn_" + eIdx + "_" + fIdx;
+      return '<div class="jrn-file">' +
+        '<div class="jrn-file-top">' +
+          '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>' + esc(f.action.toUpperCase()) + '</strong> ' + esc(f.path) + ' <span style="color:var(--green)">+' + (f.linesAdded || 0) + '</span> <span style="color:var(--red)">-' + (f.linesRemoved || 0) + '</span></span>' +
+          '<div style="display:flex;gap:4px;flex-shrink:0">' +
+            '<button type="button" class="inline-link-btn" style="font-size:10.5px" onclick="toggleJournalDiffMode(' + jarg(uid) + ',this)">Side-by-Side</button>' +
+            '<button type="button" class="inline-link-btn accent" style="font-size:10.5px" title="Restore just this file to its before-turn state without touching other files" onclick="restoreJournalFile(' + jarg(e.id) + ',' + jarg(f.path) + ',\'before\',this)">Restore before</button>' +
+          '</div>' +
+        '</div>' +
+        '<div id="' + uid + '_u" class="diff-box" style="max-height:170px;margin:0">' + formatDiffHtml(f.diff || "") + '</div>' +
+        '<div id="' + uid + '_s" style="display:none">' + formatSideBySideDiffHtml(f.diff || "") + '</div>' +
+      '</div>';
+    }).join("");
+    return '<div class="jrn-card">' +
+      '<div class="jrn-head">' +
+        '<div style="min-width:0;flex:1"><strong style="font-size:12px;color:var(--text)">' + esc(e.promptPreview || ("Turn #" + e.turnIndex)) + '</strong>' +
+          '<div style="font-size:10.5px;color:var(--text-3)">' + esc(tStr) + ' · ' + (e.files?.length || 0) + ' file(s)</div></div>' +
+        '<div style="display:flex;gap:4px;align-items:center;flex-shrink:0">' +
+          (e.tag ? '<span class="tag green" style="font-size:10px">' + esc(e.tag) + '</span>' : '') +
+          '<button type="button" class="inline-link-btn" style="font-size:10.5px" onclick="tagJournalEntry(' + jarg(e.id) + ',' + jarg(e.tag || "") + ')">Tag</button>' +
+        '</div>' +
+      '</div>' +
+      filesHtml +
+    '</div>';
+  }).join("");
+}
+window.toggleJournalDiffMode = (uid, btn) => {
+  const u = document.getElementById(uid + "_u");
+  const s = document.getElementById(uid + "_s");
+  if (!u || !s) return;
+  const showSbs = s.style.display === "none";
+  u.style.display = showSbs ? "none" : "block";
+  s.style.display = showSbs ? "block" : "none";
+  if (btn) btn.textContent = showSbs ? "Unified" : "Side-by-Side";
+};
+window.tagJournalEntry = async (id, cur) => {
+  const tag = prompt('Tag this turn (e.g. "before", "after", "working-auth"):', cur || "before");
+  if (tag === null) return;
+  await fetch("/api/change-journal/" + encodeURIComponent(id) + "/tag", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tag }),
+  });
+  loadChangeJournal();
+};
+window.restoreJournalFile = async (entryId, filePath, point, btn) => {
+  if (btn) { btn.disabled = true; btn.textContent = "Restoring…"; }
+  const r = await fetch("/api/change-journal/" + encodeURIComponent(entryId) + "/restore-file", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: filePath, point, workspaceDir: activeTab()?.worktreeDir || undefined }),
+  }).then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = r.ok ? "Restored ✓" : "Failed";
+  }
+  if (activeDrawerPane === "files") loadFiles();
+};
+document.getElementById("jrnRefreshBtn")?.addEventListener("click", loadChangeJournal);
+document.getElementById("jrnAllSessionsChk")?.addEventListener("change", loadChangeJournal);
+
+/* 3. Persistent Local Permission Audit Trail (in Cyber Security view) */
+async function loadAuditTrail() {
+  const listEl = document.getElementById("auditTrailList");
+  if (!listEl) return;
+  const qs = new URLSearchParams();
+  const q = (document.getElementById("auditFilterSearch")?.value || "").trim();
+  const type = document.getElementById("auditFilterType")?.value || "";
+  const outcome = document.getElementById("auditFilterOutcome")?.value || "";
+  if (q) qs.set("q", q);
+  if (type) qs.set("type", type);
+  if (outcome) qs.set("outcome", outcome);
+  if (state.activeProjectId) qs.set("projectId", state.activeProjectId);
+  const d = await fetch("/api/audit?" + qs.toString()).then(r => r.json()).catch(() => ({ entries: [] }));
+  const rows = d.entries || [];
+  if (!rows.length) {
+    listEl.innerHTML = '<div style="padding:16px;font-size:12px;color:var(--text-3);text-align:center">No audit entries match. Commands, file writes, network calls, and approval decisions log here automatically.</div>';
+    return;
+  }
+  listEl.innerHTML = rows.map(r => {
+    const dt = new Date(r.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const outCls = r.outcome === "denied" || r.outcome === "error" ? "red" : "green";
+    return '<div class="audit-row">' +
+      '<div style="min-width:0;flex:1">' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+          '<span class="tag" style="font-size:10px">' + esc(r.type) + '</span>' +
+          '<code style="font-size:11.5px;color:var(--text)">' + esc(r.toolName) + '</code>' +
+          '<span class="tag ' + outCls + '" style="font-size:10px">' + esc(r.outcome) + '</span>' +
+          '<span style="font-size:10.5px;color:var(--text-3)">' + esc(dt) + (r.durationMs ? (' · ' + r.durationMs + 'ms') : '') + '</span>' +
+        '</div>' +
+        '<div class="mono" style="font-size:11px;color:var(--text-2);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(r.command || r.path || r.url || r.summary) + '</div>' +
+      '</div>' +
+      (r.command && r.outcome === "denied"
+        ? '<button type="button" class="btn" style="padding:3px 9px;font-size:11px;flex-shrink:0" onclick="rerunAuditCommand(' + jarg(r.id) + ',this)">Re-run</button>'
+        : '') +
+    '</div>';
+  }).join("");
+}
+window.rerunAuditCommand = async (id, btn) => {
+  if (btn) { btn.disabled = true; btn.textContent = "Running…"; }
+  const r = await fetch("/api/audit/" + encodeURIComponent(id) + "/rerun", { method: "POST" }).then(x => x.json()).catch(e => ({ ok: false, stderr: String(e) }));
+  if (btn) { btn.disabled = false; btn.textContent = r.ok ? "Exit 0 ✓" : ("Exit " + (r.exitCode ?? 1)); }
+  loadAuditTrail();
+};
+document.getElementById("auditFilterSearch")?.addEventListener("input", loadAuditTrail);
+document.getElementById("auditFilterType")?.addEventListener("change", loadAuditTrail);
+document.getElementById("auditFilterOutcome")?.addEventListener("change", loadAuditTrail);
+document.getElementById("auditRefreshBtn")?.addEventListener("click", loadAuditTrail);
+
+/* 4. Saved Playbooks (Reusable Parameterized Workflows) */
+let activeRunPlaybook = null;
+window.saveSessionAsPlaybook = async (sessionId, defaultTitle) => {
+  const name = prompt("Save this chat as a reusable Playbook:", (defaultTitle || "Workflow").slice(0, 48));
+  if (!name || !name.trim()) return;
+  const r = await fetch("/api/playbooks/from-session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      sessionId,
+      name: name.trim(),
+      projectId: state.activeProjectId || undefined,
+      attachedSkills: Array.from(state.attachedSkills),
+      provider: document.getElementById("provider")?.value || undefined,
+      model: document.getElementById("modelInput")?.value.trim() || undefined,
+      effort: document.getElementById("effortSelect")?.value || undefined,
+      responseStyle: document.getElementById("responseStyleSelect")?.value || undefined,
+    }),
+  }).then(x => x.json()).catch(() => null);
+  if (r?.ok) {
+    showFactSavedToast([{ fact: "Saved playbook " + name.trim() }]);
+    const txt = document.getElementById("factToastText");
+    if (txt) txt.textContent = 'Saved playbook "' + name.trim() + '"';
+  }
+};
+
+async function loadAndRenderPlaybooks() {
+  const grid = document.getElementById("galleryGrid");
+  if (!grid) return;
+  const d = await fetch("/api/playbooks").then(r => r.json()).catch(() => ({ playbooks: [] }));
+  const list = d.playbooks || [];
+  const projMap = new Map((state.projects || []).map(p => [p.id, p.name]));
+  const createCard =
+    '<div class="sk-card" style="border-style:dashed">' +
+      '<div>' +
+        '<div class="sk-card-head"><span class="sk-card-title">Save current chat as Playbook</span><span class="sk-tag">Workflow</span></div>' +
+        '<p class="sk-card-desc" style="margin-top:6px">Capture this session\'s prompt flow, attached skills, model, and effort as a reusable template with <code>{{variables}}</code>.</p>' +
+      '</div>' +
+      '<div class="sk-card-foot">' +
+        '<button type="button" class="btn primary" style="padding:4px 11px;font-size:11.5px" onclick="saveSessionAsPlaybook(state.activeTabId, activeTab()?.title)">Save Current Chat</button>' +
+        '<button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="createBlankPlaybook()">+ New Template</button>' +
+      '</div>' +
+    '</div>';
+  const cards = list.map(pb => {
+    const pName = pb.projectId ? (projMap.get(pb.projectId) || "Project") : "General";
+    const varTags = (pb.variables || []).map(v => '<span class="sk-tag mono">{{' + esc(v) + '}}</span>').join("");
+    const skTags = (pb.attachedSkills || []).map(s => '<span class="sk-tag">' + esc(s) + '</span>').join("");
+    return '<div class="sk-card">' +
+      '<div>' +
+        '<div class="sk-card-head"><span class="sk-card-title">' + esc(pb.name) + '</span><span class="sk-tag">' + esc(pName) + '</span></div>' +
+        '<p class="sk-card-desc" style="margin-top:6px">' + esc(pb.description || pb.promptTemplate.slice(0, 120)) + '</p>' +
+      '</div>' +
+      '<div class="sk-card-foot">' +
+        '<div class="sk-tags">' + varTags + skTags + (pb.runCount ? '<span class="sk-tag">' + pb.runCount + ' runs</span>' : '') + '</div>' +
+        '<div style="display:flex;gap:5px">' +
+          '<button type="button" class="btn primary" style="padding:4px 10px;font-size:11.5px" onclick="openPlaybookRunner(' + jarg(pb.id) + ')">Run</button>' +
+          '<button type="button" class="btn danger" style="padding:4px 8px;font-size:11px" onclick="deletePlaybook(' + jarg(pb.id) + ')">×</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }).join("");
+  grid.innerHTML = createCard + cards;
+  window._playbooksCache = list;
+}
+window.createBlankPlaybook = async () => {
+  const name = prompt("Playbook name:", "PR Release Checklist");
+  if (!name?.trim()) return;
+  const tpl = prompt("Prompt template (use {{var}} for parameters):", "Review {{branch}} for regressions, run tests, and draft release notes for {{version}}.");
+  if (!tpl?.trim()) return;
+  await fetch("/api/playbooks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: name.trim(),
+      promptTemplate: tpl.trim(),
+      projectId: state.activeProjectId || undefined,
+      attachedSkills: Array.from(state.attachedSkills),
+      provider: document.getElementById("provider")?.value || undefined,
+      model: document.getElementById("modelInput")?.value.trim() || undefined,
+    }),
+  });
+  loadAndRenderPlaybooks();
+};
+window.deletePlaybook = async (id) => {
+  await fetch("/api/playbooks/" + encodeURIComponent(id), { method: "DELETE" });
+  loadAndRenderPlaybooks();
+};
+window.openPlaybookRunner = (id) => {
+  const pb = (window._playbooksCache || []).find(x => x.id === id);
+  if (!pb) return;
+  activeRunPlaybook = pb;
+  document.getElementById("pbRunTitle").textContent = "Run Playbook: " + pb.name;
+  document.getElementById("pbRunDesc").textContent = pb.description || pb.promptTemplate.slice(0, 180);
+  const vars = pb.variables || [];
+  document.getElementById("pbRunVarsWrap").innerHTML = vars.length
+    ? vars.map(v =>
+        '<label style="display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--text-2)">' +
+          '<span><code>{{' + esc(v) + '}}</code></span>' +
+          '<input class="inp pb-var-in" data-var="' + esc(v) + '" placeholder="Enter value for ' + esc(v) + '…" style="padding:6px 9px;font-size:12px" />' +
+        '</label>'
+      ).join("")
+    : '<div style="font-size:12px;color:var(--text-3)">No variables required — ready to launch a fresh session.</div>';
+  document.getElementById("playbookRunBg").classList.add("open");
+};
+document.getElementById("pbRunLaunchBtn")?.addEventListener("click", async () => {
+  if (!activeRunPlaybook) return;
+  const values = {};
+  document.querySelectorAll("#pbRunVarsWrap .pb-var-in").forEach(inp => {
+    values[inp.dataset.var] = inp.value.trim();
+  });
+  const r = await fetch("/api/playbooks/" + encodeURIComponent(activeRunPlaybook.id) + "/render", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values }),
+  }).then(x => x.json()).catch(() => null);
+  document.getElementById("playbookRunBg").classList.remove("open");
+  if (!r?.ok) return;
+  const pb = r.playbook;
+  if (Array.isArray(pb.attachedSkills)) {
+    state.attachedSkills = new Set(pb.attachedSkills);
+    syncComposerSkillsButton();
+  }
+  if (pb.provider && document.getElementById("provider")) document.getElementById("provider").value = pb.provider;
+  if (pb.model && document.getElementById("modelInput")) document.getElementById("modelInput").value = pb.model;
+  if (typeof updateModelPillLabel === "function") updateModelPillLabel();
+  openNewThreadTab();
+  switchView("chat");
+  setTimeout(() => sendPrompt(r.renderedPrompt), 80);
+});
+
+/* 5. Hybrid Local/Cloud Routing Stats */
+function refreshHybridRoutingHint(stats, decision) {
+  const el = document.getElementById("hybridRoutingHint");
+  if (!el) return;
+  const saved = Number(stats?.totalSavedUsd || 0).toFixed(3);
+  const localN = stats?.localTurns || 0;
+  const cloudN = stats?.cloudTurns || 0;
+  if (decision) {
+    el.textContent = "Last: " + decision.tier.toUpperCase() + " (" + decision.reason + ") · Total saved $" + saved;
+  } else {
+    el.textContent = "Local: " + localN + " · Cloud: " + cloudN + " · Saved $" + saved;
+  }
+}
+async function loadHybridRoutingStats() {
+  const d = await fetch("/api/routing/stats").then(r => r.json()).catch(() => null);
+  if (!d) return;
+  const el = document.getElementById("hybridRoutingHint");
+  if (el) {
+    const saved = Number(d.stats?.totalSavedUsd || 0).toFixed(3);
+    el.textContent = (d.localAvailable ? ("Local ready (" + d.localModel + ")") : "No local model running (auto cloud fallback)") + " · Saved $" + saved;
+  }
+}
+document.getElementById("hybridRoutingChk")?.addEventListener("change", (e) => {
+  try { localStorage.setItem("lightcode4-hybrid-routing", e.target.checked ? "1" : "0"); } catch {}
+  loadHybridRoutingStats();
+});
+try {
+  const savedHr = localStorage.getItem("lightcode4-hybrid-routing");
+  const hrChk = document.getElementById("hybridRoutingChk");
+  if (hrChk && savedHr === "1") hrChk.checked = true;
+} catch {}
+
+/* 6. Cross-Chat Search + Knowledge Rollup */
+let lastCrossSearchResult = null;
+function openCrossSearchModal() {
+  const bg = document.getElementById("crossSearchBg");
+  if (!bg) return;
+  bg.classList.add("open");
+  const inp = document.getElementById("xsQueryIn");
+  const curQ = (document.getElementById("sessionSearchInput")?.value || "").trim();
+  if (inp && curQ && !inp.value) inp.value = curQ;
+  setTimeout(() => inp?.focus(), 20);
+}
+async function runCrossChatSearch() {
+  const q = (document.getElementById("xsQueryIn")?.value || "").trim();
+  const days = Number(document.getElementById("xsDaysSel")?.value || 0);
+  const wrap = document.getElementById("xsResultsWrap");
+  const rollupBox = document.getElementById("xsRollupBox");
+  const decList = document.getElementById("xsDecisionsList");
+  if (!wrap) return;
+  if (!q) {
+    wrap.innerHTML = '<div style="padding:14px;font-size:12px;color:var(--text-3);text-align:center">Type a topic or question (e.g. "auth tokens", "database") to search every chat grouped by project.</div>';
+    if (rollupBox) rollupBox.style.display = "none";
+    return;
+  }
+  wrap.innerHTML = '<div style="padding:14px;font-size:12px;color:var(--text-3)">Searching across all chats…</div>';
+  const r = await fetch("/api/search/rollup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query: q, days: days || undefined }),
+  }).then(x => x.json()).catch(() => null);
+  lastCrossSearchResult = r;
+  if (!r || !r.groups?.length) {
+    if (rollupBox) rollupBox.style.display = "none";
+    wrap.innerHTML = '<div style="padding:14px;font-size:12px;color:var(--text-3);text-align:center">No matching discussions found for "' + esc(q) + '".</div>';
+    return;
+  }
+  if (rollupBox && decList && r.decisions?.length) {
+    rollupBox.style.display = "flex";
+    decList.innerHTML = r.decisions.map(d =>
+      '<div>• <strong style="color:var(--text)">[' + esc(d.projectName) + ']</strong> ' + esc(d.text) +
+        ' <button type="button" class="inline-link-btn accent" style="font-size:10.5px;padding:0 3px" onclick="jumpFromCrossSearch(' + jarg(d.sessionId) + ')">↗ ' + esc(d.sessionTitle) + '</button></div>'
+    ).join("");
+  } else if (rollupBox) {
+    rollupBox.style.display = "none";
+  }
+  wrap.innerHTML = r.groups.map(g =>
+    '<div class="xsearch-group">' +
+      '<div class="xsearch-ghdr"><span>' + esc(g.projectName) + '</span><span class="tag" style="font-size:10px">' + g.hitCount + ' hit(s)</span></div>' +
+      g.hits.map(h =>
+        '<div class="xsearch-hit" onclick="jumpFromCrossSearch(' + jarg(h.sessionId) + ')">' +
+          '<div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:550;color:var(--text)"><span>' + esc(h.sessionTitle) + '</span><span style="font-size:10.5px;color:var(--text-3);font-weight:400">' + new Date(h.updatedAt).toLocaleDateString() + '</span></div>' +
+          '<div style="font-size:11.5px;color:var(--text-2);margin-top:2px;line-height:1.4">' + esc(h.snippet) + '</div>' +
+        '</div>'
+      ).join("") +
+    '</div>'
+  ).join("");
+}
+window.jumpFromCrossSearch = (sid) => {
+  document.getElementById("crossSearchBg")?.classList.remove("open");
+  window.openSavedInTab && window.openSavedInTab(sid);
+};
+document.getElementById("openCrossSearchBtn")?.addEventListener("click", openCrossSearchModal);
+document.getElementById("xsRunBtn")?.addEventListener("click", runCrossChatSearch);
+document.getElementById("xsQueryIn")?.addEventListener("keydown", e => { if (e.key === "Enter") runCrossChatSearch(); });
+document.getElementById("xsPromoteBtn")?.addEventListener("click", async (e) => {
+  const q = (document.getElementById("xsQueryIn")?.value || "").trim();
+  if (!q) return;
+  const btn = e.currentTarget;
+  btn.disabled = true; btn.textContent = "Saving…";
+  const r = await fetch("/api/search/rollup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query: q, days: Number(document.getElementById("xsDaysSel")?.value || 0) || undefined, promoteToMemory: true }),
+  }).then(x => x.json()).catch(() => null);
+  btn.disabled = false;
+  btn.textContent = r?.promotedFacts?.length ? ("Saved " + r.promotedFacts.length + " to Ledger ✓") : "Save to Memory Ledger";
+  if (r?.promotedFacts?.length) showFactSavedToast(r.promotedFacts);
+});
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "f") {
+    e.preventDefault();
+    openCrossSearchModal();
+  }
+});
 
 /* Boot */
 const _bootParams = new URLSearchParams(location.search);

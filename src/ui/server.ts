@@ -30,6 +30,16 @@ import {
   LspManager,
   McpStdioClient,
   MemoryStore,
+  MemoryLedgerStore,
+  ChangeJournalStore,
+  PermissionAuditStore,
+  PlaybookStore,
+  RoutingStatsStore,
+  decideHybridRoute,
+  classifyToolAuditType,
+  renderPlaybookTemplate,
+  searchCrossChatGrouped,
+  type JournalFileChange,
   MissionControlManager,
   MockProvider,
   OpenAIProvider,
@@ -408,6 +418,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   let checkpoints = new CheckpointManager(workspaceDir);
   let crashMemory = new CrashResilientMemory(workspaceDir);
   let memoryStore = new MemoryStore(workspaceDir);
+  let memoryLedger = new MemoryLedgerStore(workspaceDir);
+  let changeJournal = new ChangeJournalStore(workspaceDir);
+  let auditStore = new PermissionAuditStore(workspaceDir);
+  let playbookStore = new PlaybookStore(workspaceDir);
+  let routingStats = new RoutingStatsStore(workspaceDir);
   let projectStore = new ProjectStore(workspaceDir);
   let teamStore = new TeamStore(workspaceDir);
   let usageTracker = new UsageTracker(workspaceDir);
@@ -666,6 +681,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     crashMemory.close();
     crashMemory = new CrashResilientMemory(workspaceDir);
     memoryStore = new MemoryStore(workspaceDir);
+    memoryLedger = new MemoryLedgerStore(workspaceDir);
+    changeJournal = new ChangeJournalStore(workspaceDir);
+    auditStore = new PermissionAuditStore(workspaceDir);
+    playbookStore = new PlaybookStore(workspaceDir);
+    routingStats = new RoutingStatsStore(workspaceDir);
     projectStore = new ProjectStore(workspaceDir);
     teamStore = new TeamStore(workspaceDir);
     usageTracker = new UsageTracker(workspaceDir);
@@ -4073,6 +4093,346 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* ── 1. Editable Fact-Level Memory Ledger ─────────────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/memory-ledger") {
+        const projectId = url.searchParams.get("projectId") || undefined;
+        const starredOnly = url.searchParams.get("starred") === "1";
+        const q = url.searchParams.get("q") || undefined;
+        sendJson(res, 200, { facts: await memoryLedger.list({ projectId, starredOnly, q }) });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/memory-ledger") {
+        const body = await readJsonBody<{
+          fact: string;
+          category?: "preference" | "decision" | "architecture" | "constraint" | "fact";
+          sourceSessionId?: string;
+          sourceSessionTitle?: string;
+          projectId?: string;
+          confidence?: number;
+          starred?: boolean;
+        }>(req);
+        try {
+          const fact = await memoryLedger.add(body);
+          sendJson(res, 200, { ok: true, fact });
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      if (req.method === "PATCH" && url.pathname.startsWith("/api/memory-ledger/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/memory-ledger/".length));
+        const body = await readJsonBody<{
+          fact?: string;
+          category?: "preference" | "decision" | "architecture" | "constraint" | "fact";
+          projectId?: string;
+          confidence?: number;
+          starred?: boolean;
+        }>(req);
+        const updated = await memoryLedger.update(id, body);
+        if (!updated) {
+          sendJson(res, 404, { error: "Fact not found." });
+          return;
+        }
+        sendJson(res, 200, { ok: true, fact: updated });
+        return;
+      }
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/memory-ledger/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/memory-ledger/".length));
+        const removed = await memoryLedger.remove(id);
+        sendJson(res, 200, { ok: removed });
+        return;
+      }
+
+      /* ── 2. Per-Turn Change Journal with Diff-Level Restore ───────────── */
+      if (req.method === "GET" && url.pathname === "/api/change-journal") {
+        const sessionId = url.searchParams.get("sessionId") || undefined;
+        sendJson(res, 200, { entries: await changeJournal.list(sessionId) });
+        return;
+      }
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/change-journal/") &&
+        url.pathname.endsWith("/tag")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/change-journal/".length, -"/tag".length),
+        );
+        const body = await readJsonBody<{ tag: string }>(req);
+        const entry = await changeJournal.setTag(id, body.tag || "");
+        if (!entry) {
+          sendJson(res, 404, { error: "Journal entry not found." });
+          return;
+        }
+        sendJson(res, 200, { ok: true, entry });
+        return;
+      }
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/change-journal/") &&
+        url.pathname.endsWith("/restore-file")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/change-journal/".length, -"/restore-file".length),
+        );
+        const body = await readJsonBody<{
+          path: string;
+          point?: "before" | "after";
+          workspaceDir?: string;
+        }>(req);
+        const result = await changeJournal.restoreSingleFile(
+          id,
+          body.path,
+          body.point === "after" ? "after" : "before",
+          body.workspaceDir,
+        );
+        if (result.ok) {
+          await auditStore.append({
+            type: "file_write",
+            toolName: "journal_restore",
+            summary: `Restored ${body.path} (${body.point || "before"}) from turn journal`,
+            path: body.path,
+            outcome: "allowed",
+            decision: "user_restore",
+          });
+        }
+        sendJson(res, result.ok ? 200 : 400, result);
+        return;
+      }
+
+      /* ── 3. Persistent Local Permission Audit Trail ───────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/audit") {
+        const entries = await auditStore.list({
+          projectId: url.searchParams.get("projectId") || undefined,
+          sessionId: url.searchParams.get("sessionId") || undefined,
+          type: (url.searchParams.get("type") || "") as "" | "command" | "file_write" | "network" | "approval" | "tool",
+          outcome: (url.searchParams.get("outcome") || "") as "" | "allowed" | "denied" | "error" | "auto",
+          q: url.searchParams.get("q") || undefined,
+          limit: Number(url.searchParams.get("limit") || 200),
+        });
+        sendJson(res, 200, { entries });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/audit/export") {
+        const fmt = (url.searchParams.get("format") || "json") as "json" | "jsonl" | "csv";
+        const exp = await auditStore.exportFormatted(
+          fmt === "csv" || fmt === "jsonl" ? fmt : "json",
+        );
+        res.writeHead(200, {
+          "Content-Type": exp.contentType,
+          "Content-Disposition": `attachment; filename="lightcode4-audit-trail.${exp.ext}"`,
+        });
+        res.end(exp.content);
+        return;
+      }
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/audit/") &&
+        url.pathname.endsWith("/rerun")
+      ) {
+        const id = decodeURIComponent(url.pathname.slice("/api/audit/".length, -"/rerun".length));
+        const entry = await auditStore.getById(id);
+        if (!entry || !entry.command) {
+          sendJson(res, 404, { error: "Audit command entry not found." });
+          return;
+        }
+        const started = Date.now();
+        const runResult = await new Promise<{ ok: boolean; stdout: string; stderr: string; exitCode: number }>((resolve) => {
+          execFile(
+            "/bin/zsh",
+            ["-lc", entry.command!],
+            { cwd: workspaceDir, timeout: 20_000, maxBuffer: 512 * 1024 },
+            (err, stdout, stderr) => {
+              resolve({
+                ok: !err,
+                stdout: String(stdout || ""),
+                stderr: String(stderr || ""),
+                exitCode: err && typeof (err as { code?: number }).code === "number" ? Number((err as { code?: number }).code) : err ? 1 : 0,
+              });
+            },
+          );
+        });
+        const durationMs = Date.now() - started;
+        await auditStore.append({
+          sessionId: entry.sessionId,
+          projectId: entry.projectId,
+          type: "command",
+          toolName: "audit_rerun",
+          summary: `Re-ran: ${entry.command}`,
+          command: entry.command,
+          outcome: runResult.ok ? "allowed" : "error",
+          decision: "manual_rerun",
+          durationMs,
+        });
+        sendJson(res, 200, { ...runResult, durationMs, command: entry.command });
+        return;
+      }
+
+      /* ── 4. Saved Playbooks (Reusable Parameterized Workflows) ────────── */
+      if (req.method === "GET" && url.pathname === "/api/playbooks") {
+        const projectId = url.searchParams.get("projectId") || undefined;
+        sendJson(res, 200, { playbooks: await playbookStore.list(projectId) });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/playbooks") {
+        const body = await readJsonBody<{
+          id?: string;
+          name: string;
+          description?: string;
+          projectId?: string;
+          promptTemplate: string;
+          attachedSkills?: string[];
+          provider?: string;
+          model?: string;
+          effort?: string;
+          responseStyle?: string;
+          referenceFiles?: string[];
+          expectedSteps?: string[];
+          sourceSessionId?: string;
+        }>(req);
+        try {
+          const playbook = await playbookStore.save(body);
+          sendJson(res, 200, { ok: true, playbook });
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/playbooks/from-session") {
+        const body = await readJsonBody<{
+          sessionId: string;
+          name?: string;
+          description?: string;
+          projectId?: string;
+          attachedSkills?: string[];
+          provider?: string;
+          model?: string;
+          effort?: string;
+          responseStyle?: string;
+        }>(req);
+        const msgs = await sessionStore.loadMessages(body.sessionId);
+        const userMsgs = msgs.filter((m) => m.role === "user" && m.content?.trim());
+        const toolSteps = Array.from(
+          new Set(msgs.filter((m) => m.role === "tool" && m.toolName).map((m) => m.toolName!)),
+        ).slice(0, 8);
+        const promptTemplate =
+          userMsgs.length > 0
+            ? userMsgs.map((m) => m.content.trim()).join("\n\nFollow-up: ")
+            : "Run workflow for {{target}}";
+        const sessions = await sessionStore.list();
+        const meta = sessions.find((s) => s.sessionId === body.sessionId);
+        const playbook = await playbookStore.save({
+          name: (body.name || meta?.title || "Saved Workflow").slice(0, 64),
+          description:
+            body.description ||
+            `Captured from chat (${userMsgs.length} prompt(s)${toolSteps.length ? ` · tools: ${toolSteps.join(", ")}` : ""})`,
+          projectId: body.projectId || meta?.projectId,
+          promptTemplate,
+          attachedSkills: body.attachedSkills || [],
+          provider: body.provider,
+          model: body.model,
+          effort: body.effort,
+          responseStyle: body.responseStyle,
+          expectedSteps: toolSteps,
+          sourceSessionId: body.sessionId,
+        });
+        sendJson(res, 200, { ok: true, playbook });
+        return;
+      }
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/playbooks/") &&
+        url.pathname.endsWith("/render")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/playbooks/".length, -"/render".length),
+        );
+        const body = await readJsonBody<{ values?: Record<string, string> }>(req);
+        const pb = await playbookStore.bumpRunCount(id);
+        if (!pb) {
+          sendJson(res, 404, { error: "Playbook not found." });
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          playbook: pb,
+          renderedPrompt: renderPlaybookTemplate(pb.promptTemplate, body.values || {}),
+        });
+        return;
+      }
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/playbooks/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/playbooks/".length));
+        sendJson(res, 200, { ok: await playbookStore.remove(id) });
+        return;
+      }
+
+      /* ── 5. Hybrid Local/Cloud Routing Stats ──────────────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/routing/stats") {
+        const [stats, servers, ggufs] = await Promise.all([
+          routingStats.get(),
+          probeLocalServers(450).catch(() => []),
+          discoverLocalModelFiles([]).catch(() => []),
+        ]);
+        const onlineServer = servers.find((s) => s.online && s.models.length > 0);
+        const localAvailable = Boolean(onlineServer || ggufs.length > 0);
+        sendJson(res, 200, {
+          stats,
+          localAvailable,
+          localProvider: onlineServer ? onlineServer.provider : ggufs.length > 0 ? "gguf" : "",
+          localModel: onlineServer
+            ? onlineServer.models[0]?.id || "llama3.2"
+            : ggufs[0]?.name || "",
+        });
+        return;
+      }
+
+      /* ── 6. Cross-Chat Search + Knowledge Rollup ──────────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/search/cross-chat") {
+        const q = url.searchParams.get("q") || "";
+        const projectId = url.searchParams.get("projectId") || undefined;
+        const days = Number(url.searchParams.get("days") || 0) || undefined;
+        const result = await searchCrossChatGrouped(sessionStore, projectStore, q, {
+          projectId,
+          days,
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/search/rollup") {
+        const body = await readJsonBody<{
+          query: string;
+          projectId?: string;
+          days?: number;
+          promoteToMemory?: boolean;
+          selectedIndices?: number[];
+        }>(req);
+        const result = await searchCrossChatGrouped(
+          sessionStore,
+          projectStore,
+          body.query || "",
+          { projectId: body.projectId, days: body.days },
+        );
+        const promotedFacts = [];
+        if (body.promoteToMemory && result.decisions.length > 0) {
+          const targets = Array.isArray(body.selectedIndices) && body.selectedIndices.length > 0
+            ? body.selectedIndices.map((i) => result.decisions[i]).filter(Boolean)
+            : result.decisions.slice(0, 4);
+          for (const d of targets) {
+            if (!d) continue;
+            const saved = await memoryLedger.add({
+              fact: d.text,
+              category: "decision",
+              sourceSessionId: d.sessionId,
+              sourceSessionTitle: d.sessionTitle,
+              projectId: d.projectId || body.projectId || undefined,
+              confidence: 0.88,
+            });
+            promotedFacts.push(saved);
+          }
+        }
+        sendJson(res, 200, { ...result, promotedFacts });
+        return;
+      }
+
       if (
         req.method === "POST" &&
         url.pathname.startsWith("/api/sessions/") &&
@@ -4682,6 +5042,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           attachedSkills?: string[];
           temperature?: number;
           variantHint?: string;
+          hybridRouting?: boolean;
+          localModel?: string;
+          offline?: boolean;
           maxSpendUsd?: number;
           readOnly?: boolean;
         }>(req);
@@ -4874,6 +5237,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 status: decision === "deny" ? "error" : "ok",
                 sessionId,
               });
+              await auditStore
+                .append({
+                  sessionId,
+                  projectId: body.projectId,
+                  type: "approval",
+                  toolName: permReq.toolName,
+                  summary: `${decision === "deny" ? "Denied" : "Approved"} ${allowMeta.title}`,
+                  command: typeof permReq.args.command === "string" ? permReq.args.command : undefined,
+                  path: diffPreview?.path || (typeof permReq.args.path === "string" ? permReq.args.path : undefined),
+                  outcome: decision === "deny" ? "denied" : "allowed",
+                  decision,
+                })
+                .catch(() => {});
 
               if (decision === "deny") {
                 return {
@@ -4944,7 +5320,43 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         }
 
         try {
-          const provider = await resolveChatProvider(body);
+          let effectiveBody = body;
+          if (body.hybridRouting) {
+            const [servers, ggufs] = await Promise.all([
+              probeLocalServers(380).catch(() => []),
+              discoverLocalModelFiles([]).catch(() => []),
+            ]);
+            const onlineServer = servers.find((s) => s.online && s.models.length > 0);
+            const localAvailable = Boolean(onlineServer || ggufs.length > 0);
+            const localProv = onlineServer ? onlineServer.provider : ggufs.length > 0 ? "gguf" : "ollama";
+            const localMod =
+              body.localModel ||
+              (onlineServer ? onlineServer.models[0]?.id : ggufs[0]?.path) ||
+              "llama3.2";
+            const decision = decideHybridRoute({
+              prompt: body.prompt,
+              cloudProvider: body.provider || "anthropic",
+              cloudModel: body.model || "claude-sonnet-4-20250514",
+              localAvailable,
+              localProvider: localProv,
+              localModel: localMod,
+              offline: body.offline,
+              hasAttachments: Boolean(body.attachments?.length),
+              isPlanMode,
+            });
+            const rStats = await routingStats.record(decision).catch(() => null);
+            sendEvent({ type: "route_decision", decision, stats: rStats });
+            if (decision.tier === "local" && localAvailable) {
+              effectiveBody = {
+                ...body,
+                provider: decision.provider,
+                model: decision.provider === "gguf" ? "" : decision.model,
+                modelPath: decision.provider === "gguf" ? decision.model : body.modelPath,
+              };
+            }
+          }
+
+          const provider = await resolveChatProvider(effectiveBody);
           if (warmGguf) {
             sendEvent({
               type: "warm_model",
@@ -5084,11 +5496,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             ? `\n\n[Alternative Draft Variation]\n${body.variantHint.slice(0, 300)}`
             : "";
 
+          const ledgerBlock = await memoryLedger.buildPromptBlock(body.projectId).catch(() => "");
+
           const enriched = await buildEnrichedSystemPrompt(
-            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + guardAddendum + attachedSkillsAddendum + variantAddendum,
+            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + guardAddendum + attachedSkillsAddendum + variantAddendum,
             sessionWorkspaceDir,
             scopedSkillOpts,
           );
+
+          const turnJournalFiles: Array<Omit<JournalFileChange, "linesAdded" | "linesRemoved">> = [];
+          const turnPreSnapshots = new Map<string, string | null>();
+          let turnCheckpointIdForJournal: string | undefined;
 
           const sessionCrashMemory =
             workspaceMode === "code"
@@ -5117,6 +5535,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             maxSpendUsd: body.maxSpendUsd,
             hooks: {
               beforeTool: async (call) => {
+                if (["write_file", "edit_file", "multi_edit", "delete_file"].includes(call.name)) {
+                  const p = typeof call.arguments.path === "string" ? call.arguments.path : "";
+                  if (p && !turnPreSnapshots.has(p)) {
+                    const abs = path.resolve(sessionWorkspaceDir, p);
+                    const prev = await readFile(abs, "utf8").catch(() => null);
+                    turnPreSnapshots.set(p, prev);
+                  }
+                }
                 if (config.hooks?.some((h) => h.event === "before_tool")) {
                   const res = await runConfiguredHooks(
                     sessionWorkspaceDir,
@@ -5148,6 +5574,51 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   set.add(filePath);
                   sessionChangedFiles.set(sessionId, set);
                 }
+                if (
+                  ["write_file", "edit_file", "multi_edit", "delete_file"].includes(record.call.name) &&
+                  record.approved &&
+                  !record.output.isError &&
+                  filePath
+                ) {
+                  const beforeContent = turnPreSnapshots.has(filePath) ? turnPreSnapshots.get(filePath)! : undefined;
+                  const abs = path.resolve(sessionWorkspaceDir, filePath);
+                  const afterContent =
+                    record.call.name === "delete_file"
+                      ? null
+                      : await readFile(abs, "utf8").catch(() => null);
+                  const action: JournalFileChange["action"] =
+                    record.call.name === "delete_file"
+                      ? "delete"
+                      : beforeContent === null
+                        ? "add"
+                        : "modify";
+                  const diffStr = typeof record.output.metadata?.diff === "string" ? record.output.metadata.diff : "";
+                  turnJournalFiles.push({
+                    path: filePath,
+                    action,
+                    diff: diffStr || `--- a/${filePath}\n+++ b/${filePath}\n(${action})`,
+                    beforeContent,
+                    afterContent,
+                  });
+                }
+                await auditStore
+                  .append({
+                    sessionId,
+                    projectId: body.projectId,
+                    type: classifyToolAuditType(record.call.name),
+                    toolName: record.call.name,
+                    summary:
+                      typeof record.call.arguments.command === "string"
+                        ? record.call.arguments.command
+                        : filePath ||
+                          (typeof record.call.arguments.url === "string" ? record.call.arguments.url : record.call.name),
+                    command: typeof record.call.arguments.command === "string" ? record.call.arguments.command : undefined,
+                    path: filePath || undefined,
+                    url: typeof record.call.arguments.url === "string" ? record.call.arguments.url : undefined,
+                    outcome: !record.approved ? "denied" : record.output.isError ? "error" : "allowed",
+                    durationMs: record.durationMs,
+                  })
+                  .catch(() => {});
                 const diag = record.output.metadata?.diagnostic as
                   | { ok: boolean; checker: string; output: string; file: string }
                   | undefined;
@@ -5225,6 +5696,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             signal: controller.signal,
             attachments: processedAttachments,
           })) {
+            if (ev.type === "checkpoint_created") {
+              turnCheckpointIdForJournal = ev.checkpointId;
+            }
             if (ev.type === "artifact_created") {
               await artifactStore
                 .create({
@@ -5319,6 +5793,32 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 .catch(() => {});
               if (isPlanMode && ev.result.output.trim() && sessionCrashMemory) {
                 await sessionCrashMemory.writePlan(ev.result.output).catch(() => {});
+              }
+              if (turnJournalFiles.length > 0) {
+                const journalEntry = await changeJournal
+                  .recordTurn({
+                    sessionId,
+                    turnIndex: ev.result.turns || 1,
+                    promptPreview: body.prompt.slice(0, 120),
+                    checkpointId: turnCheckpointIdForJournal,
+                    files: turnJournalFiles,
+                  })
+                  .catch(() => null);
+                if (journalEntry) {
+                  sendEvent({ type: "journal_entry", entry: journalEntry });
+                }
+              }
+              const savedFacts = await memoryLedger
+                .extractAndSaveFromTurn({
+                  userPrompt: body.prompt,
+                  assistantReply: ev.result.output || "",
+                  sessionId,
+                  sessionTitle: body.prompt.slice(0, 48),
+                  projectId: body.projectId,
+                })
+                .catch(() => []);
+              if (savedFacts.length > 0) {
+                sendEvent({ type: "facts_saved", facts: savedFacts });
               }
               sendEvent({ ...ev, costUsd, planMode: isPlanMode });
             } else {
