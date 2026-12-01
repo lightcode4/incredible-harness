@@ -3575,9 +3575,9 @@
               </button>
 
               <div class="um-sec">Appearance</div>
-              <button type="button" role="menuitemradio" data-theme="system"><span>System</span><i class="check">✓</i></button>
-              <button type="button" role="menuitemradio" data-theme="light"><span>Light</span><i class="check">✓</i></button>
-              <button type="button" role="menuitemradio" data-theme="dark"><span>Dark</span><i class="check">✓</i></button>
+              <button type="button" role="menuitemradio" data-util-theme="system"><span>System</span><i class="check">✓</i></button>
+              <button type="button" role="menuitemradio" data-util-theme="light"><span>Light</span><i class="check">✓</i></button>
+              <button type="button" role="menuitemradio" data-util-theme="dark"><span>Dark</span><i class="check">✓</i></button>
 
               <div class="um-div"></div>
               <button type="button" role="menuitem" id="utilSettings">
@@ -6594,8 +6594,8 @@ function syncUtilTheme() {
     localStorage.getItem("lightcode4-theme") ||
     document.documentElement.dataset.theme ||
     "system";
-  document.querySelectorAll("#utilMenu [data-theme]").forEach(b => {
-    const on = b.dataset.theme === cur;
+  document.querySelectorAll("#utilMenu [data-util-theme]").forEach(b => {
+    const on = b.dataset.utilTheme === cur;
     b.classList.toggle("on", on);
     b.setAttribute("aria-checked", on ? "true" : "false");
   });
@@ -6640,9 +6640,9 @@ document.getElementById("utilSettings")?.addEventListener("click", () => {
   closeUtilMenu();
   if (typeof window.openAppSettings === "function") window.openAppSettings("general");
 });
-document.querySelectorAll("#utilMenu [data-theme]").forEach((b) => {
+document.querySelectorAll("#utilMenu [data-util-theme]").forEach((b) => {
   b.addEventListener("click", async () => {
-    const t = b.dataset.theme || "system";
+    const t = b.dataset.utilTheme || "system";
     if (typeof window.updateAppSetting === "function") {
       window.updateAppSetting("themeMode", t);
     } else {
