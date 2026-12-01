@@ -32,6 +32,25 @@ import {
   decideHybridRoute,
   renderPlaybookTemplate,
   searchCrossChatGrouped,
+  runSideBySideAb,
+  SessionBranchGraphStore,
+  diffArtifactVersions,
+  AdrStore,
+  AutosaveStore,
+  scanPayloadForSecrets,
+  LocalDocRag,
+  ProjectSandboxStore,
+  ProjectBudgetStore,
+  estimateTurnPreview,
+  CorrectionDetectorStore,
+  EventTriggerEngine,
+  MacroStore,
+  recallPriorDecisions,
+  loadWorkspaceExtensions,
+  scaffoldSampleExtension,
+  exportPortableSessionBundle,
+  importPortableSessionBundle,
+  renderCompanionHtml,
   MissionControlManager,
   MockProvider,
   OllamaProvider,
@@ -3372,6 +3391,191 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(rollup.decisions.length).toBeGreaterThan(0);
         },
       );
+    });
+
+    test("Wave 2 Developer Power, Privacy & Local AI: A/B Compare, Branch Graph, Artifact Diff, ADR, Autosave, Secret Scan, Local RAG, Sandbox, Budgets, Cost Preview & Rule Suggestions", async () => {
+      await withTempWorkspace(
+        {
+          "docs/auth.md": "# Authentication\nWe issue short-lived Ed25519 tokens and rotate refresh secrets every 15 minutes.\n",
+          "docs/billing.md": "# Billing\nInvoices are generated monthly via Stripe webhooks.\n",
+        },
+        async (dir) => {
+          // 1. Side-by-side A/B
+          const provA = new MockProvider([{ content: "Draft A: concise solution.", inputTokens: 100, outputTokens: 20 }]);
+          const provB = new MockProvider([{ content: "Draft B: thorough breakdown.", inputTokens: 100, outputTokens: 45 }]);
+          const ab = await runSideBySideAb(
+            "Compare caching strategies",
+            { label: "Fast", provider: provA, providerName: "mock", model: "fast-a", systemPrompt: "Be brief." },
+            { label: "Deep", provider: provB, providerName: "mock", model: "deep-b", systemPrompt: "Be deep." },
+          );
+          expect(ab.variantA.output).toContain("Draft A");
+          expect(ab.variantB.output).toContain("Draft B");
+
+          // 2. Session Branch Graph
+          const graph = new SessionBranchGraphStore(dir);
+          await graph.recordBranch({ sessionId: "root-1", kind: "root", title: "Root Thread" });
+          await graph.recordBranch({ sessionId: "fork-1", parentId: "root-1", forkAtMsgIdx: 2, kind: "fork", title: "Fork A" });
+          const tree = await graph.buildTree([{ sessionId: "root-1", title: "Root Thread", updatedAt: Date.now() }]);
+          expect(tree.roots).toContain("root-1");
+          expect(tree.nodes.find((n) => n.sessionId === "root-1")?.children).toContain("fork-1");
+
+          // 3. Diff-first artifact version diff
+          const artDiff = diffArtifactVersions("Landing", "<h1>v1</h1>", "<h1>v2</h1>", 1, 2);
+          expect(artDiff.diff).toContain("-<h1>v1</h1>");
+          expect(artDiff.diff).toContain("+<h1>v2</h1>");
+
+          // 4. ADR auto-extraction + ADR.md generation
+          const adrs = new AdrStore(dir);
+          const extracted = await adrs.extractFromTurn({
+            userPrompt: "We chose PostgreSQL over MongoDB for ACID transactions.",
+            assistantReply: "Decision: Use Drizzle ORM for type-safe SQL migrations.",
+            sessionId: "root-1",
+            turnIndex: 3,
+          });
+          expect(extracted.length).toBeGreaterThan(0);
+          const adrMd = await readFile(path.join(dir, ".harness", "ADR.md"), "utf8");
+          expect(adrMd).toContain("ADR-001");
+
+          // 5. Crash-proof autosave
+          const autosave = new AutosaveStore(dir);
+          await autosave.save({ sessionId: "root-1", draftPrompt: "half typed prompt", attachedSkills: ["research"], lastTurnIndex: 2, inFlight: true });
+          const latest = await autosave.getLatest();
+          expect(latest?.draftPrompt).toBe("half typed prompt");
+
+          // 6. Secret scanning before send
+          const scan = scanPayloadForSecrets({
+            prompt: "Use key sk-ant-api03-secretvalue1234567890abcdef and email alice@example.com",
+            attachments: [{ name: ".env", textContent: "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE" }],
+          });
+          expect(scan.clean).toBe(false);
+          expect(scan.hasHighSeverity).toBe(true);
+          expect(scan.redactedPrompt).toContain("[REDACTED_ANTHROPIC_KEY]");
+          expect(scan.redactedAttachments[0]?.textContent).toContain("[REDACTED_AWS_KEY]");
+
+          // 7. Local RAG over project docs
+          const rag = new LocalDocRag(dir);
+          const idx = await rag.indexWorkspace();
+          expect(idx.chunks).toBeGreaterThan(1);
+          const hits = await rag.retrieve("Ed25519 refresh token rotation", 2);
+          expect(hits[0]?.filePath).toBe("docs/auth.md");
+
+          // 8. Per-project sandbox allowlist
+          const sandboxStore = new ProjectSandboxStore(dir);
+          const sb = await sandboxStore.save({
+            projectId: "proj-1",
+            cwd: dir,
+            env: { NODE_ENV: "test" },
+            allowedCommands: ["bun test", "git status"],
+            restrictToCwd: true,
+          });
+          expect(sandboxStore.evaluateCommand(sb, "bun test tests/a.ts").allowed).toBe(true);
+          expect(sandboxStore.evaluateCommand(sb, "rm -rf /tmp/x").allowed).toBe(false);
+
+          // 10. Per-project budget caps (80% warn / 100% hard stop)
+          const usage = new UsageTracker(dir);
+          const budgets = new ProjectBudgetStore(dir);
+          await budgets.set({ projectId: "proj-1", maxSpendUsd: 1.0, maxTokens: 100_000, hardStop: true });
+          await usage.record({
+            ts: Date.now(), sessionId: "s1", projectId: "proj-1", mode: "code",
+            provider: "anthropic", model: "claude-sonnet-4", inputTokens: 1000, outputTokens: 500, totalTokens: 1500, costUsd: 0.85,
+          });
+          const st80 = await budgets.evaluate("proj-1", usage);
+          expect(st80.level).toBe("warn80");
+          expect(st80.blocked).toBe(false);
+          await usage.record({
+            ts: Date.now(), sessionId: "s1", projectId: "proj-1", mode: "code",
+            provider: "anthropic", model: "claude-sonnet-4", inputTokens: 1000, outputTokens: 500, totalTokens: 1500, costUsd: 0.25,
+          });
+          const st100 = await budgets.evaluate("proj-1", usage);
+          expect(st100.level).toBe("exceeded");
+          expect(st100.blocked).toBe(true);
+
+          // 11. Cost/latency preview before send
+          const prev = estimateTurnPreview({
+            prompt: "Summarize this README",
+            provider: "anthropic",
+            model: "claude-sonnet-4-20250514",
+            hybridRouting: true,
+            localAvailable: true,
+            localModel: "llama3.2",
+          });
+          expect(prev.tier).toBe("local");
+          expect(prev.estimatedCostUsd).toBe(0);
+          expect(prev.estimatedLatencyMs).toBeGreaterThan(0);
+
+          // 12. Self-improving rule suggestions (repeated corrections)
+          const corr = new CorrectionDetectorStore(dir);
+          expect(await corr.observePrompt("No, use pnpm instead of npm")).toBe(null);
+          const sug = await corr.observePrompt("Nope, use pnpm instead of npm please");
+          expect(sug).toBeTruthy();
+          const accepted = await corr.acceptToWorkspaceRule(sug!.id);
+          expect(accepted.ok).toBe(true);
+          expect(accepted.path).toContain(".harness/rules/");
+        },
+      );
+    });
+
+    test("Wave 2 Productivity & Extensibility: Event Triggers, Macros, Decision Recall, Panel Extension SDK, Portable Bundles & Companion Surface", async () => {
+      await withTempWorkspace({ "src/index.ts": "export const ok = true;\n" }, async (dir) => {
+        // 13. Event triggers
+        const firedNames: string[] = [];
+        const triggers = new EventTriggerEngine(dir, (t) => firedNames.push(t.name));
+        await triggers.save({ name: "Test on TS change", kind: "file_change", pattern: ".ts", prompt: "Run unit tests" });
+        const matched = await triggers.fireMatching("file_change", "src/index.ts");
+        expect(matched.length).toBe(1);
+        expect(firedNames).toContain("Test on TS change");
+
+        // 14. Replayable macros
+        const macros = new MacroStore(dir);
+        const mac = await macros.save({
+          name: "Quick Echo Macro",
+          steps: [{ kind: "shell", command: "echo MACRO_OK", label: "Echo check" }],
+        });
+        const rep = await macros.replay(mac.id);
+        expect(rep.ok).toBe(true);
+        expect(rep.results[0]?.output).toContain("MACRO_OK");
+
+        // 15. Cross-session decision recall
+        const sessions = new SessionStore(path.join(dir, ".harness", "sessions"));
+        const projects = new ProjectStore(dir);
+        const ledger = new MemoryLedgerStore(dir);
+        const adrs = new AdrStore(dir);
+        await adrs.add({ title: "Use Redis over Memcached for streams", decision: "Redis streams give consumer groups." });
+        const recalled = await recallPriorDecisions("How should we configure Redis consumer groups?", {
+          sessionStore: sessions,
+          projectStore: projects,
+          memoryLedger: ledger,
+          adrStore: adrs,
+        });
+        expect(recalled.some((r) => r.source === "adr" && r.text.includes("Redis"))).toBe(true);
+
+        // 16. Third-party Panel SDK (.harness/extensions/)
+        await scaffoldSampleExtension(dir, "Deploy Radar");
+        const exts = await loadWorkspaceExtensions(dir);
+        expect(exts.length).toBe(1);
+        expect(exts[0]?.panels[0]?.title).toBe("Deploy Radar");
+
+        // 17. Portable Session Bundle export + offline import
+        const journal = new ChangeJournalStore(dir);
+        await sessions.appendMessage("s-exp", { role: "user", content: "Ship portable bundle" });
+        await sessions.updateMeta("s-exp", { title: "Portable Chat" });
+        const bundle = await exportPortableSessionBundle({
+          workspaceDir: dir,
+          sessionId: "s-exp",
+          sessionStore: sessions,
+          changeJournal: journal,
+          adrStore: adrs,
+        });
+        expect(bundle.format).toBe("lightcode4-session-bundle-v1");
+        const imported = await importPortableSessionBundle(bundle, sessions);
+        expect(imported.ok).toBe(true);
+        expect(imported.messageCount).toBe(1);
+
+        // 18. Companion Surface HTML
+        const compHtml = renderCompanionHtml();
+        expect(compHtml).toContain("LightCode<sup>4</sup> Companion");
+        expect(compHtml).toContain("/api/companion/state");
+      });
     });
   });
 

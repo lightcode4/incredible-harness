@@ -39,6 +39,25 @@ import {
   classifyToolAuditType,
   renderPlaybookTemplate,
   searchCrossChatGrouped,
+  runSideBySideAb,
+  SessionBranchGraphStore,
+  diffArtifactVersions,
+  AdrStore,
+  AutosaveStore,
+  scanPayloadForSecrets,
+  LocalDocRag,
+  ProjectSandboxStore,
+  ProjectBudgetStore,
+  estimateTurnPreview,
+  CorrectionDetectorStore,
+  EventTriggerEngine,
+  MacroStore,
+  recallPriorDecisions,
+  loadWorkspaceExtensions,
+  scaffoldSampleExtension,
+  exportPortableSessionBundle,
+  importPortableSessionBundle,
+  renderCompanionHtml,
   type JournalFileChange,
   MissionControlManager,
   MockProvider,
@@ -423,6 +442,24 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   let auditStore = new PermissionAuditStore(workspaceDir);
   let playbookStore = new PlaybookStore(workspaceDir);
   let routingStats = new RoutingStatsStore(workspaceDir);
+  let branchGraph = new SessionBranchGraphStore(workspaceDir);
+  let adrStore = new AdrStore(workspaceDir);
+  let autosaveStore = new AutosaveStore(workspaceDir);
+  let localDocRag = new LocalDocRag(workspaceDir);
+  let projectSandboxStore = new ProjectSandboxStore(workspaceDir);
+  let projectBudgetStore = new ProjectBudgetStore(workspaceDir);
+  let correctionDetector = new CorrectionDetectorStore(workspaceDir);
+  let macroStore = new MacroStore(workspaceDir);
+  let eventTriggerEngine = new EventTriggerEngine(workspaceDir, (trg, detail) => {
+    pushActivity({
+      kind: "automation",
+      title: `Trigger fired: ${trg.name}`,
+      detail: `${trg.kind} · ${detail}`.slice(0, 140),
+      status: "ok",
+    });
+  });
+  eventTriggerEngine.startWatchers();
+  const pendingApprovalMeta = new Map<string, { approvalId: string; sessionId: string; title: string; detail: string; ts: number }>();
   let projectStore = new ProjectStore(workspaceDir);
   let teamStore = new TeamStore(workspaceDir);
   let usageTracker = new UsageTracker(workspaceDir);
@@ -686,6 +723,24 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     auditStore = new PermissionAuditStore(workspaceDir);
     playbookStore = new PlaybookStore(workspaceDir);
     routingStats = new RoutingStatsStore(workspaceDir);
+    branchGraph = new SessionBranchGraphStore(workspaceDir);
+    adrStore = new AdrStore(workspaceDir);
+    autosaveStore = new AutosaveStore(workspaceDir);
+    localDocRag = new LocalDocRag(workspaceDir);
+    projectSandboxStore = new ProjectSandboxStore(workspaceDir);
+    projectBudgetStore = new ProjectBudgetStore(workspaceDir);
+    correctionDetector = new CorrectionDetectorStore(workspaceDir);
+    macroStore = new MacroStore(workspaceDir);
+    eventTriggerEngine.stop();
+    eventTriggerEngine = new EventTriggerEngine(workspaceDir, (trg, detail) => {
+      pushActivity({
+        kind: "automation",
+        title: `Trigger fired: ${trg.name}`,
+        detail: `${trg.kind} · ${detail}`.slice(0, 140),
+        status: "ok",
+      });
+    });
+    eventTriggerEngine.startWatchers();
     projectStore = new ProjectStore(workspaceDir);
     teamStore = new TeamStore(workspaceDir);
     usageTracker = new UsageTracker(workspaceDir);
@@ -964,6 +1019,27 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     };
 
     try {
+      if (req.method === "GET" && url.pathname === "/companion") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(renderCompanionHtml());
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/companion/state") {
+        const [sessions, git] = await Promise.all([
+          sessionStore.list(),
+          getGitStatus(workspaceDir).catch(() => null),
+        ]);
+        sendJson(res, 200, {
+          workspaceName: path.basename(workspaceDir),
+          branch: git?.branch || "",
+          activeRuns: Array.from(activeRuns.keys()),
+          pendingApprovals: Array.from(pendingApprovalMeta.values()),
+          sessions: sessions.slice(0, 20),
+        });
+        return;
+      }
+
       if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/popout")) {
         const htmlBuf = await readFirstExisting([
           path.join(resourcesRoot, "ui", "dashboard.html"),
@@ -4433,6 +4509,469 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* ── Wave 2: Side-by-Side A/B Model/Skill Comparison ──────────────── */
+      if (req.method === "POST" && url.pathname === "/api/ab/run") {
+        const body = await readJsonBody<{
+          prompt: string;
+          variantA: { label?: string; provider?: string; model?: string; skillId?: string; promptSuffix?: string };
+          variantB: { label?: string; provider?: string; model?: string; skillId?: string; promptSuffix?: string };
+        }>(req);
+        try {
+          const [provA, provB] = await Promise.all([
+            resolveChatProvider({ provider: body.variantA?.provider || "mock", model: body.variantA?.model }),
+            resolveChatProvider({ provider: body.variantB?.provider || "mock", model: body.variantB?.model }),
+          ]);
+          const expA = body.variantA?.skillId
+            ? await expandSkill(workspaceDir, body.variantA.skillId, { includeGlobal: true }).catch(() => null)
+            : null;
+          const expB = body.variantB?.skillId
+            ? await expandSkill(workspaceDir, body.variantB.skillId, { includeGlobal: true }).catch(() => null)
+            : null;
+          const sysA = [
+            "You are LightCode4 (Variant A).",
+            expA?.body ? `\nSkill ${expA.skill?.name}:\n${expA.body.slice(0, 4000)}` : "",
+            body.variantA?.promptSuffix ? `\n${body.variantA.promptSuffix}` : "",
+          ].join("\n");
+          const sysB = [
+            "You are LightCode4 (Variant B).",
+            expB?.body ? `\nSkill ${expB.skill?.name}:\n${expB.body.slice(0, 4000)}` : "",
+            body.variantB?.promptSuffix ? `\n${body.variantB.promptSuffix}` : "",
+          ].join("\n");
+          const run = await runSideBySideAb(
+            body.prompt || "",
+            {
+              label: body.variantA?.label || `${body.variantA?.provider || "mock"} · ${body.variantA?.model || provA.defaultModel}`,
+              provider: provA,
+              providerName: provA.name,
+              model: body.variantA?.model || provA.defaultModel,
+              systemPrompt: sysA,
+              skillId: body.variantA?.skillId,
+            },
+            {
+              label: body.variantB?.label || `${body.variantB?.provider || "mock"} · ${body.variantB?.model || provB.defaultModel}`,
+              provider: provB,
+              providerName: provB.name,
+              model: body.variantB?.model || provB.defaultModel,
+              systemPrompt: sysB,
+              skillId: body.variantB?.skillId,
+            },
+          );
+          sendJson(res, 200, { ok: true, run });
+        } catch (err) {
+          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      /* ── Wave 2: Session Branch Graph ─────────────────────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/branches") {
+        const sessions = await sessionStore.list();
+        const tree = await branchGraph.buildTree(sessions);
+        sendJson(res, 200, tree);
+        return;
+      }
+
+      /* ── Wave 2: Diff-First Artifact Board (Version Diff + Bundle) ────── */
+      if (req.method === "GET" && url.pathname === "/api/artifacts/bundle") {
+        const list = artifactStore.list();
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="lightcode4-artifacts-bundle.json"',
+        });
+        res.end(JSON.stringify({ format: "lightcode4-artifacts-bundle-v1", exportedAt: new Date().toISOString(), artifacts: list }, null, 2));
+        return;
+      }
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/artifacts/") &&
+        url.pathname.endsWith("/diff")
+      ) {
+        const id = decodeURIComponent(url.pathname.slice("/api/artifacts/".length, -"/diff".length));
+        const body = await readJsonBody<{ fromVersion?: number; toVersion?: number }>(req);
+        const art = artifactStore.get(id);
+        if (!art) {
+          sendJson(res, 404, { error: "Artifact not found." });
+          return;
+        }
+        const history = art.history || [];
+        const toV = body.toVersion ?? art.version;
+        const fromV = body.fromVersion ?? Math.max(1, toV - 1);
+        const oldText =
+          fromV === art.version
+            ? art.content
+            : history.find((h) => h.version === fromV)?.content ?? history[0]?.content ?? "";
+        const newText =
+          toV === art.version
+            ? art.content
+            : history.find((h) => h.version === toV)?.content ?? art.content;
+        sendJson(res, 200, diffArtifactVersions(art.title, oldText, newText, fromV, toV));
+        return;
+      }
+
+      /* ── Wave 2: Architecture Decision Log (ADR) ──────────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/adrs") {
+        const projectId = url.searchParams.get("projectId") || undefined;
+        sendJson(res, 200, { adrs: await adrStore.list(projectId) });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/adrs") {
+        const body = await readJsonBody<{
+          title: string;
+          decision: string;
+          alternatives?: string;
+          rationale?: string;
+          projectId?: string;
+          sessionId?: string;
+          sessionTitle?: string;
+        }>(req);
+        const adr = await adrStore.add(body);
+        sendJson(res, 200, { ok: true, adr });
+        return;
+      }
+      if (req.method === "PATCH" && url.pathname.startsWith("/api/adrs/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/adrs/".length));
+        const body = await readJsonBody<{ status: "accepted" | "proposed" | "superseded" }>(req);
+        const adr = await adrStore.updateStatus(id, body.status || "accepted");
+        sendJson(res, adr ? 200 : 404, adr ? { ok: true, adr } : { error: "ADR not found." });
+        return;
+      }
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/adrs/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/adrs/".length));
+        sendJson(res, 200, { ok: await adrStore.remove(id) });
+        return;
+      }
+
+      /* ── Wave 2: Crash-Proof Autosave ─────────────────────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/autosave") {
+        sendJson(res, 200, { latest: await autosaveStore.getLatest(), all: await autosaveStore.load() });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/autosave") {
+        const body = await readJsonBody<{
+          sessionId: string;
+          draftPrompt: string;
+          attachedSkills?: string[];
+          approvalMode?: string;
+          provider?: string;
+          model?: string;
+          projectId?: string;
+          lastTurnIndex?: number;
+          inFlight?: boolean;
+        }>(req);
+        const saved = await autosaveStore.save({
+          sessionId: body.sessionId || "default",
+          draftPrompt: body.draftPrompt || "",
+          attachedSkills: body.attachedSkills || [],
+          approvalMode: body.approvalMode,
+          provider: body.provider,
+          model: body.model,
+          projectId: body.projectId,
+          lastTurnIndex: body.lastTurnIndex || 0,
+          inFlight: Boolean(body.inFlight),
+        });
+        sendJson(res, 200, { ok: true, snapshot: saved });
+        return;
+      }
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/autosave/")) {
+        const sid = decodeURIComponent(url.pathname.slice("/api/autosave/".length));
+        await autosaveStore.clear(sid);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      /* ── Wave 2: Secret & PII Scan Before Send ────────────────────────── */
+      if (req.method === "POST" && url.pathname === "/api/secrets/scan") {
+        const body = await readJsonBody<{
+          prompt: string;
+          attachments?: Array<{ name?: string; textContent?: string }>;
+        }>(req);
+        sendJson(res, 200, scanPayloadForSecrets(body));
+        return;
+      }
+
+      /* ── Wave 2: Local RAG Over Project Docs ──────────────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/rag/stats") {
+        sendJson(res, 200, localDocRag.getStats());
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/rag/index") {
+        const stats = await localDocRag.indexWorkspace();
+        sendJson(res, 200, { ok: true, ...stats });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/rag/query") {
+        const body = await readJsonBody<{ query: string; topK?: number }>(req);
+        const hits = await localDocRag.retrieve(body.query || "", body.topK || 5);
+        sendJson(res, 200, { hits, stats: localDocRag.getStats() });
+        return;
+      }
+
+      /* ── Wave 2: Per-Project Sandbox Policy ───────────────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/sandboxes") {
+        sendJson(res, 200, { sandboxes: await projectSandboxStore.list() });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/sandboxes") {
+        const body = await readJsonBody<{
+          projectId: string;
+          cwd?: string;
+          venvPath?: string;
+          env?: Record<string, string>;
+          allowedCommands?: string[];
+          restrictToCwd?: boolean;
+        }>(req);
+        const saved = await projectSandboxStore.save({
+          projectId: body.projectId || "__global__",
+          cwd: body.cwd,
+          venvPath: body.venvPath,
+          env: body.env || {},
+          allowedCommands: body.allowedCommands || [],
+          restrictToCwd: body.restrictToCwd !== false,
+        });
+        sendJson(res, 200, { ok: true, sandbox: saved });
+        return;
+      }
+
+      /* ── Wave 2: Diagnostics & Integration Health Panel ───────────────── */
+      if (req.method === "GET" && url.pathname === "/api/diagnostics/health") {
+        const { config } = await loadHarnessConfig(workspaceDir);
+        const [localServers, ggufs, git, savedKeys, exts] = await Promise.all([
+          probeLocalServers(450).catch(() => []),
+          discoverLocalModelFiles([]).catch(() => []),
+          getGitStatus(workspaceDir).catch(() => null),
+          providerKeys.list().catch(() => []),
+          loadWorkspaceExtensions(workspaceDir).catch(() => []),
+        ]);
+        const checks: Array<{ id: string; group: string; name: string; status: "ok" | "warn" | "error"; detail: string }> = [];
+        for (const s of localServers) {
+          checks.push({
+            id: `local-${s.provider}`,
+            group: "Local Models",
+            name: s.provider,
+            status: s.online ? "ok" : "warn",
+            detail: s.online ? `${s.models.length} model(s) ready at ${s.baseUrl}` : `Not running (${s.baseUrl})`,
+          });
+        }
+        checks.push({
+          id: "local-gguf",
+          group: "Local Models",
+          name: "Local GGUF Files",
+          status: ggufs.length > 0 ? "ok" : "warn",
+          detail: ggufs.length > 0 ? `${ggufs.length} .gguf file(s) discovered` : "No .gguf models downloaded yet",
+        });
+        const configuredCloud = savedKeys.filter((k) => k.configured);
+        checks.push({
+          id: "cloud-keys",
+          group: "Cloud Providers",
+          name: "API Credentials",
+          status: configuredCloud.length > 0 ? "ok" : "warn",
+          detail: configuredCloud.length > 0
+            ? `${configuredCloud.length} configured (${configuredCloud.slice(0, 4).map((k) => k.provider).join(", ")})`
+            : "No cloud API keys saved yet (Mock mode available)",
+        });
+        for (const mcp of config.mcpServers || []) {
+          checks.push({
+            id: `mcp-${mcp.name}`,
+            group: "MCP Connectors",
+            name: mcp.name,
+            status: mcp.enabled === false ? "warn" : "ok",
+            detail: `${mcp.command} ${(mcp.args || []).join(" ")}`.trim(),
+          });
+        }
+        if (!(config.mcpServers || []).length) {
+          checks.push({ id: "mcp-none", group: "MCP Connectors", name: "MCP Servers", status: "warn", detail: "No MCP servers configured" });
+        }
+        checks.push({
+          id: "tool-git",
+          group: "Tools & Runtime",
+          name: "Git Repository",
+          status: git?.isRepo ? "ok" : "warn",
+          detail: git?.isRepo ? `Branch ${git.branch} (${git.modified.length} modified)` : "Workspace is not a git repo",
+        });
+        checks.push({
+          id: "tool-rag",
+          group: "Tools & Runtime",
+          name: "Local Doc RAG",
+          status: "ok",
+          detail: `${localDocRag.getStats().chunks} chunk(s) indexed locally`,
+        });
+        checks.push({
+          id: "tool-ext",
+          group: "Tools & Runtime",
+          name: "Extension Panels",
+          status: "ok",
+          detail: `${exts.length} extension(s) in .harness/extensions/`,
+        });
+        sendJson(res, 200, { checkedAt: Date.now(), checks });
+        return;
+      }
+
+      /* ── Wave 2: Per-Project Budget Caps ──────────────────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/budgets") {
+        const rules = await projectBudgetStore.list();
+        const projects = await projectStore.list();
+        const ids = Array.from(new Set(["__global__", ...projects.map((p) => p.id), ...rules.map((r) => r.projectId)]));
+        const statuses = await Promise.all(ids.map((id) => projectBudgetStore.evaluate(id, usageTracker)));
+        sendJson(res, 200, { rules, statuses });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/budgets") {
+        const body = await readJsonBody<{ projectId: string; maxSpendUsd?: number; maxTokens?: number; hardStop?: boolean }>(req);
+        const rule = await projectBudgetStore.set({
+          projectId: body.projectId || "__global__",
+          maxSpendUsd: body.maxSpendUsd,
+          maxTokens: body.maxTokens,
+          hardStop: body.hardStop,
+        });
+        const status = await projectBudgetStore.evaluate(rule.projectId, usageTracker);
+        sendJson(res, 200, { ok: true, rule, status });
+        return;
+      }
+
+      /* ── Wave 2: Cost & Latency Preview Before Send ───────────────────── */
+      if (req.method === "POST" && url.pathname === "/api/preview-cost") {
+        const body = await readJsonBody<{
+          prompt: string;
+          historyTokens?: number;
+          attachmentChars?: number;
+          provider: string;
+          model: string;
+          hybridRouting?: boolean;
+        }>(req);
+        const est = estimateTurnPreview({
+          prompt: body.prompt || "",
+          historyTokens: body.historyTokens,
+          attachmentChars: body.attachmentChars,
+          provider: body.provider || "anthropic",
+          model: body.model || "claude-sonnet-4-20250514",
+          hybridRouting: Boolean(body.hybridRouting),
+          localAvailable: true,
+        });
+        sendJson(res, 200, est);
+        return;
+      }
+
+      /* ── Wave 2: Self-Improving Rule Suggestions ──────────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/rule-suggestions") {
+        sendJson(res, 200, { suggestions: await correctionDetector.list() });
+        return;
+      }
+      if (req.method === "POST" && url.pathname.startsWith("/api/rule-suggestions/") && url.pathname.endsWith("/accept")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/rule-suggestions/".length, -"/accept".length));
+        sendJson(res, 200, await correctionDetector.acceptToWorkspaceRule(id));
+        return;
+      }
+      if (req.method === "POST" && url.pathname.startsWith("/api/rule-suggestions/") && url.pathname.endsWith("/dismiss")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/rule-suggestions/".length, -"/dismiss".length));
+        sendJson(res, 200, { ok: await correctionDetector.dismiss(id) });
+        return;
+      }
+
+      /* ── Wave 2: Event Triggers ───────────────────────────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/triggers") {
+        sendJson(res, 200, { triggers: await eventTriggerEngine.list() });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/triggers") {
+        const body = await readJsonBody<{ id?: string; name: string; kind: "file_change" | "git_commit" | "message"; pattern: string; prompt: string; enabled?: boolean }>(req);
+        sendJson(res, 200, { ok: true, trigger: await eventTriggerEngine.save(body) });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/triggers/fire") {
+        const body = await readJsonBody<{ kind: "file_change" | "git_commit" | "message"; detail: string }>(req);
+        const fired = await eventTriggerEngine.fireMatching(body.kind || "message", body.detail || "manual");
+        sendJson(res, 200, { ok: true, firedCount: fired.length, fired });
+        return;
+      }
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/triggers/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/triggers/".length));
+        sendJson(res, 200, { ok: await eventTriggerEngine.remove(id) });
+        return;
+      }
+
+      /* ── Wave 2: Replayable Macros ────────────────────────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/macros") {
+        sendJson(res, 200, { macros: await macroStore.list() });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/macros") {
+        const body = await readJsonBody<{ id?: string; name: string; description?: string; playbookId?: string; steps: Array<{ kind: "shell" | "prompt"; command?: string; prompt?: string; label?: string }> }>(req);
+        try {
+          sendJson(res, 200, { ok: true, macro: await macroStore.save(body) });
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      if (req.method === "POST" && url.pathname.startsWith("/api/macros/") && url.pathname.endsWith("/replay")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/macros/".length, -"/replay".length));
+        sendJson(res, 200, await macroStore.replay(id));
+        return;
+      }
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/macros/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/macros/".length));
+        sendJson(res, 200, { ok: await macroStore.remove(id) });
+        return;
+      }
+
+      /* ── Wave 2: Cross-Session Decision Recall ────────────────────────── */
+      if (req.method === "POST" && url.pathname === "/api/decisions/recall") {
+        const body = await readJsonBody<{ query: string; excludeSessionId?: string; projectId?: string }>(req);
+        const refs = await recallPriorDecisions(body.query || "", {
+          sessionStore,
+          projectStore,
+          memoryLedger,
+          adrStore,
+          excludeSessionId: body.excludeSessionId,
+          projectId: body.projectId,
+        });
+        sendJson(res, 200, { refs });
+        return;
+      }
+
+      /* ── Wave 2: Third-Party Extension Panel SDK ──────────────────────── */
+      if (req.method === "GET" && url.pathname === "/api/extensions") {
+        sendJson(res, 200, { extensions: await loadWorkspaceExtensions(workspaceDir) });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/extensions/scaffold") {
+        const body = await readJsonBody<{ name?: string }>(req);
+        const ext = await scaffoldSampleExtension(workspaceDir, body.name || "Custom Panel");
+        sendJson(res, 200, { ok: true, extension: ext });
+        return;
+      }
+
+      /* ── Wave 2: Portable Session Bundle Export & Import ──────────────── */
+      if (
+        req.method === "GET" &&
+        url.pathname.startsWith("/api/sessions/") &&
+        url.pathname.endsWith("/bundle")
+      ) {
+        const sid = decodeURIComponent(url.pathname.slice("/api/sessions/".length, -"/bundle".length));
+        const bundle = await exportPortableSessionBundle({
+          workspaceDir,
+          sessionId: sid,
+          sessionStore,
+          changeJournal,
+          adrStore,
+        });
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": `attachment; filename="lightcode4-session-${sid.replace(/[^a-zA-Z0-9_-]/g, "")}.json"`,
+        });
+        res.end(JSON.stringify(bundle, null, 2));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/sessions/import-bundle") {
+        const bundle = await readJsonBody<any>(req);
+        try {
+          sendJson(res, 200, await importPortableSessionBundle(bundle, sessionStore));
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
       if (
         req.method === "POST" &&
         url.pathname.startsWith("/api/sessions/") &&
@@ -4719,6 +5258,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         );
         const newId = `${sourceId}_fork_${randomUUID().slice(0, 4)}`;
         const messages = await sessionStore.fork(sourceId, newId);
+        const allSess = await sessionStore.list();
+        const srcMeta = allSess.find((s) => s.sessionId === sourceId);
+        await branchGraph
+          .recordBranch({
+            sessionId: newId,
+            parentId: sourceId,
+            forkAtMsgIdx: Math.max(0, messages.length - 1),
+            kind: "fork",
+            title: `${srcMeta?.title || sourceId} (Fork)`,
+          })
+          .catch(() => {});
         sendJson(res, 200, { sessionId: newId, messageCount: messages.length });
         return;
       }
@@ -5045,6 +5595,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           hybridRouting?: boolean;
           localModel?: string;
           offline?: boolean;
+          useLocalRag?: boolean;
           maxSpendUsd?: number;
           readOnly?: boolean;
         }>(req);
@@ -5209,6 +5760,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 allowMeta,
               });
 
+              pendingApprovalMeta.set(approvalId, {
+                approvalId,
+                sessionId,
+                title: allowMeta.title,
+                detail: diffPreview?.path || (typeof permReq.args.command === "string" ? permReq.args.command : JSON.stringify(permReq.args).slice(0, 140)),
+                ts: Date.now(),
+              });
               const { decision, selectedHunks, pattern, feedback } = await new Promise<{
                 decision: ApproveDecision;
                 selectedHunks?: number[];
@@ -5217,10 +5775,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               }>((resolve) => {
                 const timer = setTimeout(() => {
                   pendingApprovals.delete(approvalId);
+                  pendingApprovalMeta.delete(approvalId);
                   resolve({ decision: "deny", feedback: "Approval timed out" });
                 }, 120_000);
                 pendingApprovals.set(approvalId, { resolve, timer });
               });
+              pendingApprovalMeta.delete(approvalId);
 
               pushActivity({
                 stepId: approvalId,
@@ -5320,6 +5880,39 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         }
 
         try {
+          // 10. Per-Project / Team Budget Cap check (80% alert, 100% hard stop)
+          const budgetTarget = body.projectId || "__global__";
+          const budgetStatus = await projectBudgetStore.evaluate(budgetTarget, usageTracker).catch(() => null);
+          if (budgetStatus?.blocked) {
+            sendEvent({ type: "error", turn: 0, error: budgetStatus.message || "Project budget cap exceeded." });
+            return;
+          }
+          if (budgetStatus?.level === "warn80") {
+            sendEvent({ type: "budget_warning", status: budgetStatus });
+          }
+
+          // 12. Repeated manual correction detector -> self-improving rule suggestion
+          const ruleSug = await correctionDetector.observePrompt(body.prompt).catch(() => null);
+          if (ruleSug) {
+            sendEvent({ type: "rule_suggestion", suggestion: ruleSug });
+          }
+
+          // 15. Cross-session decision recall -> surface prior decisions as references
+          const recalledRefs = await recallPriorDecisions(body.prompt, {
+            sessionStore,
+            projectStore,
+            memoryLedger,
+            adrStore,
+            excludeSessionId: sessionId,
+            projectId: body.projectId,
+          }).catch(() => []);
+          if (recalledRefs.length > 0) {
+            sendEvent({ type: "recalled_decisions", refs: recalledRefs });
+          }
+
+          // 8. Per-project sandbox policy
+          const activeSandbox = await projectSandboxStore.get(body.projectId || "__global__").catch(() => null);
+
           let effectiveBody = body;
           if (body.hybridRouting) {
             const [servers, ggufs] = await Promise.all([
@@ -5497,9 +6090,23 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             : "";
 
           const ledgerBlock = await memoryLedger.buildPromptBlock(body.projectId).catch(() => "");
+          let localRagBlock = "";
+          if (body.useLocalRag) {
+            const ragHits = await localDocRag.retrieve(body.prompt, 4).catch(() => []);
+            if (ragHits.length > 0) {
+              localRagBlock =
+                "\n\n## LOCAL RAG RETRIEVED CONTEXT (100% offline vector search)\n" +
+                ragHits.map((h) => `### ${h.filePath}${h.heading ? ` — ${h.heading}` : ""}\n${h.text}`).join("\n\n");
+            }
+          }
+          const recalledBlock =
+            recalledRefs.length > 0
+              ? "\n\n## RECALLED PRIOR DECISIONS\n" +
+                recalledRefs.map((r) => `- [${r.source}] ${r.text}`).join("\n")
+              : "";
 
           const enriched = await buildEnrichedSystemPrompt(
-            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + guardAddendum + attachedSkillsAddendum + variantAddendum,
+            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + localRagBlock + recalledBlock + guardAddendum + attachedSkillsAddendum + variantAddendum,
             sessionWorkspaceDir,
             scopedSkillOpts,
           );
@@ -5535,6 +6142,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             maxSpendUsd: body.maxSpendUsd,
             hooks: {
               beforeTool: async (call) => {
+                if (activeSandbox && (call.name === "run_shell" || call.name === "run_background")) {
+                  const cmd = typeof call.arguments.command === "string" ? call.arguments.command : "";
+                  const check = projectSandboxStore.evaluateCommand(activeSandbox, cmd);
+                  if (!check.allowed) {
+                    throw new Error(check.reason || "Blocked by project sandbox allowlist.");
+                  }
+                }
                 if (["write_file", "edit_file", "multi_edit", "delete_file"].includes(call.name)) {
                   const p = typeof call.arguments.path === "string" ? call.arguments.path : "";
                   if (p && !turnPreSnapshots.has(p)) {
@@ -5819,6 +6433,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 .catch(() => []);
               if (savedFacts.length > 0) {
                 sendEvent({ type: "facts_saved", facts: savedFacts });
+              }
+              const savedAdrs = await adrStore
+                .extractFromTurn({
+                  userPrompt: body.prompt,
+                  assistantReply: ev.result.output || "",
+                  sessionId,
+                  sessionTitle: body.prompt.slice(0, 48),
+                  turnIndex: ev.result.turns || 1,
+                  projectId: body.projectId,
+                })
+                .catch(() => []);
+              if (savedAdrs.length > 0) {
+                sendEvent({ type: "adrs_saved", adrs: savedAdrs });
               }
               sendEvent({ ...ev, costUsd, planMode: isPlanMode });
             } else {

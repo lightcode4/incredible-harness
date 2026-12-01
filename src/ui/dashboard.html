@@ -4402,6 +4402,14 @@
                 <svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                 <span>Pop out session</span>
               </button>
+              <button type="button" role="menuitem" id="utilPowerHub">
+                <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span>Power Hub (A/B · ADR · Health)</span>
+              </button>
+              <button type="button" role="menuitem" id="utilCompanion">
+                <svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                <span>Companion surface (Phone/TV)</span>
+              </button>
               <button type="button" role="menuitem" id="utilHelp">
                 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/></svg>
                 <span>Help &amp; shortcuts</span>
@@ -4676,6 +4684,12 @@
                           <input type="checkbox" id="hybridRoutingChk" style="accent-color:var(--accent)" /> Auto Local/Cloud routing
                         </label>
                         <span id="hybridRoutingHint" style="font-size:10.5px;color:var(--text-3);padding-left:20px">Routes summaries &amp; quick edits locally ($0) · heavy coding to cloud</span>
+                        <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-2);cursor:pointer;margin-top:3px">
+                          <input type="checkbox" id="useLocalRagChk" style="accent-color:var(--accent)" /> Local Doc RAG (offline context)
+                        </label>
+                        <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-2);cursor:pointer">
+                          <input type="checkbox" id="secretScanChk" checked style="accent-color:var(--accent)" /> Secret &amp; PII scan before send
+                        </label>
                       </div>
                     </div>
 
@@ -4700,6 +4714,7 @@
                   <span class="tray-mono" id="rulesIndicator"></span>
                 </div>
                 <div class="tray-group">
+                  <span class="tray-mono" id="costPreviewHint" style="font-size:10.5px;color:var(--text-3)" title="Estimated tokens, cost &amp; latency before send"></span>
                   <button class="tray-btn tray-mono" id="costTrayBtn" title="Open Cost, Cache & Spending Cap">
                     <span id="costMeter">$0.000 · 0 tok</span>
                   </button>
@@ -4802,6 +4817,8 @@
                   <option value="json">JSON</option>
                 </select>
                 <button class="btn" id="artDlBtn" style="padding:3px 7px;font-size:11px">Export</button>
+                <button class="btn" id="artDiffBtn" style="padding:3px 8px;font-size:11px" title="Compare current artifact version against previous version">Diff v-1</button>
+                <a class="btn" id="artBundleBtn" href="/api/artifacts/bundle" download="lightcode4-artifacts-bundle.json" style="padding:3px 8px;font-size:11px;text-decoration:none" title="Export all versioned artifacts as a portable bundle">Bundle</a>
                 <button class="btn accent" id="artPublishBtn" style="padding:3px 8px;font-size:11px" title="Publish as a shareable link">Publish</button>
               </div>
               <div id="artShareBar" style="display:none;padding:6px 10px;background:var(--green-soft);border-bottom:1px solid var(--border);font-family:var(--mono);font-size:11px;justify-content:space-between;align-items:center;gap:8px">
@@ -7498,6 +7515,41 @@
     </div>
   </div></div>
 
+  <!-- #6 Secret & PII Shield Warning Modal -->
+  <div class="modal-bg" id="secretWarnBg"><div class="modal" style="padding:18px 20px;width:520px;max-width:94vw;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong style="color:var(--amber)">Secret / PII Detected Before Send</strong>
+      <button type="button" class="ic-btn" id="secretWarnCancelX">×</button>
+    </div>
+    <div style="font-size:12px;color:var(--text-2)">LightCode⁴ scanned your message and attachments locally and found sensitive patterns before anything left your Mac:</div>
+    <div id="secretWarnList" style="display:flex;flex-direction:column;gap:5px;max-height:180px;overflow-y:auto"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;flex-wrap:wrap">
+      <button type="button" class="btn" id="secretWarnCancelBtn">Cancel</button>
+      <button type="button" class="btn danger" id="secretWarnRawBtn">Send Unredacted</button>
+      <button type="button" class="btn primary" id="secretWarnRedactBtn">Redact &amp; Send</button>
+    </div>
+  </div></div>
+
+  <!-- Wave 2 Power Hub Modal (A/B · Branch Graph · ADR & Rules · Health & Privacy · Budgets & Triggers · Platform & Companion) -->
+  <div class="modal-bg" id="powerHubBg"><div class="modal" style="padding:18px 20px;width:900px;max-width:96vw;max-height:88vh;display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div>
+        <strong style="font-size:15px">LightCode⁴ Power Hub</strong>
+        <div style="font-size:11.5px;color:var(--text-3)">A/B Model Compare · Branch Graph · ADR &amp; Rule Suggestions · Health &amp; Sandbox · Budgets &amp; Macros · Extensions &amp; Companion</div>
+      </div>
+      <button type="button" class="ic-btn" onclick="document.getElementById('powerHubBg').classList.remove('open')">×</button>
+    </div>
+    <div class="seg" id="powerHubTabs" style="overflow-x:auto;flex-shrink:0">
+      <button type="button" class="active" data-ph="ab">A/B Compare</button>
+      <button type="button" data-ph="branches">Branch Graph</button>
+      <button type="button" data-ph="adrs">ADRs &amp; Rules</button>
+      <button type="button" data-ph="health">Health &amp; Privacy</button>
+      <button type="button" data-ph="budgets">Budgets · Triggers · Macros</button>
+      <button type="button" data-ph="platform">Extensions · Bundles · Companion</button>
+    </div>
+    <div id="powerHubBody" style="flex:1;overflow-y:auto;min-height:320px;display:flex;flex-direction:column;gap:12px"></div>
+  </div></div>
+
   <!-- #6 Cross-Chat Search & Knowledge Rollup Modal -->
   <div class="modal-bg" id="crossSearchBg"><div class="modal" style="padding:18px 20px;width:720px;max-width:95vw;max-height:84vh;display:flex;flex-direction:column;gap:10px">
     <div style="display:flex;justify-content:space-between;align-items:center">
@@ -8032,6 +8084,8 @@ document.addEventListener("keydown", (e) => {
 });
 document.getElementById("utilInspector")?.addEventListener("click", () => { closeUtilMenu(); toggleOverview(); });
 document.getElementById("utilPopout")?.addEventListener("click", () => { closeUtilMenu(); window.openSessionPopout(state.activeTabId); });
+document.getElementById("utilPowerHub")?.addEventListener("click", () => { closeUtilMenu(); window.openPowerHub && window.openPowerHub("ab"); });
+document.getElementById("utilCompanion")?.addEventListener("click", () => { closeUtilMenu(); window.open("/companion", "_blank", "width=460,height=780"); });
 document.getElementById("utilHelp")?.addEventListener("click", () => {
   closeUtilMenu();
   document.getElementById("helpBg")?.classList.add("open");
@@ -8762,6 +8816,7 @@ window.openSessionCtxMenu = (ev, id, anchorEl) => {
     '<button type="button" class="sctx-item" data-sctx="archive" role="menuitem">' + ACT_ARCHIVE_SVG + '<span class="sctx-lbl">' + (s.archived ? "Unarchive" : "Archive") + '</span></button>' +
     '<button type="button" class="sctx-item" data-sctx="fork" role="menuitem">' + ACT_FORK_SVG + '<span class="sctx-lbl">Fork branch</span></button>' +
     '<button type="button" class="sctx-item" data-sctx="playbook" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span class="sctx-lbl">Save as playbook</span></button>' +
+    '<button type="button" class="sctx-item" data-sctx="bundle" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="sctx-lbl">Export portable bundle</span></button>' +
     '<div class="sctx-sep" role="separator"></div>' +
     '<button type="button" class="sctx-item" data-sctx="readout" role="menuitemcheckbox" aria-checked="' + String(autoOn) + '">' + ACT_SPEAK_SVG + '<span class="sctx-lbl">Auto-readout</span>' + (autoOn ? '<span class="sctx-check">✓</span>' : '') + '</button>' +
     '<button type="button" class="sctx-item" data-sctx="popout" role="menuitem">' + ACT_POPOUT_SVG + '<span class="sctx-lbl">Open in pop-out window</span></button>' +
@@ -8792,6 +8847,7 @@ window.openSessionCtxMenu = (ev, id, anchorEl) => {
   menu.querySelector('[data-sctx="archive"]').onclick = () => { closeSessionCtxMenu(); toggleArchiveSession(id, !s.archived); };
   menu.querySelector('[data-sctx="fork"]').onclick = () => { closeSessionCtxMenu(); forkSaved(id); };
   menu.querySelector('[data-sctx="playbook"]').onclick = () => { closeSessionCtxMenu(); window.saveSessionAsPlaybook(id, s.title || id); };
+  menu.querySelector('[data-sctx="bundle"]').onclick = () => { closeSessionCtxMenu(); window.open("/api/sessions/" + encodeURIComponent(id) + "/bundle", "_blank"); };
   menu.querySelector('[data-sctx="readout"]').onclick = () => { toggleAutoReadoutSession(id); closeSessionCtxMenu(); };
   menu.querySelector('[data-sctx="popout"]').onclick = () => { closeSessionCtxMenu(); openSessionPopout(id); };
   menu.querySelector('[data-sctx="delete"]').onclick = () => { closeSessionCtxMenu(); deleteSession(id, s.title || id); };
@@ -11323,9 +11379,35 @@ document.getElementById("clearQueueBtn")?.addEventListener("click", () => {
 async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = {}) {
   const tab = activeTab();
   const inp = document.getElementById("promptInput");
-  const prompt = (overridePrompt ?? inp.value).trim();
+  let prompt = (overridePrompt ?? inp.value).trim();
   if (!prompt) return;
+
+  // #6 Secret & PII Scan Before Send (local check before anything leaves the Mac)
+  if (!sendOpts.skipSecretScan && document.getElementById("secretScanChk")?.checked) {
+    const scanRes = await fetch("/api/secrets/scan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt, attachments: state.attachments }),
+    }).then(r => r.json()).catch(() => ({ clean: true }));
+    if (scanRes && !scanRes.clean && scanRes.findings?.length) {
+      const choice = await window.promptSecretShield(scanRes.findings);
+      if (choice === "cancel") return;
+      if (choice === "redact") {
+        prompt = scanRes.redactedPrompt || prompt;
+        if (Array.isArray(scanRes.redactedAttachments)) {
+          state.attachments = state.attachments.map((a, i) => ({
+            ...a,
+            textContent: scanRes.redactedAttachments[i]?.textContent ?? a.textContent,
+          }));
+        }
+      }
+    }
+  }
+
   inp.value = "";
+  const prevEl = document.getElementById("costPreviewHint");
+  if (prevEl) prevEl.textContent = "";
+  fetch("/api/autosave/" + encodeURIComponent(tab.id), { method: "DELETE" }).catch(() => {});
   slashMenuEl.classList.remove("open");
 
   if (tab.streaming) {
@@ -11465,6 +11547,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         temperature: typeof sendOpts.temperature === "number" ? sendOpts.temperature : undefined,
         variantHint: sendOpts.variantHint || undefined,
         hybridRouting: Boolean(document.getElementById("hybridRoutingChk")?.checked),
+        useLocalRag: Boolean(document.getElementById("useLocalRagChk")?.checked),
         offline: typeof navigator !== "undefined" ? !navigator.onLine : false,
         maxSpendUsd: capVal > 0 ? capVal : undefined,
       }),
@@ -11491,6 +11574,30 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
           if (activeDrawerPane === "journal") loadChangeJournal();
         } else if (ev.type === "facts_saved" && Array.isArray(ev.facts) && ev.facts.length > 0) {
           showFactSavedToast(ev.facts);
+        } else if (ev.type === "adrs_saved" && Array.isArray(ev.adrs) && ev.adrs.length > 0) {
+          showFactSavedToast(ev.adrs);
+          const ft = document.getElementById("factToastText");
+          if (ft) ft.textContent = "Logged " + ev.adrs.length + " ADR decision(s)";
+        } else if (ev.type === "budget_warning" && ev.status?.message) {
+          const notice = document.createElement("div");
+          notice.className = "chat-sys-note";
+          notice.style.color = "var(--amber)";
+          notice.textContent = "⚠ " + ev.status.message;
+          inner.appendChild(notice);
+        } else if (ev.type === "rule_suggestion" && ev.suggestion) {
+          const notice = document.createElement("div");
+          notice.className = "chat-sys-note";
+          notice.innerHTML = 'Repeated correction detected: <strong>' + esc(ev.suggestion.ruleText) + '</strong> · <button type="button" class="inline-link-btn accent" style="font-size:11px" onclick="acceptRuleSuggestionInline(' + jarg(ev.suggestion.id) + ',this)">Save as Workspace Rule</button>';
+          inner.appendChild(notice);
+        } else if (ev.type === "recalled_decisions" && Array.isArray(ev.refs) && ev.refs.length > 0) {
+          const refBar = document.createElement("div");
+          refBar.className = "chat-sys-note";
+          refBar.innerHTML = 'Recalled prior decisions: ' + ev.refs.map(r =>
+            '<button type="button" class="inline-link-btn accent" style="font-size:11px" ' +
+            (r.sessionId ? ('onclick="openSavedInTab(' + jarg(r.sessionId) + ')"') : 'onclick="openPowerHub(\'adrs\')"') +
+            '>[' + esc(r.source) + '] ' + esc(r.text.slice(0, 62)) + '</button>'
+          ).join(" · ");
+          inner.appendChild(refBar);
         } else if (ev.type === "checkpoint_created") {
           const cid = ev.checkpointId || ev.checkpoint?.id;
           if (!turnCheckpointId && cid) {
@@ -18873,6 +18980,454 @@ document.addEventListener("keydown", (e) => {
     openCrossSearchModal();
   }
 });
+
+/* ============================================================================
+ * Wave 2 Developer Power, Privacy, Local AI, Productivity & Platform Controllers
+ * ============================================================================ */
+
+/* Secret & PII Shield Modal Promise */
+window.promptSecretShield = (findings) => new Promise((resolve) => {
+  const bg = document.getElementById("secretWarnBg");
+  const list = document.getElementById("secretWarnList");
+  if (!bg || !list) { resolve("raw"); return; }
+  list.innerHTML = (findings || []).map(f =>
+    '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px;border-radius:8px;border:1px solid var(--border);background:var(--bg);font-size:11.5px">' +
+      '<span><span class="tag ' + (f.severity === "high" ? "red" : "") + '" style="font-size:9.5px;margin-right:5px">' + esc(f.severity) + '</span><strong>' + esc(f.label) + '</strong> <span style="color:var(--text-3)">(' + esc(f.location) + ')</span></span>' +
+      '<code style="font-size:11px;color:var(--amber)">' + esc(f.matchPreview) + '</code>' +
+    '</div>'
+  ).join("");
+  const done = (val) => { bg.classList.remove("open"); resolve(val); };
+  document.getElementById("secretWarnRedactBtn").onclick = () => done("redact");
+  document.getElementById("secretWarnRawBtn").onclick = () => done("raw");
+  document.getElementById("secretWarnCancelBtn").onclick = () => done("cancel");
+  document.getElementById("secretWarnCancelX").onclick = () => done("cancel");
+  bg.classList.add("open");
+});
+
+/* Inline Rule Suggestion Accept */
+window.acceptRuleSuggestionInline = async (id, btn) => {
+  if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
+  const r = await fetch("/api/rule-suggestions/" + encodeURIComponent(id) + "/accept", { method: "POST" }).then(x => x.json()).catch(() => null);
+  if (btn) btn.textContent = r?.ok ? ("Saved to " + r.path + " ✓") : "Failed";
+};
+
+/* Diff-First Artifact Version Diff Button */
+document.getElementById("artDiffBtn")?.addEventListener("click", async () => {
+  const art = state.artifacts[state.activeArtifactIdx];
+  if (!art) return;
+  const saved = await ensureActiveArtifactSaved();
+  if (!saved) return;
+  const r = await fetch("/api/artifacts/" + encodeURIComponent(saved.id) + "/diff", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  }).then(x => x.json()).catch(() => null);
+  if (!r) return;
+  const codeBox = document.getElementById("artCodeBox");
+  if (codeBox) {
+    setArtifactPaneMode("code");
+    codeBox.innerHTML = '<div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Diff v' + r.fromVersion + ' → v' + r.toVersion + '</div>' + formatSideBySideDiffHtml(r.diff || "(No differences)");
+  }
+});
+
+/* Live Cost/Latency Preview + Crash-Proof Draft Autosave */
+let costPrevDeb = null;
+let autosaveDeb = null;
+document.getElementById("promptInput")?.addEventListener("input", (e) => {
+  const text = e.target.value || "";
+  clearTimeout(costPrevDeb);
+  clearTimeout(autosaveDeb);
+  const prevEl = document.getElementById("costPreviewHint");
+  if (!text.trim()) {
+    if (prevEl) prevEl.textContent = "";
+    return;
+  }
+  costPrevDeb = setTimeout(async () => {
+    const prov = document.getElementById("provider")?.value || "anthropic";
+    const mod = document.getElementById("modelInput")?.value.trim() || "";
+    const r = await fetch("/api/preview-cost", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: text,
+        historyTokens: activeTab()?.inputTokens || 0,
+        attachmentChars: state.attachments.reduce((s, a) => s + (a.textContent?.length || 0), 0),
+        provider: prov,
+        model: mod,
+        hybridRouting: Boolean(document.getElementById("hybridRoutingChk")?.checked),
+      }),
+    }).then(x => x.json()).catch(() => null);
+    if (r && prevEl) {
+      const sec = (r.estimatedLatencyMs / 1000).toFixed(1) + "s";
+      prevEl.textContent = "~" + r.inputTokens + " tok · " + (r.tier === "local" ? "Local $0" : ("$" + r.estimatedCostUsd.toFixed(4))) + " · ~" + sec;
+    }
+  }, 260);
+
+  autosaveDeb = setTimeout(() => {
+    const tab = activeTab();
+    if (!tab) return;
+    fetch("/api/autosave", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: tab.id,
+        draftPrompt: text,
+        attachedSkills: Array.from(state.attachedSkills),
+        approvalMode: document.getElementById("approvalMode")?.value,
+        provider: document.getElementById("provider")?.value,
+        model: document.getElementById("modelInput")?.value.trim(),
+        projectId: state.activeProjectId || undefined,
+        lastTurnIndex: tab.messages.length,
+        inFlight: Boolean(tab.streaming),
+      }),
+    }).catch(() => {});
+  }, 1500);
+});
+
+/* Restore unsent autosaved draft on boot */
+setTimeout(async () => {
+  const inp = document.getElementById("promptInput");
+  if (!inp || inp.value.trim() || IS_POPOUT_WIN) return;
+  const d = await fetch("/api/autosave").then(r => r.json()).catch(() => null);
+  if (d?.latest?.draftPrompt && Date.now() - (d.latest.updatedAt || 0) < 86_400_000) {
+    inp.value = d.latest.draftPrompt;
+    inp.dispatchEvent(new Event("input"));
+  }
+}, 900);
+
+/* Power Hub Tabbed Controller (A/B · Branch Graph · ADRs & Rules · Health & Privacy · Budgets/Triggers/Macros · Platform/Extensions/Companion) */
+let activePowerHubTab = "ab";
+window.openPowerHub = (tabName = "ab") => {
+  activePowerHubTab = tabName;
+  document.getElementById("powerHubBg")?.classList.add("open");
+  document.querySelectorAll("#powerHubTabs button").forEach(b => b.classList.toggle("active", b.dataset.ph === tabName));
+  renderPowerHubTab(tabName);
+};
+document.querySelectorAll("#powerHubTabs button").forEach(btn => {
+  btn.onclick = () => window.openPowerHub(btn.dataset.ph);
+});
+
+async function renderPowerHubTab(tabName) {
+  const body = document.getElementById("powerHubBody");
+  if (!body) return;
+
+  if (tabName === "ab") {
+    const curProv = document.getElementById("provider")?.value || "mock";
+    const curMod = document.getElementById("modelInput")?.value.trim() || "";
+    body.innerHTML =
+      '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">' +
+        '<div style="font-size:12px;font-weight:600">Side-by-Side Model / Skill A/B Test</div>' +
+        '<textarea class="inp" id="abPromptIn" rows="2" placeholder="Enter one prompt to send to both Variant A and Variant B simultaneously…" style="width:100%;padding:8px 10px;font-size:12.5px">' + esc(document.getElementById("promptInput")?.value || "") + '</textarea>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+          '<div style="display:flex;flex-direction:column;gap:5px;padding:9px;border:1px solid var(--border);border-radius:9px">' +
+            '<span style="font-size:11px;font-weight:600;color:var(--accent)">Variant A</span>' +
+            '<input class="inp" id="abProvA" value="' + esc(curProv) + '" placeholder="Provider (anthropic, openai, ollama, mock)" style="padding:5px 8px;font-size:11.5px" />' +
+            '<input class="inp" id="abModA" value="' + esc(curMod) + '" placeholder="Model ID (optional)" style="padding:5px 8px;font-size:11.5px" />' +
+            '<input class="inp" id="abSkillA" placeholder="Skill ID (optional, e.g. research)" style="padding:5px 8px;font-size:11.5px" />' +
+          '</div>' +
+          '<div style="display:flex;flex-direction:column;gap:5px;padding:9px;border:1px solid var(--border);border-radius:9px">' +
+            '<span style="font-size:11px;font-weight:600;color:var(--green)">Variant B</span>' +
+            '<input class="inp" id="abProvB" value="' + esc(curProv) + '" placeholder="Provider (anthropic, openai, ollama, mock)" style="padding:5px 8px;font-size:11.5px" />' +
+            '<input class="inp" id="abModB" value="' + esc(curMod) + '" placeholder="Model ID (optional)" style="padding:5px 8px;font-size:11.5px" />' +
+            '<input class="inp" id="abSkillB" placeholder="Skill ID (optional, e.g. analysis)" style="padding:5px 8px;font-size:11.5px" />' +
+          '</div>' +
+        '</div>' +
+        '<div style="display:flex;justify-content:flex-end"><button type="button" class="btn primary" id="abRunBtn">Run Side-by-Side A/B</button></div>' +
+      '</div>' +
+      '<div id="abResultsGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"></div>';
+
+    document.getElementById("abRunBtn").onclick = async (e) => {
+      const prompt = document.getElementById("abPromptIn").value.trim();
+      if (!prompt) return;
+      const btn = e.currentTarget;
+      btn.disabled = true; btn.textContent = "Running both variants…";
+      const r = await fetch("/api/ab/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          variantA: { provider: document.getElementById("abProvA").value.trim(), model: document.getElementById("abModA").value.trim(), skillId: document.getElementById("abSkillA").value.trim() || undefined },
+          variantB: { provider: document.getElementById("abProvB").value.trim(), model: document.getElementById("abModB").value.trim(), skillId: document.getElementById("abSkillB").value.trim() || undefined },
+        }),
+      }).then(x => x.json()).catch(err => ({ error: String(err) }));
+      btn.disabled = false; btn.textContent = "Run Side-by-Side A/B";
+      const grid = document.getElementById("abResultsGrid");
+      if (!r?.ok || !r.run) { grid.innerHTML = '<div class="card" style="grid-column:1/-1;color:var(--red)">' + esc(r?.error || "A/B run failed") + '</div>'; return; }
+      window._lastAbRun = r.run;
+      const cardFor = (side, v) =>
+        '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><strong>Variant ' + side + ' · ' + esc(v.model) + '</strong><button type="button" class="btn accent" style="padding:3px 9px;font-size:11px" onclick="pinAbWinner(' + jarg(side) + ')">Pin Winner</button></div>' +
+          '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">' + v.latencyMs + 'ms · ' + (v.inputTokens + v.outputTokens) + ' tok · $' + Number(v.costUsd || 0).toFixed(4) + '</div>' +
+          '<div class="prose" style="font-size:12.5px;max-height:260px;overflow-y:auto">' + (v.error ? ('<span style="color:var(--red)">' + esc(v.error) + '</span>') : renderMd(v.output || "")) + '</div>' +
+        '</div>';
+      grid.innerHTML = cardFor("A", r.run.variantA) + cardFor("B", r.run.variantB);
+    };
+    return;
+  }
+
+  if (tabName === "branches") {
+    const d = await fetch("/api/branches").then(r => r.json()).catch(() => ({ nodes: [], roots: [] }));
+    const byId = new Map((d.nodes || []).map(n => [n.sessionId, n]));
+    const renderNode = (id, depth = 0) => {
+      const n = byId.get(id);
+      if (!n) return "";
+      const kids = (n.children || []).map(cid => renderNode(cid, depth + 1)).join("");
+      return '<div style="margin-left:' + (depth * 22) + 'px;padding:7px 10px;border:1px solid var(--border);border-left:3px solid ' + (n.kind === "fork" ? "var(--accent)" : "var(--border-strong)") + ';border-radius:8px;background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">' +
+        '<div><span class="tag" style="font-size:9.5px;margin-right:6px">' + esc(n.kind) + '</span><strong style="font-size:12.5px">' + esc(n.title) + '</strong>' +
+          (n.forkAtMsgIdx != null ? (' <span style="font-size:10.5px;color:var(--text-3)">forked @ msg #' + (n.forkAtMsgIdx + 1) + '</span>') : '') +
+        '</div>' +
+        '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="document.getElementById(\'powerHubBg\').classList.remove(\'open\');openSavedInTab(' + jarg(n.sessionId) + ')">Jump →</button>' +
+      '</div>' + kids;
+    };
+    body.innerHTML =
+      '<div style="font-size:12px;color:var(--text-2)">Visual tree of session roots, forks, and alternate histories. Click any branch to jump directly into it.</div>' +
+      '<div>' + ((d.roots || []).slice(0, 25).map(rid => renderNode(rid, 0)).join("") || '<div style="color:var(--text-3);font-size:12px">No sessions yet.</div>') + '</div>';
+    return;
+  }
+
+  if (tabName === "adrs") {
+    const [adrRes, sugRes] = await Promise.all([
+      fetch("/api/adrs").then(r => r.json()).catch(() => ({ adrs: [] })),
+      fetch("/api/rule-suggestions").then(r => r.json()).catch(() => ({ suggestions: [] })),
+    ]);
+    const adrs = adrRes.adrs || [];
+    const sugs = (sugRes.suggestions || []).filter(s => s.status === "pending");
+    body.innerHTML =
+      '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">' +
+        '<div style="font-size:12px;font-weight:600">Self-Improving Rule Suggestions (Repeated Corrections)</div>' +
+        (sugs.length
+          ? sugs.map(s =>
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--border);border-radius:8px;background:var(--bg)">' +
+                '<div><strong style="font-size:12px">' + esc(s.ruleText) + '</strong> <span class="tag" style="font-size:9.5px">' + s.occurrences + 'x</span></div>' +
+                '<div style="display:flex;gap:5px"><button type="button" class="btn primary" style="padding:3px 8px;font-size:11px" onclick="acceptRuleSuggestionInline(' + jarg(s.id) + ',this)">Save Rule</button>' +
+                '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" onclick="dismissRuleSug(' + jarg(s.id) + ')">Dismiss</button></div>' +
+              '</div>'
+            ).join("")
+          : '<div style="font-size:12px;color:var(--text-3)">No repeated correction patterns yet. When you correct LightCode⁴ twice on the same preference, it proposes a workspace rule here.</div>') +
+      '</div>' +
+      '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:12px;font-weight:600">Architecture Decision Log (ADR.md · ' + adrs.length + ')</span><button type="button" class="btn" id="phAddAdrBtn" style="padding:3px 9px;font-size:11px">+ Add ADR</button></div>' +
+        (adrs.length
+          ? adrs.map(a =>
+              '<div style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg)">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><strong style="font-size:12.5px">ADR-' + String(a.number).padStart(3, "0") + ': ' + esc(a.title) + '</strong><span class="tag green" style="font-size:10px">' + esc(a.status) + '</span></div>' +
+                '<div style="font-size:12px;color:var(--text-2);margin-top:3px">' + esc(a.decision) + '</div>' +
+                (a.sessionId ? '<button type="button" class="inline-link-btn accent" style="font-size:10.5px;margin-top:3px" onclick="document.getElementById(\'powerHubBg\').classList.remove(\'open\');openSavedInTab(' + jarg(a.sessionId) + ')">↗ Source turn</button>' : '') +
+              '</div>'
+            ).join("")
+          : '<div style="font-size:12px;color:var(--text-3)">No ADRs logged yet. Phrases like "we chose X over Y" auto-extract to <code>.harness/ADR.md</code>.</div>') +
+      '</div>';
+    document.getElementById("phAddAdrBtn").onclick = async () => {
+      const title = prompt("ADR Title (e.g. Use PostgreSQL over MongoDB):");
+      if (!title?.trim()) return;
+      const decision = prompt("Decision & rationale:", title.trim());
+      if (!decision?.trim()) return;
+      await fetch("/api/adrs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, decision, sessionId: state.activeTabId, projectId: state.activeProjectId || undefined }) });
+      renderPowerHubTab("adrs");
+    };
+    return;
+  }
+
+  if (tabName === "health") {
+    const [hRes, ragRes, sbRes] = await Promise.all([
+      fetch("/api/diagnostics/health").then(r => r.json()).catch(() => ({ checks: [] })),
+      fetch("/api/rag/stats").then(r => r.json()).catch(() => ({ indexedFiles: 0, chunks: 0 })),
+      fetch("/api/sandboxes").then(r => r.json()).catch(() => ({ sandboxes: [] })),
+    ]);
+    const activeSb = (sbRes.sandboxes || []).find(s => s.projectId === (state.activeProjectId || "__global__")) || { allowedCommands: [], cwd: "" };
+    body.innerHTML =
+      '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:12px;font-weight:600">Diagnostics &amp; Endpoint Health</span><button type="button" class="btn" onclick="renderPowerHubTab(\'health\')" style="padding:3px 9px;font-size:11px">Retry All</button></div>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:7px">' +
+          (hRes.checks || []).map(c =>
+            '<div style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);display:flex;justify-content:space-between;align-items:flex-start;gap:8px">' +
+              '<div><div style="font-size:10px;color:var(--text-3)">' + esc(c.group) + '</div><strong style="font-size:12px">' + esc(c.name) + '</strong><div style="font-size:11px;color:var(--text-2)">' + esc(c.detail) + '</div></div>' +
+              '<span class="tag ' + (c.status === "ok" ? "green" : c.status === "error" ? "red" : "") + '" style="font-size:10px">' + esc(c.status) + '</span>' +
+            '</div>'
+          ).join("") +
+        '</div>' +
+      '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+        '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:7px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:12px">Local Offline Doc RAG</strong><button type="button" class="btn" id="phRagIndexBtn" style="padding:3px 8px;font-size:11px">Re-index Docs</button></div>' +
+          '<div id="phRagStats" style="font-size:11.5px;color:var(--text-3)">' + (ragRes.indexedFiles || 0) + ' files · ' + (ragRes.chunks || 0) + ' chunks indexed locally</div>' +
+          '<div style="display:flex;gap:5px"><input class="inp" id="phRagQ" placeholder="Test local doc retrieval…" style="flex:1;padding:5px 8px;font-size:11.5px" /><button type="button" class="btn primary" id="phRagTestBtn" style="padding:5px 9px;font-size:11px">Query</button></div>' +
+          '<div id="phRagHits" style="font-size:11px;color:var(--text-2)"></div>' +
+        '</div>' +
+        '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:7px">' +
+          '<strong style="font-size:12px">Per-Project Command Sandbox</strong>' +
+          '<input class="inp mono" id="phSbAllow" value="' + esc((activeSb.allowedCommands || []).join(", ")) + '" placeholder="Allowlisted prefixes (e.g. bun test, git status)" style="padding:5px 8px;font-size:11.5px" />' +
+          '<div style="font-size:10.5px;color:var(--text-3)">Leave blank for normal approval rules, or restrict commands to these prefixes for the active project.</div>' +
+          '<button type="button" class="btn primary" id="phSbSaveBtn" style="align-self:flex-start;padding:4px 10px;font-size:11.5px">Save Sandbox Policy</button>' +
+        '</div>' +
+      '</div>';
+    document.getElementById("phRagIndexBtn").onclick = async () => {
+      const r = await fetch("/api/rag/index", { method: "POST" }).then(x => x.json());
+      document.getElementById("phRagStats").textContent = (r.indexedFiles || 0) + " files · " + (r.chunks || 0) + " chunks indexed locally ✓";
+    };
+    document.getElementById("phRagTestBtn").onclick = async () => {
+      const q = document.getElementById("phRagQ").value.trim();
+      if (!q) return;
+      const r = await fetch("/api/rag/query", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q, topK: 3 }) }).then(x => x.json());
+      document.getElementById("phRagHits").innerHTML = (r.hits || []).map(h => '<div>• <code>' + esc(h.filePath) + '</code> (' + h.score + ')</div>').join("") || "No matching local chunks.";
+    };
+    document.getElementById("phSbSaveBtn").onclick = async (e) => {
+      const allowedCommands = document.getElementById("phSbAllow").value.split(",").map(s => s.trim()).filter(Boolean);
+      await fetch("/api/sandboxes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId: state.activeProjectId || "__global__", allowedCommands }) });
+      e.currentTarget.textContent = "Saved ✓";
+    };
+    return;
+  }
+
+  if (tabName === "budgets") {
+    const [bRes, tRes, mRes] = await Promise.all([
+      fetch("/api/budgets").then(r => r.json()).catch(() => ({ statuses: [] })),
+      fetch("/api/triggers").then(r => r.json()).catch(() => ({ triggers: [] })),
+      fetch("/api/macros").then(r => r.json()).catch(() => ({ macros: [] })),
+    ]);
+    body.innerHTML =
+      '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">' +
+        '<div style="font-size:12px;font-weight:600">Per-Project Spend &amp; Token Budget Caps (80% alert · 100% hard stop)</div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+          '<input class="inp" id="phBudUsd" type="number" step="0.5" placeholder="Max USD (e.g. 5.00)" style="width:150px;padding:5px 8px;font-size:11.5px" />' +
+          '<input class="inp" id="phBudTok" type="number" placeholder="Max tokens (optional)" style="width:160px;padding:5px 8px;font-size:11.5px" />' +
+          '<button type="button" class="btn primary" id="phBudSaveBtn" style="padding:5px 11px;font-size:11.5px">Set Cap for Active Project</button>' +
+        '</div>' +
+        (bRes.statuses || []).map(s =>
+          '<div style="font-size:11.5px;display:flex;justify-content:space-between;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg)">' +
+            '<span><strong>' + esc(s.projectId === "__global__" ? "Global / Default" : s.projectId) + '</strong> · $' + s.spentUsd.toFixed(3) + ' · ' + s.usedTokens.toLocaleString() + ' tok</span>' +
+            '<span class="tag ' + (s.level === "exceeded" ? "red" : s.level === "warn80" ? "" : "green") + '" style="font-size:10px">' + (s.rule?.maxSpendUsd ? (s.spendPct + "% of $" + s.rule.maxSpendUsd) : "No cap") + '</span>' +
+          '</div>'
+        ).join("") +
+      '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+        '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:7px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:12px">Event Triggers (' + (tRes.triggers || []).length + ')</strong><button type="button" class="btn" id="phAddTrgBtn" style="padding:3px 8px;font-size:11px">+ Add Trigger</button></div>' +
+          ((tRes.triggers || []).map(t =>
+            '<div style="font-size:11.5px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:6px">' +
+              '<div><strong>' + esc(t.name) + '</strong> <span class="tag" style="font-size:9.5px">' + esc(t.kind) + '</span><div style="font-size:10.5px;color:var(--text-3)">pattern: ' + esc(t.pattern) + ' · fired ' + t.fireCount + 'x</div></div>' +
+              '<button type="button" class="btn" style="padding:2px 7px;font-size:10.5px" onclick="fireEventTriggerDemo(' + jarg(t.kind) + ',' + jarg(t.pattern) + ')">Test</button>' +
+            '</div>'
+          ).join("") || '<div style="font-size:11.5px;color:var(--text-3)">Fire agent workflows on file changes, git commits, or incoming messages.</div>') +
+        '</div>' +
+        '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:7px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:12px">Replayable Macros (' + (mRes.macros || []).length + ')</strong><button type="button" class="btn" id="phAddMacBtn" style="padding:3px 8px;font-size:11px">+ New Macro</button></div>' +
+          ((mRes.macros || []).map(m =>
+            '<div style="font-size:11.5px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:6px">' +
+              '<div><strong>' + esc(m.name) + '</strong><div style="font-size:10.5px;color:var(--text-3)">' + (m.steps?.length || 0) + ' step(s) · ' + (m.runCount || 0) + ' runs</div></div>' +
+              '<button type="button" class="btn primary" style="padding:2px 8px;font-size:10.5px" onclick="replaySavedMacro(' + jarg(m.id) + ',this)">Replay</button>' +
+            '</div>'
+          ).join("") || '<div style="font-size:11.5px;color:var(--text-3)">Record a multi-command macro and replay it with one click.</div>') +
+          '<pre id="phMacroOut" style="display:none;margin:0;padding:7px;border-radius:7px;background:var(--bg);font-size:10.5px;max-height:110px;overflow:auto"></pre>' +
+        '</div>' +
+      '</div>';
+    document.getElementById("phBudSaveBtn").onclick = async () => {
+      await fetch("/api/budgets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId: state.activeProjectId || "__global__", maxSpendUsd: Number(document.getElementById("phBudUsd").value || 0), maxTokens: Number(document.getElementById("phBudTok").value || 0), hardStop: true }) });
+      renderPowerHubTab("budgets");
+    };
+    document.getElementById("phAddTrgBtn").onclick = async () => {
+      const name = prompt("Trigger name:", "Test on TypeScript save");
+      if (!name?.trim()) return;
+      const kind = prompt("Kind (file_change, git_commit, message):", "file_change") || "file_change";
+      const pattern = prompt("Pattern (e.g. .ts or main):", ".ts") || "*";
+      const promptTxt = prompt("Agent prompt on trigger:", "Run tests and report regressions.");
+      if (!promptTxt?.trim()) return;
+      await fetch("/api/triggers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, kind, pattern, prompt: promptTxt }) });
+      renderPowerHubTab("budgets");
+    };
+    document.getElementById("phAddMacBtn").onclick = async () => {
+      const name = prompt("Macro name:", "Build & Test");
+      if (!name?.trim()) return;
+      const cmd = prompt("Shell command(s) (semicolon or newline separated):", "git status -s");
+      if (!cmd?.trim()) return;
+      const steps = cmd.split(/\n|;/).map(s => s.trim()).filter(Boolean).map(c => ({ kind: "shell", command: c, label: c }));
+      await fetch("/api/macros", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, steps }) });
+      renderPowerHubTab("budgets");
+    };
+    return;
+  }
+
+  if (tabName === "platform") {
+    const extRes = await fetch("/api/extensions").then(r => r.json()).catch(() => ({ extensions: [] }));
+    const compUrl = location.origin + "/companion";
+    body.innerHTML =
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+        '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">' +
+          '<strong style="font-size:12px">Companion Surface (Phone / Tablet / TV)</strong>' +
+          '<div style="font-size:11.5px;color:var(--text-2)">Open on any device to monitor live sessions, approve or deny pending commands, and stop runs remotely.</div>' +
+          '<code style="font-size:11px;padding:6px 8px;border-radius:7px;background:var(--bg);border:1px solid var(--border)">' + esc(compUrl) + '</code>' +
+          '<button type="button" class="btn primary" style="align-self:flex-start" onclick="window.open(\'/companion\',\'_blank\',\'width=460,height=780\')">Open Companion View ↗</button>' +
+        '</div>' +
+        '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">' +
+          '<strong style="font-size:12px">Portable Session Bundle (Offline Replay)</strong>' +
+          '<div style="font-size:11.5px;color:var(--text-2)">Export the current thread with transcript, referenced files, diffs, and ADRs—or import a bundle from another Mac.</div>' +
+          '<div style="display:flex;gap:7px;flex-wrap:wrap">' +
+            '<button type="button" class="btn primary" onclick="window.open(\'/api/sessions/\'+encodeURIComponent(state.activeTabId)+\'/bundle\',\'_blank\')">Export Current Bundle</button>' +
+            '<input type="file" id="phImportBundleFile" accept=".json" style="display:none" />' +
+            '<button type="button" class="btn" id="phImportBundleBtn">Import Bundle…</button>' +
+          '</div>' +
+          '<div id="phBundleStatus" style="font-size:11px;color:var(--green)"></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:12px">Third-Party Panel SDK (.harness/extensions/)</strong><button type="button" class="btn" id="phScaffoldExtBtn" style="padding:3px 9px;font-size:11px">+ Scaffold Sample Panel</button></div>' +
+        ((extRes.extensions || []).map(ext =>
+          '<div style="padding:9px 11px;border:1px solid var(--border);border-radius:9px;background:var(--bg)">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center"><strong>' + esc(ext.name) + ' <span style="font-weight:400;color:var(--text-3)">v' + esc(ext.version) + '</span></strong><code style="font-size:10.5px;color:var(--text-3)">' + esc(ext.sourcePath) + '</code></div>' +
+            (ext.panels || []).map(p => '<div style="margin-top:7px;padding:8px;border-radius:7px;border:1px solid var(--border);background:var(--bg-soft)">' + p.html + '</div>').join("") +
+          '</div>'
+        ).join("") || '<div style="font-size:12px;color:var(--text-3)">Drop a JSON manifest into <code>.harness/extensions/</code> to add custom panels, slash commands, or tools.</div>') +
+      '</div>';
+    document.getElementById("phImportBundleBtn").onclick = () => document.getElementById("phImportBundleFile").click();
+    document.getElementById("phImportBundleFile").onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const text = await f.text();
+      const r = await fetch("/api/sessions/import-bundle", { method: "POST", headers: { "Content-Type": "application/json" }, body: text }).then(x => x.json());
+      if (r?.ok && r.sessionId) {
+        document.getElementById("phBundleStatus").textContent = "Imported " + r.messageCount + " messages ✓";
+        loadSavedHistory();
+        openSavedInTab(r.sessionId);
+      }
+    };
+    document.getElementById("phScaffoldExtBtn").onclick = async () => {
+      const name = prompt("Extension panel name:", "Release Radar");
+      if (!name?.trim()) return;
+      await fetch("/api/extensions/scaffold", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+      renderPowerHubTab("platform");
+    };
+  }
+}
+
+window.pinAbWinner = (side) => {
+  const run = window._lastAbRun;
+  if (!run) return;
+  const v = side === "A" ? run.variantA : run.variantB;
+  const tab = activeTab();
+  tab.messages.push({ role: "user", content: run.prompt, ts: Date.now() - 1000 });
+  tab.messages.push({ role: "assistant", content: v.output || "", ts: Date.now() });
+  document.getElementById("powerHubBg")?.classList.remove("open");
+  switchView("chat");
+  renderActiveThread();
+};
+window.dismissRuleSug = async (id) => {
+  await fetch("/api/rule-suggestions/" + encodeURIComponent(id) + "/dismiss", { method: "POST" });
+  renderPowerHubTab("adrs");
+};
+window.fireEventTriggerDemo = async (kind, detail) => {
+  await fetch("/api/triggers/fire", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, detail }) });
+  renderPowerHubTab("budgets");
+};
+window.replaySavedMacro = async (id, btn) => {
+  if (btn) { btn.disabled = true; btn.textContent = "Running…"; }
+  const r = await fetch("/api/macros/" + encodeURIComponent(id) + "/replay", { method: "POST" }).then(x => x.json());
+  if (btn) { btn.disabled = false; btn.textContent = r.ok ? "Done ✓" : "Error"; }
+  const pre = document.getElementById("phMacroOut");
+  if (pre) {
+    pre.style.display = "block";
+    pre.textContent = (r.results || []).map(x => "$ " + x.label + "\n" + x.output).join("\n\n");
+  }
+};
 
 /* Boot */
 const _bootParams = new URLSearchParams(location.search);
