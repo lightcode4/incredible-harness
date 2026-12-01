@@ -1177,6 +1177,93 @@
   .autonomy-check { width: 16px; height: 16px; flex-shrink: 0; color: var(--text); opacity: 0; transition: opacity 120ms ease; }
   .autonomy-item.active .autonomy-check { opacity: 1; }
 
+  /* Composer Skills Quick-Pick Popover (separate from full Skills & Connectors page) */
+  .skill-popover {
+    display: none;
+    position: absolute;
+    bottom: calc(100% + 12px);
+    left: 0;
+    width: 330px;
+    border-radius: 14px;
+    background: var(--bg);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58);
+    z-index: 80;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .skill-popover.open { display: flex; }
+  [data-theme="light"] .skill-popover {
+    background: #ffffff;
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
+  }
+  .skill-pop-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 10px 7px;
+    border-bottom: 1px solid var(--border);
+  }
+  .skill-pop-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    max-height: 290px;
+    overflow-y: auto;
+  }
+  .skill-pop-sec {
+    padding: 5px 8px 3px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-3);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .skill-pop-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 7px 8px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    outline: none;
+    transition: background 120ms ease;
+  }
+  .skill-pop-row:hover { background: var(--hover); }
+  .skill-pop-row.attached { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .skill-pop-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .skill-pop-name { font-size: 12.5px; font-weight: 550; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .skill-pop-blurb { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .skill-pop-check { width: 15px; height: 15px; flex-shrink: 0; color: var(--accent); opacity: 0; transition: opacity 120ms ease; }
+  .skill-pop-row.attached .skill-pop-check { opacity: 1; }
+  .skill-pop-foot {
+    border-top: 1px solid var(--border);
+    padding: 6px;
+  }
+  .skill-pop-manage {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 7px 9px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .skill-pop-manage:hover { background: var(--hover); color: var(--text); }
+  #compSkillsBtn.has-attached { color: var(--accent); }
+
   /* Tucked-under Sub-tray (Matches "Current checkout v" strip in reference screenshot!) */
   .composer-subtray {
     position: relative;
@@ -3487,10 +3574,26 @@
                       </div>
                     </div>
 
-                    <button type="button" class="ghost-select" id="compSkillsBtn" onclick="switchView('studio')" title="Skill Registry, Router &amp; Connectors (⇧⌘S)">
-                      <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
-                      <span id="compSkillsLabel">Skills</span>
-                    </button>
+                    <div class="autonomy-wrap" id="compSkillsWrap">
+                      <button type="button" class="ghost-select" id="compSkillsBtn" aria-haspopup="menu" aria-expanded="false" title="Attach skills for the next message">
+                        <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+                        <span id="compSkillsLabel">Skills</span>
+                        <svg class="ic ic-sm" style="opacity:.6;margin-left:-1px" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                      </button>
+                      <div class="skill-popover" id="skillMenuPopover" role="menu">
+                        <div class="skill-pop-top">
+                          <input class="inp" id="skillMenuSearch" placeholder="Search skills…" style="flex:1;padding:5px 9px;font-size:12px" />
+                          <button type="button" class="inline-link-btn" id="skillMenuClearBtn" style="display:none;font-size:11px">Clear</button>
+                        </div>
+                        <div class="skill-pop-list" id="skillMenuList"></div>
+                        <div class="skill-pop-foot">
+                          <button type="button" class="skill-pop-manage" id="skillMenuManageBtn">
+                            <span>Manage all skills</span>
+                            <span style="opacity:.65;font-size:14px;line-height:1">›</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
                   <div class="comp-right">
@@ -6012,6 +6115,7 @@ const state = {
   sessionStates: {}, // sessionId -> "waiting" | "running" | "done_away"
   pendingApprovals: 0,
   messageQueue: [],
+  attachedSkills: new Set(),
   folderName: "my-harness",
   workspaceDir: "",
   branch: "",
@@ -8751,6 +8855,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
         modelPath: isGguf ? (modVal || state.ggufPath) : "",
         promptTools: document.getElementById("promptTools").checked,
         approvalMode: mode,
+        attachedSkills: Array.from(state.attachedSkills),
         maxSpendUsd: capVal > 0 ? capVal : undefined,
       }),
     });
@@ -8797,8 +8902,10 @@ async function sendPrompt(overridePrompt, overrideMode) {
           notice.textContent = "Context compacted · " + ev.beforeCount + " → " + ev.afterCount + " msgs (~" + ev.estimatedTokens + " tok)";
           inner.appendChild(notice);
         } else if (ev.type === "skill_routed") {
-          const lbl = document.getElementById("compSkillsLabel");
-          if (lbl) lbl.textContent = ev.matched && ev.skillName ? ev.skillName : "Skills";
+          if (state.attachedSkills.size === 0) {
+            const lbl = document.getElementById("compSkillsLabel");
+            if (lbl) lbl.textContent = ev.matched && ev.skillName ? ev.skillName : "Skills";
+          }
         } else if (ev.type === "retry_scheduled") {
           clearRetryBanner();
           const rb = document.createElement("div");
@@ -9082,6 +9189,8 @@ window.setConversationAutonomy = setConversationAutonomy;
 document.getElementById("autonomyPopBtn")?.addEventListener("click", (e) => {
   e.stopPropagation();
   document.getElementById("modelPopover")?.classList.remove("open");
+  document.getElementById("skillMenuPopover")?.classList.remove("open");
+  document.getElementById("compSkillsBtn")?.setAttribute("aria-expanded", "false");
   document.getElementById("autonomyPopover")?.classList.toggle("open");
 });
 document.querySelectorAll("#autonomyPopover .autonomy-item").forEach((item) => {
@@ -9096,11 +9205,196 @@ document.addEventListener("click", (e) => {
   if (wrap && !wrap.contains(e.target)) {
     document.getElementById("autonomyPopover")?.classList.remove("open");
   }
+  const skWrap = document.getElementById("compSkillsWrap");
+  if (skWrap && !skWrap.contains(e.target)) {
+    document.getElementById("skillMenuPopover")?.classList.remove("open");
+    document.getElementById("compSkillsBtn")?.setAttribute("aria-expanded", "false");
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    document.getElementById("autonomyPopover")?.classList.remove("open");
+    document.getElementById("skillMenuPopover")?.classList.remove("open");
+    document.getElementById("compSkillsBtn")?.setAttribute("aria-expanded", "false");
+  }
 });
 try {
   const savedAutonomy = localStorage.getItem("lc4_approval_mode");
   if (savedAutonomy && AUTONOMY_META[savedAutonomy]) setConversationAutonomy(savedAutonomy);
 } catch {}
+
+/* Composer Skills Quick-Pick Popover (Separate from Full Skills & Connectors Page) */
+let composerSkillCache = null;
+
+function syncComposerSkillsButton() {
+  const btn = document.getElementById("compSkillsBtn");
+  const lbl = document.getElementById("compSkillsLabel");
+  const clr = document.getElementById("skillMenuClearBtn");
+  const n = state.attachedSkills.size;
+  if (btn) btn.classList.toggle("has-attached", n > 0);
+  if (clr) clr.style.display = n > 0 ? "inline-flex" : "none";
+  if (lbl) {
+    if (n === 0) lbl.textContent = "Skills";
+    else if (n === 1) {
+      const onlyId = Array.from(state.attachedSkills)[0];
+      const match = (composerSkillCache || []).find((s) => s.id === onlyId);
+      const title = match?.name || onlyId;
+      lbl.textContent = title.length > 16 ? title.slice(0, 15) + "…" : title;
+    } else {
+      lbl.textContent = "Skills · " + n;
+    }
+  }
+}
+
+async function fetchComposerSkills(forceRefresh = false) {
+  if (composerSkillCache && !forceRefresh) return composerSkillCache;
+  try {
+    const [g, reg] = await Promise.all([
+      fetch("/api/gallery").then((r) => r.json()).catch(() => ({ skills: [] })),
+      fetch("/api/skills/registry").then((r) => r.json()).catch(() => ({ manifests: [] })),
+    ]);
+    const byId = new Map();
+    for (const s of g.skills || []) {
+      byId.set(s.id, {
+        id: s.id,
+        name: s.name || s.id,
+        blurb: s.description || s.blurb || "",
+        installed: Boolean(s.installed),
+        custom: Boolean(s.custom),
+      });
+    }
+    for (const m of reg.manifests || []) {
+      if (!byId.has(m.id)) {
+        byId.set(m.id, {
+          id: m.id,
+          name: m.name || m.id,
+          blurb: m.description || "",
+          installed: true,
+          custom: true,
+        });
+      }
+    }
+    composerSkillCache = Array.from(byId.values());
+  } catch {
+    composerSkillCache = [];
+  }
+  return composerSkillCache;
+}
+
+function renderComposerSkillMenu() {
+  const listEl = document.getElementById("skillMenuList");
+  if (!listEl) return;
+  const q = (document.getElementById("skillMenuSearch")?.value || "").trim().toLowerCase();
+  const all = (composerSkillCache || []).filter((s) => {
+    if (!q) return true;
+    return (
+      s.name.toLowerCase().includes(q) ||
+      s.id.toLowerCase().includes(q) ||
+      s.blurb.toLowerCase().includes(q)
+    );
+  });
+  const installed = all.filter((s) => s.installed);
+  const available = all.filter((s) => !s.installed);
+
+  if (all.length === 0) {
+    listEl.innerHTML = '<div style="padding:14px 10px;font-size:12px;color:var(--text-3);text-align:center">No matching skills</div>';
+    syncComposerSkillsButton();
+    return;
+  }
+
+  let html = "";
+  if (installed.length > 0) {
+    html += '<div class="skill-pop-sec">Installed &amp; Workspace (' + installed.length + ')</div>';
+    html += installed.map((s) => {
+      const att = state.attachedSkills.has(s.id);
+      return '<button type="button" class="skill-pop-row' + (att ? " attached" : "") + '" data-skill-toggle="' + esc(s.id) + '" role="menuitemcheckbox" aria-checked="' + (att ? "true" : "false") + '">' +
+        '<span class="skill-pop-meta">' +
+          '<span class="skill-pop-name">' + esc(s.name) + (s.custom ? ' <span style="font-size:10px;color:var(--text-3);font-weight:400">· custom</span>' : '') + '</span>' +
+          '<span class="skill-pop-blurb">' + esc(s.blurb || s.id) + '</span>' +
+        '</span>' +
+        '<svg class="skill-pop-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' +
+      '</button>';
+    }).join("");
+  }
+  if (available.length > 0) {
+    html += '<div class="skill-pop-sec">Available to Install (' + available.length + ')</div>';
+    html += available.map((s) =>
+      '<div class="skill-pop-row" style="cursor:default">' +
+        '<span class="skill-pop-meta">' +
+          '<span class="skill-pop-name">' + esc(s.name) + '</span>' +
+          '<span class="skill-pop-blurb">' + esc(s.blurb || s.id) + '</span>' +
+        '</span>' +
+        '<button type="button" class="inline-link-btn accent" data-skill-install="' + esc(s.id) + '" style="font-size:11px;flex-shrink:0">Install</button>' +
+      '</div>'
+    ).join("");
+  }
+  listEl.innerHTML = html;
+
+  listEl.querySelectorAll("[data-skill-toggle]").forEach((row) => {
+    row.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const id = row.getAttribute("data-skill-toggle");
+      if (!id) return;
+      if (state.attachedSkills.has(id)) state.attachedSkills.delete(id);
+      else state.attachedSkills.add(id);
+      renderComposerSkillMenu();
+    });
+  });
+
+  listEl.querySelectorAll("[data-skill-install]").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const id = btn.getAttribute("data-skill-install");
+      if (!id) return;
+      btn.textContent = "Installing…";
+      btn.disabled = true;
+      await fetch("/api/gallery/install-skill", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      }).catch(() => {});
+      state.attachedSkills.add(id);
+      await fetchComposerSkills(true);
+      renderComposerSkillMenu();
+    });
+  });
+
+  syncComposerSkillsButton();
+}
+
+document.getElementById("compSkillsBtn")?.addEventListener("click", async (e) => {
+  e.stopPropagation();
+  const pop = document.getElementById("skillMenuPopover");
+  const btn = document.getElementById("compSkillsBtn");
+  if (!pop || !btn) return;
+  const willOpen = !pop.classList.contains("open");
+  document.getElementById("autonomyPopover")?.classList.remove("open");
+  document.getElementById("modelPopover")?.classList.remove("open");
+  pop.classList.toggle("open", willOpen);
+  btn.setAttribute("aria-expanded", String(willOpen));
+  if (willOpen) {
+    const listEl = document.getElementById("skillMenuList");
+    if (!composerSkillCache && listEl) {
+      listEl.innerHTML = '<div style="padding:14px 10px;font-size:12px;color:var(--text-3);text-align:center">Loading skills…</div>';
+    }
+    await fetchComposerSkills(false);
+    renderComposerSkillMenu();
+    setTimeout(() => document.getElementById("skillMenuSearch")?.focus(), 20);
+  }
+});
+
+document.getElementById("skillMenuSearch")?.addEventListener("input", () => renderComposerSkillMenu());
+document.getElementById("skillMenuClearBtn")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  state.attachedSkills.clear();
+  renderComposerSkillMenu();
+});
+document.getElementById("skillMenuManageBtn")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  document.getElementById("skillMenuPopover")?.classList.remove("open");
+  document.getElementById("compSkillsBtn")?.setAttribute("aria-expanded", "false");
+  switchView("studio");
+});
 
 /* Multi-File & Image Attachments (Images, PDFs, Text/Code) */
 function renderAttachments() {

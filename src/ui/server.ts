@@ -4642,6 +4642,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           baseUrl?: string;
           promptTools?: boolean;
           approvalMode?: "review" | "ask" | "auto" | "allow" | "readonly" | "plan";
+          attachedSkills?: string[];
           maxSpendUsd?: number;
           readOnly?: boolean;
         }>(req);
@@ -5020,8 +5021,26 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             ? `\n\n${DEFENSIVE_SECURITY_GUARD_INSTRUCTION}`
             : "";
 
+          let attachedSkillsAddendum = "";
+          const pinnedSkillIds = Array.isArray(body.attachedSkills)
+            ? body.attachedSkills.map((s) => String(s).trim()).filter(Boolean).slice(0, 8)
+            : [];
+          if (pinnedSkillIds.length > 0) {
+            const expandedBlocks: string[] = [];
+            for (const sid of pinnedSkillIds) {
+              const exp = await expandSkill(sessionWorkspaceDir, sid, { includeGlobal: true }).catch(() => null);
+              if (exp?.found && exp.skill && exp.body) {
+                expandedBlocks.push(`### Pinned Skill: ${exp.skill.name}\n${exp.body.slice(0, 8000)}`);
+              } else {
+                expandedBlocks.push(`### Pinned Skill: ${sid}\n(Call \`expand_skill("${sid}")\` if available.)`);
+              }
+            }
+            attachedSkillsAddendum =
+              `\n\n## USER-ATTACHED SKILLS FOR THIS MESSAGE\nThe user explicitly attached the following skill(s) for this turn. Prioritize and follow their workflows:\n\n${expandedBlocks.join("\n\n")}`;
+          }
+
           const enriched = await buildEnrichedSystemPrompt(
-            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + guardAddendum,
+            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + guardAddendum + attachedSkillsAddendum,
             sessionWorkspaceDir,
           );
 
