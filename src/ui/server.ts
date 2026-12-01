@@ -4680,6 +4680,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           promptTools?: boolean;
           approvalMode?: "review" | "ask" | "auto" | "allow" | "readonly" | "plan";
           attachedSkills?: string[];
+          temperature?: number;
+          variantHint?: string;
           maxSpendUsd?: number;
           readOnly?: boolean;
         }>(req);
@@ -5076,8 +5078,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               `\n\n## USER-ATTACHED SKILLS FOR THIS MESSAGE\nThe user explicitly attached the following skill(s) for this turn. Prioritize and follow their workflows:\n\n${expandedBlocks.join("\n\n")}`;
           }
 
+          const variantAddendum = body.variantHint
+            ? `\n\n[Alternative Draft Variation]\n${body.variantHint.slice(0, 300)}`
+            : "";
+
           const enriched = await buildEnrichedSystemPrompt(
-            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + guardAddendum + attachedSkillsAddendum,
+            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + guardAddendum + attachedSkillsAddendum + variantAddendum,
             sessionWorkspaceDir,
           );
 
@@ -5091,6 +5097,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const harness = new AgentHarness({
             provider,
             model: body.model || undefined,
+            temperature: typeof body.temperature === "number" && Number.isFinite(body.temperature)
+              ? Math.max(0, Math.min(1.5, body.temperature))
+              : undefined,
             effort: body.effort || config.thinkingEffort,
             systemPrompt: enriched.systemPrompt,
             workspaceDir: sessionWorkspaceDir,

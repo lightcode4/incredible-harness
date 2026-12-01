@@ -2777,6 +2777,126 @@
   .art-bc-title { font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .art-bc-kind { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); flex-shrink: 0; }
   .art-bc-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+  /* #8 Side-by-Side Diff Toggle & Table in Approval Cards */
+  .diff-hdr-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .diff-mode-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .diff-mode-seg button {
+    border: none;
+    background: transparent;
+    color: var(--text-3);
+    font-size: 10.5px;
+    font-weight: 500;
+    padding: 2px 7px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background .12s, color .12s;
+  }
+  .diff-mode-seg button.active { background: var(--surface); color: var(--text); }
+  .sbs-diff-wrap {
+    max-height: 300px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.48;
+  }
+  .sbs-diff {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .sbs-diff td {
+    padding: 1px 6px;
+    vertical-align: top;
+    white-space: pre-wrap;
+    word-break: break-word;
+    border-bottom: 1px solid rgba(255, 255, 255, .03);
+  }
+  .sbs-diff td.sbs-ln {
+    width: 32px;
+    text-align: right;
+    color: var(--text-3);
+    user-select: none;
+    opacity: .65;
+    border-right: 1px solid var(--border);
+  }
+  .sbs-diff td.sbs-code { width: calc(50% - 32px); }
+  .sbs-diff td.sbs-del { background: rgba(239, 68, 68, .14); color: #fca5a5; }
+  .sbs-diff td.sbs-add { background: rgba(16, 185, 129, .14); color: #86efac; }
+  .sbs-diff td.sbs-empty { background: rgba(255, 255, 255, .02); }
+  .sbs-diff tr.sbs-hunk td {
+    background: var(--bg-soft);
+    color: var(--text-3);
+    font-size: 10.5px;
+    padding: 3px 8px;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  [data-theme="light"] .sbs-diff td.sbs-del { background: rgba(239, 68, 68, .11); color: #991b1b; }
+  [data-theme="light"] .sbs-diff td.sbs-add { background: rgba(16, 185, 129, .11); color: #065f46; }
+
+  /* #9 Reply Variant Switcher (< 1 / 3 >) */
+  .variant-pager {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: 4px;
+    padding: 1px 4px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    font-size: 11px;
+    color: var(--text-2);
+  }
+  .variant-pager button {
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    cursor: pointer;
+    padding: 0 4px;
+    font-size: 12px;
+    line-height: 1.2;
+    border-radius: 4px;
+  }
+  .variant-pager button:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+  .variant-pager button:disabled { opacity: .35; cursor: default; }
+
+  /* #12 Turn-Level Edit Trail Panel */
+  .turn-trail-panel {
+    margin-top: 7px;
+    padding: 8px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    font-size: 11.5px;
+    color: var(--text-2);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .turn-trail-panel[hidden] { display: none !important; }
+  .tt-sec-lbl { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); font-weight: 600; }
+  .tt-list { display: flex; flex-direction: column; gap: 3px; font-family: var(--mono); font-size: 11px; }
+  .tt-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tt-row code { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tt-meta { color: var(--text-3); font-size: 10.5px; flex-shrink: 0; }
   .chat-find { display: none; padding: 7px 14px; background: var(--surface); border-bottom: 1px solid var(--border); align-items: center; gap: 8px; font-size: 12px; }
   .chat-find.open { display: flex; }
   mark.find-hit { background: rgba(229, 160, 68, 0.35); color: var(--text); border-radius: 3px; padding: 0 2px; }
@@ -8023,6 +8143,64 @@ function formatDiffHtml(diff) {
   }).join("");
 }
 
+function formatSideBySideDiffHtml(diff) {
+  const lines = String(diff || "").split("\n");
+  const rows = [];
+  let oldLn = 1, newLn = 1;
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.startsWith("---") || line.startsWith("+++")) { i++; continue; }
+    const hunkMatch = line.match(/^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@(.*)$/);
+    if (hunkMatch) {
+      oldLn = Number(hunkMatch[1]) || 1;
+      newLn = Number(hunkMatch[2]) || 1;
+      rows.push('<tr class="sbs-hunk"><td colspan="4">' + esc(line) + '</td></tr>');
+      i++;
+      continue;
+    }
+    if (line.startsWith("-") || line.startsWith("+")) {
+      const dels = [];
+      const adds = [];
+      while (i < lines.length && lines[i].startsWith("-") && !lines[i].startsWith("---")) {
+        dels.push(lines[i].slice(1));
+        i++;
+      }
+      while (i < lines.length && lines[i].startsWith("+") && !lines[i].startsWith("+++")) {
+        adds.push(lines[i].slice(1));
+        i++;
+      }
+      const n = Math.max(dels.length, adds.length);
+      for (let k = 0; k < n; k++) {
+        const hasDel = k < dels.length;
+        const hasAdd = k < adds.length;
+        const lNum = hasDel ? oldLn++ : "";
+        const rNum = hasAdd ? newLn++ : "";
+        rows.push(
+          '<tr>' +
+            '<td class="sbs-ln">' + lNum + '</td>' +
+            '<td class="sbs-code ' + (hasDel ? "sbs-del" : "sbs-empty") + '">' + (hasDel ? esc(dels[k]) : "") + '</td>' +
+            '<td class="sbs-ln">' + rNum + '</td>' +
+            '<td class="sbs-code ' + (hasAdd ? "sbs-add" : "sbs-empty") + '">' + (hasAdd ? esc(adds[k]) : "") + '</td>' +
+          '</tr>'
+        );
+      }
+      continue;
+    }
+    const content = line.startsWith(" ") ? line.slice(1) : line;
+    rows.push(
+      '<tr>' +
+        '<td class="sbs-ln">' + oldLn++ + '</td>' +
+        '<td class="sbs-code">' + esc(content) + '</td>' +
+        '<td class="sbs-ln">' + newLn++ + '</td>' +
+        '<td class="sbs-code">' + esc(content) + '</td>' +
+      '</tr>'
+    );
+    i++;
+  }
+  return '<div class="sbs-diff-wrap"><table class="sbs-diff"><colgroup><col style="width:36px"><col><col style="width:36px"><col></colgroup><tbody>' + rows.join("") + '</tbody></table></div>';
+}
+
 /* Rich Markdown + KaTeX Math + Mermaid Diagrams + Offline ECharts + Thought Process */
 if (window.mermaid) {
   try {
@@ -8232,13 +8410,24 @@ window.readReplyAloud = (btn, text) => {
   window.speechSynthesis.speak(utt);
 };
 
-window.retryAssistantAt = async msgIdx => {
+const VARIANT_PRESETS = [
+  { temperature: 0.7, hint: "Offer a fresh alternative phrasing and angle while keeping full technical accuracy." },
+  { temperature: 0.25, hint: "Be sharper, more concise, and direct in structure." },
+  { temperature: 0.95, hint: "Explore a creative or deeper structural perspective with concrete trade-offs." },
+];
+
+window.retryAssistantAt = async (msgIdx, opts = {}) => {
   const tab = activeTab();
   if (tab.streaming) return;
+  const curMsg = tab.messages[msgIdx];
   let userIdx = msgIdx - 1;
   while (userIdx >= 0 && tab.messages[userIdx]?.role !== "user") userIdx--;
   if (userIdx < 0) return;
   const promptText = tab.messages[userIdx].content;
+  const prevVariants = Array.isArray(curMsg?.variants) && curMsg.variants.length
+    ? curMsg.variants.slice()
+    : (curMsg?.content?.trim() ? [curMsg.content] : []);
+  const preset = VARIANT_PRESETS[prevVariants.length % VARIANT_PRESETS.length];
   await fetch("/api/sessions/" + encodeURIComponent(tab.id) + "/rewind", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -8246,8 +8435,49 @@ window.retryAssistantAt = async msgIdx => {
   });
   tab.messages = tab.messages.slice(0, userIdx);
   renderActiveThread();
-  sendPrompt(promptText);
+  sendPrompt(promptText, undefined, undefined, {
+    carryVariants: prevVariants,
+    temperature: opts.temperature ?? preset.temperature,
+    variantHint: opts.variantHint ?? (prevVariants.length > 0 ? preset.hint : undefined),
+  });
 };
+
+window.switchReplyVariant = (msgIdx, delta) => {
+  const tab = activeTab();
+  const msg = tab?.messages?.[msgIdx];
+  if (!msg || !Array.isArray(msg.variants) || msg.variants.length < 2) return;
+  const cur = typeof msg.activeVariantIdx === "number" ? msg.activeVariantIdx : (msg.variants.length - 1);
+  const next = Math.max(0, Math.min(msg.variants.length - 1, cur + delta));
+  if (next === cur) return;
+  msg.activeVariantIdx = next;
+  msg.content = msg.variants[next];
+  renderActiveThread();
+};
+
+function buildTurnTrailPanelHtml(trail) {
+  if (!trail) return "";
+  const files = trail.files || [];
+  const cmds = trail.commands || [];
+  const apps = trail.approvals || [];
+  if (!files.length && !cmds.length && !apps.length) return "";
+  let html = "";
+  if (files.length) {
+    html += '<div><div class="tt-sec-lbl">Files touched (' + files.length + ')</div><div class="tt-list">' +
+      files.map(f => '<div class="tt-row"><code>' + esc(f.path) + '</code><span class="tt-meta">' + esc(f.tool || "edit") + (f.isError ? " · err" : "") + '</span></div>').join("") +
+    '</div></div>';
+  }
+  if (cmds.length) {
+    html += '<div><div class="tt-sec-lbl">Commands run (' + cmds.length + ')</div><div class="tt-list">' +
+      cmds.map(c => '<div class="tt-row"><code>$ ' + esc(c.cmd) + '</code><span class="tt-meta">' + (c.durationMs != null ? c.durationMs + "ms" : "") + (c.isError ? " · err" : "") + '</span></div>').join("") +
+    '</div></div>';
+  }
+  if (apps.length) {
+    html += '<div><div class="tt-sec-lbl">Approvals (' + apps.length + ')</div><div class="tt-list">' +
+      apps.map(a => '<div class="tt-row"><code>' + esc(a.title) + '</code><span class="tt-meta">' + esc(a.label || a.decision) + '</span></div>').join("") +
+    '</div></div>';
+  }
+  return html;
+}
 
 window.undoTurnCheckpoint = async (checkpointId, btn) => {
   if (!checkpointId) return;
@@ -8267,14 +8497,38 @@ window.undoTurnCheckpoint = async (checkpointId, btn) => {
 };
 
 function buildReplyActionsBar(msg, idx) {
+  const wrap = document.createElement("div");
   const bar = document.createElement("div");
   bar.className = "reply-actions";
   const timeStr = new Date(msg.ts || Date.now()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const variants = Array.isArray(msg.variants) ? msg.variants : [];
+  const vCount = variants.length;
+  const vIdx = typeof msg.activeVariantIdx === "number" ? msg.activeVariantIdx : Math.max(0, vCount - 1);
+  const trail = msg.turnTrail || null;
+  const fCnt = trail?.files?.length || 0;
+  const cCnt = trail?.commands?.length || 0;
+  const aCnt = trail?.approvals?.length || 0;
+  const hasTrail = (fCnt + cCnt + aCnt) > 0;
+  const trailParts = [];
+  if (fCnt) trailParts.push(fCnt + (fCnt === 1 ? " edit" : " edits"));
+  if (cCnt) trailParts.push(cCnt + (cCnt === 1 ? " cmd" : " cmds"));
+  if (!fCnt && !cCnt && aCnt) trailParts.push(aCnt + (aCnt === 1 ? " approval" : " approvals"));
+
   bar.innerHTML =
     '<button class="reply-act" data-a="copy" title="Copy reply" aria-label="Copy reply">' + ACT_COPY_SVG + '</button>' +
-    '<button class="reply-act" data-a="retry" title="Retry" aria-label="Retry">' + ACT_RETRY_SVG + '</button>' +
+    '<button class="reply-act" data-a="retry" title="Regenerate &amp; keep previous draft as variant" aria-label="Regenerate">' + ACT_RETRY_SVG + '</button>' +
     '<button class="reply-act" data-a="fork" title="Fork from here" aria-label="Fork from here">' + ACT_FORK_SVG + '</button>' +
     '<button class="reply-act" data-a="speak" title="Read aloud" aria-label="Read aloud">' + ACT_SPEAK_SVG + '</button>' +
+    (vCount > 1
+      ? '<span class="variant-pager" title="Switch between generated draft variants">' +
+          '<button type="button" data-a="v-prev" ' + (vIdx <= 0 ? "disabled" : "") + ' aria-label="Previous variant">‹</button>' +
+          '<span>' + (vIdx + 1) + ' / ' + vCount + '</span>' +
+          '<button type="button" data-a="v-next" ' + (vIdx >= vCount - 1 ? "disabled" : "") + ' aria-label="Next variant">›</button>' +
+        '</span>'
+      : '') +
+    (hasTrail
+      ? '<button type="button" class="inline-link-btn" data-a="trail" style="font-size:11px;margin-left:4px" title="Inspect files edited, commands run, and approvals in this turn">' + esc(trailParts.join(" · ")) + ' ▾</button>'
+      : '') +
     (msg.checkpointId ? '<button class="btn" data-a="undo-cp" style="padding:1px 8px;font-size:11px;margin-left:4px" title="Restore files to the snapshot captured before this turn">↺ Undo edits</button>' : '') +
     '<span class="reply-time">' + timeStr + '</span>';
   bar.querySelector('[data-a="copy"]').onclick = e => {
@@ -8287,9 +8541,28 @@ function buildReplyActionsBar(msg, idx) {
   bar.querySelector('[data-a="retry"]').onclick = () => window.retryAssistantAt(idx);
   bar.querySelector('[data-a="fork"]').onclick = () => forkFromMessage(idx);
   bar.querySelector('[data-a="speak"]').onclick = e => window.readReplyAloud(e.currentTarget, msg.content || "");
+  const vPrev = bar.querySelector('[data-a="v-prev"]');
+  const vNext = bar.querySelector('[data-a="v-next"]');
+  if (vPrev) vPrev.onclick = () => window.switchReplyVariant(idx, -1);
+  if (vNext) vNext.onclick = () => window.switchReplyVariant(idx, 1);
   const undoCpBtn = bar.querySelector('[data-a="undo-cp"]');
   if (undoCpBtn) undoCpBtn.onclick = () => window.undoTurnCheckpoint(msg.checkpointId, undoCpBtn);
-  return bar;
+  wrap.appendChild(bar);
+  if (hasTrail) {
+    const panel = document.createElement("div");
+    panel.className = "turn-trail-panel";
+    panel.hidden = true;
+    panel.innerHTML = buildTurnTrailPanelHtml(trail);
+    const trailBtn = bar.querySelector('[data-a="trail"]');
+    if (trailBtn) {
+      trailBtn.onclick = () => {
+        panel.hidden = !panel.hidden;
+        trailBtn.textContent = trailParts.join(" · ") + (panel.hidden ? " ▾" : " ▴");
+      };
+    }
+    wrap.appendChild(panel);
+  }
+  return wrap;
 }
 window.copyPre = btn => { navigator.clipboard?.writeText(btn.closest(".code-block").querySelector("pre").textContent || ""); btn.textContent = "Copied"; setTimeout(() => btn.textContent = "Copy", 1000); };
 window.openCodePreview = (btn, lang) => showArtifact({ title: "Code Preview", kind: lang.toLowerCase() === "svg" ? "svg" : "html", content: btn.closest(".code-block").querySelector("pre").textContent || "" });
@@ -9194,7 +9467,7 @@ document.getElementById("termClearBtn").onclick = async () => {
 };
 
 /* Antigravity-Style Allow Card with Smart Prefix Allow Options, Workspace Rules & Reject-with-Feedback */
-function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = null) {
+function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = null, onDecision = null) {
   const meta = allowMeta || {
     title: req.toolName,
     prefix: undefined,
@@ -9213,16 +9486,28 @@ function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = 
       : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';
 
   let bodyHtml = "";
-  if (diffPreview && Array.isArray(hunks) && hunks.length > 1) {
-    bodyHtml = '<div style="font-family:var(--mono);font-size:11px;color:var(--text-2)">' + esc(diffPreview.path) + ' · ' + hunks.length + ' hunks</div>' +
-      hunks.map(h =>
-        '<div class="hunk-block">' +
-          '<label class="hunk-hdr"><input type="checkbox" class="hunk-cb" value="' + h.index + '" checked style="accent-color:var(--accent)" /> Hunk #' + (h.index + 1) + ' · ' + esc(h.header) + '</label>' +
-          '<pre class="hunk-pre">' + formatDiffHtml(h.lines.join("\n")) + '</pre>' +
-        '</div>'
-      ).join("");
-  } else if (diffPreview) {
-    bodyHtml = '<div style="font-family:var(--mono);font-size:11px;color:var(--text-2)">' + esc(diffPreview.path) + '</div><div class="diff-box">' + formatDiffHtml(diffPreview.diff) + '</div>';
+  if (diffPreview) {
+    const unifiedInner = Array.isArray(hunks) && hunks.length > 1
+      ? hunks.map(h =>
+          '<div class="hunk-block">' +
+            '<label class="hunk-hdr"><input type="checkbox" class="hunk-cb" value="' + h.index + '" checked style="accent-color:var(--accent)" /> Hunk #' + (h.index + 1) + ' · ' + esc(h.header) + '</label>' +
+            '<pre class="hunk-pre">' + formatDiffHtml(h.lines.join("\n")) + '</pre>' +
+          '</div>'
+        ).join("")
+      : '<div class="diff-box">' + formatDiffHtml(diffPreview.diff) + '</div>';
+    const sbsInner = formatSideBySideDiffHtml(diffPreview.diff);
+    bodyHtml =
+      '<div class="diff-hdr-bar">' +
+        '<div style="font-family:var(--mono);font-size:11px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+          esc(diffPreview.path) + (Array.isArray(hunks) && hunks.length > 1 ? (' · ' + hunks.length + ' hunks') : '') +
+        '</div>' +
+        '<div class="diff-mode-seg" role="tablist" aria-label="Diff view mode">' +
+          '<button type="button" class="active" data-diff-mode="unified" role="tab" aria-selected="true">Unified</button>' +
+          '<button type="button" data-diff-mode="sbs" role="tab" aria-selected="false">Side-by-Side</button>' +
+        '</div>' +
+      '</div>' +
+      '<div data-diff-view="unified">' + unifiedInner + '</div>' +
+      '<div data-diff-view="sbs" style="display:none">' + sbsInner + '</div>';
   } else if (isCmd) {
     bodyHtml = '<div class="ag-cmd-box"><span class="ag-prompt">$</span>' + esc(req.args.command) + '</div>';
   } else {
@@ -9292,6 +9577,21 @@ function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = 
   const rejectBox = card.querySelector("[data-rbox]");
   const rejectInput = card.querySelector("[data-rinput]");
 
+  card.querySelectorAll("[data-diff-mode]").forEach(btn => {
+    btn.onclick = () => {
+      const mode = btn.getAttribute("data-diff-mode");
+      card.querySelectorAll("[data-diff-mode]").forEach(b => {
+        const active = b.getAttribute("data-diff-mode") === mode;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      const uEl = card.querySelector('[data-diff-view="unified"]');
+      const sEl = card.querySelector('[data-diff-view="sbs"]');
+      if (uEl) uEl.style.display = mode === "unified" ? "" : "none";
+      if (sEl) sEl.style.display = mode === "sbs" ? "" : "none";
+    };
+  });
+
   menuBtn.onclick = e => {
     e.stopPropagation();
     menu.classList.toggle("open");
@@ -9334,6 +9634,9 @@ function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = 
       deny: feedback ? ("Rejected · " + feedback) : "Rejected",
     };
     const hunkNote = selectedHunks && cbs.length ? (" · " + selectedHunks.length + "/" + cbs.length + " hunks") : "";
+    if (typeof onDecision === "function") {
+      try { onDecision({ title: meta.title || req.toolName, toolName: req.toolName, decision, label: (labels[decision] || decision) + hunkNote }); } catch {}
+    }
     const ok = decision !== "deny";
     card.classList.add("resolved");
     card.innerHTML =
@@ -9729,7 +10032,7 @@ document.getElementById("clearQueueBtn")?.addEventListener("click", () => {
 });
 
 /* Streaming Send, Message Queue, Effort Switch, Notifications & Stop Button */
-async function sendPrompt(overridePrompt, overrideMode, queueItemId) {
+async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = {}) {
   const tab = activeTab();
   const inp = document.getElementById("promptInput");
   const prompt = (overridePrompt ?? inp.value).trim();
@@ -9838,6 +10141,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId) {
 
   let activeStepEl = null;
   let turnCheckpointId = null;
+  const turnTrail = { files: [], commands: [], approvals: [] };
   const runStartMs = Date.now();
   const clearRetryBanner = () => {
     const rb = inner.querySelector(".live-retry-banner");
@@ -9869,6 +10173,8 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId) {
         promptTools: document.getElementById("promptTools").checked,
         approvalMode: mode,
         attachedSkills: Array.from(state.attachedSkills),
+        temperature: typeof sendOpts.temperature === "number" ? sendOpts.temperature : undefined,
+        variantHint: sendOpts.variantHint || undefined,
         maxSpendUsd: capVal > 0 ? capVal : undefined,
       }),
     });
@@ -9909,7 +10215,9 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId) {
           state.sessionStates[tab.id] = "waiting";
           loadSavedHistory();
           notifyAttention(tab.id, "LightCode⁴ needs your approval", "Approve " + ev.request.toolName + " in " + tab.title, true);
-          showApprovalCard(ev.approvalId, ev.request, ev.diffPreview, ev.hunks || [], ev.allowMeta || null);
+          showApprovalCard(ev.approvalId, ev.request, ev.diffPreview, ev.hunks || [], ev.allowMeta || null, (decInfo) => {
+            turnTrail.approvals.push(decInfo);
+          });
         } else if (ev.type === "context_compacted") {
           const notice = document.createElement("div");
           notice.className = "chat-sys-note";
@@ -9976,7 +10284,15 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId) {
           tab.messages.push({ role: "tool", stepId: ev.record.call.id, toolName: ev.record.call.name, toolArgs: ev.record.call.arguments, durationMs: ev.record.durationMs, content: ev.record.output.content, diff, isError: ev.record.output.isError });
           if (["write_file", "edit_file", "multi_edit", "delete_file"].includes(ev.record.call.name)) {
             const p = ev.record.call.arguments?.path || ev.record.call.arguments?.file_path;
-            if (p) recordLiveChangedFile(p);
+            if (p) {
+              recordLiveChangedFile(p);
+              turnTrail.files.push({ path: p, tool: ev.record.call.name, isError: Boolean(ev.record.output.isError) });
+            }
+          } else if (["shell", "run_command", "run_background"].includes(ev.record.call.name)) {
+            const c = ev.record.call.arguments?.command;
+            if (c) {
+              turnTrail.commands.push({ cmd: String(c).slice(0, 120), durationMs: ev.record.durationMs, isError: Boolean(ev.record.output.isError) });
+            }
           }
           scheduleRealtimeOverview();
           const stepEl = inner.querySelector('details.step[data-step-id="' + CSS.escape(ev.record.call.id) + '"]') || activeStepEl;
@@ -10011,8 +10327,19 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId) {
           clearRetryBanner();
           clearWaitBubble();
           if (turnCheckpointId && !agentMsg.checkpointId) agentMsg.checkpointId = turnCheckpointId;
+          if (turnTrail.files.length || turnTrail.commands.length || turnTrail.approvals.length) {
+            agentMsg.turnTrail = {
+              files: turnTrail.files.slice(),
+              commands: turnTrail.commands.slice(),
+              approvals: turnTrail.approvals.slice(),
+            };
+          }
+          if (Array.isArray(sendOpts.carryVariants) && sendOpts.carryVariants.length && agentMsg.content.trim()) {
+            agentMsg.variants = [...sendOpts.carryVariants, agentMsg.content];
+            agentMsg.activeVariantIdx = agentMsg.variants.length - 1;
+          }
           if (proseEl) postRenderRichBlocks(proseEl);
-          if (agentMsg.content.trim() || agentMsg.checkpointId) {
+          if (agentMsg.content.trim() || agentMsg.checkpointId || agentMsg.turnTrail) {
             ensureTurnEl();
             const actionsBar = buildReplyActionsBar(agentMsg, agentMsgIdx);
             turnEl.appendChild(actionsBar);
