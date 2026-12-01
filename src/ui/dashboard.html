@@ -987,36 +987,147 @@
   }
   .model-input:focus { border-color: var(--border-strong); }
 
-  .send-btn {
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
+  /* Unified 3-State Circular Composer Action Button (Mic <-> Send <-> Stop + Recording) */
+  .composer-act-btn {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
     border: none;
-    background: var(--accent);
-    color: #fcf9f1;
+    background: #303030;
+    color: #f5f6f7;
     display: grid;
     place-items: center;
     cursor: pointer;
-    transition: transform 0.12s, opacity 0.12s;
+    flex-shrink: 0;
+    outline: none;
+    transition: background 180ms ease, transform 140ms ease, box-shadow 180ms ease;
   }
-  [data-theme="dark"] .send-btn { color: #1a150c; }
-  .send-btn:hover { transform: translateY(-1px); }
-  .send-btn:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
-  .stop-btn {
+  [data-theme="light"] .composer-act-btn {
+    background: #e5e7eb;
+    color: #18181b;
+  }
+  .composer-act-btn:hover { background: #3b3b3b; }
+  [data-theme="light"] .composer-act-btn:hover { background: #d4d4d8; }
+  .composer-act-btn[data-state="send"] {
+    background: var(--accent);
+    color: #fcf9f1;
+  }
+  [data-theme="dark"] .composer-act-btn[data-state="send"] { color: #1a150c; }
+  .composer-act-btn[data-state="send"]:hover { opacity: 0.92; transform: translateY(-1px); }
+  .composer-act-btn[data-state="stop"] {
+    background: #303030;
+    color: #f5f6f7;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+  }
+  [data-theme="light"] .composer-act-btn[data-state="stop"] {
+    background: #18181b;
+    color: #fafafa;
+  }
+  @keyframes voicePulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.45); }
+    50% { box-shadow: 0 0 0 7px rgba(248, 113, 113, 0); }
+  }
+  .composer-act-btn[data-state="recording"] {
+    background: var(--red);
+    color: #fff;
+    animation: voicePulse 1.3s ease-in-out infinite;
+  }
+  .composer-act-btn .glyph {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 17px;
+    height: 17px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0;
+    transform: scale(0.8);
+    pointer-events: none;
+    transition: opacity 160ms ease, transform 160ms ease;
+  }
+  .composer-act-btn .glyph.active {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  /* Conversation Autonomy / Permission Popover */
+  .autonomy-wrap { position: relative; display: inline-flex; align-items: center; }
+  .autonomy-popover {
     display: none;
-    height: 30px;
-    padding: 0 11px;
-    border-radius: 9px;
-    border: 1px solid var(--red);
-    background: var(--red-soft);
-    color: var(--red);
-    font-size: 12px;
-    font-weight: 600;
-    align-items: center;
-    gap: 5px;
-    cursor: pointer;
+    position: absolute;
+    bottom: calc(100% + 12px);
+    left: 0;
+    width: 310px;
+    padding: 8px;
+    border-radius: 14px;
+    background: var(--bg);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58);
+    z-index: 80;
+    flex-direction: column;
+    gap: 2px;
   }
-  .stop-btn.visible { display: inline-flex; }
+  [data-theme="light"] .autonomy-popover {
+    background: #ffffff;
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
+  }
+  .autonomy-popover.open { display: flex; }
+  .autonomy-hdr {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px 7px;
+    font-size: 11.5px;
+    font-weight: 550;
+    color: var(--text-3);
+  }
+  .autonomy-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    padding: 9px 10px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    outline: none;
+    transition: background 120ms ease;
+  }
+  .autonomy-item:hover { background: var(--hover); }
+  .autonomy-item.active { background: color-mix(in srgb, var(--hover) 75%, transparent); }
+  .autonomy-ico {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    color: var(--text-2);
+    display: grid;
+    place-items: center;
+  }
+  .autonomy-ico svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  .autonomy-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .autonomy-title-row { display: flex; align-items: center; gap: 7px; }
+  .autonomy-title { font-size: 13px; font-weight: 600; color: var(--text); line-height: 1.2; }
+  .autonomy-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--hover);
+    color: var(--text-2);
+    font-size: 10.5px;
+    font-weight: 500;
+  }
+  .autonomy-desc { font-size: 11.5px; color: var(--text-3); line-height: 1.3; }
+  .autonomy-check { width: 16px; height: 16px; flex-shrink: 0; color: var(--text); opacity: 0; transition: opacity 120ms ease; }
+  .autonomy-item.active .autonomy-check { opacity: 1; }
 
   /* Tucked-under Sub-tray (Matches "Current checkout v" strip in reference screenshot!) */
   .composer-subtray {
@@ -3278,17 +3389,55 @@
                     </button>
                     <span class="comp-sep" aria-hidden="true"></span>
 
-                    <!-- Shield Mode Selector (Tight, zero-bloat chevron) -->
-                    <label class="ghost-select code-only-tool" title="Permission & Plan Mode">
-                      <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-                      <select id="approvalMode">
-                        <option value="ask">Ask</option>
-                        <option value="plan">Plan</option>
-                        <option value="allow">Auto</option>
-                        <option value="readonly">Read-only</option>
-                      </select>
-                      <svg class="ic ic-sm" style="opacity:.6;margin-left:-2px;pointer-events:none" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-                    </label>
+                    <!-- Conversation Autonomy Popover (Request Review · Default · Auto · Turbo) -->
+                    <div class="autonomy-wrap code-only-tool" id="autonomyWrap">
+                      <input type="hidden" id="approvalMode" value="ask" />
+                      <button type="button" class="ghost-select" id="autonomyPopBtn" title="Conversation execution & approval policy">
+                        <span id="autonomyBtnIco" style="display:inline-flex;align-items:center">
+                          <svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                        </span>
+                        <span id="autonomyBtnLabel">Default</span>
+                        <svg class="ic ic-sm" style="opacity:.6;margin-left:-1px" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                      </button>
+                      <div class="autonomy-popover" id="autonomyPopover" role="menu">
+                        <div class="autonomy-hdr">
+                          <span>This Conversation</span>
+                          <svg class="ic ic-sm" style="width:12px;height:12px;opacity:.75" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                        </div>
+                        <button type="button" class="autonomy-item" data-mode="review" role="menuitemradio">
+                          <span class="autonomy-ico"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></span>
+                          <span class="autonomy-meta">
+                            <span class="autonomy-title-row"><span class="autonomy-title">Request Review</span></span>
+                            <span class="autonomy-desc">Every command requires approval.</span>
+                          </span>
+                          <svg class="autonomy-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                        </button>
+                        <button type="button" class="autonomy-item active" data-mode="ask" role="menuitemradio">
+                          <span class="autonomy-ico"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+                          <span class="autonomy-meta">
+                            <span class="autonomy-title-row"><span class="autonomy-title">Default</span><span class="autonomy-tag">Default</span></span>
+                            <span class="autonomy-desc">Ask before sensitive operations.</span>
+                          </span>
+                          <svg class="autonomy-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                        </button>
+                        <button type="button" class="autonomy-item" data-mode="auto" role="menuitemradio">
+                          <span class="autonomy-ico"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+                          <span class="autonomy-meta">
+                            <span class="autonomy-title-row"><span class="autonomy-title">Auto</span></span>
+                            <span class="autonomy-desc">Automatically decide if commands run.</span>
+                          </span>
+                          <svg class="autonomy-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                        </button>
+                        <button type="button" class="autonomy-item" data-mode="allow" role="menuitemradio">
+                          <span class="autonomy-ico"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></span>
+                          <span class="autonomy-meta">
+                            <span class="autonomy-title-row"><span class="autonomy-title">Turbo</span></span>
+                            <span class="autonomy-desc">Run all commands without restrictions.</span>
+                          </span>
+                          <svg class="autonomy-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                        </button>
+                      </div>
+                    </div>
 
                     <button type="button" class="ghost-select" id="compSkillsBtn" onclick="switchView('studio')" title="Skill Registry, Router &amp; Connectors (⇧⌘S)">
                       <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
@@ -3367,15 +3516,11 @@
                       </label>
                     </div>
 
-                    <button class="ic-btn" id="micBtn" title="Voice dictation">
-                      <svg class="ic" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg>
-                    </button>
-                    <button class="stop-btn" id="stopBtn" title="Stop streaming response">
-                      <svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/></svg>
-                      Stop
-                    </button>
-                    <button class="send-btn" id="sendBtn" title="Send (Enter)">
-                      <svg class="ic" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                    <!-- Unified 3-State Circular Action Button (Mic <-> Send <-> Stop) -->
+                    <button type="button" class="composer-act-btn" id="composerActionBtn" data-state="mic" title="Voice input" aria-label="Voice input">
+                      <svg class="glyph glyph-mic active" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+                      <svg class="glyph glyph-send" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+                      <svg class="glyph glyph-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>
                     </button>
                   </div>
                 </div>
@@ -7331,6 +7476,7 @@ function renderActiveThread() {
     const hf = document.getElementById("heroFolderName");
     if (hf) hf.onclick = openWsModal;
     syncMascotWorkingState();
+  if (window.syncComposerActionBtn) window.syncComposerActionBtn();
   } else {
     inner.innerHTML = "";
     tab.messages.forEach((m, idx) => {
@@ -7375,7 +7521,6 @@ function renderActiveThread() {
       } else if (m.role === "tool") {
         const d = document.createElement("details");
         d.className = "step step-cmd" + (m.isError ? " is-error" : "");
-        if (window.isVerboseStepsEnabled && window.isVerboseStepsEnabled()) d.open = true;
         if (m.stepId) d.dataset.stepId = m.stepId;
         d.innerHTML = '<summary>' + renderCmdSummaryHtml(m.isError ? "error" : "done") + '</summary><div class="step-body">' +
           renderCmdBodyHtml({ toolName: m.toolName, args: m.toolArgs, durationMs: m.durationMs, content: m.content, diff: m.diff, isError: m.isError, running: false }) +
@@ -7401,6 +7546,7 @@ function renderActiveThread() {
     }
   }
   syncMascotWorkingState();
+  if (window.syncComposerActionBtn) window.syncComposerActionBtn();
   if (state.sessionStates[tab.id] === "done_away") {
     delete state.sessionStates[tab.id];
     loadSavedHistory();
@@ -8485,9 +8631,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
   state.sessionStates[tab.id] = "running";
   loadSavedHistory();
   renderActiveThread();
-
-  document.getElementById("sendBtn").style.display = "none";
-  document.getElementById("stopBtn").classList.add("visible");
+  syncComposerActionBtn();
 
   const prov = document.getElementById("provider").value;
   const modVal = document.getElementById("modelInput").value.trim();
@@ -8522,6 +8666,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
     }
   };
   syncMascotWorkingState();
+  if (window.syncComposerActionBtn) window.syncComposerActionBtn();
   scrollChatToLatest(true);
 
   try {
@@ -8615,7 +8760,6 @@ async function sendPrompt(overridePrompt, overrideMode) {
           clearRetryBanner();
           activeStepEl = document.createElement("details");
           activeStepEl.className = "step step-cmd is-running";
-          if (window.isVerboseStepsEnabled && window.isVerboseStepsEnabled()) activeStepEl.open = true;
           activeStepEl.dataset.stepId = ev.call.id;
           activeStepEl.innerHTML = '<summary>' + renderCmdSummaryHtml("running") + '</summary><div class="step-body">' +
             renderCmdBodyHtml({ toolName: ev.call.name, args: ev.call.arguments, running: true }) +
@@ -8709,12 +8853,12 @@ async function sendPrompt(overridePrompt, overrideMode) {
     clearRetryBanner();
     tab.streaming = false;
     syncMascotWorkingState();
+  if (window.syncComposerActionBtn) window.syncComposerActionBtn();
     updateJumpBottomBtn();
     if (state.sessionStates[tab.id] === "running") delete state.sessionStates[tab.id];
     updateAttentionBadge();
     loadSavedHistory();
-    document.getElementById("stopBtn").classList.remove("visible");
-    document.getElementById("sendBtn").style.display = "grid";
+    syncComposerActionBtn();
     // Auto-drain next queued message!
     if (state.messageQueue.length > 0) {
       const nextQueued = state.messageQueue.shift();
@@ -8724,13 +8868,169 @@ async function sendPrompt(overridePrompt, overrideMode) {
   }
 }
 
-document.getElementById("sendBtn").onclick = () => sendPrompt();
-document.getElementById("stopBtn").onclick = async () => {
-  await fetch("/api/chat/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: state.activeTabId }) });
-};
-document.getElementById("promptInput").addEventListener("keydown", e => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendPrompt(); }
+/* Unified 3-State Circular Composer Action Button (Mic <-> Send <-> Stop + Recording) */
+let speech = null;
+let promptComposing = false;
+
+function toggleVoiceDictation() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return;
+  if (speech) {
+    speech.stop();
+    speech = null;
+    syncComposerActionBtn();
+    return;
+  }
+  speech = new SR();
+  speech.lang = "en-US";
+  speech.onresult = (e) => {
+    const inp = document.getElementById("promptInput");
+    inp.value = (inp.value ? inp.value + " " : "") + (e.results?.[0]?.[0]?.transcript || "");
+    inp.focus();
+    syncComposerActionBtn();
+  };
+  speech.onend = speech.onerror = () => {
+    speech = null;
+    syncComposerActionBtn();
+  };
+  try {
+    speech.start();
+  } catch {
+    speech = null;
+  }
+  syncComposerActionBtn();
+}
+
+function syncComposerActionBtn() {
+  const btn = document.getElementById("composerActionBtn");
+  const inp = document.getElementById("promptInput");
+  if (!btn || !inp) return;
+  const tab = activeTab();
+  const busy = Boolean(tab && tab.streaming);
+  const recording = Boolean(speech);
+  const hasPayload = inp.value.trim().length > 0 || state.attachments.length > 0;
+
+  const micG = btn.querySelector(".glyph-mic");
+  const sendG = btn.querySelector(".glyph-send");
+  const stopG = btn.querySelector(".glyph-stop");
+
+  let nextState = "mic";
+  let activeGlyph = micG;
+  let label = "Voice input";
+  if (busy) {
+    nextState = "stop";
+    activeGlyph = stopG;
+    label = "Stop generation";
+  } else if (recording) {
+    nextState = "recording";
+    activeGlyph = micG;
+    label = "Stop voice input";
+  } else if (hasPayload) {
+    nextState = "send";
+    activeGlyph = sendG;
+    label = "Send (Enter)";
+  }
+
+  [micG, sendG, stopG].forEach((g) => {
+    if (g) g.classList.toggle("active", g === activeGlyph);
+  });
+  btn.dataset.state = nextState;
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+}
+window.syncComposerActionBtn = syncComposerActionBtn;
+
+document.getElementById("composerActionBtn")?.addEventListener("click", async () => {
+  const btn = document.getElementById("composerActionBtn");
+  const st = btn?.dataset?.state || "mic";
+  if (st === "stop") {
+    await fetch("/api/chat/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: state.activeTabId }),
+    });
+  } else if (st === "send") {
+    sendPrompt();
+    syncComposerActionBtn();
+  } else {
+    toggleVoiceDictation();
+  }
 });
+
+const promptEl = document.getElementById("promptInput");
+promptEl?.addEventListener("compositionstart", () => { promptComposing = true; });
+promptEl?.addEventListener("compositionend", () => { promptComposing = false; syncComposerActionBtn(); });
+promptEl?.addEventListener("input", () => { if (!promptComposing) syncComposerActionBtn(); });
+promptEl?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !promptComposing) {
+    e.preventDefault();
+    if (promptEl.value.trim() || state.attachments.length > 0) {
+      sendPrompt();
+      syncComposerActionBtn();
+    }
+  }
+});
+syncComposerActionBtn();
+
+/* Conversation Autonomy Popover (Request Review · Default · Auto · Turbo) */
+const AUTONOMY_META = {
+  review: {
+    label: "Request Review",
+    ico: '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
+  },
+  ask: {
+    label: "Default",
+    ico: '<svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  },
+  auto: {
+    label: "Auto",
+    ico: '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  },
+  allow: {
+    label: "Turbo",
+    ico: '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+  },
+};
+
+function setConversationAutonomy(mode) {
+  const valid = AUTONOMY_META[mode] ? mode : "ask";
+  const hidden = document.getElementById("approvalMode");
+  const lbl = document.getElementById("autonomyBtnLabel");
+  const ico = document.getElementById("autonomyBtnIco");
+  if (hidden) hidden.value = valid;
+  if (lbl) lbl.textContent = AUTONOMY_META[valid].label;
+  if (ico) ico.innerHTML = AUTONOMY_META[valid].ico;
+  document.querySelectorAll("#autonomyPopover .autonomy-item").forEach((el) => {
+    const active = el.dataset.mode === valid;
+    el.classList.toggle("active", active);
+    el.setAttribute("aria-checked", active ? "true" : "false");
+  });
+  try { localStorage.setItem("lc4_approval_mode", valid); } catch {}
+}
+window.setConversationAutonomy = setConversationAutonomy;
+
+document.getElementById("autonomyPopBtn")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  document.getElementById("modelPopover")?.classList.remove("open");
+  document.getElementById("autonomyPopover")?.classList.toggle("open");
+});
+document.querySelectorAll("#autonomyPopover .autonomy-item").forEach((item) => {
+  item.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setConversationAutonomy(item.dataset.mode || "ask");
+    document.getElementById("autonomyPopover")?.classList.remove("open");
+  });
+});
+document.addEventListener("click", (e) => {
+  const wrap = document.getElementById("autonomyWrap");
+  if (wrap && !wrap.contains(e.target)) {
+    document.getElementById("autonomyPopover")?.classList.remove("open");
+  }
+});
+try {
+  const savedAutonomy = localStorage.getItem("lc4_approval_mode");
+  if (savedAutonomy && AUTONOMY_META[savedAutonomy]) setConversationAutonomy(savedAutonomy);
+} catch {}
 
 /* Multi-File & Image Attachments (Images, PDFs, Text/Code) */
 function renderAttachments() {
@@ -8739,6 +9039,7 @@ function renderAttachments() {
       (a.kind === "image" ? '<img src="data:' + esc(a.mimeType) + ';base64,' + a.dataBase64 + '" />' : '<span class="tag">' + esc(a.kind.toUpperCase()) + '</span>') +
       '<span>' + esc(a.name) + '</span><button onclick="rmAtt(' + i + ')">×</button></div>'
   ).join("");
+  syncComposerActionBtn();
 }
 window.rmAtt = i => { state.attachments.splice(i, 1); renderAttachments(); };
 
@@ -8775,20 +9076,6 @@ document.getElementById("fileAttachInput").onchange = e => { ingestFiles(e.targe
 document.getElementById("promptInput").addEventListener("paste", e => { if (e.clipboardData?.files?.length) ingestFiles(e.clipboardData.files); });
 document.getElementById("chatScroll").addEventListener("dragover", e => e.preventDefault());
 document.getElementById("chatScroll").addEventListener("drop", e => { e.preventDefault(); ingestFiles(e.dataTransfer?.files); });
-
-/* Voice Dictation */
-let speech = null;
-document.getElementById("micBtn").onclick = () => {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) return;
-  const b = document.getElementById("micBtn");
-  if (speech) { speech.stop(); speech = null; b.style.color = ""; return; }
-  speech = new SR(); speech.lang = "en-US";
-  b.style.color = "var(--red)";
-  speech.onresult = e => { const inp = document.getElementById("promptInput"); inp.value = (inp.value ? inp.value + " " : "") + (e.results?.[0]?.[0]?.transcript || ""); inp.focus(); };
-  speech.onend = speech.onerror = () => { speech = null; b.style.color = ""; };
-  speech.start();
-};
 
 /* Background Commands Manager (Synced in both Terminal Panel & Inspector) */
 async function loadBgJobs() {

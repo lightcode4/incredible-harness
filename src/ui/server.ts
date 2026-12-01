@@ -4641,7 +4641,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           modelPath?: string;
           baseUrl?: string;
           promptTools?: boolean;
-          approvalMode?: "readonly" | "ask" | "allow" | "plan";
+          approvalMode?: "review" | "ask" | "auto" | "allow" | "readonly" | "plan";
           maxSpendUsd?: number;
           readOnly?: boolean;
         }>(req);
@@ -4731,6 +4731,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             )
           : undefined;
 
+        const isAutoSafeCommand = (toolName: string, args: Record<string, unknown>): boolean => {
+          if (["write_file", "edit_file", "multi_edit", "task_write", "create_artifact", "memory_save"].includes(toolName)) {
+            return true;
+          }
+          if (toolName === "run_shell" || toolName === "run_background") {
+            const cmd = String(args?.command ?? "").trim();
+            if (!cmd) return false;
+            const dangerous = /\b(rm\s+-rf|rm\s+-fr|sudo|mkfs|dd\s+if=|shutdown|reboot|git\s+push\s+.*--force|git\s+reset\s+--hard|chmod\s+777|curl\s+.*\|\s*(sh|bash))\b/i;
+            return !dangerous.test(cmd);
+          }
+          return false;
+        };
+
         let permissions: PermissionEngine;
         if (mode === "allow") {
           permissions = new PermissionEngine({
@@ -4764,8 +4777,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           permissions = new PermissionEngine({
             rules: folderRules,
             defaultAction: "ask",
-            allowReadOnly: true,
+            allowReadOnly: mode !== "review",
             prompter: async (permReq) => {
+              if (mode === "auto" && isAutoSafeCommand(permReq.toolName, permReq.args)) return true;
               if (matchesSessionRule(permReq.toolName, permReq.args)) return true;
               const approvalId = `apr_${randomUUID().slice(0, 8)}`;
               const diffPreview = await previewToolEditDiff(
