@@ -1015,14 +1015,62 @@
   }
   [data-theme="dark"] .composer-act-btn[data-state="send"] { color: #1a150c; }
   .composer-act-btn[data-state="send"]:hover { opacity: 0.92; transform: translateY(-1px); }
+  @keyframes waitBreathe {
+    0%, 100% { opacity: 0.35; transform: scale(1); }
+    50%      { opacity: 0.9;  transform: scale(1.07); }
+  }
   .composer-act-btn[data-state="stop"] {
     background: #303030;
     color: #f5f6f7;
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
   }
+  .composer-act-btn[data-state="stop"]::before {
+    content: "";
+    position: absolute;
+    inset: -5px;
+    border-radius: 999px;
+    border: 1px solid rgba(134, 161, 211, 0.42);
+    box-shadow: 0 0 16px rgba(134, 161, 211, 0.28);
+    pointer-events: none;
+    animation: waitBreathe 1.6s ease-in-out infinite;
+  }
   [data-theme="light"] .composer-act-btn[data-state="stop"] {
     background: #18181b;
     color: #fafafa;
+  }
+  /* Inline Rotating Waiting Ring inside Assistant's In-Progress Reply (22px, 270deg arc) */
+  @keyframes replySpin { to { transform: rotate(360deg); } }
+  .reply-wait-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 2px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .reply-spin {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    display: block;
+  }
+  .reply-spin .track, .reply-spin .arc {
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  .reply-spin .track { stroke: rgba(255, 255, 255, 0.08); }
+  [data-theme="light"] .reply-spin .track { stroke: rgba(15, 23, 42, 0.10); }
+  .reply-spin .arc {
+    stroke: #86a1d3;
+    stroke-dasharray: 42 14.5;
+    transform-origin: 50% 50%;
+    animation: replySpin 0.9s linear infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .reply-spin .arc { animation: none; }
+    .composer-act-btn[data-state="stop"]::before { animation: none; opacity: 0.55; }
   }
   @keyframes voicePulse {
     0%, 100% { box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.45); }
@@ -8646,6 +8694,21 @@ async function sendPrompt(overridePrompt, overrideMode) {
 
   const inner = document.getElementById("chatInner");
   const sc = document.getElementById("chatScroll");
+  const REPLY_WAIT_SVG = '<svg class="reply-spin" viewBox="0 0 24 24" role="status" aria-label="Generating response"><circle class="track" cx="12" cy="12" r="9"/><circle class="arc" cx="12" cy="12" r="9"/></svg>';
+  const mountReplyWaitRow = (hostEl, label) => {
+    inner.querySelectorAll(".reply-wait-row").forEach(el => el.remove());
+    const row = document.createElement("div");
+    row.className = "reply-wait-row";
+    row.setAttribute("role", "status");
+    row.setAttribute("aria-busy", "true");
+    row.innerHTML = REPLY_WAIT_SVG + (label ? '<span class="reply-wait-text">' + esc(label) + '</span>' : '');
+    hostEl.appendChild(row);
+    return row;
+  };
+  const clearReplyWaitRows = () => {
+    inner.querySelectorAll(".reply-wait-row").forEach(el => el.remove());
+  };
+
   let agentMsg = { role: "assistant", content: "", ts: Date.now() };
   let agentMsgIdx = tab.messages.push(agentMsg) - 1;
   let turnEl = document.createElement("div");
@@ -8653,6 +8716,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
   let proseEl = document.createElement("div");
   proseEl.className = "prose";
   turnEl.appendChild(proseEl);
+  mountReplyWaitRow(turnEl, "");
   inner.appendChild(turnEl);
 
   let activeStepEl = null;
@@ -8753,6 +8817,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
           sc.scrollTop = sc.scrollHeight;
         } else if (ev.type === "text_delta") {
           clearRetryBanner();
+          if (ev.text) clearReplyWaitRows();
           agentMsg.content += ev.text;
           renderMdPreservingOpen(proseEl, agentMsg.content);
           scrollChatToLatest(false);
@@ -8796,10 +8861,12 @@ async function sendPrompt(overridePrompt, overrideMode) {
             turnEl = document.createElement("div"); turnEl.className = "turn agent";
             proseEl = document.createElement("div"); proseEl.className = "prose";
             turnEl.appendChild(proseEl);
+            mountReplyWaitRow(turnEl, "");
             inner.appendChild(turnEl);
           }
         } else if (ev.type === "run_end") {
           clearRetryBanner();
+          clearReplyWaitRows();
           if (turnCheckpointId && !agentMsg.checkpointId) agentMsg.checkpointId = turnCheckpointId;
           postRenderRichBlocks(proseEl);
           if (agentMsg.content.trim() || agentMsg.checkpointId) turnEl.appendChild(buildReplyActionsBar(agentMsg, agentMsgIdx));
@@ -8844,6 +8911,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
           }
         } else if (ev.type === "error") {
           clearRetryBanner();
+          clearReplyWaitRows();
           agentMsg.content += "\n\n**Error:** `" + ev.error + "`";
           proseEl.innerHTML = renderMd(agentMsg.content);
         }
@@ -8851,6 +8919,7 @@ async function sendPrompt(overridePrompt, overrideMode) {
     }
   } finally {
     clearRetryBanner();
+    clearReplyWaitRows();
     tab.streaming = false;
     syncMascotWorkingState();
   if (window.syncComposerActionBtn) window.syncComposerActionBtn();
@@ -8937,6 +9006,7 @@ function syncComposerActionBtn() {
   btn.dataset.state = nextState;
   btn.title = label;
   btn.setAttribute("aria-label", label);
+  btn.setAttribute("aria-busy", String(busy));
 }
 window.syncComposerActionBtn = syncComposerActionBtn;
 
