@@ -174,6 +174,7 @@ export function createSubagentTool(
       const rtProfile = resolveRuntimeProfile(subConfig);
       const enrichedSub = await buildEnrichedSystemPrompt(baseSubPrompt, runDir, {
         skillLoadDepth: rtProfile.skillLoadDepth,
+        skillPreloadScope: rtProfile.skillPreloadScope,
       }).catch(() => ({ systemPrompt: baseSubPrompt }));
 
       try {
@@ -187,7 +188,7 @@ export function createSubagentTool(
           tools: childTools,
           initialMessages,
           permissions: isReadOnly ? PermissionPresets.readOnly() : PermissionPresets.allowAll(),
-          maxTurns: options.maxTurns ?? (rtProfile.maxRuntime ? 28 : 15),
+          maxTurns: options.maxTurns ?? rtProfile.subagentMaxTurns,
           depth: ctx.depth + 1,
         });
 

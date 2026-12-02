@@ -11,6 +11,9 @@ export interface HarnessConfigRule {
   reason?: string;
 }
 
+export type RuntimeTier = "low" | "medium" | "high" | "extra" | "max";
+export type SkillPreloadScope = "workspace" | "core" | "all";
+
 export interface AppSettings {
   interfaceLayout?: "knowledge" | "engineering";
   localPermission?: "default" | "ask" | "smart" | "turbo" | "readonly";
@@ -38,9 +41,15 @@ export interface AppSettings {
   showWhatsNewBeforeUpdate?: boolean;
   showWhatsNewAfterUpdate?: boolean;
   lastUpdateCheckedAt?: number;
-  /** Global MAX Runtime switch (true = all 95 skills at Level 3, max effort, parallel tools, 40 turns & Local Doc RAG). Defaults to true. */
+  /** Master MAX Runtime switch (when true, sets Skills, Model Effort, and Harness all to Max). Defaults to true. */
   maxRuntime?: boolean;
-  /** Skill preload depth (1 = Level-1 index, 2 = Level-2 workflows, 3 = full Level-3 workflows + references). */
+  /** Independent Skills preload tier: low (workspace L1), medium (all L1), high (core L2), extra (core L3), max (all 95+ L3). */
+  skillsLevel?: RuntimeTier;
+  /** Independent Model Effort tier: low | medium | high | extra | max. */
+  modelLevel?: RuntimeTier;
+  /** Independent Harness Execution tier: controls maxTurns, parallelTools, Local RAG, local ctx & subagent/swarm budgets. */
+  harnessLevel?: RuntimeTier;
+  /** Legacy explicit skill preload depth override (1 | 2 | 3). */
   skillLoadDepth?: 1 | 2 | 3;
 }
 
@@ -94,37 +103,159 @@ export interface HarnessConfig {
 
 export interface EffectiveRuntimeProfile {
   maxRuntime: boolean;
+  skillsLevel: RuntimeTier;
+  modelLevel: RuntimeTier;
+  harnessLevel: RuntimeTier;
   skillLoadDepth: 1 | 2 | 3;
-  effort: "low" | "medium" | "high" | "extra" | "max";
+  skillPreloadScope: SkillPreloadScope;
+  effort: RuntimeTier;
   parallelTools: boolean;
   maxTurns: number;
   autoLocalRag: boolean;
+  localContextSize: number;
+  subagentMaxTurns: number;
+  swarmMaxTurns: number;
+  securityReadWriteTurns: number;
+  securityReadOnlyTurns: number;
+  automationMaxTurns: number;
+  evalMaxTurns: number;
+}
+
+const VALID_TIERS = new Set<RuntimeTier>(["low", "medium", "high", "extra", "max"]);
+function normTier(v: unknown, fallback: RuntimeTier): RuntimeTier {
+  return typeof v === "string" && VALID_TIERS.has(v as RuntimeTier) ? (v as RuntimeTier) : fallback;
 }
 
 /**
  * Resolves the software-wide runtime posture from `harness.config.json`.
- * When `maxRuntime` is ON (default), every skill loads at Level 3 and execution features run at max capacity.
+ * Supports independent Skills, Model Effort, and Harness Execution tiers (low -> max)
+ * plus the master `maxRuntime` switch.
  */
 export function resolveRuntimeProfile(config?: HarnessConfig): EffectiveRuntimeProfile {
-  const maxRuntime = config?.appSettings?.maxRuntime !== false;
-  if (maxRuntime) {
-    return {
-      maxRuntime: true,
-      skillLoadDepth: 3,
-      effort: config?.thinkingEffort || "max",
+  const s = config?.appSettings;
+  const hasExplicitIndividual = Boolean(s?.skillsLevel || s?.modelLevel || s?.harnessLevel);
+  const defaultTier: RuntimeTier = s?.maxRuntime === false ? "high" : "max";
+
+  const skillsLevel: RuntimeTier =
+    s?.skillsLevel
+      ? normTier(s.skillsLevel, defaultTier)
+      : s?.maxRuntime === false
+        ? (s.skillLoadDepth === 3 ? "max" : s.skillLoadDepth === 2 ? "high" : "medium")
+        : defaultTier;
+
+  const modelLevel: RuntimeTier = normTier(s?.modelLevel ?? config?.thinkingEffort, defaultTier);
+  const harnessLevel: RuntimeTier = normTier(s?.harnessLevel, defaultTier);
+
+  const skillSpec: Record<RuntimeTier, { depth: 1 | 2 | 3; scope: SkillPreloadScope }> = {
+    low: { depth: 1, scope: "workspace" },
+    medium: { depth: 1, scope: "all" },
+    high: { depth: 2, scope: "core" },
+    extra: { depth: 3, scope: "core" },
+    max: { depth: 3, scope: "all" },
+  };
+
+  const harnessSpec: Record<
+    RuntimeTier,
+    {
+      maxTurns: number;
+      parallelTools: boolean;
+      autoLocalRag: boolean;
+      localContextSize: number;
+      subagentMaxTurns: number;
+      swarmMaxTurns: number;
+      securityReadWriteTurns: number;
+      securityReadOnlyTurns: number;
+      automationMaxTurns: number;
+      evalMaxTurns: number;
+    }
+  > = {
+    low: {
+      maxTurns: 10,
+      parallelTools: false,
+      autoLocalRag: false,
+      localContextSize: 8192,
+      subagentMaxTurns: 8,
+      swarmMaxTurns: 6,
+      securityReadWriteTurns: 8,
+      securityReadOnlyTurns: 5,
+      automationMaxTurns: 5,
+      evalMaxTurns: 5,
+    },
+    medium: {
+      maxTurns: 18,
       parallelTools: true,
-      maxTurns: Math.max(config?.maxTurns ?? 40, 40),
+      autoLocalRag: false,
+      localContextSize: 16384,
+      subagentMaxTurns: 14,
+      swarmMaxTurns: 10,
+      securityReadWriteTurns: 12,
+      securityReadOnlyTurns: 8,
+      automationMaxTurns: 8,
+      evalMaxTurns: 8,
+    },
+    high: {
+      maxTurns: 24,
+      parallelTools: true,
       autoLocalRag: true,
-    };
-  }
-  const explicitDepth = config?.appSettings?.skillLoadDepth;
+      localContextSize: 16384,
+      subagentMaxTurns: 20,
+      swarmMaxTurns: 14,
+      securityReadWriteTurns: 16,
+      securityReadOnlyTurns: 10,
+      automationMaxTurns: 10,
+      evalMaxTurns: 10,
+    },
+    extra: {
+      maxTurns: 32,
+      parallelTools: true,
+      autoLocalRag: true,
+      localContextSize: 32768,
+      subagentMaxTurns: 24,
+      swarmMaxTurns: 16,
+      securityReadWriteTurns: 20,
+      securityReadOnlyTurns: 12,
+      automationMaxTurns: 12,
+      evalMaxTurns: 12,
+    },
+    max: {
+      maxTurns: 40,
+      parallelTools: true,
+      autoLocalRag: true,
+      localContextSize: 32768,
+      subagentMaxTurns: 28,
+      swarmMaxTurns: 20,
+      securityReadWriteTurns: 24,
+      securityReadOnlyTurns: 14,
+      automationMaxTurns: 16,
+      evalMaxTurns: 14,
+    },
+  };
+
+  const sk = skillSpec[skillsLevel];
+  const hs = harnessSpec[harnessLevel];
+  const maxRuntime =
+    hasExplicitIndividual
+      ? skillsLevel === "max" && modelLevel === "max" && harnessLevel === "max"
+      : s?.maxRuntime !== false && skillsLevel === "max" && modelLevel === "max" && harnessLevel === "max";
+
   return {
-    maxRuntime: false,
-    skillLoadDepth: explicitDepth === 3 ? 3 : explicitDepth === 2 ? 2 : 1,
-    effort: config?.thinkingEffort || "high",
-    parallelTools: config?.parallelTools ?? true,
-    maxTurns: config?.maxTurns ?? 24,
-    autoLocalRag: false,
+    maxRuntime,
+    skillsLevel,
+    modelLevel,
+    harnessLevel,
+    skillLoadDepth: sk.depth,
+    skillPreloadScope: sk.scope,
+    effort: modelLevel,
+    parallelTools: hs.parallelTools,
+    maxTurns: hs.maxTurns,
+    autoLocalRag: hs.autoLocalRag,
+    localContextSize: hs.localContextSize,
+    subagentMaxTurns: hs.subagentMaxTurns,
+    swarmMaxTurns: hs.swarmMaxTurns,
+    securityReadWriteTurns: hs.securityReadWriteTurns,
+    securityReadOnlyTurns: hs.securityReadOnlyTurns,
+    automationMaxTurns: hs.automationMaxTurns,
+    evalMaxTurns: hs.evalMaxTurns,
   };
 }
 

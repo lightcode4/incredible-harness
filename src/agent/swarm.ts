@@ -208,6 +208,7 @@ export class SwarmCoordinator {
     const baseWorkerPrompt = spec.systemPrompt + boardContext;
     const enrichedWorker = await buildEnrichedSystemPrompt(baseWorkerPrompt, this.options.workspaceDir, {
       skillLoadDepth: rtProfile.skillLoadDepth,
+      skillPreloadScope: rtProfile.skillPreloadScope,
     }).catch(() => ({ systemPrompt: baseWorkerPrompt }));
 
     const harness = new AgentHarness({
@@ -219,7 +220,7 @@ export class SwarmCoordinator {
       workspaceDir: this.options.workspaceDir,
       tools,
       permissions: spec.readOnly ? PermissionPresets.readOnly() : PermissionPresets.allowAll(),
-      maxTurns: this.options.maxTurnsPerWorker ?? (rtProfile.maxRuntime ? 20 : 8),
+      maxTurns: this.options.maxTurnsPerWorker ?? rtProfile.swarmMaxTurns,
     });
 
     try {

@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { ALL_HARNESS_SKILLS, getBuiltinSkill } from "./builtin-skills.ts";
+import { ALL_HARNESS_SKILLS, BUILTIN_SKILLS, getBuiltinSkill } from "./builtin-skills.ts";
 import type { ToolDefinition } from "./types.ts";
 
 export interface SkillIndexEntry {
@@ -355,24 +355,49 @@ export async function buildFullLevelSkillsPromptSection(
   workspaceDir: string,
   skills: SkillIndexEntry[],
   depth: 2 | 3 = 3,
-  options?: { includeGlobal?: boolean; includeBuiltins?: boolean; homeDir?: string; maxSkills?: number },
+  options?: {
+    includeGlobal?: boolean;
+    includeBuiltins?: boolean;
+    homeDir?: string;
+    maxSkills?: number;
+    preloadScope?: "workspace" | "core" | "all";
+  },
 ): Promise<string> {
   if (skills.length === 0) return "";
   const workspaceSkills = skills.filter((s) => s.scope === "workspace");
   const builtinSkills = skills.filter((s) => s.scope === "builtin");
   const globalSkills = skills.filter((s) => s.scope === "global");
   const maxSkills = options?.maxSkills ?? 250;
-  const allOrdered = [...workspaceSkills, ...builtinSkills, ...globalSkills];
-  const toPreload = allOrdered.slice(0, maxSkills);
-  const overflowGlobal = allOrdered.slice(maxSkills);
+  const scope = options?.preloadScope ?? "all";
+  const coreSlugs = new Set(BUILTIN_SKILLS.map((b) => b.slug));
+
+  let primaryOrdered: SkillIndexEntry[];
+  let indexedOnly: SkillIndexEntry[] = [];
+  if (scope === "workspace") {
+    primaryOrdered = workspaceSkills;
+    indexedOnly = [...builtinSkills, ...globalSkills];
+  } else if (scope === "core") {
+    const coreBuiltins = builtinSkills.filter((s) => coreSlugs.has(s.slug));
+    const galleryBuiltins = builtinSkills.filter((s) => !coreSlugs.has(s.slug));
+    primaryOrdered = [...workspaceSkills, ...coreBuiltins];
+    indexedOnly = [...galleryBuiltins, ...globalSkills];
+  } else {
+    primaryOrdered = [...workspaceSkills, ...builtinSkills];
+    indexedOnly = globalSkills;
+  }
+
+  const toPreload = primaryOrdered.slice(0, maxSkills);
+  const overflow = [...primaryOrdered.slice(maxSkills), ...indexedOnly];
 
   const blocks: string[] = [
-    depth === 3
+    depth === 3 && scope === "all"
       ? `## Preloaded Active Skills (MAX LEVEL — Full Level 1 + Level 2 + Level 3 · ${toPreload.length} skills)`
-      : `## Preloaded Active Skills (Level 1 + Level 2 Workflows · ${toPreload.length} skills)`,
+      : depth === 3
+        ? `## Preloaded Active Skills (Level 3 Core — ${toPreload.length} skills preloaded · ${overflow.length} indexed)`
+        : `## Preloaded Active Skills (Level 2 Workflows — ${toPreload.length} skills preloaded · ${overflow.length} indexed)`,
     depth === 3
-      ? "Every skill across the harness (workspace, built-in, marketplace/gallery, and global) is preloaded below at MAX Level 3 with complete workflows and reference sheets. Use `run_skill_script` whenever a skill also ships executable scripts/."
-      : "Every active skill across the harness is preloaded below with its complete Level-2 workflow. Call `read_skill_reference` or `run_skill_script` for Level-3 files if needed.",
+      ? "Active skills are preloaded below with complete Level-2 workflows and Level-3 reference sheets. Use `run_skill_script` whenever a skill ships executable scripts/, or `expand_skill` for any indexed skills."
+      : "Active skills are preloaded below with complete Level-2 workflows. Call `read_skill_reference`, `run_skill_script`, or `expand_skill` on demand if needed.",
     "",
   ];
 
@@ -406,8 +431,14 @@ export async function buildFullLevelSkillsPromptSection(
     blocks.push("");
   }
 
-  if (overflowGlobal.length > 0) {
-    blocks.push(`*(+${overflowGlobal.length} additional global skills searchable via \`search_skills\` / \`expand_skill\`)*`);
+  if (overflow.length > 0) {
+    blocks.push(`### Additional Skills Indexed (call \`expand_skill\` or \`search_skills\` on demand — ${overflow.length} total)`);
+    for (const o of overflow.slice(0, 40)) {
+      blocks.push(`- **${o.name}**: ${o.description.slice(0, 140)}`);
+    }
+    if (overflow.length > 40) {
+      blocks.push(`- *(+${overflow.length - 40} more searchable via \`search_skills\`)*`);
+    }
   }
 
   return blocks.join("\n");

@@ -1510,7 +1510,18 @@
     transition: background 0.12s;
   }
   .runtime-eff-row:hover { background: var(--hover); }
-  .runtime-eff-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+  .runtime-eff-left { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
+  .runtime-row-ico {
+    width: 15px;
+    height: 15px;
+    color: var(--text-3);
+    flex-shrink: 0;
+    transition: color 0.14s ease;
+  }
+  .runtime-eff-row:hover .runtime-row-ico { color: var(--text-2); }
+  .runtime-eff-row.active .runtime-row-ico { color: #3b82f6; }
+  .runtime-max-left { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
+  .runtime-max-row.is-on .runtime-row-ico { color: var(--accent, #3b82f6); }
   .runtime-rec-pill {
     font-size: 10.5px;
     font-weight: 500;
@@ -1608,6 +1619,62 @@
   }
   .lc-toggle-switch input:checked + .lc-toggle-track::after {
     transform: translateX(16px);
+  }
+
+  /* Compact Effort Pill Strip (inside Model Popover & Settings -> General) */
+  .rt-mini-seg {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .rt-mini-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border: none;
+    background: transparent;
+    color: var(--text-3);
+    font-size: 11px;
+    font-weight: 500;
+    padding: 5px 4px;
+    border-radius: 7px;
+    cursor: pointer;
+    outline: none;
+    transition: background .12s, color .12s, box-shadow .12s;
+  }
+  .rt-mini-btn svg { width: 12px; height: 12px; flex-shrink: 0; }
+  .rt-mini-btn:hover { color: var(--text); }
+  .rt-mini-btn.active {
+    background: var(--surface);
+    color: #3b82f6;
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  }
+  .skill-pop-maxbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 11px;
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+    cursor: pointer;
+    user-select: none;
+  }
+  .skill-pop-maxbar.is-off { background: transparent; }
+  .skill-l3-pill {
+    font-size: 9.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 99px;
+    color: #3b82f6;
+    background: rgba(59, 130, 246, 0.14);
+    flex-shrink: 0;
   }
 
   .effort-top-row {
@@ -5063,8 +5130,21 @@
                       </button>
                       <div class="skill-popover" id="skillMenuPopover" role="menu">
                         <div class="skill-pop-top">
-                          <input class="inp" id="skillMenuSearch" placeholder="Search skills…" style="flex:1;padding:5px 9px;font-size:12px" />
+                          <input class="inp" id="skillMenuSearch" placeholder="Search all 95+ skills…" style="flex:1;padding:5px 9px;font-size:12px" />
                           <button type="button" class="inline-link-btn" id="skillMenuClearBtn" style="display:none;font-size:11px">Clear</button>
+                        </div>
+                        <div class="skill-pop-maxbar" id="skillPopMaxBar" style="flex-direction:column;align-items:stretch;gap:6px;cursor:default">
+                          <div style="display:flex;justify-content:space-between;align-items:center">
+                            <span style="font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-2)">Skills Level</span>
+                            <span style="font-size:10.5px;color:var(--text-3)" data-skills-level-desc>All 95+ skills · L3</span>
+                          </div>
+                          <div class="rt-mini-seg" role="radiogroup" aria-label="Skills Level">
+                            <button type="button" class="rt-mini-btn" data-skills-level="low" title="Low: Workspace L1 only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" y1="8" x2="2" y2="22"/></svg><span>Low</span></button>
+                            <button type="button" class="rt-mini-btn" data-skills-level="medium" title="Medium: All 95+ skills L1 lean index"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg><span>Med</span></button>
+                            <button type="button" class="rt-mini-btn" data-skills-level="high" title="High: Core 23 + workspace L2 workflows"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg><span>High</span></button>
+                            <button type="button" class="rt-mini-btn" data-skills-level="extra" title="Extra: Core 23 + workspace L3 full"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg><span>Extra</span></button>
+                            <button type="button" class="rt-mini-btn active" data-skills-level="max" title="Max: All 95+ skills preloaded at Level 3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span>Max</span></button>
+                          </div>
                         </div>
                         <div class="skill-pop-list" id="skillMenuList"></div>
                         <div class="skill-pop-foot">
@@ -5088,30 +5168,48 @@
                       <div class="runtime-popover" id="runtimePopover" role="menu" aria-label="Effort and MAX Runtime">
                         <div class="runtime-pop-note">Higher effort means more thorough responses, but takes longer and uses your limits faster.</div>
                         <button type="button" class="runtime-eff-row" data-eff="low" role="menuitemradio">
-                          <span class="runtime-eff-left"><span>Low</span></span>
+                          <span class="runtime-eff-left">
+                            <svg class="runtime-row-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" y1="8" x2="2" y2="22"/><line x1="17.5" y1="15" x2="9" y2="15"/></svg>
+                            <span>Low</span>
+                          </span>
                           <svg class="runtime-eff-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
                         </button>
                         <button type="button" class="runtime-eff-row" data-eff="medium" role="menuitemradio">
-                          <span class="runtime-eff-left"><span>Medium</span></span>
+                          <span class="runtime-eff-left">
+                            <svg class="runtime-row-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+                            <span>Medium</span>
+                          </span>
                           <svg class="runtime-eff-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
                         </button>
                         <button type="button" class="runtime-eff-row" data-eff="high" role="menuitemradio">
-                          <span class="runtime-eff-left"><span>High</span><span class="runtime-rec-pill">Recommended</span></span>
+                          <span class="runtime-eff-left">
+                            <svg class="runtime-row-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+                            <span>High</span><span class="runtime-rec-pill">Recommended</span>
+                          </span>
                           <svg class="runtime-eff-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
                         </button>
                         <button type="button" class="runtime-eff-row" data-eff="extra" role="menuitemradio">
-                          <span class="runtime-eff-left"><span>Extra</span></span>
+                          <span class="runtime-eff-left">
+                            <svg class="runtime-row-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+                            <span>Extra</span>
+                          </span>
                           <svg class="runtime-eff-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
                         </button>
                         <button type="button" class="runtime-eff-row active" data-eff="max" role="menuitemradio" title="Maximum reasoning depth &amp; tool budget">
-                          <span class="runtime-eff-left"><span>Max</span><span class="runtime-info-ico" title="Maximum thinking depth, thorough verification, and deepest multi-step reasoning">i</span></span>
+                          <span class="runtime-eff-left">
+                            <svg class="runtime-row-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                            <span>Max</span><span class="runtime-info-ico" title="Maximum thinking depth, thorough verification, and deepest multi-step reasoning">i</span>
+                          </span>
                           <svg class="runtime-eff-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
                         </button>
                         <div class="runtime-pop-div"></div>
-                        <label class="runtime-max-row" title="Software-wide MAX Runtime: preloads all 95 skills to Level 3, parallel tools, 40 turns &amp; offline Local Doc RAG across Desktop, CLI &amp; Gateway">
-                          <span class="runtime-max-title">
-                            <span>MAX Runtime</span>
-                            <span class="runtime-max-sub" id="maxRuntimeSubLabel">All 95 skills L3 · 40 turns · RAG</span>
+                        <label class="runtime-max-row is-on" id="maxRuntimeRow" title="Software-wide MAX Runtime: preloads all 95 skills to Level 3, parallel tools, 40 turns &amp; offline Local Doc RAG across Desktop, CLI &amp; Gateway">
+                          <span class="runtime-max-left">
+                            <svg class="runtime-row-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+                            <span class="runtime-max-title">
+                              <span>MAX Runtime</span>
+                              <span class="runtime-max-sub" id="maxRuntimeSubLabel">All 95 skills L3 · 40 turns · RAG</span>
+                            </span>
                           </span>
                           <span class="lc-toggle-switch">
                             <input type="checkbox" id="maxRuntimeSwitch" checked />
@@ -5191,6 +5289,32 @@
                       <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-2);cursor:pointer;padding-top:1px">
                         <input type="checkbox" id="promptTools" style="accent-color:var(--accent)" /> XML prompt tool fallback (local models)
                       </label>
+                      <div style="border-top:1px solid var(--border);padding-top:8px;margin-top:4px;display:flex;flex-direction:column;gap:7px">
+                        <div style="display:flex;justify-content:space-between;align-items:center">
+                          <span class="mp-lbl">Model Effort Level</span>
+                          <span style="font-size:10.5px;color:var(--text-3)" data-effort-hint>Max</span>
+                        </div>
+                        <div class="rt-mini-seg" role="radiogroup" aria-label="Model Effort Level">
+                          <button type="button" class="rt-mini-btn" data-eff-choice="low" title="Low — fast &amp; light"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" y1="8" x2="2" y2="22"/></svg><span>Low</span></button>
+                          <button type="button" class="rt-mini-btn" data-eff-choice="medium" title="Medium — balanced"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg><span>Med</span></button>
+                          <button type="button" class="rt-mini-btn" data-eff-choice="high" title="High (Recommended)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg><span>High</span></button>
+                          <button type="button" class="rt-mini-btn" data-eff-choice="extra" title="Extra — deep analysis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg><span>Extra</span></button>
+                          <button type="button" class="rt-mini-btn active" data-eff-choice="max" title="Max — maximum reasoning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span>Max</span></button>
+                        </div>
+                        <label class="runtime-max-row is-on" data-max-runtime-row style="padding:5px 4px" title="Master MAX Runtime switch: locks Skills, Model Effort &amp; Harness all to Max">
+                          <span class="runtime-max-left">
+                            <svg class="runtime-row-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+                            <span class="runtime-max-title">
+                              <span style="font-size:12.5px">MAX Runtime</span>
+                              <span class="runtime-max-sub" data-max-runtime-sub>Skills: Max · Model: Max · Harness: Max</span>
+                            </span>
+                          </span>
+                          <span class="lc-toggle-switch">
+                            <input type="checkbox" data-max-runtime-toggle checked />
+                            <span class="lc-toggle-track"></span>
+                          </span>
+                        </label>
+                      </div>
                       <div style="border-top:1px solid var(--border);padding-top:7px;margin-top:2px;display:flex;flex-direction:column;gap:3px">
                         <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text);cursor:pointer;font-weight:500">
                           <input type="checkbox" id="hybridRoutingChk" style="accent-color:var(--accent)" /> Auto Local/Cloud routing
@@ -6971,7 +7095,73 @@
           <!-- TAB 1: GENERAL -->
           <div class="st-tab active" id="stTab-general">
             <h2 class="st-h1">General</h2>
-            <p class="st-sub">Configure agent execution, queued message delivery, and permissions.</p>
+            <p class="st-sub">Configure agent execution, software-wide MAX Runtime, queued message delivery, and permissions.</p>
+
+            <div class="st-sec-title">Harness Runtime &amp; Levels</div>
+            <div class="st-sec-sub">Set independent tiers for your Harness, Skills, and Model Effort — or toggle MAX Runtime to lock everything to Max at once.</div>
+            <div class="st-group" style="margin-bottom:20px">
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title" style="display:inline-flex;align-items:center;gap:7px">
+                    <svg class="runtime-row-ico" style="color:var(--accent,#3b82f6)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+                    <span>MAX Runtime (Master Switch)</span>
+                  </div>
+                  <div class="st-row-desc" data-max-runtime-desc>Sets Harness, Skills (all 95 at L3), and Model Effort to Max across Desktop, CLI, Swarms, Subagents, Mission Control &amp; Gateway.</div>
+                </div>
+                <label class="lc-toggle-switch" title="Toggle master MAX Runtime">
+                  <input type="checkbox" data-max-runtime-toggle checked />
+                  <span class="lc-toggle-track"></span>
+                </label>
+              </div>
+              <div class="st-row" style="flex-direction:column;align-items:stretch;gap:8px">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <div>
+                    <div class="st-row-title">Harness Level</div>
+                    <div class="st-row-desc" data-harness-level-desc>40 turns · parallel tools · Local RAG · 32K local ctx · deep subagent/swarm budgets</div>
+                  </div>
+                  <span class="tag accent" data-harness-level-hint style="font-size:11px">Max</span>
+                </div>
+                <div class="rt-mini-seg" style="padding:4px;gap:5px" role="radiogroup" aria-label="Harness Level">
+                  <button type="button" class="rt-mini-btn" style="padding:7px 6px;font-size:12px" data-harness-level="low"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" y1="8" x2="2" y2="22"/></svg><span>Low</span></button>
+                  <button type="button" class="rt-mini-btn" style="padding:7px 6px;font-size:12px" data-harness-level="medium"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg><span>Medium</span></button>
+                  <button type="button" class="rt-mini-btn" style="padding:7px 6px;font-size:12px" data-harness-level="high"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg><span>High</span></button>
+                  <button type="button" class="rt-mini-btn" style="padding:7px 6px;font-size:12px" data-harness-level="extra"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg><span>Extra</span></button>
+                  <button type="button" class="rt-mini-btn active" style="padding:7px 6px;font-size:12px" data-harness-level="max"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span>Max</span></button>
+                </div>
+              </div>
+              <div class="st-row" style="flex-direction:column;align-items:stretch;gap:8px">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <div>
+                    <div class="st-row-title">Skills Level</div>
+                    <div class="st-row-desc" data-skills-level-desc>All 95+ skills (built-in, gallery, workspace &amp; global) preloaded to Level 3</div>
+                  </div>
+                  <span class="tag accent" data-skills-level-hint style="font-size:11px">Max</span>
+                </div>
+                <div class="rt-mini-seg" style="padding:4px;gap:5px" role="radiogroup" aria-label="Skills Level">
+                  <button type="button" class="rt-mini-btn" style="padding:7px 6px;font-size:12px" data-skills-level="low"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" y1="8" x2="2" y2="22"/></svg><span>Low</span></button>
+                  <button type="button" class="rt-mini-btn" style="padding:7px 6px;font-size:12px" data-skills-level="medium"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg><span>Medium</span></button>
+                  <button type="button" class="rt-mini-btn" style="padding:7px 6px;font-size:12px" data-skills-level="high"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg><span>High</span></button>
+                  <button type="button" class="rt-mini-btn" style="padding:7px 6px;font-size:12px" data-skills-level="extra"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg><span>Extra</span></button>
+                  <button type="button" class="rt-mini-btn active" style="padding:7px 6px;font-size:12px" data-skills-level="max"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span>Max</span></button>
+                </div>
+              </div>
+              <div class="st-row" style="flex-direction:column;align-items:stretch;gap:8px">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <div>
+                    <div class="st-row-title">Model Effort Level</div>
+                    <div class="st-row-desc">Controls reasoning depth independently from Skills &amp; Harness levels.</div>
+                  </div>
+                  <span class="tag accent" data-effort-hint style="font-size:11px">Max</span>
+                </div>
+                <div class="rt-mini-seg" style="padding:4px;gap:5px" role="radiogroup" aria-label="Model Effort Level">
+                  <button type="button" class="rt-mini-btn" style="padding:7px 6px;font-size:12px" data-eff-choice="low"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" y1="8" x2="2" y2="22"/></svg><span>Low</span></button>
+                  <button type="button" class="rt-mini-btn" style="padding:7px 6px;font-size:12px" data-eff-choice="medium"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg><span>Medium</span></button>
+                  <button type="button" class="rt-mini-btn" style="padding:7px 6px;font-size:12px" data-eff-choice="high"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg><span>High</span></button>
+                  <button type="button" class="rt-mini-btn" style="padding:7px 6px;font-size:12px" data-eff-choice="extra"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg><span>Extra</span></button>
+                  <button type="button" class="rt-mini-btn active" style="padding:7px 6px;font-size:12px" data-eff-choice="max"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span>Max</span></button>
+                </div>
+              </div>
+            </div>
 
             <div class="st-sec-title">Interface Layout</div>
             <div class="st-layout-grid">
@@ -13070,19 +13260,39 @@ function syncComposerSkillsButton() {
 async function fetchComposerSkills(forceRefresh = false) {
   if (composerSkillCache && !forceRefresh) return composerSkillCache;
   try {
-    const [g, reg] = await Promise.all([
+    const [idx, g, reg] = await Promise.all([
+      fetch("/api/skills/index").then((r) => r.json()).catch(() => ({ skills: [] })),
       fetch("/api/gallery").then((r) => r.json()).catch(() => ({ skills: [] })),
       fetch("/api/skills/registry").then((r) => r.json()).catch(() => ({ manifests: [] })),
     ]);
     const byId = new Map();
-    for (const s of g.skills || []) {
-      byId.set(s.id, {
-        id: s.id,
-        name: s.name || s.id,
-        blurb: s.description || s.blurb || "",
-        installed: Boolean(s.installed),
-        custom: Boolean(s.custom),
+    const galleryById = new Map((g.skills || []).map((s) => [s.id, s]));
+    for (const s of idx.skills || []) {
+      const id = s.slug || s.name;
+      const gMatch = galleryById.get(id);
+      byId.set(id, {
+        id,
+        name: gMatch?.name || s.name || id,
+        blurb: gMatch?.description || s.description || "",
+        scope: s.scope || "builtin",
+        installed: s.scope === "workspace" || Boolean(gMatch?.installed),
+        builtin: s.scope === "builtin",
+        custom: s.scope === "workspace" && !gMatch,
+        hasRefs: Boolean(s.hasReferences),
       });
+    }
+    for (const s of g.skills || []) {
+      if (!byId.has(s.id)) {
+        byId.set(s.id, {
+          id: s.id,
+          name: s.name || s.id,
+          blurb: s.description || s.blurb || "",
+          installed: Boolean(s.installed),
+          builtin: true,
+          custom: Boolean(s.custom),
+          hasRefs: true,
+        });
+      }
     }
     for (const m of reg.manifests || []) {
       if (!byId.has(m.id)) {
@@ -13091,7 +13301,9 @@ async function fetchComposerSkills(forceRefresh = false) {
           name: m.name || m.id,
           blurb: m.description || "",
           installed: true,
+          builtin: false,
           custom: true,
+          hasRefs: false,
         });
       }
     }
@@ -13114,8 +13326,6 @@ function renderComposerSkillMenu() {
       s.blurb.toLowerCase().includes(q)
     );
   });
-  const installed = all.filter((s) => s.installed);
-  const available = all.filter((s) => !s.installed);
 
   if (all.length === 0) {
     listEl.innerHTML = '<div style="padding:14px 10px;font-size:12px;color:var(--text-3);text-align:center">No matching skills</div>';
@@ -13123,31 +13333,57 @@ function renderComposerSkillMenu() {
     return;
   }
 
+  const workspaceList = all.filter((s) => s.scope === "workspace");
+  const builtinList = all.filter((s) => s.builtin || s.scope === "builtin");
+  const globalList = all.filter((s) => s.scope === "global");
+  const renderToggleRow = (s, badgeHtml) => {
+    const att = state.attachedSkills.has(s.id);
+    return '<button type="button" class="skill-pop-row' + (att ? " attached" : "") + '" data-skill-toggle="' + esc(s.id) + '" role="menuitemcheckbox" aria-checked="' + (att ? "true" : "false") + '" title="Click to pin &amp; focus this skill for the next message">' +
+      '<span class="skill-pop-meta">' +
+        '<span class="skill-pop-name" style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">' + esc(s.name) + badgeHtml + '</span>' +
+        '<span class="skill-pop-blurb">' + esc(s.blurb || s.id) + '</span>' +
+      '</span>' +
+      '<svg class="skill-pop-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' +
+    '</button>';
+  };
+
   let html = "";
-  if (installed.length > 0) {
-    html += '<div class="skill-pop-sec">Installed &amp; Workspace (' + installed.length + ')</div>';
-    html += installed.map((s) => {
-      const att = state.attachedSkills.has(s.id);
-      return '<button type="button" class="skill-pop-row' + (att ? " attached" : "") + '" data-skill-toggle="' + esc(s.id) + '" role="menuitemcheckbox" aria-checked="' + (att ? "true" : "false") + '">' +
-        '<span class="skill-pop-meta">' +
-          '<span class="skill-pop-name">' + esc(s.name) + (s.custom ? ' <span style="font-size:10px;color:var(--text-3);font-weight:400">· custom</span>' : '') + '</span>' +
-          '<span class="skill-pop-blurb">' + esc(s.blurb || s.id) + '</span>' +
-        '</span>' +
-        '<svg class="skill-pop-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' +
-      '</button>';
-    }).join("");
-  }
-  if (available.length > 0) {
-    html += '<div class="skill-pop-sec">Available to Install (' + available.length + ')</div>';
-    html += available.map((s) =>
-      '<div class="skill-pop-row" style="cursor:default">' +
-        '<span class="skill-pop-meta">' +
-          '<span class="skill-pop-name">' + esc(s.name) + '</span>' +
-          '<span class="skill-pop-blurb">' + esc(s.blurb || s.id) + '</span>' +
-        '</span>' +
-        '<button type="button" class="inline-link-btn accent" data-skill-install="' + esc(s.id) + '" style="font-size:11px;flex-shrink:0">Install</button>' +
-      '</div>'
+  if (workspaceList.length > 0) {
+    html += '<div class="skill-pop-sec">Workspace &amp; Custom (' + workspaceList.length + ')</div>';
+    html += workspaceList.slice(0, 40).map((s) =>
+      renderToggleRow(s, (s.custom ? '<span style="font-size:10px;color:var(--text-3);font-weight:400">· custom</span>' : '') + (skillsLevelState === "max" || skillsLevelState === "extra" ? '<span class="skill-l3-pill">L3</span>' : ''))
     ).join("");
+  }
+  if (builtinList.length > 0) {
+    const tierBadge =
+      skillsLevelState === "max"
+        ? '<span class="skill-l3-pill">L3</span>'
+        : skillsLevelState === "extra"
+          ? '<span class="skill-l3-pill">L3 Core</span>'
+          : skillsLevelState === "high"
+            ? '<span class="skill-l3-pill">L2 Core</span>'
+            : '<span style="font-size:9.5px;color:var(--text-3);font-weight:400">L1</span>';
+    html += '<div class="skill-pop-sec">' +
+      (skillsLevelState === "max"
+        ? ('Built-in &amp; Harness · Level 3 (' + builtinList.length + ')')
+        : skillsLevelState === "extra"
+          ? ('Built-in &amp; Harness · Level 3 Core (' + builtinList.length + ')')
+          : skillsLevelState === "high"
+            ? ('Built-in &amp; Harness · Level 2 Core (' + builtinList.length + ')')
+            : ('Built-in &amp; Harness · Level 1 (' + builtinList.length + ')')) +
+      '</div>';
+    html += builtinList.slice(0, q ? 60 : 35).map((s) => renderToggleRow(s, tierBadge)).join("");
+    if (!q && builtinList.length > 35) {
+      html += '<div style="padding:6px 10px;font-size:11px;color:var(--text-3)">+ ' + (builtinList.length - 35) + ' more built-in skills — type to search</div>';
+    }
+  }
+  if (globalList.length > 0) {
+    const shownGlobal = globalList.slice(0, q ? 40 : 12);
+    html += '<div class="skill-pop-sec">Global Disk Skills (' + globalList.length + ')</div>';
+    html += shownGlobal.map((s) => renderToggleRow(s, '<span style="font-size:9.5px;color:var(--text-3);font-weight:400">global</span>')).join("");
+    if (globalList.length > shownGlobal.length) {
+      html += '<div style="padding:6px 10px;font-size:11px;color:var(--text-3)">+ ' + (globalList.length - shownGlobal.length) + ' more global skills — type above to filter</div>';
+    }
   }
   listEl.innerHTML = html;
 
@@ -13158,24 +13394,6 @@ function renderComposerSkillMenu() {
       if (!id) return;
       if (state.attachedSkills.has(id)) state.attachedSkills.delete(id);
       else state.attachedSkills.add(id);
-      renderComposerSkillMenu();
-    });
-  });
-
-  listEl.querySelectorAll("[data-skill-install]").forEach((btn) => {
-    btn.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      const id = btn.getAttribute("data-skill-install");
-      if (!id) return;
-      btn.textContent = "Installing…";
-      btn.disabled = true;
-      await fetch("/api/gallery/install-skill", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
-      }).catch(() => {});
-      state.attachedSkills.add(id);
-      await fetchComposerSkills(true);
       renderComposerSkillMenu();
     });
   });
@@ -17692,29 +17910,114 @@ function isClaudeModelSelection() {
 }
 
 let maxRuntimeEnabled = true;
+let skillsLevelState = "max";
+let harnessLevelState = "max";
+
+const SKILLS_LEVEL_DESC = {
+  low: "Workspace only · L1 index",
+  medium: "All 95+ skills · L1 lean",
+  high: "Core 23 + workspace · L2 workflows",
+  extra: "Core 23 + workspace · L3 full",
+  max: "All 95+ skills · L3 full",
+};
+const HARNESS_LEVEL_DESC = {
+  low: "10 turns · sequential · 8K ctx · RAG off",
+  medium: "18 turns · parallel · 16K ctx · RAG off",
+  high: "24 turns · parallel · 16K ctx · RAG on",
+  extra: "32 turns · parallel · 32K ctx · RAG on",
+  max: "40 turns · parallel · 32K ctx · RAG on · max subagents/swarms",
+};
 
 function syncRuntimePopoverUi() {
-  const effKey = document.getElementById("effortSelect")?.value || (maxRuntimeEnabled ? "max" : "high");
+  const effKey = document.getElementById("effortSelect")?.value || "max";
   const effLabel = EFFORT_LABELS[effKey] || "Max";
+  const skLabel = EFFORT_LABELS[skillsLevelState] || "Max";
+  const hsLabel = EFFORT_LABELS[harnessLevelState] || "Max";
+  maxRuntimeEnabled = skillsLevelState === "max" && effKey === "max" && harnessLevelState === "max";
+
   document.querySelectorAll("#runtimePopover .runtime-eff-row").forEach(row => {
     const isAct = row.dataset.eff === effKey;
     row.classList.toggle("active", isAct);
     row.setAttribute("aria-checked", isAct ? "true" : "false");
   });
+  document.querySelectorAll("[data-eff-choice]").forEach(btn => {
+    btn.classList.toggle("active", btn.getAttribute("data-eff-choice") === effKey);
+  });
+  document.querySelectorAll("[data-skills-level]").forEach(btn => {
+    btn.classList.toggle("active", btn.getAttribute("data-skills-level") === skillsLevelState);
+  });
+  document.querySelectorAll("[data-harness-level]").forEach(btn => {
+    btn.classList.toggle("active", btn.getAttribute("data-harness-level") === harnessLevelState);
+  });
+  document.querySelectorAll("[data-effort-hint]").forEach(el => { el.textContent = effLabel; });
+  document.querySelectorAll("[data-skills-level-hint]").forEach(el => { el.textContent = skLabel; });
+  document.querySelectorAll("[data-harness-level-hint]").forEach(el => { el.textContent = hsLabel; });
+  document.querySelectorAll("[data-skills-level-desc]").forEach(el => {
+    el.textContent = SKILLS_LEVEL_DESC[skillsLevelState] || SKILLS_LEVEL_DESC.max;
+  });
+  document.querySelectorAll("[data-harness-level-desc]").forEach(el => {
+    el.textContent = HARNESS_LEVEL_DESC[harnessLevelState] || HARNESS_LEVEL_DESC.max;
+  });
+
   const sw = document.getElementById("maxRuntimeSwitch");
   if (sw) sw.checked = maxRuntimeEnabled;
+  document.querySelectorAll("[data-max-runtime-toggle]").forEach(el => {
+    el.checked = maxRuntimeEnabled;
+  });
+  const maxRow = document.getElementById("maxRuntimeRow");
+  if (maxRow) maxRow.classList.toggle("is-on", maxRuntimeEnabled);
+  document.querySelectorAll("[data-max-runtime-row]").forEach(el => {
+    el.classList.toggle("is-on", maxRuntimeEnabled);
+  });
+  const skillBar = document.getElementById("skillPopMaxBar");
+  if (skillBar) skillBar.classList.toggle("is-off", skillsLevelState === "low" || skillsLevelState === "medium");
+  const subText = maxRuntimeEnabled
+    ? "All 95 skills L3 · 40 turns · RAG"
+    : ("Skills: " + skLabel + " · Model: " + effLabel + " · Harness: " + hsLabel);
   const sub = document.getElementById("maxRuntimeSubLabel");
-  if (sub) {
-    sub.textContent = maxRuntimeEnabled
-      ? "All 95 skills L3 · 40 turns · RAG"
-      : "Lean L1 skills · 24 turns";
-  }
+  if (sub) sub.textContent = subText;
+  document.querySelectorAll("[data-max-runtime-sub]").forEach(el => {
+    el.textContent = subText;
+  });
   const btn = document.getElementById("runtimePopBtn");
   if (btn) btn.classList.toggle("is-max", maxRuntimeEnabled);
   const pill = document.getElementById("runtimePillLabel");
   if (pill) pill.textContent = maxRuntimeEnabled ? (effLabel + " · MAX") : effLabel;
   const ragChk = document.getElementById("useLocalRagChk");
-  if (ragChk && maxRuntimeEnabled) ragChk.checked = true;
+  if (ragChk) ragChk.checked = harnessLevelState === "high" || harnessLevelState === "extra" || harnessLevelState === "max";
+}
+
+function setSkillsLevel(tier, persist = true) {
+  const clean = EFFORT_LABELS[tier] ? tier : "max";
+  skillsLevelState = clean;
+  localStorage.setItem("lightcode4-skills-level", clean);
+  syncRuntimePopoverUi();
+  if (typeof renderComposerSkillMenu === "function" && composerSkillCache) renderComposerSkillMenu();
+  if (persist) void persistRuntimeProfile({ skillsLevel: clean });
+}
+
+function setHarnessLevel(tier, persist = true) {
+  const clean = EFFORT_LABELS[tier] ? tier : "max";
+  harnessLevelState = clean;
+  localStorage.setItem("lightcode4-harness-level", clean);
+  syncRuntimePopoverUi();
+  if (persist) void persistRuntimeProfile({ harnessLevel: clean });
+}
+
+function setGlobalMaxRuntime(enabled) {
+  const on = Boolean(enabled);
+  const target = on ? "max" : "high";
+  skillsLevelState = target;
+  harnessLevelState = target;
+  const inp = document.getElementById("effortSelect");
+  if (inp) inp.value = target;
+  localStorage.setItem("lightcode4-max-runtime", on ? "1" : "0");
+  localStorage.setItem("lightcode4-skills-level", target);
+  localStorage.setItem("lightcode4-harness-level", target);
+  localStorage.setItem("lightcode4-claude-effort", target);
+  syncRuntimePopoverUi();
+  if (typeof renderComposerSkillMenu === "function" && composerSkillCache) renderComposerSkillMenu();
+  void persistRuntimeProfile({ maxRuntime: on });
 }
 
 async function persistRuntimeProfile(patch) {
@@ -17725,8 +18028,16 @@ async function persistRuntimeProfile(patch) {
       body: JSON.stringify(patch),
     }).then(x => x.json());
     if (r?.ok && r.profile) {
+      if (r.profile.skillsLevel) skillsLevelState = r.profile.skillsLevel;
+      if (r.profile.harnessLevel) harnessLevelState = r.profile.harnessLevel;
+      if (r.profile.modelLevel) {
+        const inp = document.getElementById("effortSelect");
+        if (inp) inp.value = r.profile.modelLevel;
+      }
       maxRuntimeEnabled = Boolean(r.profile.maxRuntime);
       localStorage.setItem("lightcode4-max-runtime", maxRuntimeEnabled ? "1" : "0");
+      localStorage.setItem("lightcode4-skills-level", skillsLevelState);
+      localStorage.setItem("lightcode4-harness-level", harnessLevelState);
       syncRuntimePopoverUi();
       if (typeof loadProgressiveSkillIndex === "function") loadProgressiveSkillIndex();
     }
@@ -17745,7 +18056,7 @@ function setClaudeEffort(val, persist = true) {
   if (hint) hint.textContent = EFFORT_LABELS[clean];
   syncRuntimePopoverUi();
   updateModelPillLabel();
-  if (persist) void persistRuntimeProfile({ thinkingEffort: clean });
+  if (persist) void persistRuntimeProfile({ modelLevel: clean, thinkingEffort: clean });
 }
 
 document.querySelectorAll("#effortSeg .effort-btn").forEach(btn => {
@@ -17778,30 +18089,57 @@ if (runtimePopBtn && runtimePopover) {
   });
   const maxSw = document.getElementById("maxRuntimeSwitch");
   if (maxSw) {
-    maxSw.onchange = () => {
-      maxRuntimeEnabled = Boolean(maxSw.checked);
-      localStorage.setItem("lightcode4-max-runtime", maxRuntimeEnabled ? "1" : "0");
-      const ragChk = document.getElementById("useLocalRagChk");
-      if (ragChk) ragChk.checked = maxRuntimeEnabled;
-      syncRuntimePopoverUi();
-      void persistRuntimeProfile({ maxRuntime: maxRuntimeEnabled });
-    };
+    maxSw.onchange = () => setGlobalMaxRuntime(maxSw.checked);
   }
 }
 
+document.querySelectorAll("[data-eff-choice]").forEach(btn => {
+  btn.addEventListener("click", e => {
+    e.stopPropagation();
+    setClaudeEffort(btn.getAttribute("data-eff-choice"), true);
+  });
+});
+
+document.querySelectorAll("[data-skills-level]").forEach(btn => {
+  btn.addEventListener("click", e => {
+    e.stopPropagation();
+    setSkillsLevel(btn.getAttribute("data-skills-level"), true);
+  });
+});
+
+document.querySelectorAll("[data-harness-level]").forEach(btn => {
+  btn.addEventListener("click", e => {
+    e.stopPropagation();
+    setHarnessLevel(btn.getAttribute("data-harness-level"), true);
+  });
+});
+
+document.querySelectorAll("[data-max-runtime-toggle]").forEach(chk => {
+  chk.addEventListener("change", e => {
+    e.stopPropagation();
+    setGlobalMaxRuntime(chk.checked);
+  });
+});
+
 (async function hydrateRuntimeProfile() {
   try {
-    const savedMax = localStorage.getItem("lightcode4-max-runtime");
-    if (savedMax === "0") maxRuntimeEnabled = false;
+    const savedSk = localStorage.getItem("lightcode4-skills-level");
+    if (savedSk && EFFORT_LABELS[savedSk]) skillsLevelState = savedSk;
+    const savedHs = localStorage.getItem("lightcode4-harness-level");
+    if (savedHs && EFFORT_LABELS[savedHs]) harnessLevelState = savedHs;
     const savedEff = localStorage.getItem("lightcode4-claude-effort");
     if (savedEff && EFFORT_LABELS[savedEff]) setClaudeEffort(savedEff, false);
     else syncRuntimePopoverUi();
     const d = await fetch("/api/runtime/profile").then(r => r.json());
     if (d?.ok && d.profile) {
+      if (d.profile.skillsLevel && EFFORT_LABELS[d.profile.skillsLevel]) skillsLevelState = d.profile.skillsLevel;
+      if (d.profile.harnessLevel && EFFORT_LABELS[d.profile.harnessLevel]) harnessLevelState = d.profile.harnessLevel;
       maxRuntimeEnabled = Boolean(d.profile.maxRuntime);
       localStorage.setItem("lightcode4-max-runtime", maxRuntimeEnabled ? "1" : "0");
-      if (d.profile.effort && EFFORT_LABELS[d.profile.effort]) {
-        setClaudeEffort(d.profile.effort, false);
+      localStorage.setItem("lightcode4-skills-level", skillsLevelState);
+      localStorage.setItem("lightcode4-harness-level", harnessLevelState);
+      if (d.profile.modelLevel && EFFORT_LABELS[d.profile.modelLevel]) {
+        setClaudeEffort(d.profile.modelLevel, false);
       } else {
         syncRuntimePopoverUi();
       }

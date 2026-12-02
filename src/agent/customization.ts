@@ -315,6 +315,8 @@ export interface EnrichedPromptOptions {
   includeBuiltinSkills?: boolean;
   /** Skill preload depth: 1 = Level-1 index (default for isolated calls), 2 = Level-2 workflows, 3 = full Level-3 workflows + references/. */
   skillLoadDepth?: 1 | 2 | 3;
+  /** Skill preload scope: workspace (low), core (high/extra), or all (medium/max). */
+  skillPreloadScope?: "workspace" | "core" | "all";
 }
 
 export async function buildEnrichedSystemPrompt(
@@ -328,8 +330,9 @@ export async function buildEnrichedSystemPrompt(
   memories: MemoryItem[];
 }> {
   const memStore = new MemoryStore(workspaceDir);
-  const includeGlobal = options?.includeGlobalSkills ?? true;
-  const includeBuiltins = options?.includeBuiltinSkills ?? includeGlobal;
+  const preloadScope = options?.skillPreloadScope ?? "all";
+  const includeGlobal = preloadScope === "workspace" ? false : (options?.includeGlobalSkills ?? true);
+  const includeBuiltins = preloadScope === "workspace" ? false : (options?.includeBuiltinSkills ?? includeGlobal);
   const depth: 1 | 2 | 3 = options?.skillLoadDepth === 3 ? 3 : options?.skillLoadDepth === 2 ? 2 : 1;
   const [rules, skillIndex, memories, hydratedSummary] = await Promise.all([
     loadWorkspaceRules(workspaceDir),
@@ -371,6 +374,7 @@ export async function buildEnrichedSystemPrompt(
       const fullSection = await buildFullLevelSkillsPromptSection(workspaceDir, scopedIndexSkills, depth, {
         includeGlobal,
         includeBuiltins,
+        preloadScope,
       });
       sections.push("\n" + fullSection);
     } else {

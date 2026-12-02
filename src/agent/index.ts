@@ -180,6 +180,8 @@ export {
   type EffectiveRuntimeProfile,
   type HarnessConfig,
   type HarnessConfigRule,
+  type RuntimeTier,
+  type SkillPreloadScope,
 } from "./config.ts";
 export { createSubagentTool, type SubagentToolOptions } from "./subagent.ts";
 export {

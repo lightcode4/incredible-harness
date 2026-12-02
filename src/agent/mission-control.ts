@@ -495,6 +495,7 @@ export class MissionControlManager {
       ].join("\n\n");
       const enriched = await buildEnrichedSystemPrompt(baseSystemPrompt, record.workspaceDir, {
         skillLoadDepth: rtProfile.skillLoadDepth,
+        skillPreloadScope: rtProfile.skillPreloadScope,
       }).catch(() => ({ systemPrompt: baseSystemPrompt }));
       const systemPrompt = enriched.systemPrompt;
 

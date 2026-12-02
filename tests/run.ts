@@ -819,18 +819,46 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(loaded.config.parallelTools).toBe(true);
         expect(loaded.config.checkpoints).toBe(true);
 
-        // Software-wide MAX Runtime switch: ON by default (L3 skills, max effort, 40 turns, autoLocalRag), OFF -> Lean L1
+        // Software-wide MAX Runtime & independent Skills / Model / Harness tiers
         const maxOn = resolveRuntimeProfile(loaded.config);
         expect(maxOn.maxRuntime).toBe(true);
+        expect(maxOn.skillsLevel).toBe("max");
+        expect(maxOn.modelLevel).toBe("max");
+        expect(maxOn.harnessLevel).toBe("max");
         expect(maxOn.skillLoadDepth).toBe(3);
+        expect(maxOn.skillPreloadScope).toBe("all");
         expect(maxOn.effort).toBe("max");
         expect(maxOn.maxTurns).toBe(40);
         expect(maxOn.autoLocalRag).toBe(true);
-        const maxOff = resolveRuntimeProfile({ ...loaded.config, thinkingEffort: "medium", appSettings: { maxRuntime: false } });
-        expect(maxOff.maxRuntime).toBe(false);
-        expect(maxOff.skillLoadDepth).toBe(1);
-        expect(maxOff.effort).toBe("medium");
-        expect(maxOff.autoLocalRag).toBe(false);
+
+        // Mixed independent tiers: Skills=Max (all 95 L3), Model=High, Harness=Extra (32 turns, 32K ctx)
+        const mixed = resolveRuntimeProfile({
+          ...loaded.config,
+          appSettings: { skillsLevel: "max", modelLevel: "high", harnessLevel: "extra" },
+        });
+        expect(mixed.maxRuntime).toBe(false);
+        expect(mixed.skillsLevel).toBe("max");
+        expect(mixed.skillLoadDepth).toBe(3);
+        expect(mixed.skillPreloadScope).toBe("all");
+        expect(mixed.modelLevel).toBe("high");
+        expect(mixed.effort).toBe("high");
+        expect(mixed.harnessLevel).toBe("extra");
+        expect(mixed.maxTurns).toBe(32);
+        expect(mixed.localContextSize).toBe(32768);
+
+        // Low Harness & Low Skills tier
+        const lean = resolveRuntimeProfile({
+          ...loaded.config,
+          appSettings: { skillsLevel: "low", modelLevel: "medium", harnessLevel: "low" },
+        });
+        expect(lean.maxRuntime).toBe(false);
+        expect(lean.skillLoadDepth).toBe(1);
+        expect(lean.skillPreloadScope).toBe("workspace");
+        expect(lean.effort).toBe("medium");
+        expect(lean.maxTurns).toBe(10);
+        expect(lean.parallelTools).toBe(false);
+        expect(lean.autoLocalRag).toBe(false);
+        expect(lean.localContextSize).toBe(8192);
 
         const banner = renderBanner({
           provider: "ollama",

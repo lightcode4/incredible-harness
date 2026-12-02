@@ -835,7 +835,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         localModelSettings.get(makeBenchmarkKey("gguf", resolvedPath)).catch(() => undefined),
       ]);
       const ggufRt = resolveRuntimeProfile(ggufCfg);
-      const wantCtx = perModelCfg?.contextSize ?? (ggufRt.maxRuntime ? 32768 : 8192);
+      const wantCtx = perModelCfg?.contextSize ?? ggufRt.localContextSize;
       const wantNgl = perModelCfg?.gpuLayers ?? 99;
       if (
         !warmGguf ||
@@ -913,7 +913,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           baseUrl: body.baseUrl,
           defaultModel: body.model,
           keepAlive: perModelCfg?.keepAlive,
-          numCtx: perModelCfg?.contextSize ?? (olRt.maxRuntime ? 32768 : undefined),
+          numCtx: perModelCfg?.contextSize ?? olRt.localContextSize,
           promptToolCalling: promptTools,
         });
       }
@@ -2072,38 +2072,72 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/runtime/profile") {
         const body = await readJsonBody<{
           maxRuntime?: boolean;
+          skillsLevel?: "low" | "medium" | "high" | "extra" | "max";
+          modelLevel?: "low" | "medium" | "high" | "extra" | "max";
           thinkingEffort?: "low" | "medium" | "high" | "extra" | "max";
+          harnessLevel?: "low" | "medium" | "high" | "extra" | "max";
           skillLoadDepth?: 1 | 2 | 3;
         }>(req);
         const { config: existing } = await loadHarnessConfig(workspaceDir);
+        const validTiers = new Set(["low", "medium", "high", "extra", "max"]);
         const nextAppSettings = { ...(existing.appSettings ?? {}) };
+
         if (typeof body.maxRuntime === "boolean") {
           nextAppSettings.maxRuntime = body.maxRuntime;
-          nextAppSettings.skillLoadDepth = body.maxRuntime ? 3 : 1;
+          if (body.maxRuntime) {
+            nextAppSettings.skillsLevel = "max";
+            nextAppSettings.modelLevel = "max";
+            nextAppSettings.harnessLevel = "max";
+            nextAppSettings.skillLoadDepth = 3;
+          } else {
+            nextAppSettings.skillsLevel = body.skillsLevel && validTiers.has(body.skillsLevel) ? body.skillsLevel : "high";
+            nextAppSettings.modelLevel =
+              (body.modelLevel || body.thinkingEffort) && validTiers.has(body.modelLevel || body.thinkingEffort || "")
+                ? (body.modelLevel || body.thinkingEffort)
+                : "high";
+            nextAppSettings.harnessLevel = body.harnessLevel && validTiers.has(body.harnessLevel) ? body.harnessLevel : "high";
+            nextAppSettings.skillLoadDepth = 2;
+          }
+        }
+        if (body.skillsLevel && validTiers.has(body.skillsLevel)) {
+          nextAppSettings.skillsLevel = body.skillsLevel;
+        }
+        const reqModel = body.modelLevel ?? body.thinkingEffort;
+        if (reqModel && validTiers.has(reqModel)) {
+          nextAppSettings.modelLevel = reqModel;
+        }
+        if (body.harnessLevel && validTiers.has(body.harnessLevel)) {
+          nextAppSettings.harnessLevel = body.harnessLevel;
         }
         if (body.skillLoadDepth === 1 || body.skillLoadDepth === 2 || body.skillLoadDepth === 3) {
           nextAppSettings.skillLoadDepth = body.skillLoadDepth;
         }
-        const validEfforts = new Set(["low", "medium", "high", "extra", "max"]);
-        const nextEffort =
-          body.thinkingEffort && validEfforts.has(body.thinkingEffort)
-            ? body.thinkingEffort
-            : existing.thinkingEffort;
+
         const nextConfig: HarnessConfig = {
           ...existing,
-          ...(nextEffort ? { thinkingEffort: nextEffort } : {}),
+          ...(nextAppSettings.modelLevel ? { thinkingEffort: nextAppSettings.modelLevel } : {}),
           appSettings: nextAppSettings,
         };
+        const profile = resolveRuntimeProfile(nextConfig);
+        nextConfig.appSettings = {
+          ...nextAppSettings,
+          maxRuntime: profile.maxRuntime,
+          skillsLevel: profile.skillsLevel,
+          modelLevel: profile.modelLevel,
+          harnessLevel: profile.harnessLevel,
+          skillLoadDepth: profile.skillLoadDepth,
+        };
+        nextConfig.thinkingEffort = profile.modelLevel;
+
         await writeFile(
           path.join(workspaceDir, "harness.config.json"),
           JSON.stringify(nextConfig, null, 2) + "\n",
           "utf8",
         );
-        const profile = resolveRuntimeProfile(nextConfig);
         pushActivity({
           kind: "session",
-          title: profile.maxRuntime ? "MAX Runtime enabled" : "MAX Runtime disabled (Lean mode)",
-          detail: `Effort: ${profile.effort} · Skills: Level ${profile.skillLoadDepth} · Turns: ${profile.maxTurns}`,
+          title: profile.maxRuntime ? "MAX Runtime enabled" : "Updated Runtime Levels",
+          detail: `Skills: ${profile.skillsLevel} (L${profile.skillLoadDepth}) · Model: ${profile.modelLevel} · Harness: ${profile.harnessLevel} (${profile.maxTurns} turns)`,
           status: "ok",
         });
         sendJson(res, 200, { ok: true, profile });
@@ -4858,7 +4892,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               parallelTools: evalRt.parallelTools,
               workspaceDir: trialDir,
               permissions: PermissionPresets.allowAll(),
-              maxTurns: evalRt.maxRuntime ? 14 : 6,
+              maxTurns: evalRt.evalMaxTurns,
             }),
         });
         sendJson(res, 200, report);
@@ -5237,6 +5271,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           ].join("\n\n");
           const secEnriched = await buildEnrichedSystemPrompt(secBasePrompt, workspaceDir, {
             skillLoadDepth: secRt.skillLoadDepth,
+            skillPreloadScope: secRt.skillPreloadScope,
           }).catch(() => ({ systemPrompt: secBasePrompt }));
           const harness = new AgentHarness({
             provider,
@@ -5247,7 +5282,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             tools,
             checkpoints: isReadWrite ? checkpoints : undefined,
             permissions: isReadWrite ? PermissionPresets.allowAll() : PermissionPresets.readOnly(),
-            maxTurns: secRt.maxRuntime ? (isReadWrite ? 24 : 14) : (isReadWrite ? 14 : 8),
+            maxTurns: isReadWrite ? secRt.securityReadWriteTurns : secRt.securityReadOnlyTurns,
             systemPrompt: secEnriched.systemPrompt,
           });
           const histText = (body.history ?? [])
@@ -7362,6 +7397,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             : "";
 
           const rtProfile = resolveRuntimeProfile(config);
+          // Automatic Small-Context Local Model Guard: if a local model is explicitly capped at <= 16K context,
+          // step skill preloading down to Level 1 for that turn so conversation history never overflows.
+          const isSmallLocalCtx =
+            typeof activeLocalCfg?.contextSize === "number" &&
+            activeLocalCfg.contextSize > 0 &&
+            activeLocalCfg.contextSize <= 16_384;
+          const effectiveSkillDepth: 1 | 2 | 3 = isSmallLocalCtx ? 1 : rtProfile.skillLoadDepth;
           const ledgerBlock = await memoryLedger.buildPromptBlock(body.projectId).catch(() => "");
           let localRagBlock = "";
           if (rtProfile.autoLocalRag ? body.useLocalRag !== false : Boolean(body.useLocalRag)) {
@@ -7381,7 +7423,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const enriched = await buildEnrichedSystemPrompt(
             basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + localRagBlock + recalledBlock + guardAddendum + attachedSkillsAddendum + variantAddendum,
             sessionWorkspaceDir,
-            { ...(scopedSkillOpts ?? {}), skillLoadDepth: rtProfile.skillLoadDepth },
+            {
+              ...(scopedSkillOpts ?? {}),
+              skillLoadDepth: effectiveSkillDepth,
+              skillPreloadScope: rtProfile.skillPreloadScope,
+            },
           );
 
           const turnJournalFiles: Array<Omit<JournalFileChange, "linesAdded" | "linesRemoved">> = [];

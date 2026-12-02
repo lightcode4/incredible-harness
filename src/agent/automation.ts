@@ -216,7 +216,7 @@ export class AutomationEngine {
         const enrichedAuto = await buildEnrichedSystemPrompt(
           "You are LightCode⁴ executing a scheduled/triggered workspace automation job.",
           this.workspaceDir,
-          { skillLoadDepth: rtProfile.skillLoadDepth },
+          { skillLoadDepth: rtProfile.skillLoadDepth, skillPreloadScope: rtProfile.skillPreloadScope },
         ).catch(() => ({ systemPrompt: undefined }));
         const harness = new AgentHarness({
           provider: this.createProvider(),
@@ -228,7 +228,7 @@ export class AutomationEngine {
             job.action.readOnly === false
               ? PermissionPresets.allowAll()
               : PermissionPresets.readOnly(),
-          maxTurns: rtProfile.maxRuntime ? 16 : 6,
+          maxTurns: rtProfile.automationMaxTurns,
         });
         const res = await harness.run(`${job.action.prompt}\n\nTrigger context: ${reason}`);
         status = res.stopReason === "error" ? "error" : "ok";

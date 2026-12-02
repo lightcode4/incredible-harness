@@ -410,6 +410,7 @@ async function runOneShot(prompt: string, flags: CliFlags): Promise<void> {
       "You are LightCode⁴, a precise, capable AI assistant running inside a tool-calling agent harness.";
     const enrichedOneShot = await buildEnrichedSystemPrompt(baseOneShotPrompt, flags.workspace, {
       skillLoadDepth: rtProfile.skillLoadDepth,
+      skillPreloadScope: rtProfile.skillPreloadScope,
     }).catch(() => ({ systemPrompt: baseOneShotPrompt }));
 
     const harness = new AgentHarness({
@@ -501,7 +502,7 @@ async function runChat(flags: CliFlags): Promise<void> {
     config.systemPrompt ??
       "You are a precise, capable AI assistant running inside a tool-calling agent harness.",
     flags.workspace,
-    { skillLoadDepth: rtProfile.skillLoadDepth },
+    { skillLoadDepth: rtProfile.skillLoadDepth, skillPreloadScope: rtProfile.skillPreloadScope },
   );
 
   const harness = new AgentHarness({
