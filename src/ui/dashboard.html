@@ -16840,7 +16840,9 @@ async function loadProgressiveSkillIndex() {
           '<div style="min-width:0;flex:1">' +
             '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
               '<strong style="font-size:12px">' + esc(s.name) + '</strong>' +
-              '<span class="tag" style="font-size:9.5px">' + esc(s.sourceRoot) + '</span>' +
+              (s.scope === "builtin"
+                ? '<span class="tag accent" style="font-size:9.5px">Built-in</span>'
+                : '<span class="tag" style="font-size:9.5px">' + esc(s.sourceRoot) + '</span>') +
               (s.hasReferences ? '<span class="tag green" style="font-size:9.5px">refs: ' + s.referenceFiles.length + '</span>' : '') +
               (s.hasScripts ? '<span class="tag green" style="font-size:9.5px">scripts: ' + s.scriptFiles.length + '</span>' : '') +
               (s.warnings?.length ? '<span class="tag amber" style="font-size:9.5px" title="' + esc(s.warnings.join(" | ")) + '">Lint tip</span>' : '<span class="tag green" style="font-size:9.5px">Lean ✓</span>') +

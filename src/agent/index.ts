@@ -597,3 +597,8 @@ export {
   type InputSinkMappingItem,
   type TargetAuditState,
 } from "./target-audit.ts";
+export {
+  BUILTIN_SKILLS,
+  getBuiltinSkill,
+  type BuiltinSkillDefinition,
+} from "./builtin-skills.ts";

@@ -2934,6 +2934,30 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(inv?.hasScripts).toBe(true);
           expect(inv?.warnings.length).toBe(0);
 
+          // Built-in LightCode4 Core Skills (10 compiled skills, all Lean with 0 warnings & Level-2 expandable)
+          const idxWithBuiltins = await discoverSkillIndex(dir, { includeGlobal: false, includeBuiltins: true });
+          const builtins = idxWithBuiltins.skills.filter((s) => s.scope === "builtin");
+          expect(builtins.length).toBe(10);
+          expect(builtins.every((s) => s.warnings.length === 0)).toBe(true);
+          for (const slug of [
+            "lightcode-customizations",
+            "lightcode-guide",
+            "automation",
+            "generative-ui",
+            "migrate-agent-settings",
+            "migrate-workflows",
+            "plugin",
+            "swarm",
+            "swarm-monitor",
+            "ui-panel-navigation",
+          ]) {
+            expect(builtins.some((b) => b.name === slug)).toBe(true);
+          }
+          const expandedBuiltin = await expandSkill(dir, "generative-ui", { includeGlobal: false, includeBuiltins: true });
+          expect(expandedBuiltin.found).toBe(true);
+          expect(expandedBuiltin.skill?.scope).toBe("builtin");
+          expect(expandedBuiltin.body ?? "").toContain("create_artifact");
+
           const enriched = await buildEnrichedSystemPrompt("Base prompt", dir);
           expect(enriched.systemPrompt).toContain("invoice-parser");
           expect(enriched.systemPrompt).toContain("db-auditor");

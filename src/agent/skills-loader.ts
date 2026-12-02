@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { BUILTIN_SKILLS, getBuiltinSkill } from "./builtin-skills.ts";
 import type { ToolDefinition } from "./types.ts";
 
 export interface SkillIndexEntry {
@@ -10,7 +11,7 @@ export interface SkillIndexEntry {
   description: string;
   skillDir: string;
   skillPath: string;
-  scope: "workspace" | "global";
+  scope: "workspace" | "global" | "builtin";
   sourceRoot: string;
   hasReferences: boolean;
   hasScripts: boolean;
@@ -145,12 +146,13 @@ async function listSubdirFiles(dirPath: string): Promise<Array<{ name: string; b
  */
 export async function discoverSkillIndex(
   workspaceDir: string,
-  options?: { includeGlobal?: boolean; homeDir?: string; bypassCache?: boolean },
+  options?: { includeGlobal?: boolean; includeBuiltins?: boolean; homeDir?: string; bypassCache?: boolean },
 ): Promise<SkillIndexSummary> {
   const ws = path.resolve(workspaceDir);
   const home = path.resolve(options?.homeDir ?? os.homedir());
   const includeGlobal = options?.includeGlobal ?? true;
-  const cacheKey = `${ws}|${home}|${includeGlobal ? "1" : "0"}`;
+  const includeBuiltins = options?.includeBuiltins ?? includeGlobal;
+  const cacheKey = `${ws}|${home}|${includeGlobal ? "1" : "0"}|${includeBuiltins ? "1" : "0"}`;
   if (!options?.bypassCache) {
     const cached = skillIndexCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
@@ -247,6 +249,36 @@ export async function discoverSkillIndex(
     }
   }
 
+  if (includeBuiltins) {
+    rootsScanned.push("builtin:lightcode4");
+    for (const b of BUILTIN_SKILLS) {
+      const key = b.name.toLowerCase();
+      if (byKey.has(key)) continue;
+      const estimatedBodyChars = Buffer.byteLength(b.body, "utf8");
+      const warnings = lintSkillMetadata({
+        name: b.name,
+        description: b.description,
+        estimatedBytes: estimatedBodyChars,
+        lineCount: b.body.split(/\r?\n/).length,
+      });
+      byKey.set(key, {
+        name: b.name,
+        slug: b.slug,
+        description: b.description,
+        skillDir: `builtin://${b.slug}`,
+        skillPath: `builtin://${b.slug}/SKILL.md`,
+        scope: "builtin",
+        sourceRoot: "built-in",
+        hasReferences: false,
+        hasScripts: false,
+        referenceFiles: [],
+        scriptFiles: [],
+        estimatedBodyChars,
+        warnings,
+      });
+    }
+  }
+
   const skills = Array.from(byKey.values());
   const indexSection = buildProgressiveSkillPromptSection(skills);
   const indexPromptChars = indexSection.length;
@@ -282,9 +314,11 @@ export function buildProgressiveSkillPromptSection(
 ): string {
   if (skills.length === 0) return "";
   const workspaceSkills = skills.filter((s) => s.scope === "workspace");
+  const builtinSkills = skills.filter((s) => s.scope === "builtin");
   const globalSkills = skills.filter((s) => s.scope === "global");
-  const remainingSlots = Math.max(0, maxInPrompt - workspaceSkills.length);
-  const shown = [...workspaceSkills, ...globalSkills.slice(0, remainingSlots)];
+  const prioritySkills = [...workspaceSkills, ...builtinSkills];
+  const remainingSlots = Math.max(0, maxInPrompt - prioritySkills.length);
+  const shown = [...prioritySkills, ...globalSkills.slice(0, remainingSlots)];
   const hiddenCount = Math.max(0, skills.length - shown.length);
 
   const lines = shown.map((s) => {
@@ -317,7 +351,7 @@ export function buildProgressiveSkillPromptSection(
 export async function expandSkill(
   workspaceDir: string,
   skillName: string,
-  options?: { includeGlobal?: boolean; homeDir?: string },
+  options?: { includeGlobal?: boolean; includeBuiltins?: boolean; homeDir?: string },
 ): Promise<ExpandedSkillResult> {
   const query = skillName.trim().toLowerCase();
   if (!query) {
@@ -335,6 +369,33 @@ export async function expandSkill(
       references: [],
       scripts: [],
       error: `Skill "${skillName}" not found. Available skills: ${available}`,
+    };
+  }
+
+  if (match.scope === "builtin") {
+    const builtin = getBuiltinSkill(match.slug) ?? getBuiltinSkill(match.name);
+    if (!builtin) {
+      return { found: false, references: [], scripts: [], error: `Built-in skill "${skillName}" not found.` };
+    }
+    const body = builtin.body.trim();
+    const lineCount = body.split(/\r?\n/).length;
+    const enrichedSkill: SkillIndexEntry = {
+      ...match,
+      lineCount,
+      warnings: lintSkillMetadata({
+        name: match.name,
+        description: match.description,
+        estimatedBytes: Buffer.byteLength(body, "utf8"),
+        lineCount,
+      }),
+    };
+    return {
+      found: true,
+      skill: enrichedSkill,
+      body,
+      lineCount,
+      references: [],
+      scripts: [],
     };
   }
 
@@ -380,6 +441,9 @@ export async function readSkillReferenceFile(
   if (!expanded.found || !expanded.skill) {
     return { ok: false, error: expanded.error || `Skill "${skillName}" not found.` };
   }
+  if (expanded.skill.scope === "builtin") {
+    return { ok: false, error: `Built-in skill "${expanded.skill.name}" has no separate references/ files; its full workflow is already included in expand_skill.` };
+  }
   const refsRoot = path.join(expanded.skill.skillDir, "references");
   const target = path.resolve(refsRoot, referenceFile.trim());
   if (!isInsideDir(refsRoot, target)) {
@@ -411,6 +475,9 @@ export async function runSkillScriptFile(
   const expanded = await expandSkill(workspaceDir, skillName, options);
   if (!expanded.found || !expanded.skill) {
     return { ok: false, exitCode: 1, stdout: "", stderr: "", error: expanded.error || `Skill "${skillName}" not found.` };
+  }
+  if (expanded.skill.scope === "builtin") {
+    return { ok: false, exitCode: 1, stdout: "", stderr: "", error: `Built-in skill "${expanded.skill.name}" has no bundled scripts/.` };
   }
   const scriptsRoot = path.join(expanded.skill.skillDir, "scripts");
   const target = path.resolve(scriptsRoot, scriptName.trim());
