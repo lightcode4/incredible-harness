@@ -3781,6 +3781,9 @@ export async function runAllTests(filter?: string): Promise<number> {
             "}",
           ].join("\n"),
           ".env.local": `STRIPE_KEY=your_api_key_here\nCUSTOM_SECRET=9xK7mP2qR8vL4nW6yB3zT5cH1jF0dA8e\n`,
+          "Dockerfile": "FROM node:22-alpine\nEXPOSE 3000\nUSER root\n",
+          "infra/main.tf": 'cidr_blocks = ["0.0.0.0/0"]\nacl = "public-read"\n',
+          ".github/workflows/ci.yml": "permissions: write-all\nsteps:\n  - uses: actions/checkout@main\n",
           "analysis.ipynb": nbJson,
           "package.json": JSON.stringify({
             name: "demo-sec-app",
@@ -3838,6 +3841,12 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(surf.riskQueue.length).toBe(5);
           expect(surf.perimeters.supplyChainThirdParty.length).toBeGreaterThan(0);
           expect(surf.surfaces.inputSources.length).toBeGreaterThan(0);
+          expect(surf.rawInventory.configFilesParsed).toBeGreaterThan(0);
+          expect(surf.rawInventory.exposedPorts).toContain("3000");
+          expect(surf.rawInventory.declaredEnvKeys).toContain("STRIPE_KEY");
+          expect(surf.rawInventory.configItems.some((c) => c.kind === "container" && c.setting.includes("root"))).toBe(true);
+          expect(surf.rawInventory.configItems.some((c) => c.kind === "iac_cloud" && c.setting.includes("0.0.0.0/0"))).toBe(true);
+          expect(surf.rawInventory.configItems.some((c) => c.kind === "cicd" && c.setting.includes("write-all"))).toBe(true);
 
           // 5. Scope Allowlist
           const scope = new SecurityScopeStore(dir);

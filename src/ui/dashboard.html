@@ -6255,6 +6255,10 @@
             <div class="sec-lbl">Generated STRIDE Threat Model</div>
             <div class="pv-list" id="secStrideList" style="margin-bottom:14px"></div>
 
+            <div class="sec-lbl">Raw Configuration &amp; Infrastructure Inventory (Docker · IaC · CI/CD · Proxy · Env Keys)</div>
+            <div class="lm-disk-bar" id="secRawConfigBar" style="display:none;margin-bottom:8px"></div>
+            <div class="pv-list" id="secRawConfigList" style="margin-bottom:14px"></div>
+
             <div class="sec-lbl">Extracted Routes, Auth Boundaries &amp; Sensitive Sinks</div>
             <div class="pv-list" id="secSurfaceItems"></div>
           </div>
@@ -18447,6 +18451,38 @@ window.loadSecAttackSurface = async () => {
         '</div>'
       ).join("");
     }
+    // Raw Configuration & Infrastructure Inventory
+    const rcBar = document.getElementById("secRawConfigBar");
+    const rcList = document.getElementById("secRawConfigList");
+    if (d.rawInventory) {
+      const ri = d.rawInventory;
+      if (rcBar) {
+        rcBar.style.display = "flex";
+        rcBar.innerHTML =
+          '<span>Config files parsed: <strong>' + (ri.configFilesParsed || 0) + '</strong></span>' +
+          '<span>Exposed ports: <strong>' + esc((ri.exposedPorts || []).join(", ") || "none") + '</strong></span>' +
+          '<span>Declared env keys: <strong>' + (ri.declaredEnvKeys?.length || 0) + '</strong></span>' +
+          '<span>Findings/items: <strong>' + (ri.configItems?.length || 0) + '</strong></span>';
+      }
+      if (rcList) {
+        rcList.innerHTML = (ri.configItems || []).length
+          ? ri.configItems.map(it =>
+              '<div class="lm-row">' +
+                '<div style="min-width:0;flex:1">' +
+                  '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                    '<span class="cap-badge ' + (it.severity === "high" ? "bad" : it.severity === "medium" ? "warn" : "info") + '">' + esc(it.severity.toUpperCase()) + '</span>' +
+                    '<span class="cap-badge">' + esc(it.kind) + '</span>' +
+                    '<strong style="font-size:12px">' + esc(it.setting) + '</strong>' +
+                    '<span style="font-family:var(--mono);font-size:10.5px;color:var(--accent)">' + esc(it.file) + ':' + it.line + '</span>' +
+                  '</div>' +
+                  '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(it.detail) + ' — Fix: ' + esc(it.remediation) + '</div>' +
+                '</div>' +
+              '</div>'
+            ).join("")
+          : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No raw config misconfigurations flagged across scanned Docker, IaC, CI/CD, proxy, or env files.</div>';
+      }
+    }
+
     const itemsEl = document.getElementById("secSurfaceItems");
     if (itemsEl) {
       const all = [

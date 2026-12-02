@@ -151,12 +151,30 @@ export interface RiskPrioritizedSurface {
   reason: string;
 }
 
+export interface RawConfigInventoryItem {
+  kind: "container" | "iac_cloud" | "cicd" | "env_runtime" | "web_proxy";
+  file: string;
+  line: number;
+  setting: string;
+  severity: "high" | "medium" | "low" | "info";
+  detail: string;
+  remediation: string;
+}
+
+export interface RawConfigAndCodeInventory {
+  configFilesParsed: number;
+  declaredEnvKeys: string[];
+  exposedPorts: string[];
+  configItems: RawConfigInventoryItem[];
+}
+
 export interface AttackSurfaceAndThreatModel {
   perimeters: {
     externalNetwork: AttackSurfaceItem[];
     applicationApi: AttackSurfaceItem[];
     supplyChainThirdParty: AttackSurfaceItem[];
   };
+  rawInventory: RawConfigAndCodeInventory;
   matrix: AttackSurfaceMatrixRow[];
   riskQueue: RiskPrioritizedSurface[];
   workflow: Array<{
@@ -1139,6 +1157,257 @@ export async function runDependencyLicenseAudit(workspaceDir: string): Promise<D
   };
 }
 
+export async function parseRawConfigAndCodeInventory(
+  workspaceDir: string,
+): Promise<RawConfigAndCodeInventory> {
+  const root = path.resolve(workspaceDir);
+  const SKIP = new Set(["node_modules", ".git", "dist", "build", ".harness", ".venv", "venv", "coverage"]);
+  const configItems: RawConfigInventoryItem[] = [];
+  const envKeys = new Set<string>();
+  const exposedPorts = new Set<string>();
+  let configFilesParsed = 0;
+
+  const pushItem = (item: RawConfigInventoryItem) => {
+    if (configItems.length < 80) configItems.push(item);
+  };
+
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (depth > 5 || configFilesParsed >= 120) return;
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (configFilesParsed >= 120) break;
+      const full = path.join(dir, e.name);
+      const rel = path.relative(root, full);
+      if (e.isDirectory()) {
+        if (!SKIP.has(e.name)) await walk(full, depth + 1);
+        continue;
+      }
+      const lower = e.name.toLowerCase();
+      const isDocker = lower === "dockerfile" || lower.startsWith("dockerfile.") || lower.startsWith("docker-compose");
+      const isIac = lower.endsWith(".tf") || lower === "serverless.yml" || lower === "vercel.json" || lower === "netlify.toml" || (lower.endsWith(".yaml") || lower.endsWith(".yml")) && /(?:k8s|kube|helm|deploy|manifest)/i.test(rel);
+      const isCicd = rel.includes(".github/workflows/") && (lower.endsWith(".yml") || lower.endsWith(".yaml"));
+      const isProxy = lower === "nginx.conf" || lower === "caddyfile" || lower.endsWith(".conf");
+      const isEnv = lower === ".env" || lower.startsWith(".env.");
+      const isRuntimeCfg = lower === "harness.config.json" || lower === "package.json" || lower === "tsconfig.json";
+
+      if (!isDocker && !isIac && !isCicd && !isProxy && !isEnv && !isRuntimeCfg) continue;
+      try {
+        const st = await stat(full);
+        if (st.size > 300_000) continue;
+        const text = await readFile(full, "utf8");
+        const lines = text.split("\n");
+        configFilesParsed++;
+
+        if (isEnv) {
+          for (let i = 0; i < lines.length; i++) {
+            const m = lines[i]!.match(/^\s*([A-Z][A-Z0-9_]{2,})\s*=/);
+            if (m?.[1]) envKeys.add(m[1]);
+          }
+          pushItem({
+            kind: "env_runtime",
+            file: rel,
+            line: 1,
+            setting: `Env file (${envKeys.size} keys cataloged — values omitted)`,
+            severity: lower === ".env.example" ? "info" : "medium",
+            detail: "Environment configuration file present in workspace.",
+            remediation: "Ensure real .env files are gitignored and only .env.example templates are committed.",
+          });
+        }
+
+        if (isDocker) {
+          let hasNonRootUser = false;
+          for (let i = 0; i < lines.length; i++) {
+            const ln = lines[i]!;
+            const expM = ln.match(/^\s*EXPOSE\s+([0-9/\s]+)/i);
+            if (expM?.[1]) {
+              for (const p of expM[1].trim().split(/\s+/)) exposedPorts.add(p);
+              pushItem({
+                kind: "container",
+                file: rel,
+                line: i + 1,
+                setting: `EXPOSE ${expM[1].trim()}`,
+                severity: "info",
+                detail: "Container exposes network port.",
+                remediation: "Bind host port mappings to 127.0.0.1 unless external ingress is required.",
+              });
+            }
+            if (/^\s*USER\s+(?!root\b|0\b)\S+/i.test(ln)) hasNonRootUser = true;
+            if (/^\s*USER\s+(?:root|0)\b/i.test(ln)) {
+              pushItem({
+                kind: "container",
+                file: rel,
+                line: i + 1,
+                setting: "USER root",
+                severity: "medium",
+                detail: "Container explicitly runs as root.",
+                remediation: "Switch to a dedicated non-root user (`USER node` or `USER appuser`).",
+              });
+            }
+            if (/privileged\s*:\s*true/i.test(ln) || /\/var\/run\/docker\.sock/i.test(ln)) {
+              pushItem({
+                kind: "container",
+                file: rel,
+                line: i + 1,
+                setting: "Privileged container / Docker socket mount",
+                severity: "high",
+                detail: ln.trim().slice(0, 100),
+                remediation: "Drop privileged mode and avoid mounting /var/run/docker.sock into app containers.",
+              });
+            }
+            if (/network_mode\s*:\s*["']?host/i.test(ln)) {
+              pushItem({
+                kind: "container",
+                file: rel,
+                line: i + 1,
+                setting: "network_mode: host",
+                severity: "medium",
+                detail: "Container shares host network namespace.",
+                remediation: "Use an isolated bridge network and publish only required ports.",
+              });
+            }
+          }
+          if (lower.startsWith("dockerfile") && !hasNonRootUser) {
+            pushItem({
+              kind: "container",
+              file: rel,
+              line: 1,
+              setting: "No non-root USER directive",
+              severity: "low",
+              detail: "Dockerfile defaults to running as root unless overridden at runtime.",
+              remediation: "Add a non-root `USER` instruction before `CMD`/`ENTRYPOINT`.",
+            });
+          }
+        }
+
+        if (isIac) {
+          for (let i = 0; i < lines.length; i++) {
+            const ln = lines[i]!;
+            if (/0\.0\.0\.0\/0/.test(ln)) {
+              pushItem({
+                kind: "iac_cloud",
+                file: rel,
+                line: i + 1,
+                setting: "Open CIDR 0.0.0.0/0",
+                severity: "high",
+                detail: ln.trim().slice(0, 100),
+                remediation: "Restrict ingress/egress security groups to explicit IP ranges or private subnets.",
+              });
+            }
+            if (/public-read|public-read-write|allUsers/i.test(ln)) {
+              pushItem({
+                kind: "iac_cloud",
+                file: rel,
+                line: i + 1,
+                setting: "Public bucket / object ACL",
+                severity: "high",
+                detail: ln.trim().slice(0, 100),
+                remediation: "Block public bucket ACLs and serve public assets through a scoped CDN origin.",
+              });
+            }
+            if (/allowPrivilegeEscalation\s*:\s*true|runAsUser\s*:\s*0\b/i.test(ln)) {
+              pushItem({
+                kind: "iac_cloud",
+                file: rel,
+                line: i + 1,
+                setting: "Kubernetes privileged pod securityContext",
+                severity: "high",
+                detail: ln.trim().slice(0, 100),
+                remediation: "Set `allowPrivilegeEscalation: false`, `runAsNonRoot: true`, and `readOnlyRootFilesystem: true`.",
+              });
+            }
+          }
+        }
+
+        if (isCicd) {
+          for (let i = 0; i < lines.length; i++) {
+            const ln = lines[i]!;
+            if (/permissions\s*:\s*write-all/i.test(ln)) {
+              pushItem({
+                kind: "cicd",
+                file: rel,
+                line: i + 1,
+                setting: "Workflow permissions: write-all",
+                severity: "high",
+                detail: ln.trim().slice(0, 100),
+                remediation: "Scope GITHUB_TOKEN permissions explicitly (e.g., `contents: read`).",
+              });
+            }
+            if (/pull_request_target/i.test(ln)) {
+              pushItem({
+                kind: "cicd",
+                file: rel,
+                line: i + 1,
+                setting: "pull_request_target trigger",
+                severity: "medium",
+                detail: ln.trim().slice(0, 100),
+                remediation: "Avoid checking out untrusted PR head code inside `pull_request_target` workflows.",
+              });
+            }
+            if (/uses\s*:\s*[^@\s]+@(?:main|master|latest)\b/i.test(ln)) {
+              pushItem({
+                kind: "cicd",
+                file: rel,
+                line: i + 1,
+                setting: "Unpinned GitHub Action ref",
+                severity: "low",
+                detail: ln.trim().slice(0, 100),
+                remediation: "Pin third-party GitHub Actions to a full 40-character commit SHA.",
+              });
+            }
+          }
+        }
+
+        if (isProxy) {
+          for (let i = 0; i < lines.length; i++) {
+            const ln = lines[i]!;
+            if (/proxy_pass|listen\s+\d+|add_header\s+Access-Control/i.test(ln)) {
+              pushItem({
+                kind: "web_proxy",
+                file: rel,
+                line: i + 1,
+                setting: "Reverse proxy / ingress directive",
+                severity: "info",
+                detail: ln.trim().slice(0, 100),
+                remediation: "Verify TLS termination, HSTS/CSP headers, and upstream host header sanitization.",
+              });
+            }
+          }
+        }
+
+        if (isRuntimeCfg) {
+          for (let i = 0; i < lines.length; i++) {
+            const ln = lines[i]!;
+            if (/0\.0\.0\.0/.test(ln)) {
+              pushItem({
+                kind: "env_runtime",
+                file: rel,
+                line: i + 1,
+                setting: "Wildcard bind address 0.0.0.0",
+                severity: "medium",
+                detail: ln.trim().slice(0, 100),
+                remediation: "Bind local services to 127.0.0.1 unless intentionally exposed on the LAN.",
+              });
+            }
+          }
+        }
+      } catch {}
+    }
+  };
+  await walk(root, 0);
+
+  return {
+    configFilesParsed,
+    declaredEnvKeys: Array.from(envKeys).sort(),
+    exposedPorts: Array.from(exposedPorts).sort(),
+    configItems,
+  };
+}
+
 export async function buildAttackSurfaceAndThreatModel(
   workspaceDir: string,
   findings: EnrichedSecurityFinding[] = [],
@@ -1484,12 +1753,15 @@ export async function buildAttackSurfaceAndThreatModel(
     },
   ];
 
+  const rawInventory = await parseRawConfigAndCodeInventory(workspaceDir);
+
   return {
     perimeters: {
       externalNetwork,
       applicationApi: [...routes, ...inputSources, ...authBoundaries].slice(0, 40),
       supplyChainThirdParty,
     },
+    rawInventory,
     matrix,
     riskQueue,
     workflow,
