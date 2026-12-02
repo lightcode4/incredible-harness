@@ -357,6 +357,9 @@ export class AgentHarness {
       if (this.context.needsCompaction()) {
         const compacted = await this.context.compact();
         if (compacted.compacted) {
+          if (this.sessionStore) {
+            await this.sessionStore.saveMessages(this.sessionId, this.context.getMessages()).catch(() => {});
+          }
           yield emitEvent({
             type: "context_compacted",
             beforeCount: compacted.beforeCount,
@@ -421,6 +424,26 @@ export class AgentHarness {
             stopReason = "aborted";
             yield emitEvent({ type: "error", turn: turns, error: errorMessage });
             break;
+          }
+          const isContextOverflow =
+            /maximum context length|context_length_exceeded|too many tokens|prompt is too long|exceeds.*context|input tokens.*exceed/i.test(
+              msg,
+            );
+          if (isContextOverflow && attempt < maxRetries) {
+            const emergencyBudget = attempt === 1 ? 60_000 : 20_000;
+            const compacted = await this.context.compact(true, emergencyBudget);
+            if (compacted.compacted) {
+              if (this.sessionStore) {
+                await this.sessionStore.saveMessages(this.sessionId, this.context.getMessages()).catch(() => {});
+              }
+              yield emitEvent({
+                type: "context_compacted",
+                beforeCount: compacted.beforeCount,
+                afterCount: compacted.afterCount,
+                estimatedTokens: compacted.estimatedTokens,
+              });
+              continue;
+            }
           }
           if (attempt < maxRetries && isRetryableError(msg)) {
             const delayMs = Math.min(30_000, 1000 * Math.pow(2, Math.min(attempt - 1, 4)));
@@ -600,11 +623,17 @@ export class AgentHarness {
       for (const record of batchRecords) {
         toolRecords.push(record);
 
+        const MAX_TOOL_OUTPUT_CHARS = 60_000;
+        const rawToolText = record.output.content ?? "";
+        const safeToolText =
+          rawToolText.length > MAX_TOOL_OUTPUT_CHARS
+            ? `${rawToolText.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n... [truncated ${rawToolText.length - MAX_TOOL_OUTPUT_CHARS} chars of ${record.call.name} output to protect context window]`
+            : rawToolText;
         const toolMsg: Message = {
           role: "tool",
           toolCallId: record.call.id,
           toolName: record.call.name,
-          content: record.output.content,
+          content: safeToolText,
           isError: record.output.isError,
           timestamp: Date.now(),
         };

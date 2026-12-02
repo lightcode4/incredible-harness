@@ -101,13 +101,30 @@ export const readFileTool: ToolDefinition<{
     }
     const text = await readFile(abs, "utf8");
     const lines = text.split("\n");
+    const MAX_READ_LINES = 600;
+    const MAX_READ_CHARS = 48_000;
     const start = Math.max(1, args.startLine ?? 1);
-    const end = Math.min(lines.length, args.endLine ?? lines.length);
-    const slice = lines
-      .slice(start - 1, end)
-      .map((line, i) => `${start + i}: ${line}`)
-      .join("\n");
-    return { content: slice, metadata: { totalLines: lines.length, start, end } };
+    const requestedEnd = Math.min(lines.length, args.endLine ?? lines.length);
+    const cappedEnd = Math.min(requestedEnd, start + MAX_READ_LINES - 1);
+    const formatted: string[] = [];
+    let charBudget = 0;
+    let actualEnd = start - 1;
+    let truncated = cappedEnd < requestedEnd;
+    for (let idx = start - 1; idx < cappedEnd; idx++) {
+      const lineStr = `${idx + 1}: ${lines[idx] ?? ""}`;
+      if (charBudget + lineStr.length + 1 > MAX_READ_CHARS && formatted.length > 0) {
+        truncated = true;
+        break;
+      }
+      formatted.push(lineStr);
+      charBudget += lineStr.length + 1;
+      actualEnd = idx + 1;
+    }
+    let slice = formatted.join("\n");
+    if (truncated) {
+      slice += `\n\n... [truncated: showing lines ${start}-${actualEnd} of ${lines.length} total lines (${Math.round(text.length / 1024)} KB). Call read_file with startLine=${actualEnd + 1} to read more.]`;
+    }
+    return { content: slice, metadata: { totalLines: lines.length, start, end: actualEnd, truncated } };
   },
 };
 

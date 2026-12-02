@@ -366,6 +366,21 @@ export async function runAllTests(filter?: string): Promise<number> {
       const msgs = ctx.getMessages();
       expect(msgs[0]?.role).toBe("user");
       expect(msgs[0]?.content).toContain("Compacted context");
+
+      // Stage 3 Emergency Tail Guard: even a giant 400KB tool output inside the preserved tail gets trimmed under budget
+      const bigCtx = new ContextManager({ maxTokens: 4_000, preserveRecent: 6 });
+      bigCtx.add({ role: "user", content: "Inspect giant file" });
+      bigCtx.add({
+        role: "assistant",
+        content: "Reading",
+        toolCalls: [{ id: "big1", name: "read_file", arguments: { path: "huge.html" } }],
+      });
+      bigCtx.add({ role: "tool", toolCallId: "big1", toolName: "read_file", content: "Z".repeat(400_000) });
+      bigCtx.add({ role: "user", content: "carry on" });
+      expect(bigCtx.estimatedTokens()).toBeGreaterThan(90_000);
+      const res3 = await bigCtx.compact();
+      expect(res3.compacted).toBe(true);
+      expect(res3.estimatedTokens).toBeLessThan(4_000);
     });
   });
 

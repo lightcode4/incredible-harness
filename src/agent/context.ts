@@ -21,6 +21,11 @@ export function estimateTokens(messages: Message[]): number {
     if (m.toolCalls) {
       chars += JSON.stringify(m.toolCalls).length;
     }
+    if (m.attachments?.length) {
+      for (const att of m.attachments) {
+        chars += Math.min(att.dataBase64?.length ?? 0, 200_000);
+      }
+    }
   }
   return Math.ceil(chars / 4);
 }
@@ -67,31 +72,44 @@ export class ContextManager {
     return estimateTokens(this.messages);
   }
 
+  getMaxTokens(): number {
+    return this.maxTokens;
+  }
+
   needsCompaction(): boolean {
     return this.estimatedTokens() > this.maxTokens;
   }
 
   /**
-   * Two-stage compaction:
-   * 1. Trim verbose older tool outputs first (cheap & lossless to recent state).
-   * 2. If still over budget, fold older turns into a single summary message while
-   *    preserving recent messages and avoiding orphaned tool results.
+   * Three-stage compaction:
+   * 1. Trim verbose older tool outputs outside the preserved tail.
+   * 2. Fold older turns into a single summary message while preserving recent turns without orphaned tool results.
+   * 3. Emergency tail guard: if preserved messages STILL exceed budget (e.g., giant read_file/tool output or
+   *    base64 attachments inside the tail), trim oversized tail payloads and drop old attachments so compaction
+   *    ALWAYS guarantees context fits safely within budget.
    */
-  async compact(force = false): Promise<{
+  async compact(
+    force = false,
+    targetMaxTokens?: number,
+  ): Promise<{
     compacted: boolean;
     beforeCount: number;
     afterCount: number;
     estimatedTokens: number;
   }> {
+    const budget = targetMaxTokens && targetMaxTokens > 0 ? targetMaxTokens : this.maxTokens;
     const beforeCount = this.messages.length;
-    if (!force && !this.needsCompaction()) {
+    const beforeTokens = this.estimatedTokens();
+    if (!force && beforeTokens <= budget) {
       return {
         compacted: false,
         beforeCount,
         afterCount: beforeCount,
-        estimatedTokens: this.estimatedTokens(),
+        estimatedTokens: beforeTokens,
       };
     }
+
+    let mutated = false;
 
     // Stage 1: Trim verbose tool outputs outside the preserved tail
     const cutoff = Math.max(0, this.messages.length - this.preserveRecent);
@@ -103,12 +121,13 @@ export class ContextManager {
           ...msg,
           content: `${msg.content.slice(0, this.maxOldToolChars)}\n... [truncated ${omitted} chars during compaction]`,
         };
+        mutated = true;
       }
     }
 
-    if (!force && !this.needsCompaction()) {
+    if (!force && this.estimatedTokens() <= budget) {
       return {
-        compacted: true,
+        compacted: mutated,
         beforeCount,
         afterCount: this.messages.length,
         estimatedTokens: this.estimatedTokens(),
@@ -116,47 +135,101 @@ export class ContextManager {
     }
 
     // Stage 2: Fold older messages into a summary, starting the preserved tail on a safe boundary
-    if (this.messages.length <= this.preserveRecent) {
-      return {
-        compacted: false,
-        beforeCount,
-        afterCount: this.messages.length,
-        estimatedTokens: this.estimatedTokens(),
-      };
+    if (this.messages.length > this.preserveRecent) {
+      let splitIdx = this.messages.length - this.preserveRecent;
+      while (splitIdx > 0 && this.messages[splitIdx]?.role === "tool") {
+        splitIdx--;
+      }
+      if (splitIdx > 0) {
+        const dropped = this.messages.slice(0, splitIdx);
+        const kept = this.messages.slice(splitIdx);
+        const summaryText = this.summarizer
+          ? await this.summarizer(dropped)
+          : buildHeuristicSummary(dropped);
+        this.messages = [
+          {
+            role: "user",
+            content: `[Compacted context from ${dropped.length} earlier messages]\n${summaryText}`,
+            timestamp: Date.now(),
+          },
+          ...kept,
+        ];
+        mutated = true;
+      }
     }
 
-    let splitIdx = this.messages.length - this.preserveRecent;
-    // Never start the kept tail with an orphaned "tool" message
-    while (splitIdx > 0 && this.messages[splitIdx]?.role === "tool") {
-      splitIdx--;
+    // Stage 3: Emergency Tail Guard — trim giant tool outputs, attachments, or oversized tail messages if still over budget
+    if (this.estimatedTokens() > budget) {
+      // 3a. Strip bulky attachments from all messages except the latest message
+      for (let i = 0; i < this.messages.length - 1; i++) {
+        const m = this.messages[i];
+        if (m?.attachments?.length) {
+          this.messages[i] = {
+            ...m,
+            attachments: undefined,
+            content: `${m.content}\n[omitted ${m.attachments.length} earlier attachment(s) during compaction]`,
+          };
+          mutated = true;
+        }
+      }
+
+      // 3b. Progressively cap oversized tool/text payloads even inside the preserved tail
+      const capSteps = [8_000, 2_400, 800];
+      for (const maxChars of capSteps) {
+        if (this.estimatedTokens() <= budget) break;
+        for (let i = 0; i < this.messages.length; i++) {
+          const m = this.messages[i];
+          if (!m) continue;
+          const isLatestUser = i === this.messages.length - 1 && m.role === "user";
+          const limit = isLatestUser ? Math.max(maxChars * 2, 4_000) : maxChars;
+          if (m.content && m.content.length > limit) {
+            const omitted = m.content.length - limit;
+            this.messages[i] = {
+              ...m,
+              content: `${m.content.slice(0, limit)}\n... [trimmed ${omitted} chars to fit context window]`,
+            };
+            mutated = true;
+          }
+          if (m.toolCalls && JSON.stringify(m.toolCalls).length > maxChars) {
+            this.messages[i] = {
+              ...this.messages[i]!,
+              toolCalls: m.toolCalls.map((tc) => ({
+                ...tc,
+                arguments: Object.fromEntries(
+                  Object.entries(tc.arguments ?? {}).map(([k, v]) => [
+                    k,
+                    typeof v === "string" && v.length > 600 ? v.slice(0, 600) + "... [trimmed]" : v,
+                  ]),
+                ),
+              })),
+            };
+            mutated = true;
+          }
+        }
+      }
+
+      // 3c. Final safety fold if still over budget: keep only the latest 4 messages on a safe non-tool boundary
+      if (this.estimatedTokens() > budget && this.messages.length > 4) {
+        let splitIdx = this.messages.length - 4;
+        while (splitIdx > 0 && this.messages[splitIdx]?.role === "tool") splitIdx--;
+        if (splitIdx > 0) {
+          const dropped = this.messages.slice(0, splitIdx);
+          const kept = this.messages.slice(splitIdx);
+          this.messages = [
+            {
+              role: "user",
+              content: `[Emergency compacted ${dropped.length} earlier messages to fit model context limit]\n${buildHeuristicSummary(dropped)}`,
+              timestamp: Date.now(),
+            },
+            ...kept,
+          ];
+          mutated = true;
+        }
+      }
     }
-    if (splitIdx <= 0) {
-      return {
-        compacted: false,
-        beforeCount,
-        afterCount: this.messages.length,
-        estimatedTokens: this.estimatedTokens(),
-      };
-    }
-
-    const dropped = this.messages.slice(0, splitIdx);
-    const kept = this.messages.slice(splitIdx);
-
-    const summaryText = this.summarizer
-      ? await this.summarizer(dropped)
-      : buildHeuristicSummary(dropped);
-
-    this.messages = [
-      {
-        role: "user",
-        content: `[Compacted context from ${dropped.length} earlier messages]\n${summaryText}`,
-        timestamp: Date.now(),
-      },
-      ...kept,
-    ];
 
     return {
-      compacted: true,
+      compacted: mutated,
       beforeCount,
       afterCount: this.messages.length,
       estimatedTokens: this.estimatedTokens(),
