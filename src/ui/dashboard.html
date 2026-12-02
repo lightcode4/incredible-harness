@@ -2114,21 +2114,48 @@
   .prose li { margin: 3px 0; }
   .prose code.inline {
     font-family: var(--mono);
-    font-size: 12.5px;
-    padding: 1.5px 6px;
+    font-size: 0.87em;
+    padding: 1.5px 5.5px;
     border-radius: 5px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    color: var(--accent);
+    background: color-mix(in srgb, var(--text) 7.5%, transparent);
+    border: none;
+    color: var(--text);
     overflow-wrap: anywhere;
     word-break: break-word;
     white-space: pre-wrap;
   }
-  .code-block { max-width: 100%; margin: 10px 0; border-radius: 10px; overflow: hidden; background: var(--code-bg); border: 1px solid var(--border); color: #e5e5e5; }
-  .code-hdr { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; border-bottom: 1px solid rgba(255,255,255,0.07); font-family: var(--mono); font-size: 11px; color: #888; }
-  .code-btn { background: transparent; border: 1px solid rgba(255,255,255,0.14); color: #ccc; border-radius: 6px; padding: 2px 8px; font-size: 10.5px; cursor: pointer; }
-  .code-btn:hover { border-color: var(--accent); color: var(--accent); }
-  .code-block pre { margin: 0; padding: 12px 14px; overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.52; }
+  .code-block {
+    max-width: 100%;
+    margin: 10px 0;
+    border-radius: 10px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--text) 4.5%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+    color: var(--text);
+  }
+  .code-hdr {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 7px 12px 0;
+    border-bottom: none;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-3);
+  }
+  .code-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-3);
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-size: 11px;
+    font-family: var(--sans);
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+  .code-btn:hover { background: var(--hover); color: var(--text); }
+  .code-block pre { margin: 0; padding: 6px 13px 11px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.52; color: var(--text); }
   .prose table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 
   details.step {
@@ -2326,13 +2353,12 @@
   }
   .media-kind-tag {
     font-family: var(--mono);
-    font-size: 9.5px;
+    font-size: 10px;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
-    padding: 1.5px 5px;
-    border-radius: 5px;
-    border: 1px solid var(--border);
-    background: var(--bg);
+    letter-spacing: 0.05em;
+    padding: 0;
+    border: none;
+    background: transparent;
     color: var(--text-3);
     flex-shrink: 0;
   }
@@ -2950,12 +2976,12 @@
   }
   .chat-only-banner.open { display: flex; }
   .model-used-pill {
-    font-family: var(--mono); font-size: 10.5px; padding: 1px 7px; border-radius: 999px;
-    border: 1px solid var(--border); background: var(--surface); color: var(--text-3);
+    font-family: var(--mono); font-size: 10.5px; padding: 0 4px; border-radius: 0;
+    border: none; background: transparent; color: var(--text-3);
     display: inline-flex; align-items: center; gap: 4px; margin-left: 4px;
   }
-  .model-used-pill.is-local { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--border)); }
-  .model-used-pill.is-fallback { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, var(--border)); }
+  .model-used-pill.is-local { color: var(--green); }
+  .model-used-pill.is-fallback { color: var(--amber); }
   .lm-recent-strip {
     display: none;
     align-items: center;
@@ -10971,16 +10997,16 @@ function buildReplyActionsBar(msg, idx) {
     (msg.modelUsed
       ? '<span class="model-used-pill ' + (msg.modelUsed.fallback ? "is-fallback" : msg.modelUsed.isLocal ? "is-local" : "") + '" title="' + esc(msg.fallbackInfo ? ("Local unavailable (" + msg.fallbackInfo.reason + ") — fell back to cloud") : (msg.modelUsed.isLocal ? "Ran 100% locally on this machine ($0)" : "Sent to cloud provider API")) + '">' +
           (msg.modelUsed.fallback
-            ? ('☁️ fallback → ' + esc(msg.modelUsed.model))
+            ? ('fallback → ' + esc(msg.modelUsed.model))
             : msg.modelUsed.isLocal
-              ? ('💻 ' + esc(msg.modelUsed.model) + ' · $0' + (msg.modelUsed.tokPerSec ? (' · ' + msg.modelUsed.tokPerSec + ' tok/s') : ''))
-              : ('☁️ ' + esc(msg.modelUsed.model))) +
+              ? (esc(msg.modelUsed.model) + ' · local' + (msg.modelUsed.tokPerSec ? (' · ' + msg.modelUsed.tokPerSec + ' tok/s') : ''))
+              : esc(msg.modelUsed.model)) +
         '</span>' +
         (msg.modelUsed.isLocal && !msg.modelUsed.fallback
           ? '<button type="button" class="inline-link-btn" data-a="retry-cloud" style="font-size:10.5px;margin-left:3px" title="Retry this prompt using your cloud fallback model">Retry on cloud</button>'
           : '')
       : '') +
-    (msg.checkpointId ? '<button class="btn" data-a="undo-cp" style="padding:1px 8px;font-size:11px;margin-left:4px" title="Restore files to the snapshot captured before this turn">↺ Undo edits</button>' : '') +
+    (msg.checkpointId ? '<button type="button" class="inline-link-btn" data-a="undo-cp" style="font-size:11px;margin-left:4px" title="Restore files to the snapshot captured before this turn">↺ Undo edits</button>' : '') +
     '<span class="reply-time">' + timeStr + '</span>';
   bar.querySelector('[data-a="copy"]').onclick = e => {
     const b = e.currentTarget;
