@@ -172,6 +172,7 @@ import {
   installMarketplacePlugin,
   loadCustomSubagents,
   loadHarnessConfig,
+  resolveRuntimeProfile,
   loadWorkspaceRules,
   loadWorkspaceSkills,
   parseDiffHunks,
@@ -817,6 +818,19 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(loaded.path).toBe(cfgPath);
         expect(loaded.config.parallelTools).toBe(true);
         expect(loaded.config.checkpoints).toBe(true);
+
+        // Software-wide MAX Runtime switch: ON by default (L3 skills, max effort, 40 turns, autoLocalRag), OFF -> Lean L1
+        const maxOn = resolveRuntimeProfile(loaded.config);
+        expect(maxOn.maxRuntime).toBe(true);
+        expect(maxOn.skillLoadDepth).toBe(3);
+        expect(maxOn.effort).toBe("max");
+        expect(maxOn.maxTurns).toBe(40);
+        expect(maxOn.autoLocalRag).toBe(true);
+        const maxOff = resolveRuntimeProfile({ ...loaded.config, thinkingEffort: "medium", appSettings: { maxRuntime: false } });
+        expect(maxOff.maxRuntime).toBe(false);
+        expect(maxOff.skillLoadDepth).toBe(1);
+        expect(maxOff.effort).toBe("medium");
+        expect(maxOff.autoLocalRag).toBe(false);
 
         const banner = renderBanner({
           provider: "ollama",

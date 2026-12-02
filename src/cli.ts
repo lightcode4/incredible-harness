@@ -41,6 +41,7 @@ import {
   discoverLocalModelFiles,
   downloadGgufModel,
   loadHarnessConfig,
+  resolveRuntimeProfile,
   loadWorkspaceRules,
   loadWorkspaceSkills,
   preprocessPromptWithCommandsAndMentions,
@@ -486,19 +487,20 @@ async function runChat(flags: CliFlags): Promise<void> {
   tools.register(createSubagentTool({ parentTools: tools, createProvider: () => provider }));
   tools.registerAll(createSkillRouterTools(flags.workspace, tools));
   const mcpClients = await attachMcpServers(tools, config);
+  const rtProfile = resolveRuntimeProfile(config);
   const enriched = await buildEnrichedSystemPrompt(
     config.systemPrompt ??
       "You are a precise, capable AI assistant running inside a tool-calling agent harness.",
     flags.workspace,
-    { skillLoadDepth: 3 },
+    { skillLoadDepth: rtProfile.skillLoadDepth },
   );
 
   const harness = new AgentHarness({
     provider,
     model: flags.model ?? config.model,
-    effort: config.thinkingEffort || "max",
-    maxTurns: config.maxTurns ?? 40,
-    parallelTools: config.parallelTools ?? true,
+    effort: rtProfile.effort,
+    maxTurns: rtProfile.maxTurns,
+    parallelTools: rtProfile.parallelTools,
     systemPrompt: enriched.systemPrompt,
     workspaceDir: flags.workspace,
     tools,

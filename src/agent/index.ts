@@ -174,8 +174,10 @@ export {
   CONFIG_FILENAME,
   createDefaultConfig,
   loadHarnessConfig,
+  resolveRuntimeProfile,
   writeDefaultConfig,
   configRulesToPermissionRules,
+  type EffectiveRuntimeProfile,
   type HarnessConfig,
   type HarnessConfigRule,
 } from "./config.ts";

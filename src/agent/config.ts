@@ -38,7 +38,9 @@ export interface AppSettings {
   showWhatsNewBeforeUpdate?: boolean;
   showWhatsNewAfterUpdate?: boolean;
   lastUpdateCheckedAt?: number;
-  /** Skill preload depth (1 = Level-1 index, 2 = Level-2 workflows, 3 = full Level-3 workflows + references). Defaults to 3. */
+  /** Global MAX Runtime switch (true = all 95 skills at Level 3, max effort, parallel tools, 40 turns & Local Doc RAG). Defaults to true. */
+  maxRuntime?: boolean;
+  /** Skill preload depth (1 = Level-1 index, 2 = Level-2 workflows, 3 = full Level-3 workflows + references). */
   skillLoadDepth?: 1 | 2 | 3;
 }
 
@@ -88,6 +90,42 @@ export interface HarnessConfig {
   mcpServers?: McpServerConfig[];
   modelsDirs?: string[];
   appSettings?: AppSettings;
+}
+
+export interface EffectiveRuntimeProfile {
+  maxRuntime: boolean;
+  skillLoadDepth: 1 | 2 | 3;
+  effort: "low" | "medium" | "high" | "extra" | "max";
+  parallelTools: boolean;
+  maxTurns: number;
+  autoLocalRag: boolean;
+}
+
+/**
+ * Resolves the software-wide runtime posture from `harness.config.json`.
+ * When `maxRuntime` is ON (default), every skill loads at Level 3 and execution features run at max capacity.
+ */
+export function resolveRuntimeProfile(config?: HarnessConfig): EffectiveRuntimeProfile {
+  const maxRuntime = config?.appSettings?.maxRuntime !== false;
+  if (maxRuntime) {
+    return {
+      maxRuntime: true,
+      skillLoadDepth: 3,
+      effort: config?.thinkingEffort || "max",
+      parallelTools: true,
+      maxTurns: Math.max(config?.maxTurns ?? 40, 40),
+      autoLocalRag: true,
+    };
+  }
+  const explicitDepth = config?.appSettings?.skillLoadDepth;
+  return {
+    maxRuntime: false,
+    skillLoadDepth: explicitDepth === 3 ? 3 : explicitDepth === 2 ? 2 : 1,
+    effort: config?.thinkingEffort || "high",
+    parallelTools: config?.parallelTools ?? true,
+    maxTurns: config?.maxTurns ?? 24,
+    autoLocalRag: false,
+  };
 }
 
 export const CONFIG_FILENAME = "harness.config.json";

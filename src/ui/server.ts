@@ -179,6 +179,7 @@ import {
   listHuggingFaceRepoFiles,
   loadCustomSubagents,
   loadHarnessConfig,
+  resolveRuntimeProfile,
   loadWorkspaceRules,
   loadWorkspaceSkills,
   parseDiffHunks,
@@ -2049,6 +2050,55 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/activity/clear") {
         activityLog.length = 0;
         sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      /* Global Runtime Profile & MAX Runtime Switch (software-wide effort, Level-3 skills, parallel tools, Local RAG) */
+      if (req.method === "GET" && url.pathname === "/api/runtime/profile") {
+        const { config } = await loadHarnessConfig(workspaceDir);
+        const profile = resolveRuntimeProfile(config);
+        sendJson(res, 200, { ok: true, profile });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/runtime/profile") {
+        const body = await readJsonBody<{
+          maxRuntime?: boolean;
+          thinkingEffort?: "low" | "medium" | "high" | "extra" | "max";
+          skillLoadDepth?: 1 | 2 | 3;
+        }>(req);
+        const { config: existing } = await loadHarnessConfig(workspaceDir);
+        const nextAppSettings = { ...(existing.appSettings ?? {}) };
+        if (typeof body.maxRuntime === "boolean") {
+          nextAppSettings.maxRuntime = body.maxRuntime;
+          nextAppSettings.skillLoadDepth = body.maxRuntime ? 3 : 1;
+        }
+        if (body.skillLoadDepth === 1 || body.skillLoadDepth === 2 || body.skillLoadDepth === 3) {
+          nextAppSettings.skillLoadDepth = body.skillLoadDepth;
+        }
+        const validEfforts = new Set(["low", "medium", "high", "extra", "max"]);
+        const nextEffort =
+          body.thinkingEffort && validEfforts.has(body.thinkingEffort)
+            ? body.thinkingEffort
+            : existing.thinkingEffort;
+        const nextConfig: HarnessConfig = {
+          ...existing,
+          ...(nextEffort ? { thinkingEffort: nextEffort } : {}),
+          appSettings: nextAppSettings,
+        };
+        await writeFile(
+          path.join(workspaceDir, "harness.config.json"),
+          JSON.stringify(nextConfig, null, 2) + "\n",
+          "utf8",
+        );
+        const profile = resolveRuntimeProfile(nextConfig);
+        pushActivity({
+          kind: "session",
+          title: profile.maxRuntime ? "MAX Runtime enabled" : "MAX Runtime disabled (Lean mode)",
+          detail: `Effort: ${profile.effort} · Skills: Level ${profile.skillLoadDepth} · Turns: ${profile.maxTurns}`,
+          status: "ok",
+        });
+        sendJson(res, 200, { ok: true, profile });
         return;
       }
 
@@ -7283,9 +7333,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             ? `\n\n[Alternative Draft Variation]\n${body.variantHint.slice(0, 300)}`
             : "";
 
+          const rtProfile = resolveRuntimeProfile(config);
           const ledgerBlock = await memoryLedger.buildPromptBlock(body.projectId).catch(() => "");
           let localRagBlock = "";
-          if (body.useLocalRag !== false) {
+          if (rtProfile.autoLocalRag ? body.useLocalRag !== false : Boolean(body.useLocalRag)) {
             const ragHits = await localDocRag.retrieve(body.prompt, 4).catch(() => []);
             if (ragHits.length > 0) {
               localRagBlock =
@@ -7299,16 +7350,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 recalledRefs.map((r) => `- [${r.source}] ${r.text}`).join("\n")
               : "";
 
-          const configuredSkillDepth =
-            config.appSettings?.skillLoadDepth === 1
-              ? 1
-              : config.appSettings?.skillLoadDepth === 2
-                ? 2
-                : 3;
           const enriched = await buildEnrichedSystemPrompt(
             basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + localRagBlock + recalledBlock + guardAddendum + attachedSkillsAddendum + variantAddendum,
             sessionWorkspaceDir,
-            { ...(scopedSkillOpts ?? {}), skillLoadDepth: configuredSkillDepth },
+            { ...(scopedSkillOpts ?? {}), skillLoadDepth: rtProfile.skillLoadDepth },
           );
 
           const turnJournalFiles: Array<Omit<JournalFileChange, "linesAdded" | "linesRemoved">> = [];
@@ -7332,15 +7377,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   : typeof activeLocalCfg?.temperature === "number"
                     ? activeLocalCfg.temperature
                     : undefined,
-              effort: body.effort || config.thinkingEffort || "max",
+              effort: body.effort || rtProfile.effort,
               systemPrompt: enriched.systemPrompt,
               workspaceDir: sessionWorkspaceDir,
               allowedDirs: config.connectedFolders,
               tools,
               sessionStore,
               sessionId,
-              maxTurns: config.maxTurns ?? 40,
-              parallelTools: config.parallelTools ?? true,
+              maxTurns: rtProfile.maxTurns,
+              parallelTools: rtProfile.parallelTools,
               checkpoints: workspaceMode === "code" ? sessionCheckpoints : undefined,
               crashMemory: sessionCrashMemory,
               permissions,

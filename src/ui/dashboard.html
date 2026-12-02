@@ -1432,14 +1432,187 @@
   .model-pill-btn:hover, .model-pill-btn.open { background: var(--hover); color: var(--text); }
   .model-pill-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .effort-top-row {
+  /* Effort & Software-Wide MAX Runtime Popover (matches sleek vertical checklist + bottom switch) */
+  .runtime-pop-wrap { position: relative; display: inline-flex; align-items: center; }
+  .runtime-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    outline: none;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .runtime-pill-btn:hover, .runtime-pill-btn.open { background: var(--hover); color: var(--text); }
+  .runtime-pill-btn.is-max {
+    color: var(--text);
+    border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  .runtime-max-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 99px;
+    background: var(--accent);
+    box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 70%, transparent);
+    display: none;
+    flex-shrink: 0;
+  }
+  .runtime-pill-btn.is-max .runtime-max-dot { display: inline-block; }
+
+  .runtime-popover {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 10px);
+    width: 288px;
+    max-width: calc(100vw - 24px);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
+    padding: 14px 12px 12px;
     display: none;
     flex-direction: column;
-    gap: 5px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--border);
+    gap: 2px;
+    z-index: 60;
   }
-  .effort-top-row.visible { display: flex; }
+  .runtime-popover.open { display: flex; }
+  .runtime-pop-note {
+    font-size: 12px;
+    line-height: 1.42;
+    color: var(--text-3);
+    padding: 0 8px 10px;
+  }
+  .runtime-eff-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 9px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 450;
+    cursor: pointer;
+    text-align: left;
+    outline: none;
+    transition: background 0.12s;
+  }
+  .runtime-eff-row:hover { background: var(--hover); }
+  .runtime-eff-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+  .runtime-rec-pill {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--text-2);
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+    padding: 2px 8px;
+    border-radius: 99px;
+    line-height: 1.3;
+  }
+  .runtime-info-ico {
+    width: 14px;
+    height: 14px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 99px;
+    border: 1px solid var(--text-3);
+    color: var(--text-3);
+    font-size: 9.5px;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .runtime-eff-check {
+    width: 16px;
+    height: 16px;
+    color: #3b82f6;
+    opacity: 0;
+    flex-shrink: 0;
+    transition: opacity 0.12s;
+  }
+  .runtime-eff-row.active .runtime-eff-check { opacity: 1; }
+  .runtime-eff-row.active { font-weight: 550; }
+  .runtime-pop-div {
+    height: 1px;
+    background: var(--border);
+    margin: 7px 6px 8px;
+  }
+  .runtime-max-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 9px 4px;
+    border-radius: 9px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .runtime-max-row:hover { background: var(--hover); }
+  .runtime-max-title {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .runtime-max-sub {
+    font-size: 10.5px;
+    font-weight: 400;
+    color: var(--text-3);
+  }
+  .lc-toggle-switch {
+    position: relative;
+    display: inline-block;
+    width: 38px;
+    height: 22px;
+    flex-shrink: 0;
+  }
+  .lc-toggle-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+    position: absolute;
+  }
+  .lc-toggle-track {
+    position: absolute;
+    inset: 0;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--text) 20%, transparent);
+    transition: background 0.18s ease;
+  }
+  .lc-toggle-track::after {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 99px;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
+    transition: transform 0.18s cubic-bezier(.22,1,.36,1);
+  }
+  .lc-toggle-switch input:checked + .lc-toggle-track {
+    background: var(--accent, #3b82f6);
+  }
+  .lc-toggle-switch input:checked + .lc-toggle-track::after {
+    transform: translateX(16px);
+  }
+
+  .effort-top-row {
+    display: none !important;
+  }
   .effort-seg {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
@@ -4905,8 +5078,51 @@
                   </div>
 
                   <div class="comp-right">
-                    <!-- Compact Model · Effort Pill (Like "claude-opus-5-5 · Low" in Claude!) -->
-                    <button type="button" class="model-pill-btn" id="modelPopBtn" title="Model, Effort &amp; Response Style">
+                    <!-- Global Effort & MAX Runtime Switch Popover -->
+                    <div class="runtime-pop-wrap" id="runtimePopWrap">
+                      <button type="button" class="runtime-pill-btn is-max" id="runtimePopBtn" title="Effort level &amp; software-wide MAX Runtime switch">
+                        <span class="runtime-max-dot" aria-hidden="true"></span>
+                        <span id="runtimePillLabel">Max · MAX</span>
+                        <svg class="ic ic-sm" style="opacity:.65" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                      </button>
+                      <div class="runtime-popover" id="runtimePopover" role="menu" aria-label="Effort and MAX Runtime">
+                        <div class="runtime-pop-note">Higher effort means more thorough responses, but takes longer and uses your limits faster.</div>
+                        <button type="button" class="runtime-eff-row" data-eff="low" role="menuitemradio">
+                          <span class="runtime-eff-left"><span>Low</span></span>
+                          <svg class="runtime-eff-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                        </button>
+                        <button type="button" class="runtime-eff-row" data-eff="medium" role="menuitemradio">
+                          <span class="runtime-eff-left"><span>Medium</span></span>
+                          <svg class="runtime-eff-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                        </button>
+                        <button type="button" class="runtime-eff-row" data-eff="high" role="menuitemradio">
+                          <span class="runtime-eff-left"><span>High</span><span class="runtime-rec-pill">Recommended</span></span>
+                          <svg class="runtime-eff-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                        </button>
+                        <button type="button" class="runtime-eff-row" data-eff="extra" role="menuitemradio">
+                          <span class="runtime-eff-left"><span>Extra</span></span>
+                          <svg class="runtime-eff-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                        </button>
+                        <button type="button" class="runtime-eff-row active" data-eff="max" role="menuitemradio" title="Maximum reasoning depth &amp; tool budget">
+                          <span class="runtime-eff-left"><span>Max</span><span class="runtime-info-ico" title="Maximum thinking depth, thorough verification, and deepest multi-step reasoning">i</span></span>
+                          <svg class="runtime-eff-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                        </button>
+                        <div class="runtime-pop-div"></div>
+                        <label class="runtime-max-row" title="Software-wide MAX Runtime: preloads all 95 skills to Level 3, parallel tools, 40 turns &amp; offline Local Doc RAG across Desktop, CLI &amp; Gateway">
+                          <span class="runtime-max-title">
+                            <span>MAX Runtime</span>
+                            <span class="runtime-max-sub" id="maxRuntimeSubLabel">All 95 skills L3 · 40 turns · RAG</span>
+                          </span>
+                          <span class="lc-toggle-switch">
+                            <input type="checkbox" id="maxRuntimeSwitch" checked />
+                            <span class="lc-toggle-track"></span>
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <!-- Compact Model Pill -->
+                    <button type="button" class="model-pill-btn" id="modelPopBtn" title="Model, Provider &amp; Response Style">
                       <span id="modelPillLabel">Mock</span>
                       <svg class="ic ic-sm" style="opacity:.65" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
@@ -16860,8 +17076,10 @@ async function loadProgressiveSkillIndex() {
   try {
     const d = await fetch("/api/skills/index").then(r => r.json());
     const count = (d.skills || []).length;
-    if (badgeEl) badgeEl.textContent = count + " skills · MAX Level 3";
-    statsEl.textContent = "All " + count + " skills (built-in, gallery, workspace & global) preloaded to Level 3 (L1 + L2 workflows + L3 references) · ~" + (d.estimatedFullTokens || 0) + " tok";
+    if (badgeEl) badgeEl.textContent = count + (maxRuntimeEnabled ? " skills · MAX Level 3" : " skills · Level 1 Lean");
+    statsEl.textContent = maxRuntimeEnabled
+      ? "MAX Runtime ON — all " + count + " skills preloaded to Level 3 (L1 + L2 workflows + L3 references) · ~" + (d.estimatedFullTokens || 0) + " tok"
+      : "MAX Runtime OFF — Level 1 lean index (~" + (d.estimatedIndexTokens || 0) + " tok) · on-demand expand_skill";
     if (listEl) {
       const shown = (d.skills || []).slice(0, 150);
       const hidden = Math.max(0, count - shown.length);
@@ -17473,8 +17691,50 @@ function isClaudeModelSelection() {
   return prov === "anthropic" || /(^|\/)claude/i.test(mod);
 }
 
-function setClaudeEffort(val) {
-  const clean = EFFORT_LABELS[val] ? val : "medium";
+let maxRuntimeEnabled = true;
+
+function syncRuntimePopoverUi() {
+  const effKey = document.getElementById("effortSelect")?.value || (maxRuntimeEnabled ? "max" : "high");
+  const effLabel = EFFORT_LABELS[effKey] || "Max";
+  document.querySelectorAll("#runtimePopover .runtime-eff-row").forEach(row => {
+    const isAct = row.dataset.eff === effKey;
+    row.classList.toggle("active", isAct);
+    row.setAttribute("aria-checked", isAct ? "true" : "false");
+  });
+  const sw = document.getElementById("maxRuntimeSwitch");
+  if (sw) sw.checked = maxRuntimeEnabled;
+  const sub = document.getElementById("maxRuntimeSubLabel");
+  if (sub) {
+    sub.textContent = maxRuntimeEnabled
+      ? "All 95 skills L3 · 40 turns · RAG"
+      : "Lean L1 skills · 24 turns";
+  }
+  const btn = document.getElementById("runtimePopBtn");
+  if (btn) btn.classList.toggle("is-max", maxRuntimeEnabled);
+  const pill = document.getElementById("runtimePillLabel");
+  if (pill) pill.textContent = maxRuntimeEnabled ? (effLabel + " · MAX") : effLabel;
+  const ragChk = document.getElementById("useLocalRagChk");
+  if (ragChk && maxRuntimeEnabled) ragChk.checked = true;
+}
+
+async function persistRuntimeProfile(patch) {
+  try {
+    const r = await fetch("/api/runtime/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }).then(x => x.json());
+    if (r?.ok && r.profile) {
+      maxRuntimeEnabled = Boolean(r.profile.maxRuntime);
+      localStorage.setItem("lightcode4-max-runtime", maxRuntimeEnabled ? "1" : "0");
+      syncRuntimePopoverUi();
+      if (typeof loadProgressiveSkillIndex === "function") loadProgressiveSkillIndex();
+    }
+  } catch {}
+}
+
+function setClaudeEffort(val, persist = true) {
+  const clean = EFFORT_LABELS[val] ? val : "max";
   const inp = document.getElementById("effortSelect");
   if (inp) inp.value = clean;
   localStorage.setItem("lightcode4-claude-effort", clean);
@@ -17483,7 +17743,9 @@ function setClaudeEffort(val) {
   });
   const hint = document.getElementById("effortCurrentHint");
   if (hint) hint.textContent = EFFORT_LABELS[clean];
+  syncRuntimePopoverUi();
   updateModelPillLabel();
+  if (persist) void persistRuntimeProfile({ thinkingEffort: clean });
 }
 
 document.querySelectorAll("#effortSeg .effort-btn").forEach(btn => {
@@ -17493,26 +17755,79 @@ document.querySelectorAll("#effortSeg .effort-btn").forEach(btn => {
   };
 });
 
+const runtimePopBtn = document.getElementById("runtimePopBtn");
+const runtimePopover = document.getElementById("runtimePopover");
+if (runtimePopBtn && runtimePopover) {
+  runtimePopBtn.onclick = e => {
+    e.stopPropagation();
+    modelPopover?.classList.remove("open");
+    modelPopBtn?.classList.remove("open");
+    const open = runtimePopover.classList.toggle("open");
+    runtimePopBtn.classList.toggle("open", open);
+  };
+  runtimePopover.onclick = e => e.stopPropagation();
+  document.addEventListener("click", () => {
+    runtimePopover.classList.remove("open");
+    runtimePopBtn.classList.remove("open");
+  });
+  document.querySelectorAll("#runtimePopover .runtime-eff-row").forEach(row => {
+    row.onclick = e => {
+      e.stopPropagation();
+      setClaudeEffort(row.dataset.eff, true);
+    };
+  });
+  const maxSw = document.getElementById("maxRuntimeSwitch");
+  if (maxSw) {
+    maxSw.onchange = () => {
+      maxRuntimeEnabled = Boolean(maxSw.checked);
+      localStorage.setItem("lightcode4-max-runtime", maxRuntimeEnabled ? "1" : "0");
+      const ragChk = document.getElementById("useLocalRagChk");
+      if (ragChk) ragChk.checked = maxRuntimeEnabled;
+      syncRuntimePopoverUi();
+      void persistRuntimeProfile({ maxRuntime: maxRuntimeEnabled });
+    };
+  }
+}
+
+(async function hydrateRuntimeProfile() {
+  try {
+    const savedMax = localStorage.getItem("lightcode4-max-runtime");
+    if (savedMax === "0") maxRuntimeEnabled = false;
+    const savedEff = localStorage.getItem("lightcode4-claude-effort");
+    if (savedEff && EFFORT_LABELS[savedEff]) setClaudeEffort(savedEff, false);
+    else syncRuntimePopoverUi();
+    const d = await fetch("/api/runtime/profile").then(r => r.json());
+    if (d?.ok && d.profile) {
+      maxRuntimeEnabled = Boolean(d.profile.maxRuntime);
+      localStorage.setItem("lightcode4-max-runtime", maxRuntimeEnabled ? "1" : "0");
+      if (d.profile.effort && EFFORT_LABELS[d.profile.effort]) {
+        setClaudeEffort(d.profile.effort, false);
+      } else {
+        syncRuntimePopoverUi();
+      }
+    }
+  } catch {
+    syncRuntimePopoverUi();
+  }
+})();
+
 function updateModelPillLabel() {
   const provMap = { mock: "Mock", gguf: "GGUF", ollama: "Ollama", lmstudio: "LM Studio", mlx: "MLX", anthropic: "Claude", openai: "OpenAI", openrouter: "OpenRouter", gemini: "Gemini", deepseek: "DeepSeek", groq: "Groq", xai: "xAI", mistral: "Mistral", together: "Together", fireworks: "Fireworks", custom: "Custom" };
   const prov = document.getElementById("provider").value;
   const rawModel = document.getElementById("modelInput").value.trim();
   const baseName = rawModel ? rawModel.split("/").pop().replace(/\.gguf$/i, "").slice(0, 28) : (provMap[prov] || prov);
-  const isClaude = isClaudeModelSelection();
-  const effortRow = document.getElementById("claudeEffortRow");
-  if (effortRow) effortRow.classList.toggle("visible", isClaude);
-  const effKey = document.getElementById("effortSelect").value || "medium";
-  const effLabel = EFFORT_LABELS[effKey] || "Medium";
   const st = document.getElementById("responseStyleSelect").value;
   let label = baseName;
-  if (isClaude) label += " · " + effLabel;
   if (st && st !== "normal") label += " · " + st[0].toUpperCase() + st.slice(1);
   document.getElementById("modelPillLabel").textContent = label;
+  syncRuntimePopoverUi();
   if (typeof updateCurrentModelBanner === "function") updateCurrentModelBanner();
   if (typeof updateChatOnlyGuardrail === "function") updateChatOnlyGuardrail();
 }
 modelPopBtn.onclick = e => {
   e.stopPropagation();
+  runtimePopover?.classList.remove("open");
+  runtimePopBtn?.classList.remove("open");
   const open = modelPopover.classList.toggle("open");
   modelPopBtn.classList.toggle("open", open);
   if (open) {

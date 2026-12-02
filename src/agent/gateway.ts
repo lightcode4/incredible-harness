@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
+import { loadHarnessConfig, resolveRuntimeProfile } from "./config.ts";
 import { buildEnrichedSystemPrompt, createMemoryTools, MemoryStore } from "./customization.ts";
 import { createSkillRouterTools } from "./skill-router.ts";
 import { createSkillTools } from "./skills-loader.ts";
@@ -142,15 +143,20 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<{
           .register(createCodeSearchTool(codeIndex));
         tools.registerAll(createSkillRouterTools(workspaceDir, tools));
 
+        const { config: gwConfig } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} }));
+        const rtProfile = resolveRuntimeProfile(gwConfig);
         const enriched = await buildEnrichedSystemPrompt(
           "You are my-harness running via the OpenAI-compatible Agent Gateway.",
           workspaceDir,
-          { skillLoadDepth: 3 },
+          { skillLoadDepth: rtProfile.skillLoadDepth },
         );
 
         const harness = new AgentHarness({
           provider: options.provider,
           model: options.model,
+          effort: rtProfile.effort,
+          maxTurns: rtProfile.maxTurns,
+          parallelTools: rtProfile.parallelTools,
           systemPrompt: enriched.systemPrompt,
           workspaceDir,
           tools,
