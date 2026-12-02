@@ -25,6 +25,8 @@ export interface MediaOutputItem {
   mimeType: string;
   sizeBytes?: number;
   mtimeMs?: number;
+  /** Optional sibling poster/thumbnail workspace path for video previews. */
+  posterPath?: string;
 }
 
 export interface Message {

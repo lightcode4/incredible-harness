@@ -171,6 +171,8 @@ export {
   detectMediaItemFromPath,
   snapshotWorkspaceMediaMtimes,
   diffNewOrUpdatedMedia,
+  extractMentionedMediaPaths,
+  resolveMentionedMediaItems,
   MEDIA_MIME_BY_EXT,
 } from "./tools/media.ts";
 export {

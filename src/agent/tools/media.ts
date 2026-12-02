@@ -164,6 +164,86 @@ export async function diffNewOrUpdatedMedia(
   return items;
 }
 
+const MENTIONED_MEDIA_RE =
+  /(?:file:\/\/)?((?:\/[A-Za-z0-9._@+\-/ ]+?|[A-Za-z0-9._@+\-]+(?:\/[A-Za-z0-9._@+\-]+)*)\.(?:mp4|m4v|webm|mov|png|jpe?g|webp|gif|avif|svg|mp3|wav|m4a|ogg|flac|aac|html?))(?=$|[\s`'"(),;:!?\]}>])/gi;
+
+/**
+ * Extract candidate local/workspace media file paths mentioned in an assistant reply or tool output
+ * (supports both relative paths like `brag-output/brag.mp4` and absolute workspace paths).
+ */
+export function extractMentionedMediaPaths(text: string): string[] {
+  if (!text) return [];
+  // Strip fenced URLs so https://example.com/foo.png isn't mistaken for a local path
+  const scrubbed = text.replace(/https?:\/\/[^\s`'")\]>]+/gi, " ");
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const m of scrubbed.matchAll(MENTIONED_MEDIA_RE)) {
+    const raw = (m[1] || "").trim().replace(/^['"`(]+|['"`),.;:!?]+$/g, "");
+    if (!raw || raw.startsWith("//") || raw.includes("..")) continue;
+    if (!seen.has(raw)) {
+      seen.add(raw);
+      out.push(raw);
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolve any media files mentioned in text that actually exist inside `workspaceDir` (or `allowedDirs`),
+ * deduplicated by canonical path and automatically linking matching video poster frames (e.g. `foo.mp4` + `foo.jpg`).
+ */
+export async function resolveMentionedMediaItems(
+  workspaceDir: string,
+  text: string,
+  options?: { allowedDirs?: string[]; includeHtml?: boolean; maxItems?: number },
+): Promise<MediaOutputItem[]> {
+  const candidates = extractMentionedMediaPaths(text);
+  if (!candidates.length) return [];
+  const byPath = new Map<string, MediaOutputItem>();
+  const limit = options?.maxItems ?? 10;
+  for (const cand of candidates) {
+    if (byPath.size >= limit) break;
+    const item = await detectMediaItemFromPath(workspaceDir, cand, {
+      allowedDirs: options?.allowedDirs,
+      includeHtml: options?.includeHtml ?? false,
+    });
+    if (item && !byPath.has(item.path)) {
+      byPath.set(item.path, item);
+    }
+  }
+  const items = Array.from(byPath.values());
+  // Auto-attach sibling poster image (same directory + basename stem) onto any video item
+  const imageByStem = new Map<string, MediaOutputItem>();
+  for (const it of items) {
+    if (it.kind === "image") {
+      const stem = it.path.replace(/\.[^.]+$/, "").toLowerCase();
+      imageByStem.set(stem, it);
+    }
+  }
+  for (const it of items) {
+    if (it.kind === "video" && !it.posterPath) {
+      const stem = it.path.replace(/\.[^.]+$/, "").toLowerCase();
+      const matchedPoster = imageByStem.get(stem);
+      if (matchedPoster) {
+        it.posterPath = matchedPoster.path;
+      } else {
+        // Also check on disk for sibling .jpg / .png / .webp poster
+        const baseNoExt = it.path.replace(/\.[^.]+$/, "");
+        for (const ext of [".jpg", ".jpeg", ".png", ".webp"]) {
+          const sibling = await detectMediaItemFromPath(workspaceDir, baseNoExt + ext, {
+            allowedDirs: options?.allowedDirs,
+          });
+          if (sibling) {
+            it.posterPath = sibling.path;
+            break;
+          }
+        }
+      }
+    }
+  }
+  return items;
+}
+
 /**
  * Interactive offline ECharts chart tool: emits an artifact AND an inline `echarts` block
  * rendered completely offline via the bundled `/vendor/echarts.min.js`.

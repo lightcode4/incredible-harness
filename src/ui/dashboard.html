@@ -11933,6 +11933,13 @@ function renderMediaGalleryEl(items) {
   const allImages = list.every(x => x.kind === "image");
   wrap.className = "media-gallery" + (list.length === 1 || !allImages ? " is-single" : "");
 
+  const imageByStem = new Map();
+  for (const it of list) {
+    if (it.kind === "image" && it.path) {
+      imageByStem.set(it.path.replace(/\.[^.]+$/, "").toLowerCase(), it);
+    }
+  }
+
   for (const item of list) {
     const card = document.createElement("div");
     const isWide = item.kind === "video" || item.kind === "html" || item.kind === "audio";
@@ -11948,6 +11955,12 @@ function renderMediaGalleryEl(items) {
       v.controls = true;
       v.playsInline = true;
       v.preload = "metadata";
+      const siblingPoster = item.posterPath
+        ? { path: item.posterPath, mtimeMs: imageByStem.get(item.posterPath.replace(/\.[^.]+$/, "").toLowerCase())?.mtimeMs }
+        : imageByStem.get(String(item.path || "").replace(/\.[^.]+$/, "").toLowerCase());
+      if (siblingPoster && siblingPoster.path) {
+        v.poster = mediaApiUrl(siblingPoster.path, siblingPoster.mtimeMs, false);
+      }
       v.src = url;
       body.appendChild(v);
     } else if (item.kind === "audio") {

@@ -116,6 +116,8 @@ import {
   showMediaTool,
   snapshotWorkspaceMediaMtimes,
   diffNewOrUpdatedMedia,
+  extractMentionedMediaPaths,
+  resolveMentionedMediaItems,
   createSkillTools,
   createSkillRouterTools,
   buildSkillSystemPromptBlock,
@@ -4349,6 +4351,19 @@ export async function runAllTests(filter?: string): Promise<number> {
 
           const traversalResp = await fetch(`${srv.url}/api/media?path=../../etc/passwd`);
           expect(traversalResp.status).toBe(403);
+
+          // 8. Mentioned workspace media paths in assistant replies auto-resolve & hydrate on GET /api/sessions/:id
+          await writeFile(path.join(wsA, "clip.jpg"), pngHeader);
+          const replyWithPaths = `Video is at \`${path.join(wsA, "clip.mp4")}\` alongside \`clip.jpg\` and \`render.png\`.`;
+          expect(extractMentionedMediaPaths(replyWithPaths).length).toBeGreaterThan(2);
+          const resolvedMentioned = await resolveMentionedMediaItems(wsA, replyWithPaths);
+          expect(resolvedMentioned.some((m) => m.path === "clip.mp4" && m.posterPath === "clip.jpg")).toBe(true);
+          await storeA.appendMessage("sess_a1", { role: "assistant", content: replyWithPaths });
+          const hydratedSess = (await fetch(`${srv.url}/api/sessions/sess_a1`).then((r) => r.json())) as {
+            messages: Array<{ role: string; media?: Array<{ path: string; kind: string; posterPath?: string }> }>;
+          };
+          const lastAssistant = hydratedSess.messages[hydratedSess.messages.length - 1];
+          expect(Boolean(lastAssistant?.media?.some((m) => m.path === "clip.mp4" && m.posterPath === "clip.jpg"))).toBe(true);
         } finally {
           await srv.close();
         }

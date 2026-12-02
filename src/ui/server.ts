@@ -129,6 +129,7 @@ import {
   detectMediaItemFromPath,
   snapshotWorkspaceMediaMtimes,
   diffNewOrUpdatedMedia,
+  resolveMentionedMediaItems,
   createSkillTools,
   createSkillRouterTools,
   loadSkillRegistry,
@@ -6686,7 +6687,23 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (req.method === "GET" && url.pathname.startsWith("/api/sessions/")) {
         const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
-        const messages = await sessionStore.loadMessages(id);
+        const rawMessages = await sessionStore.loadMessages(id);
+        const { config: sessCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({
+          config: { connectedFolders: [] as string[] },
+        }));
+        const messages = await Promise.all(
+          rawMessages.map(async (m) => {
+            if (m.role !== "assistant" || (Array.isArray(m.media) && m.media.length > 0) || !m.content) {
+              return m;
+            }
+            const inferred = await resolveMentionedMediaItems(workspaceDir, m.content, {
+              allowedDirs: sessCfg.connectedFolders,
+              includeHtml: true,
+              maxItems: 8,
+            }).catch(() => []);
+            return inferred.length > 0 ? { ...m, media: inferred } : m;
+          }),
+        );
         const prevActiveSid = await crashMemory.getActiveSessionId().catch(() => undefined);
         const tasks = await loadSessionTasks(workspaceDir, id, {
           fallbackToWorkspaceTaskMd: !prevActiveSid || prevActiveSid === id,
@@ -7819,7 +7836,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const basePrompt =
             workspaceMode === "chat"
               ? `${identityBlock}\n\nYou are LightCode⁴ in Chat Mode (no local folder edits or shell). You can search the web (\`web_search\`/\`fetch_url\`), create interactive web/SVG/diagram/code Artifacts (\`create_artifact\`), build offline interactive ECharts (\`create_chart\` or \`\`\`echarts blocks), render Mermaid diagrams (\`\`\`mermaid) and LaTeX math ($...$ / $$...$$), look up places on OpenStreetMap (\`map_places\`), generate images (\`generate_image\`), and read PDFs/DOCX/PPTX/XLSX.`
-              : `${identityBlock}\n\nYou are LightCode⁴, a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`show_media\`, \`generate_image\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.\n\n## Live Media & Interactive Previews\nWhenever you generate or render an image (.png/.jpg/.webp/.gif/.svg), video (.mp4/.webm/.mov), audio clip (.mp3/.wav), or standalone interactive HTML page, call \`show_media\` with its workspace path so it renders immediately inline in chat (newly created workspace media files are also auto-detected). For MP4 videos rendered with ffmpeg/Remotion/Python, encode with H.264 (\`-vcodec libx264 -pix_fmt yuv420p\`) + AAC + \`-movflags +faststart\` so playback works smoothly in macOS WKWebView and browsers.\n\n## Live Session Tasks Protocol\nWhen a job has 3+ steps, call \`task_write\` upfront with a clear checklist. ALWAYS mark the step you are starting as \`in_progress\` BEFORE executing it, and mark each step \`completed\` IMMEDIATELY after finishing it (never wait until the end to check off completed steps).${
+              : `${identityBlock}\n\nYou are LightCode⁴, a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`show_media\`, \`generate_image\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.\n\n## Live Media & Interactive Previews\nWhenever you generate, render, or refer to a workspace image (.png/.jpg/.webp/.gif/.svg), video (.mp4/.webm/.mov), audio clip (.mp3/.wav), or standalone interactive HTML page, ALWAYS call \`show_media\` with its workspace path so the video player, image preview, zoom lightbox, and built-in Reveal/Save controls appear directly inline in chat. NEVER tell the user to run \`open ...\` or \`open -R ...\` shell commands to view workspace media — LightCode⁴ plays videos and displays images natively inside the chat. For MP4 videos rendered with ffmpeg/Remotion/Python, encode with H.264 (\`-vcodec libx264 -pix_fmt yuv420p\`) + AAC + \`-movflags +faststart\` so playback works smoothly in macOS WKWebView and browsers.\n\n## Live Session Tasks Protocol\nWhen a job has 3+ steps, call \`task_write\` upfront with a clear checklist. ALWAYS mark the step you are starting as \`in_progress\` BEFORE executing it, and mark each step \`completed\` IMMEDIATELY after finishing it (never wait until the end to check off completed steps).${
             initialSessionTasks.length > 0
               ? `\nCurrent persisted tasks for this session:\n${initialSessionTasks
                   .map((t) => `- [${t.status === "completed" ? "x" : t.status === "in_progress" ? "/" : " "}] ${t.title}`)
@@ -8247,7 +8264,33 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
                 if (ev.type === "run_end") {
                   await scanTurnMediaOutputs();
+                  // Also auto-display any existing workspace media referenced in the assistant's final reply
+                  if (ev.result.output) {
+                    const mentioned = await resolveMentionedMediaItems(sessionWorkspaceDir, ev.result.output, {
+                      allowedDirs: config.connectedFolders,
+                      includeHtml: true,
+                      maxItems: 8,
+                    }).catch(() => []);
+                    for (const item of mentioned) {
+                      emitMediaItem(item, true);
+                    }
+                  }
                   if (turnMediaMap.size > 0) {
+                    // Link sibling poster images onto video items (e.g. brag.mp4 + brag.jpg)
+                    const allItems = Array.from(turnMediaMap.values());
+                    const imgByStem = new Map<string, MediaOutputItem>();
+                    for (const it of allItems) {
+                      if (it.kind === "image") imgByStem.set(it.path.replace(/\.[^.]+$/, "").toLowerCase(), it);
+                    }
+                    for (const it of allItems) {
+                      if (it.kind === "video" && !it.posterPath) {
+                        const p = imgByStem.get(it.path.replace(/\.[^.]+$/, "").toLowerCase());
+                        if (p) {
+                          it.posterPath = p.path;
+                          sendEvent({ type: "media_output", item: it });
+                        }
+                      }
+                    }
                     try {
                       const persisted = await sessionStore.loadMessages(sessionId);
                       const items = Array.from(turnMediaMap.values());
