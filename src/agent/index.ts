@@ -74,6 +74,7 @@ export {
   runSkillScriptFile,
   createSkillTools,
   buildProgressiveSkillPromptSection,
+  buildFullLevelSkillsPromptSection,
   parseYamlHeaderOnly,
   lintSkillMetadata,
   type SkillIndexEntry,
@@ -599,6 +600,7 @@ export {
 } from "./target-audit.ts";
 export {
   BUILTIN_SKILLS,
+  ALL_HARNESS_SKILLS,
   getBuiltinSkill,
   type BuiltinSkillDefinition,
 } from "./builtin-skills.ts";

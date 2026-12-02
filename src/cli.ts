@@ -490,11 +490,15 @@ async function runChat(flags: CliFlags): Promise<void> {
     config.systemPrompt ??
       "You are a precise, capable AI assistant running inside a tool-calling agent harness.",
     flags.workspace,
+    { skillLoadDepth: 3 },
   );
 
   const harness = new AgentHarness({
     provider,
     model: flags.model ?? config.model,
+    effort: config.thinkingEffort || "max",
+    maxTurns: config.maxTurns ?? 40,
+    parallelTools: config.parallelTools ?? true,
     systemPrompt: enriched.systemPrompt,
     workspaceDir: flags.workspace,
     tools,

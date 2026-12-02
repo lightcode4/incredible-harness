@@ -3,6 +3,7 @@ import path from "node:path";
 import { loadHydratedContextSummary } from "./folder-import.ts";
 import { buildSkillSystemPromptBlock } from "./skill-router.ts";
 import {
+  buildFullLevelSkillsPromptSection,
   buildProgressiveSkillPromptSection,
   discoverSkillIndex,
   isSkillAllowedByScope,
@@ -304,12 +305,16 @@ export function createMemoryTools(store: MemoryStore): ToolDefinition[] {
  * and recent persistent memories.
  */
 export interface EnrichedPromptOptions {
-  /** When non-empty, hard-filters the Level-1 skill index strictly to these skill names/slugs for this turn. */
+  /** When non-empty, hard-filters the skill index strictly to these skill names/slugs for this turn. */
   allowedSkills?: string[];
   /** When true, omits persistent workspace memory from the system prompt for a clean-room turn. */
   skipMemory?: boolean;
   /** Whether to scan global skill directories (~/.harness/skills, ~/.agents/skills, ~/.claude/skills). */
   includeGlobalSkills?: boolean;
+  /** Whether to include LightCode4's compiled built-in skills (defaults to includeGlobalSkills ?? true). */
+  includeBuiltinSkills?: boolean;
+  /** Skill preload depth: 1 = Level-1 index (default for isolated calls), 2 = Level-2 workflows, 3 = full Level-3 workflows + references/. */
+  skillLoadDepth?: 1 | 2 | 3;
 }
 
 export async function buildEnrichedSystemPrompt(
@@ -323,9 +328,12 @@ export async function buildEnrichedSystemPrompt(
   memories: MemoryItem[];
 }> {
   const memStore = new MemoryStore(workspaceDir);
+  const includeGlobal = options?.includeGlobalSkills ?? true;
+  const includeBuiltins = options?.includeBuiltinSkills ?? includeGlobal;
+  const depth: 1 | 2 | 3 = options?.skillLoadDepth === 3 ? 3 : options?.skillLoadDepth === 2 ? 2 : 1;
   const [rules, skillIndex, memories, hydratedSummary] = await Promise.all([
     loadWorkspaceRules(workspaceDir),
-    discoverSkillIndex(workspaceDir, { includeGlobal: options?.includeGlobalSkills ?? true }),
+    discoverSkillIndex(workspaceDir, { includeGlobal, includeBuiltins }),
     options?.skipMemory ? Promise.resolve([] as MemoryItem[]) : memStore.list(),
     loadHydratedContextSummary(workspaceDir),
   ]);
@@ -337,7 +345,6 @@ export async function buildEnrichedSystemPrompt(
     ? skillIndex.skills.filter((s) => isSkillAllowedByScope(s, allowedSkills))
     : skillIndex.skills;
 
-  // Lightweight Level-1 SkillEntry projection (body intentionally omitted until Level 2 expand_skill)
   const skills: SkillEntry[] = scopedIndexSkills.map((s) => ({
     name: s.name,
     description: s.description,
@@ -360,7 +367,15 @@ export async function buildEnrichedSystemPrompt(
 
   if (scopedIndexSkills.length > 0) {
     sections.push("\n" + buildSkillSystemPromptBlock());
-    sections.push("\n" + buildProgressiveSkillPromptSection(scopedIndexSkills));
+    if (depth >= 2) {
+      const fullSection = await buildFullLevelSkillsPromptSection(workspaceDir, scopedIndexSkills, depth, {
+        includeGlobal,
+        includeBuiltins,
+      });
+      sections.push("\n" + fullSection);
+    } else {
+      sections.push("\n" + buildProgressiveSkillPromptSection(scopedIndexSkills));
+    }
   } else {
     sections.push("\n" + buildSkillSystemPromptBlock());
   }

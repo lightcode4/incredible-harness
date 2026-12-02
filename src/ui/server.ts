@@ -7278,7 +7278,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
           const ledgerBlock = await memoryLedger.buildPromptBlock(body.projectId).catch(() => "");
           let localRagBlock = "";
-          if (body.useLocalRag) {
+          if (body.useLocalRag !== false) {
             const ragHits = await localDocRag.retrieve(body.prompt, 4).catch(() => []);
             if (ragHits.length > 0) {
               localRagBlock =
@@ -7292,10 +7292,16 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 recalledRefs.map((r) => `- [${r.source}] ${r.text}`).join("\n")
               : "";
 
+          const configuredSkillDepth =
+            config.appSettings?.skillLoadDepth === 1
+              ? 1
+              : config.appSettings?.skillLoadDepth === 2
+                ? 2
+                : 3;
           const enriched = await buildEnrichedSystemPrompt(
             basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + localRagBlock + recalledBlock + guardAddendum + attachedSkillsAddendum + variantAddendum,
             sessionWorkspaceDir,
-            scopedSkillOpts,
+            { ...(scopedSkillOpts ?? {}), skillLoadDepth: configuredSkillDepth },
           );
 
           const turnJournalFiles: Array<Omit<JournalFileChange, "linesAdded" | "linesRemoved">> = [];
@@ -7319,14 +7325,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   : typeof activeLocalCfg?.temperature === "number"
                     ? activeLocalCfg.temperature
                     : undefined,
-              effort: body.effort || config.thinkingEffort,
+              effort: body.effort || config.thinkingEffort || "max",
               systemPrompt: enriched.systemPrompt,
               workspaceDir: sessionWorkspaceDir,
               allowedDirs: config.connectedFolders,
               tools,
               sessionStore,
               sessionId,
-              maxTurns: config.maxTurns ?? 24,
+              maxTurns: config.maxTurns ?? 40,
+              parallelTools: config.parallelTools ?? true,
               checkpoints: workspaceMode === "code" ? sessionCheckpoints : undefined,
               crashMemory: sessionCrashMemory,
               permissions,

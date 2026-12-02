@@ -132,6 +132,7 @@ import {
   detectEcosystemIntegrations,
   downloadGgufModel,
   expandSkill,
+  readSkillReferenceFile,
   hydrateWorkspaceContext,
   isNoisyWorkspacePath,
   preprocessPromptWithCommandsAndMentions,
@@ -2934,11 +2935,12 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(inv?.hasScripts).toBe(true);
           expect(inv?.warnings.length).toBe(0);
 
-          // Built-in LightCode4 Core Skills (10 compiled skills, all Lean with 0 warnings & Level-2 expandable)
+          // Full Max-Level Harness Skills (23 curated built-ins + all 72 gallery skills = 95 compiled skills at Level 1 + 2 + 3)
           const idxWithBuiltins = await discoverSkillIndex(dir, { includeGlobal: false, includeBuiltins: true });
           const builtins = idxWithBuiltins.skills.filter((s) => s.scope === "builtin");
-          expect(builtins.length).toBe(10);
+          expect(builtins.length).toBeGreaterThan(90);
           expect(builtins.every((s) => s.warnings.length === 0)).toBe(true);
+          expect(builtins.every((s) => s.hasReferences && s.referenceFiles.length > 0)).toBe(true);
           for (const slug of [
             "lightcode-customizations",
             "lightcode-guide",
@@ -2950,6 +2952,23 @@ export async function runAllTests(filter?: string): Promise<number> {
             "swarm",
             "swarm-monitor",
             "ui-panel-navigation",
+            "rea-reverse-engineer",
+            "graphify-knowledge-graph",
+            "security-auditor",
+            "trailofbits-code-audit",
+            "llm-guardrails-defense",
+            "superpowers-brainstorming",
+            "superpowers-writing-plans",
+            "superpowers-tdd",
+            "superpowers-systematic-debugging",
+            "superpowers-subagent-dev",
+            "superpowers-verification",
+            "remotion-video",
+            "claude-video-watch",
+            "code-reviewer",
+            "test-writer",
+            "deep-research",
+            "playwright-skill",
           ]) {
             expect(builtins.some((b) => b.name === slug)).toBe(true);
           }
@@ -2957,6 +2976,26 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(expandedBuiltin.found).toBe(true);
           expect(expandedBuiltin.skill?.scope).toBe("builtin");
           expect(expandedBuiltin.body ?? "").toContain("create_artifact");
+          expect(expandedBuiltin.references.length).toBeGreaterThan(0);
+          const expandedRea = await expandSkill(dir, "rea-reverse-engineer", { includeGlobal: false, includeBuiltins: true });
+          expect(expandedRea.found).toBe(true);
+          expect(expandedRea.body ?? "").toContain("rea_analyze");
+          const reaRef = await readSkillReferenceFile(dir, "rea-reverse-engineer", "rea-checklist.md", { includeGlobal: false, includeBuiltins: true });
+          expect(reaRef.ok).toBe(true);
+          expect(reaRef.content ?? "").toContain("rea-inspect");
+          const galleryRef = await readSkillReferenceFile(dir, "code-reviewer", "playbook.md", { includeGlobal: false, includeBuiltins: true });
+          expect(galleryRef.ok).toBe(true);
+          expect(galleryRef.content ?? "").toContain("Level-3 Execution Reference");
+          const enrichedL3 = await buildEnrichedSystemPrompt("Base prompt", dir, {
+            includeGlobalSkills: false,
+            includeBuiltinSkills: true,
+            skillLoadDepth: 3,
+          });
+          expect(enrichedL3.systemPrompt).toContain("MAX LEVEL — Full Level 1 + Level 2 + Level 3");
+          expect(enrichedL3.systemPrompt).toContain("SECRET_LEVEL2_MARKER_NOT_IN_LEVEL1");
+          expect(enrichedL3.systemPrompt).toContain("rea-reverse-engineer/references/rea-checklist.md");
+          expect(enrichedL3.systemPrompt).toContain("code-reviewer/references/playbook.md");
+          expect(enrichedL3.systemPrompt).toContain("invoice-parser/references/schema.json");
 
           const enriched = await buildEnrichedSystemPrompt("Base prompt", dir);
           expect(enriched.systemPrompt).toContain("invoice-parser");

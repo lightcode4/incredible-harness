@@ -145,6 +145,7 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<{
         const enriched = await buildEnrichedSystemPrompt(
           "You are my-harness running via the OpenAI-compatible Agent Gateway.",
           workspaceDir,
+          { skillLoadDepth: 3 },
         );
 
         const harness = new AgentHarness({

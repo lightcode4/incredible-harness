@@ -38,6 +38,8 @@ export interface AppSettings {
   showWhatsNewBeforeUpdate?: boolean;
   showWhatsNewAfterUpdate?: boolean;
   lastUpdateCheckedAt?: number;
+  /** Skill preload depth (1 = Level-1 index, 2 = Level-2 workflows, 3 = full Level-3 workflows + references). Defaults to 3. */
+  skillLoadDepth?: 1 | 2 | 3;
 }
 
 export interface HarnessConfig {

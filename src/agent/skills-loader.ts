@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { BUILTIN_SKILLS, getBuiltinSkill } from "./builtin-skills.ts";
+import { ALL_HARNESS_SKILLS, getBuiltinSkill } from "./builtin-skills.ts";
 import type { ToolDefinition } from "./types.ts";
 
 export interface SkillIndexEntry {
@@ -251,14 +251,16 @@ export async function discoverSkillIndex(
 
   if (includeBuiltins) {
     rootsScanned.push("builtin:lightcode4");
-    for (const b of BUILTIN_SKILLS) {
+    for (const b of ALL_HARNESS_SKILLS) {
       const key = b.name.toLowerCase();
       if (byKey.has(key)) continue;
-      const estimatedBodyChars = Buffer.byteLength(b.body, "utf8");
+      const refNames = Object.keys(b.references ?? {});
+      const refChars = refNames.reduce((sum, name) => sum + Buffer.byteLength(b.references[name] ?? "", "utf8"), 0);
+      const estimatedBodyChars = Buffer.byteLength(b.body, "utf8") + refChars;
       const warnings = lintSkillMetadata({
         name: b.name,
         description: b.description,
-        estimatedBytes: estimatedBodyChars,
+        estimatedBytes: Buffer.byteLength(b.body, "utf8"),
         lineCount: b.body.split(/\r?\n/).length,
       });
       byKey.set(key, {
@@ -269,9 +271,9 @@ export async function discoverSkillIndex(
         skillPath: `builtin://${b.slug}/SKILL.md`,
         scope: "builtin",
         sourceRoot: "built-in",
-        hasReferences: false,
+        hasReferences: refNames.length > 0,
         hasScripts: false,
-        referenceFiles: [],
+        referenceFiles: refNames,
         scriptFiles: [],
         estimatedBodyChars,
         warnings,
@@ -345,6 +347,73 @@ export function buildProgressiveSkillPromptSection(
 }
 
 /**
+ * Full-Preload Skill Prompt Builder (Level 2 = full SKILL.md workflows, Level 3 = full workflows + all Level-3 references/).
+ * Preloads workspace and built-in skills directly into the prompt so the agent has immediate access
+ * to complete workflows and reference sheets without extra round-trips.
+ */
+export async function buildFullLevelSkillsPromptSection(
+  workspaceDir: string,
+  skills: SkillIndexEntry[],
+  depth: 2 | 3 = 3,
+  options?: { includeGlobal?: boolean; includeBuiltins?: boolean; homeDir?: string; maxSkills?: number },
+): Promise<string> {
+  if (skills.length === 0) return "";
+  const workspaceSkills = skills.filter((s) => s.scope === "workspace");
+  const builtinSkills = skills.filter((s) => s.scope === "builtin");
+  const globalSkills = skills.filter((s) => s.scope === "global");
+  const maxSkills = options?.maxSkills ?? 250;
+  const allOrdered = [...workspaceSkills, ...builtinSkills, ...globalSkills];
+  const toPreload = allOrdered.slice(0, maxSkills);
+  const overflowGlobal = allOrdered.slice(maxSkills);
+
+  const blocks: string[] = [
+    depth === 3
+      ? `## Preloaded Active Skills (MAX LEVEL — Full Level 1 + Level 2 + Level 3 · ${toPreload.length} skills)`
+      : `## Preloaded Active Skills (Level 1 + Level 2 Workflows · ${toPreload.length} skills)`,
+    depth === 3
+      ? "Every skill across the harness (workspace, built-in, marketplace/gallery, and global) is preloaded below at MAX Level 3 with complete workflows and reference sheets. Use `run_skill_script` whenever a skill also ships executable scripts/."
+      : "Every active skill across the harness is preloaded below with its complete Level-2 workflow. Call `read_skill_reference` or `run_skill_script` for Level-3 files if needed.",
+    "",
+  ];
+
+  for (const s of toPreload) {
+    const expanded = await expandSkill(workspaceDir, s.name, {
+      includeGlobal: options?.includeGlobal ?? true,
+      includeBuiltins: options?.includeBuiltins ?? true,
+      homeDir: options?.homeDir,
+    });
+    if (!expanded.found) continue;
+    const tag = s.scope === "builtin" ? "built-in" : s.sourceRoot;
+    blocks.push(`### Skill: ${s.name} [${tag}]`);
+    if (expanded.body) {
+      blocks.push(expanded.body.slice(0, 6000));
+    }
+    if (depth === 3 && expanded.references.length > 0) {
+      for (const ref of expanded.references) {
+        const refRes = await readSkillReferenceFile(workspaceDir, s.name, ref.name, {
+          includeGlobal: options?.includeGlobal ?? true,
+          includeBuiltins: options?.includeBuiltins ?? true,
+          homeDir: options?.homeDir,
+        });
+        if (refRes.ok && refRes.content) {
+          blocks.push(`#### Reference (${s.name}/references/${ref.name})\n${refRes.content.slice(0, 4000)}`);
+        }
+      }
+    }
+    if (expanded.scripts.length > 0) {
+      blocks.push(`*Scripts available via \`run_skill_script\`: ${expanded.scripts.map((sc) => sc.name).join(", ")}*`);
+    }
+    blocks.push("");
+  }
+
+  if (overflowGlobal.length > 0) {
+    blocks.push(`*(+${overflowGlobal.length} additional global skills searchable via \`search_skills\` / \`expand_skill\`)*`);
+  }
+
+  return blocks.join("\n");
+}
+
+/**
  * Level 2 — Expand a specific skill on demand, returning its full `SKILL.md` body
  * plus an inventory of available Level-3 `references/` and `scripts/` files.
  */
@@ -379,9 +448,15 @@ export async function expandSkill(
     }
     const body = builtin.body.trim();
     const lineCount = body.split(/\r?\n/).length;
+    const references = Object.entries(builtin.references ?? {}).map(([name, content]) => ({
+      name,
+      bytes: Buffer.byteLength(content, "utf8"),
+    }));
     const enrichedSkill: SkillIndexEntry = {
       ...match,
       lineCount,
+      hasReferences: references.length > 0,
+      referenceFiles: references.map((r) => r.name),
       warnings: lintSkillMetadata({
         name: match.name,
         description: match.description,
@@ -394,7 +469,7 @@ export async function expandSkill(
       skill: enrichedSkill,
       body,
       lineCount,
-      references: [],
+      references,
       scripts: [],
     };
   }
@@ -435,14 +510,28 @@ export async function readSkillReferenceFile(
   workspaceDir: string,
   skillName: string,
   referenceFile: string,
-  options?: { includeGlobal?: boolean; homeDir?: string },
+  options?: { includeGlobal?: boolean; includeBuiltins?: boolean; homeDir?: string },
 ): Promise<{ ok: boolean; path?: string; content?: string; error?: string }> {
   const expanded = await expandSkill(workspaceDir, skillName, options);
   if (!expanded.found || !expanded.skill) {
     return { ok: false, error: expanded.error || `Skill "${skillName}" not found.` };
   }
   if (expanded.skill.scope === "builtin") {
-    return { ok: false, error: `Built-in skill "${expanded.skill.name}" has no separate references/ files; its full workflow is already included in expand_skill.` };
+    const builtin = getBuiltinSkill(expanded.skill.slug) ?? getBuiltinSkill(expanded.skill.name);
+    const reqName = referenceFile.trim().replace(/^references[/\\]/i, "");
+    const content = builtin?.references?.[reqName];
+    if (typeof content === "string") {
+      return {
+        ok: true,
+        path: `builtin://${expanded.skill.slug}/references/${reqName}`,
+        content,
+      };
+    }
+    const avail = Object.keys(builtin?.references ?? {}).join(", ") || "(none)";
+    return {
+      ok: false,
+      error: `Reference "${referenceFile}" not found in built-in skill "${expanded.skill.name}". Available: ${avail}`,
+    };
   }
   const refsRoot = path.join(expanded.skill.skillDir, "references");
   const target = path.resolve(refsRoot, referenceFile.trim());

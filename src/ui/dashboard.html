@@ -636,41 +636,77 @@
   .lc-mascot-perch:hover { transform: translateX(-50%) translateY(-4px) scale(1.05); }
   .lc-mascot-perch.hop { animation: mascotHop 0.45s cubic-bezier(.22,1,.36,1); }
 
-  /* Perched Mascot sitting directly on top of the Composer Box during active threads */
+  /* Perched Mascot & Unified Working Strip sitting cleanly on top of the Composer Box */
   .composer-mascot-perch {
     position: absolute;
     left: 22px;
+    right: 22px;
     bottom: calc(100% - 11px);
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    pointer-events: none;
+    z-index: 4;
+  }
+  .composer-mascot-left {
     display: inline-flex;
     align-items: flex-end;
     gap: 10px;
+    min-width: 0;
+  }
+  .composer-mascot-svg {
+    width: 64px;
+    height: 52px;
+    display: block;
+    flex-shrink: 0;
     pointer-events: auto;
     cursor: pointer;
-    z-index: 4;
-    transition: transform 0.2s cubic-bezier(.22,1,.36,1);
+    transition: transform 0.2s cubic-bezier(.22,1,.36,1), filter 0.2s, opacity 0.2s;
   }
-  .composer-mascot-perch:hover { transform: translateY(-3px) scale(1.03); }
-  .composer-mascot-perch.hop { animation: composerMascotHop 0.45s cubic-bezier(.22,1,.36,1); }
-  .composer-mascot-svg { width: 64px; height: 52px; display: block; flex-shrink: 0; }
+  .composer-mascot-svg:hover { transform: translateY(-3px) scale(1.04); }
+  .composer-mascot-perch.hop .composer-mascot-svg { animation: composerMascotHop 0.45s cubic-bezier(.22,1,.36,1); }
+  .composer-mascot-perch.lost .composer-mascot-svg { filter: grayscale(1); opacity: .55; }
+  .composer-mascot-perch.lost .composer-mascot-svg * { animation-play-state: paused !important; }
+  .composer-mascot-perch.back .composer-mascot-svg { animation: wbBackBounce .48s cubic-bezier(.22,1,.36,1) 2; }
   .composer-mascot-status {
     display: none;
-    align-items: center;
-    gap: 6px;
+    align-items: baseline;
+    gap: 8px;
     margin-bottom: 18px;
     padding: 0;
     background: transparent;
     border: none;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: 12.5px;
-    font-weight: 450;
+    font-weight: 500;
     letter-spacing: -0.01em;
     white-space: nowrap;
   }
-  .composer-mascot-perch.is-working .composer-mascot-status { display: inline-flex; }
+  .composer-mascot-elapsed {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 450;
+    color: var(--text-3);
+  }
+  .composer-mascot-hint {
+    display: none;
+    margin-bottom: 19px;
+    font-size: 11px;
+    color: var(--text-3);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .composer-mascot-perch.is-working .composer-mascot-status,
+  .composer-mascot-perch.lost .composer-mascot-status,
+  .composer-mascot-perch.back .composer-mascot-status { display: inline-flex; }
+  .composer-mascot-perch.is-working .composer-mascot-hint { display: inline-flex; }
+  .composer-mascot-perch.lost .composer-mascot-status { color: var(--amber); }
+  .composer-mascot-perch.back .composer-mascot-status { color: var(--green); }
   .chat-col.is-empty .composer-mascot-perch { display: none; }
   body.mascot-hidden .lc-mascot-perch,
   body.mascot-hidden .lc-mascot-inline,
-  body.mascot-hidden .composer-mascot-perch { display: none !important; }
+  body.mascot-hidden .composer-mascot-svg { display: none !important; }
   .lc-mascot-custom-img {
     width: 100%;
     height: 100%;
@@ -711,24 +747,9 @@
   /* 6-Placement Unified Mascot System: Working Bar, Update Pill, About Logo, Ambient Scenes & Swatches */
   .px-mascot-svg, .lc-mascot-svg { image-rendering: pixelated; }
 
-  /* 2. Working bar pinned above composer (.lost desaturates, .back bounces excitedly) */
-  .workbar {
-    display: none;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    width: 100%;
-    max-width: var(--col-max, 1040px);
-    margin-bottom: 8px;
-    padding: 6px 12px;
-    border-radius: 12px;
-    border: 1px solid var(--border);
-    background: var(--bg-soft);
-    font-size: 12px;
-    color: var(--text-2);
-    transition: border-color .2s, opacity .2s, filter .2s;
-  }
-  .workbar.visible { display: flex; }
+  /* 2. Legacy duplicate workbar pill retired — unified into .composer-mascot-perch (single mascot, zero overlap) */
+  .workbar,
+  .workbar.visible { display: none !important; }
   .workbar-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
   .workbar .wbm { width: 28px; height: 24px; display: inline-grid; place-items: center; flex-shrink: 0; }
   .workbar-txt { font-weight: 500; color: var(--text); }
@@ -4790,9 +4811,15 @@
                 </div>
               </div>
               <div class="composer-card">
-                <div class="composer-mascot-perch" id="composerMascot" title="Click to hop · Right-click to change mascot" onclick="event.stopPropagation();hopMascot(this)" oncontextmenu="openMascotQuickPop(event)">
-                  <span class="composer-mascot-svg" id="composerMascotSvg"></span>
-                  <span class="composer-mascot-status" id="composerMascotStatus">LightCode⁴ is working…</span>
+                <div class="composer-mascot-perch" id="composerMascot" role="status" aria-live="polite">
+                  <div class="composer-mascot-left">
+                    <span class="composer-mascot-svg" id="composerMascotSvg" title="Click to hop · Right-click to change mascot" onclick="event.stopPropagation();hopMascot(document.getElementById('composerMascot'))" oncontextmenu="openMascotQuickPop(event)"></span>
+                    <span class="composer-mascot-status" id="composerMascotStatus">
+                      <span id="composerMascotText">LightCode⁴ is working…</span>
+                      <span class="composer-mascot-elapsed" id="composerMascotElapsed"></span>
+                    </span>
+                  </div>
+                  <span class="composer-mascot-hint" id="composerMascotHint">Esc to stop</span>
                 </div>
                 <div class="slash-menu" id="slashMenu"></div>
                 <div class="attach-row" id="attachRow"></div>
@@ -4893,12 +4920,12 @@
                         </div>
                         <div class="effort-seg" id="effortSeg">
                           <button type="button" class="effort-btn" data-eff="low">Low</button>
-                          <button type="button" class="effort-btn active" data-eff="medium">Medium</button>
+                          <button type="button" class="effort-btn" data-eff="medium">Medium</button>
                           <button type="button" class="effort-btn" data-eff="high">High</button>
                           <button type="button" class="effort-btn" data-eff="extra">Extra</button>
-                          <button type="button" class="effort-btn" data-eff="max">Max</button>
+                          <button type="button" class="effort-btn active" data-eff="max">Max</button>
                         </div>
-                        <input type="hidden" id="effortSelect" value="medium" />
+                        <input type="hidden" id="effortSelect" value="max" />
                       </div>
                       <div class="mp-row">
                         <span class="mp-lbl" id="popModelSearchLbl">Available Models for Provider</span>
@@ -4954,7 +4981,7 @@
                         </label>
                         <span id="hybridRoutingHint" style="font-size:10.5px;color:var(--text-3);padding-left:20px">Routes summaries &amp; quick edits locally ($0) · heavy coding to cloud</span>
                         <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-2);cursor:pointer;margin-top:3px">
-                          <input type="checkbox" id="useLocalRagChk" style="accent-color:var(--accent)" /> Local Doc RAG (offline context)
+                          <input type="checkbox" id="useLocalRagChk" checked style="accent-color:var(--accent)" /> Local Doc RAG (offline context)
                         </label>
                         <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-2);cursor:pointer">
                           <input type="checkbox" id="secretScanChk" checked style="accent-color:var(--accent)" /> Secret &amp; PII scan before send
@@ -10514,27 +10541,29 @@ let workbarState = "idle";
 let workbarHideTimer = null;
 
 window.showWorkingBar = (mode, customText) => {
-  const bar = document.getElementById("workbar");
-  const masc = document.getElementById("workbarMasc");
-  const txt = document.getElementById("workbarText");
-  const elEl = document.getElementById("workbarElapsed");
-  if (!bar) return;
+  const perch = document.getElementById("composerMascot");
+  const compSvg = document.getElementById("composerMascotSvg");
+  const txt = document.getElementById("composerMascotText");
+  const elEl = document.getElementById("composerMascotElapsed");
   clearTimeout(workbarHideTimer);
   if (mode === "idle") {
     clearInterval(workbarTimer);
     workbarTimer = null;
     workbarState = "idle";
-    bar.classList.remove("visible", "lost", "back");
+    if (perch) perch.classList.remove("is-working", "lost", "back");
+    if (elEl) elEl.textContent = "";
     return;
   }
-  if (masc && !masc.innerHTML) masc.innerHTML = getActiveMascotHtml({ working: true });
-  bar.classList.add("visible");
-  bar.classList.toggle("lost", mode === "lost");
-  bar.classList.toggle("back", mode === "back");
+  if (compSvg && !compSvg.innerHTML) compSvg.innerHTML = getActiveMascotHtml({ working: true });
+  if (perch) {
+    perch.classList.toggle("is-working", mode === "working");
+    perch.classList.toggle("lost", mode === "lost");
+    perch.classList.toggle("back", mode === "back");
+  }
   if (mode === "working") {
     if (workbarState === "idle") workbarStartedAt = Date.now();
     workbarState = "working";
-    if (txt) txt.textContent = customText || "Working…";
+    if (txt) txt.textContent = customText && customText !== "Working…" ? customText : "LightCode⁴ is working…";
     if (!workbarTimer) {
       workbarTimer = setInterval(() => {
         if (elEl && workbarStartedAt) {
@@ -10551,6 +10580,7 @@ window.showWorkingBar = (mode, customText) => {
     clearInterval(workbarTimer);
     workbarTimer = null;
     if (txt) txt.textContent = customText || "Done!";
+    if (elEl) elEl.textContent = "";
     workbarHideTimer = setTimeout(() => {
       if (workbarState === "back") window.showWorkingBar("idle");
     }, 1150);
@@ -12203,7 +12233,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
   const modVal = document.getElementById("modelInput").value.trim();
   const isGguf = prov === "gguf" || modVal.toLowerCase().endsWith(".gguf");
   const mode = overrideMode ?? document.getElementById("approvalMode").value;
-  const effort = isClaudeModelSelection() ? (document.getElementById("effortSelect").value || "medium") : undefined;
+  const effort = document.getElementById("effortSelect").value || "max";
   const responseStyle = document.getElementById("responseStyleSelect")?.value || "normal";
   const capVal = Number(document.getElementById("spendCapInput").value);
   const atts = state.attachments.slice();
@@ -16830,10 +16860,10 @@ async function loadProgressiveSkillIndex() {
   try {
     const d = await fetch("/api/skills/index").then(r => r.json());
     const count = (d.skills || []).length;
-    if (badgeEl) badgeEl.textContent = count + " indexed · " + (d.tokenSavingsPercent || 0) + "% tokens saved";
-    statsEl.textContent = "Level 1 prompt: ~" + (d.estimatedIndexTokens || 0) + " tok vs ~" + (d.estimatedFullTokens || 0) + " tok full · tools: expand_skill, read_skill_reference, run_skill_script";
+    if (badgeEl) badgeEl.textContent = count + " skills · MAX Level 3";
+    statsEl.textContent = "All " + count + " skills (built-in, gallery, workspace & global) preloaded to Level 3 (L1 + L2 workflows + L3 references) · ~" + (d.estimatedFullTokens || 0) + " tok";
     if (listEl) {
-      const shown = (d.skills || []).slice(0, 60);
+      const shown = (d.skills || []).slice(0, 150);
       const hidden = Math.max(0, count - shown.length);
       listEl.innerHTML = shown.map(s =>
         '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:7px 9px;border-radius:8px;background:var(--tray);border:1px solid var(--border)">' +
