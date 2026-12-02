@@ -48,7 +48,10 @@ function buildIcnsFrom1024Png(pngBytes: Uint8Array): Buffer {
 async function main(): Promise<void> {
   console.log(`Building ${DISPLAY_NAME} v${VERSION} (${ARCH}) macOS Installer...`);
 
-  await rm(RELEASE_DIR, { recursive: true, force: true });
+  await mkdir(RELEASE_DIR, { recursive: true });
+  await rm(APP_DIR, { recursive: true, force: true });
+  await rm(path.join(RELEASE_DIR, `${APP_NAME}-${VERSION}-${ARCH}.pkg`), { force: true });
+  await rm(path.join(RELEASE_DIR, `${APP_NAME}-${VERSION}-${ARCH}.dmg`), { force: true });
   await mkdir(MACOS_DIR, { recursive: true });
   await mkdir(path.join(RESOURCES_DIR, "ui"), { recursive: true });
   await mkdir(path.join(RESOURCES_DIR, "assets"), { recursive: true });
