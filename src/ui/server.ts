@@ -77,6 +77,13 @@ import {
   runLlmAppSecuritySuite,
   analyzeLocalBinaryArtifact,
   runFullAuditWithLifecycle,
+  TargetAuditStore,
+  runEndpointInventory,
+  executeTargetRequest,
+  runHeaderCookieStackAudit,
+  runAuthzBoundaryMatrix,
+  buildInputReflectionSinkMap,
+  formatTargetAuditMarkdown,
   type TriageStatus,
   type RoutingSettings,
   type LocalModelSettings,
@@ -4869,6 +4876,162 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         res.writeHead(200, {
           "Content-Type": "text/markdown; charset=utf-8",
           "Content-Disposition": 'attachment; filename="security-review-report.md"',
+        });
+        res.end(md);
+        return;
+      }
+
+      /* Web Target Audit Workbench (Strictly Scope-Gated, Non-Destructive, Secrets Redacted) */
+      if (req.method === "GET" && url.pathname === "/api/target-audit/state") {
+        const taStore = new TargetAuditStore(workspaceDir);
+        const scopeStore = new SecurityScopeStore(workspaceDir);
+        const [st, sc] = await Promise.all([taStore.load(), scopeStore.load()]);
+        sendJson(res, 200, { ...st, allowedHosts: sc.allowedHosts });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/target-audit/target") {
+        const body = await readJsonBody<{ targetBaseUrl?: string; allowedHosts?: string[] }>(req);
+        const taStore = new TargetAuditStore(workspaceDir);
+        const scopeStore = new SecurityScopeStore(workspaceDir);
+        const sc = body.allowedHosts ? await scopeStore.save(body.allowedHosts) : await scopeStore.load();
+        const st = body.targetBaseUrl ? await taStore.setTargetBaseUrl(body.targetBaseUrl) : await taStore.load();
+        sendJson(res, 200, { ok: true, ...st, allowedHosts: sc.allowedHosts });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/target-audit/endpoints") {
+        const body = await readJsonBody<{
+          targetBaseUrl?: string;
+          sessionHeaders?: Record<string, string>;
+          extraPaths?: string[];
+        }>(req);
+        const taStore = new TargetAuditStore(workspaceDir);
+        const st = await taStore.load();
+        const target = (body.targetBaseUrl || st.targetBaseUrl || "http://127.0.0.1:4310").trim();
+        try {
+          const report = await runEndpointInventory({
+            workspaceDir,
+            targetBaseUrl: target,
+            sessionHeaders: body.sessionHeaders,
+            extraPaths: body.extraPaths,
+          });
+          sendJson(res, 200, { ok: true, ...report });
+        } catch (err) {
+          sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/target-audit/request") {
+        const body = await readJsonBody<{
+          url?: string;
+          method?: string;
+          headers?: Record<string, string>;
+          body?: string;
+          label?: string;
+          saveSnapshot?: boolean;
+        }>(req);
+        if (!body.url?.trim()) {
+          sendJson(res, 400, { ok: false, error: "url is required" });
+          return;
+        }
+        try {
+          const snap = await executeTargetRequest({
+            workspaceDir,
+            url: body.url.trim(),
+            method: body.method,
+            headers: body.headers,
+            body: body.body,
+            label: body.label,
+          });
+          if (body.saveSnapshot) {
+            const taStore = new TargetAuditStore(workspaceDir);
+            await taStore.addSnapshot(snap);
+          }
+          sendJson(res, 200, { ok: true, snapshot: snap });
+        } catch (err) {
+          sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/target-audit/headers") {
+        const body = await readJsonBody<{ targetUrl?: string; headers?: Record<string, string> }>(req);
+        const taStore = new TargetAuditStore(workspaceDir);
+        const st = await taStore.load();
+        const targetUrl = (body.targetUrl || st.targetBaseUrl || "http://127.0.0.1:4310").trim();
+        try {
+          const report = await runHeaderCookieStackAudit({
+            workspaceDir,
+            targetUrl,
+            headers: body.headers,
+          });
+          sendJson(res, 200, { ok: true, report });
+        } catch (err) {
+          sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/target-audit/authz") {
+        const body = await readJsonBody<{
+          targetBaseUrl?: string;
+          paths?: string[];
+          userAHeaders?: Record<string, string>;
+          userBHeaders?: Record<string, string>;
+          adminHeaders?: Record<string, string>;
+        }>(req);
+        const taStore = new TargetAuditStore(workspaceDir);
+        const st = await taStore.load();
+        const targetBaseUrl = (body.targetBaseUrl || st.targetBaseUrl || "http://127.0.0.1:4310").trim();
+        try {
+          const resMatrix = await runAuthzBoundaryMatrix({
+            workspaceDir,
+            targetBaseUrl,
+            paths: Array.isArray(body.paths) && body.paths.length ? body.paths : ["/", "/api/health"],
+            userAHeaders: body.userAHeaders,
+            userBHeaders: body.userBHeaders,
+            adminHeaders: body.adminHeaders,
+          });
+          sendJson(res, 200, { ok: true, ...resMatrix });
+        } catch (err) {
+          sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/target-audit/reflection-map") {
+        sendJson(res, 200, await buildInputReflectionSinkMap(workspaceDir));
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname === "/api/target-audit/snapshots") {
+        const taStore = new TargetAuditStore(workspaceDir);
+        sendJson(res, 200, { ok: true, ...(await taStore.clearSnapshots()) });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/target-audit/report.md") {
+        const taStore = new TargetAuditStore(workspaceDir);
+        const scopeStore = new SecurityScopeStore(workspaceDir);
+        const [st, sc] = await Promise.all([taStore.load(), scopeStore.load()]);
+        let headerReport;
+        try {
+          headerReport = await runHeaderCookieStackAudit({
+            workspaceDir,
+            targetUrl: st.targetBaseUrl,
+          });
+        } catch {}
+        const md = formatTargetAuditMarkdown({
+          targetBaseUrl: st.targetBaseUrl,
+          allowedHosts: sc.allowedHosts,
+          snapshots: st.snapshots,
+          headerReport,
+        });
+        res.writeHead(200, {
+          "Content-Type": "text/markdown; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="lightcode4-target-audit-report.md"',
         });
         res.end(md);
         return;

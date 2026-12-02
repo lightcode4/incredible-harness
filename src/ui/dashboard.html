@@ -4634,6 +4634,9 @@
           <button class="tb-iconbtn code-only-tool" id="openPreviewBtn" title="Built-In Browser" aria-label="Browser">
             <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
           </button>
+          <button class="tb-iconbtn code-only-tool" id="openTargetAuditBtn" title="Target Audit Workbench (Endpoints, Headers, AuthZ &amp; Replay)" aria-label="Target Audit Workbench">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="11" r="2.5"/></svg>
+          </button>
           <button class="tb-iconbtn" id="openActivityBtn" title="Activity panel" aria-label="Activity panel">
             <svg class="ic" viewBox="0 0 24 24"><circle cx="5" cy="6" r="1.2"/><circle cx="5" cy="12" r="1.2"/><circle cx="5" cy="18" r="1.2"/><path d="M9.5 6H20M9.5 12H20M9.5 18H20"/></svg>
             <span class="acount" id="activityBadge" hidden>0</span>
@@ -5016,6 +5019,7 @@
                 <button data-dp="artifact">Artifacts</button>
                 <button data-dp="terminal">Terminal</button>
                 <button data-dp="preview">Browser</button>
+                <button data-dp="target">Target Audit</button>
               </div>
               <button class="ic-btn" id="closeDrawerBtn">×</button>
             </div>
@@ -5186,6 +5190,121 @@
                 </div>
               </div>
               <div id="journalTimelineList" style="flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:9px"></div>
+            </div>
+
+            <!-- Pane 7: Web Target Audit Workbench (Scope-Gated, Non-Destructive, Secrets Redacted) -->
+            <div class="dpane" id="dp-target">
+              <div style="padding:9px 10px;border-bottom:1px solid var(--border);background:var(--surface);display:flex;flex-direction:column;gap:6px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+                  <strong style="font-size:12px">Web Target Audit Workbench</strong>
+                  <div style="display:flex;gap:5px;align-items:center">
+                    <span class="tag green" style="font-size:10px" title="Non-destructive QA inspection; secrets redacted in saved reports">Non-Destructive · Redacted</span>
+                    <a class="btn" href="/api/target-audit/report.md" download="lightcode4-target-audit-report.md" style="padding:2px 8px;font-size:10.5px;text-decoration:none">Export .md</a>
+                  </div>
+                </div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap">
+                  <input class="inp mono" id="taTargetUrl" placeholder="http://127.0.0.1:3000" style="flex:1;min-width:170px;padding:4px 8px;font-size:11px" title="Base URL of your local or authorized staging app" />
+                  <input class="inp mono" id="taScopeHosts" placeholder="127.0.0.1, localhost" style="width:155px;padding:4px 8px;font-size:11px" title="Authorized host allowlist" />
+                  <button type="button" class="btn primary" style="padding:3px 9px;font-size:11px" onclick="saveTargetAuditScope()">Set Target</button>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+                  <div class="seg" id="taSubTabs" style="overflow-x:auto">
+                    <button type="button" class="active" data-tatab="endpoints">Endpoints</button>
+                    <button type="button" data-tatab="inspector">Inspector</button>
+                    <button type="button" data-tatab="authz">AuthZ</button>
+                    <button type="button" data-tatab="headers">Headers &amp; Stack</button>
+                    <button type="button" data-tatab="reflection">Input → Sink</button>
+                    <button type="button" data-tatab="evidence">Evidence</button>
+                  </div>
+                  <span id="taStatusMsg" style="font-family:var(--mono);font-size:10px;color:var(--text-3)"></span>
+                </div>
+              </div>
+
+              <div style="flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:9px">
+                <!-- Sub-tab 1: Code + Live Endpoint Inventory -->
+                <div id="ta-pane-endpoints">
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+                    <input class="inp mono" id="taEpSessionHdr" placeholder="Optional session header (e.g. Authorization: Bearer ...)" style="flex:1;min-width:170px;padding:4px 8px;font-size:11px" />
+                    <input class="inp mono" id="taEpExtraPaths" placeholder="Extra paths (/api/admin, /api/users)" style="width:170px;padding:4px 8px;font-size:11px" />
+                    <button type="button" class="btn primary" id="taRunEpBtn" style="padding:4px 10px;font-size:11px" onclick="runTargetEndpoints()">Scan Endpoints</button>
+                  </div>
+                  <div id="taEpSummary" style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-bottom:6px">Extracts routes from workspace code and probes them non-destructively against your allowlisted target.</div>
+                  <div class="pv-list" id="taEpList"></div>
+                </div>
+
+                <!-- Sub-tab 2: Request Replay & Side-by-Side Before/After Inspector -->
+                <div id="ta-pane-inspector" style="display:none">
+                  <div style="display:flex;gap:5px;margin-bottom:6px;flex-wrap:wrap">
+                    <select class="inp" id="taReqMethod" style="width:auto;padding:4px 7px;font-size:11px">
+                      <option>GET</option><option>HEAD</option><option>OPTIONS</option><option>POST</option><option>PUT</option><option>PATCH</option>
+                    </select>
+                    <input class="inp mono" id="taReqPath" value="/api/health" placeholder="/api/endpoint?foo=bar" style="flex:1;min-width:150px;padding:4px 8px;font-size:11px" />
+                  </div>
+                  <textarea class="inp mono" id="taReqHeaders" rows="2" placeholder='{"Accept": "application/json"}' style="width:100%;padding:5px 8px;font-size:11px;margin-bottom:5px"></textarea>
+                  <textarea class="inp mono" id="taReqBody" rows="2" placeholder="Optional JSON request body (for POST/PUT/PATCH)" style="width:100%;padding:5px 8px;font-size:11px;margin-bottom:6px"></textarea>
+                  <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px">
+                    <button type="button" class="btn primary" style="padding:4px 10px;font-size:11px" onclick="sendTargetInspectorReq('before', false)">Send as Before</button>
+                    <button type="button" class="btn" style="padding:4px 10px;font-size:11px" onclick="sendTargetInspectorReq('after', false)">Send as After</button>
+                    <button type="button" class="btn" style="padding:4px 10px;font-size:11px" onclick="sendTargetInspectorReq('after', true)" title="Save redacted snapshot to Evidence">Send &amp; Save Evidence</button>
+                  </div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                    <div class="card" style="padding:8px">
+                      <div style="font-size:11px;font-weight:600;margin-bottom:4px">Before <span id="taBeforeMeta" style="font-family:var(--mono);font-weight:400;color:var(--text-3)"></span></div>
+                      <pre class="diff-box" id="taBeforeBody" style="margin:0;max-height:220px;font-size:10.5px">Send a baseline request…</pre>
+                    </div>
+                    <div class="card" style="padding:8px">
+                      <div style="font-size:11px;font-weight:600;margin-bottom:4px">After <span id="taAfterMeta" style="font-family:var(--mono);font-weight:400;color:var(--text-3)"></span></div>
+                      <pre class="diff-box" id="taAfterBody" style="margin:0;max-height:220px;font-size:10.5px">Modify headers/cookies and replay to compare…</pre>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Sub-tab 3: AuthZ / Access-Control Matrix (Vertical & Horizontal) -->
+                <div id="ta-pane-authz" style="display:none">
+                  <div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Compare non-destructive GET responses across Anonymous, User A, Peer User B, and Admin contexts to verify vertical &amp; horizontal access control.</div>
+                  <textarea class="inp mono" id="taAuthzPaths" rows="3" placeholder="/api/health&#10;/api/admin&#10;/api/users/1" style="width:100%;padding:5px 8px;font-size:11px;margin-bottom:6px">/api/health
+/api/admin
+/api/users/1</textarea>
+                  <div style="display:grid;grid-template-columns:1fr;gap:5px;margin-bottom:7px">
+                    <input class="inp mono" id="taAuthzUserA" placeholder="User A header (e.g. Authorization: Bearer userA-token)" style="padding:4px 8px;font-size:11px" />
+                    <input class="inp mono" id="taAuthzUserB" placeholder="Peer User B header (optional — checks horizontal IDOR/BOLA)" style="padding:4px 8px;font-size:11px" />
+                    <input class="inp mono" id="taAuthzAdmin" placeholder="Admin header (optional — checks vertical RBAC)" style="padding:4px 8px;font-size:11px" />
+                  </div>
+                  <button type="button" class="btn primary" id="taRunAuthzBtn" style="padding:4px 11px;font-size:11px;margin-bottom:8px" onclick="runTargetAuthzMatrix()">Run Access-Control Matrix</button>
+                  <div class="pv-list" id="taAuthzList"></div>
+                </div>
+
+                <!-- Sub-tab 4: Security Headers, Cookies & Passive Tech-Stack Exposure -->
+                <div id="ta-pane-headers" style="display:none">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px">
+                    <span id="taHdrScore" style="font-family:var(--mono);font-size:12px;font-weight:600">Header &amp; Cookie Audit</span>
+                    <button type="button" class="btn primary" id="taRunHdrBtn" style="padding:4px 10px;font-size:11px" onclick="runTargetHeadersAudit()">Audit Headers &amp; Cookies</button>
+                  </div>
+                  <div class="pv-list" id="taHdrList" style="margin-bottom:10px"></div>
+                  <div class="sec-lbl" style="margin-top:4px">Cookies &amp; Tech-Stack Signals</div>
+                  <div class="pv-list" id="taCookieStackList"></div>
+                </div>
+
+                <!-- Sub-tab 5: Static Input Sources & Reflection / Sink Map -->
+                <div id="ta-pane-reflection" style="display:none">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px">
+                    <span id="taRefMeta" style="font-size:11px;color:var(--text-3)">Maps code input entry points to DOM, response, SQL, and shell sinks.</span>
+                    <button type="button" class="btn primary" id="taRunRefBtn" style="padding:4px 10px;font-size:11px" onclick="runTargetReflectionMap()">Map Inputs → Sinks</button>
+                  </div>
+                  <div class="pv-list" id="taRefList"></div>
+                </div>
+
+                <!-- Sub-tab 6: Redacted Evidence & Linked Cyber Suites -->
+                <div id="ta-pane-evidence" style="display:none">
+                  <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px">
+                    <button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="switchView('security');document.querySelector('#secTabs button[data-stab=sca]')?.click()">Dependency / SCA ↗</button>
+                    <button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="switchView('security');document.querySelector('#secTabs button[data-stab=deep-secrets]')?.click()">Secret History ↗</button>
+                    <button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="switchView('security');document.querySelector('#secTabs button[data-stab=llm-suite]')?.click()">LLM Guardrails ↗</button>
+                    <button type="button" class="btn" style="padding:3px 9px;font-size:11px;margin-left:auto" onclick="clearTargetSnapshots()">Clear</button>
+                  </div>
+                  <div class="pv-list" id="taEvidenceList"></div>
+                </div>
+              </div>
             </div>
           </aside>
         </div>
@@ -6009,6 +6128,7 @@
               </label>
               <a class="btn" id="exportSecReportBtn" href="/api/security/report.md" download="security-review-report.md" style="text-decoration:none">Export .md</a>
               <a class="btn" id="exportSecSarifBtn" href="/api/security/report.sarif" download="lightcode4-security.sarif.json" style="text-decoration:none" title="Export SARIF 2.1.0 for CI / GitHub Code Scanning">Export SARIF</a>
+              <button class="btn" type="button" onclick="switchView('chat');openDrawer('target')" title="Open Web Target Audit Workbench alongside Browser &amp; Terminal">Target Audit ↗</button>
               <button class="btn" id="saveSecBaselineBtn" type="button" onclick="saveSecurityBaseline()" title="Save current findings as baseline so future scans highlight new vs resolved">Save Baseline</button>
               <button class="btn primary" id="runSecAuditBtn" type="button">Run Audit</button>
             </div>
@@ -6117,7 +6237,19 @@
               </div>
             </div>
 
-            <div class="sec-lbl">Data-Flow Diagram (Input → Routes → Auth → Sensitive Sinks)</div>
+            <div class="sec-lbl">3 Perimeter Layers (External/Network · Application/API · Supply Chain/3rd-Party)</div>
+            <div class="grid" id="secPerimeterGrid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-bottom:14px"></div>
+
+            <div class="sec-lbl">Attack Surface Matrix (Threat Modeling View)</div>
+            <div class="card" id="secMatrixTableWrap" style="padding:0;overflow-x:auto;margin-bottom:14px">
+              <div style="padding:10px 12px;font-size:12px;color:var(--text-3)">Click <strong>Generate Map &amp; STRIDE</strong> to populate the 5-layer threat modeling matrix.</div>
+            </div>
+
+            <div class="sec-lbl">4-Step Defensive Mapping Workflow &amp; Risk-Prioritized Queue</div>
+            <div class="grid" id="secWorkflowGrid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:10px"></div>
+            <div class="pv-list" id="secRiskQueueList" style="margin-bottom:14px"></div>
+
+            <div class="sec-lbl">Architecture &amp; Trust-Boundary Data Flow</div>
             <pre class="diff-box" id="secSurfaceFlow" style="margin-bottom:14px;white-space:pre-wrap">Click "Generate Map &amp; STRIDE" to derive the code map.</pre>
 
             <div class="sec-lbl">Generated STRIDE Threat Model</div>
@@ -8514,7 +8646,7 @@ function openDrawer(pane) {
   activeDrawerPane = pane;
   const d = document.getElementById("rightDrawer");
   d.classList.add("open");
-  d.classList.toggle("wide", pane === "preview" || pane === "terminal" || pane === "artifact");
+  d.classList.toggle("wide", pane === "preview" || pane === "terminal" || pane === "artifact" || pane === "target");
   document.querySelectorAll("[data-dp]").forEach(b => b.classList.toggle("active", b.dataset.dp === pane));
   document.querySelectorAll(".dpane").forEach(p => p.classList.toggle("active", p.id === "dp-" + pane));
   document.getElementById("openFilesBtn").classList.toggle("active", pane === "files");
@@ -8522,17 +8654,19 @@ function openDrawer(pane) {
   document.getElementById("openArtifactBtn").classList.toggle("active", pane === "artifact");
   document.getElementById("openTerminalBtn").classList.toggle("active", pane === "terminal");
   document.getElementById("openPreviewBtn").classList.toggle("active", pane === "preview");
+  document.getElementById("openTargetAuditBtn")?.classList.toggle("active", pane === "target");
   if (pane === "files" && state.files.length === 0) loadFiles();
   if (pane === "journal") loadChangeJournal();
   if (pane === "activity") { connectActivityStream(); renderActivityFeed(); }
   if (pane === "artifact") loadSavedArtifactsPanel();
   if (pane === "terminal") { connectLiveTerminal(); loadBgJobs(); setTimeout(() => { fitXterm(); xtermInst?.focus(); }, 160); }
   if (pane === "preview") connectBrowserStream();
+  if (pane === "target") loadTargetAuditState();
 }
 function closeDrawer() {
   activeDrawerPane = null;
   document.getElementById("rightDrawer").classList.remove("open", "wide");
-  ["openFilesBtn","openActivityBtn","openArtifactBtn","openTerminalBtn","openPreviewBtn"].forEach(id =>
+  ["openFilesBtn","openActivityBtn","openArtifactBtn","openTerminalBtn","openPreviewBtn","openTargetAuditBtn"].forEach(id =>
     document.getElementById(id)?.classList.remove("active"),
   );
 }
@@ -8549,6 +8683,7 @@ document.getElementById("openActivityBtn").onclick = () => toggleDrawer("activit
 document.getElementById("openArtifactBtn").onclick = () => toggleDrawer("artifact");
 document.getElementById("openTerminalBtn").onclick = () => toggleDrawer("terminal");
 document.getElementById("openPreviewBtn").onclick = () => toggleDrawer("preview");
+document.getElementById("openTargetAuditBtn")?.addEventListener("click", () => toggleDrawer("target"));
 document.getElementById("helpBg").onclick = e => {
   if (e.target.id === "helpBg") e.target.classList.remove("open");
 };
@@ -17164,6 +17299,7 @@ const palCmds = [
   { l: "Open Activity Panel (Steps & Checks)", k: "⌘⇧A", run: () => { switchView("chat"); openDrawer("activity"); } },
   { l: "Open Real xterm.js Terminal", k: "⌘J", run: () => { switchView("chat"); openDrawer("terminal"); } },
   { l: "Open Playwright Browser & Preview", k: "V", run: () => { switchView("chat"); openDrawer("preview"); } },
+  { l: "Open Web Target Audit Workbench", k: "T", run: () => { switchView("chat"); openDrawer("target"); } },
   { l: "Open Files & RAG Drawer", k: "F", run: () => { switchView("chat"); openDrawer("files"); } },
   { l: "Open Cost, Cache & Undo Inspector", k: "I", run: () => { switchView("chat"); openDrawer("inspector"); } },
   { l: "Switch to Plan Mode", k: "P", run: () => { switchView("chat"); document.getElementById("approvalMode").value = "plan"; } },
@@ -18226,6 +18362,77 @@ window.loadSecAttackSurface = async () => {
     const d = await fetch("/api/security/attack-surface").then(r => r.json());
     const flowEl = document.getElementById("secSurfaceFlow");
     if (flowEl) flowEl.textContent = d.mermaidFlow || "";
+
+    // 3 Perimeters
+    const perimEl = document.getElementById("secPerimeterGrid");
+    if (perimEl && d.perimeters) {
+      const cards = [
+        { title: "External & Network Perimeter", items: d.perimeters.externalNetwork || [], desc: "Containers, IaC, cloud buckets, bind hosts & ingress." },
+        { title: "Application & API Layer", items: d.perimeters.applicationApi || [], desc: "HTTP routes, input sources, auth guards & handlers." },
+        { title: "Supply Chain & 3rd-Party Integrations", items: d.perimeters.supplyChainThirdParty || [], desc: "Manifests, CI workflows, external APIs & connectors." },
+      ];
+      perimEl.innerHTML = cards.map(c =>
+        '<div class="card" style="padding:11px;display:flex;flex-direction:column;gap:5px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:12px">' + esc(c.title) + '</strong><span class="cap-badge info">' + c.items.length + '</span></div>' +
+          '<div style="font-size:11px;color:var(--text-3)">' + esc(c.desc) + '</div>' +
+          '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-2);margin-top:2px">' + (c.items.slice(0, 4).map(x => esc(x.label)).join(" · ") || "None detected") + '</div>' +
+        '</div>'
+      ).join("");
+    }
+
+    // 5-Layer Attack Surface Matrix (Threat Modeling View)
+    const matEl = document.getElementById("secMatrixTableWrap");
+    if (matEl && Array.isArray(d.matrix)) {
+      matEl.innerHTML =
+        '<table style="width:100%;border-collapse:collapse;font-size:11.5px">' +
+          '<thead><tr style="border-bottom:1px solid var(--border);background:var(--surface);text-align:left">' +
+            '<th style="padding:8px 10px">Surface Layer</th>' +
+            '<th style="padding:8px 10px">Key Assets Cataloged</th>' +
+            '<th style="padding:8px 10px">Top Threat Vectors</th>' +
+            '<th style="padding:8px 10px">Exposure × Impact</th>' +
+            '<th style="padding:8px 10px">Priority</th>' +
+          '</tr></thead><tbody>' +
+          d.matrix.map(r => {
+            const pCls = r.priority === "Critical" || r.priority === "High" ? "bad" : r.priority === "Medium" ? "warn" : "ok";
+            return '<tr style="border-bottom:1px solid var(--border)">' +
+              '<td style="padding:8px 10px;font-weight:600;white-space:nowrap">' + esc(r.layer) + ' <span class="cap-badge" style="font-size:10px">' + r.catalogedCount + '</span></td>' +
+              '<td style="padding:8px 10px"><div>' + esc(r.keyAssets) + '</div>' +
+                (r.sampleAssets?.length ? '<div style="font-family:var(--mono);font-size:10px;color:var(--accent);margin-top:2px">' + esc(r.sampleAssets.join(" · ")) + '</div>' : '') +
+              '</td>' +
+              '<td style="padding:8px 10px;color:var(--text-2)">' + esc(r.topThreatVectors) + '</td>' +
+              '<td style="padding:8px 10px;font-family:var(--mono);font-size:10.5px;white-space:nowrap">' + esc(r.accessibility) + ' × ' + esc(r.impact) + '</td>' +
+              '<td style="padding:8px 10px"><span class="cap-badge ' + pCls + '">' + esc(r.priority) + '</span></td>' +
+            '</tr>';
+          }).join("") +
+        '</tbody></table>';
+    }
+
+    // 4-Step Mapping Workflow
+    const wfEl = document.getElementById("secWorkflowGrid");
+    if (wfEl && Array.isArray(d.workflow)) {
+      wfEl.innerHTML = d.workflow.map(w => {
+        const onclick = w.actionTab === "target-workbench"
+          ? "switchView('chat');openDrawer('target')"
+          : ("document.querySelector('#secTabs button[data-stab=" + jarg(w.actionTab) + "]')?.click()");
+        return '<div class="card" style="padding:10px;display:flex;flex-direction:column;justify-content:space-between;gap:6px">' +
+          '<div><div style="font-size:11.5px;font-weight:600">' + w.step + '. ' + esc(w.title) + '</div>' +
+          '<div style="font-size:11px;color:var(--text-3);margin-top:3px">' + esc(w.detail) + '</div></div>' +
+          '<div><button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="' + onclick + '">Open Step →</button></div>' +
+        '</div>';
+      }).join("");
+    }
+
+    // Risk-Prioritized Queue
+    const rqEl = document.getElementById("secRiskQueueList");
+    if (rqEl && Array.isArray(d.riskQueue)) {
+      rqEl.innerHTML = d.riskQueue.map(q =>
+        '<div class="lm-row">' +
+          '<div style="min-width:0;flex:1"><strong style="font-size:12px">#' + q.rank + ' · ' + esc(q.surface) + '</strong>' +
+          '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(q.reason) + '</div></div>' +
+          '<span class="cap-badge ' + (q.score >= 8 ? "bad" : q.score >= 6 ? "warn" : "info") + '">Risk ' + q.score + '/10</span>' +
+        '</div>'
+      ).join("");
+    }
     const strideEl = document.getElementById("secStrideList");
     if (strideEl) {
       strideEl.innerHTML = (d.stride || []).map(s =>
@@ -18344,6 +18551,268 @@ window.askSecReviewFinding = (summary, autoWrite) => {
       : ("Inspect " + summary + " and recommend a safe defensive code patch.");
     inp.focus();
   }
+};
+
+/* ── Web Target Audit Workbench (Right Drawer Pane alongside Terminal & Browser) ── */
+const TA_PANES = ["endpoints", "inspector", "authz", "headers", "reflection", "evidence"];
+document.querySelectorAll("#taSubTabs button").forEach(btn => {
+  btn.onclick = () => {
+    const t = btn.dataset.tatab;
+    document.querySelectorAll("#taSubTabs button").forEach(b => b.classList.toggle("active", b === btn));
+    for (const p of TA_PANES) {
+      const el = document.getElementById("ta-pane-" + p);
+      if (el) el.style.display = p === t ? "block" : "none";
+    }
+    if (t === "evidence") loadTargetAuditState();
+  };
+});
+
+function parseSingleHeaderLine(line) {
+  const s = (line || "").trim();
+  const idx = s.indexOf(":");
+  if (idx <= 0) return {};
+  return { [s.slice(0, idx).trim()]: s.slice(idx + 1).trim() };
+}
+
+function setTaStatus(msg, isErr) {
+  const el = document.getElementById("taStatusMsg");
+  if (!el) return;
+  el.style.color = isErr ? "var(--red)" : "var(--green)";
+  el.textContent = msg;
+}
+
+async function loadTargetAuditState() {
+  const d = await fetch("/api/target-audit/state").then(r => r.json()).catch(() => null);
+  if (!d) return;
+  const u = document.getElementById("taTargetUrl");
+  const s = document.getElementById("taScopeHosts");
+  if (u && !u.value.trim()) u.value = d.targetBaseUrl || window.location.origin;
+  if (s) s.value = (d.allowedHosts || ["127.0.0.1", "localhost"]).join(", ");
+  const evEl = document.getElementById("taEvidenceList");
+  if (evEl) {
+    const snaps = d.snapshots || [];
+    evEl.innerHTML = snaps.length
+      ? snaps.map(sn =>
+          '<div class="lm-card">' +
+            '<div class="lm-card-top">' +
+              '<div class="lm-card-title"><span class="cap-badge info">' + esc(sn.method) + '</span><span>' + esc(sn.label) + '</span></div>' +
+              '<span class="tag ' + (sn.status < 300 ? 'green' : sn.status >= 400 ? 'amber' : '') + '">HTTP ' + sn.status + ' · ' + sn.latencyMs + 'ms</span>' +
+            '</div>' +
+            '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">' + esc(sn.url) + ' · ' + sn.bodyBytes + 'B · sha256:' + esc(sn.bodyHash) + '</div>' +
+            '<pre class="diff-box" style="margin:0;max-height:95px;font-size:10.5px">' + esc((sn.bodyPreview || "").slice(0, 350)) + '</pre>' +
+          '</div>'
+        ).join("")
+      : '<div class="lm-row" style="color:var(--text-3);font-size:12px">No saved snapshots yet. Use <strong>Send &amp; Save Evidence</strong> in the Inspector tab (secrets are automatically redacted).</div>';
+  }
+}
+window.loadTargetAuditState = loadTargetAuditState;
+
+window.saveTargetAuditScope = async () => {
+  const targetBaseUrl = (document.getElementById("taTargetUrl")?.value || "").trim() || window.location.origin;
+  const rawHosts = document.getElementById("taScopeHosts")?.value || "";
+  const allowedHosts = rawHosts.split(/[,\s]+/).map(x => x.trim()).filter(Boolean);
+  try {
+    const host = new URL(targetBaseUrl).hostname.toLowerCase();
+    if (host && !allowedHosts.includes(host)) allowedHosts.push(host);
+  } catch {}
+  const r = await fetch("/api/target-audit/target", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ targetBaseUrl, allowedHosts }),
+  }).then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
+  if (r.ok) {
+    const s = document.getElementById("taScopeHosts");
+    if (s) s.value = (r.allowedHosts || []).join(", ");
+    setTaStatus("Target & scope saved (" + (r.allowedHosts || []).length + " hosts)", false);
+  } else {
+    setTaStatus(r.error || "Save failed", true);
+  }
+};
+
+window.inspectEndpointInTa = (routePath) => {
+  const inp = document.getElementById("taReqPath");
+  if (inp) inp.value = routePath;
+  document.querySelector('#taSubTabs button[data-tatab="inspector"]')?.click();
+};
+
+window.runTargetEndpoints = async () => {
+  const btn = document.getElementById("taRunEpBtn");
+  const sum = document.getElementById("taEpSummary");
+  const listEl = document.getElementById("taEpList");
+  const targetBaseUrl = (document.getElementById("taTargetUrl")?.value || "").trim() || window.location.origin;
+  const sessionHeaders = parseSingleHeaderLine(document.getElementById("taEpSessionHdr")?.value || "");
+  const extraPaths = (document.getElementById("taEpExtraPaths")?.value || "").split(/[,\s]+/).map(x => x.trim()).filter(Boolean);
+  if (btn) { btn.disabled = true; btn.textContent = "Probing…"; }
+  try {
+    const r = await fetch("/api/target-audit/endpoints", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetBaseUrl, sessionHeaders, extraPaths }),
+    }).then(x => x.json());
+    if (!r.ok) { setTaStatus(r.error || "Blocked by scope", true); return; }
+    setTaStatus("Probed " + r.totalProbed + " endpoints", false);
+    if (sum) {
+      sum.innerHTML = 'Public: <strong>' + r.counts.public + '</strong> · Protected: <strong>' + r.counts.protected + '</strong> · <span style="color:var(--red)">Review: <strong>' + r.counts.needs_review + '</strong></span> · Other: ' + r.counts.other;
+    }
+    if (listEl) {
+      listEl.innerHTML = (r.endpoints || []).map(ep => {
+        const badgeCls = ep.group === "needs_review" ? "bad" : ep.group === "protected" ? "ok" : ep.group === "public" ? "info" : "";
+        return '<div class="lm-row">' +
+          '<div style="min-width:0;flex:1">' +
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+              '<span class="cap-badge ' + badgeCls + '">' + esc(ep.group.replace("_", " ")) + '</span>' +
+              '<strong style="font-family:var(--mono);font-size:11.5px">' + esc(ep.method + " " + ep.path) + '</strong>' +
+              '<span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">unauth=' + (ep.unauthStatus ?? "err") + (ep.authStatus !== null ? (' · auth=' + ep.authStatus) : '') + ' · ' + ep.latencyMs + 'ms</span>' +
+            '</div>' +
+            (ep.flagReason ? '<div style="font-size:11px;color:var(--red);margin-top:2px">⚠ ' + esc(ep.flagReason) + '</div>' : '') +
+            (ep.sourceFile ? '<div style="font-family:var(--mono);font-size:10px;color:var(--text-3)">' + esc(ep.sourceFile) + ':' + ep.sourceLine + '</div>' : '') +
+          '</div>' +
+          '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="inspectEndpointInTa(' + jarg(ep.path) + ')">Replay</button>' +
+        '</div>';
+      }).join("");
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Scan Endpoints"; }
+  }
+};
+
+window.sendTargetInspectorReq = async (slot, saveSnapshot) => {
+  const base = ((document.getElementById("taTargetUrl")?.value || "").trim() || window.location.origin).replace(/\/+$/, "");
+  const rawPath = (document.getElementById("taReqPath")?.value || "/").trim();
+  const fullUrl = /^https?:\/\//i.test(rawPath) ? rawPath : (base + (rawPath.startsWith("/") ? rawPath : "/" + rawPath));
+  const method = document.getElementById("taReqMethod")?.value || "GET";
+  let headers = {};
+  const hdrRaw = (document.getElementById("taReqHeaders")?.value || "").trim();
+  if (hdrRaw) {
+    try { headers = JSON.parse(hdrRaw); } catch { headers = parseSingleHeaderLine(hdrRaw); }
+  }
+  const body = document.getElementById("taReqBody")?.value || "";
+  const r = await fetch("/api/target-audit/request", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url: fullUrl, method, headers, body: body || undefined, label: slot.toUpperCase() + " " + method + " " + rawPath, saveSnapshot }),
+  }).then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
+  if (!r.ok || !r.snapshot) { setTaStatus(r.error || "Request blocked", true); return; }
+  const sn = r.snapshot;
+  const metaEl = document.getElementById(slot === "before" ? "taBeforeMeta" : "taAfterMeta");
+  const bodyEl = document.getElementById(slot === "before" ? "taBeforeBody" : "taAfterBody");
+  if (metaEl) metaEl.textContent = "HTTP " + sn.status + " · " + sn.latencyMs + "ms · " + sn.bodyBytes + "B";
+  if (bodyEl) {
+    const hdrLines = Object.entries(sn.responseHeaders || {}).slice(0, 10).map(([k, v]) => k + ": " + v).join("\n");
+    bodyEl.textContent = hdrLines + "\n\n" + (sn.bodyPreview || "(empty body)");
+  }
+  setTaStatus((saveSnapshot ? "Saved redacted snapshot · " : "") + "HTTP " + sn.status + " (" + sn.latencyMs + "ms)", false);
+  if (saveSnapshot) loadTargetAuditState();
+};
+
+window.runTargetAuthzMatrix = async () => {
+  const btn = document.getElementById("taRunAuthzBtn");
+  const listEl = document.getElementById("taAuthzList");
+  const targetBaseUrl = (document.getElementById("taTargetUrl")?.value || "").trim() || window.location.origin;
+  const paths = (document.getElementById("taAuthzPaths")?.value || "").split("\n").map(x => x.trim()).filter(Boolean);
+  if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
+  try {
+    const r = await fetch("/api/target-audit/authz", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetBaseUrl,
+        paths,
+        userAHeaders: parseSingleHeaderLine(document.getElementById("taAuthzUserA")?.value || ""),
+        userBHeaders: parseSingleHeaderLine(document.getElementById("taAuthzUserB")?.value || ""),
+        adminHeaders: parseSingleHeaderLine(document.getElementById("taAuthzAdmin")?.value || ""),
+      }),
+    }).then(x => x.json());
+    if (!r.ok) { setTaStatus(r.error || "Blocked by scope", true); return; }
+    setTaStatus("Checked " + (r.rows?.length || 0) + " paths", false);
+    if (listEl) {
+      listEl.innerHTML = (r.rows || []).map(row =>
+        '<div class="lm-card">' +
+          '<div class="lm-card-top">' +
+            '<strong style="font-family:var(--mono);font-size:11.5px">' + esc(row.path) + '</strong>' +
+            '<div style="display:flex;gap:4px">' +
+              (row.verticalRisk !== "na" ? '<span class="cap-badge ' + (row.verticalRisk === "flag" ? "bad" : "ok") + '">Vertical: ' + esc(row.verticalRisk) + '</span>' : '') +
+              (row.horizontalRisk !== "na" ? '<span class="cap-badge ' + (row.horizontalRisk === "flag" ? "bad" : "ok") + '">Horizontal: ' + esc(row.horizontalRisk) + '</span>' : '') +
+            '</div>' +
+          '</div>' +
+          '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">Anon=' + (row.anonStatus ?? "—") + ' · UserA=' + (row.userAStatus ?? "—") + ' · UserB=' + (row.userBStatus ?? "—") + ' · Admin=' + (row.adminStatus ?? "—") + '</div>' +
+          '<div style="font-size:11px;color:var(--text-2)">' + esc(row.note) + '</div>' +
+        '</div>'
+      ).join("");
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Run Access-Control Matrix"; }
+  }
+};
+
+window.runTargetHeadersAudit = async () => {
+  const btn = document.getElementById("taRunHdrBtn");
+  const scoreEl = document.getElementById("taHdrScore");
+  const hdrEl = document.getElementById("taHdrList");
+  const csEl = document.getElementById("taCookieStackList");
+  const targetUrl = (document.getElementById("taTargetUrl")?.value || "").trim() || window.location.origin;
+  if (btn) { btn.disabled = true; btn.textContent = "Auditing…"; }
+  try {
+    const r = await fetch("/api/target-audit/headers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetUrl }),
+    }).then(x => x.json());
+    if (!r.ok || !r.report) { setTaStatus(r.error || "Blocked by scope", true); return; }
+    const rep = r.report;
+    if (scoreEl) scoreEl.textContent = "Header Score: " + rep.score + "/100 (HTTP " + rep.status + " · " + rep.latencyMs + "ms)";
+    if (hdrEl) {
+      hdrEl.innerHTML = (rep.headers || []).map(h =>
+        '<div class="lm-row">' +
+          '<div style="min-width:0;flex:1"><strong style="font-family:var(--mono);font-size:11.5px">' + esc(h.header) + '</strong>' +
+          '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(h.present ? h.value : "missing") + ' — ' + esc(h.recommendation) + '</div></div>' +
+          '<span class="cap-badge ' + (h.status === "pass" ? "ok" : h.status === "warn" ? "warn" : "bad") + '">' + esc(h.status.toUpperCase()) + '</span>' +
+        '</div>'
+      ).join("");
+    }
+    if (csEl) {
+      const ckHtml = (rep.cookies || []).map(c =>
+        '<div class="lm-row"><div><strong style="font-family:var(--mono);font-size:11.5px">Cookie: ' + esc(c.name) + '</strong><div style="font-size:11px;color:var(--text-3)">HttpOnly=' + c.httpOnly + ' · Secure=' + c.secure + ' · SameSite=' + esc(c.sameSite) + (c.issues.length ? (' · ⚠ ' + esc(c.issues.join(", "))) : '') + '</div></div></div>'
+      ).join("");
+      const stHtml = (rep.techStack || []).map(t =>
+        '<div class="lm-row"><div><strong style="font-family:var(--mono);font-size:11.5px">' + esc(t.signal + ": " + t.value) + '</strong><div style="font-size:11px;color:var(--text-3)">' + esc(t.note) + '</div></div><span class="cap-badge ' + (t.risk === "medium" ? "warn" : "info") + '">' + esc(t.risk) + '</span></div>'
+      ).join("");
+      csEl.innerHTML = (ckHtml + stHtml) || '<div class="lm-row" style="color:var(--green);font-size:11.5px">✓ No insecure cookies or verbose tech-stack version banners observed.</div>';
+    }
+    setTaStatus("Header score " + rep.score + "/100", false);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Audit Headers & Cookies"; }
+  }
+};
+
+window.runTargetReflectionMap = async () => {
+  const btn = document.getElementById("taRunRefBtn");
+  const meta = document.getElementById("taRefMeta");
+  const listEl = document.getElementById("taRefList");
+  if (btn) { btn.disabled = true; btn.textContent = "Mapping…"; }
+  try {
+    const d = await fetch("/api/target-audit/reflection-map").then(r => r.json());
+    if (meta) meta.textContent = "Scanned " + d.scannedFiles + " files · " + (d.mappings?.length || 0) + " input→sink files";
+    if (listEl) {
+      listEl.innerHTML = (d.mappings || []).length
+        ? d.mappings.map(m =>
+            '<div class="lm-card">' +
+              '<div class="lm-card-top"><strong style="font-family:var(--mono);font-size:11.5px">' + esc(m.file) + '</strong><span class="cap-badge ' + (m.risk === "high" ? "bad" : "warn") + '">' + esc(m.risk.toUpperCase()) + '</span></div>' +
+              '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-2)">Inputs: ' + esc(m.inputs.map(i => i.kind + " (L" + i.line + ")").join(", ")) + '</div>' +
+              '<div style="font-family:var(--mono);font-size:10.5px;color:var(--amber)">Sinks: ' + esc(m.sinks.map(s => s.kind + " (L" + s.line + ")").join(", ")) + '</div>' +
+              '<div style="font-size:11px;color:var(--text-3)">' + esc(m.recommendation) + '</div>' +
+            '</div>'
+          ).join("")
+        : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No direct input-to-risky-sink pairs found in scanned source files.</div>';
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Map Inputs → Sinks"; }
+  }
+};
+
+window.clearTargetSnapshots = async () => {
+  await fetch("/api/target-audit/snapshots", { method: "DELETE" });
+  loadTargetAuditState();
 };
 
 async function loadSecurityAudit() {

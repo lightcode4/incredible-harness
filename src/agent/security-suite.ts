@@ -130,7 +130,41 @@ export interface StrideThreatItem {
   linkedFindingIds: string[];
 }
 
+export interface AttackSurfaceMatrixRow {
+  layer: "Infrastructure" | "Application" | "API & Data" | "Identity" | "Human & Ops";
+  keyAssets: string;
+  catalogedCount: number;
+  sampleAssets: string[];
+  topThreatVectors: string;
+  accessibility: "Unauthenticated" | "Authenticated" | "Internal / Config";
+  impact: "Critical" | "High" | "Medium";
+  priority: "Critical" | "High" | "Medium" | "Low";
+}
+
+export interface RiskPrioritizedSurface {
+  rank: number;
+  surface: string;
+  layer: AttackSurfaceMatrixRow["layer"];
+  accessibility: "Unauthenticated" | "Authenticated";
+  impact: "Critical" | "High" | "Medium";
+  score: number;
+  reason: string;
+}
+
 export interface AttackSurfaceAndThreatModel {
+  perimeters: {
+    externalNetwork: AttackSurfaceItem[];
+    applicationApi: AttackSurfaceItem[];
+    supplyChainThirdParty: AttackSurfaceItem[];
+  };
+  matrix: AttackSurfaceMatrixRow[];
+  riskQueue: RiskPrioritizedSurface[];
+  workflow: Array<{
+    step: number;
+    title: string;
+    detail: string;
+    actionTab: string;
+  }>;
   surfaces: {
     routes: AttackSurfaceItem[];
     authBoundaries: AttackSurfaceItem[];
@@ -1115,12 +1149,16 @@ export async function buildAttackSurfaceAndThreatModel(
   const inputSources: AttackSurfaceItem[] = [];
   const sensitiveSinks: AttackSurfaceItem[] = [];
   const secretExposures: AttackSurfaceItem[] = [];
+  const externalNetwork: AttackSurfaceItem[] = [];
+  const supplyChainThirdParty: AttackSurfaceItem[] = [];
+  const uploaderWsAssets: string[] = [];
+  const opsAdminAssets: string[] = [];
 
   const SKIP = new Set(["node_modules", ".git", "dist", "build", ".harness", ".venv", "venv", "coverage"]);
   let scanned = 0;
 
   const walk = async (dir: string, depth: number): Promise<void> => {
-    if (depth > 5 || scanned >= 180) return;
+    if (depth > 5 || scanned >= 200) return;
     let entries;
     try {
       entries = await readdir(dir, { withFileTypes: true });
@@ -1128,14 +1166,53 @@ export async function buildAttackSurfaceAndThreatModel(
       return;
     }
     for (const e of entries) {
-      if (scanned >= 180) break;
-      if (e.isDirectory()) {
-        if (!SKIP.has(e.name)) await walk(path.join(dir, e.name), depth + 1);
-        continue;
-      }
-      if (!/\.(?:ts|tsx|js|jsx|mjs|py|go|rb)$/.test(e.name.toLowerCase())) continue;
+      if (scanned >= 200) break;
       const full = path.join(dir, e.name);
       const rel = path.relative(root, full);
+      if (e.isDirectory()) {
+        if (!SKIP.has(e.name)) await walk(full, depth + 1);
+        continue;
+      }
+      const lower = e.name.toLowerCase();
+      // Infrastructure & CI/CD files
+      if (
+        lower === "dockerfile" ||
+        lower.startsWith("docker-compose") ||
+        lower.endsWith(".tf") ||
+        lower === "nginx.conf" ||
+        lower === "caddyfile"
+      ) {
+        if (externalNetwork.length < 20) {
+          externalNetwork.push({
+            kind: "route",
+            label: e.name,
+            file: rel,
+            line: 1,
+            detail: "Infrastructure / perimeter definition file",
+          });
+        }
+      }
+      if (
+        rel.includes(".github/workflows/") ||
+        lower === "package.json" ||
+        lower === "requirements.txt" ||
+        lower === "go.mod" ||
+        lower === "cargo.toml" ||
+        lower === "mcp.json"
+      ) {
+        if (supplyChainThirdParty.length < 25) {
+          supplyChainThirdParty.push({
+            kind: "route",
+            label: rel,
+            file: rel,
+            line: 1,
+            detail: rel.includes("workflows") ? "CI/CD workflow definition" : "Dependency / integration manifest",
+          });
+        }
+      }
+
+      if (!/\.(?:ts|tsx|js|jsx|mjs|py|go|rb|ya?ml|tf|json)$/.test(lower)) continue;
+      if (lower === "package-lock.json" || lower === "yarn.lock") continue;
       try {
         const st = await stat(full);
         if (st.size > 400_000) continue;
@@ -1144,6 +1221,37 @@ export async function buildAttackSurfaceAndThreatModel(
         for (let i = 0; i < lines.length; i++) {
           const ln = lines[i]!;
           const lineNo = i + 1;
+
+          // Infrastructure / external perimeter signals (cloud buckets, 0.0.0.0 bind, external webhooks)
+          if (externalNetwork.length < 25) {
+            const infM = ln.match(/(s3:\/\/[^\s"']+|https?:\/\/[a-z0-9.-]+\.(?:amazonaws\.com|r2\.cloudflarestorage\.com|storage\.googleapis\.com)|0\.0\.0\.0:\d+)/i);
+            if (infM) {
+              externalNetwork.push({
+                kind: "route",
+                label: infM[1]!.slice(0, 60),
+                file: rel,
+                line: lineNo,
+                detail: ln.trim().slice(0, 100),
+              });
+            }
+          }
+          // Third-party API / MCP / Webhook integrations
+          if (supplyChainThirdParty.length < 30) {
+            const tpM = ln.match(/https?:\/\/(api\.(?:openai|anthropic|github|stripe|slack)\.com|generativelanguage\.googleapis\.com|openrouter\.ai|hooks\.slack\.com)/i);
+            if (tpM) {
+              supplyChainThirdParty.push({
+                kind: "route",
+                label: tpM[1]!,
+                file: rel,
+                line: lineNo,
+                detail: ln.trim().slice(0, 100),
+              });
+            }
+          }
+          // Uploaders / WebSockets
+          if (uploaderWsAssets.length < 15 && /\b(?:new\s+WebSocket|WebSocketServer|multipart\/form-data|upload|fileChooser)\b/i.test(ln)) {
+            uploaderWsAssets.push(`${rel}:${lineNo}`);
+          }
 
           // Routes
           if (routes.length < 40) {
@@ -1160,13 +1268,16 @@ export async function buildAttackSurfaceAndThreatModel(
                 line: lineNo,
                 detail: ln.trim().slice(0, 100),
               });
+              if (opsAdminAssets.length < 15 && /\/(?:admin|settings|audit|export|config|keys|backup|internal|permissions)/i.test(ep)) {
+                opsAdminAssets.push(`${ep} (${rel}:${lineNo})`);
+              }
             }
           }
-          // Auth boundaries
-          if (authBoundaries.length < 25 && /\b(?:authorization|bearer|verifyToken|requireAuth|jwt\.verify|apiKey|checkPermission|PermissionEngine)\b/i.test(ln)) {
+          // Auth / Identity boundaries
+          if (authBoundaries.length < 25 && /\b(?:authorization|bearer|verifyToken|requireAuth|jwt\.verify|oauth|login|callback|apiKey|checkPermission|PermissionEngine)\b/i.test(ln)) {
             authBoundaries.push({
               kind: "auth_boundary",
-              label: "Auth / Permission Check",
+              label: "Identity / Auth Boundary",
               file: rel,
               line: lineNo,
               detail: ln.trim().slice(0, 100),
@@ -1210,11 +1321,114 @@ export async function buildAttackSurfaceAndThreatModel(
 
   const mermaidFlow = [
     "flowchart LR",
-    `  IN["External / User Inputs (${inputSources.length} entry points)"] --> RT["HTTP & API Routes (${routes.length} endpoints)"]`,
-    `  RT --> AUTH["Auth & Permission Boundaries (${authBoundaries.length} guards)"]`,
-    `  AUTH --> SINK["Sensitive Sinks: Shell / Files / DB (${sensitiveSinks.length} sinks)"]`,
+    `  PERIM["External & Network Perimeter (${externalNetwork.length} assets)"] --> APP["Application & API Layer (${routes.length} routes · ${inputSources.length} inputs)"]`,
+    `  APP --> ID["Identity & Auth Boundaries (${authBoundaries.length} guards)"]`,
+    `  ID --> SINK["Sensitive Sinks: Shell / Files / DB (${sensitiveSinks.length} sinks)"]`,
+    `  APP --> SC["Supply Chain & 3rd-Party (${supplyChainThirdParty.length} integrations)"]`,
     `  SINK --> SEC["Secrets & Credentials (${secretExposures.length} flagged)"]`,
   ].join("\n");
+
+  const matrix: AttackSurfaceMatrixRow[] = [
+    {
+      layer: "Infrastructure",
+      keyAssets: "Cloud buckets, IPs, DNS records, containers, bind hosts",
+      catalogedCount: externalNetwork.length,
+      sampleAssets: externalNetwork.slice(0, 4).map((x) => `${x.label} (${x.file})`),
+      topThreatVectors: "Misconfigurations, Subdomain Takeover, SSRF to metadata service",
+      accessibility: externalNetwork.length > 0 ? "Unauthenticated" : "Internal / Config",
+      impact: "High",
+      priority: externalNetwork.length > 0 ? "High" : "Low",
+    },
+    {
+      layer: "Application",
+      keyAssets: "Web routes, file uploaders, WebSockets, DOM sinks",
+      catalogedCount: routes.length + uploaderWsAssets.length,
+      sampleAssets: [...routes.slice(0, 3).map((r) => r.label), ...uploaderWsAssets.slice(0, 2)],
+      topThreatVectors: "Injection (SQLi, XSS, RCE), Business Logic Flaws",
+      accessibility: "Unauthenticated",
+      impact: sensitiveSinks.length > 0 ? "Critical" : "High",
+      priority: sensitiveSinks.length > 0 ? "Critical" : routes.length > 0 ? "High" : "Medium",
+    },
+    {
+      layer: "API & Data",
+      keyAssets: "REST / GraphQL endpoints, JSON/XML parsers, data exports",
+      catalogedCount: routes.filter((r) => r.label.startsWith("/api")).length || routes.length,
+      sampleAssets: routes.filter((r) => r.label.startsWith("/api")).slice(0, 4).map((r) => r.label),
+      topThreatVectors: "BOLA/IDOR, Mass Assignment, Excessive Data Exposure",
+      accessibility: "Unauthenticated",
+      impact: "High",
+      priority: routes.length > 0 ? "High" : "Medium",
+    },
+    {
+      layer: "Identity",
+      keyAssets: "Login portals, JWTs, OAuth callbacks, API keys & tokens",
+      catalogedCount: authBoundaries.length + secretExposures.length,
+      sampleAssets: [
+        ...authBoundaries.slice(0, 2).map((a) => `${a.file}:${a.line}`),
+        ...secretExposures.slice(0, 2).map((s) => `${s.label} (${s.file})`),
+      ],
+      topThreatVectors: "Credential Stuffing, Token Forgery, Account Takeover (ATO)",
+      accessibility: "Unauthenticated",
+      impact: "Critical",
+      priority: secretExposures.length > 0 ? "Critical" : "High",
+    },
+    {
+      layer: "Human & Ops",
+      keyAssets: "Admin panels, support/audit portals, CI/CD & ops hooks",
+      catalogedCount: opsAdminAssets.length + supplyChainThirdParty.length,
+      sampleAssets: [...opsAdminAssets.slice(0, 3), ...supplyChainThirdParty.slice(0, 2).map((s) => s.label)],
+      topThreatVectors: "Phishing, Social Engineering, Privilege Escalation, Supply-Chain Tampering",
+      accessibility: "Authenticated",
+      impact: "Critical",
+      priority: opsAdminAssets.length > 0 ? "High" : "Medium",
+    },
+  ];
+
+  const riskQueue: RiskPrioritizedSurface[] = matrix
+    .map((row) => {
+      const accScore = row.accessibility === "Unauthenticated" ? 3 : row.accessibility === "Authenticated" ? 2 : 1;
+      const impScore = row.impact === "Critical" ? 3 : row.impact === "High" ? 2 : 1;
+      const countBonus = row.catalogedCount > 0 ? 1 : 0;
+      const score = accScore * impScore + countBonus;
+      return {
+        rank: 0,
+        surface: `${row.layer} (${row.catalogedCount} assets)`,
+        layer: row.layer,
+        accessibility: (row.accessibility === "Unauthenticated" ? "Unauthenticated" : "Authenticated") as "Unauthenticated" | "Authenticated",
+        impact: row.impact,
+        score,
+        reason: `${row.accessibility} access × ${row.impact} impact — ${row.topThreatVectors}`,
+      };
+    })
+    .sort((a, b) => b.score - a.score)
+    .map((item, idx) => ({ ...item, rank: idx + 1 }));
+
+  const workflow = [
+    {
+      step: 1,
+      title: "Passive Code, Config & History Inventory",
+      detail: "Catalog secrets in git history, .env/configs, manifests, CI workflows, and external endpoints without touching target servers.",
+      actionTab: "deep-secrets",
+    },
+    {
+      step: 2,
+      title: "Scope-Gated Endpoint & Header Verification",
+      detail: "Declare your authorized local/staging target, probe discovered routes non-destructively, inspect headers/cookies, and compare AuthZ roles.",
+      actionTab: "target-workbench",
+    },
+    {
+      step: 3,
+      title: "Architecture & Trust-Boundary Mapping",
+      detail: "Trace Client → Perimeter/Routes → Identity/Auth → App/API → Sinks & Supply Chain to expose weak trust boundaries.",
+      actionTab: "surface",
+    },
+    {
+      step: 4,
+      title: "Risk Prioritization (Accessibility × Impact)",
+      detail: "Rank surfaces by unauthenticated exposure and access to PII, secrets, or admin controls; export Markdown/SARIF for remediation.",
+      actionTab: "audit",
+    },
+  ];
 
   const linkByCat = (cats: string[]) =>
     findings.filter((f) => cats.includes(f.category)).map((f) => f.fingerprint).slice(0, 6);
@@ -1271,6 +1485,14 @@ export async function buildAttackSurfaceAndThreatModel(
   ];
 
   return {
+    perimeters: {
+      externalNetwork,
+      applicationApi: [...routes, ...inputSources, ...authBoundaries].slice(0, 40),
+      supplyChainThirdParty,
+    },
+    matrix,
+    riskQueue,
+    workflow,
     surfaces: { routes, authBoundaries, inputSources, sensitiveSinks, secretExposures },
     mermaidFlow,
     stride,

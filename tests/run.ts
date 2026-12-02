@@ -70,6 +70,13 @@ import {
   buildAttackSurfaceAndThreatModel,
   runLlmAppSecuritySuite,
   analyzeLocalBinaryArtifact,
+  TargetAuditStore,
+  runEndpointInventory,
+  executeTargetRequest,
+  runHeaderCookieStackAudit,
+  runAuthzBoundaryMatrix,
+  buildInputReflectionSinkMap,
+  formatTargetAuditMarkdown,
   MissionControlManager,
   MockProvider,
   OllamaProvider,
@@ -3822,10 +3829,14 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(sca.advisories.some((a) => a.packageName.toLowerCase() === "pyyaml")).toBe(true);
           expect(sca.licenseFindings.some((l) => l.license === "AGPL-3.0" && l.risk === "high")).toBe(true);
 
-          // 4. Attack-Surface Map + Generated STRIDE Threat Model
+          // 4. Attack-Surface Map + 3 Perimeters + 5-Layer Threat Matrix + 4-Step Workflow + STRIDE
           const surf = await buildAttackSurfaceAndThreatModel(dir, run2.findings);
           expect(surf.mermaidFlow).toContain("flowchart LR");
           expect(surf.stride.length).toBe(6);
+          expect(surf.matrix.length).toBe(5);
+          expect(surf.workflow.length).toBe(4);
+          expect(surf.riskQueue.length).toBe(5);
+          expect(surf.perimeters.supplyChainThirdParty.length).toBeGreaterThan(0);
           expect(surf.surfaces.inputSources.length).toBeGreaterThan(0);
 
           // 5. Scope Allowlist
@@ -3855,6 +3866,117 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(rea.fileType).toContain("ASAR");
           expect(rea.asarFiles).toContain("index.js");
           expect(rea.asarTotalFiles).toBe(2);
+        },
+      );
+    });
+
+    test("Web Target Audit Workbench: Scope Gate, Endpoint Inventory, Redacted Replay, Headers/Cookies/Stack, AuthZ Matrix & Input-Sink Map", async () => {
+      await withTempWorkspace(
+        {
+          "src/routes.ts": [
+            'export function handle(req: any, res: any) {',
+            '  if (req.url === "/api/admin") return res.end(req.query.msg);',
+            '  if (req.url === "/api/health") return res.end("ok");',
+            '  document.body.innerHTML = req.body.html;',
+            "}",
+          ].join("\n"),
+        },
+        async (dir) => {
+          const fakeFetch: typeof fetch = async (input, init) => {
+            const u = new URL(String(input));
+            const auth = new Headers(init?.headers).get("authorization") || "";
+            if (u.pathname === "/api/admin") {
+              return new Response('{"role":"admin"}', {
+                status: 200,
+                headers: { "x-powered-by": "Express 4.18.2", "set-cookie": "sid=secret_val_123; Path=/" },
+              });
+            }
+            if (u.pathname === "/api/protected") {
+              return new Response("Unauthorized", { status: auth ? 200 : 401 });
+            }
+            if (u.pathname === "/api/users/1") {
+              return new Response('{"user":"alice","email":"alice@local"}', { status: 200 });
+            }
+            return new Response('{"ok":true}', {
+              status: 200,
+              headers: { "x-content-type-options": "nosniff", "x-frame-options": "DENY" },
+            });
+          };
+
+          // 1. Scope enforcement rejects non-allowlisted hosts
+          let blocked = false;
+          try {
+            await executeTargetRequest({
+              workspaceDir: dir,
+              url: "https://external.example.com/api",
+              fetchImpl: fakeFetch,
+            });
+          } catch {
+            blocked = true;
+          }
+          expect(blocked).toBe(true);
+
+          // 2. Endpoint inventory (code + live probe)
+          const inv = await runEndpointInventory({
+            workspaceDir: dir,
+            targetBaseUrl: "http://127.0.0.1:3000",
+            extraPaths: ["/api/protected", "/api/admin"],
+            fetchImpl: fakeFetch,
+          });
+          expect(inv.endpoints.some((e) => e.path === "/api/admin" && e.group === "needs_review")).toBe(true);
+          expect(inv.endpoints.some((e) => e.path === "/api/protected" && e.group === "protected")).toBe(true);
+
+          // 3. Request replay redacts Authorization & Cookie in saved snapshots
+          const snap = await executeTargetRequest({
+            workspaceDir: dir,
+            url: "http://127.0.0.1:3000/api/admin",
+            headers: { Authorization: "Bearer super_secret_token", Cookie: "sid=abc123" },
+            fetchImpl: fakeFetch,
+          });
+          expect(snap.status).toBe(200);
+          expect(snap.requestHeaders.Authorization).toBe("<REDACTED>");
+          expect(snap.requestHeaders.Cookie).toBe("<REDACTED>");
+          expect(snap.responseHeaders["set-cookie"]).toBe("<REDACTED>");
+
+          // 4. Security headers, cookie flags & tech-stack exposure audit
+          const hdrRep = await runHeaderCookieStackAudit({
+            workspaceDir: dir,
+            targetUrl: "http://127.0.0.1:3000/api/admin",
+            fetchImpl: fakeFetch,
+          });
+          expect(hdrRep.headers.some((h) => h.header === "Content-Security-Policy" && h.status === "fail")).toBe(true);
+          expect(hdrRep.cookies[0]?.name).toBe("sid");
+          expect(hdrRep.cookies[0]?.httpOnly).toBe(false);
+          expect(hdrRep.techStack.some((t) => t.signal === "x-powered-by")).toBe(true);
+
+          // 5. AuthZ vertical & horizontal matrix
+          const authz = await runAuthzBoundaryMatrix({
+            workspaceDir: dir,
+            targetBaseUrl: "http://127.0.0.1:3000",
+            paths: ["/api/admin", "/api/users/1"],
+            userAHeaders: { Authorization: "Bearer userA" },
+            userBHeaders: { Authorization: "Bearer userB" },
+            fetchImpl: fakeFetch,
+          });
+          expect(authz.rows.find((r) => r.path === "/api/admin")?.verticalRisk).toBe("flag");
+          expect(authz.rows.find((r) => r.path === "/api/users/1")?.horizontalRisk).toBe("flag");
+
+          // 6. Static Input Sources -> Reflection & Sink Map
+          const refMap = await buildInputReflectionSinkMap(dir);
+          expect(refMap.mappings.length).toBeGreaterThan(0);
+          expect(refMap.mappings[0]?.risk).toBe("high");
+
+          // 7. Evidence persistence & Redacted Markdown report
+          const store = new TargetAuditStore(dir);
+          await store.addSnapshot(snap);
+          const md = formatTargetAuditMarkdown({
+            targetBaseUrl: "http://127.0.0.1:3000",
+            allowedHosts: ["127.0.0.1", "localhost"],
+            snapshots: [snap],
+            headerReport: hdrRep,
+          });
+          expect(md).toContain("Web Target Audit Evidence Report (Redacted)");
+          expect(md).not.toContain("super_secret_token");
         },
       );
     });
