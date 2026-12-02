@@ -493,12 +493,17 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
           signal: ctx.signal,
         },
         (error, stdout, stderr) => {
-          const combined = [
+          const rawCombined = [
             stdout ? `STDOUT:\n${stdout.trimEnd()}` : "",
             stderr ? `STDERR:\n${stderr.trimEnd()}` : "",
           ]
             .filter(Boolean)
             .join("\n");
+          const MAX_SHELL_CHARS = 32_000;
+          const combined =
+            rawCombined.length > MAX_SHELL_CHARS
+              ? `${rawCombined.slice(0, 12_000)}\n\n... [omitted ${rawCombined.length - MAX_SHELL_CHARS} middle chars of shell output] ...\n\n${rawCombined.slice(-18_000)}`
+              : rawCombined;
 
           if (error) {
             resolve({

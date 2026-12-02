@@ -98,7 +98,16 @@ export class SessionStore {
         try {
           const parsed = JSON.parse(line) as SessionEntry;
           if (parsed.type === "message" && parsed.message) {
-            messages.push(parsed.message);
+            const m = parsed.message;
+            if (m.role === "tool" && typeof m.content === "string" && m.content.length > 60_000) {
+              const omitted = m.content.length - 40_000;
+              messages.push({
+                ...m,
+                content: `${m.content.slice(0, 40_000)}\n... [trimmed ${omitted} chars from saved tool output on load]`,
+              });
+            } else {
+              messages.push(m);
+            }
           }
         } catch {
           // Skip partial/corrupted JSON line caused by sudden power cut or crash

@@ -353,9 +353,20 @@ export class AgentHarness {
       turns++;
       yield emitEvent({ type: "turn_start", turn: turns });
 
-      // Compact context proactively if approaching the configured token budget
-      if (this.context.needsCompaction()) {
-        const compacted = await this.context.compact();
+      // Pre-flight Total Request Budget Guard (systemPrompt + tools JSON + message history)
+      const MAX_SYS_CHARS = 96_000;
+      if (effectiveSystemPrompt.length > MAX_SYS_CHARS) {
+        effectiveSystemPrompt =
+          effectiveSystemPrompt.slice(0, MAX_SYS_CHARS) +
+          `\n... [trimmed ${effectiveSystemPrompt.length - MAX_SYS_CHARS} chars of system context to fit model window]`;
+      }
+      const providerToolSpecs = this.tools.toProviderSpecs();
+      const overheadTokens = Math.ceil(
+        (effectiveSystemPrompt.length + JSON.stringify(providerToolSpecs).length) / 4,
+      );
+      const historyBudget = Math.max(12_000, this.context.getMaxTokens() - overheadTokens);
+      if (this.context.needsCompaction() || this.context.estimatedTokens() > historyBudget) {
+        const compacted = await this.context.compact(true, historyBudget);
         if (compacted.compacted) {
           if (this.sessionStore) {
             await this.sessionStore.saveMessages(this.sessionId, this.context.getMessages()).catch(() => {});
@@ -430,9 +441,30 @@ export class AgentHarness {
               msg,
             );
           if (isContextOverflow && attempt < maxRetries) {
-            const emergencyBudget = attempt === 1 ? 60_000 : 20_000;
+            const limitMatch = msg.match(/(?:maximum context length is|limit(?: of)?)\s+(\d{4,7})\s+tokens/i);
+            const reportedLimit = limitMatch?.[1] ? Number.parseInt(limitMatch[1], 10) : 0;
+            const scale = attempt === 1 ? 0.45 : attempt === 2 ? 0.2 : 0.1;
+            const emergencyBudget =
+              reportedLimit > 2_000
+                ? Math.max(1_500, Math.floor(reportedLimit * scale))
+                : attempt === 1
+                  ? 40_000
+                  : 12_000;
+            const maxSysForRetry =
+              reportedLimit > 2_000
+                ? Math.max(4_000, Math.floor(reportedLimit * (scale * 0.6)) * 4)
+                : attempt === 1
+                  ? 32_000
+                  : 10_000;
+            let trimmedSys = false;
+            if (effectiveSystemPrompt.length > maxSysForRetry) {
+              effectiveSystemPrompt =
+                effectiveSystemPrompt.slice(0, maxSysForRetry) +
+                "\n... [system prompt trimmed after provider context-length limit]";
+              trimmedSys = true;
+            }
             const compacted = await this.context.compact(true, emergencyBudget);
-            if (compacted.compacted) {
+            if (compacted.compacted || trimmedSys) {
               if (this.sessionStore) {
                 await this.sessionStore.saveMessages(this.sessionId, this.context.getMessages()).catch(() => {});
               }

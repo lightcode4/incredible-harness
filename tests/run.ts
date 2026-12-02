@@ -381,6 +381,39 @@ export async function runAllTests(filter?: string): Promise<number> {
       const res3 = await bigCtx.compact();
       expect(res3.compacted).toBe(true);
       expect(res3.estimatedTokens).toBeLessThan(4_000);
+
+      // End-to-end 400 context-overflow auto-recovery: AgentHarness parses limit, compacts + trims systemPrompt & succeeds transparently
+      let calls = 0;
+      let retrySysLen = 0;
+      const overflowProvider = {
+        name: "overflow-mock",
+        defaultModel: "mock",
+        async complete(req: { systemPrompt?: string }) {
+          calls++;
+          if (calls === 1) {
+            throw new Error(
+              "OpenAI stream error (400): This model's maximum context length is 16384 tokens. However, your prompt contains 240000 input tokens.",
+            );
+          }
+          retrySysLen = req.systemPrompt?.length ?? 0;
+          return {
+            content: "Recovered cleanly after auto-compaction!",
+            toolCalls: [],
+            finishReason: "stop" as const,
+            usage: { inputTokens: 120, outputTokens: 24, totalTokens: 144 },
+          };
+        },
+      };
+      const recoverHarness = new AgentHarness({
+        provider: overflowProvider,
+        systemPrompt: "S".repeat(60_000),
+        workspaceDir: process.cwd(),
+      });
+      const recRes = await recoverHarness.run("carry on");
+      expect(calls).toBe(2);
+      expect(recRes.stopReason).toBe("completed");
+      expect(recRes.output).toContain("Recovered cleanly");
+      expect(retrySysLen).toBeLessThan(30_000);
     });
   });
 
