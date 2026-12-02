@@ -1854,15 +1854,7 @@
     background: #18181b;
     color: #fafafa;
   }
-  /* Inline Rotating Waiting Ring inside Assistant's In-Progress Reply (reused bubble, 22px) */
-  .turn.agent.waiting { display: flex; align-items: center; min-height: 30px; }
-  .wait-ring { width: 22px; height: 22px; display: inline-grid; place-items: center; }
-  .wait-ring svg { width: 22px; height: 22px; animation: wr-rotate 0.9s linear infinite; }
-  .wait-ring .wr-track { stroke: var(--border); }
-  .wait-ring .wr-arc { stroke: var(--text-3); }
-  @keyframes wr-rotate { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) {
-    .wait-ring svg { animation: none; }
     .composer-act-btn[data-state="stop"]::before { animation: none; opacity: 0.55; }
   }
   @keyframes voicePulse {
@@ -13051,15 +13043,9 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
 
   const inner = document.getElementById("chatInner");
   const sc = document.getElementById("chatScroll");
-  const WAIT_RING =
-    '<span class="wait-ring"><svg viewBox="0 0 22 22" role="status" aria-label="Waiting">' +
-    '<circle class="wr-track" cx="11" cy="11" r="9" fill="none" stroke-width="2"/>' +
-    '<circle class="wr-arc" cx="11" cy="11" r="9" fill="none" stroke-width="2" stroke-linecap="round" ' +
-    'stroke-dasharray="42 15" transform="rotate(-90 11 11)"/></svg></span>';
 
   let agentMsg = { role: "assistant", content: "", ts: Date.now() };
   let agentMsgIdx = tab.messages.push(agentMsg) - 1;
-  let waitBubble = null;
   let turnEl = null;
   let proseEl = null;
   let thinkStartedAt = 0;
@@ -13069,40 +13055,15 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     if (thinkTimer) { clearInterval(thinkTimer); thinkTimer = null; }
   };
 
-  const addWaitBubble = () => {
-    if (turnEl || waitBubble) return;
-    waitBubble = document.createElement("div");
-    waitBubble.className = "turn agent waiting";
-    waitBubble.setAttribute("aria-busy", "true");
-    waitBubble.innerHTML = WAIT_RING;
-    inner.appendChild(waitBubble);
-  };
-  const clearWaitBubble = () => {
-    if (waitBubble) {
-      waitBubble.remove();
-      waitBubble = null;
-    }
-  };
   const ensureTurnEl = () => {
     if (turnEl && proseEl) return;
-    if (waitBubble) {
-      // Reuse the exact waiting bubble (no duplicate bubble!)
-      turnEl = waitBubble;
-      waitBubble = null;
-      turnEl.classList.remove("waiting");
-      turnEl.removeAttribute("aria-busy");
-      turnEl.innerHTML = "";
-    } else {
-      turnEl = document.createElement("div");
-      turnEl.className = "turn agent";
-      inner.appendChild(turnEl);
-    }
+    turnEl = document.createElement("div");
+    turnEl.className = "turn agent";
+    inner.appendChild(turnEl);
     proseEl = document.createElement("div");
     proseEl.className = "prose";
     turnEl.appendChild(proseEl);
   };
-
-  addWaitBubble();
 
   let activeStepEl = null;
   let turnCheckpointId = null;
@@ -13117,7 +13078,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
   };
   syncMascotWorkingState();
   renderTasks(tab.tasks);
-  window.showWorkingBar && window.showWorkingBar("working", "Working…");
+  window.showWorkingBar && window.showWorkingBar("working", "Thinking…");
   if (window.syncComposerActionBtn) window.syncComposerActionBtn();
   scrollChatToLatest(true);
 
@@ -13286,7 +13247,6 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
           scheduleRealtimeOverview();
         } else if (ev.type === "tool_start") {
           clearRetryBanner();
-          clearWaitBubble();
           if (ev.call.name === "task_write") {
             // Live Session Tasks card updates directly via tasks_updated — no chat clutter
             activeStepEl = null;
@@ -13346,10 +13306,8 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
             turnEl = null;
             proseEl = null;
           }
-          addWaitBubble();
         } else if (ev.type === "run_end") {
           clearRetryBanner();
-          clearWaitBubble();
           if (ev.modelUsed) {
             agentMsg.modelUsed = ev.modelUsed;
           }
@@ -13418,7 +13376,6 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         } else if (ev.type === "error") {
           runHadError = true;
           clearRetryBanner();
-          clearWaitBubble();
           ensureTurnEl();
           agentMsg.content += "\n\n**Error:** `" + ev.error + "`";
           proseEl.innerHTML = renderMd(agentMsg.content, { thinkSeconds: agentMsg.thinkSeconds });
@@ -13428,7 +13385,6 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
   } finally {
     stopThinkTimer();
     clearRetryBanner();
-    clearWaitBubble();
     tab.streaming = false;
     syncMascotWorkingState();
     renderTasks(activeTab()?.tasks || []);

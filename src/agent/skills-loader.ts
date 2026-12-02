@@ -45,12 +45,14 @@ export interface SkillIndexSummary {
 const MAX_HEADER_BYTES = 2400;
 const LEAN_SKILL_MAX_LINES = 500;
 const MAX_PROMPT_SKILLS = 50;
-const SKILL_INDEX_CACHE_TTL_MS = 30_000;
+const SKILL_INDEX_CACHE_TTL_MS = 10 * 60_000;
 
 const skillIndexCache = new Map<string, { expiresAt: number; summary: SkillIndexSummary }>();
+const skillIndexInFlight = new Map<string, Promise<SkillIndexSummary>>();
 
 export function invalidateSkillIndexCache(): void {
   skillIndexCache.clear();
+  skillIndexInFlight.clear();
 }
 
 function isInsideDir(baseDir: string, targetPath: string): boolean {
@@ -155,9 +157,20 @@ export async function discoverSkillIndex(
   const cacheKey = `${ws}|${home}|${includeGlobal ? "1" : "0"}|${includeBuiltins ? "1" : "0"}`;
   if (!options?.bypassCache) {
     const cached = skillIndexCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
+    if (cached) {
+      // Stale-while-revalidate: return immediately so chat turns never stall scanning thousands of global skills
+      if (cached.expiresAt <= Date.now() && !skillIndexInFlight.has(cacheKey)) {
+        const bg = discoverSkillIndex(workspaceDir, { ...options, bypassCache: true })
+          .catch(() => cached.summary)
+          .finally(() => {
+            skillIndexInFlight.delete(cacheKey);
+          });
+        skillIndexInFlight.set(cacheKey, bg);
+      }
       return cached.summary;
     }
+    const pending = skillIndexInFlight.get(cacheKey);
+    if (pending) return pending;
   }
 
   const candidateRoots: Array<{ dir: string; scope: "workspace" | "global"; label: string }> = [

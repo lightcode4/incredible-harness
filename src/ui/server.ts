@@ -865,6 +865,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     void recordRecentWorkspace(workspaceDir, options.recentWorkspacesFile).catch(() => {});
     void recordLastWorkspace(workspaceDir, options.lastWorkspaceFile).catch(() => {});
     void hydrateWorkspaceContext(workspaceDir, { persist: true }).catch(() => {});
+    void discoverSkillIndex(workspaceDir, { includeGlobal: true }).catch(() => {});
     return workspaceDir;
   };
 
@@ -7649,9 +7650,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             );
           }
 
-          const gitInfo = workspaceMode === "code"
-            ? await getGitStatus(sessionWorkspaceDir).catch(() => null)
-            : null;
+          const rtProfile = resolveRuntimeProfile(config);
+          // Run independent pre-stream context lookups in parallel so the harness starts thinking immediately
+          const shouldUseLocalRag = rtProfile.autoLocalRag ? body.useLocalRag !== false : Boolean(body.useLocalRag);
+          const [gitInfo, customSubagents, projectAddendum, identityBlock, ledgerBlock, ragHits] = await Promise.all([
+            workspaceMode === "code" ? getGitStatus(sessionWorkspaceDir).catch(() => null) : Promise.resolve(null),
+            loadCustomSubagents(sessionWorkspaceDir).catch(() => []),
+            body.projectId ? projectStore.buildPromptContext(body.projectId).catch(() => "") : Promise.resolve(""),
+            resolveRuntimeIdentity(body, provider),
+            memoryLedger.buildPromptBlock(body.projectId).catch(() => ""),
+            shouldUseLocalRag ? localDocRag.retrieve(body.prompt, 4).catch(() => []) : Promise.resolve([]),
+          ]);
           const gitContextLine = gitInfo?.isRepo
             ? `\nGit repository branch: \`${gitInfo.branch}\` (${gitInfo.modified.length} modified, ${gitInfo.untracked.length} untracked, ${gitInfo.staged.length} staged).`
             : "";
@@ -7668,19 +7677,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const styleKey = (body.responseStyle || config.responseStyle || "normal").toLowerCase();
           const styleInstr = RESPONSE_STYLES[styleKey]?.instruction || "";
           const styleAddendum = styleInstr ? `\n\n## RESPONSE STYLE (${styleKey})\n${styleInstr}` : "";
-          const customSubagents = await loadCustomSubagents(sessionWorkspaceDir);
           const customAgentsAddendum = customSubagents.length
             ? `\n\n## CUSTOM SUB-AGENTS (.claude/agents)\nYou can call \`spawn_subagent\` with any of these specialized roles:\n${customSubagents.map((a) => `- \`${a.name}\`: ${a.description}`).join("\n")}`
-            : "";
-          const projectAddendum = body.projectId
-            ? await projectStore.buildPromptContext(body.projectId)
             : "";
 
           const connectedFolders = config.connectedFolders ?? [];
           const foldersContextLine = connectedFolders.length
             ? `\nConnected additional folders you may also read/write inside: ${connectedFolders.map((d) => `\`${d}\``).join(", ")}.`
             : "";
-          const identityBlock = await resolveRuntimeIdentity(body, provider);
           const basePrompt =
             workspaceMode === "chat"
               ? `${identityBlock}\n\nYou are LightCode⁴ in Chat Mode (no local folder edits or shell). You can search the web (\`web_search\`/\`fetch_url\`), create interactive web/SVG/diagram/code Artifacts (\`create_artifact\`), build offline interactive ECharts (\`create_chart\` or \`\`\`echarts blocks), render Mermaid diagrams (\`\`\`mermaid) and LaTeX math ($...$ / $$...$$), look up places on OpenStreetMap (\`map_places\`), generate images (\`generate_image\`), and read PDFs/DOCX/PPTX/XLSX.`
@@ -7715,7 +7719,6 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             ? `\n\n[Alternative Draft Variation]\n${body.variantHint.slice(0, 300)}`
             : "";
 
-          const rtProfile = resolveRuntimeProfile(config);
           // Automatic Small-Context Local Model Guard: if a local model is explicitly capped at <= 16K context,
           // step skill preloading down to Level 1 for that turn so conversation history never overflows.
           const isSmallLocalCtx =
@@ -7723,16 +7726,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             activeLocalCfg.contextSize > 0 &&
             activeLocalCfg.contextSize <= 16_384;
           const effectiveSkillDepth: 1 | 2 | 3 = isSmallLocalCtx ? 1 : rtProfile.skillLoadDepth;
-          const ledgerBlock = await memoryLedger.buildPromptBlock(body.projectId).catch(() => "");
-          let localRagBlock = "";
-          if (rtProfile.autoLocalRag ? body.useLocalRag !== false : Boolean(body.useLocalRag)) {
-            const ragHits = await localDocRag.retrieve(body.prompt, 4).catch(() => []);
-            if (ragHits.length > 0) {
-              localRagBlock =
-                "\n\n## LOCAL RAG RETRIEVED CONTEXT (100% offline vector search)\n" +
-                ragHits.map((h) => `### ${h.filePath}${h.heading ? ` — ${h.heading}` : ""}\n${h.text}`).join("\n\n");
-            }
-          }
+          const localRagBlock =
+            ragHits.length > 0
+              ? "\n\n## LOCAL RAG RETRIEVED CONTEXT (100% offline vector search)\n" +
+                ragHits.map((h) => `### ${h.filePath}${h.heading ? ` — ${h.heading}` : ""}\n${h.text}`).join("\n\n")
+              : "";
           const recalledBlock =
             recalledRefs.length > 0
               ? "\n\n## RECALLED PRIOR DECISIONS\n" +
