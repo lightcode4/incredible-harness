@@ -149,6 +149,9 @@ import {
   hydrateWorkspaceContext,
   preprocessPromptWithCommandsAndMentions,
   recordRecentWorkspace,
+  recordLastWorkspace,
+  loadLastWorkspace,
+  loadRecentWorkspaces,
   extractOfficeDocument,
   extractPdfPages,
   fetchMarketplaceCatalog,
@@ -209,6 +212,8 @@ import {
   type LLMProvider,
   type MarketplacePlugin,
   type McpServerConfig,
+  type SessionSummary,
+  type SessionSearchHit,
 } from "../agent/index.ts";
 import {
   BenchmarkRunner,
@@ -226,6 +231,12 @@ export interface DashboardServerOptions {
   port?: number;
   host?: string;
   modelsDirs?: string[];
+  /** Restore the last-active workspace from local state on boot. Defaults to true. */
+  restoreWorkspace?: boolean;
+  /** Optional custom path for last-workspace state file (primarily for tests). */
+  lastWorkspaceFile?: string;
+  /** Optional custom path for recent-workspaces state file (primarily for tests). */
+  recentWorkspacesFile?: string;
 }
 
 type ApproveDecision =
@@ -463,7 +474,42 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   close: () => Promise<void>;
 }> {
   let workspaceDir = path.resolve(options.workspaceDir);
+  if (options.restoreWorkspace !== false) {
+    let restored = await loadLastWorkspace(options.lastWorkspaceFile);
+    if (!restored) {
+      // First upgrade boot before last-workspace.json exists: fall back to the most recent valid folder.
+      const recent = await loadRecentWorkspaces(options.recentWorkspacesFile).catch(
+        () => [] as Array<{ dir: string; ts: number }>,
+      );
+      for (const entry of recent) {
+        if (!entry?.dir) continue;
+        const cand = path.resolve(entry.dir);
+        try {
+          const st = await stat(cand);
+          if (st.isDirectory()) {
+            restored = cand;
+            break;
+          }
+        } catch {
+          // ignore missing directory
+        }
+      }
+    }
+    if (restored) workspaceDir = restored;
+  }
   const recentWorkspaces = new Set<string>([workspaceDir]);
+  const persistedRecent = await loadRecentWorkspaces(options.recentWorkspacesFile).catch(
+    () => [] as Array<{ dir: string; ts: number }>,
+  );
+  for (const entry of persistedRecent) {
+    if (entry?.dir) recentWorkspaces.add(path.resolve(entry.dir));
+  }
+  if (options.restoreWorkspace !== false || options.lastWorkspaceFile) {
+    void recordLastWorkspace(workspaceDir, options.lastWorkspaceFile).catch(() => {});
+  }
+  if (options.restoreWorkspace !== false || options.recentWorkspacesFile) {
+    void recordRecentWorkspace(workspaceDir, options.recentWorkspacesFile).catch(() => {});
+  }
   let sessionStore = new SessionStore(path.join(workspaceDir, ".harness", "sessions"));
   let checkpoints = new CheckpointManager(workspaceDir);
   let crashMemory = new CrashResilientMemory(workspaceDir);
@@ -812,7 +858,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     await prWatcher.load();
     terminal.switchWorkspace(workspaceDir);
     browser.setWorkspace(workspaceDir);
-    void recordRecentWorkspace(workspaceDir).catch(() => {});
+    void recordRecentWorkspace(workspaceDir, options.recentWorkspacesFile).catch(() => {});
+    void recordLastWorkspace(workspaceDir, options.lastWorkspaceFile).catch(() => {});
     void hydrateWorkspaceContext(workspaceDir, { persist: true }).catch(() => {});
     return workspaceDir;
   };
@@ -5334,14 +5381,128 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/boot-state") {
+        let sessionId: string | undefined;
+        try {
+          sessionId = await crashMemory.getActiveSessionId();
+        } catch {
+          sessionId = undefined;
+        }
+        const summaries = await sessionStore.list().catch(() => [] as SessionSummary[]);
+        const known = Boolean(sessionId && summaries.some((s) => s.sessionId === sessionId));
+        if (!known) {
+          const latest = [...summaries].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
+          sessionId = latest?.sessionId;
+        }
+        sendJson(res, 200, {
+          workspaceDir,
+          sessionId: sessionId ?? null,
+          recentWorkspaces: Array.from(recentWorkspaces),
+        });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/sessions") {
         sendJson(res, 200, { sessions: await sessionStore.list() });
         return;
       }
 
+      /* ── Cross-workspace history: sessions across recent folders ── */
+      const candidateWorkspaceDirs = async (): Promise<string[]> => {
+        const recent = await loadRecentWorkspaces(options.recentWorkspacesFile).catch(
+          () => [] as Array<{ dir: string; ts: number }>,
+        );
+        const dirs: string[] = [];
+        const pushDir = (d: string) => {
+          const r = path.resolve(d);
+          if (!dirs.includes(r)) dirs.push(r);
+        };
+        pushDir(workspaceDir);
+        for (const w of recent) if (w.dir) pushDir(w.dir);
+        for (const d of recentWorkspaces) pushDir(d);
+        const out: string[] = [];
+        for (const dir of dirs) {
+          try {
+            const st = await stat(dir);
+            if (st.isDirectory()) out.push(dir);
+          } catch {
+            // skip missing folder
+          }
+        }
+        return out;
+      };
+
+      if (req.method === "GET" && url.pathname === "/api/sessions/all-workspaces") {
+        type TaggedSummary = SessionSummary & { workspaceDir: string; folderName: string };
+        const groups: Array<{
+          workspaceDir: string;
+          folderName: string;
+          active: boolean;
+          sessions: TaggedSummary[];
+        }> = [];
+
+        for (const dir of await candidateWorkspaceDirs()) {
+          const store =
+            path.resolve(dir) === path.resolve(workspaceDir)
+              ? sessionStore
+              : new SessionStore(path.join(dir, ".harness", "sessions"));
+          let summaries: SessionSummary[] = [];
+          try {
+            summaries = await store.list();
+          } catch {
+            continue;
+          }
+          if (!summaries.length) continue;
+          const tagged = summaries
+            .map((s) => ({ ...s, workspaceDir: dir, folderName: path.basename(dir) }))
+            .sort(
+              (a, b) =>
+                Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+                (b.updatedAt ?? 0) - (a.updatedAt ?? 0),
+            )
+            .slice(0, 20);
+          groups.push({
+            workspaceDir: dir,
+            folderName: path.basename(dir),
+            active: path.resolve(dir) === path.resolve(workspaceDir),
+            sessions: tagged,
+          });
+        }
+        groups.sort(
+          (a, b) =>
+            Number(b.active) - Number(a.active) ||
+            (b.sessions[0]?.updatedAt ?? 0) - (a.sessions[0]?.updatedAt ?? 0),
+        );
+        sendJson(res, 200, { groups });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/sessions/search") {
         const q = url.searchParams.get("q") ?? "";
-        sendJson(res, 200, { hits: await sessionStore.search(q) });
+        const all = url.searchParams.get("all") === "1";
+        if (!all) {
+          sendJson(res, 200, { hits: await sessionStore.search(q) });
+          return;
+        }
+        type TaggedHit = SessionSearchHit & { workspaceDir: string; folderName: string };
+        const hits: TaggedHit[] = [];
+        for (const dir of await candidateWorkspaceDirs()) {
+          const store =
+            path.resolve(dir) === path.resolve(workspaceDir)
+              ? sessionStore
+              : new SessionStore(path.join(dir, ".harness", "sessions"));
+          let found: SessionSearchHit[] = [];
+          try {
+            found = await store.search(q);
+          } catch {
+            continue;
+          }
+          for (const h of found) {
+            hits.push({ ...h, workspaceDir: dir, folderName: path.basename(dir) });
+          }
+        }
+        hits.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
+        sendJson(res, 200, { hits: hits.slice(0, 30) });
         return;
       }
 
@@ -5825,9 +5986,24 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* ── Wave 2: Crash-Proof Autosave ─────────────────────────────────── */
+      /* ── Wave 2: Crash-Proof Autosave (with stale orphan-draft pruning) ─ */
       if (req.method === "GET" && url.pathname === "/api/autosave") {
-        sendJson(res, 200, { latest: await autosaveStore.getLatest(), all: await autosaveStore.load() });
+        const all = await autosaveStore.load();
+        const now = Date.now();
+        const STALE_MS = 10 * 60 * 1000;
+        const cleaned: typeof all = {};
+        for (const [sid, snap] of Object.entries(all)) {
+          const messages = await sessionStore.loadMessages(sid).catch(() => [] as unknown[]);
+          const orphan = messages.length === 0;
+          const fresh = now - (snap.updatedAt || 0) < STALE_MS;
+          if (orphan && !fresh) {
+            await autosaveStore.clear(sid).catch(() => {});
+            continue;
+          }
+          cleaned[sid] = snap;
+        }
+        const ordered = Object.values(cleaned).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        sendJson(res, 200, { latest: ordered[0] ?? null, all: cleaned });
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/autosave") {
@@ -6293,6 +6469,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "GET" && url.pathname.startsWith("/api/sessions/")) {
         const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
         const messages = await sessionStore.loadMessages(id);
+        if (messages.length > 0) {
+          try {
+            await crashMemory.getStateDb().upsertWorkspaceSession({
+              workspacePath: workspaceDir,
+              sessionId: id,
+              status: "idle",
+              turnCount: messages.length,
+            });
+          } catch {
+            /* state bookkeeping must not block reading the session */
+          }
+        }
         sendJson(res, 200, {
           sessionId: id,
           messages,
@@ -6301,39 +6489,65 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      const storeForSession = (dir?: string): SessionStore => {
+        if (!dir || path.resolve(dir) === path.resolve(workspaceDir)) return sessionStore;
+        return new SessionStore(path.join(path.resolve(dir), ".harness", "sessions"));
+      };
+
       if (req.method === "POST" && url.pathname === "/api/sessions/bulk-delete") {
-        const body = await readJsonBody<{ ids: string[] }>(req);
-        const ids = Array.isArray(body.ids) ? body.ids.map(String).filter(Boolean) : [];
+        const body = await readJsonBody<{
+          ids?: string[];
+          items?: Array<{ id: string; workspaceDir?: string }>;
+        }>(req);
+        const items: Array<{ id: string; workspaceDir?: string }> = Array.isArray(body.items)
+          ? body.items
+          : (body.ids ?? []).map((id) => ({ id: String(id) }));
         const deleted: string[] = [];
-        for (const id of ids) {
-          await sessionStore.delete(id);
-          deleted.push(id);
+        for (const it of items) {
+          if (!it?.id) continue;
+          await storeForSession(it.workspaceDir).delete(String(it.id));
+          deleted.push(String(it.id));
         }
         sendJson(res, 200, { ok: true, deleted, count: deleted.length });
         return;
       }
 
       if (req.method === "POST" && url.pathname === "/api/sessions/bulk-archive") {
-        const body = await readJsonBody<{ ids: string[]; archived?: boolean }>(req);
-        const ids = Array.isArray(body.ids) ? body.ids.map(String).filter(Boolean) : [];
+        const body = await readJsonBody<{
+          ids?: string[];
+          items?: Array<{ id: string; workspaceDir?: string }>;
+          archived?: boolean;
+        }>(req);
+        const items: Array<{ id: string; workspaceDir?: string }> = Array.isArray(body.items)
+          ? body.items
+          : (body.ids ?? []).map((id) => ({ id: String(id) }));
         const archived = body.archived !== false;
         const updated: string[] = [];
-        for (const id of ids) {
-          await sessionStore.updateMeta(id, { archived });
-          updated.push(id);
+        for (const it of items) {
+          if (!it?.id) continue;
+          await storeForSession(it.workspaceDir).updateMeta(String(it.id), { archived });
+          updated.push(String(it.id));
         }
         sendJson(res, 200, { ok: true, updated, archived, count: updated.length });
         return;
       }
 
       if (req.method === "POST" && url.pathname === "/api/sessions/bulk-export") {
-        const body = await readJsonBody<{ ids: string[] }>(req);
-        const ids = Array.isArray(body.ids) ? body.ids.map(String).filter(Boolean) : [];
-        const metaMap = await sessionStore.readAllMeta();
+        const body = await readJsonBody<{
+          ids?: string[];
+          items?: Array<{ id: string; workspaceDir?: string }>;
+        }>(req);
+        const items: Array<{ id: string; workspaceDir?: string }> = Array.isArray(body.items)
+          ? body.items
+          : (body.ids ?? []).map((id) => ({ id: String(id) }));
         const sections: string[] = [];
         let totalMessages = 0;
-        for (const id of ids) {
-          const msgs = await sessionStore.loadMessages(id);
+        for (const it of items) {
+          if (!it?.id) continue;
+          const id = String(it.id);
+          const st = storeForSession(it.workspaceDir);
+          const metaMap = await st.readAllMeta();
+          const msgs = await st.loadMessages(id);
           totalMessages += msgs.length;
           const title = metaMap[id]?.title || id;
           const rendered = msgs
@@ -6350,9 +6564,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const markdown = sections.join("\n\n---\n\n");
         sendJson(res, 200, {
           ok: true,
-          sessionCount: ids.length,
+          sessionCount: sections.length,
           messageCount: totalMessages,
-          filename: `lightcode4-sessions-${ids.length}.md`,
+          filename: `lightcode4-sessions-${sections.length}.md`,
           markdown,
         });
         return;
@@ -7926,6 +8140,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
   const closeAll = (): Promise<void> => {
     automations.stopAll();
+    eventTriggerEngine.stop();
     reminderStore.stopAll();
     bgManager.stopAll();
     terminal.close();
@@ -7944,14 +8159,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     );
   };
 
-  process.once("SIGINT", () => {
-    unloadWarmGguf();
-    process.exit(0);
-  });
-  process.once("SIGTERM", () => {
-    unloadWarmGguf();
-    process.exit(0);
-  });
+  let shuttingDown = false;
+  const gracefulShutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const forceTimer = setTimeout(() => process.exit(0), 1200);
+    forceTimer.unref?.();
+    void closeAll()
+      .catch(() => {})
+      .finally(() => process.exit(0));
+  };
+
+  process.once("SIGINT", gracefulShutdown);
+  process.once("SIGTERM", gracefulShutdown);
 
   return { url: actualUrl, server, close: closeAll };
 }

@@ -25,7 +25,7 @@ function logLine(msg: string): void {
   }
 }
 
-function parseDesktopArgs(argv: string[]): { workspaceDir: string; port: number } {
+function parseDesktopArgs(argv: string[]): { workspaceDir: string; workspaceExplicit: boolean; port: number } {
   let workspaceArg = "";
   let port = 0;
 
@@ -44,11 +44,13 @@ function parseDesktopArgs(argv: string[]): { workspaceDir: string; port: number 
   }
 
   let workspaceDir = os.homedir();
+  let workspaceExplicit = false;
   if (workspaceArg) {
     const resolved = path.resolve(workspaceArg);
     try {
       if (existsSync(resolved) && statSync(resolved).isDirectory()) {
         workspaceDir = resolved;
+        workspaceExplicit = true;
       }
     } catch {
       // fall back to home
@@ -67,7 +69,7 @@ function parseDesktopArgs(argv: string[]): { workspaceDir: string; port: number 
     }
   }
 
-  return { workspaceDir, port };
+  return { workspaceDir, workspaceExplicit, port };
 }
 
 function findDesktopBrowserBinary(): string | null {
@@ -98,12 +100,13 @@ async function main(): Promise<void> {
     process.env.LIGHTCODE_RESOURCES_DIR = bundledResources;
   }
 
-  const { workspaceDir, port } = parseDesktopArgs(process.argv.slice(2));
-  logLine(`Starting LightCode4 Desktop (workspace=${workspaceDir}, resources=${process.env.LIGHTCODE_RESOURCES_DIR || "auto"})`);
+  const { workspaceDir, workspaceExplicit, port } = parseDesktopArgs(process.argv.slice(2));
+  logLine(`Starting LightCode4 Desktop (workspace=${workspaceDir}, restore=${!workspaceExplicit}, resources=${process.env.LIGHTCODE_RESOURCES_DIR || "auto"})`);
 
   const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: { modelsDirs: undefined } }));
   const srv = await startDashboardServer({
     workspaceDir,
+    restoreWorkspace: !workspaceExplicit,
     port,
     host: "127.0.0.1",
     modelsDirs: config.modelsDirs,

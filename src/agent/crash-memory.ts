@@ -462,6 +462,11 @@ export class WorkspaceStateDb {
   close(): void {
     if (this.db) {
       try {
+        this.db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+      } catch {
+        // ignore checkpoint errors if DB is read-only or busy
+      }
+      try {
         this.db.close();
       } catch {
         // ignore close errors
@@ -975,6 +980,11 @@ export class CrashResilientMemory {
         checkpointCount,
       },
     };
+  }
+
+  async getActiveSessionId(): Promise<string | undefined> {
+    const mapping = await this.db.getWorkspaceMapping(this.workspaceDir);
+    return mapping?.active_session_id || undefined;
   }
 
   close(): void {

@@ -27,6 +27,10 @@ final class LightCode4AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate
   func applicationWillTerminate(_ notification: Notification) {
     if ownEngine, let proc = engineProcess, proc.isRunning {
       proc.terminate()
+      let deadline = Date().addingTimeInterval(1.5)
+      while proc.isRunning && Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.05)
+      }
     }
   }
 
@@ -117,12 +121,18 @@ final class LightCode4AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate
     let engineUrl = macosDir.appendingPathComponent("lightcode-engine")
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     let projectsDir = (home as NSString).appendingPathComponent("Projects")
-    let workspace = ProcessInfo.processInfo.environment["LIGHTCODE_WORKSPACE"]
-      ?? (FileManager.default.fileExists(atPath: projectsDir) ? projectsDir : home)
+    let fallbackWorkspace = FileManager.default.fileExists(atPath: projectsDir) ? projectsDir : home
+    let explicitWorkspace = ProcessInfo.processInfo.environment["LIGHTCODE_WORKSPACE"]
 
     let proc = Process()
     proc.executableURL = engineUrl
-    proc.arguments = ["ui", "--workspace", workspace, "--host", host, "--port", port]
+    proc.currentDirectoryURL = URL(fileURLWithPath: explicitWorkspace ?? fallbackWorkspace)
+    if let ws = explicitWorkspace, !ws.isEmpty {
+      proc.arguments = ["ui", "--workspace", ws, "--host", host, "--port", port]
+    } else {
+      // Omit --workspace so lightcode-engine restores the last active workspace from ~/.harness/last-workspace.json
+      proc.arguments = ["ui", "--host", host, "--port", port]
+    }
 
     var env = ProcessInfo.processInfo.environment
     env["LIGHTCODE_RESOURCES_DIR"] = resourcesDir

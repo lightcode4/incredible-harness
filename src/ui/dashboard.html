@@ -636,18 +636,19 @@
   .lc-mascot-perch:hover { transform: translateX(-50%) translateY(-4px) scale(1.05); }
   .lc-mascot-perch.hop { animation: mascotHop 0.45s cubic-bezier(.22,1,.36,1); }
 
-  /* Perched Mascot & Unified Working Strip sitting cleanly on top of the Composer Box */
+  /* Perched Mascot & Unified Working Strip sitting cleanly on top of the Composer Box (lifts cleanly above tucked Queue Dock when visible) */
   .composer-mascot-perch {
     position: absolute;
     left: 22px;
     right: 22px;
-    bottom: calc(100% - 11px);
+    bottom: calc(100% - 11px + var(--queue-lift, 0px));
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
     gap: 12px;
     pointer-events: none;
     z-index: 4;
+    transition: bottom 0.18s cubic-bezier(.22,1,.36,1);
   }
   .composer-mascot-left {
     display: inline-flex;
@@ -3458,50 +3459,62 @@
   .echarts-box { margin: 10px 0; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); width: 100%; height: 320px; }
   .katex-display { overflow-x: auto; padding: 6px 0; }
 
-  /* Queued Message Strip & In-Chat Search Bar (⌘F) */
+  /* Queued Message Tucked Dock Tray (seamlessly tucked behind top of .composer-card) */
   .queue-bubbles {
     display: none;
     flex-direction: column;
-    gap: 5px;
-    margin-bottom: 24px;
+    gap: 6px;
+    width: calc(100% - 28px);
+    margin: 0 auto -16px;
+    padding: 8px 8px 22px;
+    border-radius: 18px 18px 0 0;
+    border: 1px solid color-mix(in srgb, var(--border-strong) 82%, transparent);
+    border-bottom: none;
+    background: color-mix(in srgb, var(--surface) 78%, var(--bg));
+    position: relative;
+    z-index: 1;
   }
   .queue-bubbles.visible { display: flex; }
   .queue-bubbles-hdr {
-    display: flex;
+    display: none;
     align-items: center;
     justify-content: space-between;
-    padding: 0 4px;
+    padding: 0 8px 2px;
     font-size: 11px;
     color: var(--text-3);
   }
   .queue-bubble {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 7px 11px;
+    gap: 10px;
+    padding: 9px 12px;
     border-radius: 12px;
-    border: 1px solid var(--border);
-    border-top-color: var(--border-strong);
-    background: var(--bg-soft);
-    font-size: 12.5px;
-    color: var(--text-2);
+    border: 1px solid color-mix(in srgb, var(--border) 92%, transparent);
+    background: color-mix(in srgb, var(--text) 6%, var(--surface));
+    font-size: 13.5px;
+    color: var(--text);
     transition: border-color .14s, background .14s;
   }
-  .queue-bubble:hover { border-color: var(--border-strong); background: var(--surface); }
-  .queue-bubble.is-running { border-color: rgba(134, 161, 211, .42); }
-  .queue-bubble.is-done { opacity: .68; }
-  .queue-bubble.is-failed { border-color: rgba(239, 68, 68, .42); }
-  .qb-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    background: var(--text-3);
+  .queue-bubble:hover {
+    border-color: var(--border-strong);
+    background: color-mix(in srgb, var(--text) 8.5%, var(--surface));
   }
-  .queue-bubble.is-running .qb-dot { background: var(--accent); animation: qbPulse 1.1s ease-in-out infinite; }
-  .queue-bubble.is-done .qb-dot { background: var(--green); }
-  .queue-bubble.is-failed .qb-dot { background: var(--red); }
-  @keyframes qbPulse { 0%, 100% { opacity: .4; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.15); } }
+  .queue-bubble.is-running { border-color: rgba(134, 161, 211, .45); }
+  .queue-bubble.is-done { opacity: .65; }
+  .queue-bubble.is-failed { border-color: rgba(239, 68, 68, .45); }
+  .qb-ico {
+    width: 16px;
+    height: 16px;
+    color: var(--text-3);
+    flex-shrink: 0;
+    display: inline-grid;
+    place-items: center;
+  }
+  .queue-bubble.is-running .qb-ico { color: var(--accent); animation: qbPulse 1.1s ease-in-out infinite; }
+  .queue-bubble.is-done .qb-ico { color: var(--green); }
+  .queue-bubble.is-failed .qb-ico { color: var(--red); }
+  @keyframes qbPulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
   .qb-text {
     flex: 1;
     min-width: 0;
@@ -3509,20 +3522,63 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     cursor: pointer;
+    font-weight: 430;
+    letter-spacing: -0.01em;
+    color: var(--text);
   }
-  .qb-text:hover { color: var(--text); }
-  .qb-status {
-    font-size: 10.5px;
-    color: var(--text-3);
-    text-transform: capitalize;
+  .qb-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
     flex-shrink: 0;
   }
-  .qb-rm {
+  .qb-act-btn {
+    width: 26px;
+    height: 26px;
     border: none;
+    border-radius: 7px;
     background: transparent;
     color: var(--text-3);
+    display: inline-grid;
+    place-items: center;
     cursor: pointer;
-    font-size: 14px;
+    padding: 0;
+    transition: background .12s, color .12s;
+  }
+  .qb-act-btn:hover { background: var(--hover); color: var(--text); }
+  .qb-act-btn svg { width: 15px; height: 15px; }
+  .qb-more-menu {
+    position: absolute;
+    right: 8px;
+    bottom: calc(100% + 6px);
+    min-width: 156px;
+    padding: 5px;
+    border-radius: 11px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 70;
+  }
+  .qb-more-menu.open { display: flex; }
+  .qb-more-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 9px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .qb-more-item:hover { background: var(--hover); color: var(--text); }
+  .qb-more-item.danger:hover { color: var(--red); }
     line-height: 1;
     padding: 1px 4px;
     border-radius: 5px;
@@ -4824,6 +4880,13 @@
       <button type="button" class="sb-sec-link" id="openCrossSearchBtn" title="Cross-chat search &amp; knowledge rollup (⌘⇧F)" style="flex-shrink:0;padding:4px 6px">Rollup</button>
     </div>
     <div class="sb-threads" id="savedChatsList"></div>
+    <div id="allProjectsWrap" style="margin-top:8px;display:none">
+      <div style="padding:2px 10px 4px;display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span style="font-size:10.5px;font-weight:600;color:var(--text-3);letter-spacing:.04em;text-transform:uppercase">All projects</span>
+        <span id="allProjectsCount" style="font-size:10.5px;color:var(--text-3)"></span>
+      </div>
+      <div class="sb-threads" id="allProjectsList"></div>
+    </div>
 
     <div class="sb-foot">
       <div class="sb-upd-pill" id="sbUpdatePill" role="status">
@@ -8695,6 +8758,8 @@ const state = {
   attachedSkills: new Set(),
   autoReadoutSessions: new Set(),
   savedSessionsCache: [],
+  allWorkspaceSessionsCache: [],
+  collapsedGroups: new Set(),
   artifactBreadcrumbDismissed: false,
   folderName: "my-harness",
   workspaceDir: "",
@@ -9564,6 +9629,8 @@ const ACT_SPEAK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 let sessionMultiMode = false;
 let sessionShowArchived = false;
 let selectedSessionIds = new Set();
+let sessionDirMap = new Map(); // selected sessionId -> source workspaceDir (cross-folder)
+let visibleSessionDirs = new Map(); // visible sessionId -> source workspaceDir
 let visibleSessionIds = [];
 let sessionHoldTimer = null;
 let holdTriggeredSid = null;
@@ -9598,21 +9665,31 @@ function updateSessionBulkBar() {
   }
 }
 
-window.toggleSessionSelect = (id) => {
-  if (selectedSessionIds.has(id)) selectedSessionIds.delete(id);
-  else selectedSessionIds.add(id);
+window.toggleSessionSelect = (id, dir) => {
+  if (selectedSessionIds.has(id)) {
+    selectedSessionIds.delete(id);
+    sessionDirMap.delete(id);
+  } else {
+    selectedSessionIds.add(id);
+    if (dir) sessionDirMap.set(id, dir);
+  }
   updateSessionBulkBar();
   loadSavedHistory();
 };
 
-window.enterSessionSelectWith = (id) => {
+function selectedItems() {
+  return Array.from(selectedSessionIds).map((id) => ({ id, workspaceDir: sessionDirMap.get(id) }));
+}
+
+window.enterSessionSelectWith = (id, dir) => {
   sessionMultiMode = true;
   selectedSessionIds.add(id);
+  if (dir) sessionDirMap.set(id, dir);
   updateSessionBulkBar();
   loadSavedHistory();
 };
 
-window.onSessionPointerDown = (ev, id, el) => {
+window.onSessionPointerDown = (ev, id, el, dir) => {
   if (sessionMultiMode || ev.button !== 0) return;
   if (ev.target?.closest?.("button")) return;
   clearTimeout(sessionHoldTimer);
@@ -9620,7 +9697,7 @@ window.onSessionPointerDown = (ev, id, el) => {
   sessionHoldTimer = setTimeout(() => {
     el?.classList?.remove("is-holding");
     holdTriggeredSid = id;
-    window.enterSessionSelectWith(id);
+    window.enterSessionSelectWith(id, dir);
   }, 380);
 };
 
@@ -9630,7 +9707,7 @@ window.cancelSessionHold = (el) => {
   el?.classList?.remove("is-holding");
 };
 
-window.onSessionRowClick = (ev, id) => {
+window.onSessionRowClick = (ev, id, dir) => {
   if (holdTriggeredSid && holdTriggeredSid === id) {
     holdTriggeredSid = null;
     ev.preventDefault();
@@ -9640,15 +9717,17 @@ window.onSessionRowClick = (ev, id) => {
   holdTriggeredSid = null;
   if (sessionMultiMode || ev.shiftKey) {
     sessionMultiMode = true;
-    window.toggleSessionSelect(id);
+    window.toggleSessionSelect(id, dir);
     return;
   }
-  window.openSavedInTab(id);
+  if (dir) window.openSessionInWorkspace(dir, id);
+  else window.openSavedInTab(id);
 };
 
 document.getElementById("sessionArchivedFilterBtn")?.addEventListener("click", () => {
   sessionShowArchived = !sessionShowArchived;
   selectedSessionIds.clear();
+  sessionDirMap.clear();
   document.getElementById("sessionArchivedFilterBtn")?.classList.toggle("active", sessionShowArchived);
   updateSessionBulkBar();
   loadSavedHistory();
@@ -9656,20 +9735,32 @@ document.getElementById("sessionArchivedFilterBtn")?.addEventListener("click", (
 
 document.getElementById("sessionMultiToggleBtn")?.addEventListener("click", () => {
   sessionMultiMode = !sessionMultiMode;
-  if (!sessionMultiMode) selectedSessionIds.clear();
+  if (!sessionMultiMode) {
+    selectedSessionIds.clear();
+    sessionDirMap.clear();
+  }
   updateSessionBulkBar();
   loadSavedHistory();
 });
 document.getElementById("sessionBulkCancelBtn")?.addEventListener("click", () => {
   sessionMultiMode = false;
   selectedSessionIds.clear();
+  sessionDirMap.clear();
   updateSessionBulkBar();
   loadSavedHistory();
 });
 document.getElementById("sessionSelectAllBtn")?.addEventListener("click", () => {
   const allSelected = visibleSessionIds.length > 0 && visibleSessionIds.every(id => selectedSessionIds.has(id));
-  if (allSelected) selectedSessionIds.clear();
-  else visibleSessionIds.forEach(id => selectedSessionIds.add(id));
+  if (allSelected) {
+    selectedSessionIds.clear();
+    sessionDirMap.clear();
+  } else {
+    visibleSessionIds.forEach(id => {
+      selectedSessionIds.add(id);
+      const dir = visibleSessionDirs.get(id);
+      if (dir) sessionDirMap.set(id, dir);
+    });
+  }
   updateSessionBulkBar();
   loadSavedHistory();
 });
@@ -9682,7 +9773,7 @@ document.getElementById("sessionBulkDeleteBtn")?.addEventListener("click", async
   const r = await fetch("/api/sessions/bulk-delete", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ids }),
+    body: JSON.stringify({ items: selectedItems() }),
   }).then(x => x.json());
   if (r.ok) {
     const removed = new Set(ids);
@@ -9696,6 +9787,7 @@ document.getElementById("sessionBulkDeleteBtn")?.addEventListener("click", async
       state.activeTabId = state.tabs[0].id;
     }
     selectedSessionIds.clear();
+    sessionDirMap.clear();
     sessionMultiMode = false;
     renderTabs();
     renderActiveThread();
@@ -9712,10 +9804,11 @@ document.getElementById("sessionBulkArchiveBtn")?.addEventListener("click", asyn
   const r = await fetch("/api/sessions/bulk-archive", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ids, archived: targetArchive }),
+    body: JSON.stringify({ items: selectedItems(), archived: targetArchive }),
   }).then(x => x.json());
   if (r.ok) {
     selectedSessionIds.clear();
+    sessionDirMap.clear();
     sessionMultiMode = false;
     updateSessionBulkBar();
     loadSavedHistory();
@@ -9729,7 +9822,7 @@ document.getElementById("sessionBulkShareBtn")?.addEventListener("click", async 
   const r = await fetch("/api/sessions/bulk-export", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ids }),
+    body: JSON.stringify({ items: selectedItems() }),
   }).then(x => x.json());
   if (!r.ok) return;
   lastSharePayload = { markdown: r.markdown || "", filename: r.filename || "lightcode4-sessions.md" };
@@ -9814,14 +9907,23 @@ async function loadSavedHistory() {
   const q = (document.getElementById("sessionSearchInput")?.value || "").trim();
   const list = document.getElementById("savedChatsList");
   if (q) {
-    const d = await fetch("/api/sessions/search?q=" + encodeURIComponent(q)).then(r => r.json());
+    const allWrap = document.getElementById("allProjectsWrap");
+    if (allWrap) allWrap.style.display = "none";
+    const d = await fetch("/api/sessions/search?all=1&q=" + encodeURIComponent(q)).then(r => r.json());
     const hits = d.hits || [];
-    list.innerHTML = hits.map(h =>
-      '<div class="sb-thread" style="flex-direction:column;align-items:flex-start;gap:2px" onclick="openSavedInTab(' + jarg(h.sessionId) + ')">' +
+    list.innerHTML = hits.map(h => {
+      const openCall = h.workspaceDir
+        ? 'openSessionInWorkspace(' + jarg(h.workspaceDir) + ',' + jarg(h.sessionId) + ')'
+        : 'openSavedInTab(' + jarg(h.sessionId) + ')';
+      const folderTag = h.folderName
+        ? '<div style="font-size:10px;color:var(--text-3)">' + esc(h.folderName) + '</div>'
+        : '';
+      return '<div class="sb-thread" style="flex-direction:column;align-items:flex-start;gap:2px" onclick="' + openCall + '">' +
         '<div style="font-weight:500;color:var(--text);font-size:11.5px">' + esc(h.title || h.sessionId) + '</div>' +
         '<div style="font-size:10.5px;color:var(--text-3);white-space:normal;line-height:1.35">' + esc(h.snippet) + '</div>' +
-      '</div>'
-    ).join("") || '<div style="padding:6px 10px;font-size:11.5px;color:var(--text-3)">No matching messages</div>';
+        folderTag +
+      '</div>';
+    }).join("") || '<div style="padding:6px 10px;font-size:11.5px;color:var(--text-3)">No matching messages</div>';
     return;
   }
 
@@ -9860,7 +9962,105 @@ async function loadSavedHistory() {
       '</button>' +
     '</div>';
   }).join("") || '<div style="padding:6px 10px;font-size:11.5px;color:var(--text-3)">No ' + (sessionShowArchived ? "archived " : "") + (state.workspaceMode === "chat" ? "chats" : "sessions") + ' yet</div>';
+
+  await loadAllProjectsHistory();
 }
+
+async function loadAllProjectsHistory() {
+  const wrap = document.getElementById("allProjectsWrap");
+  const list = document.getElementById("allProjectsList");
+  if (!wrap || !list) return;
+  const d = await fetch("/api/sessions/all-workspaces").then(r => r.json()).catch(() => ({ groups: [] }));
+  const matches = (s) => {
+    const modeMatch = (s.mode || "code") === state.workspaceMode;
+    const projMatch = !state.activeProjectId || s.projectId === state.activeProjectId;
+    const archMatch = Boolean(s.archived) === sessionShowArchived;
+    return modeMatch && projMatch && archMatch;
+  };
+  const groups = (d.groups || [])
+    .map(g => ({ ...g, sessions: (g.sessions || []).filter(matches) }))
+    .filter(g => g.sessions.length);
+
+  state.allWorkspaceSessionsCache = groups.flatMap(g => g.sessions);
+  visibleSessionDirs = new Map();
+  groups.forEach(g => g.sessions.forEach(s => {
+    visibleSessionDirs.set(s.sessionId, g.workspaceDir);
+    if (!visibleSessionIds.includes(s.sessionId)) visibleSessionIds.push(s.sessionId);
+  }));
+  updateSessionBulkBar();
+
+  // Hide section if there are no groups with sessions (or only the current workspace has sessions and no others)
+  const hasOtherProjects = groups.some(g => !g.active);
+  if (!groups.length || (!hasOtherProjects && state.savedSessionsCache.length > 0)) {
+    wrap.style.display = "none";
+    list.innerHTML = "";
+    return;
+  }
+
+  wrap.style.display = "block";
+  const total = groups.reduce((n, g) => n + g.sessions.length, 0);
+  const cnt = document.getElementById("allProjectsCount");
+  if (cnt) cnt.textContent = total + (total === 1 ? " thread" : " threads");
+
+  list.innerHTML = groups.map(g => {
+    const collapsed = state.collapsedGroups.has(g.workspaceDir);
+    const head =
+      '<div style="padding:5px 10px 2px;display:flex;gap:6px;align-items:center;cursor:pointer;user-select:none" onclick="toggleGroupCollapse(' + jarg(g.workspaceDir) + ')">' +
+        '<span style="font-size:9px;color:var(--text-3);width:10px;flex-shrink:0">' + (collapsed ? "▸" : "▾") + '</span>' +
+        '<span style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--text-3)" title="' + esc(g.workspaceDir) + '">' + esc(g.folderName) + '</span>' +
+        (g.active ? '<span style="font-size:10px;color:var(--accent)">· current</span>' : '') +
+        '<span style="margin-left:auto;font-size:10px;color:var(--text-3)">' + g.sessions.length + '</span>' +
+      '</div>';
+    const rows = collapsed ? "" : g.sessions.map(s => {
+      const checked = selectedSessionIds.has(s.sessionId);
+      const title = esc(s.title || s.sessionId);
+      if (sessionMultiMode) {
+        return '<div class="sb-thread ' + (checked ? "is-selected" : "") + '" data-sid="' + esc(s.sessionId) +
+          '" onclick="onSessionRowClick(event,' + jarg(s.sessionId) + ',' + jarg(g.workspaceDir) + ')">' +
+          '<input type="checkbox" ' + (checked ? "checked" : "") +
+          ' style="accent-color:var(--accent);flex-shrink:0;pointer-events:none" />' +
+          '<span style="font-weight:500;color:var(--text);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + title + '</span>' +
+        '</div>';
+      }
+      return '<div class="sb-thread ' + (g.active && s.sessionId === state.activeTabId ? "active" : "") + '" style="flex-direction:column;align-items:flex-start;gap:2px"' +
+        ' onpointerdown="onSessionPointerDown(event,' + jarg(s.sessionId) + ',this,' + jarg(g.workspaceDir) + ')" onpointerup="cancelSessionHold(this)" onpointerleave="cancelSessionHold(this)" onpointercancel="cancelSessionHold(this)"' +
+        ' oncontextmenu="openSessionCtxMenu(event,' + jarg(s.sessionId) + ',this,' + jarg(g.workspaceDir) + ')"' +
+        ' onclick="onSessionRowClick(event,' + jarg(s.sessionId) + ',' + jarg(g.workspaceDir) + ')">' +
+        '<div style="display:flex;gap:5px;align-items:center;width:100%">' +
+          (s.pinned ? '<span class="pin-ic" title="Pinned">★</span>' : '') +
+          '<span style="font-weight:500;color:var(--text);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + title + '</span>' +
+        '</div></div>';
+    }).join("");
+    return head + rows;
+  }).join("");
+}
+
+window.toggleGroupCollapse = (dir) => {
+  if (state.collapsedGroups.has(dir)) state.collapsedGroups.delete(dir);
+  else state.collapsedGroups.add(dir);
+  loadAllProjectsHistory();
+};
+
+async function ensureWorkspaceFor(dir) {
+  if (dir && state.workspaceDir && state.workspaceDir !== dir) {
+    const r = await fetch("/api/workspace", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dir }),
+    }).then(x => x.json()).catch(() => ({}));
+    if (r && r.workspaceDir) {
+      state.workspaceDir = r.workspaceDir;
+      state.files = [];
+      await initStatus().catch(() => {});
+    }
+  }
+}
+
+window.openSessionInWorkspace = async (dir, id) => {
+  await ensureWorkspaceFor(dir);
+  await window.openSavedInTab(id);
+  await loadSavedHistory();
+};
 
 const ACT_ARCHIVE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>';
 const ACT_POPOUT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
@@ -9890,12 +10090,15 @@ window.openSessionPopout = (id) => {
   window.open(url, "lc4_popout_" + sid.replace(/[^a-zA-Z0-9_]/g, ""), "width=560,height=780,resizable=yes,scrollbars=yes");
 };
 
-window.openSessionCtxMenu = (ev, id, anchorEl) => {
+window.openSessionCtxMenu = (ev, id, anchorEl, dir) => {
   ev.preventDefault();
   ev.stopPropagation();
   const menu = document.getElementById("sessionCtxMenu");
   if (!menu) return;
-  const s = state.savedSessionsCache.find(x => x.sessionId === id) || { sessionId: id, title: id, pinned: false, archived: false };
+  const s = state.savedSessionsCache.find(x => x.sessionId === id)
+    || state.allWorkspaceSessionsCache.find(x => x.sessionId === id && (!dir || x.workspaceDir === dir))
+    || { sessionId: id, title: id, pinned: false, archived: false };
+  const runOn = async (fn) => { closeSessionCtxMenu(); if (dir) await ensureWorkspaceFor(dir); fn(); };
   const autoOn = state.autoReadoutSessions.has(id);
   menu.innerHTML =
     '<button type="button" class="sctx-item" data-sctx="pin" role="menuitem">' + (s.pinned ? ACT_STAR_FILL_SVG : ACT_STAR_SVG) + '<span class="sctx-lbl">' + (s.pinned ? "Unpin" : "Pin") + '</span><span class="sctx-kbd">⇧⌘P</span></button>' +
@@ -9929,15 +10132,15 @@ window.openSessionCtxMenu = (ev, id, anchorEl) => {
   menu.style.left = x + "px";
   menu.style.top = y + "px";
 
-  menu.querySelector('[data-sctx="pin"]').onclick = () => { closeSessionCtxMenu(); togglePinSession(id, !s.pinned); };
-  menu.querySelector('[data-sctx="rename"]').onclick = () => { closeSessionCtxMenu(); renameSession(id, s.title || id); };
-  menu.querySelector('[data-sctx="archive"]').onclick = () => { closeSessionCtxMenu(); toggleArchiveSession(id, !s.archived); };
-  menu.querySelector('[data-sctx="fork"]').onclick = () => { closeSessionCtxMenu(); forkSaved(id); };
-  menu.querySelector('[data-sctx="playbook"]').onclick = () => { closeSessionCtxMenu(); window.saveSessionAsPlaybook(id, s.title || id); };
-  menu.querySelector('[data-sctx="bundle"]').onclick = () => { closeSessionCtxMenu(); window.open("/api/sessions/" + encodeURIComponent(id) + "/bundle", "_blank"); };
-  menu.querySelector('[data-sctx="readout"]').onclick = () => { toggleAutoReadoutSession(id); closeSessionCtxMenu(); };
-  menu.querySelector('[data-sctx="popout"]').onclick = () => { closeSessionCtxMenu(); openSessionPopout(id); };
-  menu.querySelector('[data-sctx="delete"]').onclick = () => { closeSessionCtxMenu(); deleteSession(id, s.title || id); };
+  menu.querySelector('[data-sctx="pin"]').onclick = () => runOn(() => togglePinSession(id, !s.pinned));
+  menu.querySelector('[data-sctx="rename"]').onclick = () => runOn(() => renameSession(id, s.title || id));
+  menu.querySelector('[data-sctx="archive"]').onclick = () => runOn(() => toggleArchiveSession(id, !s.archived));
+  menu.querySelector('[data-sctx="fork"]').onclick = () => runOn(() => forkSaved(id));
+  menu.querySelector('[data-sctx="playbook"]').onclick = () => runOn(() => window.saveSessionAsPlaybook(id, s.title || id));
+  menu.querySelector('[data-sctx="bundle"]').onclick = () => runOn(() => { window.open("/api/sessions/" + encodeURIComponent(id) + "/bundle", "_blank"); });
+  menu.querySelector('[data-sctx="readout"]').onclick = () => runOn(() => toggleAutoReadoutSession(id));
+  menu.querySelector('[data-sctx="popout"]').onclick = () => runOn(() => openSessionPopout(id));
+  menu.querySelector('[data-sctx="delete"]').onclick = () => runOn(() => deleteSession(id, s.title || id));
 };
 
 document.addEventListener("click", (e) => {
@@ -12493,6 +12696,19 @@ function makeQueueItem(text, status = "queued") {
 function normalizeQueueItem(item) {
   return typeof item === "string" ? makeQueueItem(item, "queued") : item;
 }
+function syncComposerQueueLift() {
+  const wrap = document.getElementById("queueBubbles");
+  const card = document.querySelector(".composer-card");
+  if (!card) return;
+  if (!wrap || !wrap.classList.contains("visible")) {
+    card.style.setProperty("--queue-lift", "0px");
+    return;
+  }
+  // Lift perched mascot smoothly so its base sits flush on the outer top border of the tucked queue dock
+  const lift = Math.max(0, wrap.offsetHeight - 10);
+  card.style.setProperty("--queue-lift", lift + "px");
+}
+
 function renderQueueBar() {
   const wrap = document.getElementById("queueBubbles");
   const hdr = document.getElementById("queueBubblesHdr");
@@ -12503,6 +12719,7 @@ function renderQueueBar() {
   if (!items.length) {
     wrap.classList.remove("visible");
     list.innerHTML = "";
+    syncComposerQueueLift();
     return;
   }
   wrap.classList.add("visible");
@@ -12510,19 +12727,68 @@ function renderQueueBar() {
   if (hdr) {
     hdr.style.display = items.length > 1 ? "flex" : "none";
     const lbl = document.getElementById("queueBarText");
-    if (lbl) lbl.textContent = "Pending queue (" + pendingCount + ")";
+    if (lbl) lbl.textContent = "Queued (" + pendingCount + ")";
   }
+  const queueIconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M12 12h8"/><path d="M12 18h8"/><path d="M4 11v4a2 2 0 0 0 2 2h3"/><path d="m7 15 2 2-2 2"/></svg>';
+  const upIconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>';
+  const xIconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+  const moreIconSvg = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>';
+
   list.innerHTML = items.map((item, idx) => {
     const st = item.status || "queued";
     const editable = st === "queued" || st === "failed";
     return '<div class="queue-bubble is-' + esc(st) + '" data-qid="' + esc(item.id) + '">' +
-      '<span class="qb-dot" title="' + esc(st) + '"></span>' +
+      '<span class="qb-ico" title="' + esc(st) + '">' + queueIconSvg + '</span>' +
       '<span class="qb-text" title="' + (editable ? "Click to edit in composer" : esc(item.text)) + '" ' + (editable ? ('onclick="editQueuedMessage(' + idx + ')"') : '') + '>' + esc(item.text) + '</span>' +
-      '<span class="qb-status">' + esc(st) + '</span>' +
-      '<button type="button" class="qb-rm" title="Remove from queue" aria-label="Remove from queue" onclick="removeQueuedMessage(' + idx + ')">×</button>' +
+      '<span class="qb-actions">' +
+        (editable ? '<button type="button" class="qb-act-btn" title="Send now (interrupt current run &amp; send immediately)" aria-label="Send now" onclick="sendQueuedMessageNow(' + idx + ')">' + upIconSvg + '</button>' : '') +
+        '<button type="button" class="qb-act-btn" title="Remove from queue" aria-label="Remove from queue" onclick="removeQueuedMessage(' + idx + ')">' + xIconSvg + '</button>' +
+        '<button type="button" class="qb-act-btn" title="More options" aria-label="More options" onclick="toggleQueueMoreMenu(event,' + idx + ')">' + moreIconSvg + '</button>' +
+      '</span>' +
+      '<div class="qb-more-menu" id="qbMore_' + idx + '">' +
+        (editable ? '<button type="button" class="qb-more-item" onclick="editQueuedMessage(' + idx + ')">Edit in composer</button>' : '') +
+        (idx > 0 && editable ? '<button type="button" class="qb-more-item" onclick="moveQueuedMessageTop(' + idx + ')">Move to top</button>' : '') +
+        '<button type="button" class="qb-more-item danger" onclick="clearAllQueuedMessages()">Clear all queued</button>' +
+      '</div>' +
     '</div>';
   }).join("");
+  requestAnimationFrame(syncComposerQueueLift);
 }
+
+window.toggleQueueMoreMenu = (e, idx) => {
+  e.stopPropagation();
+  const target = document.getElementById("qbMore_" + idx);
+  const willOpen = target && !target.classList.contains("open");
+  document.querySelectorAll(".qb-more-menu.open").forEach(m => m.classList.remove("open"));
+  if (target && willOpen) target.classList.add("open");
+};
+document.addEventListener("click", () => {
+  document.querySelectorAll(".qb-more-menu.open").forEach(m => m.classList.remove("open"));
+});
+window.moveQueuedMessageTop = (idx) => {
+  if (idx <= 0 || idx >= state.messageQueue.length) return;
+  const [item] = state.messageQueue.splice(idx, 1);
+  if (item) state.messageQueue.unshift(item);
+  renderQueueBar();
+};
+window.clearAllQueuedMessages = () => {
+  state.messageQueue = state.messageQueue.filter(x => x && x.status === "running");
+  renderQueueBar();
+};
+window.sendQueuedMessageNow = (idx) => {
+  const item = state.messageQueue[idx];
+  if (!item) return;
+  const text = typeof item === "string" ? item : item.text;
+  state.messageQueue.splice(idx, 1);
+  renderQueueBar();
+  const tab = activeTab();
+  if (tab && tab.streaming && typeof stopActiveStream === "function") {
+    stopActiveStream();
+    setTimeout(() => sendPrompt(text), 120);
+  } else {
+    sendPrompt(text);
+  }
+};
 window.editQueuedMessage = (idx) => {
   const item = state.messageQueue[idx];
   if (!item) return;
@@ -22519,6 +22785,13 @@ loadModels().then(() => {
 
 if (BOOT_SESSION_ID) {
   window.openSavedInTab(BOOT_SESSION_ID).catch(() => {});
+} else if (!IS_POPOUT_WIN) {
+  fetch("/api/boot-state")
+    .then((r) => r.json())
+    .then((b) => {
+      if (b && b.sessionId) window.openSavedInTab(b.sessionId).catch(() => {});
+    })
+    .catch(() => {});
 }
 
 if (IS_POPOUT_WIN) {

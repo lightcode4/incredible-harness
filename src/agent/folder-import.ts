@@ -509,6 +509,27 @@ async function scanMarkerRoots(
 
 const DISMISSED_FILE = path.join(os.homedir(), ".harness", "import-dismissed.json");
 const RECENT_FILE = path.join(os.homedir(), ".harness", "recent-workspaces.json");
+const LAST_WORKSPACE_FILE = path.join(os.homedir(), ".harness", "last-workspace.json");
+
+export async function recordLastWorkspace(targetDir: string, filePath = LAST_WORKSPACE_FILE): Promise<void> {
+  const norm = path.resolve(targetDir);
+  await writeFileAtomic(filePath, JSON.stringify({ dir: norm, ts: Date.now() }, null, 2) + "\n");
+}
+
+export async function loadLastWorkspace(filePath = LAST_WORKSPACE_FILE): Promise<string | null> {
+  try {
+    const raw = await readFile(filePath, "utf8");
+    const parsed = JSON.parse(raw) as { dir?: string };
+    const dir = parsed?.dir ? path.resolve(parsed.dir) : null;
+    if (dir) {
+      const st = await stat(dir);
+      if (st.isDirectory()) return dir;
+    }
+  } catch {
+    /* missing/invalid → caller falls back to default */
+  }
+  return null;
+}
 
 export async function loadDismissedImportPaths(filePath = DISMISSED_FILE): Promise<string[]> {
   try {
@@ -542,7 +563,7 @@ export async function recordRecentWorkspace(targetDir: string, filePath = RECENT
   await writeFileAtomic(filePath, JSON.stringify(list, null, 2) + "\n");
 }
 
-async function loadRecentWorkspaces(filePath = RECENT_FILE): Promise<Array<{ dir: string; ts: number }>> {
+export async function loadRecentWorkspaces(filePath = RECENT_FILE): Promise<Array<{ dir: string; ts: number }>> {
   try {
     const raw = await readFile(filePath, "utf8");
     const parsed = JSON.parse(raw) as Array<{ dir: string; ts: number }>;

@@ -135,6 +135,11 @@ import {
   readSkillReferenceFile,
   hydrateWorkspaceContext,
   isNoisyWorkspacePath,
+  loadLastWorkspace,
+  loadRecentWorkspaces,
+  recordLastWorkspace,
+  recordRecentWorkspace,
+  startDashboardServer,
   preprocessPromptWithCommandsAndMentions,
   extractQuantization,
   searchHuggingFaceGguf,
@@ -4143,6 +4148,135 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(md).not.toContain("super_secret_token");
         },
       );
+    });
+
+    test("Boot workspace/session restore, orphan autosave cleanup & cross-workspace history/search/bulk actions work end-to-end", async () => {
+      await withTempWorkspace({}, async (rootDir) => {
+        const wsA = path.join(rootDir, "proj-alpha");
+        const wsB = path.join(rootDir, "proj-beta");
+        const fallbackDir = path.join(rootDir, "home-fallback");
+        const lastWsFile = path.join(rootDir, "last-workspace.json");
+        const recentWsFile = path.join(rootDir, "recent-workspaces.json");
+
+        await writeFile(path.join(rootDir, ".keep"), "ok", "utf8");
+        const { mkdir } = await import("node:fs/promises");
+        await mkdir(wsA, { recursive: true });
+        await mkdir(wsB, { recursive: true });
+        await mkdir(fallbackDir, { recursive: true });
+
+        // Populate sessions in both proj-alpha and proj-beta
+        const storeA = new SessionStore(path.join(wsA, ".harness", "sessions"));
+        await storeA.appendMessage("sess_a1", { role: "user", content: "Alpha architecture notes about quantum routing" });
+        await storeA.appendMessage("sess_a1", { role: "assistant", content: "Noted alpha architecture." });
+        await storeA.updateMeta("sess_a1", { title: "Alpha Architecture", mode: "code" });
+
+        const storeB = new SessionStore(path.join(wsB, ".harness", "sessions"));
+        await storeB.appendMessage("sess_b1", { role: "user", content: "Beta deployment checklist for phoenix release" });
+        await storeB.appendMessage("sess_b1", { role: "assistant", content: "Beta checklist saved." });
+        await storeB.updateMeta("sess_b1", { title: "Beta Deployment", mode: "code" });
+
+        // Record active session in proj-alpha's SQLite WAL DB
+        const cmA = new CrashResilientMemory(wsA);
+        await cmA.getStateDb().upsertWorkspaceSession({
+          workspacePath: wsA,
+          sessionId: "sess_a1",
+          status: "idle",
+          turnCount: 2,
+        });
+        expect(await cmA.getActiveSessionId()).toBe("sess_a1");
+        cmA.close();
+
+        // Write a stale orphan autosave (>10 min old) and a fresh orphan autosave (<10 min old) in proj-alpha
+        const autosaveA = new AutosaveStore(wsA);
+        await autosaveA.save({ sessionId: "orphan_fresh", draftPrompt: "Fresh unsent prompt", lastTurnIndex: 0 });
+        const autosavePath = path.join(wsA, ".harness", "autosave.json");
+        const rawAuto = JSON.parse(await readFile(autosavePath, "utf8")) as Record<string, Record<string, unknown>>;
+        rawAuto["orphan_stale"] = {
+          sessionId: "orphan_stale",
+          draftPrompt: "Old orphaned draft",
+          attachedSkills: [],
+          lastTurnIndex: 0,
+          updatedAt: Date.now() - 25 * 60 * 1000,
+        };
+        await writeFile(autosavePath, JSON.stringify(rawAuto, null, 2), "utf8");
+
+        // Persist last workspace -> proj-alpha, recent -> proj-beta & proj-alpha
+        await recordRecentWorkspace(wsB, recentWsFile);
+        await recordRecentWorkspace(wsA, recentWsFile);
+        await recordLastWorkspace(wsA, lastWsFile);
+        expect(await loadLastWorkspace(lastWsFile)).toBe(path.resolve(wsA));
+        const recents = await loadRecentWorkspaces(recentWsFile);
+        expect(recents.length).toBe(2);
+
+        // Boot server pointing default at fallbackDir, with restoreWorkspace: true -> must auto-restore proj-alpha!
+        const srv = await startDashboardServer({
+          workspaceDir: fallbackDir,
+          port: 0,
+          host: "127.0.0.1",
+          restoreWorkspace: true,
+          lastWorkspaceFile: lastWsFile,
+          recentWorkspacesFile: recentWsFile,
+        });
+        try {
+          // 1. /api/boot-state restores proj-alpha + active session sess_a1
+          const boot = (await fetch(`${srv.url}/api/boot-state`).then((r) => r.json())) as {
+            workspaceDir: string;
+            sessionId: string | null;
+          };
+          expect(boot.workspaceDir).toBe(path.resolve(wsA));
+          expect(boot.sessionId).toBe("sess_a1");
+
+          // 2. /api/autosave prunes stale orphan draft while keeping fresh draft
+          const autoRes = (await fetch(`${srv.url}/api/autosave`).then((r) => r.json())) as {
+            latest: { sessionId: string } | null;
+            all: Record<string, unknown>;
+          };
+          expect(Boolean(autoRes.all["orphan_stale"])).toBe(false);
+          expect(Boolean(autoRes.all["orphan_fresh"])).toBe(true);
+          expect(autoRes.latest?.sessionId).toBe("orphan_fresh");
+
+          // 3. /api/sessions/all-workspaces lists BOTH proj-alpha (active) and proj-beta
+          const allWs = (await fetch(`${srv.url}/api/sessions/all-workspaces`).then((r) => r.json())) as {
+            groups: Array<{ workspaceDir: string; active: boolean; sessions: Array<{ sessionId: string }> }>;
+          };
+          expect(allWs.groups.length).toBe(2);
+          expect(allWs.groups[0]?.workspaceDir).toBe(path.resolve(wsA));
+          expect(allWs.groups[0]?.active).toBe(true);
+          expect(allWs.groups.some((g) => g.workspaceDir === path.resolve(wsB) && g.sessions[0]?.sessionId === "sess_b1")).toBe(true);
+
+          // 4. Cross-workspace search (?all=1) finds proj-beta's "phoenix release" even while active workspace is proj-alpha
+          const searchAll = (await fetch(`${srv.url}/api/sessions/search?all=1&q=phoenix`).then((r) => r.json())) as {
+            hits: Array<{ sessionId: string; workspaceDir?: string; folderName?: string }>;
+          };
+          expect(searchAll.hits.length).toBe(1);
+          expect(searchAll.hits[0]?.sessionId).toBe("sess_b1");
+          expect(searchAll.hits[0]?.workspaceDir).toBe(path.resolve(wsB));
+
+          // 5. Cross-workspace bulk-archive & bulk-delete target the right workspace stores
+          const arcRes = (await fetch(`${srv.url}/api/sessions/bulk-archive`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ items: [{ id: "sess_b1", workspaceDir: wsB }], archived: true }),
+          }).then((r) => r.json())) as { ok: boolean; count: number };
+          expect(arcRes.ok).toBe(true);
+          expect(arcRes.count).toBe(1);
+          const bListAfterArc = await storeB.list();
+          expect(bListAfterArc.find((s) => s.sessionId === "sess_b1")?.archived).toBe(true);
+
+          const delRes = (await fetch(`${srv.url}/api/sessions/bulk-delete`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ items: [{ id: "sess_b1", workspaceDir: wsB }] }),
+          }).then((r) => r.json())) as { ok: boolean; count: number };
+          expect(delRes.ok).toBe(true);
+          expect(delRes.count).toBe(1);
+          expect((await storeB.list()).length).toBe(0);
+          // proj-alpha's session untouched
+          expect((await storeA.list()).length).toBe(1);
+        } finally {
+          await srv.close();
+        }
+      });
     });
   });
 

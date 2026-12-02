@@ -80,6 +80,8 @@ interface CliFlags {
   modelsDir?: string;
   promptTools: boolean;
   workspace: string;
+  workspaceExplicit: boolean;
+  host?: string;
   session?: string;
   autoApprove: boolean;
   json: boolean;
@@ -96,6 +98,7 @@ function parseArgs(argv: string[]): { command: string; positional: string[]; fla
   const flags: CliFlags = {
     promptTools: false,
     workspace: process.cwd(),
+    workspaceExplicit: false,
     autoApprove: false,
     json: false,
     trials: 1,
@@ -110,7 +113,11 @@ function parseArgs(argv: string[]): { command: string; positional: string[]; fla
     else if (arg === "--base-url" && argv[i + 1]) flags.baseUrl = argv[++i]!;
     else if (arg === "--models-dir" && argv[i + 1]) flags.modelsDir = argv[++i]!;
     else if (arg === "--prompt-tools") flags.promptTools = true;
-    else if (arg === "--workspace" && argv[i + 1]) flags.workspace = path.resolve(argv[++i]!);
+    else if (arg === "--workspace" && argv[i + 1]) {
+      flags.workspace = path.resolve(argv[++i]!);
+      flags.workspaceExplicit = true;
+    }
+    else if (arg === "--host" && argv[i + 1]) flags.host = argv[++i]!;
     else if (arg === "--session" && argv[i + 1]) flags.session = argv[++i]!;
     else if (arg === "--auto-approve" || arg === "-y") flags.autoApprove = true;
     else if (arg === "--json") flags.json = true;
@@ -806,6 +813,8 @@ async function main(): Promise<void> {
       const { config } = await loadHarnessConfig(flags.workspace);
       const srv = await startDashboardServer({
         workspaceDir: flags.workspace,
+        restoreWorkspace: !flags.workspaceExplicit,
+        host: flags.host,
         port: flags.port,
         modelsDirs: config.modelsDirs,
       });
