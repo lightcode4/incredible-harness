@@ -973,10 +973,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             const imgNote = userMsg?.attachments?.length
               ? `\n\nReceived **${userMsg.attachments.length} image attachment(s)** — ready for vision models (Claude, GPT-4o, Gemini, or local LLaVA/Qwen-VL).`
               : "";
+            const isGreetingOrIdentity =
+              /^(hi|hello|hey|yo|sup|good\s+(morning|afternoon|evening)|what'?s\s+up)\b|\b(who\s+are\s+you|what'?s\s+your\s+name|what\s+is\s+your\s+name|what\s+(can|do)\s+you\s+do|introduce\s+yourself|what\s+model|which\s+model|what\s+provider)\b/i.test(
+                userPrompt.trim(),
+              );
             const todayStr = new Intl.DateTimeFormat("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(new Date());
+            const introLine = isGreetingOrIdentity
+              ? `Hi! I'm **LightCode⁴** running on **\`mock-offline-demo\`** via **Mock (Offline Demo)** · **${todayStr}** · **${formatHostOs()}**.\n\n`
+              : "";
             return {
               content:
-                `Hi! I'm **LightCode⁴** running on **\`mock-offline-demo\`** via **Mock (Offline Demo)** · **${todayStr}** · **${formatHostOs()}**.\n\n` +
+                introLine +
                 `Handled: \`${userPrompt}\`${imgNote}\n\n` +
                 "- Try asking **\"Build an interactive timer artifact\"** to see the **Live Artifacts Canvas** slide open.\n" +
                 "- Switch **Provider** in the model picker or load a local `.gguf` model from **Models** for live AI inference!",

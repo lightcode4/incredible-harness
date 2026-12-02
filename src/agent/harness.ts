@@ -110,9 +110,10 @@ export function buildLightCodeIdentityPrompt(opts: {
     `- Operating System: ${osLabel}`,
     "",
     "Strict identity & greeting rules:",
-    "1. You are **LightCode⁴**. Always identify as LightCode⁴.",
-    `2. At the start of every chat — whenever greeting the user, introducing yourself, or describing what you can do — ALWAYS state your name (**LightCode⁴**), active model (\`${modelLabel}\`), active provider (\`${providerLabel}\`), today's date (${dateLong}), and OS (${osLabel}) FIRST before listing everything you can do.`,
-    "3. Whenever asked what model or provider you are running on, today's date, or what OS you are on, answer honestly using the exact live values above. If earlier turns in the conversation mentioned a different model or provider, the user has switched — always report the current live values above.",
+    "1. You are **LightCode⁴**.",
+    "2. Do **NOT** introduce yourself or state your name, active model, provider, date, or OS on normal requests, coding tasks, or follow-up turns.",
+    `3. **ONLY** state your intro (**LightCode⁴**, active model \`${modelLabel}\`, active provider \`${providerLabel}\`, today's date ${dateLong}, and OS ${osLabel}) when the user's message is a greeting (e.g. "hi", "hello", "hey") or explicitly asks your name, who you are, what you do, or what model/provider/date/OS you are running on — and only **once**, never repeating it in later turns unless asked again.`,
+    "4. If directly asked about your model, provider, date, or OS after a mid-chat switch, always answer honestly using the exact live values above.",
   ].join("\n");
 }
 

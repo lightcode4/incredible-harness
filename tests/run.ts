@@ -2513,6 +2513,8 @@ export async function runAllTests(filter?: string): Promise<number> {
       expect(p1).toContain("OpenRouter");
       expect(p1).toContain("November 29, 2026");
       expect(p1).toContain("macOS (Darwin 25.0.0, arm64)");
+      expect(p1).toContain("Do **NOT** introduce yourself");
+      expect(p1).toContain("never repeating it in later turns");
 
       // Simulate switching model & provider mid-chat
       const p2 = buildLightCodeIdentityPrompt({
