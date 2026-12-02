@@ -113,6 +113,9 @@ import {
   createNotebookTools,
   createReminderTools,
   createRichMediaTools,
+  showMediaTool,
+  snapshotWorkspaceMediaMtimes,
+  diffNewOrUpdatedMedia,
   createSkillTools,
   createSkillRouterTools,
   buildSkillSystemPromptBlock,
@@ -4306,6 +4309,46 @@ export async function runAllTests(filter?: string): Promise<number> {
           };
           expect(ovRes.tasks.length).toBe(2);
           expect(ovRes.tasks[1]?.status).toBe("in_progress");
+
+          // 7. Auto-detected & explicit media outputs + HTTP Range 206 streaming + path traversal protection
+          const beforeMedia = await snapshotWorkspaceMediaMtimes(wsA);
+          const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+          const mp4Bytes = Buffer.from("00000018ftypmp4200000000mp42isom", "utf8");
+          await writeFile(path.join(wsA, "render.png"), pngHeader);
+          await writeFile(path.join(wsA, "clip.mp4"), mp4Bytes);
+          const detectedMedia = await diffNewOrUpdatedMedia(wsA, beforeMedia);
+          expect(detectedMedia.some((m) => m.path === "render.png" && m.kind === "image")).toBe(true);
+          expect(detectedMedia.some((m) => m.path === "clip.mp4" && m.kind === "video")).toBe(true);
+
+          const emittedMediaEvents: string[] = [];
+          const showRes = await showMediaTool.execute(
+            { path: "clip.mp4", title: "Demo Render" },
+            {
+              workspaceDir: wsA,
+              sessionId: "sess_a1",
+              depth: 0,
+              emit: (ev) => emittedMediaEvents.push(ev.type),
+            },
+          );
+          expect(typeof showRes === "object" && !showRes.isError).toBe(true);
+          expect(emittedMediaEvents.includes("media_output")).toBe(true);
+          expect(emittedMediaEvents.includes("artifact_created")).toBe(true);
+
+          const imgResp = await fetch(`${srv.url}/api/media?path=render.png`);
+          expect(imgResp.status).toBe(200);
+          expect(imgResp.headers.get("content-type")).toBe("image/png");
+          expect(imgResp.headers.get("accept-ranges")).toBe("bytes");
+
+          const rangeResp = await fetch(`${srv.url}/api/media?path=clip.mp4`, {
+            headers: { Range: "bytes=0-7" },
+          });
+          expect(rangeResp.status).toBe(206);
+          expect(rangeResp.headers.get("content-type")).toBe("video/mp4");
+          expect(rangeResp.headers.get("content-range")).toBe(`bytes 0-7/${mp4Bytes.length}`);
+          expect((await rangeResp.arrayBuffer()).byteLength).toBe(8);
+
+          const traversalResp = await fetch(`${srv.url}/api/media?path=../../etc/passwd`);
+          expect(traversalResp.status).toBe(403);
         } finally {
           await srv.close();
         }

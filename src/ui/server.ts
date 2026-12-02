@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { mkdir, readdir, readFile, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import os from "node:os";
@@ -125,6 +125,10 @@ import {
   createNotebookTools,
   createReminderTools,
   createRichMediaTools,
+  classifyMediaFile,
+  detectMediaItemFromPath,
+  snapshotWorkspaceMediaMtimes,
+  diffNewOrUpdatedMedia,
   createSkillTools,
   createSkillRouterTools,
   loadSkillRegistry,
@@ -218,6 +222,7 @@ import {
   type SessionSummary,
   type SessionSearchHit,
   type TaskItem,
+  type MediaOutputItem,
 } from "../agent/index.ts";
 import {
   BenchmarkRunner,
@@ -3420,6 +3425,132 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const body = await readJsonBody<{ query: string; topK?: number }>(req);
         if (codeIndex.stats().chunkCount === 0) await codeIndex.indexWorkspace();
         sendJson(res, 200, { hits: codeIndex.search(body.query ?? "", body.topK ?? 8) });
+        return;
+      }
+
+      /* ── Safe Workspace Media Streaming (Images, Video w/ HTTP Range 206, Audio & Sandboxed HTML Previews) ── */
+      if (req.method === "GET" && url.pathname === "/api/media") {
+        const rawPath = (url.searchParams.get("path") || "").trim();
+        const asDownload = url.searchParams.get("download") === "1";
+        if (!rawPath) {
+          sendJson(res, 400, { error: "path query parameter is required" });
+          return;
+        }
+        const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: { connectedFolders: [] as string[] } }));
+        let abs: string;
+        try {
+          abs = resolveSafePath(workspaceDir, rawPath, config.connectedFolders);
+        } catch (err) {
+          sendJson(res, 403, { error: err instanceof Error ? err.message : "Access denied" });
+          return;
+        }
+        const cls = classifyMediaFile(abs, true);
+        if (!cls) {
+          sendJson(res, 415, { error: "Unsupported media file type" });
+          return;
+        }
+        let st;
+        try {
+          st = await stat(abs);
+          if (!st.isFile()) {
+            sendJson(res, 404, { error: "File not found" });
+            return;
+          }
+        } catch {
+          sendJson(res, 404, { error: "File not found" });
+          return;
+        }
+
+        const total = st.size;
+        const safeName = path.basename(abs).replace(/["\r\n]/g, "_");
+        const baseHeaders: Record<string, string | number> = {
+          "Content-Type": cls.mimeType,
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        };
+        if (asDownload) {
+          baseHeaders["Content-Disposition"] = `attachment; filename="${safeName}"`;
+        }
+
+        const rangeHeader = req.headers.range;
+        if (rangeHeader && /^bytes=\d*-\d*$/i.test(rangeHeader.trim())) {
+          const [startStr, endStr] = rangeHeader.replace(/^bytes=/i, "").trim().split("-");
+          let start = startStr ? Number.parseInt(startStr, 10) : 0;
+          let end = endStr ? Number.parseInt(endStr, 10) : total - 1;
+          if (!startStr && endStr) {
+            const suffix = Number.parseInt(endStr, 10);
+            start = Math.max(0, total - suffix);
+            end = total - 1;
+          }
+          if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || start > end) {
+            res.writeHead(416, { "Content-Range": `bytes */${total}` });
+            res.end();
+            return;
+          }
+          end = Math.min(end, total - 1);
+          const chunkSize = end - start + 1;
+          res.writeHead(206, {
+            ...baseHeaders,
+            "Content-Range": `bytes ${start}-${end}/${total}`,
+            "Content-Length": chunkSize,
+          });
+          const stream = createReadStream(abs, { start, end });
+          stream.on("error", () => {
+            if (!res.headersSent) res.writeHead(500);
+            res.end();
+          });
+          stream.pipe(res);
+          return;
+        }
+
+        res.writeHead(200, {
+          ...baseHeaders,
+          "Content-Length": total,
+        });
+        const stream = createReadStream(abs);
+        stream.on("error", () => {
+          if (!res.headersSent) res.writeHead(500);
+          res.end();
+        });
+        stream.pipe(res);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/media/reveal") {
+        const body = await readJsonBody<{ path?: string }>(req);
+        const rawPath = (body.path ?? "").trim();
+        if (!rawPath) {
+          sendJson(res, 400, { ok: false, error: "path is required" });
+          return;
+        }
+        const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: { connectedFolders: [] as string[] } }));
+        let abs: string;
+        try {
+          abs = resolveSafePath(workspaceDir, rawPath, config.connectedFolders);
+        } catch (err) {
+          sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : "Access denied" });
+          return;
+        }
+        const opened = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+          const cmd =
+            process.platform === "darwin"
+              ? "open"
+              : process.platform === "win32"
+                ? "explorer"
+                : "xdg-open";
+          const args =
+            process.platform === "darwin"
+              ? ["-R", abs]
+              : process.platform === "win32"
+                ? [`/select,${abs}`]
+                : [path.dirname(abs)];
+          execFile(cmd, args, { timeout: 10_000 }, (err) => {
+            if (err) resolve({ ok: false, error: err.message });
+            else resolve({ ok: true });
+          });
+        });
+        sendJson(res, 200, { ...opened, path: abs });
         return;
       }
 
@@ -7688,7 +7819,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const basePrompt =
             workspaceMode === "chat"
               ? `${identityBlock}\n\nYou are LightCode⁴ in Chat Mode (no local folder edits or shell). You can search the web (\`web_search\`/\`fetch_url\`), create interactive web/SVG/diagram/code Artifacts (\`create_artifact\`), build offline interactive ECharts (\`create_chart\` or \`\`\`echarts blocks), render Mermaid diagrams (\`\`\`mermaid) and LaTeX math ($...$ / $$...$$), look up places on OpenStreetMap (\`map_places\`), generate images (\`generate_image\`), and read PDFs/DOCX/PPTX/XLSX.`
-              : `${identityBlock}\n\nYou are LightCode⁴, a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.\n\n## Live Session Tasks Protocol\nWhen a job has 3+ steps, call \`task_write\` upfront with a clear checklist. ALWAYS mark the step you are starting as \`in_progress\` BEFORE executing it, and mark each step \`completed\` IMMEDIATELY after finishing it (never wait until the end to check off completed steps).${
+              : `${identityBlock}\n\nYou are LightCode⁴, a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`show_media\`, \`generate_image\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.\n\n## Live Media & Interactive Previews\nWhenever you generate or render an image (.png/.jpg/.webp/.gif/.svg), video (.mp4/.webm/.mov), audio clip (.mp3/.wav), or standalone interactive HTML page, call \`show_media\` with its workspace path so it renders immediately inline in chat (newly created workspace media files are also auto-detected). For MP4 videos rendered with ffmpeg/Remotion/Python, encode with H.264 (\`-vcodec libx264 -pix_fmt yuv420p\`) + AAC + \`-movflags +faststart\` so playback works smoothly in macOS WKWebView and browsers.\n\n## Live Session Tasks Protocol\nWhen a job has 3+ steps, call \`task_write\` upfront with a clear checklist. ALWAYS mark the step you are starting as \`in_progress\` BEFORE executing it, and mark each step \`completed\` IMMEDIATELY after finishing it (never wait until the end to check off completed steps).${
             initialSessionTasks.length > 0
               ? `\nCurrent persisted tasks for this session:\n${initialSessionTasks
                   .map((t) => `- [${t.status === "completed" ? "x" : t.status === "in_progress" ? "/" : " "}] ${t.title}`)
@@ -7995,6 +8126,39 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               return true;
             };
 
+            const beforeMediaSnap =
+              workspaceMode === "code"
+                ? await snapshotWorkspaceMediaMtimes(sessionWorkspaceDir).catch(() => new Map<string, number>())
+                : new Map<string, number>();
+            const turnMediaMap = new Map<string, MediaOutputItem>();
+            const emitMediaItem = (item: MediaOutputItem, sendOverSse = true): void => {
+              const prev = turnMediaMap.get(item.path);
+              if (prev && prev.mtimeMs === item.mtimeMs) return;
+              turnMediaMap.set(item.path, item);
+              if (item.mtimeMs) beforeMediaSnap.set(item.path, item.mtimeMs);
+              if (sendOverSse) {
+                sendEvent({ type: "media_output", item });
+              }
+            };
+            const scanTurnMediaOutputs = async (writtenPath?: string): Promise<void> => {
+              if (writtenPath && /\.(html?|svg|png|jpe?g|webp|gif|avif|mp4|m4v|webm|mov|mp3|wav|m4a|ogg)$/i.test(writtenPath)) {
+                const direct = await detectMediaItemFromPath(sessionWorkspaceDir, writtenPath, {
+                  allowedDirs: config.connectedFolders,
+                  includeHtml: true,
+                }).catch(() => null);
+                if (direct) emitMediaItem(direct, true);
+              }
+              if (workspaceMode === "code") {
+                const fresh = await diffNewOrUpdatedMedia(sessionWorkspaceDir, beforeMediaSnap, {
+                  allowedDirs: config.connectedFolders,
+                  maxItems: 10,
+                }).catch(() => []);
+                for (const item of fresh) {
+                  emitMediaItem(item, true);
+                }
+              }
+            };
+
             try {
               for await (const ev of turnHarness.stream(preprocessed.finalPrompt, {
                 signal: controller.signal,
@@ -8006,6 +8170,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 }
                 if (ev.type === "checkpoint_created") {
                   turnCheckpointIdForJournal = ev.checkpointId;
+                }
+                if (ev.type === "media_output" && ev.item) {
+                  emitMediaItem(ev.item, false);
                 }
                 if (ev.type === "artifact_created") {
                   await artifactStore
@@ -8051,6 +8218,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                     durationMs: ev.record.durationMs,
                     sessionId,
                   });
+                  if (
+                    ev.record.approved &&
+                    !ev.record.output.isError &&
+                    ["run_shell", "run_background", "write_file", "edit_file", "multi_edit", "generate_image", "browser_screenshot", "browser_record"].includes(ev.record.call.name)
+                  ) {
+                    const argPath =
+                      typeof ev.record.call.arguments.path === "string"
+                        ? ev.record.call.arguments.path
+                        : typeof ev.record.call.arguments.outputPath === "string"
+                          ? ev.record.call.arguments.outputPath
+                          : undefined;
+                    await scanTurnMediaOutputs(argPath);
+                  }
                 } else if (ev.type === "error") {
                   if (allowCloudFallback && !emittedText && isLocalProvId(activeProviderId)) {
                     streamErrForFallback = ev.error;
@@ -8066,6 +8246,29 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 }
 
                 if (ev.type === "run_end") {
+                  await scanTurnMediaOutputs();
+                  if (turnMediaMap.size > 0) {
+                    try {
+                      const persisted = await sessionStore.loadMessages(sessionId);
+                      const items = Array.from(turnMediaMap.values());
+                      let attached = false;
+                      for (let i = persisted.length - 1; i >= 0; i--) {
+                        if (persisted[i]?.role === "assistant") {
+                          const existing = Array.isArray(persisted[i]!.media) ? persisted[i]!.media! : [];
+                          const byPath = new Map(existing.map((m) => [m.path, m]));
+                          for (const it of items) byPath.set(it.path, it);
+                          persisted[i] = { ...persisted[i]!, media: Array.from(byPath.values()) };
+                          attached = true;
+                          break;
+                        }
+                      }
+                      if (attached) {
+                        await sessionStore.saveMessages(sessionId, persisted);
+                      }
+                    } catch {
+                      // non-fatal if session store write fails
+                    }
+                  }
                   if (config.hooks?.some((h) => h.event === "before_finish")) {
                     const res = await runConfiguredHooks(
                       sessionWorkspaceDir,

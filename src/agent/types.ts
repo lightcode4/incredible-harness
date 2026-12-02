@@ -16,10 +16,22 @@ export interface ImageAttachment {
   name?: string;
 }
 
+export interface MediaOutputItem {
+  id: string;
+  kind: "image" | "video" | "audio" | "html";
+  /** Workspace-relative path (or path inside an approved connected folder). */
+  path: string;
+  title: string;
+  mimeType: string;
+  sizeBytes?: number;
+  mtimeMs?: number;
+}
+
 export interface Message {
   role: Role;
   content: string;
   attachments?: ImageAttachment[];
+  media?: MediaOutputItem[];
   toolCalls?: ToolCall[];
   toolCallId?: string;
   toolName?: string;
@@ -158,11 +170,14 @@ export type AgentEvent =
       artifact: {
         id: string;
         title: string;
-        kind: "html" | "svg" | "markdown" | "code";
+        kind: "html" | "svg" | "markdown" | "code" | "image" | "video" | "audio";
         language?: string;
         content: string;
+        mediaPath?: string;
+        mtimeMs?: number;
       };
     }
+  | { type: "media_output"; item: MediaOutputItem }
   | {
       type: "tasks_updated";
       tasks: Array<{ id: string; title: string; status: "pending" | "in_progress" | "completed" }>;

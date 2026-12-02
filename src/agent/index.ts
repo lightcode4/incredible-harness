@@ -163,9 +163,15 @@ export {
   createChartTool,
   mapPlacesTool,
   generateImageTool,
+  showMediaTool,
   uploadCloudFileTool,
   analyzeMediaTool,
   createRichMediaTools,
+  classifyMediaFile,
+  detectMediaItemFromPath,
+  snapshotWorkspaceMediaMtimes,
+  diffNewOrUpdatedMedia,
+  MEDIA_MIME_BY_EXT,
 } from "./tools/media.ts";
 export {
   CheckpointManager,

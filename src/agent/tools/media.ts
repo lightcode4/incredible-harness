@@ -1,12 +1,168 @@
 import { execFile } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { loadHarnessConfig } from "../config.ts";
 import { ProviderKeyStore } from "../providers/registry.ts";
 import { resolveSafePath } from "./builtins.ts";
-import type { ImageAttachment, ToolDefinition } from "../types.ts";
+import type { ImageAttachment, MediaOutputItem, ToolDefinition } from "../types.ts";
+
+export const MEDIA_MIME_BY_EXT: Record<string, { kind: MediaOutputItem["kind"]; mimeType: string }> = {
+  ".png": { kind: "image", mimeType: "image/png" },
+  ".jpg": { kind: "image", mimeType: "image/jpeg" },
+  ".jpeg": { kind: "image", mimeType: "image/jpeg" },
+  ".webp": { kind: "image", mimeType: "image/webp" },
+  ".gif": { kind: "image", mimeType: "image/gif" },
+  ".avif": { kind: "image", mimeType: "image/avif" },
+  ".svg": { kind: "image", mimeType: "image/svg+xml" },
+  ".mp4": { kind: "video", mimeType: "video/mp4" },
+  ".m4v": { kind: "video", mimeType: "video/mp4" },
+  ".webm": { kind: "video", mimeType: "video/webm" },
+  ".mov": { kind: "video", mimeType: "video/quicktime" },
+  ".mp3": { kind: "audio", mimeType: "audio/mpeg" },
+  ".wav": { kind: "audio", mimeType: "audio/wav" },
+  ".m4a": { kind: "audio", mimeType: "audio/mp4" },
+  ".ogg": { kind: "audio", mimeType: "audio/ogg" },
+  ".flac": { kind: "audio", mimeType: "audio/flac" },
+  ".aac": { kind: "audio", mimeType: "audio/aac" },
+};
+
+export function classifyMediaFile(
+  filePath: string,
+  includeHtml = false,
+): { kind: MediaOutputItem["kind"]; mimeType: string } | null {
+  const ext = path.extname(filePath).toLowerCase();
+  if (MEDIA_MIME_BY_EXT[ext]) return MEDIA_MIME_BY_EXT[ext];
+  if (includeHtml && (ext === ".html" || ext === ".htm")) {
+    return { kind: "html", mimeType: "text/html; charset=utf-8" };
+  }
+  return null;
+}
+
+export async function detectMediaItemFromPath(
+  workspaceDir: string,
+  relOrAbsPath: string,
+  options?: { allowedDirs?: string[]; title?: string; includeHtml?: boolean },
+): Promise<MediaOutputItem | null> {
+  const raw = String(relOrAbsPath || "").trim();
+  if (!raw) return null;
+  let abs: string;
+  try {
+    abs = resolveSafePath(workspaceDir, raw, options?.allowedDirs);
+  } catch {
+    return null;
+  }
+  const cls = classifyMediaFile(abs, Boolean(options?.includeHtml));
+  if (!cls) return null;
+  try {
+    const st = await stat(abs);
+    if (!st.isFile() || st.size === 0) return null;
+    const wsRoot = path.resolve(workspaceDir);
+    const rel = abs.startsWith(wsRoot + path.sep) ? path.relative(wsRoot, abs).replaceAll("\\", "/") : abs;
+    return {
+      id: `media_${createHash("sha1").update(`${rel}:${Math.round(st.mtimeMs)}`).digest("hex").slice(0, 10)}`,
+      kind: cls.kind,
+      path: rel,
+      title: options?.title?.trim() || path.basename(abs),
+      mimeType: cls.mimeType,
+      sizeBytes: st.size,
+      mtimeMs: Math.round(st.mtimeMs),
+    };
+  } catch {
+    return null;
+  }
+}
+
+const SKIP_MEDIA_DIRS = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "release",
+  "_to_delete",
+  ".next",
+  ".nuxt",
+  "__pycache__",
+  ".venv",
+  "venv",
+  "target",
+  "build",
+  "coverage",
+]);
+
+const SKIP_HARNESS_SUBDIRS = new Set([
+  "checkpoints",
+  "sessions",
+  "tasks",
+  "skills",
+  "extensions",
+  "browser-recordings",
+]);
+
+export async function snapshotWorkspaceMediaMtimes(
+  workspaceDir: string,
+  maxDepth = 4,
+): Promise<Map<string, number>> {
+  const root = path.resolve(workspaceDir);
+  const out = new Map<string, number>();
+  const walk = async (dir: string, depth: number, inHarness: boolean): Promise<void> => {
+    if (depth > maxDepth || out.size >= 400) return;
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (e.isDirectory()) {
+        if (SKIP_MEDIA_DIRS.has(e.name)) continue;
+        if (inHarness && SKIP_HARNESS_SUBDIRS.has(e.name)) continue;
+        if (!inHarness && e.name.startsWith(".") && e.name !== ".harness") continue;
+        await walk(path.join(dir, e.name), depth + 1, inHarness || e.name === ".harness");
+      } else if (e.isFile()) {
+        const cls = classifyMediaFile(e.name, false);
+        if (!cls) continue;
+        const abs = path.join(dir, e.name);
+        try {
+          const st = await stat(abs);
+          if (st.size > 0) {
+            const rel = path.relative(root, abs).replaceAll("\\", "/");
+            out.set(rel, Math.round(st.mtimeMs));
+          }
+        } catch {
+          // skip unreadable file
+        }
+      }
+    }
+  };
+  await walk(root, 0, false);
+  return out;
+}
+
+export async function diffNewOrUpdatedMedia(
+  workspaceDir: string,
+  before: Map<string, number>,
+  options?: { allowedDirs?: string[]; maxItems?: number },
+): Promise<MediaOutputItem[]> {
+  const after = await snapshotWorkspaceMediaMtimes(workspaceDir);
+  const changed: Array<{ rel: string; mtimeMs: number }> = [];
+  for (const [rel, mtimeMs] of after.entries()) {
+    const prev = before.get(rel);
+    if (prev === undefined || mtimeMs > prev) {
+      changed.push({ rel, mtimeMs });
+    }
+  }
+  changed.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const limit = options?.maxItems ?? 10;
+  const items: MediaOutputItem[] = [];
+  for (const c of changed.slice(0, limit)) {
+    const item = await detectMediaItemFromPath(workspaceDir, c.rel, {
+      allowedDirs: options?.allowedDirs,
+    });
+    if (item) items.push(item);
+  }
+  return items;
+}
 
 /**
  * Interactive offline ECharts chart tool: emits an artifact AND an inline `echarts` block
@@ -306,10 +462,12 @@ export const generateImageTool: ToolDefinition<{
       return { content: `Unsupported image provider: ${provider}`, isError: true };
     }
 
-    const relPath = args.outputPath || `.harness/${sourceBuf ? "edited" : "generated"}-${randomUUID().slice(0, 6)}.png`;
-    const abs = resolveSafePath(ctx.workspaceDir, relPath);
+    const relPath = args.outputPath || `.harness/media/${sourceBuf ? "edited" : "generated"}-${randomUUID().slice(0, 6)}.png`;
+    const abs = resolveSafePath(ctx.workspaceDir, relPath, ctx.allowedDirs);
     await mkdir(path.dirname(abs), { recursive: true });
     await writeFile(abs, imgBuffer);
+    const st = await stat(abs).catch(() => null);
+    const mtimeMs = Math.round(st?.mtimeMs ?? Date.now());
     const b64 = imgBuffer.toString("base64");
     const attachment: ImageAttachment = {
       kind: "image",
@@ -317,18 +475,31 @@ export const generateImageTool: ToolDefinition<{
       dataBase64: b64,
       name: path.basename(relPath),
     };
+    const title = `${sourceBuf ? "Edited" : "Generated"}: ${args.prompt.slice(0, 36)}`;
+    const mediaItem: MediaOutputItem = {
+      id: `img_${Date.now()}_${randomUUID().slice(0, 4)}`,
+      kind: "image",
+      path: relPath,
+      title,
+      mimeType: "image/png",
+      sizeBytes: imgBuffer.byteLength,
+      mtimeMs,
+    };
+    ctx.emit({ type: "media_output", item: mediaItem });
     ctx.emit({
       type: "artifact_created",
       artifact: {
-        id: `img_${Date.now()}`,
-        title: `${sourceBuf ? "Edited" : "Generated"}: ${args.prompt.slice(0, 32)}`,
-        kind: "html",
-        content: `<!doctype html><html><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#121212"><img src="data:image/png;base64,${b64}" style="max-width:100%;max-height:100vh;border-radius:10px"/></body></html>`,
+        id: mediaItem.id,
+        title,
+        kind: "image",
+        content: relPath,
+        mediaPath: relPath,
+        mtimeMs,
       },
     });
     return {
-      content: `${sourceBuf ? "Edited" : "Generated"} image saved to ${relPath} (${Math.round(imgBuffer.byteLength / 1024)} KB).`,
-      metadata: { path: relPath, attachment },
+      content: `${sourceBuf ? "Edited" : "Generated"} image saved to ${relPath} (${Math.round(imgBuffer.byteLength / 1024)} KB) and displayed inline.`,
+      metadata: { path: relPath, media: mediaItem, attachment },
     };
   },
 };
@@ -590,11 +761,85 @@ export const analyzeMediaTool: ToolDefinition<{
   },
 };
 
+/**
+ * Explicitly present any generated workspace image, video, audio clip, or interactive HTML
+ * preview directly inline in the chat thread and in the Artifacts panel.
+ */
+export const showMediaTool: ToolDefinition<{
+  path: string;
+  title?: string;
+  openInPanel?: boolean;
+}> = {
+  name: "show_media",
+  description:
+    "Display a generated workspace image (.png/.jpg/.webp/.gif/.svg), video (.mp4/.webm/.mov), audio (.mp3/.wav/.m4a), or interactive HTML file (.html) inline in chat and in the Artifacts panel.",
+  readOnly: true,
+  parameters: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "Workspace-relative (or connected folder) path to the generated media or HTML file." },
+      title: { type: "string", description: "Optional display title or caption." },
+      openInPanel: { type: "boolean", description: "Also open in the right-side Artifacts panel (default: true for html/video, false for images)." },
+    },
+    required: ["path"],
+  },
+  async execute(args, ctx) {
+    const item = await detectMediaItemFromPath(ctx.workspaceDir, args.path, {
+      allowedDirs: ctx.allowedDirs,
+      title: args.title,
+      includeHtml: true,
+    });
+    if (!item) {
+      return {
+        content: `Could not display "${args.path}": file does not exist inside the workspace or is not a supported image/video/audio/html file.`,
+        isError: true,
+      };
+    }
+    ctx.emit({ type: "media_output", item });
+    const shouldOpenPanel = args.openInPanel ?? (item.kind === "html" || item.kind === "video");
+    if (shouldOpenPanel) {
+      if (item.kind === "html") {
+        const abs = resolveSafePath(ctx.workspaceDir, item.path, ctx.allowedDirs);
+        const htmlContent = await readFile(abs, "utf8").catch(() => "");
+        ctx.emit({
+          type: "artifact_created",
+          artifact: {
+            id: item.id,
+            title: item.title,
+            kind: "html",
+            content: htmlContent,
+            mediaPath: item.path,
+            mtimeMs: item.mtimeMs,
+          },
+        });
+      } else {
+        ctx.emit({
+          type: "artifact_created",
+          artifact: {
+            id: item.id,
+            title: item.title,
+            kind: item.kind,
+            content: item.path,
+            mediaPath: item.path,
+            mtimeMs: item.mtimeMs,
+          },
+        });
+      }
+    }
+    const kb = item.sizeBytes ? ` (${Math.max(1, Math.round(item.sizeBytes / 1024))} KB)` : "";
+    return {
+      content: `Displayed ${item.kind} "${item.title}" from ${item.path}${kb} inline in chat.`,
+      metadata: { media: item },
+    };
+  },
+};
+
 export function createRichMediaTools(): ToolDefinition[] {
   return [
     createChartTool as ToolDefinition,
     mapPlacesTool as ToolDefinition,
     generateImageTool as ToolDefinition,
+    showMediaTool as ToolDefinition,
     uploadCloudFileTool as ToolDefinition,
     analyzeMediaTool as ToolDefinition,
   ];
