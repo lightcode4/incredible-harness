@@ -299,6 +299,17 @@ export {
   type ScheduledReminder,
 } from "./reminders.ts";
 export {
+  OPENUI_CHAT_COMPONENTS,
+  extractOpenUiBlocks,
+  validateOpenUiProgram,
+  mergeOpenUiPatch,
+  isOpenUiCapableModel,
+  buildOpenUiPromptSection,
+  renderOpenUiTool,
+  type OpenUiValidationResult,
+  type ExtractedOpenUiBlock,
+} from "./openui.ts";
+export {
   ArtifactStore,
   type ArtifactKind,
   type ArtifactVersion,

@@ -91,17 +91,23 @@ Use this workflow when explaining or creating LightCode⁴ customizations.
   {
     name: "generative-ui",
     slug: "generative-ui",
-    title: "Generative UI & Interactive Artifacts",
+    title: "Generative UI, OpenUI Lang & Interactive Artifacts",
     category: "creative",
     description:
-      "Renders rich interactive HTML widgets, Mermaid architecture diagrams, ECharts data visualizations, and KaTeX math inline or as standalone Live Artifacts. Use whenever visual diagrams, charts, or interactive controls communicate better than plain text.",
-    body: `# Generative UI & Live Artifacts Workflow
+      "Renders rich streaming OpenUI Lang dashboards/tables/charts/forms, interactive HTML widgets, Mermaid architecture diagrams, ECharts data visualizations, and KaTeX math inline or as standalone Live Artifacts. Use whenever visual dashboards, charts, tables, forms, or interactive controls communicate better than plain text.",
+    body: `# Generative UI, OpenUI Lang & Live Artifacts Workflow
 
-1. Use \`create_artifact\` (\`type: "html"\`) for interactive widgets, dashboards, calculators, and explainers (persisted in \`ArtifactStore\` with version history & \`/shared/:id\` preview).
-2. Use offline **ECharts** (\`/vendor/echarts.min.js\`) / \`render_chart\` for data charts, fenced \`mermaid\` blocks (quoting labels with parentheses/brackets) for diagrams, and KaTeX for multi-term math.
-3. Keep HTML artifacts 100% self-contained, offline-ready, high-contrast, responsive, and interactive.`,
+1. **Streaming Structured UI (OpenUI Lang 1.1)**: For KPI dashboards, data tables, multi-series charts, tabbed comparisons, step guides, and interactive forms with clickable \`@ToAssistant\` actions, emit a fenced \`\`\`openui block inline OR call \`render_openui\` (uses \`root = Card([...])\` with positional arguments; see \`references/openui-lang.md\`).
+2. **Custom HTML/SVG Artifacts**: Use \`create_artifact\` (\`kind: "html"\` or \`"svg"\`) for bespoke canvas animations, custom visual layouts, or interactive explainers (persisted in \`ArtifactStore\` with version history & \`/shared/:id\` preview).
+3. **Charts, Diagrams & Math**: Use offline **ECharts** (\`/vendor/echarts.min.js\`), fenced \`mermaid\` blocks (quoting labels with parentheses/brackets), and KaTeX for multi-term math.`,
     references: {
+      "openui-lang.md": `# OpenUI Lang 1.1 Quick Reference (openuiChatLibrary)
+- Entry point: \`root = Card([children...])\`
+- Strict positional arguments (never \`key: value\`). Every defined identifier must be referenced by a parent.
+- Core components: \`CardHeader(title, subtitle)\`, \`TextContent(text, size?)\`, \`Callout(variant, title, desc)\`, \`OverviewCardBlock([OverviewCardItem(id, Text(lbl), MetricIndicatorInline(val, sub?, trend?))], "grid", true)\`, \`Table([Col(lbl, arr, type?)])\`, \`BarChart(labels, [Series(cat, vals)], variant?)\`, \`LineChart\`, \`AreaChart\`, \`HorizontalBarChart\`, \`PieChart(labels, vals, variant?)\`, \`Tabs([TabItem(id, label, content[])])\`, \`Accordion([AccordionItem(id, label, content[])])\`, \`Steps([StepsItem(title, details)])\`, \`ListBlock([ListItem(title, sub?, null, actLbl?, action?)])\`, \`TagBlock(tags[])\`, \`ImageGallery([{src, alt, details}])\`, \`Buttons([Button(label, @ToAssistant("..."), "primary")])\`, \`FollowUpBlock([FollowUpItem("...")])\`, \`Form(name, buttons, [FormControl(lbl, Input|TextArea|Select, hint?)])\`.
+- Actions: \`@ToAssistant("msg")\`, \`@OpenUrl("url")\`, \`@Set($var, value)\`.`,
       "offline-vendors.md": `# Offline Vendor Assets for Artifacts
+- OpenUI Runtime: \`/vendor/openui-bundle.min.js\` + \`/vendor/openui-styles.css\` (hosted in \`/openui-frame.html\`)
 - Charts: \`/vendor/echarts.min.js\`
 - Diagrams: \`/vendor/mermaid.min.js\` (flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, xychart-beta)
 - Math: \`/vendor/katex.min.js\` + \`/vendor/katex.min.css\`

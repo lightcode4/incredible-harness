@@ -2156,6 +2156,69 @@
   }
   .code-btn:hover { background: var(--hover); color: var(--text); }
   .code-block pre { margin: 0; padding: 6px 13px 11px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.52; color: var(--text); }
+  .openui-embed {
+    max-width: 100%;
+    margin: 12px 0;
+    border-radius: 12px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--text) 3%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  }
+  .openui-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 12px 2px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-3);
+  }
+  .openui-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .openui-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--text-3) 60%, transparent);
+    flex-shrink: 0;
+  }
+  .openui-embed.is-streaming .openui-dot {
+    background: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  .openui-actions { display: inline-flex; align-items: center; gap: 3px; }
+  .openui-frame {
+    display: block;
+    width: 100%;
+    height: 140px;
+    min-height: 88px;
+    max-height: 920px;
+    border: 0;
+    background: transparent;
+    transition: height 0.14s ease;
+  }
+  .openui-raw {
+    display: none;
+    margin: 0;
+    padding: 8px 13px 12px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+    border-top: 1px solid color-mix(in srgb, var(--border) 42%, transparent);
+  }
+  .openui-embed.show-code .openui-frame { display: none; }
+  .openui-embed.show-code .openui-raw { display: block; }
+  #openuiToggleBtn.is-active {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 11%, transparent);
+  }
   .prose table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 
   details.step {
@@ -5457,6 +5520,11 @@
                         </div>
                       </div>
                     </div>
+
+                    <button type="button" class="ghost-select" id="openuiToggleBtn" aria-pressed="false" title="Toggle OpenUI generative UI mode (streaming interactive cards, charts, tables &amp; forms)">
+                      <svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg>
+                      <span>OpenUI</span>
+                    </button>
                   </div>
 
                   <div class="comp-right">
@@ -9044,10 +9112,14 @@ const state = {
   attachments: [],
   artifacts: [],
   activeArtifactIdx: -1,
+  openuiMode: localStorage.getItem("lc4-openui-mode") === "1",
   ggufPath: "",
 };
 state.activeTabId = state.tabs[0].id;
 const activeTab = () => state.tabs.find(t => t.id === state.activeTabId) || state.tabs[0];
+const openuiFrames = new Map();
+const openuiTimers = new Map();
+let openuiFrameSeq = 0;
 
 /* Desktop Notifications & Dock / Tab Badge */
 function updateAttentionBadge() {
@@ -9161,6 +9233,7 @@ function syncThemeIcons() {
     btn.title = isDark ? "Switch to Daybreak Light" : "Switch to Daybreak Dusk (Dark)";
   }
   applyAppLogo(customUploadedLogoUrl);
+  if (typeof broadcastOpenUiTheme === "function") broadcastOpenUiTheme();
 }
 
 const savedTheme = localStorage.getItem("lightcode4-theme");
@@ -10666,6 +10739,7 @@ function formatToolStepLabel(status, toolName, args) {
     return (running ? "Fetching " : failed ? "Fetch failed " : "Fetched ") + (u || "URL");
   }
   if (n === "show_media") return (running ? "Loading media " : failed ? "Failed to display " : "Displayed ") + (f || "media");
+  if (n === "render_openui") return running ? "Rendering OpenUI…" : failed ? "OpenUI render failed" : "Rendered OpenUI";
   if (n === "generate_image") return running ? "Generating image…" : failed ? "Image generation failed" : "Generated image";
   if (n === "spawn_subagent") return running ? "Running subagent" : failed ? "Subagent failed" : "Subagent finished";
   if (n.startsWith("browser_")) return (running ? "Browser: " : failed ? "Browser error: " : "Browser: ") + n.slice(8).replaceAll("_", " ");
@@ -10703,17 +10777,274 @@ function renderCmdBodyHtml(opts) {
   return out;
 }
 
+/* ── OpenUI Lang 1.1 Streaming Bridge (Zero-Flicker Iframe Registry + Theme/Action/State Sync) ── */
+function getOpenUiThemePayload() {
+  const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "";
+  return { theme, accent };
+}
+
+function flushOpenUiFrame(key) {
+  const entry = openuiFrames.get(key);
+  if (!entry || !entry.ready || !entry.pendingPayload) return;
+  const iframe = entry.iframe;
+  if (!iframe || !iframe.isConnected || !iframe.contentWindow) return;
+  try {
+    iframe.contentWindow.postMessage({ type: "openui:render", ...entry.pendingPayload }, location.origin);
+    entry.lastSentCode = entry.pendingPayload.response;
+    entry.lastSentStreaming = Boolean(entry.pendingPayload.isStreaming);
+    entry.hasSent = true;
+  } catch {}
+}
+
+function postToOpenUiFrame(key, payload, immediate = false) {
+  const entry = openuiFrames.get(key);
+  if (!entry) return;
+  entry.pendingPayload = payload;
+  if (immediate || !payload.isStreaming) {
+    const t = openuiTimers.get(key);
+    if (t) { clearTimeout(t); openuiTimers.delete(key); }
+    flushOpenUiFrame(key);
+    return;
+  }
+  if (!openuiTimers.has(key)) {
+    openuiTimers.set(key, setTimeout(() => {
+      openuiTimers.delete(key);
+      flushOpenUiFrame(key);
+    }, 55));
+  }
+}
+
+function broadcastOpenUiTheme() {
+  const tp = getOpenUiThemePayload();
+  for (const [key, entry] of openuiFrames.entries()) {
+    if (!entry.iframe || !entry.iframe.isConnected) {
+      if (key !== "artifact_drawer") openuiFrames.delete(key);
+      continue;
+    }
+    try {
+      entry.iframe.contentWindow?.postMessage({ type: "openui:theme", ...tp }, location.origin);
+    } catch {}
+  }
+}
+
+function syncOpenUiEmbeds(root, forceFinal = false) {
+  if (!root) return;
+  const embeds = root.querySelectorAll(".openui-embed");
+  if (!embeds.length) return;
+  const tp = getOpenUiThemePayload();
+  embeds.forEach((el) => {
+    const code = decodeURIComponent(el.getAttribute("data-openui-code") || "");
+    const isStreaming = forceFinal ? false : el.getAttribute("data-openui-streaming") === "1";
+    el.classList.toggle("is-streaming", isStreaming);
+    const lbl = el.querySelector(".openui-label");
+    if (lbl) lbl.textContent = isStreaming ? "OpenUI · streaming…" : "OpenUI";
+    const rawPre = el.querySelector(".openui-raw");
+    if (rawPre && rawPre.textContent !== code) rawPre.textContent = code;
+
+    let key = el.getAttribute("data-openui-key");
+    if (!key) {
+      key = "oui_" + (++openuiFrameSeq);
+      el.setAttribute("data-openui-key", key);
+    }
+    const iframe = el.querySelector("iframe.openui-frame");
+    if (!iframe) return;
+
+    let entry = openuiFrames.get(key);
+    if (!entry || entry.iframe !== iframe) {
+      entry = {
+        iframe,
+        ready: false,
+        pendingPayload: null,
+        lastSentCode: "",
+        lastSentStreaming: null,
+        hasSent: false,
+        state: entry?.state,
+      };
+      openuiFrames.set(key, entry);
+    }
+    if (!iframe.getAttribute("src")) {
+      iframe.src = "/openui-frame.html?key=" + encodeURIComponent(key) + "&theme=" + encodeURIComponent(tp.theme);
+    }
+    if (!entry.hasSent || code !== entry.lastSentCode || isStreaming !== entry.lastSentStreaming) {
+      postToOpenUiFrame(
+        key,
+        {
+          response: code,
+          isStreaming,
+          theme: tp.theme,
+          accent: tp.accent,
+          initialState: entry.state,
+        },
+        !isStreaming
+      );
+    }
+  });
+}
+
+window.toggleOpenUiCode = (btn) => {
+  const wrap = btn?.closest(".openui-embed");
+  if (!wrap) return;
+  const showing = wrap.classList.toggle("show-code");
+  btn.textContent = showing ? "Preview" : "Code";
+};
+
+window.copyOpenUiCode = (btn) => {
+  const wrap = btn?.closest(".openui-embed");
+  if (!wrap) return;
+  const code = decodeURIComponent(wrap.getAttribute("data-openui-code") || "");
+  navigator.clipboard?.writeText(code);
+  btn.textContent = "Copied";
+  setTimeout(() => { btn.textContent = "Copy"; }, 1000);
+};
+
+window.openOpenUiInPanel = (btn) => {
+  const wrap = btn?.closest(".openui-embed");
+  if (!wrap) return;
+  const key = wrap.getAttribute("data-openui-key") || "";
+  const entry = openuiFrames.get(key);
+  const code = decodeURIComponent(wrap.getAttribute("data-openui-code") || "");
+  showArtifact({
+    title: "OpenUI View",
+    kind: "openui",
+    content: code,
+    openuiState: entry?.state,
+  });
+};
+
+function syncOpenUiToggleUi() {
+  const btn = document.getElementById("openuiToggleBtn");
+  if (!btn) return;
+  btn.classList.toggle("is-active", Boolean(state.openuiMode));
+  btn.setAttribute("aria-pressed", state.openuiMode ? "true" : "false");
+}
+const openuiToggleBtnEl = document.getElementById("openuiToggleBtn");
+if (openuiToggleBtnEl) {
+  syncOpenUiToggleUi();
+  openuiToggleBtnEl.addEventListener("click", () => {
+    state.openuiMode = !state.openuiMode;
+    localStorage.setItem("lc4-openui-mode", state.openuiMode ? "1" : "0");
+    syncOpenUiToggleUi();
+  });
+}
+
+window.addEventListener("message", (ev) => {
+  if (ev.origin !== location.origin) return;
+  const msg = ev.data;
+  if (!msg || typeof msg !== "object" || typeof msg.type !== "string" || !msg.type.startsWith("openui:")) return;
+  const key = String(msg.key || "");
+  const entry = openuiFrames.get(key);
+
+  if (msg.type === "openui:ready") {
+    if (entry) {
+      entry.ready = true;
+      flushOpenUiFrame(key);
+    }
+    return;
+  }
+  if (msg.type === "openui:resize") {
+    if (entry && key !== "artifact_drawer" && entry.iframe) {
+      const h = Math.min(Math.max(Number(msg.height) || 120, 96), 920);
+      entry.iframe.style.height = h + "px";
+    }
+    return;
+  }
+  if (msg.type === "openui:state") {
+    if (entry) entry.state = msg.state;
+    if (key === "artifact_drawer") {
+      const art = state.artifacts[state.activeArtifactIdx];
+      if (art && art.kind === "openui") art.openuiState = msg.state;
+    }
+    return;
+  }
+  if (msg.type === "openui:action") {
+    const act = msg.event && typeof msg.event === "object" ? msg.event : {};
+    const actType = String(act.type || "");
+    const params = act.params && typeof act.params === "object" ? act.params : {};
+    if (actType === "open_url" && typeof params.url === "string" && /^https?:\/\//i.test(params.url)) {
+      window.open(params.url, "_blank", "noopener");
+      return;
+    }
+    const baseMsg = String(act.humanFriendlyMessage || params.message || params.label || actType || "").trim();
+    const formState = act.formState && typeof act.formState === "object" && Object.keys(act.formState).length > 0
+      ? act.formState
+      : null;
+    let promptText = baseMsg;
+    if (formState) {
+      const summary = Object.entries(formState)
+        .map(([k, v]) => {
+          const val = v && typeof v === "object" && "value" in v ? v.value : v;
+          return k + ": " + (typeof val === "string" ? val : JSON.stringify(val));
+        })
+        .join(", ");
+      promptText = promptText ? (promptText + "\n\nSubmitted values: " + summary) : ("Submitted values: " + summary);
+    }
+    if (promptText && typeof sendPrompt === "function") {
+      sendPrompt(promptText);
+    }
+  }
+});
+
 function renderMdPreservingOpen(el, md, opts) {
   const openSet = new Set();
   el.querySelectorAll("details.step").forEach((d, idx) => {
     if (d.open) openSet.add(idx);
   });
-  el.innerHTML = renderMd(md, opts);
+
+  const existingEmbeds = Array.from(el.querySelectorAll(":scope > .openui-embed"));
+  const renderedHtml = renderMd(md, opts);
+
+  if (existingEmbeds.length > 0 && renderedHtml.includes("openui-embed")) {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = renderedHtml;
+    const newEmbeds = Array.from(tmp.querySelectorAll(":scope > .openui-embed"));
+    if (newEmbeds.length > 0) {
+      // Partition new nodes around OpenUI embed slots so live iframes are NEVER detached/reloaded
+      const segments = [[]];
+      for (const node of Array.from(tmp.childNodes)) {
+        if (node.nodeType === 1 && node.classList?.contains("openui-embed")) {
+          segments.push([]);
+        } else {
+          segments[segments.length - 1].push(node);
+        }
+      }
+      // Remove excess old embeds if any
+      for (let i = newEmbeds.length; i < existingEmbeds.length; i++) {
+        existingEmbeds[i].remove();
+      }
+      // Remove all non-embed direct children while leaving live embeds anchored in place
+      for (const child of Array.from(el.childNodes)) {
+        if (!(child.nodeType === 1 && child.classList?.contains("openui-embed"))) {
+          child.remove();
+        }
+      }
+      const keptCount = Math.min(existingEmbeds.length, newEmbeds.length);
+      for (let i = 0; i < newEmbeds.length; i++) {
+        if (i < keptCount) {
+          const anchor = existingEmbeds[i];
+          anchor.setAttribute("data-openui-code", newEmbeds[i].getAttribute("data-openui-code") || "");
+          anchor.setAttribute("data-openui-streaming", newEmbeds[i].getAttribute("data-openui-streaming") || "0");
+          for (const node of segments[i]) el.insertBefore(node, anchor);
+        } else {
+          for (const node of segments[i]) el.appendChild(node);
+          el.appendChild(newEmbeds[i]);
+        }
+      }
+      const trailing = segments[newEmbeds.length] || [];
+      for (const node of trailing) el.appendChild(node);
+    } else {
+      el.innerHTML = renderedHtml;
+    }
+  } else {
+    el.innerHTML = renderedHtml;
+  }
+
   if (openSet.size > 0) {
     el.querySelectorAll("details.step").forEach((d, idx) => {
       if (openSet.has(idx)) d.open = true;
     });
   }
+  syncOpenUiEmbeds(el, false);
 }
 
 function renderMd(md, opts) {
@@ -10728,6 +11059,16 @@ function renderMd(md, opts) {
   work = work.replace(/<think>([\s\S]*)$/i, (_m, inner) => {
     thinks.push({ text: inner.trim(), streaming: true });
     return "\n%%TH_" + (thinks.length - 1) + "%%\n";
+  });
+  const openuis = [];
+  work = work.replace(/```(?:openui|openui-lang)\r?\n([\s\S]*?)```/gi, (_m, code) => {
+    openuis.push({ code: String(code || "").trim(), streaming: false });
+    return "\n%%OUI_" + (openuis.length - 1) + "%%\n";
+  });
+  // Support progressive live streaming of an in-progress unclosed ```openui block
+  work = work.replace(/```(?:openui|openui-lang)\r?\n([\s\S]*)$/i, (_m, code) => {
+    openuis.push({ code: String(code || "").trim(), streaming: true });
+    return "\n%%OUI_" + (openuis.length - 1) + "%%\n";
   });
   const codes = [];
   work = work.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
@@ -10780,6 +11121,25 @@ function renderMd(md, opts) {
       html += renderThinkStepHtml(th.text, th.streaming, i === 0 ? thinkSec : 0);
       continue;
     }
+    if (/^%%OUI_(\d+)%%$/.test(line.trim())) {
+      if (inList) { html += "</ul>"; inList = false; }
+      const i = Number(line.trim().match(/\d+/)[0]);
+      const oui = openuis[i] || { code: "", streaming: false };
+      html +=
+        '<div class="openui-embed' + (oui.streaming ? ' is-streaming' : '') + '" data-openui-code="' + esc(encodeURIComponent(oui.code)) + '" data-openui-streaming="' + (oui.streaming ? '1' : '0') + '">' +
+          '<div class="openui-hdr">' +
+            '<span class="openui-title"><span class="openui-dot" aria-hidden="true"></span><span class="openui-label">' + (oui.streaming ? 'OpenUI · streaming…' : 'OpenUI') + '</span></span>' +
+            '<div class="openui-actions">' +
+              '<button type="button" class="code-btn" onclick="openOpenUiInPanel(this)">Panel</button>' +
+              '<button type="button" class="code-btn" onclick="toggleOpenUiCode(this)">Code</button>' +
+              '<button type="button" class="code-btn" onclick="copyOpenUiCode(this)">Copy</button>' +
+            '</div>' +
+          '</div>' +
+          '<iframe class="openui-frame" sandbox="allow-scripts allow-same-origin allow-forms" title="OpenUI interactive view"></iframe>' +
+          '<pre class="openui-raw">' + esc(oui.code) + '</pre>' +
+        '</div>';
+      continue;
+    }
     if (/^%%MB_(\d+)%%$/.test(line.trim())) {
       if (inList) { html += "</ul>"; inList = false; }
       const i = Number(line.trim().match(/\d+/)[0]);
@@ -10818,6 +11178,7 @@ function renderMd(md, opts) {
 
 function postRenderRichBlocks(root) {
   if (!root) return;
+  syncOpenUiEmbeds(root, true);
   // Render Mermaid diagrams into live SVGs
   if (window.mermaid) {
     root.querySelectorAll(".mermaid-box[data-mermaid]:not([data-rendered])").forEach(async (el, idx) => {
@@ -12281,19 +12642,59 @@ function selectArtifactIndex(idx) {
   document.getElementById("artCodeBox").textContent = art.content || "";
   const frame = document.getElementById("artFrame");
   const mediaSrc = art.mediaPath ? mediaApiUrl(art.mediaPath, art.mtimeMs, false) : (art.content ? mediaApiUrl(art.content, art.mtimeMs, false) : "");
-  if (art.kind === "image") {
+  if (art.kind === "openui") {
+    const tp = getOpenUiThemePayload();
+    frame.style.background = "var(--bg)";
+    frame.removeAttribute("srcdoc");
+    const curSrc = frame.getAttribute("src") || "";
+    let entry = openuiFrames.get("artifact_drawer");
+    if (!curSrc.startsWith("/openui-frame.html") || !entry || entry.iframe !== frame) {
+      entry = {
+        iframe: frame,
+        ready: false,
+        pendingPayload: null,
+        lastSentCode: "",
+        lastSentStreaming: null,
+        hasSent: false,
+        state: art.openuiState,
+      };
+      openuiFrames.set("artifact_drawer", entry);
+      frame.src = "/openui-frame.html?key=artifact_drawer&theme=" + encodeURIComponent(tp.theme);
+    }
+    postToOpenUiFrame(
+      "artifact_drawer",
+      {
+        response: art.content || "",
+        isStreaming: false,
+        theme: tp.theme,
+        accent: tp.accent,
+        initialState: art.openuiState,
+      },
+      true
+    );
+  } else if (art.kind === "image") {
+    openuiFrames.delete("artifact_drawer");
+    frame.style.background = "#111113";
     frame.removeAttribute("src");
     frame.srcdoc = '<!doctype html><html><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#111113;padding:16px;box-sizing:border-box"><img src="' + esc(mediaSrc) + '" style="max-width:100%;max-height:calc(100vh - 32px);border-radius:10px;object-fit:contain"/></body></html>';
   } else if (art.kind === "video") {
+    openuiFrames.delete("artifact_drawer");
+    frame.style.background = "#0a0a0c";
     frame.removeAttribute("src");
     frame.srcdoc = '<!doctype html><html><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0a0a0c;padding:16px;box-sizing:border-box"><video controls playsinline autoplay style="max-width:100%;max-height:calc(100vh - 32px);border-radius:10px;background:#000" src="' + esc(mediaSrc) + '"></video></body></html>';
   } else if (art.kind === "audio") {
+    openuiFrames.delete("artifact_drawer");
+    frame.style.background = "#111113";
     frame.removeAttribute("src");
     frame.srcdoc = '<!doctype html><html><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#111113;padding:24px;box-sizing:border-box"><audio controls autoplay style="width:min(460px,92vw)" src="' + esc(mediaSrc) + '"></audio></body></html>';
   } else if (art.kind === "html" && art.mediaPath && !String(art.content || "").trim().startsWith("<")) {
+    openuiFrames.delete("artifact_drawer");
+    frame.style.background = "#121212";
     frame.removeAttribute("srcdoc");
     frame.src = mediaSrc;
   } else {
+    openuiFrames.delete("artifact_drawer");
+    frame.style.background = "#121212";
     frame.removeAttribute("src");
     frame.srcdoc = art.kind === "svg"
       ? '<!doctype html><html><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#121212">' + art.content + '</body></html>'
@@ -12314,6 +12715,11 @@ function selectArtifactIndex(idx) {
 
 function buildStandaloneArtifactHtml(art) {
   if (!art) return "";
+  if (art.kind === "openui") {
+    const tp = getOpenUiThemePayload();
+    const safeProgram = JSON.stringify(String(art.content || "")).replace(/<\//g, "<\\/");
+    return '<!doctype html><html lang="en" data-openui-theme="' + esc(tp.theme) + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(art.title || "OpenUI View") + '</title><link rel="stylesheet" href="' + esc(location.origin) + '/vendor/openui-styles.css"><style>html,body{margin:0;padding:24px;min-height:100vh;box-sizing:border-box;background:' + (tp.theme === "light" ? "#f8fafc" : "#0e1014") + ';font-family:system-ui,-apple-system,sans-serif}#root{max-width:960px;margin:0 auto}</style></head><body><div id="root"></div><script src="' + esc(location.origin) + '/vendor/openui-bundle.min.js"><' + '/script><script>(function(){var O=window.__OpenUI;if(!O)return;var r=O.createRoot(document.getElementById("root"));r.render(O.React.createElement(O.Renderer,{response:' + safeProgram + ',library:O.openuiChatLibrary,isStreaming:false,publishObservability:false}));})();<' + '/script></body></html>';
+  }
   if (art.kind === "image" || art.kind === "video" || art.kind === "audio") {
     const absUrl = location.origin + mediaApiUrl(art.mediaPath || art.content || "", art.mtimeMs, false);
     if (art.kind === "video") {
@@ -13603,6 +14009,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         modelPath: isGguf ? (modVal || state.ggufPath) : "",
         promptTools: document.getElementById("promptTools").checked,
         approvalMode: mode,
+        openuiMode: Boolean(state.openuiMode),
         attachedSkills: Array.from(state.attachedSkills),
         temperature: typeof sendOpts.temperature === "number" ? sendOpts.temperature : undefined,
         variantHint: sendOpts.variantHint || undefined,

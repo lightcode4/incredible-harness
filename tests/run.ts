@@ -5,6 +5,12 @@ import { McpStdioClient } from "../src/agent/mcp.ts";
 import {
   AgentHarness,
   buildLightCodeIdentityPrompt,
+  buildOpenUiPromptSection,
+  extractOpenUiBlocks,
+  isOpenUiCapableModel,
+  mergeOpenUiPatch,
+  renderOpenUiTool,
+  validateOpenUiProgram,
   formatHostOs,
   ArtifactStore,
   AutomationEngine,
@@ -4364,6 +4370,95 @@ export async function runAllTests(filter?: string): Promise<number> {
           };
           const lastAssistant = hydratedSess.messages[hydratedSess.messages.length - 1];
           expect(Boolean(lastAssistant?.media?.some((m) => m.path === "clip.mp4" && m.posterPath === "clip.jpg"))).toBe(true);
+          // 9. OpenUI Lang 1.1: vendored bundle, isolated streaming frame, server-side validation, merge & render_openui tool
+          const validProg = [
+            `root = Card([hdr, tbl, acts])`,
+            `hdr = CardHeader("Deploy Metrics", "Live cluster health")`,
+            `tbl = Table([Col("Service", ["API", "Worker"]), Col("Status", ["Healthy", "Healthy"])])`,
+            `acts = Buttons([Button("Inspect API", @ToAssistant("Inspect API logs"))])`,
+          ].join("\n");
+          const vOk = validateOpenUiProgram(validProg);
+          expect(vOk.ok).toBe(true);
+          expect(vOk.rootComponent).toBe("Card");
+          expect(vOk.components.includes("Table")).toBe(true);
+          expect(vOk.unknownComponents.length).toBe(0);
+
+          const vBadComp = validateOpenUiProgram(`root = Card([FakeWidget("nope")])`);
+          expect(vBadComp.ok).toBe(false);
+          expect(vBadComp.unknownComponents.includes("FakeWidget")).toBe(true);
+
+          const vBadRoot = validateOpenUiProgram(`root = TextContent("Not a Card")`);
+          expect(vBadRoot.ok).toBe(false);
+
+          const vUnresolved = validateOpenUiProgram(`root = Card([hdr, missingNode])\nhdr = CardHeader("Hi")`);
+          expect(vUnresolved.ok).toBe(false);
+          expect(vUnresolved.errors.some((e) => e.includes("missingNode"))).toBe(true);
+
+          const merged = mergeOpenUiPatch(validProg, `hdr = CardHeader("Deploy Metrics v2", "Updated")`);
+          expect(merged.includes("Deploy Metrics v2")).toBe(true);
+          expect(validateOpenUiProgram(merged).ok).toBe(true);
+
+          const extractedClosed = extractOpenUiBlocks(`Intro\n\n\`\`\`openui\n${validProg}\n\`\`\`\nDone.`);
+          expect(extractedClosed.length).toBe(1);
+          expect(extractedClosed[0]!.closed).toBe(true);
+          const extractedStreaming = extractOpenUiBlocks(`Starting...\n\`\`\`openui-lang\nroot = Card([hdr])\nhdr = CardHeader("Streaming")`);
+          expect(extractedStreaming.length).toBe(1);
+          expect(extractedStreaming[0]!.closed).toBe(false);
+
+          expect(isOpenUiCapableModel("gguf", "qwen2.5-coder-3b-instruct-q4_k_m.gguf")).toBe(false);
+          expect(isOpenUiCapableModel("openai", "gpt-5")).toBe(true);
+          expect(isOpenUiCapableModel("ollama", "qwen2.5-coder:14b")).toBe(true);
+          expect(buildOpenUiPromptSection().includes("root = Card([")).toBe(true);
+
+          const emittedOpenUi: Array<{ type: string; kind?: string; title?: string }> = [];
+          const toolOk = await renderOpenUiTool.execute(
+            { title: "Cluster Overview", code: validProg },
+            {
+              workspaceDir: wsA,
+              sessionId: "sess_a1",
+              depth: 0,
+              emit: (ev) => {
+                if (ev.type === "artifact_created") {
+                  emittedOpenUi.push({ type: ev.type, kind: ev.artifact.kind, title: ev.artifact.title });
+                }
+              },
+            },
+          );
+          expect(typeof toolOk === "object" && !toolOk.isError).toBe(true);
+          expect(emittedOpenUi.some((e) => e.type === "artifact_created" && e.kind === "openui")).toBe(true);
+
+          const toolBad = await renderOpenUiTool.execute(
+            { title: "Broken", code: `root = Card([UnknownWidget("x")])` },
+            { workspaceDir: wsA, sessionId: "sess_a1", depth: 0 },
+          );
+          expect(typeof toolBad === "object" && Boolean(toolBad.isError)).toBe(true);
+
+          // HTTP endpoints for vendored offline assets, streaming frame, and /api/openui/validate
+          const bundleResp = await fetch(`${srv.url}/vendor/openui-bundle.min.js`);
+          expect(bundleResp.status).toBe(200);
+          const stylesResp = await fetch(`${srv.url}/vendor/openui-styles.css`);
+          expect(stylesResp.status).toBe(200);
+          const frameResp = await fetch(`${srv.url}/openui-frame.html?key=test&theme=dark`);
+          expect(frameResp.status).toBe(200);
+          const frameHtml = await frameResp.text();
+          expect(frameHtml.includes("publishObservability: false")).toBe(true);
+          expect(frameHtml.includes("/vendor/openui-bundle.min.js")).toBe(true);
+
+          const apiValOk = (await fetch(`${srv.url}/api/openui/validate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code: validProg }),
+          }).then((r) => r.json())) as { ok: boolean; rootComponent: string };
+          expect(apiValOk.ok).toBe(true);
+          expect(apiValOk.rootComponent).toBe("Card");
+
+          const apiValPatch = (await fetch(`${srv.url}/api/openui/validate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ baseCode: validProg, patchCode: `hdr = CardHeader("Patched", "Via API")` }),
+          }).then((r) => r.json())) as { ok: boolean; code: string };
+          expect(apiValPatch.ok).toBe(true);
+          expect(apiValPatch.code.includes("Patched")).toBe(true);
         } finally {
           await srv.close();
         }

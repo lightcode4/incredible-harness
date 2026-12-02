@@ -17,7 +17,8 @@ export type ArtifactKind =
   | "tasks"
   | "dashboard"
   | "motion"
-  | "design-system";
+  | "design-system"
+  | "openui";
 
 export interface ArtifactVersion {
   version: number;

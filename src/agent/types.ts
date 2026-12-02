@@ -172,7 +172,7 @@ export type AgentEvent =
       artifact: {
         id: string;
         title: string;
-        kind: "html" | "svg" | "markdown" | "code" | "image" | "video" | "audio";
+        kind: "html" | "svg" | "markdown" | "code" | "image" | "video" | "audio" | "openui";
         language?: string;
         content: string;
         mediaPath?: string;

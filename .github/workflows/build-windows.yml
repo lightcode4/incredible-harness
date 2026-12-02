@@ -27,16 +27,19 @@ jobs:
       - name: Build Windows x64 Desktop App & CLI
         run: bun run build:windows
 
-      - name: Upload Windows x64 artifact
+      - name: Upload Windows x64 artifacts
         uses: actions/upload-artifact@v4
         with:
           name: LightCode4-win-x64
-          path: release/LightCode4-*-win-x64.zip
+          path: |
+            release/LightCode4-Setup-*-win-x64.exe
+            release/LightCode4-*-win-x64.zip
 
-      - name: Attach Windows x64 zip to GitHub Release (on tag)
+      - name: Attach Windows x64 installer & zip to GitHub Release (on tag)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $exe = Get-ChildItem release\LightCode4-Setup-*-win-x64.exe | Select-Object -First 1
           $zip = Get-ChildItem release\LightCode4-*-win-x64.zip | Select-Object -First 1
-          gh release upload "${{ github.ref_name }}" "$($zip.FullName)" --clobber
+          gh release upload "${{ github.ref_name }}" "$($exe.FullName)" "$($zip.FullName)" --clobber

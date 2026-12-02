@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -32,14 +32,60 @@ function run(cmd: string, args: string[], cwd = ROOT): Promise<{ stdout: string;
 }
 
 /**
- * Pure-TS multi-resolution Windows `.ico` builder wrapping PNG frames
- * (standard Windows Vista+ PNG-in-ICO format, zero external dependencies).
+ * Converts a 32-bit BMP file produced by macOS `sips -s format bmp` into a standard
+ * Windows ICO DIB image payload (40-byte BITMAPINFOHEADER with 2x height, bottom-up
+ * 32-bit BGRA pixel rows, plus 1bpp AND mask). Required by NSIS & Windows shell for
+ * classic icon sizes (16/32/48/64px), while 256px uses standard Vista+ PNG-in-ICO.
  */
-function buildIcoFromPngFrames(frames: Array<{ size: number; png: Buffer }>): Buffer {
+function bmp32ToIcoDib(bmp: Buffer, size: number): Buffer {
+  const pixelOffset = bmp.readUInt32LE(10);
+  const rawHeight = bmp.readInt32LE(22);
+  const isTopDown = rawHeight < 0;
+  const rowBytes = size * 4;
+  const xorSize = rowBytes * size;
+  const andRowBytes = Math.ceil(size / 32) * 4;
+  const andSize = andRowBytes * size;
+
+  const dib = Buffer.alloc(40 + xorSize + andSize);
+  // BITMAPINFOHEADER (40 bytes)
+  dib.writeUInt32LE(40, 0); // biSize
+  dib.writeInt32LE(size, 4); // biWidth
+  dib.writeInt32LE(size * 2, 8); // biHeight (XOR + AND)
+  dib.writeUInt16LE(1, 12); // biPlanes
+  dib.writeUInt16LE(32, 14); // biBitCount
+  dib.writeUInt32LE(0, 16); // biCompression = BI_RGB
+  dib.writeUInt32LE(xorSize + andSize, 20); // biSizeImage
+
+  // Write bottom-up BGRA rows
+  for (let y = 0; y < size; y++) {
+    const srcRow = isTopDown ? size - 1 - y : y;
+    const srcStart = pixelOffset + srcRow * rowBytes;
+    const dstStart = 40 + y * rowBytes;
+    bmp.copy(dib, dstStart, srcStart, srcStart + rowBytes);
+  }
+  // Build 1bpp AND mask from alpha channel (alpha == 0 => transparent bit 1)
+  for (let y = 0; y < size; y++) {
+    const xorRowStart = 40 + y * rowBytes;
+    const andRowStart = 40 + xorSize + y * andRowBytes;
+    for (let x = 0; x < size; x++) {
+      const alpha = dib[xorRowStart + x * 4 + 3] ?? 255;
+      if (alpha === 0) {
+        dib[andRowStart + (x >> 3)]! |= 0x80 >> (x & 7);
+      }
+    }
+  }
+  return dib;
+}
+
+/**
+ * Pure-TS multi-resolution Windows `.ico` builder (32-bit DIB for 16..64px + PNG for 256px).
+ * Compatible with Windows Explorer, Start Menu, Desktop shortcuts, and NSIS makensis 3.x.
+ */
+function buildIcoFromFrames(frames: Array<{ size: number; data: Buffer }>): Buffer {
   const count = frames.length;
   const headerSize = 6 + count * 16;
   let totalSize = headerSize;
-  for (const f of frames) totalSize += f.png.length;
+  for (const f of frames) totalSize += f.data.length;
 
   const out = Buffer.alloc(totalSize);
   // ICONDIR header
@@ -58,10 +104,10 @@ function buildIcoFromPngFrames(frames: Array<{ size: number; png: Buffer }>): Bu
     out.writeUInt8(0, entryOffset + 3); // reserved
     out.writeUInt16LE(1, entryOffset + 4); // color planes
     out.writeUInt16LE(32, entryOffset + 6); // bits per pixel
-    out.writeUInt32LE(f.png.length, entryOffset + 8); // bytes in resource
+    out.writeUInt32LE(f.data.length, entryOffset + 8); // bytes in resource
     out.writeUInt32LE(offset, entryOffset + 12); // image offset
-    f.png.copy(out, offset);
-    offset += f.png.length;
+    f.data.copy(out, offset);
+    offset += f.data.length;
   }
 
   return out;
@@ -71,19 +117,24 @@ async function ensureWindowsIcon(): Promise<string> {
   const icoPath = path.join(ROOT, "assets", "lightcode4.ico");
   const logoPngPath = path.join(ROOT, "assets", "lightcode4-logo.png");
 
-  // On macOS, generate a crisp multi-size ICO (16, 32, 48, 64, 256) via sips and persist in assets/
+  // On macOS, generate a spec-compliant multi-size ICO (16, 32, 48, 64 DIB + 256 PNG) and persist in assets/
   if (process.platform === "darwin") {
-    const sizes = [16, 32, 48, 64, 256];
+    const dibSizes = [16, 32, 48, 64];
     const tmpDir = path.join(os.tmpdir(), `lightcode4-ico-${Date.now()}`);
     await mkdir(tmpDir, { recursive: true });
     try {
-      const frames: Array<{ size: number; png: Buffer }> = [];
-      for (const size of sizes) {
-        const outPng = path.join(tmpDir, `icon-${size}.png`);
-        await run("sips", ["-z", String(size), String(size), logoPngPath, "--out", outPng]);
-        frames.push({ size, png: await readFile(outPng) });
+      const frames: Array<{ size: number; data: Buffer }> = [];
+      for (const size of dibSizes) {
+        const outBmp = path.join(tmpDir, `icon-${size}.bmp`);
+        await run("sips", ["-z", String(size), String(size), "-s", "format", "bmp", logoPngPath, "--out", outBmp]);
+        const bmpBuf = await readFile(outBmp);
+        frames.push({ size, data: bmp32ToIcoDib(bmpBuf, size) });
       }
-      const icoBuf = buildIcoFromPngFrames(frames);
+      const out256 = path.join(tmpDir, "icon-256.png");
+      await run("sips", ["-z", "256", "256", logoPngPath, "--out", out256]);
+      frames.push({ size: 256, data: await readFile(out256) });
+
+      const icoBuf = buildIcoFromFrames(frames);
       await writeFile(icoPath, icoBuf);
       return icoPath;
     } finally {
@@ -97,7 +148,7 @@ async function ensureWindowsIcon(): Promise<string> {
 
   // Fallback on Linux/Windows if lightcode4.ico is missing: embed raw PNG
   const rawPng = await readFile(logoPngPath);
-  await writeFile(icoPath, buildIcoFromPngFrames([{ size: 256, png: rawPng }]));
+  await writeFile(icoPath, buildIcoFromFrames([{ size: 256, data: rawPng }]));
   return icoPath;
 }
 
@@ -119,6 +170,185 @@ async function createZipArchive(sourceDir: string, zipOut: string): Promise<void
   await run("zip", ["-rq", zipOut, folderName], parentDir);
 }
 
+async function computeDirSizeKb(dir: string): Promise<number> {
+  let bytes = 0;
+  const entries = await readdir(dir, { withFileTypes: true });
+  for (const ent of entries) {
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      bytes += (await computeDirSizeKb(full)) * 1024;
+    } else if (ent.isFile()) {
+      const st = await stat(full);
+      bytes += st.size;
+    }
+  }
+  return Math.max(1, Math.ceil(bytes / 1024));
+}
+
+async function findMakensis(): Promise<string> {
+  const candidates = [
+    process.env.MAKENSIS,
+    "makensis",
+    "/opt/homebrew/bin/makensis",
+    "/usr/local/bin/makensis",
+    "C:\\Program Files (x86)\\NSIS\\makensis.exe",
+    "C:\\Program Files\\NSIS\\makensis.exe",
+  ].filter((c): c is string => Boolean(c));
+
+  for (const bin of candidates) {
+    try {
+      await run(bin, ["-VERSION"]);
+      return bin;
+    } catch {
+      // try next candidate
+    }
+  }
+  throw new Error(
+    "NSIS (makensis) is required to build the standalone Windows installer .exe. " +
+      "Install it with: macOS `brew install makensis`, Linux `sudo apt install nsis`, Windows `winget install NSIS.NSIS`.",
+  );
+}
+
+function escapeNsisStr(s: string): string {
+  return s.replace(/"/g, '$\\"');
+}
+
+async function buildStandaloneSetupExe(opts: {
+  stageDir: string;
+  icoPath: string;
+  setupExeOut: string;
+}): Promise<void> {
+  const makensis = await findMakensis();
+  const estSizeKb = await computeDirSizeKb(opts.stageDir);
+  const tmpNsi = path.join(os.tmpdir(), `lightcode4-setup-${Date.now()}.nsi`);
+  const uninstallRegKey = `Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${APP_NAME}`;
+
+  // Convert host paths to forward-slash/native forms NSIS handles cleanly on macOS, Linux, and Windows
+  const hostPath = (p: string) => (process.platform === "win32" ? p : p.replace(/\\/g, "/"));
+
+  const nsiScript = `!include "MUI2.nsh"
+!include "FileFunc.nsh"
+!include "WinMessages.nsh"
+
+Unicode False
+Name "${APP_NAME}"
+OutFile "${escapeNsisStr(hostPath(opts.setupExeOut))}"
+InstallDir "$LOCALAPPDATA\\${APP_NAME}"
+InstallDirRegKey HKCU "${uninstallRegKey}" "InstallLocation"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+SetCompressorDictSize 32
+
+VIProductVersion "${WIN_VERSION}"
+VIAddVersionKey "ProductName" "LightCode4"
+VIAddVersionKey "CompanyName" "LightCode4"
+VIAddVersionKey "FileDescription" "LightCode4 v${VERSION} Setup"
+VIAddVersionKey "FileVersion" "${WIN_VERSION}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "LegalCopyright" "Copyright (c) LightCode4"
+
+!define MUI_ABORTWARNING
+!define MUI_ICON "${escapeNsisStr(hostPath(opts.icoPath))}"
+!define MUI_UNICON "${escapeNsisStr(hostPath(opts.icoPath))}"
+
+!define MUI_WELCOMEPAGE_TITLE "Welcome to LightCode4 Setup"
+!define MUI_WELCOMEPAGE_TEXT "This wizard will install LightCode4 v${VERSION} (Desktop App + CLI + Offline OpenUI & Docs Runtime) on your computer.$\\r$\\n$\\r$\\nNo administrator privileges are required. Click Next to continue."
+!define MUI_FINISHPAGE_TITLE "LightCode4 Installed"
+!define MUI_FINISHPAGE_TEXT "LightCode4 v${VERSION} has been installed.$\\r$\\n$\\r$\\nYou can launch the Desktop App from your Start Menu or Desktop, or run 'lightcode' from any new PowerShell or Terminal window."
+!define MUI_FINISHPAGE_RUN "$INSTDIR\\LightCode4.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Launch LightCode4 now"
+
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_UNPAGE_FINISH
+
+!insertmacro MUI_LANGUAGE "English"
+
+Section "Install LightCode4" SecMain
+  SectionIn RO
+
+  ; Close any running instance cleanly so upgrades never hit file locks
+  nsExec::ExecToLog '"$SYSDIR\\taskkill.exe" /F /IM LightCode4.exe'
+  nsExec::ExecToLog '"$SYSDIR\\taskkill.exe" /F /IM lightcode.exe'
+
+  SetOutPath "$INSTDIR"
+  File "${escapeNsisStr(hostPath(path.join(opts.stageDir, "LightCode4.exe")))}"
+  File "${escapeNsisStr(hostPath(path.join(opts.stageDir, "lightcode.exe")))}"
+  File "${escapeNsisStr(hostPath(path.join(opts.stageDir, "README-Windows.txt")))}"
+
+  ; Refresh resources directory cleanly
+  RMDir /r "$INSTDIR\\resources"
+  SetOutPath "$INSTDIR\\resources"
+  File /r "${escapeNsisStr(hostPath(path.join(opts.stageDir, "resources")))}${process.platform === "win32" ? "\\*.*" : "/*"}"
+
+  ; Write native uninstaller
+  SetOutPath "$INSTDIR"
+  WriteUninstaller "$INSTDIR\\Uninstall.exe"
+
+  ; Start Menu & Desktop shortcuts
+  CreateDirectory "$SMPROGRAMS\\${APP_NAME}"
+  CreateShortCut "$SMPROGRAMS\\${APP_NAME}\\LightCode4.lnk" "$INSTDIR\\LightCode4.exe" "" "$INSTDIR\\resources\\assets\\lightcode4.ico" 0 SW_SHOWNORMAL "" "LightCode4 - Local-First AI Agent Harness & Mission Control"
+  CreateShortCut "$SMPROGRAMS\\${APP_NAME}\\Uninstall LightCode4.lnk" "$INSTDIR\\Uninstall.exe" "" "$INSTDIR\\resources\\assets\\lightcode4.ico" 0
+  CreateShortCut "$DESKTOP\\LightCode4.lnk" "$INSTDIR\\LightCode4.exe" "" "$INSTDIR\\resources\\assets\\lightcode4.ico" 0 SW_SHOWNORMAL "" "LightCode4 - Local-First AI Agent Harness & Mission Control"
+
+  ; Register in Windows Apps & Features / Add or Remove Programs (per-user HKCU)
+  WriteRegStr HKCU "${uninstallRegKey}" "DisplayName" "LightCode4"
+  WriteRegStr HKCU "${uninstallRegKey}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${uninstallRegKey}" "Publisher" "LightCode4"
+  WriteRegStr HKCU "${uninstallRegKey}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${uninstallRegKey}" "DisplayIcon" "$INSTDIR\\resources\\assets\\lightcode4.ico"
+  WriteRegStr HKCU "${uninstallRegKey}" "UninstallString" '"$INSTDIR\\Uninstall.exe"'
+  WriteRegStr HKCU "${uninstallRegKey}" "QuietUninstallString" '"$INSTDIR\\Uninstall.exe" /S'
+  WriteRegDWORD HKCU "${uninstallRegKey}" "NoModify" 1
+  WriteRegDWORD HKCU "${uninstallRegKey}" "NoRepair" 1
+  WriteRegDWORD HKCU "${uninstallRegKey}" "EstimatedSize" ${estSizeKb}
+
+  ; Add $INSTDIR to User PATH safely (supports long PATHs > 1024 chars)
+  nsExec::ExecToLog \`"$SYSDIR\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$$d = '$INSTDIR'; $$p = [Environment]::GetEnvironmentVariable('Path','User'); if (-not $$p) { $$p = '' }; $$parts = @($$p -split ';' | Where-Object { $$_ -and $$_.Trim() -ne '' }); if (-not ($$parts | Where-Object { $$_.ToLower() -eq $$d.ToLower() })) { [Environment]::SetEnvironmentVariable('Path', (($$parts + $$d) -join ';'), 'User') }"\`
+  SendMessage \${HWND_BROADCAST} \${WM_WININICHANGE} 0 "STR:Environment" /TIMEOUT=5000
+SectionEnd
+
+Section "Uninstall"
+  nsExec::ExecToLog '"$SYSDIR\\taskkill.exe" /F /IM LightCode4.exe'
+  nsExec::ExecToLog '"$SYSDIR\\taskkill.exe" /F /IM lightcode.exe'
+
+  ; Remove shortcuts
+  Delete "$DESKTOP\\LightCode4.lnk"
+  Delete "$SMPROGRAMS\\${APP_NAME}\\LightCode4.lnk"
+  Delete "$SMPROGRAMS\\${APP_NAME}\\Uninstall LightCode4.lnk"
+  RMDir "$SMPROGRAMS\\${APP_NAME}"
+
+  ; Remove from User PATH cleanly
+  nsExec::ExecToLog \`"$SYSDIR\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$$d = '$INSTDIR'.ToLower(); $$p = [Environment]::GetEnvironmentVariable('Path','User'); if ($$p) { $$parts = @($$p -split ';' | Where-Object { $$_ -and $$_.Trim().ToLower() -ne $$d }); [Environment]::SetEnvironmentVariable('Path', ($$parts -join ';'), 'User') }"\`
+  SendMessage \${HWND_BROADCAST} \${WM_WININICHANGE} 0 "STR:Environment" /TIMEOUT=5000
+
+  ; Remove Uninstall registry entry
+  DeleteRegKey HKCU "${uninstallRegKey}"
+
+  ; Remove application files
+  Delete "$INSTDIR\\LightCode4.exe"
+  Delete "$INSTDIR\\lightcode.exe"
+  Delete "$INSTDIR\\README-Windows.txt"
+  Delete "$INSTDIR\\Uninstall.exe"
+  RMDir /r "$INSTDIR\\resources"
+  RMDir "$INSTDIR"
+SectionEnd
+`;
+
+  await rm(opts.setupExeOut, { force: true });
+  await writeFile(tmpNsi, nsiScript, "utf8");
+  try {
+    await run(makensis, ["-V2", tmpNsi]);
+  } finally {
+    await rm(tmpNsi, { force: true }).catch(() => {});
+  }
+}
+
 async function main(): Promise<void> {
   console.log(`Building ${DISPLAY_NAME} v${VERSION} (Windows x64)...`);
 
@@ -132,7 +362,7 @@ async function main(): Promise<void> {
   await mkdir(path.join(resourcesDir, "extensions"), { recursive: true });
 
   // 1. Ensure multi-resolution Windows icon
-  console.log("  [1/5] Generating Windows application icon (lightcode4.ico)...");
+  console.log("  [1/6] Generating Windows application icon (lightcode4.ico)...");
   const icoPath = await ensureWindowsIcon();
 
   // 2. Cross-compile standalone Windows x64 Desktop GUI (.exe) & CLI (.exe)
@@ -164,7 +394,7 @@ async function main(): Promise<void> {
       ]
     : [];
 
-  console.log("  [2/5] Compiling Windows Desktop App (LightCode4.exe, x64)...");
+  console.log("  [2/6] Compiling Windows Desktop App (LightCode4.exe, x64)...");
   await run(bunBin, [
     "build",
     "--compile",
@@ -178,7 +408,7 @@ async function main(): Promise<void> {
     desktopExe,
   ]);
 
-  console.log("  [3/5] Compiling Windows CLI Engine (lightcode.exe, x64)...");
+  console.log("  [3/6] Compiling Windows CLI Engine (lightcode.exe, x64)...");
   await run(bunBin, [
     "build",
     "--compile",
@@ -192,7 +422,7 @@ async function main(): Promise<void> {
   ]);
 
   // 3. Bundle Offline UI, Logos, Vendor Libraries & Chrome Extension
-  console.log("  [4/5] Bundling offline UI, vendor assets, Chrome bridge & Windows installer scripts...");
+  console.log("  [4/6] Bundling offline UI, vendor assets, Chrome bridge & Windows installer scripts...");
   await copyFile(path.join(ROOT, "src", "ui", "dashboard.html"), path.join(resourcesDir, "ui", "dashboard.html"));
   await copyFile(path.join(ROOT, "assets", "lightcode4-logo.png"), path.join(resourcesDir, "assets", "lightcode4-logo.png"));
   await copyFile(path.join(ROOT, "assets", "lightcode4-logo-dark.svg"), path.join(resourcesDir, "assets", "lightcode4-logo-dark.svg"));
@@ -207,6 +437,8 @@ async function main(): Promise<void> {
     [path.join(nm, "katex", "dist", "katex.min.css"), path.join(resourcesDir, "vendor", "katex.min.css")],
     [path.join(nm, "mermaid", "dist", "mermaid.min.js"), path.join(resourcesDir, "vendor", "mermaid.min.js")],
     [path.join(nm, "echarts", "dist", "echarts.min.js"), path.join(resourcesDir, "vendor", "echarts.min.js")],
+    [path.join(nm, "@openuidev", "browser-bundle", "dist", "openui-bundle.min.js"), path.join(resourcesDir, "vendor", "openui-bundle.min.js")],
+    [path.join(nm, "@openuidev", "browser-bundle", "dist", "openui-styles.css"), path.join(resourcesDir, "vendor", "openui-styles.css")],
   ];
   for (const [src, dst] of vendorCopies) {
     await copyFile(src, dst);
@@ -351,14 +583,20 @@ Write-Host "LightCode4 has been removed." -ForegroundColor Green
   await writeFile(path.join(winStage, "Uninstall-LightCode4.ps1"), uninstallPs1.replace(/\n/g, "\r\n"), "utf8");
   await writeFile(path.join(winStage, "README-Windows.txt"), readmeTxt, "utf8");
 
-  // 5. Package portable + installer ZIP archive
-  console.log("  [5/5] Packaging Windows x64 ZIP archive...");
+  // 5. Build standalone single-file Windows GUI Setup Installer (.exe) via NSIS
+  console.log("  [5/6] Building standalone Windows Setup Installer (.exe, LZMA)...");
+  const setupExeOut = path.join(RELEASE_DIR, `${APP_NAME}-Setup-${VERSION}-win-x64.exe`);
+  await buildStandaloneSetupExe({ stageDir: winStage, icoPath, setupExeOut });
+
+  // 6. Package portable + script ZIP archive alongside the standalone .exe
+  console.log("  [6/6] Packaging Windows x64 portable ZIP archive...");
   const zipOut = path.join(RELEASE_DIR, `${APP_NAME}-${VERSION}-win-x64.zip`);
   await createZipArchive(winStage, zipOut);
 
   console.log(`\nDone! Windows x64 build ready:`);
-  console.log(`  - Folder : ${winStage}`);
-  console.log(`  - Archive: ${zipOut}`);
+  console.log(`  - Setup EXE : ${setupExeOut}`);
+  console.log(`  - Portable  : ${zipOut}`);
+  console.log(`  - Folder    : ${winStage}`);
 }
 
 main().catch((err) => {

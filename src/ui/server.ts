@@ -111,6 +111,11 @@ import {
   applySelectedDiffHunks,
   buildEnrichedSystemPrompt,
   buildLightCodeIdentityPrompt,
+  buildOpenUiPromptSection,
+  isOpenUiCapableModel,
+  mergeOpenUiPatch,
+  renderOpenUiTool,
+  validateOpenUiProgram,
   codeIntelTool,
   codeReviewTool,
   configRulesToPermissionRules,
@@ -1257,6 +1262,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               path.join(pkgRoot, "echarts", "dist", "echarts.min.js"),
             ],
             type: "application/javascript; charset=utf-8",
+          },
+          "/vendor/openui-bundle.min.js": {
+            files: [
+              path.join(bundledVendor, "openui-bundle.min.js"),
+              path.join(pkgRoot, "@openuidev", "browser-bundle", "dist", "openui-bundle.min.js"),
+            ],
+            type: "application/javascript; charset=utf-8",
+          },
+          "/vendor/openui-styles.css": {
+            files: [
+              path.join(bundledVendor, "openui-styles.css"),
+              path.join(pkgRoot, "@openuidev", "browser-bundle", "dist", "openui-styles.css"),
+            ],
+            type: "text/css; charset=utf-8",
           },
         };
         const entry = vendorMap[url.pathname];
@@ -3552,6 +3571,168 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           });
         });
         sendJson(res, 200, { ...opened, path: abs });
+        return;
+      }
+
+      /* ── Isolated OpenUI Lang 1.1 Streaming Host Frame (Zero CSS Bleed, Offline Vendored) ── */
+      if (req.method === "GET" && url.pathname === "/openui-frame.html") {
+        const frameHtml = `<!doctype html>
+<html lang="en" data-openui-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>LightCode⁴ OpenUI Renderer</title>
+<link rel="stylesheet" href="/vendor/openui-styles.css" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    overflow-x: hidden;
+  }
+  #openui-root {
+    padding: 4px 10px 12px;
+    width: 100%;
+  }
+  body.is-drawer #openui-root {
+    padding: 14px 16px 20px;
+  }
+  #openui-root > * { width: 100%; }
+  .lc-openui-status {
+    padding: 12px 14px;
+    font-size: 12px;
+    color: var(--openui-text-neutral-secondary, #888);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .lc-openui-err {
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 12px;
+    color: var(--openui-text-danger-primary, #f87171);
+    background: var(--openui-danger-background, rgba(248, 113, 113, 0.1));
+    border: 1px solid rgba(248, 113, 113, 0.28);
+    margin-top: 8px;
+    white-space: pre-wrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+</style>
+</head>
+<body>
+<div id="openui-root"><div class="lc-openui-status">Loading OpenUI runtime…</div></div>
+<script src="/vendor/openui-bundle.min.js"></script>
+<script>
+(function () {
+  const rootEl = document.getElementById("openui-root");
+  const params = new URLSearchParams(location.search);
+  const frameKey = params.get("key") || "default";
+  if (frameKey === "artifact_drawer") document.body.classList.add("is-drawer");
+  const initialTheme = params.get("theme") === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-openui-theme", initialTheme);
+
+  const OpenUI = window.__OpenUI;
+  if (!OpenUI || !OpenUI.React || !OpenUI.createRoot || !OpenUI.Renderer || !OpenUI.openuiChatLibrary) {
+    rootEl.innerHTML = '<div class="lc-openui-err">OpenUI browser bundle failed to initialize.</div>';
+    return;
+  }
+
+  const { React, createRoot, Renderer, openuiChatLibrary } = OpenUI;
+  const reactRoot = createRoot(rootEl);
+  let lastPayload = null;
+  let lastReportedHeight = 0;
+
+  function reportHeight() {
+    const rectH = rootEl.getBoundingClientRect ? rootEl.getBoundingClientRect().height : 0;
+    const h = Math.max(80, Math.ceil(Math.max(rectH, rootEl.scrollHeight || 0) + 6));
+    if (Math.abs(h - lastReportedHeight) >= 2) {
+      lastReportedHeight = h;
+      window.parent.postMessage({ type: "openui:resize", key: frameKey, height: h }, location.origin);
+    }
+  }
+
+  if (typeof ResizeObserver === "function") {
+    const ro = new ResizeObserver(() => reportHeight());
+    ro.observe(rootEl);
+    ro.observe(document.body);
+  }
+
+  function applyTheme(theme, accent) {
+    const t = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-openui-theme", t);
+    if (accent) {
+      document.documentElement.style.setProperty("--openui-interactive-accent-default", accent);
+      document.documentElement.style.setProperty("--openui-text-brand", accent);
+    }
+  }
+
+  function renderProgram(payload) {
+    lastPayload = payload;
+    applyTheme(payload.theme || initialTheme, payload.accent || "");
+    const response = typeof payload.response === "string" ? payload.response : "";
+    const isStreaming = Boolean(payload.isStreaming);
+    const initialState = payload.initialState && typeof payload.initialState === "object" ? payload.initialState : undefined;
+
+    if (!response.trim()) {
+      reactRoot.render(React.createElement("div", { className: "lc-openui-status" }, isStreaming ? "Streaming OpenUI…" : "Empty OpenUI program."));
+      reportHeight();
+      return;
+    }
+
+    reactRoot.render(
+      React.createElement(Renderer, {
+        response,
+        library: openuiChatLibrary,
+        isStreaming,
+        initialState,
+        publishObservability: false,
+        onAction: (event) => {
+          window.parent.postMessage({ type: "openui:action", key: frameKey, event }, location.origin);
+        },
+        onStateUpdate: (nextState) => {
+          window.parent.postMessage({ type: "openui:state", key: frameKey, state: nextState }, location.origin);
+        },
+        onError: (errors) => {
+          window.parent.postMessage({ type: "openui:error", key: frameKey, errors }, location.origin);
+        },
+      })
+    );
+    setTimeout(reportHeight, 40);
+    setTimeout(reportHeight, 220);
+  }
+
+  window.addEventListener("message", (ev) => {
+    if (ev.origin !== location.origin) return;
+    const msg = ev.data;
+    if (!msg || typeof msg !== "object") return;
+    if (msg.type === "openui:render") {
+      renderProgram(msg);
+    } else if (msg.type === "openui:theme") {
+      applyTheme(msg.theme, msg.accent);
+    }
+  });
+
+  window.parent.postMessage({ type: "openui:ready", key: frameKey }, location.origin);
+})();
+</script>
+</body>
+</html>`;
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(frameHtml);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/openui/validate") {
+        const body = await readJsonBody<{ code?: string; baseCode?: string; patchCode?: string }>(req);
+        const source =
+          typeof body.baseCode === "string" && typeof body.patchCode === "string"
+            ? mergeOpenUiPatch(body.baseCode, body.patchCode)
+            : String(body.code ?? "");
+        const result = validateOpenUiProgram(source);
+        sendJson(res, 200, { ...result, code: source });
         return;
       }
 
@@ -7234,6 +7415,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           localModel?: string;
           offline?: boolean;
           useLocalRag?: boolean;
+          openuiMode?: boolean;
           maxSpendUsd?: number;
           readOnly?: boolean;
         }>(req);
@@ -7324,7 +7506,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           : undefined;
 
         const isAutoSafeCommand = (toolName: string, args: Record<string, unknown>): boolean => {
-          if (["write_file", "edit_file", "multi_edit", "task_write", "create_artifact", "memory_save"].includes(toolName)) {
+          if (["write_file", "edit_file", "multi_edit", "task_write", "create_artifact", "render_openui", "show_media", "memory_save"].includes(toolName)) {
             return true;
           }
           if (toolName === "run_shell" || toolName === "run_background") {
@@ -7758,6 +7940,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             .registerAll(createReminderTools(reminderStore))
             .registerAll(createClaudeAppTools())
             .registerAll(createRichMediaTools())
+            .register(renderOpenUiTool)
             .register(readPdfTool)
             .register(readDocumentTool)
             .register(readArchiveTool)
@@ -7866,6 +8049,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const variantAddendum = body.variantHint
             ? `\n\n[Alternative Draft Variation]\n${body.variantHint.slice(0, 300)}`
             : "";
+          const openuiAddendum =
+            body.openuiMode && isOpenUiCapableModel(activeProviderId, activeModelLabel)
+              ? `\n\n${buildOpenUiPromptSection({ forceMode: true })}`
+              : "";
 
           // Automatic Small-Context Local Model Guard: if a local model is explicitly capped at <= 16K context,
           // step skill preloading down to Level 1 for that turn so conversation history never overflows.
@@ -7886,7 +8073,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               : "";
 
           const enriched = await buildEnrichedSystemPrompt(
-            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + localRagBlock + recalledBlock + guardAddendum + attachedSkillsAddendum + variantAddendum,
+            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + localRagBlock + recalledBlock + guardAddendum + attachedSkillsAddendum + variantAddendum + openuiAddendum,
             sessionWorkspaceDir,
             {
               ...(scopedSkillOpts ?? {}),

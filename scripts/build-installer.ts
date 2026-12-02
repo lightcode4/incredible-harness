@@ -97,6 +97,8 @@ async function main(): Promise<void> {
     [path.join(nm, "katex", "dist", "katex.min.css"), path.join(RESOURCES_DIR, "vendor", "katex.min.css")],
     [path.join(nm, "mermaid", "dist", "mermaid.min.js"), path.join(RESOURCES_DIR, "vendor", "mermaid.min.js")],
     [path.join(nm, "echarts", "dist", "echarts.min.js"), path.join(RESOURCES_DIR, "vendor", "echarts.min.js")],
+    [path.join(nm, "@openuidev", "browser-bundle", "dist", "openui-bundle.min.js"), path.join(RESOURCES_DIR, "vendor", "openui-bundle.min.js")],
+    [path.join(nm, "@openuidev", "browser-bundle", "dist", "openui-styles.css"), path.join(RESOURCES_DIR, "vendor", "openui-styles.css")],
   ];
   for (const [src, dst] of vendorCopies) {
     await copyFile(src, dst);
