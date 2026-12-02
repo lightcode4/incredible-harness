@@ -6570,6 +6570,7 @@
               <button data-stab="deep-secrets">Deep Secrets</button>
               <button data-stab="sca">SCA &amp; Licenses</button>
               <button data-stab="surface">Surface &amp; STRIDE</button>
+              <button data-stab="attack-vectors">Attack Vectors</button>
               <button data-stab="llm-suite">LLM Guardrails</button>
               <button data-stab="rea">Local REA</button>
               <button data-stab="perm-audit">Permission Log</button>
@@ -6691,6 +6692,30 @@
 
             <div class="sec-lbl">Extracted Routes, Auth Boundaries &amp; Sensitive Sinks</div>
             <div class="pv-list" id="secSurfaceItems"></div>
+          </div>
+
+          <!-- Sub-pane 1D-2: Attack Vectors Lab (scope-gated, non-destructive, against authorized local lab hosts) -->
+          <div id="spane-attack-vectors" style="display:none">
+            <div class="card" style="padding:12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div>
+                <div style="font-size:13px;font-weight:600">Attack Vectors Lab</div>
+                <div style="font-size:11.5px;color:var(--text-3)">Runs non-destructive reconnaissance checks (CORS, GraphQL, Host-header, HPP, SSRF metadata headers, cookie flags, subdomain takeover signal) against your authorized local lab hosts, then feeds findings back for triage.</div>
+              </div>
+              <button type="button" class="btn primary" id="runAttackVectorsBtn" onclick="loadAttackVectors()">Run Lab</button>
+            </div>
+            <div class="card" style="padding:12px;margin-bottom:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+                <strong style="font-size:12px">Authorized Lab Scope Allowlist (reused from Surface &amp; STRIDE)</strong>
+                <button type="button" class="btn" style="padding:3px 10px;font-size:11px" onclick="saveSecScopeHosts()">Save Scope</button>
+              </div>
+              <input class="inp mono" id="secAttackScopeInput" placeholder="127.0.0.1, localhost, ::1" style="flex:1;padding:6px 9px;font-size:11.5px" />
+              <span id="secAttackScopeStatus" style="font-size:11px;color:var(--text-3)">Only allowlisted local lab hosts may be probed.</span>
+            </div>
+            <div class="lm-disk-bar" id="secAttackMeta" style="display:none;margin-bottom:10px"></div>
+            <div class="sec-lbl">Vector Check Results</div>
+            <div class="pv-list" id="secAttackList">
+              <div class="lm-row" style="color:var(--text-3);font-size:12px">Click <strong>Run Lab</strong> to probe the allowlisted hosts for the seven web attack vectors.</div>
+            </div>
           </div>
 
           <!-- Sub-pane 1E: LLM-App Security Guardrail Suite -->
@@ -18994,6 +19019,7 @@ const SEC_PANE_IDS = [
   "deep-secrets",
   "sca",
   "surface",
+  "attack-vectors",
   "llm-suite",
   "rea",
   "perm-audit",
@@ -19015,6 +19041,7 @@ document.querySelectorAll("#secTabs button").forEach(btn => {
     if (t === "scanners") loadSecScanners();
     if (t === "owasp") renderOwaspChecklist();
     if (t === "surface") loadSecScope();
+    if (t === "attack-vectors") loadSecAttackScope();
   };
 });
 window.useSecStarter = text => {
@@ -19271,22 +19298,44 @@ window.runSecDepsAudit = async () => {
 
 async function loadSecScope() {
   const d = await fetch("/api/security/scope").then(r => r.json()).catch(() => ({ allowedHosts: ["127.0.0.1", "localhost"] }));
+  const hosts = (d.allowedHosts || []).join(", ");
   const inp = document.getElementById("secScopeInput");
-  if (inp) inp.value = (d.allowedHosts || []).join(", ");
+  if (inp) inp.value = hosts;
+  const inp2 = document.getElementById("secAttackScopeInput");
+  if (inp2) inp2.value = hosts;
 }
+// Two-way sync between the Surface & STRIDE and Attack Vectors scope inputs.
+["secScopeInput", "secAttackScopeInput"].forEach(id => {
+  document.getElementById(id)?.addEventListener("input", e => {
+    const v = e.target.value;
+    const other = document.getElementById(id === "secScopeInput" ? "secAttackScopeInput" : "secScopeInput");
+    if (other && other !== e.target) other.value = v;
+  });
+});
+async function loadSecAttackScope() { await loadSecScope(); }
 
 window.saveSecScopeHosts = async () => {
-  const raw = document.getElementById("secScopeInput")?.value || "";
+  // Read from whichever scope input is currently visible (they are two-way synced anyway).
+  const avPane = document.getElementById("spane-attack-vectors");
+  const raw = (avPane && avPane.style.display !== "none" && document.getElementById("secAttackScopeInput"))
+    ? document.getElementById("secAttackScopeInput").value
+    : (document.getElementById("secScopeInput")?.value || "");
   const hosts = raw.split(/[,\s]+/).map(s => s.trim()).filter(Boolean);
   const r = await fetch("/api/security/scope", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ allowedHosts: hosts }),
   }).then(x => x.json()).catch(() => null);
+  const msg = "✓ Saved scope: " + (r?.allowedHosts || []).join(", ");
   const st = document.getElementById("secScopeStatus");
   if (st && r?.ok) {
     st.style.color = "var(--green)";
-    st.textContent = "✓ Saved scope: " + (r.allowedHosts || []).join(", ");
+    st.textContent = msg;
+  }
+  const st2 = document.getElementById("secAttackScopeStatus");
+  if (st2 && r?.ok) {
+    st2.style.color = "var(--green)";
+    st2.textContent = msg;
   }
 };
 
@@ -19450,6 +19499,71 @@ window.loadSecAttackSurface = async () => {
     }
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "Generate Map & STRIDE"; }
+  }
+};
+
+window.loadAttackVectors = async () => {
+  const btn = document.getElementById("runAttackVectorsBtn");
+  const meta = document.getElementById("secAttackMeta");
+  const listEl = document.getElementById("secAttackList");
+  const VEC_LABEL = {
+    cors: "Cross-Origin Resource Sharing",
+    graphql: "GraphQL Endpoint",
+    host_header: "Host Header Treatment",
+    hpp: "HTTP Parameter Pollution",
+    ssrf_metadata: "SSRF Metadata Headers",
+    cookies: "Cookie Security Flags",
+    subdomain_takeover: "Subdomain Takeover",
+  };
+  if (btn) { btn.disabled = true; btn.textContent = "Probing…"; }
+  try {
+    await loadSecAttackScope();
+    const d = await fetch("/api/security/attack-vectors", { method: "POST" }).then(r => r.json()).catch(e => ({ ok: false, error: String(e) }));
+    if (!d.ok) {
+      if (listEl) listEl.innerHTML = '<div class="lm-row" style="color:var(--red);font-size:12px">✗ ' + esc(d.error || "Probe failed") + '</div>';
+      return;
+    }
+    const results = d.results || [];
+    const fails = results.filter(r => r.status === "fail").length;
+    const warns = results.filter(r => r.status === "warn").length;
+    if (meta) {
+      meta.style.display = "flex";
+      meta.innerHTML =
+        '<span>Hosts: <strong>' + (d.hosts?.length || 0) + '</strong></span>' +
+        '<span>Checks: <strong>' + results.length + '</strong></span>' +
+        '<span>Warnings: <strong>' + warns + '</strong></span>' +
+        '<span style="color:' + (fails ? "var(--red)" : "var(--green)") + '">Failures: <strong>' + fails + '</strong></span>';
+    }
+    if (listEl) {
+      if (!results.length) {
+        listEl.innerHTML = '<div class="lm-row" style="color:var(--amber);font-size:12px">⚠ ' + esc(d.message || "No lab hosts in the authorized scope allowlist.") + '</div>';
+        return;
+      }
+      listEl.innerHTML = results.map(r => {
+        const stCls = r.status === "fail" ? "bad" : r.status === "warn" ? "warn" : "ok";
+        const stTag = r.status === "fail" ? "red" : r.status === "warn" ? "amber" : "green";
+        return '<div class="lm-card">' +
+          '<div class="lm-card-top">' +
+            '<div style="min-width:0;flex:1">' +
+              '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                '<span class="cap-badge ' + stCls + '">' + esc(r.status.toUpperCase()) + '</span>' +
+                '<strong style="font-size:12.5px">' + esc(VEC_LABEL[r.kind] || r.kind) + '</strong>' +
+                '<span class="cap-badge">' + esc(r.url) + '</span>' +
+                '<span class="mono" style="font-size:10.5px;color:var(--text-3)">' + esc(r.method || "") + '</span>' +
+              '</div>' +
+              '<div style="font-size:11.5px;color:var(--text-2);margin-top:4px">' + esc(r.detail) + '</div>' +
+              (r.evidence ? '<div class="mono" style="font-size:10.5px;color:var(--accent);margin-top:3px">' + esc(r.evidence) + '</div>' : '') +
+              (Array.isArray(r.remediations) && r.remediations.length
+                ? '<ul style="font-size:11px;color:var(--green);margin:5px 0 0 16px;padding:0">' + r.remediations.map(x => '<li>' + esc(x) + '</li>').join("") + '</ul>'
+                : '') +
+            '</div>' +
+            '<span class="tag ' + stTag + '" style="font-size:10px;text-transform:uppercase">' + esc(r.status) + '</span>' +
+          '</div>' +
+        '</div>';
+      }).join("");
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Run Lab"; }
   }
 };
 

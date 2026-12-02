@@ -197,6 +197,7 @@ import {
   resolveSafePath,
   runConfiguredHooks,
   runDefensiveSecurityAudit,
+  runVectorLab,
   runWorkspaceCommand,
   searchHuggingFaceGguf,
   type ApiProviderId,
@@ -5011,6 +5012,51 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "GET" && url.pathname === "/api/security/attack-surface") {
         const { findings } = await runFullAuditWithLifecycle(workspaceDir);
         sendJson(res, 200, await buildAttackSurfaceAndThreatModel(workspaceDir, findings));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/attack-vectors") {
+        const scopeStore = new SecurityScopeStore(workspaceDir);
+        const scope = await scopeStore.load();
+        const hosts = (scope.allowedHosts ?? []).filter(Boolean);
+        if (!hosts.length) {
+          sendJson(res, 200, {
+            ok: true,
+            hosts: [],
+            results: [],
+            message:
+              "No lab hosts in the authorized scope allowlist. Add hosts (e.g. 127.0.0.1:4000) in Surface & STRIDE → Save Scope, then re-run.",
+          });
+          return;
+        }
+        const plan: Array<{ kind: VectorCheckKind; url: string }> = [];
+        for (const host of hosts) {
+          // Build a probeable URL from a bare host (handles IPv6 literals like ::1 needing brackets).
+          let base = host.includes("://") ? host : "http://" + host;
+          if (host.includes("://")) {
+            const tryU = new URL(base.replace(/\/+$/, ""));
+            base = tryU.origin;
+          } else {
+            try {
+              const u = new URL(base);
+              base = u.origin;
+            } catch {
+              // Bare IPv6 with no bracket → bracket it.
+              const bracketed = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+              base = new URL(`http://${bracketed}`).origin;
+            }
+          }
+          const url = base.replace(/\/+$/, "");
+          plan.push({ kind: "cors", url });
+          plan.push({ kind: "graphql", url });
+          plan.push({ kind: "host_header", url });
+          plan.push({ kind: "hpp", url });
+          plan.push({ kind: "ssrf_metadata", url });
+          plan.push({ kind: "cookies", url });
+          plan.push({ kind: "subdomain_takeover", url });
+        }
+        const { results, findings } = await runVectorLab(plan);
+        sendJson(res, 200, { ok: true, hosts, results, findings });
         return;
       }
 

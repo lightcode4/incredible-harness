@@ -586,6 +586,13 @@ export {
   type LocalBinaryAnalysisReport,
 } from "./security-suite.ts";
 export {
+  runVectorLab,
+  type VectorCheckResult,
+  type VectorLabPlanItem,
+  type VectorLabReport,
+  type VectorCheckKind,
+} from "./attack-vectors.ts";
+export {
   redactHeaders,
   redactBodyText,
   TargetAuditStore,
