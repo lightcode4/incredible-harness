@@ -34,3 +34,4 @@ local-benchmark-report.html
 *.log
 .DS_Store
 benchmark-report.html
+_to_delete/
