@@ -25,6 +25,7 @@
     "benchmark": "bun run src/cli.ts benchmark",
     "build": "bun build --compile --external playwright-core src/cli.ts --outfile dist/harness",
     "build:installer": "bun run scripts/build-installer.ts",
+    "build:windows": "bun run scripts/build-windows.ts",
     "test": "bun run tests/run.ts",
     "test:node": "node tests/run.ts"
   },

@@ -1,0 +1,42 @@
+name: Build Windows Release
+
+on:
+  push:
+    branches: [main, lightcode4]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run test suite on Windows
+        run: bun run tests/run.ts
+
+      - name: Build Windows x64 Desktop App & CLI
+        run: bun run build:windows
+
+      - name: Upload Windows x64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LightCode4-win-x64
+          path: release/LightCode4-*-win-x64.zip
+
+      - name: Attach Windows x64 zip to GitHub Release (on tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $zip = Get-ChildItem release\LightCode4-*-win-x64.zip | Select-Object -First 1
+          gh release upload "${{ github.ref_name }}" "$($zip.FullName)" --clobber

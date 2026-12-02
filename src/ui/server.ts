@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import os from "node:os";
@@ -1048,10 +1049,21 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${host}:${port}`);
 
-    const bundledResources = path.resolve(path.dirname(process.execPath), "..", "Resources");
+    const execDir = path.dirname(process.execPath);
+    const isCompiledBunfs =
+      import.meta.dirname.startsWith("/$bunfs") ||
+      /^[A-Za-z]:\\~BUN\\/i.test(import.meta.dirname) ||
+      import.meta.dirname.includes("~BUN");
+    const bundledResourcesCandidates = [
+      path.join(execDir, "resources"),
+      path.resolve(execDir, "..", "Resources"),
+      path.resolve(execDir, "..", "resources"),
+    ];
+    const bundledResources =
+      bundledResourcesCandidates.find((dir) => existsSync(dir)) ?? bundledResourcesCandidates[0]!;
     const resourcesRoot = process.env.LIGHTCODE_RESOURCES_DIR
       ? path.resolve(process.env.LIGHTCODE_RESOURCES_DIR)
-      : import.meta.dirname.startsWith("/$bunfs")
+      : isCompiledBunfs
         ? bundledResources
         : path.resolve(import.meta.dirname, "..", "..");
 
@@ -1235,6 +1247,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const title = (body.title || "LightCode⁴").replace(/"/g, '\\"');
           const msg = (body.message || "Needs your attention").replace(/"/g, '\\"');
           execFile("osascript", ["-e", `display notification "${msg}" with title "${title}" sound name "Glass"`], () => {});
+        } else if (process.platform === "win32") {
+          const title = (body.title || "LightCode4").replace(/'/g, "''");
+          const msg = (body.message || "Needs your attention").replace(/'/g, "''");
+          const ps = `Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(4000, '${title}', '${msg}', [System.Windows.Forms.ToolTipIcon]::Info); Start-Sleep -Seconds 4; $n.Dispose()`;
+          execFile("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], { windowsHide: true }, () => {});
         }
         sendJson(res, 200, { ok: true });
         return;
@@ -2958,11 +2975,28 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (req.method === "POST" && url.pathname === "/api/workspace/browse") {
-        if (process.platform !== "darwin") {
+        if (process.platform !== "darwin" && process.platform !== "win32") {
           sendJson(res, 200, { ok: false, fallbackToModal: true, error: "Opened built-in folder browser." });
           return;
         }
         const picked = await new Promise<{ ok: boolean; path?: string; cancelled?: boolean; fallbackToModal?: boolean; error?: string }>((resolve) => {
+          if (process.platform === "win32") {
+            const ps = `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Choose your LightCode4 workspace folder'; $d.UseDescriptionForTitle = $true; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }`;
+            execFile(
+              "powershell.exe",
+              ["-NoProfile", "-STA", "-Command", ps],
+              { timeout: 120_000, windowsHide: true },
+              (err, stdout) => {
+                if (err) {
+                  resolve({ ok: false, fallbackToModal: true, error: "Native Windows folder dialog unavailable; using built-in browser." });
+                  return;
+                }
+                const chosen = stdout.trim();
+                resolve(chosen ? { ok: true, path: chosen } : { ok: true, cancelled: true });
+              },
+            );
+            return;
+          }
           execFile(
             "osascript",
             ["-e", 'POSIX path of (choose folder with prompt "Choose your LightCode⁴ workspace folder")'],
@@ -3440,15 +3474,35 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/models/browse") {
         const body = await readJsonBody<{ kind?: "file" | "folder" }>(req);
         const kind = body.kind === "folder" ? "folder" : "file";
-        if (process.platform !== "darwin") {
+        if (process.platform !== "darwin" && process.platform !== "win32") {
           sendJson(res, 200, { ok: false, fallbackToModal: true, error: "Opened built-in hard drive browser." });
           return;
         }
-        const script =
-          kind === "folder"
-            ? 'POSIX path of (choose folder with prompt "Select a folder on your hard drive containing local models")'
-            : 'POSIX path of (choose file with prompt "Select a local model (.gguf) from your hard drive")';
         const picked = await new Promise<{ ok: boolean; path?: string; cancelled?: boolean; fallbackToModal?: boolean; error?: string }>((resolve) => {
+          if (process.platform === "win32") {
+            const ps =
+              kind === "folder"
+                ? `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Select a folder containing local models (.gguf)'; $d.UseDescriptionForTitle = $true; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }`
+                : `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Select a local model (.gguf)'; $d.Filter = 'GGUF Models (*.gguf)|*.gguf|All Files (*.*)|*.*'; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.FileName) }`;
+            execFile(
+              "powershell.exe",
+              ["-NoProfile", "-STA", "-Command", ps],
+              { timeout: 120_000, windowsHide: true },
+              (err, stdout) => {
+                if (err) {
+                  resolve({ ok: false, fallbackToModal: true, error: "Native Windows file dialog unavailable; using built-in drive browser." });
+                  return;
+                }
+                const chosen = stdout.trim();
+                resolve(chosen ? { ok: true, path: chosen } : { ok: true, cancelled: true });
+              },
+            );
+            return;
+          }
+          const script =
+            kind === "folder"
+              ? 'POSIX path of (choose folder with prompt "Select a folder on your hard drive containing local models")'
+              : 'POSIX path of (choose file with prompt "Select a local model (.gguf) from your hard drive")';
           execFile("osascript", ["-e", script], { timeout: 120_000 }, (err, stdout, stderr) => {
             if (err) {
               const msg = String(stderr || err.message || "");
@@ -3692,7 +3746,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               ? isFile
                 ? ["-R", target]
                 : [target]
-              : [isFile ? path.dirname(target) : target];
+              : process.platform === "win32"
+                ? isFile
+                  ? [`/select,${target}`]
+                  : [target]
+                : [isFile ? path.dirname(target) : target];
           execFile(cmd, args, { timeout: 10_000 }, (err) => {
             if (err) resolve({ ok: false, error: err.message });
             else resolve({ ok: true });
@@ -3801,7 +3859,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               });
             } else {
               try {
-                const child = spawn("ollama", ["serve"], { detached: true, stdio: "ignore" });
+                const child = spawn("ollama", ["serve"], { detached: true, stdio: "ignore", windowsHide: true });
                 child.unref();
                 resolve({ ok: true, message: "Started `ollama serve` in background." });
               } catch (e) {
@@ -3822,6 +3880,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             });
             sendJson(res, 200, started);
             return;
+          }
+          if (process.platform === "win32") {
+            const lmExe = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "Programs", "LM Studio", "LM Studio.exe");
+            if (existsSync(lmExe)) {
+              try {
+                const child = spawn(lmExe, [], { detached: true, stdio: "ignore", windowsHide: false });
+                child.unref();
+                sendJson(res, 200, { ok: true, message: "Opened LM Studio — enable Local Server on port 1234." });
+                return;
+              } catch { /* fall through */ }
+            }
           }
           sendJson(res, 200, { ok: false, error: "Open LM Studio manually and start Local Server on port 1234." });
           return;
