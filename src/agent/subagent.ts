@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { loadCustomSubagents } from "./customization.ts";
 import { gitCreateWorktree, gitRemoveWorktree } from "./git.ts";
+import { loadHarnessConfig, resolveRuntimeProfile } from "./config.ts";
+import { buildEnrichedSystemPrompt } from "./customization.ts";
 import { AgentHarness } from "./harness.ts";
 import { PermissionPresets } from "./permissions.ts";
 import { ToolRegistry } from "./tools/registry.ts";
@@ -162,22 +164,30 @@ export function createSubagentTool(
           ? sanitizeForkHistory(options.getParentMessages())
           : undefined;
 
-      const systemPrompt = matched
+      const baseSubPrompt = matched
         ? matched.systemPrompt
         : preset
           ? `${preset.systemPrompt}\nWorking folder: ${runDir}`
           : `You are a focused subagent acting as: ${args.role}. Complete the assigned task thoroughly and return a concise report.`;
 
+      const { config: subConfig } = await loadHarnessConfig(runDir).catch(() => ({ config: {} }));
+      const rtProfile = resolveRuntimeProfile(subConfig);
+      const enrichedSub = await buildEnrichedSystemPrompt(baseSubPrompt, runDir, {
+        skillLoadDepth: rtProfile.skillLoadDepth,
+      }).catch(() => ({ systemPrompt: baseSubPrompt }));
+
       try {
         const child = new AgentHarness({
           provider: options.createProvider(args.role),
           model: matched?.model || options.model,
-          systemPrompt,
+          effort: rtProfile.effort,
+          parallelTools: rtProfile.parallelTools,
+          systemPrompt: enrichedSub.systemPrompt,
           workspaceDir: runDir,
           tools: childTools,
           initialMessages,
           permissions: isReadOnly ? PermissionPresets.readOnly() : PermissionPresets.allowAll(),
-          maxTurns: options.maxTurns ?? 15,
+          maxTurns: options.maxTurns ?? (rtProfile.maxRuntime ? 28 : 15),
           depth: ctx.depth + 1,
         });
 

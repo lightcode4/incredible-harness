@@ -830,8 +830,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
     if (body.modelPath) {
       const resolvedPath = path.resolve(body.modelPath);
-      const perModelCfg = await localModelSettings.get(makeBenchmarkKey("gguf", resolvedPath)).catch(() => undefined);
-      const wantCtx = perModelCfg?.contextSize ?? 8192;
+      const [{ config: ggufCfg }, perModelCfg] = await Promise.all([
+        loadHarnessConfig(workspaceDir).catch(() => ({ config: {} })),
+        localModelSettings.get(makeBenchmarkKey("gguf", resolvedPath)).catch(() => undefined),
+      ]);
+      const ggufRt = resolveRuntimeProfile(ggufCfg);
+      const wantCtx = perModelCfg?.contextSize ?? (ggufRt.maxRuntime ? 32768 : 8192);
       const wantNgl = perModelCfg?.gpuLayers ?? 99;
       if (
         !warmGguf ||
@@ -898,14 +902,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
     switch (provKey) {
       case "ollama": {
-        const perModelCfg = body.model
-          ? await localModelSettings.get(makeBenchmarkKey("ollama", body.model)).catch(() => undefined)
-          : undefined;
+        const [{ config: olCfg }, perModelCfg] = await Promise.all([
+          loadHarnessConfig(workspaceDir).catch(() => ({ config: {} })),
+          body.model
+            ? localModelSettings.get(makeBenchmarkKey("ollama", body.model)).catch(() => undefined)
+            : Promise.resolve(undefined),
+        ]);
+        const olRt = resolveRuntimeProfile(olCfg);
         return LocalProviders.ollama({
           baseUrl: body.baseUrl,
           defaultModel: body.model,
           keepAlive: perModelCfg?.keepAlive,
-          numCtx: perModelCfg?.contextSize,
+          numCtx: perModelCfg?.contextSize ?? (olRt.maxRuntime ? 32768 : undefined),
           promptToolCalling: promptTools,
         });
       }
@@ -4832,6 +4840,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const isMock = !body.modelPath && (!body.provider || body.provider === "mock");
         const sharedProvider = isMock ? null : resolveChatProvider(body);
 
+        const { config: evalCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} }));
+        const evalRt = resolveRuntimeProfile(evalCfg);
         const runner = new EvalRunner();
         const report = await runner.run({
           name: "custom-workspace-evals",
@@ -4844,9 +4854,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   { content: `Mock response for ${evalCase.id}: ${evalCase.prompt}` },
                 ]),
               model: body.model || undefined,
+              effort: evalRt.effort,
+              parallelTools: evalRt.parallelTools,
               workspaceDir: trialDir,
               permissions: PermissionPresets.allowAll(),
-              maxTurns: 6,
+              maxTurns: evalRt.maxRuntime ? 14 : 6,
             }),
         });
         sendJson(res, 200, report);
@@ -5198,6 +5210,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         };
         try {
           const isReadWrite = body.accessMode === "readwrite";
+          const { config: secCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} }));
+          const secRt = resolveRuntimeProfile(secCfg);
           const provider = await resolveChatProvider(body);
           const secIdentity = await resolveRuntimeIdentity(body, provider);
           const builtins = createBuiltinTools();
@@ -5211,24 +5225,30 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             )
             .register(codeReviewTool)
             .register(createCodeSearchTool(codeIndex));
+          const secBasePrompt = [
+            secIdentity,
+            "You are LightCode⁴'s Defensive Security & Secure Code Review assistant.",
+            isReadWrite
+              ? "You are operating in Read & Write Defensive Patch Mode on the user's own workspace. Inspect source code, identify security weaknesses, and apply clean defensive fixes using edit_file/write_file (files are automatically checkpointed before edits so the user can undo anytime)."
+              : "You operate strictly in read-only defensive auditing mode on the user's own workspace source code.",
+            "Help trace root causes, explain OWASP security principles, review configurations and dependencies, and propose or apply concrete defensive code fixes and hardening patches.",
+            "Never generate exploit payloads, weaponized scripts, or offensive attack instructions.",
+            DEFENSIVE_SECURITY_GUARD_INSTRUCTION,
+          ].join("\n\n");
+          const secEnriched = await buildEnrichedSystemPrompt(secBasePrompt, workspaceDir, {
+            skillLoadDepth: secRt.skillLoadDepth,
+          }).catch(() => ({ systemPrompt: secBasePrompt }));
           const harness = new AgentHarness({
             provider,
             model: body.model || undefined,
+            effort: secRt.effort,
+            parallelTools: secRt.parallelTools,
             workspaceDir,
             tools,
             checkpoints: isReadWrite ? checkpoints : undefined,
             permissions: isReadWrite ? PermissionPresets.allowAll() : PermissionPresets.readOnly(),
-            maxTurns: isReadWrite ? 14 : 8,
-            systemPrompt: [
-              secIdentity,
-              "You are LightCode⁴'s Defensive Security & Secure Code Review assistant.",
-              isReadWrite
-                ? "You are operating in Read & Write Defensive Patch Mode on the user's own workspace. Inspect source code, identify security weaknesses, and apply clean defensive fixes using edit_file/write_file (files are automatically checkpointed before edits so the user can undo anytime)."
-                : "You operate strictly in read-only defensive auditing mode on the user's own workspace source code.",
-              "Help trace root causes, explain OWASP security principles, review configurations and dependencies, and propose or apply concrete defensive code fixes and hardening patches.",
-              "Never generate exploit payloads, weaponized scripts, or offensive attack instructions.",
-              DEFENSIVE_SECURITY_GUARD_INSTRUCTION,
-            ].join("\n\n"),
+            maxTurns: secRt.maxRuntime ? (isReadWrite ? 24 : 14) : (isReadWrite ? 14 : 8),
+            systemPrompt: secEnriched.systemPrompt,
           });
           const histText = (body.history ?? [])
             .slice(-6)
@@ -5648,16 +5668,24 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const expB = body.variantB?.skillId
             ? await expandSkill(workspaceDir, body.variantB.skillId, { includeGlobal: true }).catch(() => null)
             : null;
-          const sysA = [
+          const { config: abCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} }));
+          const abRt = resolveRuntimeProfile(abCfg);
+          const baseSysA = [
             "You are LightCode4 (Variant A).",
             expA?.body ? `\nSkill ${expA.skill?.name}:\n${expA.body.slice(0, 4000)}` : "",
             body.variantA?.promptSuffix ? `\n${body.variantA.promptSuffix}` : "",
           ].join("\n");
-          const sysB = [
+          const baseSysB = [
             "You are LightCode4 (Variant B).",
             expB?.body ? `\nSkill ${expB.skill?.name}:\n${expB.body.slice(0, 4000)}` : "",
             body.variantB?.promptSuffix ? `\n${body.variantB.promptSuffix}` : "",
           ].join("\n");
+          const [enrA, enrB] = await Promise.all([
+            buildEnrichedSystemPrompt(baseSysA, workspaceDir, { skillLoadDepth: abRt.skillLoadDepth }).catch(() => ({ systemPrompt: baseSysA })),
+            buildEnrichedSystemPrompt(baseSysB, workspaceDir, { skillLoadDepth: abRt.skillLoadDepth }).catch(() => ({ systemPrompt: baseSysB })),
+          ]);
+          const sysA = enrA.systemPrompt;
+          const sysB = enrB.systemPrompt;
           const run = await runSideBySideAb(
             body.prompt || "",
             {

@@ -395,6 +395,7 @@ async function runDemo(): Promise<void> {
 
 async function runOneShot(prompt: string, flags: CliFlags): Promise<void> {
   const { config } = await loadHarnessConfig(flags.workspace);
+  const rtProfile = resolveRuntimeProfile(config);
   const { provider, cleanup } = resolveProvider(flags, config);
   const tools = new ToolRegistry().registerAll(createBuiltinTools());
   const mcpClients = await attachMcpServers(tools, config);
@@ -404,17 +405,25 @@ async function runOneShot(prompt: string, flags: CliFlags): Promise<void> {
       ? new SessionStore(path.join(flags.workspace, ".harness", "sessions"))
       : undefined;
 
+    const baseOneShotPrompt =
+      config.systemPrompt ??
+      "You are LightCode⁴, a precise, capable AI assistant running inside a tool-calling agent harness.";
+    const enrichedOneShot = await buildEnrichedSystemPrompt(baseOneShotPrompt, flags.workspace, {
+      skillLoadDepth: rtProfile.skillLoadDepth,
+    }).catch(() => ({ systemPrompt: baseOneShotPrompt }));
+
     const harness = new AgentHarness({
       provider,
       model: flags.model ?? config.model,
-      systemPrompt: config.systemPrompt,
+      effort: rtProfile.effort,
+      systemPrompt: enrichedOneShot.systemPrompt,
       workspaceDir: flags.workspace,
       tools,
       sessionStore,
       sessionId: flags.session,
       checkpoints: config.checkpoints ? new CheckpointManager(flags.workspace) : undefined,
-      parallelTools: config.parallelTools ?? true,
-      maxTurns: config.maxTurns,
+      parallelTools: rtProfile.parallelTools,
+      maxTurns: rtProfile.maxTurns,
       maxTokenBudget: config.maxTokenBudget,
       permissions: flags.autoApprove ? PermissionPresets.allowAll() : PermissionPresets.readOnly(),
     });

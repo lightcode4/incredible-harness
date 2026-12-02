@@ -1,3 +1,5 @@
+import { loadHarnessConfig, resolveRuntimeProfile } from "./config.ts";
+import { buildEnrichedSystemPrompt } from "./customization.ts";
 import { AgentHarness } from "./harness.ts";
 import { PermissionPresets } from "./permissions.ts";
 import { createBuiltinTools } from "./tools/builtins.ts";
@@ -201,14 +203,23 @@ export class SwarmCoordinator {
           this.board.map((m) => `[${m.role} (${m.author})]: ${m.content}`).join("\n\n")
         : "";
 
+    const { config: swarmConfig } = await loadHarnessConfig(this.options.workspaceDir).catch(() => ({ config: {} }));
+    const rtProfile = resolveRuntimeProfile(swarmConfig);
+    const baseWorkerPrompt = spec.systemPrompt + boardContext;
+    const enrichedWorker = await buildEnrichedSystemPrompt(baseWorkerPrompt, this.options.workspaceDir, {
+      skillLoadDepth: rtProfile.skillLoadDepth,
+    }).catch(() => ({ systemPrompt: baseWorkerPrompt }));
+
     const harness = new AgentHarness({
       provider: this.options.createProvider(spec),
       model: this.options.model,
-      systemPrompt: spec.systemPrompt + boardContext,
+      effort: rtProfile.effort,
+      parallelTools: rtProfile.parallelTools,
+      systemPrompt: enrichedWorker.systemPrompt,
       workspaceDir: this.options.workspaceDir,
       tools,
       permissions: spec.readOnly ? PermissionPresets.readOnly() : PermissionPresets.allowAll(),
-      maxTurns: this.options.maxTurnsPerWorker ?? 8,
+      maxTurns: this.options.maxTurnsPerWorker ?? (rtProfile.maxRuntime ? 20 : 8),
     });
 
     try {

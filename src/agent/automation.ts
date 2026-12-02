@@ -3,6 +3,8 @@ import { watch, type FSWatcher } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { runWorkspaceCommand } from "./git.ts";
+import { loadHarnessConfig, resolveRuntimeProfile } from "./config.ts";
+import { buildEnrichedSystemPrompt } from "./customization.ts";
 import { AgentHarness } from "./harness.ts";
 import { PermissionPresets } from "./permissions.ts";
 import type { LLMProvider } from "./types.ts";
@@ -209,14 +211,24 @@ export class AutomationEngine {
         if (!this.createProvider) {
           throw new Error("No LLM provider configured for agent automation jobs.");
         }
+        const { config: autoCfg } = await loadHarnessConfig(this.workspaceDir).catch(() => ({ config: {} }));
+        const rtProfile = resolveRuntimeProfile(autoCfg);
+        const enrichedAuto = await buildEnrichedSystemPrompt(
+          "You are LightCode⁴ executing a scheduled/triggered workspace automation job.",
+          this.workspaceDir,
+          { skillLoadDepth: rtProfile.skillLoadDepth },
+        ).catch(() => ({ systemPrompt: undefined }));
         const harness = new AgentHarness({
           provider: this.createProvider(),
+          effort: rtProfile.effort,
+          parallelTools: rtProfile.parallelTools,
+          systemPrompt: enrichedAuto.systemPrompt,
           workspaceDir: this.workspaceDir,
           permissions:
             job.action.readOnly === false
               ? PermissionPresets.allowAll()
               : PermissionPresets.readOnly(),
-          maxTurns: 6,
+          maxTurns: rtProfile.maxRuntime ? 16 : 6,
         });
         const res = await harness.run(`${job.action.prompt}\n\nTrigger context: ${reason}`);
         status = res.stopReason === "error" ? "error" : "ok";

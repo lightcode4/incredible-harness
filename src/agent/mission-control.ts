@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { loadHarnessConfig, resolveRuntimeProfile } from "./config.ts";
+import { buildEnrichedSystemPrompt } from "./customization.ts";
 import { AgentHarness, buildLightCodeIdentityPrompt } from "./harness.ts";
 import { PermissionEngine, type PermissionRule } from "./permissions.ts";
 import { ToolRegistry } from "./tools/registry.ts";
@@ -478,17 +480,23 @@ export class MissionControlManager {
       record.providerLabel = resolved.providerLabel;
       record.model = resolved.modelLabel;
 
+      const { config: mcConfig } = await loadHarnessConfig(record.workspaceDir).catch(() => ({ config: {} }));
+      const rtProfile = resolveRuntimeProfile(mcConfig);
       const roleCfg = this.roleAssignments[record.role] ?? DEFAULT_ROLE_ASSIGNMENTS.custom;
       const identity = buildLightCodeIdentityPrompt({
         providerLabel: resolved.providerLabel,
         modelLabel: resolved.modelLabel,
       });
-      const systemPrompt = [
+      const baseSystemPrompt = [
         identity,
         `You are operating as an asynchronous Mission Control agent (${roleCfg.label}) in workspace \`${record.workspaceDir}\`.`,
         `Role focus: ${roleCfg.systemHint}`,
         `Autonomy policy: \`${record.autonomy}\`. Produce a concise, concrete report of findings, edits, and verification steps.`,
       ].join("\n\n");
+      const enriched = await buildEnrichedSystemPrompt(baseSystemPrompt, record.workspaceDir, {
+        skillLoadDepth: rtProfile.skillLoadDepth,
+      }).catch(() => ({ systemPrompt: baseSystemPrompt }));
+      const systemPrompt = enriched.systemPrompt;
 
       const registry = new ToolRegistry().registerAll(
         this.deps.createTools(record.workspaceDir, record.autonomy),
@@ -498,11 +506,13 @@ export class MissionControlManager {
       const harness = new AgentHarness({
         provider: resolved.provider,
         model: record.modelPath ? undefined : record.model || undefined,
+        effort: rtProfile.effort,
+        parallelTools: rtProfile.parallelTools,
         systemPrompt,
         workspaceDir: record.workspaceDir,
         tools: registry,
         permissions,
-        maxTurns,
+        maxTurns: rtProfile.maxRuntime ? Math.max(maxTurns, rtProfile.maxTurns) : maxTurns,
         hooks: {
           beforeTurn: async () => {
             await this.waitIfPaused(record, handle);
