@@ -103,6 +103,8 @@ import {
   SessionStore,
   SwarmCoordinator,
   TaskTracker,
+  loadSessionTasks,
+  saveSessionTasks,
   TeamStore,
   ToolRegistry,
   UsageTracker,
@@ -215,6 +217,7 @@ import {
   type McpServerConfig,
   type SessionSummary,
   type SessionSearchHit,
+  type TaskItem,
 } from "../agent/index.ts";
 import {
   BenchmarkRunner,
@@ -5448,6 +5451,37 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* ── Session Tasks: Persistent Load & Live Sync ── */
+      if (req.method === "GET" && url.pathname === "/api/tasks") {
+        const sid = (url.searchParams.get("sessionId") || "").trim() || "default";
+        const activeId = await crashMemory.getActiveSessionId().catch(() => undefined);
+        const tasks = await loadSessionTasks(workspaceDir, sid, {
+          fallbackToWorkspaceTaskMd: !activeId || activeId === sid,
+        });
+        sendJson(res, 200, { sessionId: sid, tasks });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/tasks") {
+        const body = await readJsonBody<{
+          sessionId?: string;
+          tasks?: Array<{ id?: string; title: string; status?: "pending" | "in_progress" | "completed" }>;
+        }>(req);
+        const sid = String(body.sessionId || "").trim() || "default";
+        const raw = Array.isArray(body.tasks) ? body.tasks : [];
+        const saved = await saveSessionTasks(
+          workspaceDir,
+          sid,
+          raw.map((t, i) => ({
+            id: t.id || `t${i + 1}`,
+            title: String(t.title ?? ""),
+            status: t.status === "completed" || t.status === "in_progress" ? t.status : "pending",
+          })),
+        );
+        sendJson(res, 200, { ok: true, sessionId: sid, tasks: saved });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/sessions") {
         sendJson(res, 200, { sessions: await sessionStore.list() });
         return;
@@ -6456,6 +6490,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const tokensUntilCompact = Math.max(0, compactThreshold - usedTokens);
         const msgsUntilCompact = Math.max(1, Math.round(tokensUntilCompact / 1200));
 
+        const activeSid = await crashMemory.getActiveSessionId().catch(() => undefined);
+        const sessionTasks = await loadSessionTasks(workspaceDir, id, {
+          fallbackToWorkspaceTaskMd: !activeSid || activeSid === id,
+        });
+
         sendJson(res, 200, {
           sessionId: id,
           selectedProvider,
@@ -6463,6 +6502,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           usedTokens,
           maxContextTokens,
           percent: pct,
+          tasks: sessionTasks,
           breakdown: {
             messages: msgTokens,
             mcpTools: mcpToolsTokens,
@@ -6515,6 +6555,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "GET" && url.pathname.startsWith("/api/sessions/")) {
         const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
         const messages = await sessionStore.loadMessages(id);
+        const prevActiveSid = await crashMemory.getActiveSessionId().catch(() => undefined);
+        const tasks = await loadSessionTasks(workspaceDir, id, {
+          fallbackToWorkspaceTaskMd: !prevActiveSid || prevActiveSid === id,
+        });
         if (messages.length > 0) {
           try {
             await crashMemory.getStateDb().upsertWorkspaceSession({
@@ -6530,6 +6574,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         sendJson(res, 200, {
           sessionId: id,
           messages,
+          tasks,
           estimatedTokens: estimateTokens(messages),
         });
         return;
@@ -7550,6 +7595,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const scopedSkillOpts = pinnedSkillIds.length > 0 ? { allowedSkills: pinnedSkillIds } : undefined;
 
           const taskTracker = new TaskTracker();
+          const activeWorkspaceSid = await crashMemory.getActiveSessionId().catch(() => undefined);
+          const initialSessionTasks: TaskItem[] = await loadSessionTasks(sessionWorkspaceDir, sessionId, {
+            fallbackToWorkspaceTaskMd: !activeWorkspaceSid || activeWorkspaceSid === sessionId,
+          }).catch(() => []);
+          if (initialSessionTasks.length > 0) {
+            taskTracker.set(initialSessionTasks);
+            sendEvent({ type: "tasks_updated", tasks: taskTracker.list() });
+          }
           const tools = new ToolRegistry()
             .registerAll(createMemoryTools(memoryStore))
             .registerAll(createSkillTools(scopedSkillOpts))
@@ -7631,7 +7684,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const basePrompt =
             workspaceMode === "chat"
               ? `${identityBlock}\n\nYou are LightCode⁴ in Chat Mode (no local folder edits or shell). You can search the web (\`web_search\`/\`fetch_url\`), create interactive web/SVG/diagram/code Artifacts (\`create_artifact\`), build offline interactive ECharts (\`create_chart\` or \`\`\`echarts blocks), render Mermaid diagrams (\`\`\`mermaid) and LaTeX math ($...$ / $$...$$), look up places on OpenStreetMap (\`map_places\`), generate images (\`generate_image\`), and read PDFs/DOCX/PPTX/XLSX.`
-              : `${identityBlock}\n\nYou are LightCode⁴, a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.${mcpContextLine}`;
+              : `${identityBlock}\n\nYou are LightCode⁴, a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.\n\n## Live Session Tasks Protocol\nWhen a job has 3+ steps, call \`task_write\` upfront with a clear checklist. ALWAYS mark the step you are starting as \`in_progress\` BEFORE executing it, and mark each step \`completed\` IMMEDIATELY after finishing it (never wait until the end to check off completed steps).${
+            initialSessionTasks.length > 0
+              ? `\nCurrent persisted tasks for this session:\n${initialSessionTasks
+                  .map((t) => `- [${t.status === "completed" ? "x" : t.status === "in_progress" ? "/" : " "}] ${t.title}`)
+                  .join("\n")}`
+              : ""
+          }${mcpContextLine}`;
 
           const guardAddendum = config.securityGuard
             ? `\n\n${DEFENSIVE_SECURITY_GUARD_INSTRUCTION}`
@@ -8075,6 +8134,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
                   if (isPlanMode && ev.result.output.trim() && sessionCrashMemory) {
                     await sessionCrashMemory.writePlan(ev.result.output).catch(() => {});
+                  }
+                  const finalTasks = taskTracker.list();
+                  if (finalTasks.length > 0) {
+                    sendEvent({ type: "tasks_updated", tasks: finalTasks });
                   }
                   if (turnJournalFiles.length > 0) {
                     const journalEntry = await changeJournal

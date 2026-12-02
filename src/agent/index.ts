@@ -381,6 +381,9 @@ export {
 export {
   TaskTracker,
   createTaskTool,
+  loadSessionTasks,
+  saveSessionTasks,
+  normalizeTaskItems,
   type TaskItem,
   type TaskStatus,
 } from "./tasks.ts";

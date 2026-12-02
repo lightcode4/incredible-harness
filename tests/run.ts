@@ -4273,6 +4273,39 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect((await storeB.list()).length).toBe(0);
           // proj-alpha's session untouched
           expect((await storeA.list()).length).toBe(1);
+
+          // 6. Per-session task persistence & hydration across /api/tasks, /api/sessions/:id & context-overview
+          const saveTasksRes = (await fetch(`${srv.url}/api/tasks`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sessionId: "sess_a1",
+              tasks: [
+                { id: "t1", title: "Verify UI polish", status: "completed" },
+                { id: "t2", title: "Rebuild alpha.4 installers", status: "in_progress" },
+              ],
+            }),
+          }).then((r) => r.json())) as { ok: boolean; tasks: Array<{ id: string; status: string }> };
+          expect(saveTasksRes.ok).toBe(true);
+          expect(saveTasksRes.tasks.length).toBe(2);
+
+          const getTasksRes = (await fetch(`${srv.url}/api/tasks?sessionId=sess_a1`).then((r) => r.json())) as {
+            tasks: Array<{ id: string; status: string }>;
+          };
+          expect(getTasksRes.tasks[0]?.status).toBe("completed");
+          expect(getTasksRes.tasks[1]?.status).toBe("in_progress");
+
+          const sessRes = (await fetch(`${srv.url}/api/sessions/sess_a1`).then((r) => r.json())) as {
+            tasks: Array<{ id: string; status: string }>;
+          };
+          expect(sessRes.tasks.length).toBe(2);
+          expect(sessRes.tasks[0]?.status).toBe("completed");
+
+          const ovRes = (await fetch(`${srv.url}/api/sessions/sess_a1/context-overview`).then((r) => r.json())) as {
+            tasks: Array<{ id: string; status: string }>;
+          };
+          expect(ovRes.tasks.length).toBe(2);
+          expect(ovRes.tasks[1]?.status).toBe("in_progress");
         } finally {
           await srv.close();
         }

@@ -2233,7 +2233,26 @@
     position: relative;
   }
   .approval-card.risk-high { border-color: rgba(248, 113, 113, 0.55); }
-  .approval-card.resolved { padding: 8px 12px; gap: 0; opacity: 0.78; box-shadow: none; border-color: var(--border); }
+  /* Resolved approval cards fade smoothly out once logged to Turn Trail */
+  .approval-card.resolved {
+    padding: 7px 12px;
+    gap: 0;
+    opacity: 0.82;
+    box-shadow: none;
+    border-color: var(--border);
+    transition: opacity 0.28s ease, max-height 0.28s ease, margin 0.28s ease, padding 0.28s ease;
+    max-height: 60px;
+    overflow: hidden;
+  }
+  .approval-card.resolved.is-fading {
+    opacity: 0;
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+    border-width: 0;
+  }
   .approval-hdr {
     display: flex;
     justify-content: space-between;
@@ -3980,18 +3999,21 @@
   .ov-task-list {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    max-height: 180px;
+    gap: 3px;
+    max-height: 260px;
     overflow-y: auto;
+    padding: 2px 0;
+    scroll-padding-top: 6px;
+    scroll-padding-bottom: 6px;
   }
   .ov-task-row {
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding: 5px 6px;
+    padding: 5px 7px;
     border-radius: 7px;
     font-size: 12px;
-    line-height: 1.35;
+    line-height: 1.38;
     color: var(--text);
     cursor: pointer;
     transition: background 0.12s;
@@ -3999,6 +4021,7 @@
   .ov-task-row:hover { background: var(--hover); }
   .ov-task-row.completed { color: var(--text-3); }
   .ov-task-row.completed .ov-task-txt { text-decoration: line-through; }
+  .ov-task-row.in_progress { background: var(--accent-soft); }
   .ov-task-row.in_progress .ov-task-txt { font-weight: 600; color: var(--text); }
   .ov-task-ico {
     width: 15px;
@@ -4030,12 +4053,14 @@
   .ov-task-row:hover .ov-task-del { opacity: 1; }
   .ov-task-del:hover { color: var(--red); }
   .ov-task-add {
-    display: flex;
+    display: none;
     gap: 5px;
-    padding-top: 6px;
+    padding-top: 7px;
+    margin-top: 4px;
     border-top: 1px solid var(--border);
     align-items: center;
   }
+  .ov-task-add.open { display: flex; }
   .lc-orb-task-chip {
     position: absolute;
     top: -7px;
@@ -4882,7 +4907,7 @@
     <div class="sb-threads" id="savedChatsList"></div>
     <div id="allProjectsWrap" style="margin-top:8px;display:none">
       <div style="padding:2px 10px 4px;display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <span style="font-size:10.5px;font-weight:600;color:var(--text-3);letter-spacing:.04em;text-transform:uppercase">All projects</span>
+        <span style="font-size:10.5px;font-weight:600;color:var(--text-3);letter-spacing:.04em;text-transform:uppercase">Other projects</span>
         <span id="allProjectsCount" style="font-size:10.5px;color:var(--text-3)"></span>
       </div>
       <div class="sb-threads" id="allProjectsList"></div>
@@ -5085,18 +5110,6 @@
                   <button class="inline-link-btn" id="exportActiveProjBtn" style="font-size:11px">Export</button>
                   <button class="inline-link-btn" id="clearActiveProjBtn" style="font-size:13px" title="Close project">×</button>
                 </div>
-              </div>
-              <div class="task-bar" id="taskBar">
-                <div class="task-bar-hdr"><span>Task Checklist</span><span id="taskProgress">0/0</span></div>
-                <div id="taskItems"></div>
-              </div>
-              <div class="workbar" id="workbar" role="status" aria-live="polite">
-                <div class="workbar-left">
-                  <span class="wbm" id="workbarMasc"></span>
-                  <span class="workbar-txt" id="workbarText">Working…</span>
-                  <span class="workbar-elapsed" id="workbarElapsed">0s</span>
-                </div>
-                <span class="workbar-hint">Esc to stop</span>
               </div>
               <div class="queue-bubbles" id="queueBubbles" aria-live="polite">
                 <div class="queue-bubbles-hdr" id="queueBubblesHdr" style="display:none">
@@ -5417,7 +5430,7 @@
                   <button class="tray-btn tray-mono" id="costTrayBtn" title="Open Cost, Cache & Spending Cap">
                     <span id="costMeter">$0.000 · 0 tok</span>
                   </button>
-                  <button class="tray-btn tray-mono" id="bgTrayBtn" title="Background commands">
+                  <button class="tray-btn tray-mono" id="bgTrayBtn" style="display:none" title="Background commands">
                     <span id="bgMeter">BG: 0</span>
                   </button>
                 </div>
@@ -8174,7 +8187,7 @@
       </div>
 
       <div class="lc-panel-body">
-        <!-- Selected Model & Session Token Usage -->
+        <!-- Selected Model, Session Cost & Prompt Caching (Unified) -->
         <div class="ov-model-card">
           <div class="ov-model-top">
             <span class="ov-model-name" id="ovModelName">Mock</span>
@@ -8182,7 +8195,7 @@
           </div>
           <div class="ov-model-stats">
             <div class="ov-stat">
-              <span class="ov-stat-lbl">Tokens used</span>
+              <span class="ov-stat-lbl">Tokens</span>
               <span class="ov-stat-val" id="ovModelTokensUsed">0</span>
             </div>
             <div class="ov-stat">
@@ -8194,17 +8207,33 @@
               <span class="ov-stat-val" id="ovModelCost">$0.0000</span>
             </div>
           </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:6px;margin-top:6px;border-top:1px solid var(--border);font-size:10.5px;color:var(--text-3);font-family:var(--mono)">
+            <span style="display:none" id="insCost">$0.0000</span>
+            <span style="display:none" id="insTok">0 / 0</span>
+            <span>Cached <strong id="insCache" style="color:var(--text-2)">0</strong></span>
+            <span>·</span>
+            <span id="insTps">0 tok/s</span>
+            <span style="margin-left:auto;display:inline-flex;align-items:center;gap:4px">
+              <span>Cap $</span>
+              <input class="inp mono" id="spendCapInput" placeholder="—" style="width:52px;padding:1px 5px;font-size:10.5px" />
+            </span>
+          </div>
+          <div id="ovWarmModelRow" style="display:none;align-items:center;justify-content:space-between;gap:6px;padding-top:6px;margin-top:6px;border-top:1px solid var(--border);font-size:10.5px">
+            <span id="warmInfo" style="font-family:var(--mono);color:var(--green);overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+            <button class="btn" id="unloadWarmBtn" style="padding:2px 7px;font-size:10.5px;flex-shrink:0">Unload GPU</button>
+          </div>
         </div>
 
-        <!-- Session Task Tracker (Green check = done, Hollow circle = pending, Live Done X/Y + Spinner) -->
+        <!-- Session Task Tracker (Real-time synced to .harness/tasks & task.md) -->
         <div class="card ov-task-card" id="ovTaskBoard">
           <div class="ov-task-hdr">
             <button type="button" class="ov-task-toggle" id="ovTaskCollapseBtn" title="Collapse or expand session tasks">
               <span>Session Tasks</span>
               <svg class="ic ic-sm" id="ovTaskChev" style="width:13px;height:13px;opacity:.7;transition:transform .15s" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
             </button>
-            <div style="display:flex;align-items:center;gap:6px">
+            <div style="display:flex;align-items:center;gap:5px">
               <button type="button" class="inline-link-btn" id="ovTaskClearDoneBtn" style="display:none;font-size:10.5px" onclick="clearCompletedOverviewTasks()" title="Remove completed tasks">Clear done</button>
+              <button type="button" class="ic-btn" id="ovTaskAddToggleBtn" style="width:20px;height:20px;font-size:13px" title="Add a session task">+</button>
               <span class="ov-task-pill" id="ovTaskProgress">
                 <span id="ovTaskProgressIcon"></span>
                 <span id="ovTaskProgressText">Done 0/0</span>
@@ -8214,34 +8243,34 @@
           <div class="ov-task-meter" id="ovTaskMeterWrap" style="display:none"><span id="ovTaskMeterBar"></span></div>
           <div id="ovTaskBodyWrap">
             <div class="ov-task-list" id="ovTaskItems">
-              <div style="font-size:11.5px;color:var(--text-3);padding:2px 0">No session tasks yet. Agent to-dos appear here live, or add one below.</div>
+              <div style="font-size:11.5px;color:var(--text-3);padding:2px 0">No active tasks yet. Multi-step progress appears here live.</div>
             </div>
-            <div class="ov-task-add">
+            <div class="ov-task-add" id="ovTaskAddWrap">
               <input class="inp" id="ovTaskAddIn" placeholder="Add session task…" style="flex:1;padding:4px 8px;font-size:11.5px" />
               <button type="button" class="inline-link-btn accent" id="ovTaskAddBtn" style="font-size:11.5px">Add</button>
             </div>
           </div>
         </div>
 
-        <!-- Detailed Context Window Breakdown -->
+        <!-- Detailed Context Window Breakdown (Compact hero always visible; 10-row detail collapses cleanly) -->
         <div class="card" style="padding:12px">
           <div style="display:flex;align-items:center;justify-content:space-between">
-            <button type="button" class="ctx-hdr-btn" id="ctxCollapseBtn">
+            <button type="button" class="ctx-hdr-btn" id="ctxCollapseBtn" title="Toggle detailed token breakdown">
               <span>Context</span>
-              <svg class="ic ic-sm" id="ctxCollapseChev" style="width:13px;height:13px;opacity:.7;transition:transform .15s" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+              <svg class="ic ic-sm" id="ctxCollapseChev" style="width:13px;height:13px;opacity:.7;transition:transform .15s;transform:rotate(-90deg)" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
             </button>
             <button class="inline-link-btn" id="ovBranch" style="font-family:var(--mono);font-size:11px;color:var(--green)" onclick="shrinkOverview();switchView('git')" title="Git branch — click to open Git & Shell">—</button>
           </div>
 
-          <div id="ctxBodyWrap">
-            <div class="ctx-hero">
-              <span class="ctx-hero-pct" id="ctxPct">0% used</span>
-              <span class="ctx-hero-ratio" id="ctxUsedRatio">0 / 200K</span>
-            </div>
-            <div class="ctx-seg-bar" id="ctxSegBar">
-              <span id="ctxBar" style="width:0%;background:#3b82f6"></span>
-            </div>
+          <div class="ctx-hero">
+            <span class="ctx-hero-pct" id="ctxPct">0% used</span>
+            <span class="ctx-hero-ratio" id="ctxUsedRatio">0 / 200K</span>
+          </div>
+          <div class="ctx-seg-bar" id="ctxSegBar">
+            <span id="ctxBar" style="width:0%;background:#3b82f6"></span>
+          </div>
 
+          <div id="ctxBodyWrap" style="display:none">
             <div class="ctx-tbl" id="ctxBreakdown">
               <div class="ctx-row">
                 <span class="ctx-sw" style="background:#3b82f6"></span>
@@ -8318,36 +8347,18 @@
               </button>
               <div class="ctx-mcp-list" id="ctxMcpList"></div>
             </div>
+          </div>
 
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;padding-top:7px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text-2)">
-              <span id="ctxCompactEta">~130 until auto-compact</span>
-              <button class="inline-link-btn accent" id="compactBtn" style="font-size:11.5px;padding:2px 6px">Compact session</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;padding-top:7px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text-2)">
+            <span id="ctxCompactEta">~130 until auto-compact</span>
+            <button class="inline-link-btn accent" id="compactBtn" style="font-size:11.5px;padding:2px 6px">Compact session</button>
+          </div>
+          <div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border)">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+              <span style="color:var(--text-3);font-size:10.5px;text-transform:uppercase;letter-spacing:.04em">Outputs</span>
+              <span id="ovOutputsCount" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">0 files</span>
             </div>
-            <div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border)">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-                <span style="color:var(--text-3);font-size:10.5px;text-transform:uppercase;letter-spacing:.04em">Outputs</span>
-                <span id="ovOutputsCount" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">0 files</span>
-              </div>
-              <div id="ovOutputs" style="display:flex;flex-wrap:wrap;gap:4px;font-family:var(--mono);font-size:11px;color:var(--text-2)">No files changed yet</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="card" style="padding:11px">
-          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-3);margin-bottom:6px">
-            <span>COST &amp; PROMPT CACHING</span>
-            <span id="warmInfo" style="font-family:var(--mono);color:var(--green)"></span>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;font-family:var(--mono);font-size:11.5px">
-            <div>Chat cost: <strong id="insCost">$0.0000</strong></div>
-            <div>Cached: <strong id="insCache">0</strong></div>
-            <div>In / Out: <strong id="insTok">0 / 0</strong></div>
-            <div>Speed: <strong id="insTps">0 tok/s</strong></div>
-          </div>
-          <div style="display:flex;gap:6px;align-items:center">
-            <span style="font-size:11px;color:var(--text-2)">Cap ($):</span>
-            <input class="inp mono" id="spendCapInput" placeholder="1.00" style="width:76px;padding:3px 6px;font-size:11px" />
-            <button class="btn" id="unloadWarmBtn" style="margin-left:auto;padding:3px 8px;font-size:11px">Unload GPU</button>
+            <div id="ovOutputs" style="display:flex;flex-wrap:wrap;gap:4px;font-family:var(--mono);font-size:11px;color:var(--text-2)">No files changed yet</div>
           </div>
         </div>
 
@@ -9522,8 +9533,12 @@ async function initStatus() {
   if (hfpBtn) hfpBtn.title = "Workspace: " + state.workspaceDir + " — click to switch folder";
   document.getElementById("checkoutLabel").textContent = state.branch ? ("Current checkout · " + state.branch) : "Current checkout";
   document.getElementById("rulesIndicator").textContent = d.instructionFiles?.length ? ("Rules: " + d.instructionFiles.join(", ")) : "";
-  document.getElementById("bgMeter").textContent = "BG: " + (d.bgRunning || 0);
-  document.getElementById("warmInfo").textContent = d.warmModel ? ("Warm: " + d.warmModel.name) : "";
+  const bgRun = d.bgRunning || 0;
+  const bgMeterEl = document.getElementById("bgMeter");
+  const bgTrayEl = document.getElementById("bgTrayBtn");
+  if (bgMeterEl) bgMeterEl.textContent = "BG: " + bgRun;
+  if (bgTrayEl) bgTrayEl.style.display = bgRun > 0 ? "" : "none";
+  setWarmModelBadge(d.warmModel ? ("Warm: " + d.warmModel.name) : "");
   if (d.indexStats?.chunkCount) {
     document.getElementById("ragStat").textContent = d.indexStats.fileCount + " files · " + d.indexStats.chunkCount + " chunks";
   }
@@ -10003,6 +10018,7 @@ async function loadAllProjectsHistory() {
     return modeMatch && projMatch && archMatch;
   };
   const groups = (d.groups || [])
+    .filter(g => !g.active)
     .map(g => ({ ...g, sessions: (g.sessions || []).filter(matches) }))
     .filter(g => g.sessions.length);
 
@@ -10014,9 +10030,7 @@ async function loadAllProjectsHistory() {
   }));
   updateSessionBulkBar();
 
-  // Hide section if there are no groups with sessions (or only the current workspace has sessions and no others)
-  const hasOtherProjects = groups.some(g => !g.active);
-  if (!groups.length || (!hasOtherProjects && state.savedSessionsCache.length > 0)) {
+  if (!groups.length) {
     wrap.style.display = "none";
     list.innerHTML = "";
     return;
@@ -10253,6 +10267,7 @@ window.openSavedInTab = async id => {
     toolName: m.toolName,
     isError: m.isError,
   }));
+  tab.tasks = Array.isArray(d.tasks) ? d.tasks : [];
   tab.inputTokens = d.estimatedTokens || 0;
   // Replace empty initial tab if untouched, else open as a new tab!
   const cur = activeTab();
@@ -10373,14 +10388,60 @@ function renderThinkStepHtml(thought, isStreaming, durationSec) {
     '</details>';
 }
 
-function renderCmdSummaryHtml(status) {
+function formatToolStepLabel(status, toolName, args) {
+  const n = String(toolName || "").trim();
+  const a = args && typeof args === "object" ? args : {};
+  const running = status === "running";
+  const failed = status === "error";
+  const basePath = (p) => {
+    const s = String(p || "").trim();
+    if (!s) return "";
+    const parts = s.split(/[\\/]/).filter(Boolean);
+    return parts.length > 2 ? parts.slice(-2).join("/") : s;
+  };
+  const clip = (s, max = 46) => {
+    const t = String(s || "").replace(/\s+/g, " ").trim();
+    return t.length > max ? t.slice(0, max - 1) + "…" : t;
+  };
+  const f = basePath(a.path || a.file_path || a.file || a.dir || a.directory);
+  if (n === "read_file" || n === "read_pdf" || n === "read_document" || n === "read_media" || n === "read_archive") {
+    return (running ? "Reading " : failed ? "Failed to read " : "Read ") + (f || "file");
+  }
+  if (n === "write_file") return (running ? "Writing " : failed ? "Failed to write " : "Wrote ") + (f || "file");
+  if (n === "edit_file" || n === "multi_edit") return (running ? "Editing " : failed ? "Failed to edit " : "Edited ") + (f || "file");
+  if (n === "delete_file") return (running ? "Removing " : failed ? "Failed to remove " : "Removed ") + (f || "file");
+  if (n === "list_dir") return (running ? "Listing " : failed ? "Failed to list " : "Listed ") + (f || "workspace");
+  if (n === "grep" || n === "code_search") {
+    const q = clip(a.pattern || a.query || "", 34);
+    return (running ? "Searching " : failed ? "Search failed " : "Searched ") + (q ? '"' + q + '"' : "codebase");
+  }
+  if (n === "run_shell" || n === "run_command" || n === "run_background" || n === "shell") {
+    const cmd = clip(a.command || "", 44);
+    return (running ? "Running " : failed ? "Failed: " : "Ran ") + (cmd || "command");
+  }
+  if (n === "web_search") {
+    const q = clip(a.query || "", 36);
+    return (running ? "Searching web: " : failed ? "Web search failed" : "Searched web: ") + (q || "");
+  }
+  if (n === "fetch_url") {
+    const u = clip(a.url || "", 40);
+    return (running ? "Fetching " : failed ? "Fetch failed " : "Fetched ") + (u || "URL");
+  }
+  if (n === "spawn_subagent") return running ? "Running subagent" : failed ? "Subagent failed" : "Subagent finished";
+  if (n.startsWith("browser_")) return (running ? "Browser: " : failed ? "Browser error: " : "Browser: ") + n.slice(8).replaceAll("_", " ");
+  if (n) return (running ? "Running " : failed ? "Failed: " : "Ran ") + n.replaceAll("_", " ");
+  return running ? "Running a command" : failed ? "Command failed" : "Ran a command";
+}
+
+function renderCmdSummaryHtml(status, toolName, args) {
+  const label = esc(formatToolStepLabel(status, toolName, args));
   if (status === "running") {
-    return '<span class="step-spinner" aria-hidden="true"></span><span>Running a command</span>' + STEP_CHEV_SVG;
+    return '<span class="step-spinner" aria-hidden="true"></span><span>' + label + '</span>' + STEP_CHEV_SVG;
   }
   if (status === "error") {
-    return STEP_CMD_SVG + '<span>Command failed</span>' + STEP_CHEV_SVG;
+    return STEP_CMD_SVG + '<span>' + label + '</span>' + STEP_CHEV_SVG;
   }
-  return STEP_CMD_SVG + '<span>Ran a command</span>' + STEP_CHEV_SVG;
+  return STEP_CMD_SVG + '<span>' + label + '</span>' + STEP_CHEV_SVG;
 }
 
 function renderCmdBodyHtml(opts) {
@@ -10740,19 +10801,35 @@ function taskStatusIconHtml(status) {
   return TASK_ICO_PENDING;
 }
 
+function setWarmModelBadge(label) {
+  const txt = String(label || "").trim();
+  const infoEl = document.getElementById("warmInfo");
+  const rowEl = document.getElementById("ovWarmModelRow");
+  if (infoEl) infoEl.textContent = txt;
+  if (rowEl) rowEl.style.display = txt ? "flex" : "none";
+}
+
+let lastRenderedTasksSig = "__init__";
+
+function persistTabTasks(tab) {
+  if (!tab || !tab.id) return;
+  fetch("/api/tasks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId: tab.id, tasks: tab.tasks || [] }),
+  }).catch(() => {});
+}
+
 /* Render Active Thread & Session Task Tracker & Cost Meter */
 function renderTasks(tasks) {
   const list = Array.isArray(tasks) ? tasks : [];
-  const bar = document.getElementById("taskBar");
+  const curTab = activeTab();
   const done = list.filter(t => t.status === "completed").length;
   const total = list.length;
   const inProg = list.filter(t => t.status === "in_progress").length;
   const allDone = total > 0 && done === total;
-  const isBusy = inProg > 0 || (Boolean(state.running) && total > 0 && done < total);
+  const isBusy = inProg > 0 || (Boolean(curTab?.streaming) && total > 0 && done < total);
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-
-  // Session Task Tracker lives exclusively in the floating Overview panel & orb chip
-  if (bar) bar.classList.remove("visible");
 
   const ovPill = document.getElementById("ovTaskProgress");
   const ovPillIcon = document.getElementById("ovTaskProgressIcon");
@@ -10788,16 +10865,24 @@ function renderTasks(tasks) {
     }
   }
   if (ovItems) {
-    if (!total) {
-      ovItems.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:2px 0">No session tasks yet. Agent to-dos appear here live, or add one below.</div>';
-    } else {
-      ovItems.innerHTML = list.map((t, idx) =>
-        '<div class="ov-task-row ' + esc(t.status || "pending") + '" onclick="cycleOverviewTask(' + idx + ')" title="Click to toggle: pending → in progress → done">' +
-          '<span class="ov-task-ico">' + taskStatusIconHtml(t.status) + '</span>' +
-          '<span class="ov-task-txt">' + esc(t.title) + '</span>' +
-          '<button type="button" class="ov-task-del" title="Remove task" onclick="event.stopPropagation();removeOverviewTask(' + idx + ')">×</button>' +
-        '</div>'
-      ).join("");
+    const sig = list.map(t => (t.id || "") + "|" + (t.status || "pending") + "|" + (t.title || "")).join("\n");
+    if (sig !== lastRenderedTasksSig) {
+      lastRenderedTasksSig = sig;
+      if (!total) {
+        ovItems.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:2px 0">No active tasks yet. Multi-step progress appears here live.</div>';
+      } else {
+        ovItems.innerHTML = list.map((t, idx) =>
+          '<div class="ov-task-row ' + esc(t.status || "pending") + '" onclick="cycleOverviewTask(' + idx + ')" title="Click to toggle: pending → in progress → done">' +
+            '<span class="ov-task-ico">' + taskStatusIconHtml(t.status) + '</span>' +
+            '<span class="ov-task-txt">' + esc(t.title) + '</span>' +
+            '<button type="button" class="ov-task-del" title="Remove task" onclick="event.stopPropagation();removeOverviewTask(' + idx + ')">×</button>' +
+          '</div>'
+        ).join("");
+        const activeRow = ovItems.querySelector(".ov-task-row.in_progress");
+        if (activeRow) {
+          try { activeRow.scrollIntoView({ block: "nearest" }); } catch {}
+        }
+      }
     }
   }
 }
@@ -10811,6 +10896,20 @@ document.getElementById("ovTaskCollapseBtn")?.addEventListener("click", () => {
   if (chev) chev.style.transform = hidden ? "" : "rotate(-90deg)";
 });
 
+document.getElementById("ovTaskAddToggleBtn")?.addEventListener("click", () => {
+  const body = document.getElementById("ovTaskBodyWrap");
+  const chev = document.getElementById("ovTaskChev");
+  const wrap = document.getElementById("ovTaskAddWrap");
+  const inp = document.getElementById("ovTaskAddIn");
+  if (body && body.style.display === "none") {
+    body.style.display = "block";
+    if (chev) chev.style.transform = "";
+  }
+  if (!wrap) return;
+  const opened = wrap.classList.toggle("open");
+  if (opened && inp) inp.focus();
+});
+
 window.cycleOverviewTask = (idx) => {
   const tab = activeTab();
   if (!tab || !tab.tasks || !tab.tasks[idx]) return;
@@ -10818,6 +10917,7 @@ window.cycleOverviewTask = (idx) => {
   const cur = order.indexOf(tab.tasks[idx].status || "pending");
   tab.tasks[idx].status = order[(cur + 1) % order.length];
   renderTasks(tab.tasks);
+  persistTabTasks(tab);
 };
 
 window.removeOverviewTask = (idx) => {
@@ -10825,6 +10925,7 @@ window.removeOverviewTask = (idx) => {
   if (!tab || !Array.isArray(tab.tasks)) return;
   tab.tasks.splice(idx, 1);
   renderTasks(tab.tasks);
+  persistTabTasks(tab);
 };
 
 window.clearCompletedOverviewTasks = () => {
@@ -10832,6 +10933,7 @@ window.clearCompletedOverviewTasks = () => {
   if (!tab || !Array.isArray(tab.tasks)) return;
   tab.tasks = tab.tasks.filter(t => t.status !== "completed");
   renderTasks(tab.tasks);
+  persistTabTasks(tab);
 };
 
 function fmtTokShort(n) {
@@ -11570,10 +11672,12 @@ function renderActiveThread() {
         if (m.content.trim()) d.appendChild(buildReplyActionsBar(m, idx));
         inner.appendChild(d);
       } else if (m.role === "tool") {
+        // task_write updates the live Session Tasks card directly — skip noisy command row in chat
+        if (m.toolName === "task_write") return;
         const d = document.createElement("details");
         d.className = "step step-cmd" + (m.isError ? " is-error" : "");
         if (m.stepId) d.dataset.stepId = m.stepId;
-        d.innerHTML = '<summary>' + renderCmdSummaryHtml(m.isError ? "error" : "done") + '</summary><div class="step-body">' +
+        d.innerHTML = '<summary>' + renderCmdSummaryHtml(m.isError ? "error" : "done", m.toolName, m.toolArgs) + '</summary><div class="step-body">' +
           renderCmdBodyHtml({ toolName: m.toolName, args: m.toolArgs, durationMs: m.durationMs, content: m.content, diff: m.diff, isError: m.isError, running: false }) +
           '</div>';
         inner.appendChild(d);
@@ -12380,15 +12484,23 @@ function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = 
       try { onDecision({ title: meta.title || req.toolName, toolName: req.toolName, decision, label: (labels[decision] || decision) + hunkNote }); } catch {}
     }
     const ok = decision !== "deny";
+    if (!ok) {
+      const note = document.createElement("div");
+      note.className = "chat-sys-note";
+      note.innerHTML = '<span style="color:var(--red);font-weight:700">✕</span><span>' + esc(meta.title || req.toolName) + ' · ' + esc((labels[decision] || decision) + hunkNote) + '</span>';
+      card.replaceWith(note);
+      return;
+    }
     card.classList.add("resolved");
     card.innerHTML =
-      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--text-2)">' +
-        '<span style="display:inline-flex;align-items:center;gap:6px">' +
-          '<span style="color:' + (ok ? "var(--green)" : "var(--red)") + ';font-weight:700">' + (ok ? "✓" : "✕") + '</span>' +
-          '<strong>' + esc(meta.title || req.toolName) + '</strong>' +
-          '<span style="color:var(--text-3)">· ' + esc((labels[decision] || decision) + hunkNote) + '</span>' +
-        '</span>' +
+      '<div style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-2)">' +
+        '<span style="color:var(--green);font-weight:700">✓</span>' +
+        '<span>' + esc((labels[decision] || decision) + hunkNote) + '</span>' +
       '</div>';
+    setTimeout(() => {
+      card.classList.add("is-fading");
+      setTimeout(() => card.remove(), 300);
+    }, 850);
   };
 
   card.querySelectorAll("[data-d]").forEach(btn => {
@@ -13004,6 +13116,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     }
   };
   syncMascotWorkingState();
+  renderTasks(tab.tasks);
   window.showWorkingBar && window.showWorkingBar("working", "Working…");
   if (window.syncComposerActionBtn) window.syncComposerActionBtn();
   scrollChatToLatest(true);
@@ -13049,7 +13162,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         if (!part.startsWith("data: ")) continue;
         const ev = JSON.parse(part.slice(6));
         if (ev.type === "warm_model") {
-          document.getElementById("warmInfo").textContent = "Warm: " + ev.name;
+          setWarmModelBadge("Warm: " + ev.name);
         } else if (ev.type === "model_used") {
           agentMsg.modelUsed = {
             provider: ev.provider,
@@ -13102,8 +13215,8 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
             agentMsg.checkpointId = turnCheckpointId;
           }
         } else if (ev.type === "tasks_updated") {
-          tab.tasks = ev.tasks;
-          renderTasks(tab.tasks);
+          tab.tasks = Array.isArray(ev.tasks) ? ev.tasks : [];
+          if (tab.id === state.activeTabId) renderTasks(tab.tasks);
         } else if (ev.type === "artifact_created") {
           ensureTurnEl();
           const artIdx = showArtifact(ev.artifact);
@@ -13174,14 +13287,19 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         } else if (ev.type === "tool_start") {
           clearRetryBanner();
           clearWaitBubble();
-          activeStepEl = document.createElement("details");
-          activeStepEl.className = "step step-cmd is-running";
-          activeStepEl.dataset.stepId = ev.call.id;
-          activeStepEl.innerHTML = '<summary>' + renderCmdSummaryHtml("running") + '</summary><div class="step-body">' +
-            renderCmdBodyHtml({ toolName: ev.call.name, args: ev.call.arguments, running: true }) +
-            '</div>';
-          inner.appendChild(activeStepEl);
-          scrollChatToLatest(false);
+          if (ev.call.name === "task_write") {
+            // Live Session Tasks card updates directly via tasks_updated — no chat clutter
+            activeStepEl = null;
+          } else {
+            activeStepEl = document.createElement("details");
+            activeStepEl.className = "step step-cmd is-running";
+            activeStepEl.dataset.stepId = ev.call.id;
+            activeStepEl.innerHTML = '<summary>' + renderCmdSummaryHtml("running", ev.call.name, ev.call.arguments) + '</summary><div class="step-body">' +
+              renderCmdBodyHtml({ toolName: ev.call.name, args: ev.call.arguments, running: true }) +
+              '</div>';
+            inner.appendChild(activeStepEl);
+            scrollChatToLatest(false);
+          }
           scheduleRealtimeOverview();
         } else if (ev.type === "tool_end") {
           const diff = ev.record.output.metadata?.diff;
@@ -13192,29 +13310,31 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
               recordLiveChangedFile(p);
               turnTrail.files.push({ path: p, tool: ev.record.call.name, isError: Boolean(ev.record.output.isError) });
             }
-          } else if (["shell", "run_command", "run_background"].includes(ev.record.call.name)) {
+          } else if (["shell", "run_shell", "run_command", "run_background"].includes(ev.record.call.name)) {
             const c = ev.record.call.arguments?.command;
             if (c) {
               turnTrail.commands.push({ cmd: String(c).slice(0, 120), durationMs: ev.record.durationMs, isError: Boolean(ev.record.output.isError) });
             }
           }
           scheduleRealtimeOverview();
-          const stepEl = inner.querySelector('details.step[data-step-id="' + CSS.escape(ev.record.call.id) + '"]') || activeStepEl;
-          if (stepEl) {
-            stepEl.className = "step step-cmd" + (ev.record.output.isError ? " is-error" : "");
-            const sum = stepEl.querySelector("summary");
-            if (sum) sum.innerHTML = renderCmdSummaryHtml(ev.record.output.isError ? "error" : "done");
-            const body = stepEl.querySelector(".step-body");
-            if (body) {
-              body.innerHTML = renderCmdBodyHtml({
-                toolName: ev.record.call.name,
-                args: ev.record.call.arguments,
-                durationMs: ev.record.durationMs,
-                content: ev.record.output.content,
-                diff,
-                isError: ev.record.output.isError,
-                running: false
-              });
+          if (ev.record.call.name !== "task_write") {
+            const stepEl = inner.querySelector('details.step[data-step-id="' + CSS.escape(ev.record.call.id) + '"]') || activeStepEl;
+            if (stepEl) {
+              stepEl.className = "step step-cmd" + (ev.record.output.isError ? " is-error" : "");
+              const sum = stepEl.querySelector("summary");
+              if (sum) sum.innerHTML = renderCmdSummaryHtml(ev.record.output.isError ? "error" : "done", ev.record.call.name, ev.record.call.arguments);
+              const body = stepEl.querySelector(".step-body");
+              if (body) {
+                body.innerHTML = renderCmdBodyHtml({
+                  toolName: ev.record.call.name,
+                  args: ev.record.call.arguments,
+                  durationMs: ev.record.durationMs,
+                  content: ev.record.output.content,
+                  diff,
+                  isError: ev.record.output.isError,
+                  running: false
+                });
+              }
             }
           }
           if (ev.record.call.name === "run_background") loadBgJobs();
@@ -13311,6 +13431,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     clearWaitBubble();
     tab.streaming = false;
     syncMascotWorkingState();
+    renderTasks(activeTab()?.tasks || []);
     window.showWorkingBar && window.showWorkingBar(runHadError ? "idle" : "back", "Done!");
     syncOverviewRealtime();
     if (window.syncComposerActionBtn) window.syncComposerActionBtn();
@@ -13819,7 +13940,10 @@ async function loadBgJobs() {
   const d = await fetch("/api/bg").then(r => r.json());
   const procs = d.processes || [];
   const running = procs.filter(p => p.status === "running").length;
-  document.getElementById("bgMeter").textContent = "BG: " + running;
+  const bgMeterEl = document.getElementById("bgMeter");
+  const bgTrayEl = document.getElementById("bgTrayBtn");
+  if (bgMeterEl) bgMeterEl.textContent = "BG: " + running;
+  if (bgTrayEl) bgTrayEl.style.display = running > 0 ? "" : "none";
   const html = procs.length ? procs.map(p =>
     '<div style="border:1px solid var(--border);border-radius:8px;padding:7px 8px;background:var(--bg)">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:11px">' +
@@ -14046,6 +14170,10 @@ async function loadRunOverview() {
   ]);
   if (ov && ov.breakdown) {
     lastOverviewSnapshot = ov;
+    const cur = activeTab();
+    if (cur && Array.isArray(ov.tasks) && (!cur.streaming || ov.tasks.length > 0)) {
+      cur.tasks = ov.tasks;
+    }
     renderOverviewSnapshot(ov);
   } else {
     syncOverviewRealtime();
@@ -14085,6 +14213,8 @@ function addOverviewTaskFromInput() {
   tab.tasks.push({ id: "t_" + Date.now().toString(36), title, status: "pending" });
   inp.value = "";
   renderTasks(tab.tasks);
+  persistTabTasks(tab);
+  document.getElementById("ovTaskAddWrap")?.classList.remove("open");
 }
 document.getElementById("ovTaskAddBtn")?.addEventListener("click", addOverviewTaskFromInput);
 document.getElementById("ovTaskAddIn")?.addEventListener("keydown", (e) => {
@@ -14102,7 +14232,7 @@ window.restoreCheckpointById = async id => {
   loadRunOverview();
 };
 
-document.getElementById("unloadWarmBtn").onclick = async () => { await fetch("/api/models/unload", { method: "POST" }); document.getElementById("warmInfo").textContent = ""; };
+document.getElementById("unloadWarmBtn").onclick = async () => { await fetch("/api/models/unload", { method: "POST" }); setWarmModelBadge(""); };
 document.getElementById("compactBtn").onclick = async () => {
   const r = await fetch("/api/sessions/" + encodeURIComponent(state.activeTabId) + "/compact", { method: "POST" }).then(x => x.json());
   activeTab().inputTokens = r.estimatedTokens || 0;
@@ -15865,7 +15995,7 @@ window.testLocalModel = async (opts, btnEl, statusElId) => {
         statusEl.style.color = "var(--green)";
         statusEl.textContent = "✓ Working · " + r.tokensPerSec + " tok/s · TTFT " + (r.ttftMs || r.latencyMs) + "ms · total " + r.latencyMs + "ms · Reply: \"" + (r.reply || "OK").slice(0, 64) + "\"";
       }
-      if (r.warm) document.getElementById("warmInfo").textContent = "Warm: " + r.model;
+      if (r.warm) setWarmModelBadge("Warm: " + r.model);
       // Refresh normalized inventory so persisted speed/timestamp shows on the card
       fetch("/api/local-models").then(x => x.json()).then(inv => {
         localInventoryCache = inv;
