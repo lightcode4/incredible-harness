@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { access, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { ALL_HARNESS_SKILLS } from "./builtin-skills.ts";
 import { loadHarnessConfig } from "./config.ts";
 import { loadWorkspaceSkills } from "./customization.ts";
 import { resolveFfmpegBinaries } from "./ffmpeg-runtime.ts";
@@ -25,6 +26,9 @@ export interface EcosystemIntegrationStatus {
   category: "coding" | "new-media" | "internet";
   description: string;
   installed: boolean;
+  builtInSkillReady: boolean;
+  mcpAvailable?: boolean;
+  mcpInstalled?: boolean;
   skillsInstalled: string[];
   skillsTotal: number;
   binaries: Record<string, string | null>;
@@ -136,8 +140,10 @@ export async function detectEcosystemIntegrations(
   } catch {}
 
   const skillSet = new Set(installedSkills.map((s) => s.name));
+  const builtInSkillSet = new Set(ALL_HARNESS_SKILLS.map((s) => s.name.toLowerCase()));
   const mcpSet = new Set((config.mcpServers ?? []).map((m) => m.name));
   const spInstalled = SUPERPOWERS_SKILL_IDS.filter((id) => skillSet.has(id));
+  const spBuiltInReady = SUPERPOWERS_SKILL_IDS.every((id) => builtInSkillSet.has(id));
 
   let hasRemotionPkg = false;
   try {
@@ -154,6 +160,9 @@ export async function detectEcosystemIntegrations(
       description:
         "Evidence-backed analysis of Electron/JS apps, .asar bundles, .har network captures, and native binaries via rea-agents CLI & MCP.",
       installed: Boolean(reaBin) || skillSet.has("rea-reverse-engineer") || mcpSet.has("rea"),
+      builtInSkillReady: builtInSkillSet.has("rea-reverse-engineer"),
+      mcpAvailable: true,
+      mcpInstalled: mcpSet.has("rea"),
       skillsInstalled: skillSet.has("rea-reverse-engineer") ? ["rea-reverse-engineer"] : [],
       skillsTotal: 1,
       binaries: { "rea-agents": reaBin, otool: otoolBin, frida: fridaBin },
@@ -167,7 +176,8 @@ export async function detectEcosystemIntegrations(
       category: "new-media",
       description:
         "Create frame-accurate MP4/WebM/GIF videos in React & TypeScript with scaffolding and render tools.",
-      installed: hasRemotionPkg || skillSet.has("remotion-video"),
+      installed: hasRemotionPkg || skillSet.has("remotion-video") || Boolean(npxBin && ffmpegBin),
+      builtInSkillReady: builtInSkillSet.has("remotion-video"),
       skillsInstalled: skillSet.has("remotion-video") ? ["remotion-video"] : [],
       skillsTotal: 1,
       binaries: { npx: npxBin, ffmpeg: ffmpegBin },
@@ -181,14 +191,15 @@ export async function detectEcosystemIntegrations(
       category: "new-media",
       description:
         "Watch local videos or URLs by extracting timestamped keyframes via ffmpeg + transcripts so vision models can reason through video.",
-      installed: Boolean(ffmpegBin) && skillSet.has("claude-video-watch"),
+      installed: Boolean(ffmpegBin) && (skillSet.has("claude-video-watch") || builtInSkillSet.has("claude-video-watch")),
+      builtInSkillReady: builtInSkillSet.has("claude-video-watch"),
       skillsInstalled: skillSet.has("claude-video-watch") ? ["claude-video-watch"] : [],
       skillsTotal: 1,
       binaries: { ffmpeg: ffmpegBin, ffprobe: ffprobeBin, "yt-dlp": ytDlpBin },
       installHint: ytDlpBin
         ? `Ready (ffmpeg + yt-dlp installed)`
         : ffmpegBin
-          ? "Local videos ready via ffmpeg; optional URL support: brew install yt-dlp"
+          ? "Local videos ready via built-in ffmpeg; optional URL support: brew install yt-dlp"
           : "brew install ffmpeg yt-dlp",
       tools: ["watch_video"],
     },
@@ -200,6 +211,7 @@ export async function detectEcosystemIntegrations(
       description:
         "Zero-API-fee internet reach across X/Twitter, Reddit, YouTube, GitHub, Bilibili, RSS & web pages via agent-reach CLI.",
       installed: Boolean(agentReachBin) || skillSet.has("agent-reach"),
+      builtInSkillReady: builtInSkillSet.has("agent-reach"),
       skillsInstalled: skillSet.has("agent-reach") ? ["agent-reach"] : [],
       skillsTotal: 1,
       binaries: { "agent-reach": agentReachBin, uv: uvBin },
@@ -215,11 +227,12 @@ export async function detectEcosystemIntegrations(
       category: "coding",
       description:
         "6 disciplined engineering skills: Brainstorming, Writing Plans, Red/Green TDD, Systematic Debugging, Subagent Dev & Verification.",
-      installed: spInstalled.length === SUPERPOWERS_SKILL_IDS.length,
+      installed: spInstalled.length === SUPERPOWERS_SKILL_IDS.length || spBuiltInReady,
+      builtInSkillReady: spBuiltInReady,
       skillsInstalled: [...spInstalled],
       skillsTotal: SUPERPOWERS_SKILL_IDS.length,
       binaries: {},
-      installHint: "1-click installs all 6 Superpowers workflow skills into .harness/skills/",
+      installHint: "All 6 Superpowers workflow skills are built in (optional: also copy into .harness/skills/)",
       tools: ["spawn_subagent", "task_write"],
     },
     {
@@ -230,6 +243,9 @@ export async function detectEcosystemIntegrations(
       description:
         "Builds a queryable AST + documentation knowledge graph (graphify-out/graph.json) with god nodes, shortest paths, explanations & MCP server.",
       installed: Boolean(graphifyBin) || skillSet.has("graphify-knowledge-graph") || mcpSet.has("graphify"),
+      builtInSkillReady: builtInSkillSet.has("graphify-knowledge-graph"),
+      mcpAvailable: true,
+      mcpInstalled: mcpSet.has("graphify"),
       skillsInstalled: skillSet.has("graphify-knowledge-graph") ? ["graphify-knowledge-graph"] : [],
       skillsTotal: 1,
       binaries: { graphify: graphifyBin, uv: uvBin },
@@ -301,6 +317,27 @@ export async function installEcosystemIntegration(
         "utf8",
       );
       connectorAdded = "graphify";
+    } else if (id === "rea") {
+      // Prefer locally installed rea-agents binary directly for fast offline MCP startup
+      const reaBin = await resolveExecutable("rea-agents");
+      if (reaBin) {
+        const { config } = await loadHarnessConfig(workspaceDir);
+        const existing = (config.mcpServers ?? []).filter((s) => s.name !== "rea");
+        existing.push({
+          name: "rea",
+          command: reaBin,
+          args: ["mcp"],
+        });
+        await writeFile(
+          path.join(path.resolve(workspaceDir), "harness.config.json"),
+          JSON.stringify({ ...config, mcpServers: existing }, null, 2) + "\n",
+          "utf8",
+        );
+        connectorAdded = "rea";
+      } else {
+        const cRes = await installGalleryConnector(workspaceDir, entry.connector);
+        if (cRes.ok) connectorAdded = entry.connector;
+      }
     } else {
       const cRes = await installGalleryConnector(workspaceDir, entry.connector);
       if (cRes.ok) connectorAdded = entry.connector;

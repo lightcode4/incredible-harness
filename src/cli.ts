@@ -29,11 +29,17 @@ import {
   createBuiltinTools,
   createClaudeAppTools,
   createCodeSearchTool,
+  createEcosystemTools,
+  createFfmpegTools,
   createMemoryTools,
+  createRepomixTools,
   createRichMediaTools,
+  createShowYourWorkTools,
   createSkillTools,
   createSkillRouterTools,
   createSubagentTool,
+  createTypstTools,
+  renderOpenUiTool,
   readArchiveTool,
   readDocumentTool,
   readMediaTool,
@@ -493,10 +499,16 @@ async function runChat(flags: CliFlags): Promise<void> {
   const codeIndex = new CodebaseIndex(flags.workspace);
   const tools = new ToolRegistry()
     .registerAll(createBuiltinTools())
+    .registerAll(createEcosystemTools())
     .registerAll(createMemoryTools(memoryStore))
     .registerAll(createSkillTools())
     .registerAll(createClaudeAppTools())
     .registerAll(createRichMediaTools())
+    .registerAll(createRepomixTools())
+    .registerAll(createFfmpegTools())
+    .registerAll(createShowYourWorkTools())
+    .registerAll(createTypstTools())
+    .register(renderOpenUiTool)
     .register(readPdfTool)
     .register(readDocumentTool)
     .register(readArchiveTool)

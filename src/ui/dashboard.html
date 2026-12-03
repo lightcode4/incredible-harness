@@ -742,8 +742,99 @@
   .px-mascot-svg .r3 { animation: mascotTwinkle 1.8s ease-in-out 1.1s infinite; }
   .is-working .px-mascot-svg .px-bob,
   .px-mascot-svg.work .px-bob { animation: pxWorkBob .55s cubic-bezier(.28,.84,.42,1) infinite; }
+  .is-working .px-mascot-svg .r1, .is-working .px-mascot-svg .r2, .is-working .px-mascot-svg .r3,
+  .px-mascot-svg.work .r1, .px-mascot-svg.work .r2, .px-mascot-svg.work .r3 { animation-duration: .6s; }
+  .px-mascot-svg .fl, .px-mascot-svg .fr { transform-box: fill-box; transform-origin: center; }
+  .is-working .px-mascot-svg .fl, .px-mascot-svg.work .fl { animation: pxFoot .5s steps(1) infinite; }
+  .is-working .px-mascot-svg .fr, .px-mascot-svg.work .fr { animation: pxFoot .5s steps(1) .25s infinite; }
+
+  /* Sunny — warm golden sunrise pixel palette (from reference Sunny) */
+  .px-mascot-svg.m-sunny .body, .px-mascot-svg.m-sunny .ray { fill: #e8c46a; }
+  .px-mascot-svg.m-sunny .shade { fill: #c99a3e; }
+  .px-mascot-svg.m-sunny .ink { fill: #5b4115; }
+  .px-mascot-svg.m-sunny .cheek { fill: #e9946a; opacity: 1; }
+  .px-mascot-svg.m-sunny .eye { fill: #2b2012; }
+  .px-mascot-svg.m-sunny .shine { fill: #fff6dc; opacity: 1; }
+
+  /* Lumen — glowing pixel light bulb (brightens while thinking) */
+  .px-mascot-svg.m-lumen .bulb { fill: #f4d06f; transition: fill .22s ease; }
+  .px-mascot-svg.m-lumen .bulb-core { fill: #fff6cc; transition: fill .22s ease; }
+  .px-mascot-svg.m-lumen .bulb-shade { fill: #d4a33b; }
+  .px-mascot-svg.m-lumen .bulb-ink { fill: #5c4314; }
+  .px-mascot-svg.m-lumen .bulb-base { fill: #9aa3b2; }
+  .px-mascot-svg.m-lumen .bulb-base-dk { fill: #5d6675; }
+  .px-mascot-svg.m-lumen .ray { fill: #f7d979; }
+  .px-mascot-svg.m-lumen .eye { fill: #2b2012; }
+  .px-mascot-svg.m-lumen .cheek { fill: #f0956a; opacity: .9; }
+  .is-working .px-mascot-svg.m-lumen,
+  .px-mascot-svg.m-lumen.work { filter: drop-shadow(0 0 5px rgba(251, 211, 92, .92)) brightness(1.14); animation: lumenGlow .85s ease-in-out infinite; }
+  .is-working .px-mascot-svg.m-lumen .bulb,
+  .px-mascot-svg.m-lumen.work .bulb { fill: #ffe680; }
+  .is-working .px-mascot-svg.m-lumen .bulb-core,
+  .px-mascot-svg.m-lumen.work .bulb-core { fill: #ffffff; }
+
+  /* Nova — grinning 5-point pixel star (points twinkle when working) */
+  .px-mascot-svg.m-nova .body { fill: #f5cd5b; }
+  .px-mascot-svg.m-nova .shade { fill: #cf9c2d; }
+  .px-mascot-svg.m-nova .ink { fill: #5a3e10; }
+  .px-mascot-svg.m-nova .shine { fill: #fff9db; opacity: 1; }
+  .px-mascot-svg.m-nova .ray { fill: #ffe999; }
+  .px-mascot-svg.m-nova .eye { fill: #261b0c; }
+  .px-mascot-svg.m-nova .cheek { fill: #f28d6b; opacity: .95; }
+  .px-mascot-svg.m-nova .grin { fill: #3b240c; }
+  .is-working .px-mascot-svg.m-nova,
+  .px-mascot-svg.m-nova.work { filter: drop-shadow(0 0 4px rgba(245, 205, 91, .7)); }
+
+  /* Byte — little pixel terminal-bot with screen face + antenna */
+  .px-mascot-svg.m-byte .chassis { fill: #9aa7b8; }
+  .px-mascot-svg.m-byte .chassis-dk { fill: #5c6878; }
+  .px-mascot-svg.m-byte .chassis-hi { fill: #cfd7e3; }
+  .px-mascot-svg.m-byte .ink { fill: #1e2633; }
+  .px-mascot-svg.m-byte .crt { fill: #0d1924; }
+  .px-mascot-svg.m-byte .crt-glow { fill: #34d399; }
+  .px-mascot-svg.m-byte .crt-dim { fill: #10b981; opacity: .85; }
+  .px-mascot-svg.m-byte .byte-led { fill: #38bdf8; animation: mascotTwinkle 2.1s ease-in-out infinite; }
+  .is-working .px-mascot-svg.m-byte .byte-led,
+  .px-mascot-svg.m-byte.work .byte-led { fill: #4ade80; animation: byteLedPulse .38s steps(2) infinite; filter: drop-shadow(0 0 3px #4ade80); }
+  .is-working .px-mascot-svg.m-byte .crt-cursor,
+  .px-mascot-svg.m-byte.work .crt-cursor { animation: byteLedPulse .35s steps(2) infinite; }
+
+  /* Luna — calm crescent moon suited for OLED & dark themes */
+  .px-mascot-svg.m-luna .moon { fill: #dce6ff; }
+  .px-mascot-svg.m-luna .moon-hi { fill: #f7faff; }
+  .px-mascot-svg.m-luna .moon-sh { fill: #9fb2e6; }
+  .px-mascot-svg.m-luna .ink { fill: #3b4a75; }
+  .px-mascot-svg.m-luna .eye { fill: #253052; }
+  .px-mascot-svg.m-luna .cheek { fill: #c4a7f7; opacity: .85; }
+  .px-mascot-svg.m-luna .ray { fill: #e8efff; }
+  .is-working .px-mascot-svg.m-luna,
+  .px-mascot-svg.m-luna.work { filter: drop-shadow(0 0 5px rgba(196, 214, 255, .65)); }
+
+  /* Comet — bright head with motion trail that streaks out when running */
+  .px-mascot-svg.m-comet .head { fill: #fde68a; }
+  .px-mascot-svg.m-comet .head-hi { fill: #ffffff; }
+  .px-mascot-svg.m-comet .head-rim { fill: #7dd3fc; }
+  .px-mascot-svg.m-comet .ink { fill: #2c4364; }
+  .px-mascot-svg.m-comet .eye { fill: #1c2c44; }
+  .px-mascot-svg.m-comet .cheek { fill: #f9a8d4; opacity: .9; }
+  .px-mascot-svg.m-comet .trail-a { fill: #38bdf8; opacity: .78; }
+  .px-mascot-svg.m-comet .trail-b { fill: #93c5fd; opacity: .55; }
+  .px-mascot-svg.m-comet .trail-c { fill: #fde68a; opacity: .65; }
+  .px-mascot-svg.m-comet .comet-tail { transform-origin: 12px 7px; transition: transform .2s ease; }
+  .is-working .px-mascot-svg.m-comet .comet-tail,
+  .px-mascot-svg.m-comet.work .comet-tail { animation: cometStreak .48s ease-in-out infinite; }
+  .is-working .px-mascot-svg.m-comet .px-bob,
+  .px-mascot-svg.m-comet.work .px-bob { animation: cometDash .48s ease-in-out infinite; }
+  .is-working .px-mascot-svg.m-comet,
+  .px-mascot-svg.m-comet.work { filter: drop-shadow(0 0 5px rgba(56, 189, 248, .75)); }
+
   @keyframes pxBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.6px); } }
   @keyframes pxWorkBob { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-1.4px); } }
+  @keyframes pxFoot { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.8px); } }
+  @keyframes lumenGlow { 0%, 100% { filter: drop-shadow(0 0 4px rgba(251, 211, 92, .75)) brightness(1.08); } 50% { filter: drop-shadow(0 0 8px rgba(254, 240, 138, 1)) brightness(1.26); } }
+  @keyframes byteLedPulse { 0%, 100% { opacity: 1; } 50% { opacity: .22; } }
+  @keyframes cometStreak { 0%, 100% { transform: scaleX(1.05) translateX(0); opacity: .85; } 50% { transform: scaleX(1.38) translateX(-1.2px); opacity: 1; } }
+  @keyframes cometDash { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(0.9px, -0.7px); } }
 
   /* 6-Placement Unified Mascot System: Working Bar, Update Pill, About Logo, Ambient Scenes & Swatches */
   .px-mascot-svg, .lc-mascot-svg { image-rendering: pixelated; }
@@ -1080,6 +1171,9 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
+    max-height: 296px;
+    overflow-y: auto;
+    padding-right: 2px;
   }
   .mascot-quick-grid .mascot-card { padding: 7px 4px 6px; gap: 4px; }
   .mascot-quick-grid .mascot-card-art { width: 46px; height: 38px; }
@@ -12116,7 +12210,175 @@ function buildPixelMascotSvg(working = false) {
 }
 const MASCOT_PIXEL_SVG = buildPixelMascotSvg(false);
 
+function pxRect(x, y, w = 1, h = 1, c = "body") {
+  return '<rect class="' + c + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '"/>';
+}
+
+/* 1. Sunny — warm, round pixel sunrise face (from reference Sunny) */
+function buildSunnyMascotSvg(working = false) {
+  const R = pxRect;
+  const rays =
+    '<g class="r1">' + R(8, 0, 2, 3, "ray") + '</g>' +
+    '<g class="r2">' + R(2, 2, 2, 2, "ray") + R(4, 4, 1, 1, "ray") + '</g>' +
+    '<g class="r3">' + R(14, 2, 2, 2, "ray") + R(13, 4, 1, 1, "ray") + '</g>';
+  const outline =
+    R(6, 4, 6, 1, "ink") + R(4, 5, 2, 1, "ink") + R(12, 5, 2, 1, "ink") +
+    R(3, 6, 1, 1, "ink") + R(14, 6, 1, 1, "ink") +
+    R(2, 7, 1, 5, "ink") + R(15, 7, 1, 5, "ink") + R(3, 12, 12, 1, "ink");
+  const fill =
+    R(6, 5, 6, 1, "body") + R(4, 6, 10, 1, "body") + R(3, 7, 12, 5, "body") +
+    R(3, 11, 12, 1, "shade") + R(5, 6, 2, 1, "shine");
+  const face =
+    R(6, 8, 1, 2, "eye") + R(11, 8, 1, 2, "eye") +
+    R(4, 10, 2, 1, "cheek") + R(12, 10, 2, 1, "cheek") + R(8, 10, 2, 1, "ink");
+  const feet = '<g class="fl">' + R(5, 13, 3, 1, "ink") + '</g><g class="fr">' + R(10, 13, 3, 1, "ink") + '</g>';
+  return '<svg class="px-mascot-svg m-sunny' + (working ? " work" : "") + '" viewBox="0 -1 18 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g class="px-bob">' + rays + fill + outline + face + '</g>' + feet + '</svg>';
+}
+
+/* 2. Lumen — glowing pixel light bulb (the "light" in LightCode; glows brighter while thinking) */
+function buildLumenMascotSvg(working = false) {
+  const R = pxRect;
+  const rays =
+    '<g class="r1">' + R(8, -1, 2, 2, "ray") + '</g>' +
+    '<g class="r2">' + R(2, 1, 2, 1, "ray") + R(1, 5, 2, 1, "ray") + '</g>' +
+    '<g class="r3">' + R(14, 1, 2, 1, "ray") + R(15, 5, 2, 1, "ray") + '</g>';
+  const glass =
+    R(6, 2, 6, 1, "bulb") + R(5, 3, 8, 5, "bulb") + R(6, 8, 6, 2, "bulb") +
+    R(6, 3, 3, 2, "bulb-core") + R(7, 4, 4, 3, "bulb-core") +
+    R(5, 7, 1, 1, "bulb-shade") + R(12, 7, 1, 1, "bulb-shade") + R(6, 9, 6, 1, "bulb-shade");
+  const outline =
+    R(6, 1, 6, 1, "bulb-ink") + R(5, 2, 1, 1, "bulb-ink") + R(12, 2, 1, 1, "bulb-ink") +
+    R(4, 3, 1, 5, "bulb-ink") + R(13, 3, 1, 5, "bulb-ink") +
+    R(5, 8, 1, 2, "bulb-ink") + R(12, 8, 1, 2, "bulb-ink");
+  const face =
+    R(7, 5, 1, 2, "eye") + R(10, 5, 1, 2, "eye") +
+    R(6, 7, 1, 1, "cheek") + R(11, 7, 1, 1, "cheek") + R(8, 7, 2, 1, "bulb-ink");
+  const base =
+    R(6, 10, 6, 1, "bulb-base-dk") +
+    R(6, 11, 6, 1, "bulb-base") +
+    R(6, 12, 6, 1, "bulb-base-dk") +
+    R(7, 13, 4, 1, "bulb-ink");
+  return '<svg class="px-mascot-svg m-lumen' + (working ? " work" : "") + '" viewBox="0 -1 18 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g class="px-bob">' + rays + glass + outline + face + base + '</g></svg>';
+}
+
+/* 3. Nova — grinning pixel star (reads great tiny, points twinkle when working) */
+function buildNovaMascotSvg(working = false) {
+  const R = pxRect;
+  const sparkles =
+    '<g class="r1">' + R(8, -1, 2, 2, "ray") + '</g>' +
+    '<g class="r2">' + R(1, 4, 2, 2, "ray") + R(3, 12, 2, 2, "ray") + '</g>' +
+    '<g class="r3">' + R(15, 4, 2, 2, "ray") + R(13, 12, 2, 2, "ray") + '</g>';
+  const star =
+    R(8, 1, 2, 2, "body") +
+    R(7, 3, 4, 1, "body") +
+    R(3, 4, 12, 2, "body") +
+    R(4, 6, 10, 2, "body") +
+    R(5, 8, 8, 2, "body") +
+    R(4, 10, 4, 2, "body") + R(10, 10, 4, 2, "body") +
+    R(3, 12, 3, 1, "shade") + R(12, 12, 3, 1, "shade") +
+    R(8, 1, 1, 2, "shine") + R(5, 4, 3, 1, "shine") +
+    R(5, 9, 8, 1, "shade");
+  const outline =
+    R(8, 0, 2, 1, "ink") + R(7, 1, 1, 2, "ink") + R(10, 1, 1, 2, "ink") +
+    R(2, 4, 1, 2, "ink") + R(15, 4, 1, 2, "ink") +
+    R(3, 6, 1, 2, "ink") + R(14, 6, 1, 2, "ink") +
+    R(4, 8, 1, 2, "ink") + R(13, 8, 1, 2, "ink") +
+    R(8, 10, 2, 1, "ink") + R(3, 13, 3, 1, "ink") + R(12, 13, 3, 1, "ink");
+  const face =
+    R(6, 5, 1, 2, "eye") + R(11, 5, 1, 2, "eye") +
+    R(5, 7, 1, 1, "cheek") + R(12, 7, 1, 1, "cheek") +
+    R(7, 7, 1, 1, "grin") + R(8, 8, 2, 1, "grin") + R(10, 7, 1, 1, "grin");
+  return '<svg class="px-mascot-svg m-nova' + (working ? " work" : "") + '" viewBox="0 -1 18 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g class="px-bob">' + sparkles + star + outline + face + '</g></svg>';
+}
+
+/* 4. Byte — little pixel terminal-bot with screen face + antenna */
+function buildByteMascotSvg(working = false) {
+  const R = pxRect;
+  const antenna =
+    R(8, 0, 2, 2, "byte-led") +
+    R(8, 2, 2, 2, "chassis-dk");
+  const body =
+    R(3, 4, 12, 1, "ink") + R(2, 5, 1, 7, "ink") + R(15, 5, 1, 7, "ink") + R(3, 12, 12, 1, "ink") +
+    R(3, 5, 12, 7, "chassis") +
+    R(3, 5, 12, 1, "chassis-hi") +
+    R(3, 11, 12, 1, "chassis-dk") +
+    R(1, 7, 1, 3, "chassis-dk") + R(16, 7, 1, 3, "chassis-dk");
+  const screen =
+    R(4, 6, 10, 5, "crt") +
+    R(6, 7, 1, 2, "crt-glow") + R(11, 7, 1, 2, "crt-glow") +
+    R(7, 9, 1, 1, "crt-dim") + R(8, 9, 2, 1, "crt-glow") +
+    '<g class="crt-cursor">' + R(11, 9, 2, 1, "crt-glow") + '</g>';
+  const feet = '<g class="fl">' + R(5, 13, 3, 1, "ink") + '</g><g class="fr">' + R(10, 13, 3, 1, "ink") + '</g>';
+  return '<svg class="px-mascot-svg m-byte' + (working ? " work" : "") + '" viewBox="0 -1 18 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g class="px-bob">' + antenna + body + screen + '</g>' + feet + '</svg>';
+}
+
+/* 5. Luna — calm crescent moon suited for OLED & dark themes */
+function buildLunaMascotSvg(working = false) {
+  const R = pxRect;
+  const stars =
+    '<g class="r1">' + R(13, 1, 2, 2, "ray") + '</g>' +
+    '<g class="r2">' + R(11, 5, 1, 1, "ray") + R(15, 6, 1, 1, "ray") + '</g>' +
+    '<g class="r3">' + R(2, 1, 1, 1, "ray") + R(14, 10, 1, 1, "ray") + '</g>';
+  const crescent =
+    R(7, 1, 5, 1, "moon") +
+    R(5, 2, 5, 1, "moon") +
+    R(4, 3, 4, 2, "moon") +
+    R(3, 5, 4, 4, "moon") +
+    R(4, 9, 4, 2, "moon") +
+    R(5, 11, 5, 1, "moon") +
+    R(7, 12, 5, 1, "moon") +
+    R(10, 11, 2, 1, "moon") +
+    R(6, 2, 2, 1, "moon-hi") + R(4, 4, 1, 3, "moon-hi") +
+    R(6, 11, 4, 1, "moon-sh") + R(7, 12, 4, 1, "moon-sh");
+  const outline =
+    R(7, 0, 5, 1, "ink") + R(5, 1, 2, 1, "ink") + R(4, 2, 1, 1, "ink") +
+    R(3, 3, 1, 2, "ink") + R(2, 5, 1, 4, "ink") + R(3, 9, 1, 2, "ink") +
+    R(4, 11, 1, 1, "ink") + R(5, 12, 2, 1, "ink") + R(7, 13, 5, 1, "ink");
+  const face =
+    R(5, 6, 1, 2, "eye") + R(8, 7, 1, 1, "eye") +
+    R(4, 8, 1, 1, "cheek") + R(6, 9, 2, 1, "ink");
+  return '<svg class="px-mascot-svg m-luna' + (working ? " work" : "") + '" viewBox="0 -1 18 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g class="px-bob">' + stars + crescent + outline + face + '</g></svg>';
+}
+
+/* 6. Comet — bright head with motion trail that streaks out while running */
+function buildCometMascotSvg(working = false) {
+  const R = pxRect;
+  const tail =
+    '<g class="comet-tail">' +
+      R(0, 5, 4, 1, "trail-b") + R(2, 4, 5, 1, "trail-a") +
+      R(1, 7, 6, 2, "trail-a") + R(4, 6, 4, 2, "trail-c") +
+      R(0, 10, 5, 1, "trail-b") + R(3, 9, 5, 1, "trail-a") +
+      '<g class="r1">' + R(1, 3, 1, 1, "trail-c") + '</g>' +
+      '<g class="r2">' + R(0, 8, 1, 1, "trail-c") + '</g>' +
+      '<g class="r3">' + R(2, 11, 1, 1, "trail-a") + '</g>' +
+    '</g>';
+  const head =
+    R(9, 3, 6, 1, "head-rim") + R(8, 4, 8, 6, "head-rim") + R(9, 10, 6, 1, "head-rim") +
+    R(10, 4, 5, 6, "head") + R(9, 5, 7, 4, "head") +
+    R(10, 4, 2, 1, "head-hi") + R(10, 5, 1, 1, "head-hi");
+  const outline =
+    R(9, 2, 6, 1, "ink") + R(15, 3, 1, 1, "ink") + R(16, 4, 1, 6, "ink") +
+    R(15, 10, 1, 1, "ink") + R(9, 11, 6, 1, "ink");
+  const face =
+    R(11, 6, 1, 2, "eye") + R(14, 6, 1, 2, "eye") +
+    R(10, 8, 1, 1, "cheek") + R(15, 8, 1, 1, "cheek") + R(12, 8, 2, 1, "ink");
+  return '<svg class="px-mascot-svg m-comet' + (working ? " work" : "") + '" viewBox="0 -1 18 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g class="px-bob">' + tail + head + outline + face + '</g></svg>';
+}
+
+const MASCOT_SUNNY_SVG = buildSunnyMascotSvg(false);
+const MASCOT_LUMEN_SVG = buildLumenMascotSvg(false);
+const MASCOT_NOVA_SVG = buildNovaMascotSvg(false);
+const MASCOT_BYTE_SVG = buildByteMascotSvg(false);
+const MASCOT_LUNA_SVG = buildLunaMascotSvg(false);
+const MASCOT_COMET_SVG = buildCometMascotSvg(false);
+
 const MASCOT_CATALOG = [
+  { id: "sunny", name: "Sunny", sub: "Pixel Sun", svg: MASCOT_SUNNY_SVG },
+  { id: "lumen", name: "Lumen", sub: "Light Bulb", svg: MASCOT_LUMEN_SVG },
+  { id: "nova", name: "Nova", sub: "Grinning Star", svg: MASCOT_NOVA_SVG },
+  { id: "byte", name: "Byte", sub: "Terminal Bot", svg: MASCOT_BYTE_SVG },
+  { id: "luna", name: "Luna", sub: "Crescent Moon", svg: MASCOT_LUNA_SVG },
+  { id: "comet", name: "Comet", sub: "Motion Trail", svg: MASCOT_COMET_SVG },
   { id: "lux", name: "Lux", sub: "Daybreak", svg: LIGHTCODE_MASCOT_SVG },
   { id: "pixel", name: "Pixel Lux", sub: "Theme Pixel", svg: MASCOT_PIXEL_SVG },
   { id: "cat", name: "Mochi", sub: "Pixel Cat", svg: MASCOT_CAT_SVG },
@@ -12169,7 +12431,7 @@ function getActiveMascotHtml(opts = {}) {
   }
   const found = MASCOT_CATALOG.find(m => m.id === id);
   const svg = (found || MASCOT_CATALOG[0]).svg;
-  return opts.working ? svg.replace('class="lc-mascot-svg"', 'class="lc-mascot-svg work"') : svg;
+  return opts.working ? svg.replace(/class="((?:lc|px)-mascot-svg[^"]*)"/, 'class="$1 work"') : svg;
 }
 
 function sceneHTML(sceneId) {
@@ -13865,6 +14127,12 @@ async function rewindAndEdit(msgIdx) {
 /* Composer Slash Commands (/clear, /plan, /compact, /brag, /review, /fix, /test, ...) + Dynamic .harness/commands/*.md */
 const BUILTIN_SLASH_CMDS = [
   { cmd: "/plan ", desc: "Switch to Plan Mode (read-only checklist before editing)" },
+  { cmd: "/caveman ", desc: "Toggle Caveman terse mode (/caveman | ultra | off)" },
+  { cmd: "/pack ", desc: "Pack local repo or GitHub URL with Repomix into compact context" },
+  { cmd: "/syw ", desc: "ShowYourWork reproducible pipeline (/syw init | build | provenance | tarball)" },
+  { cmd: "/watch ", desc: "Extract keyframes & transcript from a video or URL (Claude Video)" },
+  { cmd: "/graphify ", desc: "Build or query the codebase knowledge graph (/graphify build)" },
+  { cmd: "/superpowers", desc: "Install/activate the 6 obra/superpowers engineering workflow skills" },
   { cmd: "/brag ", desc: "Summarize recent git commits into an impact status report" },
   { cmd: "/review", desc: "Code review current git diff for bugs & security issues" },
   { cmd: "/fix ", desc: "Diagnose root cause, apply minimal fix, and verify with tests" },
@@ -14685,7 +14953,8 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
           if (proseEl) postRenderRichBlocks(proseEl);
           if (agentMsg.content.trim() || agentMsg.checkpointId || agentMsg.turnTrail || (Array.isArray(agentMsg.media) && agentMsg.media.length > 0)) {
             ensureTurnEl();
-            if (mode === "plan" && !runHadError && agentMsg.content.trim()) {
+            const planPolicy = window.getAppPlanReviewPolicy ? window.getAppPlanReviewPolicy() : "always_ask";
+            if ((mode === "plan" || ev.planMode) && !runHadError && agentMsg.content.trim() && planPolicy !== "auto_approve") {
               turnEl.appendChild(buildPlanReviewCard());
             }
             const actionsBar = buildReplyActionsBar(agentMsg, agentMsgIdx);
@@ -14722,17 +14991,6 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
               sc.scrollTop = sc.scrollHeight;
               document.getElementById("approvalMode").value = "ask";
               setTimeout(() => sendPrompt("Plan approved. Execute the plan step-by-step and tick off each task as you go.", "ask"), 120);
-            } else {
-              const bar = document.createElement("div");
-              bar.className = "plan-approve-bar";
-              bar.innerHTML = '<span><strong>Plan Mode:</strong> Review the proposed plan above before modifying files.</span><button class="btn primary">Approve Plan &amp; Execute</button>';
-              bar.querySelector("button").onclick = () => {
-                bar.remove();
-                document.getElementById("approvalMode").value = "ask";
-                sendPrompt("Plan approved. Execute the plan step-by-step and tick off each task as you go.", "ask");
-              };
-              inner.appendChild(bar);
-              sc.scrollTop = sc.scrollHeight;
             }
           }
         } else if (ev.type === "error") {
@@ -19168,23 +19426,43 @@ function renderGallery() {
     if (q) list = list.filter(i => i.name.toLowerCase().includes(q) || i.description.toLowerCase().includes(q) || i.repo.toLowerCase().includes(q));
     document.getElementById("galleryGrid").innerHTML = list.map(item => {
       const bins = Object.entries(item.binaries || {}).map(([k, v]) =>
-        '<span class="sk-tag" style="' + (v ? 'color:var(--green);border-color:var(--green)' : '') + '">' + esc(k) + (v ? ' ✓' : '') + '</span>'
+        '<span class="sk-tag" title="' + esc(v ? ("CLI binary detected: " + v) : ("Optional external CLI binary not detected on PATH")) + '" style="white-space:nowrap;' + (v ? 'color:var(--green);border-color:var(--green)' : 'opacity:.65') + '">' + esc(k) + (v ? ' ✓' : '') + '</span>'
       ).join("");
-      const tools = (item.tools || []).map(t => '<span class="sk-tag mono">' + esc(t) + '</span>').join("");
+      const tools = (item.tools || []).map(t =>
+        '<span class="sk-tag mono" title="Built-in LightCode⁴ agent tool — always available on every session" style="white-space:nowrap;color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);background:color-mix(in srgb,var(--accent) 10%,transparent)">tool: ' + esc(t) + ' ✓</span>'
+      ).join("");
       const skillBadge = item.skillsTotal > 1
-        ? '<span class="sk-tag">' + item.skillsInstalled.length + '/' + item.skillsTotal + ' skills</span>'
+        ? '<span class="sk-tag" style="white-space:nowrap;color:var(--green);border-color:color-mix(in srgb,var(--green) 40%,transparent)">' + (item.builtInSkillReady ? item.skillsTotal : item.skillsInstalled.length) + '/' + item.skillsTotal + ' skills ✓</span>'
         : '';
+      const builtInReady = Boolean(item.builtInSkillReady && item.installed);
+      const workspaceInstalled = item.skillsInstalled.length >= item.skillsTotal;
+      let actionHtml = "";
+      if (builtInReady) {
+        if (item.mcpAvailable && !item.mcpInstalled) {
+          actionHtml =
+            '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0">' +
+              '<span class="tag green" style="white-space:nowrap">Built-in ✓</span>' +
+              '<button type="button" class="btn" style="padding:3px 9px;font-size:11px;white-space:nowrap" title="Also wire the optional MCP server into harness.config.json" onclick="installEcoIntegration(' + jarg(item.id) + ',this)">Add MCP</button>' +
+            '</div>';
+        } else if (item.mcpAvailable && item.mcpInstalled) {
+          actionHtml = '<span class="tag green" style="white-space:nowrap;flex-shrink:0">Built-in + MCP ✓</span>';
+        } else {
+          actionHtml = '<span class="tag green" style="white-space:nowrap;flex-shrink:0">Built-in ✓</span>';
+        }
+      } else if (workspaceInstalled) {
+        actionHtml = '<span class="tag green" style="white-space:nowrap;flex-shrink:0">Installed ✓</span>';
+      } else {
+        actionHtml = '<button class="btn primary" style="padding:4px 11px;font-size:11.5px;white-space:nowrap;flex-shrink:0" onclick="installEcoIntegration(' + jarg(item.id) + ',this)">' + (item.skillsTotal > 1 ? 'Install Pack' : 'Install') + '</button>';
+      }
       return '<div class="sk-card">' +
         '<div>' +
-          '<div class="sk-card-head"><span class="sk-card-title">' + esc(item.name) + '</span><a class="sk-tag" href="' + esc(item.repo) + '" target="_blank" style="text-decoration:none">GitHub ↗</a></div>' +
+          '<div class="sk-card-head"><span class="sk-card-title">' + esc(item.name) + '</span><a class="sk-tag" href="' + esc(item.repo) + '" target="_blank" style="text-decoration:none;white-space:nowrap">GitHub ↗</a></div>' +
           '<p class="sk-card-desc" style="margin-top:6px">' + esc(item.description) + '</p>' +
           '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);margin-top:6px">' + esc(item.installHint) + '</div>' +
         '</div>' +
-        '<div class="sk-card-foot">' +
+        '<div class="sk-card-foot" style="flex-wrap:wrap;row-gap:8px">' +
           '<div class="sk-tags">' + bins + tools + skillBadge + '</div>' +
-          (item.skillsInstalled.length >= item.skillsTotal
-            ? '<span class="tag green">Installed ✓</span>'
-            : '<button class="btn primary" style="padding:4px 11px;font-size:11.5px" onclick="installEcoIntegration(' + jarg(item.id) + ',this)">' + (item.skillsTotal > 1 ? 'Install Pack' : 'Install') + '</button>') +
+          actionHtml +
         '</div>' +
       '</div>';
     }).join("") || '<div class="sk-card" style="color:var(--text-3)">No matching integrations.</div>';

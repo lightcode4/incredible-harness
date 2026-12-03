@@ -22,7 +22,13 @@ const WIN_VERSION = toWinNumericVersion(VERSION);
 
 function run(cmd: string, args: string[], cwd = ROOT): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { cwd, maxBuffer: 50 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    if (process.platform !== "win32") {
+      // macOS/Linux Homebrew makensis 3.x throws std::bad_alloc in Unicode True mode if LC_ALL/LANG is unset or "C"
+      if (!env.LC_ALL || env.LC_ALL === "C" || env.LC_ALL === "POSIX") env.LC_ALL = "en_US.UTF-8";
+      if (!env.LANG || env.LANG === "C" || env.LANG === "POSIX") env.LANG = "en_US.UTF-8";
+    }
+    execFile(cmd, args, { cwd, env, maxBuffer: 50 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
         reject(new Error(`${cmd} ${args.join(" ")} failed: ${stderr || err.message}`));
         return;
@@ -231,14 +237,16 @@ async function buildStandaloneSetupExe(opts: {
 !include "FileFunc.nsh"
 !include "WinMessages.nsh"
 
-Unicode False
+Unicode True
+ManifestDPIAware true
+ManifestSupportedOS all
 Name "${APP_NAME}"
 OutFile "${escapeNsisStr(hostPath(opts.setupExeOut))}"
 InstallDir "$LOCALAPPDATA\\${APP_NAME}"
 InstallDirRegKey HKCU "${uninstallRegKey}" "InstallLocation"
 RequestExecutionLevel user
-SetCompressor /SOLID lzma
-SetCompressorDictSize 32
+SetCompressor lzma
+SetCompressorDictSize 8
 
 VIProductVersion "${WIN_VERSION}"
 VIAddVersionKey "ProductName" "LightCode4"
@@ -342,7 +350,8 @@ SectionEnd
 `;
 
   await rm(opts.setupExeOut, { force: true });
-  await writeFile(tmpNsi, nsiScript, "utf8");
+  // UTF-8 BOM guarantees NSIS parses the script cleanly in Unicode True mode across macOS, Linux, and Windows
+  await writeFile(tmpNsi, "\ufeff" + nsiScript, "utf8");
   try {
     await run(makensis, ["-V2", tmpNsi]);
   } finally {
