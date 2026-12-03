@@ -7826,11 +7826,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           await projectStore.attachSession(body.projectId, sessionId);
         }
 
+        const prevController = activeRuns.get(sessionId);
+        if (prevController) prevController.abort();
         const controller = new AbortController();
         activeRuns.set(sessionId, controller);
         req.on("close", () => {
           controller.abort();
-          activeRuns.delete(sessionId);
+          if (activeRuns.get(sessionId) === controller) activeRuns.delete(sessionId);
         });
 
         const { config } = await loadHarnessConfig(workspaceDir);
@@ -9028,7 +9030,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             error: err instanceof Error ? err.message : String(err),
           });
         } finally {
-          activeRuns.delete(sessionId);
+          if (activeRuns.get(sessionId) === controller) activeRuns.delete(sessionId);
           res.end();
         }
         return;

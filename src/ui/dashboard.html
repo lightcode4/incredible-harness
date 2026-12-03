@@ -14228,22 +14228,45 @@ window.moveQueuedMessageTop = (idx) => {
   renderQueueBar();
 };
 window.clearAllQueuedMessages = () => {
-  state.messageQueue = state.messageQueue.filter(x => x && x.status === "running");
+  state.messageQueue = [];
   renderQueueBar();
 };
+function stopActiveStream(targetTab = activeTab(), opts = {}) {
+  const tab = targetTab;
+  if (!tab) return;
+  tab._streamToken = null;
+  if (tab.abortController) {
+    try { tab.abortController.abort(); } catch {}
+    tab.abortController = null;
+  }
+  tab.streaming = false;
+  if (state.sessionStates[tab.id] === "running") delete state.sessionStates[tab.id];
+  syncMascotWorkingState();
+  if (window.syncComposerActionBtn) window.syncComposerActionBtn();
+  if (opts.notifyServer !== false) {
+    fetch("/api/chat/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: tab.id }),
+    }).catch(() => {});
+  }
+}
+window.stopActiveStream = stopActiveStream;
+
 window.sendQueuedMessageNow = (idx) => {
   const item = state.messageQueue[idx];
   if (!item) return;
   const text = typeof item === "string" ? item : item.text;
+  // Remove from queue immediately so it never stays stuck above the composer while sending
   state.messageQueue.splice(idx, 1);
   renderQueueBar();
   const tab = activeTab();
-  if (tab && tab.streaming && typeof stopActiveStream === "function") {
-    stopActiveStream();
-    setTimeout(() => sendPrompt(text), 120);
-  } else {
-    sendPrompt(text);
+  if (tab && tab.streaming) {
+    // Abort current stream locally; server /api/chat will also abort any lingering run for this sessionId
+    stopActiveStream(tab, { notifyServer: false });
   }
+  // Prompt was already secret-scanned when queued, so dispatch synchronously with zero extra round-trip
+  sendPrompt(text, undefined, undefined, { skipSecretScan: true });
 };
 window.editQueuedMessage = (idx) => {
   const item = state.messageQueue[idx];
@@ -14263,7 +14286,7 @@ window.removeQueuedMessage = (idx) => {
   renderQueueBar();
 };
 document.getElementById("clearQueueBtn")?.addEventListener("click", () => {
-  state.messageQueue = state.messageQueue.filter(x => x && x.status === "running");
+  state.messageQueue = [];
   renderQueueBar();
 });
 
@@ -14326,18 +14349,13 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
 
   if (tab.streaming) {
     if (window.getAppQueuedMode && window.getAppQueuedMode() === "immediate") {
-      state.messageQueue.unshift(makeQueueItem(prompt, "queued"));
+      // Interrupt active stream immediately and send this prompt right away (no lingering queue bubble)
+      stopActiveStream(tab, { notifyServer: false });
+    } else {
+      state.messageQueue.push(makeQueueItem(prompt, "queued"));
       renderQueueBar();
-      fetch("/api/chat/stop", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId: tab.id }),
-      }).catch(() => {});
       return;
     }
-    state.messageQueue.push(makeQueueItem(prompt, "queued"));
-    renderQueueBar();
-    return;
   }
 
   if (!overridePrompt && prompt.startsWith("/")) {
@@ -14349,6 +14367,10 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     tab.title = prompt.slice(0, 28);
     renderTabs();
   }
+  const myStreamToken = Symbol("stream");
+  const streamCtrl = new AbortController();
+  tab._streamToken = myStreamToken;
+  tab.abortController = streamCtrl;
   tab.messages.push({ role: "user", content: prompt, ts: Date.now() });
   tab.streaming = true;
   state.sessionStates[tab.id] = "running";
@@ -14413,6 +14435,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: streamCtrl.signal,
       body: JSON.stringify({
         prompt,
         attachments: atts,
@@ -14721,9 +14744,23 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         }
       }
     }
+  } catch (err) {
+    if (err && (err.name === "AbortError" || streamCtrl.signal.aborted)) {
+      // Intentional stop or Send-Now preemption — exit cleanly without error noise
+    } else if (tab._streamToken === myStreamToken) {
+      runHadError = true;
+      clearRetryBanner();
+      ensureTurnEl();
+      agentMsg.content += "\n\n**Error:** `" + (err instanceof Error ? err.message : String(err)) + "`";
+      proseEl.innerHTML = renderMd(agentMsg.content, { thinkSeconds: agentMsg.thinkSeconds });
+    }
   } finally {
     stopThinkTimer();
     clearRetryBanner();
+    // If a newer stream preempted this one (e.g., via Send Now), do not clobber the newer run or auto-drain
+    if (tab._streamToken !== myStreamToken) return;
+    tab._streamToken = null;
+    if (tab.abortController === streamCtrl) tab.abortController = null;
     tab.streaming = false;
     syncMascotWorkingState();
     renderTasks(activeTab()?.tasks || []);
@@ -14735,28 +14772,13 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     updateAttentionBadge();
     loadSavedHistory();
     syncComposerActionBtn();
-    // Update completed queued bubble status (done / failed) and auto-drain next queued message!
-    if (queueItemId) {
-      const finishedItem = state.messageQueue.find(x => x && x.id === queueItemId);
-      if (finishedItem) {
-        finishedItem.status = runHadError ? "failed" : "done";
-        renderQueueBar();
-        if (!runHadError) {
-          setTimeout(() => {
-            const idx = state.messageQueue.findIndex(x => x && x.id === queueItemId && x.status === "done");
-            if (idx >= 0) { state.messageQueue.splice(idx, 1); renderQueueBar(); }
-          }, 1800);
-        }
-      }
-    }
-    const nextQueued = state.messageQueue.find(x => x && (typeof x === "string" || x.status === "queued"));
-    if (nextQueued) {
-      const qObj = normalizeQueueItem(nextQueued);
-      const qIdx = state.messageQueue.indexOf(nextQueued);
-      if (qIdx >= 0) state.messageQueue[qIdx] = qObj;
-      qObj.status = "running";
+    // Dequeue and immediately remove the next waiting message from the tray before sending it
+    const nextIdx = state.messageQueue.findIndex(x => x && (typeof x === "string" || x.status === "queued"));
+    if (nextIdx >= 0) {
+      const [dequeued] = state.messageQueue.splice(nextIdx, 1);
+      const qObj = normalizeQueueItem(dequeued);
       renderQueueBar();
-      setTimeout(() => sendPrompt(qObj.text, undefined, qObj.id), 80);
+      setTimeout(() => sendPrompt(qObj.text, undefined, undefined, { skipSecretScan: true }), 40);
     }
   }
 }
@@ -14838,11 +14860,8 @@ document.getElementById("composerActionBtn")?.addEventListener("click", async ()
   const btn = document.getElementById("composerActionBtn");
   const st = btn?.dataset?.state || "mic";
   if (st === "stop") {
-    await fetch("/api/chat/stop", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId: state.activeTabId }),
-    });
+    stopActiveStream(activeTab(), { notifyServer: true });
+    window.showWorkingBar && window.showWorkingBar("idle", "Stopped");
   } else if (st === "send") {
     sendPrompt();
     syncComposerActionBtn();
@@ -19923,7 +19942,8 @@ window.addEventListener("keydown", e => {
   if (e.key === "Escape") {
     const tab = activeTab();
     if (tab.streaming) {
-      fetch("/api/chat/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: tab.id }) });
+      stopActiveStream(tab, { notifyServer: true });
+      window.showWorkingBar && window.showWorkingBar("idle", "Stopped");
     }
     const hadOpenOverlay = Boolean(
       document.querySelector(".modal-bg.open") ||
