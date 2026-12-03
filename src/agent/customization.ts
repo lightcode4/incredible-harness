@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { CAVEMAN_RESPONSE_STYLES } from "./caveman.ts";
 import { loadHydratedContextSummary } from "./folder-import.ts";
 import { buildSkillSystemPromptBlock } from "./skill-router.ts";
 import {
@@ -113,6 +114,7 @@ export const RESPONSE_STYLES: Record<string, { label: string; instruction: strin
     label: "Bullet points",
     instruction: "Format your response primarily as scannable, concise bullet points.",
   },
+  ...CAVEMAN_RESPONSE_STYLES,
 };
 
 /**

@@ -5,12 +5,33 @@ import { McpStdioClient } from "../src/agent/mcp.ts";
 import {
   AgentHarness,
   buildLightCodeIdentityPrompt,
+  buildLlamaServerArgs,
   buildOpenUiPromptSection,
+  compressSourceCode,
+  compressToolOutput,
+  createFfmpegTools,
+  createRepomixTools,
+  createShowYourWorkTarball,
+  createShowYourWorkTools,
   extractOpenUiBlocks,
+  findCompanionMmproj,
+  getFfmpegStaticAssetName,
+  initShowYourWorkProject,
   isOpenUiCapableModel,
   mergeOpenUiPatch,
+  packRepo,
+  parseShowYourWorkConfig,
+  prepareTypstSnippet,
   renderOpenUiTool,
+  resolveDagOrder,
+  resolveFfmpegBinaries,
+  RESPONSE_STYLES,
+  runShowYourWorkBuild,
+  selectLlamaCppReleaseAsset,
+  selectTypstReleaseAsset,
   validateOpenUiProgram,
+  verifyShowYourWorkProvenance,
+  wireFfmpegIntoProcessEnv,
   formatHostOs,
   ArtifactStore,
   AutomationEngine,
@@ -4459,6 +4480,200 @@ export async function runAllTests(filter?: string): Promise<number> {
           }).then((r) => r.json())) as { ok: boolean; code: string };
           expect(apiValPatch.ok).toBe(true);
           expect(apiValPatch.code.includes("Patched")).toBe(true);
+
+          // 10. Caveman (terse styles + recoverable tool-output compression), Repomix (pack + --compress + API), & llama.cpp runtime
+          expect(Boolean(RESPONSE_STYLES.caveman?.instruction.includes("Auto-Clarity"))).toBe(true);
+          expect(Boolean(RESPONSE_STYLES.ultracave?.instruction.includes("Auto-Clarity"))).toBe(true);
+
+          const noisyLog = [
+            ...Array.from({ length: 45 }, (_, i) => `  [PASS] Suite > test case #${i + 1} passed in 2ms`),
+            `  [FAIL] Suite > critical auth check failed: TypeError: missing token at src/auth.ts:42:9`,
+            ...Array.from({ length: 30 }, (_, i) => `  [PASS] Suite > trailing test #${i + 1} passed in 1ms`),
+          ].join("\n");
+          const compRes = await compressToolOutput({
+            toolName: "run_shell",
+            callId: "call_caveman_test",
+            content: noisyLog,
+            workspaceDir: wsA,
+            mode: "aggressive",
+          });
+          expect(compRes.compressed).toBe(true);
+          expect(compRes.savedChars).toBeGreaterThan(500);
+          expect(compRes.text.includes("TypeError: missing token")).toBe(true);
+          expect(Boolean(compRes.logPath?.includes(".harness/tool-outputs/"))).toBe(true);
+          const recoveredRaw = await readFile(path.join(wsA, compRes.logPath!), "utf8");
+          expect(recoveredRaw).toBe(noisyLog);
+
+          // Repomix structural --compress, secret redaction, pack_repo tool & POST /api/repo/pack
+          const sampleTs = [
+            `import { readFile } from "node:fs/promises";`,
+            `export interface UserProfile { id: string; name: string; }`,
+            `export const API_KEY = "sk-proj-1234567890abcdefghijklmnop";`,
+            `export async function computeHeavyThing(id: string): Promise<UserProfile> {`,
+            ...Array.from({ length: 30 }, (_, i) => `  const step${i} = id + "_val_${i}";`),
+            `  return { id, name: step0 };`,
+            `}`,
+          ].join("\n");
+          await mkdir(path.join(wsA, "src"), { recursive: true });
+          await writeFile(path.join(wsA, "src", "sample.ts"), sampleTs, "utf8");
+          const compressedCode = compressSourceCode(sampleTs, "src/sample.ts");
+          expect(compressedCode.includes("export interface UserProfile")).toBe(true);
+          expect(compressedCode.includes("export async function computeHeavyThing")).toBe(true);
+          expect(compressedCode.length < sampleTs.length).toBe(true);
+
+          const packed = await packRepo({ rootDir: wsA, subpath: "src", compress: true, format: "xml" });
+          expect(packed.fileCount).toBeGreaterThan(0);
+          expect(packed.redactedSecretsCount).toBeGreaterThan(0);
+          expect(packed.output.includes("sk-proj-1234567890")).toBe(false);
+          expect(packed.output.includes("[REDACTED_API_KEY]")).toBe(true);
+
+          const [packRepoTool] = createRepomixTools();
+          const packToolRes = await packRepoTool!.execute({ subpath: "src", compress: true }, { workspaceDir: wsA, sessionId: "sess_a1", depth: 0 });
+          expect(typeof packToolRes === "object" && !packToolRes.isError && packToolRes.content.includes("Packed")).toBe(true);
+
+          const packApi = (await fetch(`${srv.url}/api/repo/pack`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ subpath: "src", compress: true, format: "markdown" }),
+          }).then((r) => r.json())) as { ok: boolean; fileCount: number; output: string };
+          expect(packApi.ok).toBe(true);
+          expect(packApi.fileCount).toBeGreaterThan(0);
+
+          // llama.cpp managed runtime asset selector, CLI arg builder, mmproj auto-pair & status API
+          const mockAssets = [
+            { name: "llama-b5120-bin-macos-arm64.tar.gz", browser_download_url: "https://example.com/mac-arm64.tar.gz" },
+            { name: "llama-b5120-bin-win-vulkan-x64.zip", browser_download_url: "https://example.com/win-vulkan.zip" },
+            { name: "llama-b5120-bin-ubuntu-x64.tar.gz", browser_download_url: "https://example.com/linux.tar.gz" },
+          ];
+          expect(selectLlamaCppReleaseAsset(mockAssets, "darwin", "arm64")?.name).toBe("llama-b5120-bin-macos-arm64.tar.gz");
+          expect(selectLlamaCppReleaseAsset(mockAssets, "win32", "x64")?.name).toBe("llama-b5120-bin-win-vulkan-x64.zip");
+          expect(selectLlamaCppReleaseAsset(mockAssets, "linux", "x64")?.name).toBe("llama-b5120-bin-ubuntu-x64.tar.gz");
+
+          const llamaArgs = buildLlamaServerArgs({
+            modelPath: "/models/qwen.gguf",
+            port: 8181,
+            contextSize: 16384,
+            gpuLayers: 99,
+            flashAttention: true,
+            kvCacheQuant: "q8_0",
+            mmprojPath: "/models/qwen-mmproj.gguf",
+          });
+          expect(llamaArgs.includes("--flash-attn")).toBe(true);
+          expect(llamaArgs.includes("-ctk")).toBe(true);
+          expect(llamaArgs.includes("q8_0")).toBe(true);
+          expect(llamaArgs.includes("--mmproj")).toBe(true);
+
+          const modelsDir = path.join(wsA, "gguf-test");
+          await mkdir(modelsDir, { recursive: true });
+          await writeFile(path.join(modelsDir, "qwen2.5-vl-7b-q4.gguf"), "gguf");
+          await writeFile(path.join(modelsDir, "qwen2.5-vl-mmproj-f16.gguf"), "mmproj");
+          const pairedMmproj = await findCompanionMmproj(path.join(modelsDir, "qwen2.5-vl-7b-q4.gguf"));
+          expect(Boolean(pairedMmproj?.endsWith("qwen2.5-vl-mmproj-f16.gguf"))).toBe(true);
+
+          const llamaStatusApi = (await fetch(`${srv.url}/api/llamacpp/status`).then((r) => r.json())) as {
+            ok: boolean;
+            status: { managedDir: string };
+            config: { kvCacheQuant: string };
+          };
+          expect(llamaStatusApi.ok).toBe(true);
+          expect(Boolean(llamaStatusApi.status.managedDir)).toBe(true);
+
+          // 11. Built-in FFmpeg & FFprobe runtime wiring, static asset resolution, env injection & ffmpeg_media tool
+          expect(getFfmpegStaticAssetName("ffmpeg", "darwin", "arm64")).toBe("ffmpeg-darwin-arm64");
+          expect(getFfmpegStaticAssetName("ffprobe", "win32", "x64")).toBe("ffprobe-win32-x64");
+          const wiredFf = await wireFfmpegIntoProcessEnv();
+          if (wiredFf.ffmpegPath) {
+            expect(process.env.FFMPEG_PATH).toBe(wiredFf.ffmpegPath);
+            expect((process.env.PATH || "").includes(wiredFf.binDir!)).toBe(true);
+          }
+          const ffStatusApi = (await fetch(`${srv.url}/api/ffmpeg/status`).then((r) => r.json())) as {
+            ok: boolean;
+            status: { installed: boolean; ffmpegPath: string | null };
+          };
+          expect(ffStatusApi.ok).toBe(true);
+          const [ffmpegMediaTool] = createFfmpegTools();
+          const ffToolStatus = await ffmpegMediaTool!.execute(
+            { action: "status" },
+            { workspaceDir: wsA, sessionId: "sess_a1", depth: 0 },
+          );
+          expect(typeof ffToolStatus === "object" && !ffToolStatus.isError && ffToolStatus.content.includes("installed")).toBe(true);
+          if (wiredFf.ffmpegPath && wiredFf.ffprobePath) {
+            // Live end-to-end test: generate a 1s color MP4 via ffmpeg_media custom, probe it, and extract thumbnail
+            const genRes = await ffmpegMediaTool!.execute(
+              {
+                action: "custom",
+                output: "test-clip.mp4",
+                args: ["-y", "-f", "lavfi", "-i", "color=c=blue:s=160x120:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "{output}"],
+              },
+              { workspaceDir: wsA, sessionId: "sess_a1", depth: 0 },
+            );
+            expect(typeof genRes === "object" && !genRes.isError).toBe(true);
+            const probeRes = await ffmpegMediaTool!.execute(
+              { action: "probe", input: "test-clip.mp4" },
+              { workspaceDir: wsA, sessionId: "sess_a1", depth: 0 },
+            );
+            expect(typeof probeRes === "object" && !probeRes.isError && probeRes.content.includes("h264")).toBe(true);
+            const thumbRes = await ffmpegMediaTool!.execute(
+              { action: "thumbnail", input: "test-clip.mp4", output: "test-clip.jpg", atSec: 0.2 },
+              { workspaceDir: wsA, sessionId: "sess_a1", depth: 0 },
+            );
+            expect(typeof thumbRes === "object" && !thumbRes.isError && thumbRes.content.includes("test-clip.jpg")).toBe(true);
+          }
+
+          // 12. ShowYourWork reproducible DAG + SHA-256 cache + provenance + tarball & Typst runtime
+          const sywInit = await initShowYourWorkProject(wsA, { title: "Reproducible Test Paper", engine: "markdown" });
+          expect(sywInit.configPath).toBe("showyourwork.yml");
+          const parsedSyw = parseShowYourWorkConfig(await readFile(path.join(wsA, "showyourwork.yml"), "utf8"));
+          expect(parsedSyw.rules.length).toBe(1);
+          const dag = resolveDagOrder(parsedSyw.rules);
+          expect(dag.ordered.length).toBe(1);
+
+          // First build executes the step
+          const sywBuild1 = await runShowYourWorkBuild({ workspaceDir: wsA });
+          expect(sywBuild1.ok).toBe(true);
+          expect(sywBuild1.executedCount).toBe(1);
+          expect(sywBuild1.cachedCount).toBe(0);
+          expect(sywBuild1.mermaidDag.includes("flowchart LR")).toBe(true);
+
+          // Second build hits SHA-256 cache (0 executed, 1 cached!)
+          const sywBuild2 = await runShowYourWorkBuild({ workspaceDir: wsA });
+          expect(sywBuild2.ok).toBe(true);
+          expect(sywBuild2.executedCount).toBe(0);
+          expect(sywBuild2.cachedCount).toBe(1);
+
+          // Provenance verification passes when untouched, detects "stale" when input changes
+          const provFresh = await verifyShowYourWorkProvenance(wsA);
+          expect(provFresh.ok).toBe(true);
+          expect(provFresh.verifiedCount).toBeGreaterThan(0);
+
+          const tarballRes = await createShowYourWorkTarball(wsA);
+          expect(tarballRes.sizeBytes).toBeGreaterThan(100);
+          expect(tarballRes.included.includes("showyourwork.yml")).toBe(true);
+
+          await writeFile(path.join(wsA, "src", "data", "metrics.json"), JSON.stringify({ benchmark: "Modified", points: [{ label: "A", latencyMs: 100 }, { label: "B", latencyMs: 25 }] }), "utf8");
+          const provStale = await verifyShowYourWorkProvenance(wsA);
+          expect(provStale.ok).toBe(false);
+          expect(provStale.staleCount).toBeGreaterThan(0);
+
+          // HTTP endpoints for ShowYourWork + Typst
+          const sywApiBuild = (await fetch(`${srv.url}/api/syw/build`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({}),
+          }).then((r) => r.json())) as { ok: boolean; executedCount: number };
+          expect(sywApiBuild.ok).toBe(true);
+          expect(sywApiBuild.executedCount).toBe(1);
+
+          const mockTypstAssets = [
+            { name: "typst-aarch64-apple-darwin.tar.xz", browser_download_url: "https://example.com/mac.tar.xz" },
+            { name: "typst-x86_64-pc-windows-msvc.zip", browser_download_url: "https://example.com/win.zip" },
+          ];
+          expect(selectTypstReleaseAsset(mockTypstAssets, "darwin", "arm64")?.name).toBe("typst-aarch64-apple-darwin.tar.xz");
+          expect(selectTypstReleaseAsset(mockTypstAssets, "win32", "x64")?.name).toBe("typst-x86_64-pc-windows-msvc.zip");
+          expect(prepareTypstSnippet("= Hello $x^2$", "dark").includes("#set page")).toBe(true);
+          const typstStatusApi = (await fetch(`${srv.url}/api/typst/status`).then((r) => r.json())) as { ok: boolean };
+          expect(typstStatusApi.ok).toBe(true);
+          expect(createShowYourWorkTools().length).toBe(4);
         } finally {
           await srv.close();
         }

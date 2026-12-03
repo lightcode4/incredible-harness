@@ -779,17 +779,19 @@ export const analyzeMediaTool: ToolDefinition<{
     }
 
     if ([".mp4", ".mov", ".mkv", ".webm", ".avi"].includes(ext)) {
+      const { resolveFfmpegBinaries } = await import("../ffmpeg-runtime.ts");
+      const ffBin = (await resolveFfmpegBinaries()).ffmpegPath ?? "ffmpeg";
       const tmpDir = await mkdtemp(path.join(os.tmpdir(), "harness-vid-"));
       try {
         const maxFrames = Math.max(1, Math.min(args.maxFrames ?? 4, 8));
         const ffRes = await runBin(
-          "ffmpeg",
+          ffBin,
           ["-y", "-i", abs, "-vf", "fps=1/3,scale=960:-1", "-vframes", String(maxFrames), path.join(tmpDir, "frame_%02d.png")],
           ctx.workspaceDir,
         );
         const audioOut = path.join(tmpDir, "track.mp3");
         const audRes = await runBin(
-          "ffmpeg",
+          ffBin,
           ["-y", "-i", abs, "-vn", "-acodec", "libmp3lame", "-q:a", "4", audioOut],
           ctx.workspaceDir,
         );

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { compressToolOutput, type ToolCompressionMode } from "./caveman.ts";
 import type { CheckpointManager } from "./checkpoint.ts";
 import { ContextManager } from "./context.ts";
 import { CRASH_RESILIENT_SYSTEM_PROTOCOL, type CrashResilientMemory } from "./crash-memory.ts";
@@ -47,6 +48,8 @@ export interface AgentHarnessOptions {
   skillRoutingThreshold?: number;
   /** Execute multiple read-only tool calls in a single turn concurrently (default: true). */
   parallelTools?: boolean;
+  /** Caveman recoverable tool-output compression ("auto" | "aggressive" | "off"; default: "auto"). */
+  toolOutputCompression?: ToolCompressionMode;
   hooks?: AgentHooks;
   maxTurns?: number;
   maxTokenBudget?: number;
@@ -180,6 +183,7 @@ export class AgentHarness {
   private readonly maxTokens?: number;
   private readonly effort?: "low" | "medium" | "high" | "extra" | "max";
   private readonly parallelTools: boolean;
+  private readonly toolOutputCompression: ToolCompressionMode;
 
   constructor(options: AgentHarnessOptions) {
     this.provider = options.provider;
@@ -206,6 +210,7 @@ export class AgentHarness {
     this.maxTokens = options.maxTokens;
     this.effort = options.effort;
     this.parallelTools = options.parallelTools ?? true;
+    this.toolOutputCompression = options.toolOutputCompression ?? "auto";
     this.depth = options.depth ?? 0;
     if (options.initialMessages?.length) {
       this.context.setMessages(options.initialMessages.map((m) => ({ ...m })));
@@ -655,12 +660,16 @@ export class AgentHarness {
       for (const record of batchRecords) {
         toolRecords.push(record);
 
-        const MAX_TOOL_OUTPUT_CHARS = 60_000;
         const rawToolText = record.output.content ?? "";
-        const safeToolText =
-          rawToolText.length > MAX_TOOL_OUTPUT_CHARS
-            ? `${rawToolText.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n... [truncated ${rawToolText.length - MAX_TOOL_OUTPUT_CHARS} chars of ${record.call.name} output to protect context window]`
-            : rawToolText;
+        const compressedRes = await compressToolOutput({
+          toolName: record.call.name,
+          callId: record.call.id,
+          content: rawToolText,
+          workspaceDir: this.workspaceDir,
+          isError: record.output.isError,
+          mode: this.toolOutputCompression,
+        });
+        const safeToolText = compressedRes.text;
         const toolMsg: Message = {
           role: "tool",
           toolCallId: record.call.id,

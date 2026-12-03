@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { loadHarnessConfig } from "./config.ts";
 import { loadWorkspaceSkills } from "./customization.ts";
+import { resolveFfmpegBinaries } from "./ffmpeg-runtime.ts";
 import { installGalleryConnector, installGallerySkill } from "./gallery.ts";
 import { resolveSafePath } from "./tools/builtins.ts";
 import { fetchUrlTool, webSearchTool } from "./tools/web.ts";
@@ -101,12 +102,11 @@ function execBin(
 export async function detectEcosystemIntegrations(
   workspaceDir: string,
 ): Promise<EcosystemIntegrationStatus[]> {
+  const ffResolved = await resolveFfmpegBinaries();
   const [
     installedSkills,
     { config },
     reaBin,
-    ffmpegBin,
-    ffprobeBin,
     ytDlpBin,
     agentReachBin,
     uvBin,
@@ -118,8 +118,6 @@ export async function detectEcosystemIntegrations(
     loadWorkspaceSkills(workspaceDir),
     loadHarnessConfig(workspaceDir),
     resolveExecutable("rea-agents"),
-    resolveExecutable("ffmpeg"),
-    resolveExecutable("ffprobe"),
     resolveExecutable("yt-dlp"),
     resolveExecutable("agent-reach"),
     resolveExecutable("uv"),
@@ -128,6 +126,8 @@ export async function detectEcosystemIntegrations(
     resolveExecutable("frida"),
     resolveExecutable("graphify"),
   ]);
+  const ffmpegBin = ffResolved.ffmpegPath ?? (await resolveExecutable("ffmpeg"));
+  const ffprobeBin = ffResolved.ffprobePath ?? (await resolveExecutable("ffprobe"));
 
   let hasGraphJson = false;
   try {
@@ -622,8 +622,9 @@ export const watchVideoTool: ToolDefinition<{
     required: ["source"],
   },
   async execute(args, ctx) {
-    const ffmpegBin = await resolveExecutable("ffmpeg");
-    const ffprobeBin = await resolveExecutable("ffprobe");
+    const ffBins = await resolveFfmpegBinaries();
+    const ffmpegBin = ffBins.ffmpegPath ?? (await resolveExecutable("ffmpeg"));
+    const ffprobeBin = ffBins.ffprobePath ?? (await resolveExecutable("ffprobe"));
     const ytDlpBin = await resolveExecutable("yt-dlp");
     const maxFrames = Math.max(1, Math.min(args.frameCount ?? 4, 8));
     const isUrl = /^https?:\/\//i.test(args.source.trim());

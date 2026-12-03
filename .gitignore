@@ -1,6 +1,9 @@
 node_modules/
 dist/
 release/
+.cache/
+.harness/tool-outputs/
+.harness/repomix-pack.*
 .harness/sessions/
 .harness/checkpoints/
 .harness/index.json

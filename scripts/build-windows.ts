@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { copyFile, cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { installFfmpegRuntime } from "../src/agent/ffmpeg-runtime.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const RELEASE_DIR = path.join(ROOT, "release");
@@ -360,6 +361,7 @@ async function main(): Promise<void> {
   await mkdir(path.join(resourcesDir, "assets"), { recursive: true });
   await mkdir(path.join(resourcesDir, "vendor", "fonts"), { recursive: true });
   await mkdir(path.join(resourcesDir, "extensions"), { recursive: true });
+  await mkdir(path.join(resourcesDir, "bin"), { recursive: true });
 
   // 1. Ensure multi-resolution Windows icon
   console.log("  [1/6] Generating Windows application icon (lightcode4.ico)...");
@@ -447,6 +449,21 @@ async function main(): Promise<void> {
   await cp(path.join(ROOT, "extensions", "chrome-bridge"), path.join(resourcesDir, "extensions", "chrome-bridge"), {
     recursive: true,
   });
+
+  // Bundle static zero-dependency Windows x64 ffmpeg.exe + ffprobe.exe into resources/bin/
+  const winFfCacheDir = path.join(ROOT, ".cache", "ffmpeg-static", "win32-x64");
+  const winCachedFf = path.join(winFfCacheDir, "ffmpeg.exe");
+  const winCachedFp = path.join(winFfCacheDir, "ffprobe.exe");
+  if (!existsSync(winCachedFf) || !existsSync(winCachedFp)) {
+    console.log("    Downloading static Windows (x64) ffmpeg.exe + ffprobe.exe to cache...");
+    await installFfmpegRuntime({
+      targetDir: winFfCacheDir,
+      platform: "win32",
+      arch: "x64",
+    });
+  }
+  await copyFile(winCachedFf, path.join(resourcesDir, "bin", "ffmpeg.exe"));
+  await copyFile(winCachedFp, path.join(resourcesDir, "bin", "ffprobe.exe"));
 
   // 4. Write 1-Click Windows Installer (.bat + .ps1), Uninstaller, and README
   const installPs1 = `$ErrorActionPreference = "Stop"

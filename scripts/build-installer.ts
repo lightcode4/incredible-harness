@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { chmod, copyFile, cp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { installFfmpegRuntime } from "../src/agent/ffmpeg-runtime.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const RELEASE_DIR = path.join(ROOT, "release");
@@ -57,6 +58,7 @@ async function main(): Promise<void> {
   await mkdir(path.join(RESOURCES_DIR, "assets"), { recursive: true });
   await mkdir(path.join(RESOURCES_DIR, "vendor", "fonts"), { recursive: true });
   await mkdir(path.join(RESOURCES_DIR, "extensions"), { recursive: true });
+  await mkdir(path.join(RESOURCES_DIR, "bin"), { recursive: true });
 
   // 1. Compile standalone native engine binary directly into Contents/MacOS/lightcode-engine
   const bunBin = process.execPath.includes("bun") ? process.execPath : "bun";
@@ -111,6 +113,23 @@ async function main(): Promise<void> {
     path.join(RESOURCES_DIR, "extensions", "chrome-bridge"),
     { recursive: true },
   );
+
+  // Bundle static zero-dependency macOS ffmpeg + ffprobe into Contents/Resources/bin/
+  const ffCacheDir = path.join(ROOT, ".cache", "ffmpeg-static", `darwin-${ARCH}`);
+  const cachedFf = path.join(ffCacheDir, "ffmpeg");
+  const cachedFp = path.join(ffCacheDir, "ffprobe");
+  if (!existsSync(cachedFf) || !existsSync(cachedFp)) {
+    console.log(`    Downloading static macOS (${ARCH}) ffmpeg + ffprobe to cache...`);
+    await installFfmpegRuntime({
+      targetDir: ffCacheDir,
+      platform: "darwin",
+      arch: ARCH,
+    });
+  }
+  await copyFile(cachedFf, path.join(RESOURCES_DIR, "bin", "ffmpeg"));
+  await copyFile(cachedFp, path.join(RESOURCES_DIR, "bin", "ffprobe"));
+  await chmod(path.join(RESOURCES_DIR, "bin", "ffmpeg"), 0o755);
+  await chmod(path.join(RESOURCES_DIR, "bin", "ffprobe"), 0o755);
 
   // 3. Build Retina macOS AppIcon.icns from assets/lightcode4-logo.png
   console.log("  [3/6] Generating Retina AppIcon.icns...");

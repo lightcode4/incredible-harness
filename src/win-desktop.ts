@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, appendFileSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { loadHarnessConfig } from "./agent/index.ts";
+import { loadHarnessConfig, wireFfmpegIntoProcessEnv } from "./agent/index.ts";
 import { startDashboardServer } from "./ui/server.ts";
 
 function getAppDataRoot(): string {
@@ -99,6 +99,7 @@ async function main(): Promise<void> {
   if (!process.env.LIGHTCODE_RESOURCES_DIR && existsSync(bundledResources)) {
     process.env.LIGHTCODE_RESOURCES_DIR = bundledResources;
   }
+  await wireFfmpegIntoProcessEnv().catch(() => {});
 
   const { workspaceDir, workspaceExplicit, port } = parseDesktopArgs(process.argv.slice(2));
   logLine(`Starting LightCode4 Desktop (workspace=${workspaceDir}, restore=${!workspaceExplicit}, resources=${process.env.LIGHTCODE_RESOURCES_DIR || "auto"})`);

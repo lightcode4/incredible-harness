@@ -494,8 +494,10 @@ export async function inspectAudioVideoFile(
     details.push("MP3 audio with ID3 tag");
   }
 
-  // Optional native OS / ffprobe enrichment (non-fatal if absent)
-  const ffprobeOut = await runProbeCmd("ffprobe", [
+  // Optional native OS / built-in ffprobe enrichment (non-fatal if absent)
+  const { resolveFfmpegBinaries } = await import("../ffmpeg-runtime.ts");
+  const fpBin = (await resolveFfmpegBinaries()).ffprobePath ?? "ffprobe";
+  const ffprobeOut = await runProbeCmd(fpBin, [
     "-v",
     "error",
     "-show_entries",

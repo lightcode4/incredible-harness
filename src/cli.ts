@@ -43,6 +43,7 @@ import {
   loadHarnessConfig,
   resolveRuntimeProfile,
   loadWorkspaceRules,
+  wireFfmpegIntoProcessEnv,
   loadWorkspaceSkills,
   preprocessPromptWithCommandsAndMentions,
   probeLocalServers,
@@ -766,6 +767,7 @@ async function runBenchmark(suiteArg: string | undefined, flags: CliFlags): Prom
 }
 
 async function main(): Promise<void> {
+  await wireFfmpegIntoProcessEnv().catch(() => {});
   const { command, positional, flags } = parseArgs(process.argv.slice(2));
 
   switch (command) {

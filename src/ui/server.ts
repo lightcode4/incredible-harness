@@ -112,11 +112,33 @@ import {
   buildEnrichedSystemPrompt,
   buildLightCodeIdentityPrompt,
   buildOpenUiPromptSection,
+  compileTypst,
+  createFfmpegTools,
+  createRepomixTools,
+  createShowYourWorkTarball,
+  createShowYourWorkTools,
+  createTypstTools,
+  getFfmpegRuntimeStatus,
+  getLlamaCppRuntimeStatus,
+  getTypstRuntimeStatus,
+  initShowYourWorkProject,
+  installFfmpegRuntime,
+  installLlamaCppRuntime,
+  installTypstRuntime,
   isOpenUiCapableModel,
+  loadLlamaCppConfig,
   mergeOpenUiPatch,
+  packRemoteRepo,
+  packRepo,
   renderOpenUiTool,
+  runShowYourWorkBuild,
+  saveLlamaCppConfig,
   validateOpenUiProgram,
+  verifyShowYourWorkProvenance,
+  wireFfmpegIntoProcessEnv,
   codeIntelTool,
+  type LlamaCppRuntimeConfig,
+  type RepoPackFormat,
   codeReviewTool,
   configRulesToPermissionRules,
   createBackgroundTools,
@@ -488,6 +510,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   server: http.Server;
   close: () => Promise<void>;
 }> {
+  // Automatically expose bundled/managed ffmpeg & ffprobe on PATH + FFMPEG_PATH/FFPROBE_PATH for all tools & skills
+  await wireFfmpegIntoProcessEnv().catch(() => {});
   let workspaceDir = path.resolve(options.workspaceDir);
   if (options.restoreWorkspace !== false) {
     let restored = await loadLastWorkspace(options.lastWorkspaceFile);
@@ -898,14 +922,28 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         localModelSettings.get(makeBenchmarkKey("gguf", resolvedPath)).catch(() => undefined),
       ]);
       const ggufRt = resolveRuntimeProfile(ggufCfg);
-      const wantCtx = perModelCfg?.contextSize ?? ggufRt.localContextSize;
-      const wantNgl = perModelCfg?.gpuLayers ?? 99;
+      const llamaCfg = await loadLlamaCppConfig();
+      const wantCtx = perModelCfg?.contextSize ?? llamaCfg.contextSize ?? ggufRt.localContextSize;
+      const wantNgl = perModelCfg?.gpuLayers ?? llamaCfg.gpuLayers ?? 99;
+      const wantFa = llamaCfg.flashAttention;
+      const wantKv = llamaCfg.kvCacheQuant;
+      const wantMmproj = llamaCfg.autoDetectMmproj;
+      const warmMeta = warmGguf as {
+        contextSize?: number;
+        gpuLayers?: number;
+        flashAttention?: boolean;
+        kvCacheQuant?: string;
+        autoDetectMmproj?: boolean;
+      } | null;
       if (
         !warmGguf ||
         warmGguf.modelPath !== resolvedPath ||
         warmGguf.promptTools !== promptTools ||
-        (warmGguf as { contextSize?: number }).contextSize !== wantCtx ||
-        (warmGguf as { gpuLayers?: number }).gpuLayers !== wantNgl
+        warmMeta?.contextSize !== wantCtx ||
+        warmMeta?.gpuLayers !== wantNgl ||
+        warmMeta?.flashAttention !== wantFa ||
+        warmMeta?.kvCacheQuant !== wantKv ||
+        warmMeta?.autoDetectMmproj !== wantMmproj
       ) {
         unloadWarmGguf();
         warmGguf = Object.assign(
@@ -916,11 +954,21 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               modelPath: resolvedPath,
               contextSize: wantCtx,
               gpuLayers: wantNgl,
+              flashAttention: wantFa,
+              kvCacheQuant: wantKv,
+              autoDetectMmproj: wantMmproj,
+              extraArgs: llamaCfg.extraArgs,
               promptToolCalling: promptTools,
             }),
             loadedAt: Date.now(),
           },
-          { contextSize: wantCtx, gpuLayers: wantNgl },
+          {
+            contextSize: wantCtx,
+            gpuLayers: wantNgl,
+            flashAttention: wantFa,
+            kvCacheQuant: wantKv,
+            autoDetectMmproj: wantMmproj,
+          },
         );
       }
       return warmGguf.provider;
@@ -3733,6 +3781,204 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             : String(body.code ?? "");
         const result = validateOpenUiProgram(source);
         sendJson(res, 200, { ...result, code: source });
+        return;
+      }
+
+      /* ── Repomix Local & Remote Repository Packer (Structural --compress + Token Counts) ── */
+      if (req.method === "POST" && url.pathname === "/api/repo/pack") {
+        const body = await readJsonBody<{
+          subpath?: string;
+          remoteRepo?: string;
+          branch?: string;
+          format?: RepoPackFormat;
+          compress?: boolean;
+          include?: string[];
+          ignore?: string[];
+          maxTokens?: number;
+          saveToFile?: string;
+        }>(req);
+        try {
+          const result = body.remoteRepo?.trim()
+            ? await packRemoteRepo({
+                repo: body.remoteRepo.trim(),
+                branch: body.branch?.trim() || undefined,
+                subpath: body.subpath?.trim() || undefined,
+                format: body.format ?? "xml",
+                compress: body.compress !== false,
+                include: Array.isArray(body.include) ? body.include : undefined,
+                ignore: Array.isArray(body.ignore) ? body.ignore : undefined,
+                maxTokens: typeof body.maxTokens === "number" ? body.maxTokens : 80_000,
+              })
+            : await packRepo({
+                rootDir: workspaceDir,
+                subpath: body.subpath?.trim() || undefined,
+                format: body.format ?? "xml",
+                compress: body.compress !== false,
+                include: Array.isArray(body.include) ? body.include : undefined,
+                ignore: Array.isArray(body.ignore) ? body.ignore : undefined,
+                maxTokens: typeof body.maxTokens === "number" ? body.maxTokens : 80_000,
+                saveToFile: body.saveToFile?.trim() || undefined,
+              });
+          sendJson(res, 200, { ok: true, ...result });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      /* ── Managed llama.cpp Runtime Status, Power-Flag Config & 1-Click Installer ── */
+      if (req.method === "GET" && url.pathname === "/api/llamacpp/status") {
+        const [status, config] = await Promise.all([getLlamaCppRuntimeStatus(), loadLlamaCppConfig()]);
+        sendJson(res, 200, { ok: true, status, config });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/llamacpp/config") {
+        const config = await loadLlamaCppConfig();
+        sendJson(res, 200, { ok: true, config });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/llamacpp/config") {
+        const body = await readJsonBody<Partial<LlamaCppRuntimeConfig>>(req);
+        const config = await saveLlamaCppConfig(body);
+        unloadWarmGguf();
+        sendJson(res, 200, { ok: true, config });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/llamacpp/install") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const writeSse = (payload: unknown) => {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        };
+        try {
+          const status = await installLlamaCppRuntime({
+            onProgress: (p) => writeSse(p),
+          });
+          unloadWarmGguf();
+          writeSse({ stage: "done", ok: true, status, message: `llama.cpp ready (${status.version || "latest"})` });
+        } catch (err) {
+          writeSse({ stage: "error", ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        res.end();
+        return;
+      }
+
+      /* ── Built-in FFmpeg & FFprobe Status + 1-Click Installer ── */
+      if (req.method === "GET" && url.pathname === "/api/ffmpeg/status") {
+        const status = await getFfmpegRuntimeStatus();
+        sendJson(res, 200, { ok: true, status });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/ffmpeg/install") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const writeSse = (payload: unknown) => {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        };
+        try {
+          await installFfmpegRuntime({ onProgress: (p) => writeSse(p) });
+          const status = await getFfmpegRuntimeStatus();
+          writeSse({ stage: "done", ok: true, status, message: `FFmpeg ready (${status.ffmpegVersion || "static"})` });
+        } catch (err) {
+          writeSse({ stage: "error", ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        res.end();
+        return;
+      }
+
+      /* ── Typst Typesetter (SVG / PDF / PNG) + 1-Click Managed Installer ── */
+      if (req.method === "GET" && url.pathname === "/api/typst/status") {
+        const status = await getTypstRuntimeStatus();
+        sendJson(res, 200, { ok: true, status });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/typst/install") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const writeSse = (payload: unknown) => {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        };
+        try {
+          const status = await installTypstRuntime({ onProgress: (p) => writeSse(p) });
+          writeSse({ stage: "done", ok: true, status, message: `Typst ready (${status.version || "latest"})` });
+        } catch (err) {
+          writeSse({ stage: "error", ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        res.end();
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/typst/render") {
+        const body = await readJsonBody<{
+          source?: string;
+          format?: "svg" | "pdf" | "png";
+          theme?: "dark" | "light";
+          outputPath?: string;
+        }>(req);
+        try {
+          const absOut = body.outputPath ? resolveSafePath(workspaceDir, body.outputPath) : undefined;
+          const result = await compileTypst({
+            source: String(body.source ?? ""),
+            format: body.format ?? "svg",
+            theme: body.theme === "light" ? "light" : "dark",
+            outputPath: absOut,
+            workspaceDir,
+          });
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      /* ── ShowYourWork Reproducible DAG Pipeline, Provenance & Tarball API ── */
+      if (req.method === "POST" && url.pathname === "/api/syw/init") {
+        const body = await readJsonBody<{ title?: string; engine?: "typst" | "markdown" }>(req);
+        const resInit = await initShowYourWorkProject(workspaceDir, body);
+        sendJson(res, 200, { ok: true, ...resInit });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/syw/build") {
+        const body = await readJsonBody<{ force?: boolean }>(req);
+        try {
+          const result = await runShowYourWorkBuild({ workspaceDir, force: Boolean(body.force) });
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/syw/provenance") {
+        const target = url.searchParams.get("path") || undefined;
+        const report = await verifyShowYourWorkProvenance(workspaceDir, target);
+        sendJson(res, 200, report);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/syw/tarball") {
+        const body = await readJsonBody<{ outputPath?: string }>(req);
+        try {
+          const result = await createShowYourWorkTarball(workspaceDir, body.outputPath || undefined);
+          sendJson(res, 200, { ok: true, ...result });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
         return;
       }
 
@@ -7506,7 +7752,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           : undefined;
 
         const isAutoSafeCommand = (toolName: string, args: Record<string, unknown>): boolean => {
-          if (["write_file", "edit_file", "multi_edit", "task_write", "create_artifact", "render_openui", "show_media", "memory_save"].includes(toolName)) {
+          if (["write_file", "edit_file", "multi_edit", "task_write", "create_artifact", "render_openui", "render_typst", "show_media", "ffmpeg_media", "syw_init", "syw_build", "syw_tarball", "memory_save"].includes(toolName)) {
             return true;
           }
           if (toolName === "run_shell" || toolName === "run_background") {
@@ -7959,7 +8205,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               .registerAll(createNotebookTools())
               .register(codeIntelTool)
               .register(codeReviewTool)
-              .register(createCodeSearchTool(codeIndex));
+              .register(createCodeSearchTool(codeIndex))
+              .registerAll(createRepomixTools())
+              .registerAll(createFfmpegTools())
+              .registerAll(createShowYourWorkTools())
+              .registerAll(createTypstTools());
             mcpTools = await loadConnectedMcpTools(config.mcpServers);
             if (mcpTools.length > 0) {
               tools.registerAll(mcpTools);
@@ -8019,7 +8269,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const basePrompt =
             workspaceMode === "chat"
               ? `${identityBlock}\n\nYou are LightCode⁴ in Chat Mode (no local folder edits or shell). You can search the web (\`web_search\`/\`fetch_url\`), create interactive web/SVG/diagram/code Artifacts (\`create_artifact\`), build offline interactive ECharts (\`create_chart\` or \`\`\`echarts blocks), render Mermaid diagrams (\`\`\`mermaid) and LaTeX math ($...$ / $$...$$), look up places on OpenStreetMap (\`map_places\`), generate images (\`generate_image\`), and read PDFs/DOCX/PPTX/XLSX.`
-              : `${identityBlock}\n\nYou are LightCode⁴, a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`show_media\`, \`generate_image\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.\n\n## Live Media & Interactive Previews\nWhenever you generate, render, or refer to a workspace image (.png/.jpg/.webp/.gif/.svg), video (.mp4/.webm/.mov), audio clip (.mp3/.wav), or standalone interactive HTML page, ALWAYS call \`show_media\` with its workspace path so the video player, image preview, zoom lightbox, and built-in Reveal/Save controls appear directly inline in chat. NEVER tell the user to run \`open ...\` or \`open -R ...\` shell commands to view workspace media — LightCode⁴ plays videos and displays images natively inside the chat. For MP4 videos rendered with ffmpeg/Remotion/Python, encode with H.264 (\`-vcodec libx264 -pix_fmt yuv420p\`) + AAC + \`-movflags +faststart\` so playback works smoothly in macOS WKWebView and browsers.\n\n## Live Session Tasks Protocol\nWhen a job has 3+ steps, call \`task_write\` upfront with a clear checklist. ALWAYS mark the step you are starting as \`in_progress\` BEFORE executing it, and mark each step \`completed\` IMMEDIATELY after finishing it (never wait until the end to check off completed steps).${
+              : `${identityBlock}\n\nYou are LightCode⁴, a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`pack_repo\`, \`pack_remote_repo\`, \`ffmpeg_media\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`show_media\`, \`generate_image\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, \`render_openui\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.\n\n## Live Media, Built-in FFmpeg & Interactive Previews\nLightCode⁴ ships built-in \`ffmpeg\` and \`ffprobe\` wired automatically onto \`PATH\`, \`FFMPEG_PATH\`, and \`FFPROBE_PATH\` for every shell command, script, and skill — plus the first-class \`ffmpeg_media\` tool (\`probe\`, \`transcode\`, \`thumbnail\`, \`trim\`, \`gif\`, \`extract_audio\`, \`concat\`, \`custom\`). Whenever you generate, render, or refer to a workspace image (.png/.jpg/.webp/.gif/.svg), video (.mp4/.webm/.mov), audio clip (.mp3/.wav), or standalone interactive HTML page, ALWAYS call \`show_media\` with its workspace path so the video player, image preview, zoom lightbox, and built-in Reveal/Save controls appear directly inline in chat. NEVER tell the user to run \`open ...\` or \`open -R ...\` shell commands to view workspace media — LightCode⁴ plays videos and displays images natively inside the chat. For MP4 videos rendered with ffmpeg/Remotion/Python, encode with H.264 (\`-vcodec libx264 -pix_fmt yuv420p\`) + AAC + \`-movflags +faststart\` so playback works smoothly in macOS WKWebView and browsers.\n\n## Live Session Tasks Protocol\nWhen a job has 3+ steps, call \`task_write\` upfront with a clear checklist. ALWAYS mark the step you are starting as \`in_progress\` BEFORE executing it, and mark each step \`completed\` IMMEDIATELY after finishing it (never wait until the end to check off completed steps).${
             initialSessionTasks.length > 0
               ? `\nCurrent persisted tasks for this session:\n${initialSessionTasks
                   .map((t) => `- [${t.status === "completed" ? "x" : t.status === "in_progress" ? "/" : " "}] ${t.title}`)
@@ -8097,6 +8347,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             new AgentHarness({
               provider: runProv,
               model: runModel || undefined,
+              toolOutputCompression:
+                body.responseStyle === "caveman" || body.responseStyle === "ultracave" ? "aggressive" : "auto",
               temperature:
                 typeof body.temperature === "number" && Number.isFinite(body.temperature)
                   ? Math.max(0, Math.min(1.5, body.temperature))

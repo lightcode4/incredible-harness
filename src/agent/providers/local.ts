@@ -13,6 +13,12 @@ import type {
   ToolCall,
 } from "../types.ts";
 import { OpenAIProvider } from "./openai.ts";
+import {
+  buildLlamaServerArgs,
+  findCompanionMmproj,
+  resolveLlamaServerBinary,
+  type LlamaKvCacheQuant,
+} from "./llamacpp-runtime.ts";
 
 export interface LocalModelEntry {
   id: string;
@@ -499,12 +505,20 @@ export class OllamaProvider implements LLMProvider {
 export interface LocalGgufProviderOptions {
   /** Absolute or relative path to a downloaded `.gguf` model file. */
   modelPath: string;
-  /** Path to `llama-server` binary (default: "llama-server"). */
+  /** Path to `llama-server` binary (default: auto-resolved from managed ~/.lightcode4/bin or PATH). */
   serverBinary?: string;
   /** Context window size passed via `-c` (default: 8192). */
   contextSize?: number;
   /** Number of GPU layers `-ngl` (default: 99 for Apple Silicon / CUDA offload). */
   gpuLayers?: number;
+  /** Enable Flash Attention (`--flash-attn on`, default: true when supported). */
+  flashAttention?: boolean;
+  /** KV cache quantization (`f16` | `q8_0` | `q4_0`; default: `f16` unless specified). */
+  kvCacheQuant?: LlamaKvCacheQuant;
+  /** Optional explicit multimodal projector `.gguf` path (`--mmproj`). */
+  mmprojPath?: string;
+  /** Automatically pair sibling `*mmproj*.gguf` in the same folder when `mmprojPath` is unset (default: true). */
+  autoDetectMmproj?: boolean;
   /** Startup readiness timeout in ms (default: 30000). */
   startupTimeoutMs?: number;
   /** Extra CLI flags passed to `llama-server`. */
@@ -561,36 +575,25 @@ export class LocalGgufProvider implements LLMProvider {
         throw new Error(`GGUF model file not found: ${this.modelPath}`);
       });
 
-      let binary = this.options.serverBinary ?? "llama-server";
-      if (!this.options.serverBinary) {
-        for (const candidate of ["/opt/homebrew/bin/llama-server", "/usr/local/bin/llama-server"]) {
-          try {
-            await access(candidate);
-            binary = candidate;
-            break;
-          } catch {
-            // Try next candidate
-          }
-        }
-      }
+      const resolvedBin = await resolveLlamaServerBinary(this.options.serverBinary);
+      const binary = resolvedBin.binaryPath ?? this.options.serverBinary ?? "llama-server";
+      const mmprojPath =
+        this.options.mmprojPath ??
+        (this.options.autoDetectMmproj !== false ? await findCompanionMmproj(this.modelPath) : null);
 
       const launchWithGpuLayers = async (gpuLayers: number): Promise<string> => {
         const port = await getFreePort();
-        const args = [
-          "-m",
-          this.modelPath,
-          "--host",
-          "127.0.0.1",
-          "--port",
-          String(port),
-          "-c",
-          String(this.options.contextSize ?? 8192),
-          "-ngl",
-          String(gpuLayers),
-          ...(gpuLayers === 0 ? ["--device", "none"] : []),
-          "--jinja",
-          ...(this.options.extraArgs ?? []),
-        ];
+        const args = buildLlamaServerArgs({
+          modelPath: this.modelPath,
+          port,
+          host: "127.0.0.1",
+          contextSize: this.options.contextSize ?? 8192,
+          gpuLayers,
+          flashAttention: this.options.flashAttention,
+          kvCacheQuant: this.options.kvCacheQuant,
+          mmprojPath,
+          extraArgs: this.options.extraArgs,
+        });
 
         this.proc = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
         let stderrLog = "";
@@ -604,7 +607,7 @@ export class LocalGgufProvider implements LLMProvider {
         while (Date.now() < deadline) {
           if (this.proc.exitCode !== null) {
             throw new Error(
-              `${binary} exited early (code ${this.proc.exitCode}). Make sure llama.cpp is installed (brew install llama.cpp).\n${stderrLog}`,
+              `${binary} exited early (code ${this.proc.exitCode}). Install llama.cpp in Models -> llama.cpp Runtime (1-click) or via brew install llama.cpp.\n${stderrLog}`,
             );
           }
           try {

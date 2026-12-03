@@ -115,6 +115,133 @@ Use this workflow when explaining or creating LightCode⁴ customizations.
     },
   },
   {
+    name: "caveman-commit",
+    slug: "caveman-commit",
+    title: "Caveman Commit (Terse Conventional Commits)",
+    category: "dev",
+    description:
+      "Writes ultra-concise, zero-fluff Conventional Commit messages from git diff (`type(scope): subject`, <=72 chars). Use when committing changes or generating commit messages.",
+    body: `# Caveman Commit Rules
+1. Inspect \`git diff --staged\` (or \`git diff\`).
+2. Emit \`type(scope): imperative subject\` (<= 72 chars, no trailing period, no filler).
+3. Valid types: \`feat\`, \`fix\`, \`refactor\`, \`perf\`, \`docs\`, \`test\`, \`build\`, \`chore\`.
+4. Add <= 3 telegraphic body bullets ONLY when why/breaking change is non-obvious. Never narrate obvious diff lines.`,
+    references: {
+      "commit-format.md": `# Caveman Conventional Commit Quick Reference
+- Header: \`type(scope): imperative subject\` (<=72 chars, no trailing period)
+- Types: \`feat\`, \`fix\`, \`refactor\`, \`perf\`, \`docs\`, \`test\`, \`build\`, \`chore\`
+- Breaking change: \`type(scope)!: subject\` + \`BREAKING CHANGE: ...\``,
+    },
+  },
+  {
+    name: "caveman-review",
+    slug: "caveman-review",
+    title: "Caveman PR & Diff Review",
+    category: "dev",
+    description:
+      "Line-scoped, high-signal code review stripping pleasantries: emits exact `file:line [P0/P1/P2] issue -> fix` entries only for real bugs, security flaws, or regressions. Use when reviewing pull requests, diffs, or code changes tersely.",
+    body: `# Caveman Code Review Protocol
+1. Skip praise, summaries, and style nitpicks.
+2. Output strictly: \`path:line [P0|P1|P2] defect -> concrete fix\`.
+3. Auto-Clarity: expand to full clear prose for P0 security vulnerabilities or data-loss risks.
+4. If no actionable defects exist, reply simply: \`LGTM — no P0/P1 defects found.\``,
+    references: {
+      "severity-rubric.md": `# Caveman Review Severity Rubric
+- \`P0\`: Security vulnerability, data loss, crash, broken auth (Auto-Clarity: full prose required)
+- \`P1\`: Logic bug, race condition, broken edge case, significant perf regression
+- \`P2\`: Maintainability trap or missing error handling`,
+    },
+  },
+  {
+    name: "repomix-pack",
+    slug: "repomix-pack",
+    title: "Repomix Codebase Packing & Compression",
+    category: "dev",
+    description:
+      "Packs local folders or remote GitHub repos into a token-counted, secret-redacted XML/Markdown snapshot with structural --compress (~65% fewer tokens) using pack_repo and pack_remote_repo. Use when packing a codebase, studying a remote GitHub repo, or summarizing architecture.",
+    body: `# Repomix Packing Workflow
+1. Call \`pack_repo\` with \`compress: true\` to get an entire architecture map (imports, types, interfaces, function signatures) without burning context on function bodies.
+2. Call \`pack_remote_repo\` with \`repo: "owner/repo"\` to study external GitHub repositories quickly.
+3. Pass \`saveToFile: ".harness/repo-pack.xml"\` when the user wants a shareable single-file bundle.`,
+    references: {
+      "repomix-options.md": `# Repomix Tool & API Options
+- Local tool: \`pack_repo({ subpath?, format?: "xml"|"markdown"|"json", compress?: true, include?, ignore?, maxTokens?, saveToFile? })\`
+- Remote tool: \`pack_remote_repo({ repo: "owner/repo", branch?, subpath?, compress?: true })\`
+- HTTP API: \`POST /api/repo/pack\` & Slash Command: \`/pack [subpath|owner/repo]\``,
+    },
+  },
+  {
+    name: "ffmpeg-media-pipeline",
+    slug: "ffmpeg-media-pipeline",
+    title: "Built-in FFmpeg & FFprobe Video/Audio Pipeline",
+    category: "creative",
+    description:
+      "Processes video, audio, thumbnails, GIFs, trimming, concatenation, and codec probing using LightCode4's built-in FFmpeg & FFprobe runtime (automatically on PATH and FFMPEG_PATH/FFPROBE_PATH for all tools and skills). Use when editing, transcoding, inspecting, or generating video/audio files.",
+    body: `# Built-in FFmpeg & FFprobe Workflow
+1. LightCode⁴ ships built-in static \`ffmpeg\` and \`ffprobe\` wired automatically into \`PATH\`, \`FFMPEG_PATH\`, and \`FFPROBE_PATH\` for every shell command, Python/Node script, Remotion render, and skill.
+2. Prefer the first-class \`ffmpeg_media\` tool (\`probe\`, \`transcode\`, \`thumbnail\`, \`trim\`, \`gif\`, \`extract_audio\`, \`concat\`, \`custom\`) — it enforces workspace safety, outputs web-playable H.264 (\`yuv420p\`) + AAC + \`-movflags +faststart\`, and automatically displays generated media inline in chat.
+3. For custom multi-stage pipelines in \`run_shell\`, call \`ffmpeg\` / \`ffprobe\` directly (already on \`PATH\`) and then call \`show_media\` with the output path.`,
+    references: {
+      "ffmpeg-actions.md": `# ffmpeg_media Actions
+- \`probe\`: inspect streams/codecs/duration/fps via ffprobe JSON
+- \`transcode\`: encode web-safe H.264 yuv420p + AAC + faststart MP4
+- \`thumbnail\`: extract crisp JPG/PNG frame at \`atSec\`
+- \`trim\`: cut clip with \`start\` & \`duration\`
+- \`gif\`: 2-pass Lanczos palettegen/paletteuse animated GIF
+- \`extract_audio\`: extract MP3/WAV/M4A soundtrack
+- \`concat\`: join multiple clips cleanly
+- \`custom\`: run arbitrary ffmpeg args with \`{input}\` / \`{output}\` placeholders`,
+    },
+  },
+  {
+    name: "showyourwork-reproducible",
+    slug: "showyourwork-reproducible",
+    title: "ShowYourWork Reproducible DAG Pipelines & Provenance",
+    category: "dev",
+    description:
+      "Builds reproducible research papers, benchmarks, and data/media pipelines with showyourwork.yml DAG caching, cryptographic SHA-256 provenance verification, Mermaid DAG graphs, and self-contained .tar.gz archives. Use when building reproducible reports, verifiable benchmarks, or showyourwork pipelines.",
+    body: `# ShowYourWork Reproducible Pipeline Workflow
+1. Call \`syw_init\` to scaffold \`showyourwork.yml\`, \`src/data/\`, \`src/scripts/\`, and a Typst or Markdown report.
+2. Define declarative DAG rules (\`id\`, \`script\` or \`command\`, \`inputs\`, \`outputs\`, \`cache: true\`) in \`showyourwork.yml\`.
+3. Run \`syw_build\` — unchanged steps hit SHA-256 cache automatically, dirty steps rebuild in topological order, and \`.harness/provenance.json\` stamps every output with its Git commit, script hash, and input hashes.
+4. Call \`syw_provenance\` anytime to verify outputs are \`verified\` (not \`stale\` or \`missing\`), and \`syw_tarball\` to export a reproducible \`.tar.gz\` bundle.`,
+    references: {
+      "showyourwork-yml.md": `# showyourwork.yml Reference
+\`\`\`yaml
+version: "1"
+title: "My Reproducible Report"
+engine: "typst" # or "markdown"
+manuscript: "src/report.typ"
+rules:
+  - id: build_figures
+    name: Generate figures
+    script: src/scripts/build_summary.mjs
+    inputs: [src/data/metrics.json]
+    outputs: [src/figures/latency.svg]
+    cache: true
+\`\`\``,
+    },
+  },
+  {
+    name: "typst-typesetting",
+    slug: "typst-typesetting",
+    title: "Typst Publication-Grade Typesetting (SVG & PDF)",
+    category: "creative",
+    description:
+      "Compiles Typst markup and .typ documents into crisp vector SVG diagrams, academic equations, tables, and multi-page publication PDFs using fenced ```typst blocks or render_typst. Use when typesetting papers, mathematical formulas, technical PDFs, or vector diagrams.",
+    body: `# Typst Typesetting Workflow
+1. For inline typeset diagrams, equations, or structured academic layouts in chat, emit a fenced \`\`\`typst block — LightCode⁴ compiles it to theme-aware vector SVG inline.
+2. For full multi-page PDF reports or saved SVG/PNG figures, call \`render_typst\` with \`source\` or \`inputPath\` and \`outputPath\` (e.g. \`reports/paper.pdf\`).
+3. Combine with \`syw_build\` (\`engine: "typst"\`) for fully reproducible PDF papers with cryptographic provenance.`,
+    references: {
+      "typst-quickref.md": `# Typst Syntax Quick Reference
+- Headings: \`= Title\`, \`== Section\`
+- Math: \`$ E = m c^2 $\` (display), \`$x^2 + y^2 = r^2$\` (inline)
+- Tables: \`#table(columns: 3, [*Col A*], [*Col B*], [*Col C*], [1], [2], [3])\`
+- Figures: \`#figure(image("figures/chart.svg", width: 90%), caption: [...])\``,
+    },
+  },
+  {
     name: "migrate-agent-settings",
     slug: "migrate-agent-settings",
     title: "Migrate Agent Settings into LightCode⁴",

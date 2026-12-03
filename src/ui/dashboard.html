@@ -1371,8 +1371,8 @@
     align-items: center;
     justify-content: space-between;
     margin-top: 8px;
-    gap: 8px;
-    flex-wrap: nowrap;
+    gap: 6px 8px;
+    flex-wrap: wrap;
   }
   .comp-left, .comp-right {
     display: flex;
@@ -2219,6 +2219,76 @@
     color: var(--accent);
     background: color-mix(in srgb, var(--accent) 11%, transparent);
   }
+  .typst-box {
+    max-width: 100%;
+    margin: 12px 0;
+    border-radius: 12px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--text) 3.5%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  }
+  .typst-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 12px 2px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-3);
+  }
+  .typst-svg-pages {
+    padding: 8px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-x: auto;
+  }
+  .typst-svg-pages svg {
+    max-width: 100%;
+    height: auto;
+    display: block;
+  }
+  .typst-raw {
+    display: none;
+    margin: 0;
+    padding: 8px 13px 12px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+    border-top: 1px solid color-mix(in srgb, var(--border) 42%, transparent);
+  }
+  .typst-box.show-code .typst-svg-pages { display: none; }
+  .typst-box.show-code .typst-raw { display: block; }
+  .typst-fallback-note {
+    padding: 4px 12px 9px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-3);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .plan-review-card {
+    margin-top: 10px;
+    padding: 10px 13px;
+    border-radius: 11px;
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+    background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .plan-review-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .plan-review-title { font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .plan-review-sub { font-size: 11.5px; color: var(--text-3); }
+  .plan-review-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .prose table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 
   details.step {
@@ -5652,6 +5722,8 @@
                           <select class="inp" id="responseStyleSelect" style="width:100%;padding:6px 8px;font-size:12px">
                             <option value="normal">Normal</option>
                             <option value="concise">Concise</option>
+                            <option value="caveman">Caveman (terse)</option>
+                            <option value="ultracave">UltraCave (max)</option>
                             <option value="formal">Formal</option>
                             <option value="explanatory">Explanatory</option>
                             <option value="bullets">Bullets</option>
@@ -5774,6 +5846,7 @@
                 <button class="btn" id="newFileBtn" style="padding:4px 8px" title="Create a new file in workspace">+ New</button>
                 <button class="btn" id="ragBtn" style="padding:4px 8px">RAG</button>
                 <button class="btn" id="idxBtn" style="padding:4px 8px">Idx</button>
+                <button class="btn" id="packRepoBtn" style="padding:4px 8px" title="Pack codebase with Repomix structural --compress">Pack</button>
               </div>
               <div id="ragStat" style="padding:4px 10px;font-family:var(--mono);font-size:10.5px;color:var(--text-3);border-bottom:1px solid var(--border)">Click any file to edit directly (⌘S to save)</div>
               <div id="fileTree" style="flex:1;overflow-y:auto;padding:6px"></div>
@@ -6144,6 +6217,55 @@
             <div class="lm-health-strip" id="lmHealthStrip"></div>
             <div class="lm-disk-bar" id="lmDiskRamBar">
               <span>Scanning local disk &amp; memory…</span>
+            </div>
+
+            <!-- Managed llama.cpp Runtime & Power Flags Card -->
+            <div class="lm-routing-card" id="llamaCppRuntimeCard" style="margin-bottom:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                <div>
+                  <div style="font-size:12.5px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:8px">
+                    <span>llama.cpp Local GGUF Runtime</span>
+                    <span id="llamaCppStatusTag" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">checking…</span>
+                  </div>
+                  <div id="llamaCppStatusSub" style="font-size:11px;color:var(--text-3);margin-top:2px">1-click managed <code>llama-server</code> with Metal/Vulkan GPU offload, Flash Attention, KV-cache quant &amp; vision <code>mmproj</code>.</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <button type="button" class="btn primary" id="llamaCppInstallBtn" style="padding:5px 11px;font-size:11.5px" onclick="installLlamaCppFromUi()">Install llama.cpp</button>
+                </div>
+              </div>
+              <div id="llamaCppInstallProgress" style="display:none;margin-top:8px;font-family:var(--mono);font-size:11px;color:var(--accent)"></div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+                <label style="display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--text-2)">
+                  <span>GPU Layers (<code>-ngl</code>)</span>
+                  <input class="inp" id="llamaCfgNgl" type="number" min="0" max="999" value="99" style="padding:5px 8px;font-size:12px" onchange="saveLlamaCppRuntimeConfig()" />
+                </label>
+                <label style="display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--text-2)">
+                  <span>Context (<code>-c</code>)</span>
+                  <select class="inp" id="llamaCfgCtx" style="padding:5px 8px;font-size:12px" onchange="saveLlamaCppRuntimeConfig()">
+                    <option value="4096">4,096</option>
+                    <option value="8192" selected>8,192</option>
+                    <option value="16384">16,384</option>
+                    <option value="32768">32,768</option>
+                    <option value="65536">65,536</option>
+                  </select>
+                </label>
+                <label style="display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--text-2)">
+                  <span>KV Cache Quant</span>
+                  <select class="inp" id="llamaCfgKv" style="padding:5px 8px;font-size:12px" onchange="saveLlamaCppRuntimeConfig()">
+                    <option value="f16">FP16 (full)</option>
+                    <option value="q8_0" selected>Q8_0 (2× smaller)</option>
+                    <option value="q4_0">Q4_0 (4× smaller)</option>
+                  </select>
+                </label>
+                <div style="display:flex;flex-direction:column;justify-content:center;gap:5px;font-size:11.5px;color:var(--text-2);padding-top:8px">
+                  <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+                    <input type="checkbox" id="llamaCfgFa" checked style="accent-color:var(--accent)" onchange="saveLlamaCppRuntimeConfig()" /> Flash Attention (<code>-fa</code>)
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+                    <input type="checkbox" id="llamaCfgMmproj" checked style="accent-color:var(--accent)" onchange="saveLlamaCppRuntimeConfig()" /> Auto-pair vision <code>mmproj</code>
+                  </label>
+                </div>
+              </div>
             </div>
 
             <!-- Routing & Fallback Card -->
@@ -10746,6 +10868,14 @@ function formatToolStepLabel(status, toolName, args) {
   }
   if (n === "show_media") return (running ? "Loading media " : failed ? "Failed to display " : "Displayed ") + (f || "media");
   if (n === "render_openui") return running ? "Rendering OpenUI…" : failed ? "OpenUI render failed" : "Rendered OpenUI";
+  if (n === "pack_repo") return running ? "Packing codebase…" : failed ? "Repo pack failed" : "Packed codebase";
+  if (n === "pack_remote_repo") return (running ? "Packing " : failed ? "Failed packing " : "Packed ") + clip(a.repo || "remote repo", 36);
+  if (n === "ffmpeg_media") return (running ? "FFmpeg " : failed ? "FFmpeg failed: " : "FFmpeg ") + String(a.action || "media");
+  if (n === "render_typst") return running ? "Typesetting Typst…" : failed ? "Typst render failed" : "Typeset Typst";
+  if (n === "syw_init") return running ? "Scaffolding ShowYourWork…" : failed ? "ShowYourWork init failed" : "Scaffolded ShowYourWork";
+  if (n === "syw_build") return running ? "Running ShowYourWork DAG…" : failed ? "ShowYourWork build failed" : "Built ShowYourWork DAG";
+  if (n === "syw_provenance") return running ? "Verifying provenance…" : failed ? "Provenance check failed" : "Verified provenance";
+  if (n === "syw_tarball") return running ? "Packaging reproducible archive…" : failed ? "Tarball failed" : "Packaged ShowYourWork archive";
   if (n === "generate_image") return running ? "Generating image…" : failed ? "Image generation failed" : "Generated image";
   if (n === "spawn_subagent") return running ? "Running subagent" : failed ? "Subagent failed" : "Subagent finished";
   if (n.startsWith("browser_")) return (running ? "Browser: " : failed ? "Browser error: " : "Browser: ") + n.slice(8).replaceAll("_", " ");
@@ -11165,6 +11295,22 @@ function renderMd(md, opts) {
         html += '<div class="echarts-box" data-echarts="' + esc(encodeURIComponent(c.code)) + '"></div>';
         continue;
       }
+      if (langLow === "typst") {
+        html +=
+          '<div class="typst-box" data-typst="' + esc(encodeURIComponent(c.code)) + '">' +
+            '<div class="typst-hdr">' +
+              '<span>Typst</span>' +
+              '<div style="display:flex;gap:4px">' +
+                '<button type="button" class="code-btn" onclick="exportTypstPdf(this)">PDF</button>' +
+                '<button type="button" class="code-btn" onclick="toggleTypstCode(this)">Code</button>' +
+                '<button type="button" class="code-btn" onclick="copyTypstCode(this)">Copy</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="typst-svg-pages"><div style="font-family:var(--mono);font-size:11px;color:var(--text-3)">Typesetting…</div></div>' +
+            '<pre class="typst-raw">' + esc(c.code) + '</pre>' +
+          '</div>';
+        continue;
+      }
       const live = ["html", "svg", "xml"].includes(langLow);
       html += '<div class="code-block"><div class="code-hdr"><span>' + esc(c.lang) + '</span><div style="display:flex;gap:5px">' +
         (live ? '<button class="code-btn" onclick="openCodePreview(this,' + jarg(c.lang) + ')">Artifact</button>' : '') +
@@ -11210,6 +11356,138 @@ function postRenderRichBlocks(root) {
       }
     });
   }
+  // Render Typst blocks into crisp theme-aware vector SVGs (with graceful code fallback)
+  root.querySelectorAll(".typst-box[data-typst]:not([data-rendered])").forEach(async (box) => {
+    box.setAttribute("data-rendered", "1");
+    const source = decodeURIComponent(box.getAttribute("data-typst") || "");
+    const pagesEl = box.querySelector(".typst-svg-pages");
+    const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    try {
+      const r = await fetch("/api/typst/render", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source, format: "svg", theme }),
+      }).then(x => x.json());
+      if (r && r.ok && Array.isArray(r.svgs) && r.svgs.length > 0 && pagesEl) {
+        pagesEl.innerHTML = r.svgs.join("");
+      } else {
+        box.classList.add("show-code");
+        const note = document.createElement("div");
+        note.className = "typst-fallback-note";
+        note.innerHTML =
+          '<span>' + esc(r?.missingBinary ? "Typst runtime not installed — showing source." : ("Typst fallback: " + String(r?.error || "compile error").slice(0, 140))) + '</span>' +
+          (r?.missingBinary ? '<button type="button" class="code-btn" style="color:var(--accent)" onclick="installTypstFromInline(this)">Install Typst (1-click)</button>' : '');
+        box.appendChild(note);
+      }
+    } catch {
+      box.classList.add("show-code");
+    }
+  });
+}
+
+window.toggleTypstCode = (btn) => {
+  const box = btn?.closest(".typst-box");
+  if (!box) return;
+  const showing = box.classList.toggle("show-code");
+  btn.textContent = showing ? "Preview" : "Code";
+};
+
+window.copyTypstCode = (btn) => {
+  const box = btn?.closest(".typst-box");
+  if (!box) return;
+  navigator.clipboard?.writeText(decodeURIComponent(box.getAttribute("data-typst") || ""));
+  btn.textContent = "Copied";
+  setTimeout(() => { btn.textContent = "Copy"; }, 1000);
+};
+
+window.exportTypstPdf = async (btn) => {
+  const box = btn?.closest(".typst-box");
+  if (!box) return;
+  const source = decodeURIComponent(box.getAttribute("data-typst") || "");
+  const outName = ".harness/typst-" + Date.now() + ".pdf";
+  const orig = btn.textContent;
+  btn.textContent = "Building…";
+  try {
+    const r = await fetch("/api/typst/render", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source, format: "pdf", outputPath: outName }),
+    }).then(x => x.json());
+    if (r && r.ok) {
+      btn.textContent = "Saved PDF";
+      window.open("/api/media?path=" + encodeURIComponent(outName), "_blank");
+      setTimeout(() => { btn.textContent = orig; }, 1600);
+    } else {
+      alert(r?.error || "Typst PDF export failed.");
+      btn.textContent = orig;
+    }
+  } catch (err) {
+    alert(String(err));
+    btn.textContent = orig;
+  }
+};
+
+window.installTypstFromInline = async (btn) => {
+  btn.disabled = true;
+  btn.textContent = "Installing Typst…";
+  try {
+    const res = await fetch("/api/typst/install", { method: "POST" });
+    const reader = res.body?.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    while (reader) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split("\n\n");
+      buf = parts.pop() || "";
+      for (const p of parts) {
+        if (!p.startsWith("data: ")) continue;
+        const ev = JSON.parse(p.slice(6));
+        if (ev.message) btn.textContent = ev.message;
+      }
+    }
+    const box = btn.closest(".typst-box");
+    if (box) {
+      box.removeAttribute("data-rendered");
+      box.classList.remove("show-code");
+      box.querySelector(".typst-fallback-note")?.remove();
+      postRenderRichBlocks(box.parentElement);
+    }
+  } catch (err) {
+    btn.textContent = "Install failed";
+    btn.disabled = false;
+  }
+};
+
+function buildPlanReviewCard() {
+  const card = document.createElement("div");
+  card.className = "plan-review-card";
+  card.innerHTML =
+    '<div class="plan-review-meta">' +
+      '<span class="plan-review-title">Plan Ready for Review</span>' +
+      '<span class="plan-review-sub">Approve to switch out of read-only Plan Mode and execute step by step.</span>' +
+    '</div>' +
+    '<div class="plan-review-acts">' +
+      '<button type="button" class="btn primary" data-pact="approve" style="padding:5px 12px;font-size:12px">Approve &amp; Execute</button>' +
+      '<button type="button" class="btn" data-pact="revise" style="padding:5px 10px;font-size:12px">Revise</button>' +
+      '<button type="button" class="code-btn" data-pact="dismiss">Dismiss</button>' +
+    '</div>';
+  card.querySelector('[data-pact="approve"]').onclick = () => {
+    const modeEl = document.getElementById("approvalMode");
+    if (modeEl && modeEl.value === "plan") modeEl.value = "ask";
+    card.remove();
+    sendPrompt("Plan approved — execute it step by step and verify each change.", "ask");
+  };
+  card.querySelector('[data-pact="revise"]').onclick = () => {
+    const inp = document.getElementById("promptInput");
+    if (inp) {
+      inp.value = "Revise the plan: ";
+      inp.focus();
+    }
+  };
+  card.querySelector('[data-pact="dismiss"]').onclick = () => card.remove();
+  return card;
 }
 
 /* Reply Footer Actions: Copy, Retry, Read Aloud (TTS), Timestamp */
@@ -13635,6 +13913,68 @@ async function handleSlashCommand(raw) {
       : "Use `graphify_graph` (`action: 'build'` if needed, then `action: 'god_nodes'`) to map this codebase's knowledge graph and summarize the key architectural hubs.");
     return true;
   }
+  if (cmd === "/caveman") {
+    const sel = document.getElementById("responseStyleSelect");
+    const sub = arg.trim().toLowerCase();
+    const targetStyle = sub === "off" || sub === "normal" ? "normal" : (sub === "ultra" || sub === "ultracave" ? "ultracave" : "caveman");
+    if (sel) {
+      sel.value = targetStyle;
+      sel.dispatchEvent(new Event("change"));
+    }
+    tab.messages.push({
+      role: "assistant",
+      content: targetStyle === "normal"
+        ? "**Caveman mode off.** Restored normal response style and standard tool output compression."
+        : "**" + (targetStyle === "ultracave" ? "UltraCave" : "Caveman") + " mode active.** Terse replies + aggressive recoverable tool-output compression enabled (Auto-Clarity remains active for security/destructive prompts).",
+    });
+    renderActiveThread();
+    return true;
+  }
+  if (cmd === "/pack") {
+    await window.runRepomixPackUi(arg.trim());
+    return true;
+  }
+  if (cmd === "/syw") {
+    const sub = (arg.trim().split(/\s+/)[0] || "build").toLowerCase();
+    if (sub === "init") {
+      const r = await fetch("/api/syw/init", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ engine: arg.includes("typst") ? "typst" : "markdown" }),
+      }).then(x => x.json());
+      tab.messages.push({ role: "assistant", content: "**ShowYourWork initialized** (`" + esc(r.configPath || "showyourwork.yml") + "`). Created: `" + (r.files || []).join("`, `") + "`.\n\nRun `/syw build` to execute the DAG and stamp provenance." });
+      renderActiveThread();
+      return true;
+    }
+    if (sub === "provenance" || sub === "verify") {
+      const r = await fetch("/api/syw/provenance").then(x => x.json());
+      const lines = (r.items || []).map(it => "- `" + it.output + "` — **" + it.status + "** (" + it.reason + ")");
+      tab.messages.push({ role: "assistant", content: "**ShowYourWork Provenance:** " + (r.verifiedCount || 0) + " verified, " + (r.staleCount || 0) + " stale, " + (r.missingCount || 0) + " missing.\n\n" + (lines.join("\n") || "No provenance manifest yet. Run `/syw build`.") });
+      renderActiveThread();
+      return true;
+    }
+    if (sub === "tarball") {
+      const r = await fetch("/api/syw/tarball", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(x => x.json());
+      tab.messages.push({ role: "assistant", content: r.ok ? ("Packaged ShowYourWork reproducible archive: `" + r.path + "` (" + Math.round((r.sizeBytes || 0) / 1024) + " KB).") : ("Tarball failed: " + (r.error || "error")) });
+      renderActiveThread();
+      return true;
+    }
+    const r = await fetch("/api/syw/build", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force: arg.includes("--force") }),
+    }).then(x => x.json());
+    if (!r.ok) {
+      tab.messages.push({ role: "assistant", content: "**ShowYourWork build failed:** " + (r.error || "Check showyourwork.yml") });
+    } else {
+      tab.messages.push({
+        role: "assistant",
+        content: "**ShowYourWork Build Succeeded** — " + (r.title || "Report") + " (" + r.executedCount + " rebuilt, " + r.cachedCount + " cached" + (r.gitCommit ? (" · commit `" + r.gitCommit + "`") : "") + ")\n\n```mermaid\n" + (r.mermaidDag || "") + "\n```",
+      });
+    }
+    renderActiveThread();
+    return true;
+  }
   if (cmd === "/compact") {
     await document.getElementById("compactBtn").click();
     tab.messages.push({ role: "assistant", content: "Compacted conversation context. Open **Inspector** to view updated token usage." });
@@ -14258,6 +14598,9 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
           if (proseEl) postRenderRichBlocks(proseEl);
           if (agentMsg.content.trim() || agentMsg.checkpointId || agentMsg.turnTrail || (Array.isArray(agentMsg.media) && agentMsg.media.length > 0)) {
             ensureTurnEl();
+            if (mode === "plan" && !runHadError && agentMsg.content.trim()) {
+              turnEl.appendChild(buildPlanReviewCard());
+            }
             const actionsBar = buildReplyActionsBar(agentMsg, agentMsgIdx);
             turnEl.appendChild(actionsBar);
             if (state.autoReadoutSessions.has(tab.id) && agentMsg.content.trim()) {
@@ -17675,7 +18018,139 @@ document.getElementById("ollamaPullInput")?.addEventListener("keydown", e => {
   if (e.key === "Enter") { e.preventDefault(); pullOllamaTag(); }
 });
 
+async function loadLlamaCppRuntimeCard() {
+  try {
+    const d = await fetch("/api/llamacpp/status").then(r => r.json());
+    if (!d || !d.ok) return;
+    const st = d.status || {};
+    const cfg = d.config || {};
+    const tag = document.getElementById("llamaCppStatusTag");
+    const sub = document.getElementById("llamaCppStatusSub");
+    const btn = document.getElementById("llamaCppInstallBtn");
+    if (tag) {
+      tag.textContent = st.installed
+        ? ("ready · " + st.source + (st.version ? " · " + st.version : ""))
+        : "not installed";
+      tag.style.color = st.installed ? "var(--green)" : "var(--amber)";
+    }
+    if (sub && st.binaryPath) {
+      sub.innerHTML = 'Binary: <code>' + esc(st.binaryPath) + '</code>';
+    }
+    if (btn) {
+      btn.textContent = st.installed ? "Update llama.cpp" : "Install llama.cpp";
+    }
+    const nglEl = document.getElementById("llamaCfgNgl");
+    const ctxEl = document.getElementById("llamaCfgCtx");
+    const kvEl = document.getElementById("llamaCfgKv");
+    const faEl = document.getElementById("llamaCfgFa");
+    const mmEl = document.getElementById("llamaCfgMmproj");
+    if (nglEl && typeof cfg.gpuLayers === "number") nglEl.value = String(cfg.gpuLayers);
+    if (ctxEl && typeof cfg.contextSize === "number") ctxEl.value = String(cfg.contextSize);
+    if (kvEl && cfg.kvCacheQuant) kvEl.value = cfg.kvCacheQuant;
+    if (faEl && typeof cfg.flashAttention === "boolean") faEl.checked = cfg.flashAttention;
+    if (mmEl && typeof cfg.autoDetectMmproj === "boolean") mmEl.checked = cfg.autoDetectMmproj;
+  } catch {}
+}
+
+window.saveLlamaCppRuntimeConfig = async () => {
+  const payload = {
+    gpuLayers: Math.max(0, Number(document.getElementById("llamaCfgNgl")?.value || 99)),
+    contextSize: Math.max(1024, Number(document.getElementById("llamaCfgCtx")?.value || 8192)),
+    kvCacheQuant: document.getElementById("llamaCfgKv")?.value || "q8_0",
+    flashAttention: Boolean(document.getElementById("llamaCfgFa")?.checked),
+    autoDetectMmproj: Boolean(document.getElementById("llamaCfgMmproj")?.checked),
+  };
+  try {
+    const r = await fetch("/api/llamacpp/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).then(x => x.json());
+    const prog = document.getElementById("llamaCppInstallProgress");
+    if (prog && r.ok) {
+      prog.style.display = "block";
+      prog.style.color = "var(--green)";
+      prog.textContent = "Saved llama.cpp runtime flags (-ngl " + payload.gpuLayers + ", -c " + payload.contextSize + ", KV " + payload.kvCacheQuant + (payload.flashAttention ? ", -fa on" : "") + ").";
+      setTimeout(() => { if (prog.textContent.startsWith("Saved llama.cpp")) prog.style.display = "none"; }, 2800);
+    }
+  } catch {}
+};
+
+window.installLlamaCppFromUi = async () => {
+  const btn = document.getElementById("llamaCppInstallBtn");
+  const prog = document.getElementById("llamaCppInstallProgress");
+  if (btn) { btn.disabled = true; btn.textContent = "Installing…"; }
+  if (prog) { prog.style.display = "block"; prog.style.color = "var(--accent)"; prog.textContent = "Checking latest ggml-org/llama.cpp release…"; }
+  try {
+    const res = await fetch("/api/llamacpp/install", { method: "POST" });
+    const reader = res.body?.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    while (reader) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const chunks = buf.split("\n\n");
+      buf = chunks.pop() || "";
+      for (const part of chunks) {
+        if (!part.startsWith("data: ")) continue;
+        const ev = JSON.parse(part.slice(6));
+        if (prog) {
+          if (ev.stage === "error") {
+            prog.style.color = "var(--red)";
+            prog.textContent = "Install failed: " + (ev.error || "unknown error");
+          } else {
+            prog.style.color = ev.stage === "done" ? "var(--green)" : "var(--accent)";
+            prog.textContent = ev.message || ev.stage;
+          }
+        }
+      }
+    }
+    await loadLlamaCppRuntimeCard();
+  } catch (err) {
+    if (prog) { prog.style.color = "var(--red)"; prog.textContent = "Install failed: " + String(err); }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+
+window.runRepomixPackUi = async (argStr = "") => {
+  const statEl = document.getElementById("ragStat");
+  const isRemote = /^(https?:\/\/|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)$/.test(argStr) && !argStr.startsWith("src/") && !argStr.startsWith("./");
+  if (statEl) statEl.textContent = isRemote ? ("Packing remote repo " + argStr + "…") : "Packing workspace with Repomix --compress…";
+  try {
+    const r = await fetch("/api/repo/pack", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(isRemote
+        ? { remoteRepo: argStr, compress: true, format: "xml" }
+        : { subpath: argStr || undefined, compress: true, format: "xml", saveToFile: ".harness/repomix-pack.xml" }),
+    }).then(x => x.json());
+    if (!r.ok) {
+      if (statEl) statEl.textContent = "Pack failed: " + (r.error || "error");
+      return;
+    }
+    const summary = "Packed " + r.fileCount + " files · ~" + Number(r.totalTokensEst || 0).toLocaleString() + " tok (-" + (r.compressionRatioPct || 0) + "% compressed)";
+    if (statEl) statEl.textContent = summary;
+    showArtifact({
+      title: isRemote ? ("Repomix: " + argStr) : ("Repomix Pack (" + (argStr || state.folderName || "workspace") + ")"),
+      kind: "markdown",
+      content: "# " + summary + "\n\n```text\n" + (r.tree || "") + "\n```\n\n```xml\n" + String(r.output || "").slice(0, 60000) + "\n```",
+    });
+    const tab = activeTab();
+    tab.messages.push({
+      role: "assistant",
+      content: "**" + summary + "**" + (r.savedPath ? (" · saved to `" + r.savedPath + "`") : "") + "\n\nOpened full compressed pack in the **Artifacts** panel.",
+    });
+    renderActiveThread();
+  } catch (err) {
+    if (statEl) statEl.textContent = "Pack error: " + String(err);
+  }
+};
+document.getElementById("packRepoBtn")?.addEventListener("click", () => window.runRepomixPackUi(""));
+
 async function loadModels() {
+  loadLlamaCppRuntimeCard();
   const [d, pv, inv] = await Promise.all([
     fetch("/api/models").then(r => r.json()),
     fetch("/api/providers").then(r => r.json()).catch(() => ({ providers: [] })),

@@ -160,13 +160,9 @@ async function findChromiumBinary(): Promise<string | undefined> {
 }
 
 async function findFfmpegBinary(): Promise<string | undefined> {
-  for (const candidate of ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"]) {
-    try {
-      await access(candidate);
-      return candidate;
-    } catch {}
-  }
-  return undefined;
+  const { resolveFfmpegBinaries } = await import("./ffmpeg-runtime.ts");
+  const resolved = await resolveFfmpegBinaries();
+  return resolved.ffmpegPath ?? undefined;
 }
 
 function escapeHtml(s: string): string {
