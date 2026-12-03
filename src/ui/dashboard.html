@@ -2339,41 +2339,44 @@
   /* Inline Generated Media Gallery (Images, Videos, Audio & Interactive HTML Previews) */
   .media-gallery {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(220px, 340px));
     gap: 10px;
     margin-top: 10px;
     width: 100%;
+    align-items: start;
   }
-  .media-gallery.is-single { grid-template-columns: minmax(0, 1fr); }
+  .media-gallery.is-single { grid-template-columns: minmax(0, 380px); }
   .media-card {
     border: 1px solid var(--border);
     background: var(--surface);
-    border-radius: 13px;
+    border-radius: 12px;
     overflow: hidden;
     display: flex;
     flex-direction: column;
+    max-width: 100%;
     transition: border-color 0.16s ease, box-shadow 0.16s ease;
   }
   .media-card:hover { border-color: var(--border-strong); }
-  .media-card.is-wide { grid-column: 1 / -1; }
+  .media-card.is-collapsed .media-card-body { display: none; }
+  .media-card.is-collapsed .media-card-foot { border-top: none; }
   .media-card-body {
     position: relative;
     background: #0d0d0f;
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: 110px;
+    min-height: 96px;
     overflow: hidden;
   }
   .media-card.kind-audio .media-card-body {
     background: var(--bg-soft);
     min-height: 0;
-    padding: 12px 14px;
+    padding: 10px 12px;
   }
   .media-card-body img {
     display: block;
     width: 100%;
-    max-height: 440px;
+    max-height: 220px;
     object-fit: contain;
     cursor: zoom-in;
     background: #0d0d0f;
@@ -2381,7 +2384,7 @@
   .media-card-body video {
     display: block;
     width: 100%;
-    max-height: 480px;
+    max-height: 220px;
     background: #000;
     outline: none;
   }
@@ -2391,17 +2394,17 @@
   }
   .media-html-frame {
     width: 100%;
-    height: 380px;
+    height: 220px;
     border: none;
     background: #ffffff;
     display: block;
   }
   .media-card-foot {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 7px 11px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 7px 10px;
     border-top: 1px solid var(--border);
     background: var(--surface);
     font-size: 11.5px;
@@ -2412,7 +2415,7 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
-    flex: 1;
+    width: 100%;
   }
   .media-kind-tag {
     font-family: var(--mono);
@@ -2431,6 +2434,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    flex: 1;
+    min-width: 0;
   }
   .media-card-size {
     font-family: var(--mono);
@@ -2441,15 +2446,16 @@
   .media-card-acts {
     display: flex;
     align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
+    gap: 2px;
+    flex-wrap: wrap;
+    margin-left: -5px;
   }
   .media-card-btn {
     background: transparent;
     border: 1px solid transparent;
-    color: var(--text-2);
+    color: var(--text-3);
     border-radius: 6px;
-    padding: 2px 7px;
+    padding: 1px 6px;
     font-size: 11px;
     cursor: pointer;
     text-decoration: none;
@@ -2462,8 +2468,8 @@
   }
   .md-media-img {
     display: block;
-    max-width: 100%;
-    max-height: 440px;
+    max-width: min(380px, 100%);
+    max-height: 220px;
     border-radius: 11px;
     border: 1px solid var(--border);
     margin: 8px 0;
@@ -2473,8 +2479,8 @@
   }
   .md-media-video {
     display: block;
-    width: 100%;
-    max-height: 460px;
+    width: min(380px, 100%);
+    max-height: 220px;
     border-radius: 11px;
     border: 1px solid var(--border);
     margin: 8px 0;
@@ -12317,8 +12323,7 @@ function renderMediaGalleryEl(items) {
   const list = Array.isArray(items) ? items.filter(Boolean) : [];
   if (!list.length) return null;
   const wrap = document.createElement("div");
-  const allImages = list.every(x => x.kind === "image");
-  wrap.className = "media-gallery" + (list.length === 1 || !allImages ? " is-single" : "");
+  wrap.className = "media-gallery" + (list.length === 1 ? " is-single" : "");
 
   const imageByStem = new Map();
   for (const it of list) {
@@ -12329,8 +12334,9 @@ function renderMediaGalleryEl(items) {
 
   for (const item of list) {
     const card = document.createElement("div");
-    const isWide = item.kind === "video" || item.kind === "html" || item.kind === "audio";
-    card.className = "media-card kind-" + esc(item.kind || "image") + (isWide ? " is-wide" : "");
+    const isHtml = item.kind === "html";
+    // HTML previews start collapsed as a compact click-to-open card (never auto-mounting a live iframe)
+    card.className = "media-card kind-" + esc(item.kind || "image") + (isHtml ? " is-collapsed" : "");
     const url = mediaApiUrl(item.path, item.mtimeMs, false);
     const dlUrl = mediaApiUrl(item.path, item.mtimeMs, true);
     const sizeStr = formatMediaSize(item.sizeBytes);
@@ -12356,12 +12362,9 @@ function renderMediaGalleryEl(items) {
       a.preload = "metadata";
       a.src = url;
       body.appendChild(a);
-    } else if (item.kind === "html") {
-      const fr = document.createElement("iframe");
-      fr.className = "media-html-frame";
-      fr.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups");
-      fr.src = url;
-      body.appendChild(fr);
+    } else if (isHtml) {
+      // Lazy-mounted only when the user explicitly clicks "Preview"
+      body.setAttribute("data-html-src", url);
     } else {
       const img = document.createElement("img");
       img.loading = "lazy";
@@ -12373,7 +12376,7 @@ function renderMediaGalleryEl(items) {
 
     const foot = document.createElement("div");
     foot.className = "media-card-foot";
-    const kindLbl = item.kind === "html" ? "preview" : item.kind;
+    const kindLbl = isHtml ? "html" : item.kind;
     foot.innerHTML =
       '<div class="media-card-meta">' +
         '<span class="media-kind-tag">' + esc(kindLbl) + '</span>' +
@@ -12381,20 +12384,31 @@ function renderMediaGalleryEl(items) {
         (sizeStr ? '<span class="media-card-size">' + esc(sizeStr) + '</span>' : '') +
       '</div>' +
       '<div class="media-card-acts">' +
-        (item.kind === "video" ? '<button type="button" class="media-card-btn" data-mact="loop" title="Toggle loop">Loop</button>' : '') +
+        '<button type="button" class="media-card-btn" data-mact="toggle" title="' + (isHtml ? 'Load inline preview' : 'Collapse or expand preview') + '">' + (isHtml ? 'Preview' : 'Hide') + '</button>' +
         (item.kind === "image" || item.kind === "video" ? '<button type="button" class="media-card-btn" data-mact="zoom" title="Fullscreen preview">Zoom</button>' : '') +
         '<button type="button" class="media-card-btn" data-mact="panel" title="Open in Artifacts panel">Panel</button>' +
         '<button type="button" class="media-card-btn" data-mact="reveal" title="Reveal file in Finder / Explorer">Reveal</button>' +
         '<a class="media-card-btn" href="' + esc(dlUrl) + '" download>Save</a>' +
       '</div>';
 
-    const loopBtn = foot.querySelector('[data-mact="loop"]');
-    if (loopBtn) {
-      loopBtn.onclick = () => {
-        const vid = body.querySelector("video");
-        if (!vid) return;
-        vid.loop = !vid.loop;
-        loopBtn.style.color = vid.loop ? "var(--accent)" : "";
+    const toggleBtn = foot.querySelector('[data-mact="toggle"]');
+    if (toggleBtn) {
+      toggleBtn.onclick = () => {
+        const collapsed = card.classList.toggle("is-collapsed");
+        if (collapsed) {
+          const mediaEl = body.querySelector("video, audio");
+          if (mediaEl && typeof mediaEl.pause === "function") mediaEl.pause();
+          toggleBtn.textContent = isHtml ? "Preview" : "Show";
+        } else {
+          if (isHtml && !body.querySelector("iframe")) {
+            const fr = document.createElement("iframe");
+            fr.className = "media-html-frame";
+            fr.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups");
+            fr.src = body.getAttribute("data-html-src") || url;
+            body.appendChild(fr);
+          }
+          toggleBtn.textContent = "Hide";
+        }
       };
     }
     const zoomBtn = foot.querySelector('[data-mact="zoom"]');

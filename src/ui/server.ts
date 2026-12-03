@@ -6879,7 +6879,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             }
             const inferred = await resolveMentionedMediaItems(workspaceDir, m.content, {
               allowedDirs: sessCfg.connectedFolders,
-              includeHtml: true,
+              includeHtml: false,
               maxItems: 8,
             }).catch(() => []);
             return inferred.length > 0 ? { ...m, media: inferred } : m;
@@ -8345,10 +8345,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               }
             };
             const scanTurnMediaOutputs = async (writtenPath?: string): Promise<void> => {
-              if (writtenPath && /\.(html?|svg|png|jpe?g|webp|gif|avif|mp4|m4v|webm|mov|mp3|wav|m4a|ogg)$/i.test(writtenPath)) {
+              if (writtenPath && /\.(svg|png|jpe?g|webp|gif|avif|mp4|m4v|webm|mov|mp3|wav|m4a|ogg)$/i.test(writtenPath)) {
                 const direct = await detectMediaItemFromPath(sessionWorkspaceDir, writtenPath, {
                   allowedDirs: config.connectedFolders,
-                  includeHtml: true,
+                  includeHtml: false,
                 }).catch(() => null);
                 if (direct) emitMediaItem(direct, true);
               }
@@ -8455,7 +8455,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   if (ev.result.output) {
                     const mentioned = await resolveMentionedMediaItems(sessionWorkspaceDir, ev.result.output, {
                       allowedDirs: config.connectedFolders,
-                      includeHtml: true,
+                      includeHtml: false,
                       maxItems: 8,
                     }).catch(() => []);
                     for (const item of mentioned) {
