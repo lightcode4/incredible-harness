@@ -239,6 +239,8 @@ export {
   getGitStatus,
   getGitDiff,
   generateAiCommitMessage,
+  LIGHTCODE4_COAUTHOR_TRAILER,
+  withLightCodeCoAuthor,
   gitCommit,
   gitListBranches,
   gitCreateBranch,

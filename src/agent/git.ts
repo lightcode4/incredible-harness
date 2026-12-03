@@ -146,10 +146,28 @@ export async function generateAiCommitMessage(
   };
 }
 
+export const LIGHTCODE4_COAUTHOR_TRAILER =
+  "Co-authored-by: LightCode4 <56872536+lightcode4@users.noreply.github.com>";
+
+export function withLightCodeCoAuthor(message: string, coAuthor = true): string {
+  const trimmed = message.trim();
+  if (!trimmed || !coAuthor) return trimmed;
+  const envOverride = (process.env.LIGHTCODE4_COAUTHOR ?? "").trim();
+  if (envOverride.toLowerCase() === "off" || envOverride === "0" || envOverride.toLowerCase() === "false") {
+    return trimmed;
+  }
+  const trailer = envOverride || LIGHTCODE4_COAUTHOR_TRAILER;
+  if (/co-authored-by:\s*lightcode4/i.test(trimmed) || trimmed.toLowerCase().includes(trailer.toLowerCase())) {
+    return trimmed;
+  }
+  return `${trimmed}\n\n${trailer}`;
+}
+
 export async function gitCommit(
   workspaceDir: string,
   message: string,
   stageAll = true,
+  opts?: { coAuthor?: boolean },
 ): Promise<{ ok: boolean; output: string }> {
   const cwd = path.resolve(workspaceDir);
   if (!message.trim()) return { ok: false, output: "Commit message cannot be empty." };
@@ -157,7 +175,8 @@ export async function gitCommit(
     const addRes = await execGit(cwd, ["add", "-A"]);
     if (!addRes.ok) return { ok: false, output: addRes.stderr || "git add failed" };
   }
-  const commitRes = await execGit(cwd, ["commit", "-m", message.trim()]);
+  const finalMessage = withLightCodeCoAuthor(message, opts?.coAuthor !== false);
+  const commitRes = await execGit(cwd, ["commit", "-m", finalMessage]);
   return {
     ok: commitRes.ok,
     output: (commitRes.stdout || commitRes.stderr).trim(),

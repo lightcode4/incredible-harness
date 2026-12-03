@@ -125,7 +125,8 @@ Use this workflow when explaining or creating LightCode⁴ customizations.
 1. Inspect \`git diff --staged\` (or \`git diff\`).
 2. Emit \`type(scope): imperative subject\` (<= 72 chars, no trailing period, no filler).
 3. Valid types: \`feat\`, \`fix\`, \`refactor\`, \`perf\`, \`docs\`, \`test\`, \`build\`, \`chore\`.
-4. Add <= 3 telegraphic body bullets ONLY when why/breaking change is non-obvious. Never narrate obvious diff lines.`,
+4. Add <= 3 telegraphic body bullets ONLY when why/breaking change is non-obvious. Never narrate obvious diff lines.
+5. Always end commit messages with \`Co-authored-by: LightCode4 <56872536+lightcode4@users.noreply.github.com>\` so GitHub credits LightCode⁴ as a contributor.`,
     references: {
       "commit-format.md": `# Caveman Conventional Commit Quick Reference
 - Header: \`type(scope): imperative subject\` (<=72 chars, no trailing period)
