@@ -14,7 +14,57 @@ export interface OpenAIProviderOptions {
   headers?: Record<string, string>;
 }
 
-function toOpenAIMessages(systemPrompt: string | undefined, messages: Message[]): unknown[] {
+const LEARNED_NO_IMAGE_MODELS = new Set<string>();
+
+export function markModelNoImage(model: string): void {
+  const key = model.trim().toLowerCase();
+  if (key) LEARNED_NO_IMAGE_MODELS.add(key);
+}
+
+/**
+ * Proactive detection for models known to be text-only (e.g. DeepSeek chat/reasoner/v3/v4,
+ * Qwen Coder, Codestral, Devstral) so switching from a vision model back to a text-only model
+ * mid-thread strips prior image payloads upfront with zero wasted 404/400 round-trip.
+ */
+export function isKnownTextOnlyModel(model: string): boolean {
+  const m = model.trim().toLowerCase();
+  if (!m) return false;
+  if (LEARNED_NO_IMAGE_MODELS.has(m)) return true;
+  if (/\b(?:vl|vision|multimodal|omni|4o|gemini|claude|pixtral|llava|minicpm-v|internvl|moondream|bakllava)\b/.test(m)) {
+    return false;
+  }
+  return /(?:^|\/)(?:deepseek|qwen[^/]*coder|codestral|devstral|starcoder|codellama|o1-mini|r1)/i.test(m);
+}
+
+function hasImageAttachments(messages: Message[]): boolean {
+  return messages.some(
+    (m) =>
+      m.role === "user" &&
+      Array.isArray(m.attachments) &&
+      m.attachments.some(
+        (att) =>
+          att.kind !== "text" &&
+          att.kind !== "pdf" &&
+          att.mimeType !== "application/pdf" &&
+          (!att.mimeType || att.mimeType.startsWith("image/")),
+      ),
+  );
+}
+
+export function isImageInputUnsupportedError(status: number, errText: string): boolean {
+  if (status !== 400 && status !== 404 && status !== 422 && status !== 500) return false;
+  return /support image input|filter by image support|does not support image|not support image|image_url.*not supported|images? (?:are |is )?not supported|image input is not|cannot (?:process|read|accept) images?|multimodal.*not supported|does not support multimodal|vision.*not supported|missing.*(?:mmproj|vision projector)|mmproj|unknown content type.*image/i.test(
+    errText,
+  );
+}
+
+function toOpenAIMessages(
+  systemPrompt: string | undefined,
+  messages: Message[],
+  opts?: { stripImages?: boolean; model?: string },
+): unknown[] {
+  const stripImages = Boolean(opts?.stripImages);
+  const modelLabel = opts?.model || "current model";
   const out: unknown[] = [];
   if (systemPrompt) {
     out.push({ role: "system", content: systemPrompt });
@@ -40,28 +90,44 @@ function toOpenAIMessages(systemPrompt: string | undefined, messages: Message[])
         content: m.content,
       });
     } else if (m.role === "user" && m.attachments?.length) {
+      const textChunks: string[] = [m.content];
       const parts: unknown[] = [{ type: "text", text: m.content }];
+      let hasImagePart = false;
+
       for (const att of m.attachments) {
         if (att.kind === "text" && att.textContent) {
-          parts.push({
-            type: "text",
-            text: `\n<attached_file name="${att.name ?? "file"}">\n${att.textContent}\n</attached_file>`,
-          });
+          const block = `\n<attached_file name="${att.name ?? "file"}">\n${att.textContent}\n</attached_file>`;
+          textChunks.push(block);
+          parts.push({ type: "text", text: block });
         } else if (att.kind === "pdf" || att.mimeType === "application/pdf") {
-          parts.push({
-            type: "text",
-            text: att.textContent
-              ? `\n<attached_pdf name="${att.name ?? "document.pdf"}">\n${att.textContent}\n</attached_pdf>`
-              : `\n[Attached PDF: ${att.name ?? "document.pdf"} (${Math.round((att.dataBase64.length * 3) / 4 / 1024)} KB)]`,
-          });
+          const block = att.textContent
+            ? `\n<attached_pdf name="${att.name ?? "document.pdf"}">\n${att.textContent}\n</attached_pdf>`
+            : `\n[Attached PDF: ${att.name ?? "document.pdf"} (${Math.round((att.dataBase64.length * 3) / 4 / 1024)} KB)]`;
+          textChunks.push(block);
+          parts.push({ type: "text", text: block });
+        } else if (!att.mimeType || att.mimeType.startsWith("image/")) {
+          if (stripImages) {
+            const note = `\n[Image attachment omitted: "${att.name ?? "image"}" (${att.mimeType || "image"}) — "${modelLabel}" does not accept image input. Switch to a vision-capable model (e.g. Claude, GPT-4o, Gemini) to inspect images visually.]`;
+            textChunks.push(note);
+            parts.push({ type: "text", text: note });
+          } else {
+            hasImagePart = true;
+            parts.push({
+              type: "image_url",
+              image_url: { url: `data:${att.mimeType || "image/png"};base64,${att.dataBase64}` },
+            });
+          }
         } else {
-          parts.push({
-            type: "image_url",
-            image_url: { url: `data:${att.mimeType};base64,${att.dataBase64}` },
-          });
+          const block = att.textContent
+            ? `\n<attached_file name="${att.name ?? "attachment"}">\n${att.textContent}\n</attached_file>`
+            : `\n[Attached file: ${att.name ?? "attachment"} (${att.mimeType})]`;
+          textChunks.push(block);
+          parts.push({ type: "text", text: block });
         }
       }
-      out.push({ role: "user", content: parts });
+
+      // Send plain string content when no image_url parts exist (prevents strict text-only endpoints from rejecting content arrays)
+      out.push({ role: "user", content: hasImagePart ? parts : textChunks.join("") });
     } else {
       out.push({ role: m.role, content: m.content });
     }
@@ -99,10 +165,18 @@ export class OpenAIProvider implements LLMProvider {
     this.extraHeaders = options.headers ?? {};
   }
 
-  private buildBody(request: ProviderRequest, stream: boolean): Record<string, unknown> {
+  private buildBody(
+    request: ProviderRequest,
+    stream: boolean,
+    opts?: { stripImages?: boolean },
+  ): Record<string, unknown> {
+    const model = request.model ?? this.defaultModel;
     const body: Record<string, unknown> = {
-      model: request.model ?? this.defaultModel,
-      messages: toOpenAIMessages(request.systemPrompt, request.messages),
+      model,
+      messages: toOpenAIMessages(request.systemPrompt, request.messages, {
+        stripImages: opts?.stripImages,
+        model,
+      }),
       stream,
     };
     if (request.temperature !== undefined) body.temperature = request.temperature;
@@ -139,16 +213,32 @@ export class OpenAIProvider implements LLMProvider {
   }
 
   async complete(request: ProviderRequest): Promise<ProviderResponse> {
-    const res = await fetch(`${this.baseUrl}/chat/completions`, {
+    const activeModel = request.model ?? this.defaultModel;
+    const stripUpfront = isKnownTextOnlyModel(activeModel);
+    let res = await fetch(`${this.baseUrl}/chat/completions`, {
       method: "POST",
       headers: this.headers(),
-      body: JSON.stringify(this.buildBody(request, false)),
+      body: JSON.stringify(this.buildBody(request, false, { stripImages: stripUpfront })),
       signal: request.signal,
     });
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`OpenAI API error (${res.status}): ${errText}`);
+      if (!stripUpfront && isImageInputUnsupportedError(res.status, errText) && hasImageAttachments(request.messages)) {
+        LEARNED_NO_IMAGE_MODELS.add(activeModel.trim().toLowerCase());
+        res = await fetch(`${this.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: this.headers(),
+          body: JSON.stringify(this.buildBody(request, false, { stripImages: true })),
+          signal: request.signal,
+        });
+        if (!res.ok) {
+          const retryErr = await res.text();
+          throw new Error(`OpenAI API error (${res.status}): ${retryErr}`);
+        }
+      } else {
+        throw new Error(`OpenAI API error (${res.status}): ${errText}`);
+      }
     }
 
     const data = (await res.json()) as {
@@ -198,16 +288,32 @@ export class OpenAIProvider implements LLMProvider {
   async *stream(
     request: ProviderRequest,
   ): AsyncGenerator<StreamChunk, ProviderResponse, void> {
-    const res = await fetch(`${this.baseUrl}/chat/completions`, {
+    const activeModel = request.model ?? this.defaultModel;
+    const stripUpfront = isKnownTextOnlyModel(activeModel);
+    let res = await fetch(`${this.baseUrl}/chat/completions`, {
       method: "POST",
       headers: this.headers(),
-      body: JSON.stringify(this.buildBody(request, true)),
+      body: JSON.stringify(this.buildBody(request, true, { stripImages: stripUpfront })),
       signal: request.signal,
     });
 
     if (!res.ok || !res.body) {
       const errText = await res.text();
-      throw new Error(`OpenAI stream error (${res.status}): ${errText}`);
+      if (!stripUpfront && isImageInputUnsupportedError(res.status, errText) && hasImageAttachments(request.messages)) {
+        LEARNED_NO_IMAGE_MODELS.add(activeModel.trim().toLowerCase());
+        res = await fetch(`${this.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: this.headers(),
+          body: JSON.stringify(this.buildBody(request, true, { stripImages: true })),
+          signal: request.signal,
+        });
+        if (!res.ok || !res.body) {
+          const retryErr = await res.text();
+          throw new Error(`OpenAI stream error (${res.status}): ${retryErr}`);
+        }
+      } else {
+        throw new Error(`OpenAI stream error (${res.status}): ${errText}`);
+      }
     }
 
     const reader = res.body.getReader();

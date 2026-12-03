@@ -537,6 +537,16 @@ export {
   type ProvenanceVerificationReport,
 } from "./showyourwork.ts";
 export {
+  ModelRelayManager,
+  detectLanAddresses,
+  pairWithRemoteRelay,
+  type RelayGuestRecord,
+  type RelayPairingCode,
+  type RelayLanAddress,
+  type ModelRelayStatus,
+  type ModelRelayOptions,
+} from "./model-relay.ts";
+export {
   CURATED_GGUF_MODELS,
   resolveCuratedOrUrl,
   downloadGgufModel,
@@ -644,6 +654,7 @@ export {
   type LocalModelSettings,
   type ServiceModelSelection,
   type RecentModelEntry,
+  type LastActiveModelSelection,
   type ServiceModelsState,
   type NormalizedLocalModel,
   type LocalRuntimeHealth,

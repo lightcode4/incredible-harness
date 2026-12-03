@@ -128,8 +128,10 @@ import {
   isOpenUiCapableModel,
   loadLlamaCppConfig,
   mergeOpenUiPatch,
+  ModelRelayManager,
   packRemoteRepo,
   packRepo,
+  pairWithRemoteRelay,
   renderOpenUiTool,
   runShowYourWorkBuild,
   saveLlamaCppConfig,
@@ -274,6 +276,8 @@ export interface DashboardServerOptions {
   lastWorkspaceFile?: string;
   /** Optional custom path for recent-workspaces state file (primarily for tests). */
   recentWorkspacesFile?: string;
+  /** Optional custom path for persisted service/last-active models state file (primarily for tests). */
+  serviceModelsFile?: string;
 }
 
 type ApproveDecision =
@@ -585,7 +589,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const modelBenchmarks = new ModelBenchmarkStore();
   const routingConfig = new RoutingConfigStore();
   const localModelSettings = new LocalModelSettingsStore();
-  const serviceModels = new ServiceModelsStore();
+  const serviceModels = new ServiceModelsStore(options.serviceModelsFile);
   const githubAuth = new GitHubAuthStore();
   const ghWebLogin = new GhWebLoginManager();
   let prWatcher = new PrWatcher({
@@ -1112,6 +1116,28 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         );
     }
   }
+
+  const modelRelay = new ModelRelayManager({
+    resolveProvider: async ({ provider, model }) =>
+      resolveChatProvider({
+        provider,
+        model: model === "default" ? "" : model,
+      }),
+    listDefaultModels: async (prov) => {
+      if (prov === "ollama") {
+        const servers = await probeLocalServers().catch(() => []);
+        const ol = servers.find((s) => s.name.toLowerCase().includes("ollama") && s.online);
+        if (ol?.models?.length) return ol.models;
+      }
+      if (prov === "gguf") {
+        const files = await discoverLocalModelFiles(options.modelsDirs).catch(() => []);
+        if (files.length) return files.map((f) => f.path);
+      }
+      const preset = await providerKeys.resolvePreset(prov).catch(() => null);
+      if (preset?.models?.length) return preset.models;
+      return [`${prov}/default`];
+    },
+  });
 
   async function resolveRuntimeIdentity(
     body: { provider?: string; model?: string; modelPath?: string; baseUrl?: string },
@@ -3982,6 +4008,96 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* ── LightCode4 Model Relay & Local GPU Share (Zero-MITM Scoped Guest Tokens) ── */
+      if (req.method === "GET" && url.pathname === "/api/relay/status") {
+        const guests = await modelRelay.listGuests();
+        sendJson(res, 200, {
+          ok: true,
+          status: modelRelay.getStatus(),
+          guests,
+          pairings: modelRelay.listPendingPairings(),
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/relay/start") {
+        const body = await readJsonBody<{ host?: string; port?: number }>(req);
+        try {
+          const status = await modelRelay.start({
+            host: body.host || "0.0.0.0",
+            port: typeof body.port === "number" ? body.port : 4870,
+          });
+          sendJson(res, 200, { ok: true, status });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/relay/stop") {
+        await modelRelay.stop();
+        sendJson(res, 200, { ok: true, status: modelRelay.getStatus() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/relay/pair-code") {
+        const body = await readJsonBody<{
+          label?: string;
+          provider?: string;
+          allowedModels?: string[];
+          ttlHours?: number;
+          maxSpendUsd?: number;
+        }>(req);
+        const pairing = await modelRelay.createPairingCode(body);
+        sendJson(res, 200, { ok: true, pairing, status: modelRelay.getStatus() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/relay/revoke") {
+        const body = await readJsonBody<{ guestId?: string; all?: boolean }>(req);
+        if (body.all) {
+          const count = await modelRelay.revokeAll();
+          sendJson(res, 200, { ok: true, revokedCount: count, guests: await modelRelay.listGuests() });
+        } else if (body.guestId) {
+          const revoked = await modelRelay.revokeGuest(body.guestId);
+          sendJson(res, 200, { ok: revoked, guests: await modelRelay.listGuests() });
+        } else {
+          sendJson(res, 400, { ok: false, error: "Provide guestId or all: true" });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/relay/connect") {
+        const body = await readJsonBody<{ url?: string; code?: string; deviceName?: string; label?: string }>(req);
+        try {
+          const paired = await pairWithRemoteRelay({
+            url: String(body.url || ""),
+            code: String(body.code || ""),
+            deviceName: body.deviceName,
+          });
+          const slug = `relay-${(body.label || paired.label || "remote").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "remote"}`;
+          const saved = await providerKeys.saveProvider(slug, {
+            name: body.label?.trim() || `Relay: ${paired.label}`,
+            kind: "openai",
+            baseUrl: paired.baseUrl,
+            apiKey: paired.token,
+            defaultModel: paired.models[0] || paired.allowedModels.find((m) => m !== "*") || "default",
+            models: paired.models.length ? paired.models : paired.allowedModels.filter((m) => m !== "*"),
+            lastStatus: "connected",
+            lastTestedAt: Date.now(),
+          });
+          sendJson(res, 200, {
+            ok: true,
+            providerId: slug,
+            provider: saved,
+            paired: { ...paired, token: paired.token.slice(0, 12) + "…" },
+          });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/files") {
         sendJson(res, 200, { files: await listWorkspaceFiles(workspaceDir) });
         return;
@@ -4532,6 +4648,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           modelPath?: string;
           displayName?: string;
           isLocal?: boolean;
+          promptTools?: boolean;
+          responseStyle?: string;
+          effort?: string;
+          openuiMode?: boolean;
         }>(req);
         if (!body.provider) {
           sendJson(res, 400, { ok: false, error: "provider is required" });
@@ -4543,6 +4663,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           modelPath: body.modelPath,
           displayName: body.displayName,
           isLocal: Boolean(body.isLocal),
+          promptTools: typeof body.promptTools === "boolean" ? body.promptTools : undefined,
+          responseStyle: typeof body.responseStyle === "string" ? body.responseStyle : undefined,
+          effort: typeof body.effort === "string" ? body.effort : undefined,
+          openuiMode: typeof body.openuiMode === "boolean" ? body.openuiMode : undefined,
         });
         sendJson(res, 200, { ok: true, ...saved });
         return;
@@ -8124,6 +8248,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 modelPath: effectiveBody.modelPath,
                 displayName: activeModelLabel,
                 isLocal: isLocalProvId(activeProviderId),
+                promptTools: typeof effectiveBody.promptTools === "boolean" ? effectiveBody.promptTools : undefined,
+                responseStyle: typeof effectiveBody.responseStyle === "string" ? effectiveBody.responseStyle : undefined,
+                effort: typeof effectiveBody.effort === "string" ? effectiveBody.effort : undefined,
+                openuiMode: typeof effectiveBody.openuiMode === "boolean" ? effectiveBody.openuiMode : undefined,
               })
               .catch(() => {});
           }
@@ -8940,6 +9068,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     closeAllMcp();
     crashMemory.close();
     void browser.close();
+    void modelRelay.stop();
     unloadWarmGguf();
     for (const [, p] of pendingApprovals) {
       clearTimeout(p.timer);

@@ -6268,6 +6268,67 @@
               </div>
             </div>
 
+            <!-- Model Relay & Local GPU Share Card (Zero-MITM, Expiring Scoped Tokens) -->
+            <div class="lm-routing-card" id="modelRelayCard" style="margin-bottom:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                <div>
+                  <div style="font-size:12.5px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:8px">
+                    <span>Model Relay &amp; Local GPU Share</span>
+                    <span id="relayStatusTag" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">stopped</span>
+                  </div>
+                  <div id="relayUrlsLine" style="font-size:11px;color:var(--text-3);margin-top:2px">Share your local GPU (<code>llama.cpp</code> / Ollama) or scoped budget-capped API access over LAN/Tailscale via one-time pairing codes — zero MITM, raw keys never leave this machine.</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <button type="button" class="btn primary" id="relayToggleBtn" style="padding:5px 11px;font-size:11.5px" onclick="toggleModelRelay()">Start Relay</button>
+                </div>
+              </div>
+
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+                <!-- Share This Machine -->
+                <div style="display:flex;flex-direction:column;gap:7px">
+                  <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3)">Issue Guest Pairing Code</div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+                    <input class="inp" id="relayGuestLabel" placeholder="Guest label (e.g. MacBook Air)" style="padding:5px 8px;font-size:11.5px" />
+                    <select class="inp" id="relayGuestProvider" style="padding:5px 8px;font-size:11.5px">
+                      <option value="ollama">Local Ollama</option>
+                      <option value="gguf">Local GGUF (llama.cpp)</option>
+                      <option value="openai">OpenAI (API relay)</option>
+                      <option value="anthropic">Anthropic (API relay)</option>
+                      <option value="gemini">Gemini (API relay)</option>
+                      <option value="mock">Mock (test)</option>
+                    </select>
+                  </div>
+                  <div style="display:grid;grid-template-columns:1fr 90px 90px;gap:6px">
+                    <input class="inp" id="relayAllowedModels" placeholder="Models (* or comma list)" value="*" style="padding:5px 8px;font-size:11.5px" />
+                    <select class="inp" id="relayTtlHours" style="padding:5px 8px;font-size:11.5px" title="Guest token expiration">
+                      <option value="2">2h</option>
+                      <option value="6">6h</option>
+                      <option value="24" selected>24h</option>
+                      <option value="168">7d</option>
+                    </select>
+                    <input class="inp" id="relaySpendCap" type="number" min="0" step="0.5" value="0" placeholder="$ cap" title="Hard USD spend cap (0 = unlimited / local)" style="padding:5px 8px;font-size:11.5px" />
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="createRelayPairCode()">Generate Pairing Code</button>
+                    <span id="relayLatestCode" style="font-family:var(--mono);font-size:11.5px;color:var(--accent)"></span>
+                  </div>
+                </div>
+
+                <!-- Connect to Remote LightCode4 -->
+                <div style="display:flex;flex-direction:column;gap:7px">
+                  <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3)">Connect to Remote LightCode⁴</div>
+                  <input class="inp" id="relayRemoteUrl" placeholder="Host URL (e.g. http://192.168.1.42:4870)" style="padding:5px 8px;font-size:11.5px" />
+                  <div style="display:grid;grid-template-columns:1fr auto;gap:6px">
+                    <input class="inp" id="relayRemoteCode" placeholder="Pairing code (LC4-XXXX-XXXX)" style="padding:5px 8px;font-size:11.5px;font-family:var(--mono)" />
+                    <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="connectRemoteRelayFromUi()">Pair &amp; Add</button>
+                  </div>
+                  <div id="relayConnectStatus" style="font-size:11px;color:var(--text-3)"></div>
+                </div>
+              </div>
+
+              <div id="relayGuestsList" style="margin-top:8px;font-size:11.5px;color:var(--text-2)"></div>
+            </div>
+
             <!-- Routing & Fallback Card -->
             <div class="lm-routing-card" id="lmRoutingCard">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -11061,6 +11122,7 @@ if (openuiToggleBtnEl) {
     state.openuiMode = !state.openuiMode;
     localStorage.setItem("lc4-openui-mode", state.openuiMode ? "1" : "0");
     syncOpenUiToggleUi();
+    if (typeof persistCurrentActiveModel === "function") persistCurrentActiveModel(true);
   });
 }
 
@@ -13987,8 +14049,10 @@ async function handleSlashCommand(raw) {
   }
   if (cmd === "/model") {
     if (arg) {
+      userTouchedModel = true;
       document.getElementById("modelInput").value = arg;
       updateModelPillLabel();
+      if (typeof persistCurrentActiveModel === "function") persistCurrentActiveModel(true);
       tab.messages.push({ role: "assistant", content: "Switched active model to `" + arg + "`." });
       renderActiveThread();
     } else {
@@ -15892,19 +15956,36 @@ document.querySelectorAll("#hfQuickChips button").forEach(btn => {
   };
 });
 
+let userTouchedModel = false;
+let isRestoringLastModel = false;
+let hasRestoredLastModel = false;
+let persistActiveModelTimer = null;
+
+function readActiveModelPrefs() {
+  const promptTools = Boolean(document.getElementById("promptTools")?.checked);
+  const responseStyle = document.getElementById("responseStyleSelect")?.value || "normal";
+  const effort = document.getElementById("effortSelect")?.value || undefined;
+  const openuiMode = Boolean(state.openuiMode);
+  return { promptTools, responseStyle, effort, openuiMode };
+}
+
 function persistServiceModelSelection(providerId, modelId, ggufPath, displayName) {
   const pid = String(providerId || "").toLowerCase();
-  if (!pid || pid === "mock") return;
+  if (!pid || isRestoringLastModel) return;
   const isLocal = isLocalProviderSelection(pid);
+  const prefs = readActiveModelPrefs();
+  const resolvedModel = modelId || (ggufPath ? ggufPath.split("/").pop() : "");
   const entry = {
     provider: pid,
-    model: modelId || (ggufPath ? ggufPath.split("/").pop() : ""),
+    model: resolvedModel,
     modelPath: ggufPath || undefined,
-    displayName: displayName || modelId || (ggufPath ? ggufPath.split("/").pop() : pid),
+    displayName: displayName || resolvedModel || pid,
     updatedAt: Date.now(),
   };
-  serviceModelsCache[pid] = entry;
-  try { localStorage.setItem("lightcode4-service-models", JSON.stringify(serviceModelsCache)); } catch {}
+  if (pid !== "mock" && (entry.model || entry.modelPath)) {
+    serviceModelsCache[pid] = entry;
+    try { localStorage.setItem("lightcode4-service-models", JSON.stringify(serviceModelsCache)); } catch {}
+  }
   fetch("/api/models/service-models", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -15914,6 +15995,10 @@ function persistServiceModelSelection(providerId, modelId, ggufPath, displayName
       modelPath: entry.modelPath,
       displayName: entry.displayName,
       isLocal,
+      promptTools: prefs.promptTools,
+      responseStyle: prefs.responseStyle,
+      effort: prefs.effort,
+      openuiMode: prefs.openuiMode,
     }),
   }).then(r => r.json()).then(d => {
     if (d?.serviceModels) serviceModelsCache = { ...serviceModelsCache, ...d.serviceModels };
@@ -15924,7 +16009,104 @@ function persistServiceModelSelection(providerId, modelId, ggufPath, displayName
   }).catch(() => {});
 }
 
+function persistCurrentActiveModel(immediate = false) {
+  if (isRestoringLastModel) return;
+  const run = () => {
+    persistActiveModelTimer = null;
+    if (isRestoringLastModel) return;
+    const prov = String(document.getElementById("provider")?.value || "").trim().toLowerCase();
+    if (!prov) return;
+    const rawModel = (document.getElementById("modelInput")?.value || "").trim();
+    const isGguf = prov === "gguf";
+    const ggufPath = isGguf ? (rawModel || state.ggufPath || "") : "";
+    const modelId = isGguf ? (ggufPath ? ggufPath.split("/").pop() : "") : rawModel;
+    persistServiceModelSelection(prov, modelId, ggufPath, modelId || prov);
+  };
+  if (persistActiveModelTimer) {
+    clearTimeout(persistActiveModelTimer);
+    persistActiveModelTimer = null;
+  }
+  if (immediate) run();
+  else persistActiveModelTimer = setTimeout(run, 260);
+}
+
+function applySavedModelSelection(sel) {
+  if (!sel || !sel.provider) return false;
+  const provSel = document.getElementById("provider");
+  const modelInp = document.getElementById("modelInput");
+  const ptEl = document.getElementById("promptTools");
+  const styleSel = document.getElementById("responseStyleSelect");
+  if (!provSel || !modelInp) return false;
+
+  const prov = String(sel.provider).trim().toLowerCase();
+  if (!prov) return false;
+
+  isRestoringLastModel = true;
+  try {
+    if (!Array.from(provSel.options).some(o => o.value === prov)) {
+      const pInfo = apiProvidersCache.find(x => x.id === prov);
+      const opt = document.createElement("option");
+      opt.value = prov;
+      opt.textContent = pInfo ? pInfo.name : prov;
+      opt.dataset.customProvider = "1";
+      provSel.appendChild(opt);
+    }
+    provSel.value = prov;
+    if (prov === "gguf" && sel.modelPath) {
+      state.ggufPath = sel.modelPath;
+      modelInp.value = sel.modelPath;
+    } else {
+      modelInp.value = sel.model || "";
+    }
+    if (ptEl) {
+      ptEl.checked = typeof sel.promptTools === "boolean" ? sel.promptTools : (prov === "gguf");
+    }
+    if (styleSel && sel.responseStyle && Array.from(styleSel.options).some(o => o.value === sel.responseStyle)) {
+      styleSel.value = sel.responseStyle;
+    }
+    if (sel.effort && typeof setClaudeEffort === "function") {
+      setClaudeEffort(sel.effort, false);
+    }
+    if (typeof sel.openuiMode === "boolean") {
+      state.openuiMode = sel.openuiMode;
+      try { localStorage.setItem("lc4-openui-mode", state.openuiMode ? "1" : "0"); } catch {}
+      if (typeof syncOpenUiToggleUi === "function") syncOpenUiToggleUi();
+    }
+    updateModelPillLabel();
+    return true;
+  } finally {
+    isRestoringLastModel = false;
+  }
+}
+
+async function restoreLastSelectedModel() {
+  if (hasRestoredLastModel) return;
+  try {
+    const d = await fetch("/api/models/service-models").then(r => r.json());
+    if (d?.serviceModels && typeof d.serviceModels === "object") {
+      serviceModelsCache = { ...serviceModelsCache, ...d.serviceModels };
+      try { localStorage.setItem("lightcode4-service-models", JSON.stringify(serviceModelsCache)); } catch {}
+    }
+    if (Array.isArray(d?.recentModels)) {
+      recentModelsCache = d.recentModels;
+      if (typeof renderRecentModelsStrip === "function") renderRecentModelsStrip();
+    }
+    if (userTouchedModel) {
+      hasRestoredLastModel = true;
+      return;
+    }
+    const candidate = d?.lastActive || (Array.isArray(d?.recentModels) ? d.recentModels[0] : null);
+    if (candidate && candidate.provider) {
+      applySavedModelSelection(candidate);
+    }
+    hasRestoredLastModel = true;
+  } catch {
+    // Non-fatal: keep default selection
+  }
+}
+
 window.selectModelChoice = (providerId, modelId, ggufPath) => {
+  userTouchedModel = true;
   if (ggufPath) {
     state.ggufPath = ggufPath;
     document.getElementById("provider").value = "gguf";
@@ -16345,10 +16527,17 @@ function syncProvidersToSelect(providers) {
     o.remove();
   });
   for (const p of providers || []) {
-    if (existing.has(p.id)) continue;
+    const label = p.isCustom && p.id !== "custom" ? (p.name + " (Custom)") : p.name;
+    if (existing.has(p.id)) {
+      const existingOpt = Array.from(sel.options).find(o => o.value === p.id);
+      if (existingOpt && existingOpt.dataset.customProvider === "1") {
+        existingOpt.textContent = label;
+      }
+      continue;
+    }
     const opt = document.createElement("option");
     opt.value = p.id;
-    opt.textContent = p.isCustom && p.id !== "custom" ? (p.name + " (Custom)") : p.name;
+    opt.textContent = label;
     opt.dataset.dynamicProvider = "1";
     sel.appendChild(opt);
     existing.add(p.id);
@@ -17375,6 +17564,7 @@ window.enablePromptToolsFallback = () => {
   const chk = document.getElementById("promptTools");
   if (chk) chk.checked = true;
   updateChatOnlyGuardrail();
+  if (typeof persistCurrentActiveModel === "function") persistCurrentActiveModel(true);
 };
 
 window.switchToChatModeForLocal = () => {
@@ -17382,7 +17572,10 @@ window.switchToChatModeForLocal = () => {
   updateChatOnlyGuardrail();
 };
 
-document.getElementById("promptTools")?.addEventListener("change", updateChatOnlyGuardrail);
+document.getElementById("promptTools")?.addEventListener("change", () => {
+  updateChatOnlyGuardrail();
+  if (typeof persistCurrentActiveModel === "function") persistCurrentActiveModel(true);
+});
 
 function renderRecentModelsStrip() {
   const el = document.getElementById("recentModelsStrip");
@@ -18149,8 +18342,135 @@ window.runRepomixPackUi = async (argStr = "") => {
 };
 document.getElementById("packRepoBtn")?.addEventListener("click", () => window.runRepomixPackUi(""));
 
+async function loadModelRelayCard() {
+  try {
+    const d = await fetch("/api/relay/status").then(r => r.json());
+    if (!d || !d.ok) return;
+    const st = d.status || {};
+    const tag = document.getElementById("relayStatusTag");
+    const line = document.getElementById("relayUrlsLine");
+    const btn = document.getElementById("relayToggleBtn");
+    const listEl = document.getElementById("relayGuestsList");
+    if (tag) {
+      tag.textContent = st.running ? ("live · port " + st.port + " · " + (st.activeGuests || 0) + " guest(s)") : "stopped";
+      tag.style.color = st.running ? "var(--green)" : "var(--text-3)";
+    }
+    if (btn) {
+      btn.textContent = st.running ? "Stop Relay" : "Start Relay";
+      btn.classList.toggle("primary", !st.running);
+      btn.dataset.running = st.running ? "1" : "0";
+    }
+    if (line && st.running && Array.isArray(st.urls) && st.urls.length) {
+      line.innerHTML = st.urls.slice(0, 3).map(u =>
+        '<span>' + esc(u.label) + ': <code>' + esc(u.url) + '</code></span>'
+      ).join(" · ");
+    } else if (line && !st.running) {
+      line.innerHTML = 'Share your local GPU (<code>llama.cpp</code> / Ollama) or scoped budget-capped API access over LAN/Tailscale via one-time pairing codes — zero MITM, raw keys never leave this machine.';
+    }
+    if (listEl) {
+      const active = (d.guests || []).filter(g => !g.revoked);
+      if (!active.length) {
+        listEl.innerHTML = "";
+      } else {
+        listEl.innerHTML =
+          '<div style="border-top:1px solid var(--border);padding-top:8px;display:flex;flex-direction:column;gap:5px">' +
+            '<div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3)">Active Paired Guests</div>' +
+            active.map(g => {
+              const exp = new Date(g.expiresAt).toLocaleString();
+              const cap = g.maxSpendUsd > 0 ? (" · $" + Number(g.spentUsd || 0).toFixed(3) + " / $" + Number(g.maxSpendUsd).toFixed(2)) : "";
+              return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 8px;border-radius:7px;background:var(--bg-soft)">' +
+                '<div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+                  '<strong>' + esc(g.label) + '</strong>' +
+                  (g.deviceName ? ' <span style="color:var(--text-3)">(' + esc(g.deviceName) + ')</span>' : '') +
+                  ' · <code>' + esc(g.provider) + '</code> · ' + (g.requestCount || 0) + ' req' + esc(cap) + ' · exp ' + esc(exp) +
+                '</div>' +
+                '<button type="button" class="code-btn" style="color:var(--red)" onclick="revokeRelayGuest(' + jarg(g.id) + ')">Revoke</button>' +
+              '</div>';
+            }).join("") +
+          '</div>';
+      }
+    }
+  } catch {}
+}
+
+window.toggleModelRelay = async () => {
+  const btn = document.getElementById("relayToggleBtn");
+  const isRunning = btn?.dataset.running === "1";
+  if (btn) btn.disabled = true;
+  try {
+    await fetch(isRunning ? "/api/relay/stop" : "/api/relay/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ host: "0.0.0.0", port: 4870 }),
+    });
+    await loadModelRelayCard();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+
+window.createRelayPairCode = async () => {
+  const btn = document.getElementById("relayToggleBtn");
+  if (btn && btn.dataset.running !== "1") {
+    await fetch("/api/relay/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ host: "0.0.0.0", port: 4870 }),
+    });
+  }
+  const label = document.getElementById("relayGuestLabel")?.value.trim() || "Guest Device";
+  const provider = document.getElementById("relayGuestProvider")?.value || "ollama";
+  const modelsRaw = document.getElementById("relayAllowedModels")?.value || "*";
+  const allowedModels = modelsRaw.split(",").map(s => s.trim()).filter(Boolean);
+  const ttlHours = Number(document.getElementById("relayTtlHours")?.value || 24);
+  const maxSpendUsd = Math.max(0, Number(document.getElementById("relaySpendCap")?.value || 0));
+  const r = await fetch("/api/relay/pair-code", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label, provider, allowedModels, ttlHours, maxSpendUsd }),
+  }).then(x => x.json());
+  const codeEl = document.getElementById("relayLatestCode");
+  if (codeEl && r.ok && r.pairing) {
+    codeEl.textContent = r.pairing.code + " (copied · valid 10m)";
+    navigator.clipboard?.writeText(r.pairing.code);
+  }
+  await loadModelRelayCard();
+};
+
+window.revokeRelayGuest = async (guestId) => {
+  await fetch("/api/relay/revoke", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guestId }),
+  });
+  await loadModelRelayCard();
+};
+
+window.connectRemoteRelayFromUi = async () => {
+  const url = document.getElementById("relayRemoteUrl")?.value.trim() || "";
+  const code = document.getElementById("relayRemoteCode")?.value.trim() || "";
+  const st = document.getElementById("relayConnectStatus");
+  if (!url || !code) {
+    if (st) { st.style.color = "var(--amber)"; st.textContent = "Enter both Host URL and Pairing Code."; }
+    return;
+  }
+  if (st) { st.style.color = "var(--accent)"; st.textContent = "Pairing…"; }
+  const r = await fetch("/api/relay/connect", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url, code }),
+  }).then(x => x.json());
+  if (r.ok) {
+    if (st) { st.style.color = "var(--green)"; st.textContent = "Connected! Added provider '" + r.providerId + "'."; }
+    await loadModels();
+  } else {
+    if (st) { st.style.color = "var(--red)"; st.textContent = r.error || "Pairing failed."; }
+  }
+};
+
 async function loadModels() {
   loadLlamaCppRuntimeCard();
+  loadModelRelayCard();
   const [d, pv, inv] = await Promise.all([
     fetch("/api/models").then(r => r.json()),
     fetch("/api/providers").then(r => r.json()).catch(() => ({ providers: [] })),
@@ -18216,7 +18536,7 @@ async function loadModels() {
     '</div>'
   ).join("");
 }
-window.useGguf = p => { state.ggufPath = p; document.getElementById("provider").value = "gguf"; document.getElementById("modelInput").value = p; document.getElementById("promptTools").checked = true; persistServiceModelSelection("gguf", p.split("/").pop(), p, p.split("/").pop()); updateModelPillLabel(); switchView("chat"); };
+window.useGguf = p => { userTouchedModel = true; state.ggufPath = p; document.getElementById("provider").value = "gguf"; document.getElementById("modelInput").value = p; document.getElementById("promptTools").checked = true; persistServiceModelSelection("gguf", p.split("/").pop(), p, p.split("/").pop()); updateModelPillLabel(); switchView("chat"); };
 document.getElementById("refreshModelsBtn").onclick = loadModels;
 
 /* ── Mission Control (Agent Manager + Multi-Model Role Routing) ── */
@@ -19840,7 +20160,10 @@ function setClaudeEffort(val, persist = true) {
   if (hint) hint.textContent = EFFORT_LABELS[clean];
   syncRuntimePopoverUi();
   updateModelPillLabel();
-  if (persist) void persistRuntimeProfile({ modelLevel: clean, thinkingEffort: clean });
+  if (persist) {
+    void persistRuntimeProfile({ modelLevel: clean, thinkingEffort: clean });
+    if (typeof persistCurrentActiveModel === "function") persistCurrentActiveModel(true);
+  }
 }
 
 document.querySelectorAll("#effortSeg .effort-btn").forEach(btn => {
@@ -19962,6 +20285,7 @@ document.addEventListener("click", () => {
   modelPopBtn.classList.remove("open");
 });
 document.getElementById("provider")?.addEventListener("change", () => {
+  userTouchedModel = true;
   const prov = (document.getElementById("provider")?.value || "").toLowerCase();
   const searchEl = document.getElementById("popModelSearch");
   if (searchEl) searchEl.value = "";
@@ -19996,12 +20320,21 @@ document.getElementById("provider")?.addEventListener("change", () => {
   }
   renderPopModelSearch("");
   updateModelPillLabel();
+  persistCurrentActiveModel(true);
 });
 ["modelInput", "effortSelect", "responseStyleSelect"].forEach(id => {
-  document.getElementById(id)?.addEventListener("change", updateModelPillLabel);
-  document.getElementById(id)?.addEventListener("input", updateModelPillLabel);
+  document.getElementById(id)?.addEventListener("change", () => {
+    if (id === "modelInput") userTouchedModel = true;
+    updateModelPillLabel();
+    persistCurrentActiveModel(true);
+  });
+  document.getElementById(id)?.addEventListener("input", () => {
+    if (id === "modelInput") userTouchedModel = true;
+    updateModelPillLabel();
+    persistCurrentActiveModel(false);
+  });
 });
-setClaudeEffort(localStorage.getItem("lightcode4-claude-effort") || "medium");
+setClaudeEffort(localStorage.getItem("lightcode4-claude-effort") || "medium", false);
 
 /* Sound Chime Settings Toggle & Test Button */
 const soundChimeToggle = document.getElementById("soundChimeToggle");
@@ -20393,9 +20726,11 @@ document.getElementById("welTestKeyBtn").onclick = async () => {
     st.style.color = "var(--green)";
     st.textContent = "Connected! Fetched " + (r.models?.length || 0) + " models.";
     if (r.models?.length) {
+      userTouchedModel = true;
       document.getElementById("provider").value = welSelectedProvider;
       document.getElementById("modelInput").value = r.models[0];
       updateModelPillLabel();
+      persistCurrentActiveModel(true);
     }
     loadModels();
   } else {
@@ -20414,11 +20749,13 @@ document.getElementById("welBrowseGgufBtn").onclick = async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "add", path: pickedPath }),
     });
+    userTouchedModel = true;
     state.ggufPath = pickedPath;
     document.getElementById("provider").value = "gguf";
     document.getElementById("modelInput").value = pickedPath;
     document.getElementById("promptTools").checked = true;
     updateModelPillLabel();
+    persistCurrentActiveModel(true);
     st.style.color = "var(--green)";
     st.textContent = "Selected " + (pickedName || pickedPath.split("/").pop()) + " from hard drive!";
     loadModels();
@@ -20444,9 +20781,11 @@ document.getElementById("welBrowseGgufBtn").onclick = async () => {
 };
 
 document.getElementById("welUseOllamaBtn").onclick = () => {
+  userTouchedModel = true;
   document.getElementById("provider").value = "ollama";
   document.getElementById("modelInput").value = "";
   updateModelPillLabel();
+  persistCurrentActiveModel(true);
   const st = document.getElementById("welLocalStatus");
   st.style.color = "var(--green)";
   st.textContent = "Switched to local Ollama provider.";
@@ -24377,6 +24716,7 @@ loadDynamicCommands();
 renderTabs();
 renderActiveThread();
 initStatus();
+restoreLastSelectedModel();
 loadGitHubStatus();
 loadTeam().then(() => {
   connectTeamEvents();

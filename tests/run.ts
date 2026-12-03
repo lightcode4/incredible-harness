@@ -19,7 +19,9 @@ import {
   initShowYourWorkProject,
   isOpenUiCapableModel,
   mergeOpenUiPatch,
+  ModelRelayManager,
   packRepo,
+  pairWithRemoteRelay,
   parseShowYourWorkConfig,
   prepareTypstSnippet,
   renderOpenUiTool,
@@ -107,6 +109,7 @@ import {
   MissionControlManager,
   MockProvider,
   OllamaProvider,
+  OpenAIProvider,
   PermissionEngine,
   PermissionPresets,
   PrWatcher,
@@ -4674,8 +4677,299 @@ export async function runAllTests(filter?: string): Promise<number> {
           const typstStatusApi = (await fetch(`${srv.url}/api/typst/status`).then((r) => r.json())) as { ok: boolean };
           expect(typstStatusApi.ok).toBe(true);
           expect(createShowYourWorkTools().length).toBe(4);
+
+          // 13. LightCode4 Model Relay & Local GPU Share (pairing code -> scoped guest token -> OpenAI /v1 proxy -> allowlist/budget/revoke)
+          const relay = new ModelRelayManager({
+            storageFile: path.join(wsA, ".harness", "test-relay.json"),
+            resolveProvider: async () => new MockProvider([{ content: "Hello from shared GPU!" }, { content: "Streamed GPU reply" }]),
+            listDefaultModels: async () => ["qwen2.5-coder:14b", "llama3.2:8b"],
+          });
+          try {
+            const relaySt = await relay.start({ host: "127.0.0.1", port: 0 });
+            expect(relaySt.running).toBe(true);
+            const relayUrl = `http://127.0.0.1:${relaySt.port}`;
+
+            const pair = await relay.createPairingCode({
+              label: "Laptop Guest",
+              provider: "ollama",
+              allowedModels: ["qwen2.5-coder:14b"],
+              ttlHours: 6,
+              maxSpendUsd: 0,
+            });
+            expect(pair.code.startsWith("LC4-")).toBe(true);
+
+            const paired = await pairWithRemoteRelay({ url: relayUrl, code: pair.code, deviceName: "MacBook-Air" });
+            expect(paired.token.startsWith("lc4g_")).toBe(true);
+
+            // Single-use pairing code cannot be reused
+            let reuseFailed = false;
+            try {
+              await pairWithRemoteRelay({ url: relayUrl, code: pair.code });
+            } catch {
+              reuseFailed = true;
+            }
+            expect(reuseFailed).toBe(true);
+
+            // Scoped /v1/models + allowed completion
+            const modelsRes = (await fetch(`${relayUrl}/v1/models`, {
+              headers: { Authorization: `Bearer ${paired.token}` },
+            }).then((r) => r.json())) as { data: Array<{ id: string }> };
+            expect(modelsRes.data[0]?.id).toBe("qwen2.5-coder:14b");
+
+            const chatRes = (await fetch(`${relayUrl}/v1/chat/completions`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${paired.token}` },
+              body: JSON.stringify({ model: "qwen2.5-coder:14b", messages: [{ role: "user", content: "ping" }] }),
+            }).then((r) => r.json())) as { choices: Array<{ message: { content: string } }> };
+            expect(chatRes.choices[0]?.message.content).toBe("Hello from shared GPU!");
+
+            // Disallowed model rejected with 403
+            const deniedRes = await fetch(`${relayUrl}/v1/chat/completions`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${paired.token}` },
+              body: JSON.stringify({ model: "gpt-5-pro", messages: [{ role: "user", content: "nope" }] }),
+            });
+            expect(deniedRes.status).toBe(403);
+
+            // Revoke immediately blocks token with 401
+            const guests = await relay.listGuests();
+            expect(guests.length).toBe(1);
+            await relay.revokeGuest(guests[0]!.id);
+            const revokedRes = await fetch(`${relayUrl}/v1/models`, {
+              headers: { Authorization: `Bearer ${paired.token}` },
+            });
+            expect(revokedRes.status).toBe(401);
+
+            // Dashboard /api/relay/status endpoint responds cleanly
+            const dashRelay = (await fetch(`${srv.url}/api/relay/status`).then((r) => r.json())) as { ok: boolean };
+            expect(dashRelay.ok).toBe(true);
+          } finally {
+            await relay.stop();
+          }
+
+          // 14. OpenAI/OpenRouter automatic image-strip retry on HTTP 404 "No endpoints found that support image input"
+          const httpMod = await import("node:http");
+          let attempts = 0;
+          let sawPlainStringOnRetry = false;
+          const mockOr = httpMod.createServer(async (req, res) => {
+            const chunks: Buffer[] = [];
+            for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+            const payload = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+              stream?: boolean;
+              messages?: Array<{ role: string; content: unknown }>;
+            };
+            attempts++;
+            const hasImg = JSON.stringify(payload.messages).includes("image_url");
+            if (hasImg) {
+              res.writeHead(404, { "Content-Type": "application/json" });
+              res.end(
+                JSON.stringify({
+                  error: {
+                    message: "No endpoints found that support image input",
+                    code: 404,
+                    metadata: { failed_routing_step: "Filter by Image Support" },
+                  },
+                }),
+              );
+              return;
+            }
+            const userMsg = payload.messages?.find((m) => m.role === "user");
+            sawPlainStringOnRetry = typeof userMsg?.content === "string" && userMsg.content.includes("Image attachment omitted");
+            res.writeHead(200, { "Content-Type": "text/event-stream" });
+            res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "Recovered cleanly!" } }] })}\n\n`);
+            res.write("data: [DONE]\n\n");
+            res.end();
+          });
+          await new Promise<void>((resolve) => mockOr.listen(0, "127.0.0.1", () => resolve()));
+          try {
+            const addr = mockOr.address() as { port: number };
+            // Path A: DeepSeek is proactively detected as text-only -> strips prior images upfront in 1 attempt (zero 404!)
+            const dsProv = new OpenAIProvider({
+              apiKey: "test-key",
+              baseUrl: `http://127.0.0.1:${addr.port}`,
+              defaultModel: "deepseek/deepseek-v4-flash",
+            });
+            let dsStreamed = "";
+            for await (const ch of dsProv.stream({
+              messages: [
+                {
+                  role: "user",
+                  content: "Analyze this",
+                  attachments: [{ kind: "image", mimeType: "image/png", dataBase64: "iVBORw0KGgo=", name: "shot.png" }],
+                },
+              ],
+              tools: [],
+            })) {
+              if (ch.type === "text_delta" && ch.text) dsStreamed += ch.text;
+            }
+            expect(attempts).toBe(1);
+            expect(sawPlainStringOnRetry).toBe(true);
+            expect(dsStreamed).toBe("Recovered cleanly!");
+
+            // Path B: Unknown text-only model hits 404 -> auto-strips images & retries cleanly -> remembers for next turn
+            attempts = 0;
+            const unkProv = new OpenAIProvider({
+              apiKey: "test-key",
+              baseUrl: `http://127.0.0.1:${addr.port}`,
+              defaultModel: "acme/custom-text-only-9b",
+            });
+            let unkStreamed = "";
+            for await (const ch of unkProv.stream({
+              messages: [
+                {
+                  role: "user",
+                  content: "Continue work",
+                  attachments: [{ kind: "image", mimeType: "image/png", dataBase64: "iVBORw0KGgo=", name: "prev.png" }],
+                },
+              ],
+              tools: [],
+            })) {
+              if (ch.type === "text_delta" && ch.text) unkStreamed += ch.text;
+            }
+            expect(attempts).toBe(2);
+            expect(unkStreamed).toBe("Recovered cleanly!");
+
+            // Next turn on that learned model succeeds in 1 attempt with zero 404
+            attempts = 0;
+            for await (const _ch of unkProv.stream({
+              messages: [
+                {
+                  role: "user",
+                  content: "Next turn",
+                  attachments: [{ kind: "image", mimeType: "image/png", dataBase64: "iVBORw0KGgo=", name: "prev.png" }],
+                },
+              ],
+              tools: [],
+            })) {
+              // consume stream
+            }
+            expect(attempts).toBe(1);
+          } finally {
+            await new Promise<void>((resolve) => mockOr.close(() => resolve()));
+          }
         } finally {
           await srv.close();
+        }
+      });
+    });
+
+    th.test("73. Last-selected model persistence across restarts (ServiceModelsStore + /api/models/service-models)", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const stateFile = path.join(dir, "service-models.json");
+        const storeA = new ServiceModelsStore(stateFile);
+
+        // Record selection with full preferences
+        const saved1 = await storeA.recordSelection({
+          provider: "openrouter",
+          model: "deepseek/deepseek-v4-flash",
+          displayName: "deepseek/deepseek-v4-flash",
+          isLocal: false,
+          promptTools: false,
+          responseStyle: "caveman",
+          effort: "high",
+          openuiMode: true,
+        });
+        expect(saved1.lastActive?.provider).toBe("openrouter");
+        expect(saved1.lastActive?.model).toBe("deepseek/deepseek-v4-flash");
+        expect(saved1.lastActive?.responseStyle).toBe("caveman");
+        expect(saved1.lastActive?.effort).toBe("high");
+        expect(saved1.lastActive?.openuiMode).toBe(true);
+
+        // Reload in a brand-new ServiceModelsStore instance (simulates full app restart)
+        const storeB = new ServiceModelsStore(stateFile);
+        const loadedB = await storeB.load();
+        expect(loadedB.lastActive?.provider).toBe("openrouter");
+        expect(loadedB.lastActive?.model).toBe("deepseek/deepseek-v4-flash");
+        expect(loadedB.lastActive?.responseStyle).toBe("caveman");
+        expect(loadedB.lastActive?.effort).toBe("high");
+        expect(loadedB.lastActive?.openuiMode).toBe(true);
+
+        // Partial update preserves previously saved style/effort/openuiMode
+        const saved2 = await storeB.recordSelection({
+          provider: "deepseek",
+          model: "deepseek-chat",
+          isLocal: false,
+        });
+        expect(saved2.lastActive?.provider).toBe("deepseek");
+        expect(saved2.lastActive?.model).toBe("deepseek-chat");
+        expect(saved2.lastActive?.responseStyle).toBe("caveman");
+        expect(saved2.lastActive?.effort).toBe("high");
+        expect(saved2.lastActive?.openuiMode).toBe(true);
+
+        // Legacy file without lastActive synthesizes lastActive from recentModels[0]
+        const legacyFile = path.join(dir, "legacy-service-models.json");
+        await writeFile(
+          legacyFile,
+          JSON.stringify({
+            serviceModels: {
+              anthropic: { provider: "anthropic", model: "claude-sonnet-4-20250514", updatedAt: 1000 },
+            },
+            recentModels: [
+              { provider: "anthropic", model: "claude-sonnet-4-20250514", isLocal: false, usedAt: 1000 },
+            ],
+          }),
+          "utf8",
+        );
+        const legacyLoaded = await new ServiceModelsStore(legacyFile).load();
+        expect(legacyLoaded.lastActive?.provider).toBe("anthropic");
+        expect(legacyLoaded.lastActive?.model).toBe("claude-sonnet-4-20250514");
+
+        // Full server restart simulation on two distinct ephemeral ports
+        const srv1 = await startDashboardServer({
+          workspaceDir: dir,
+          port: 0,
+          restoreWorkspace: false,
+          serviceModelsFile: stateFile,
+        });
+        try {
+          const postRes = await fetch(`${srv1.url}/api/models/service-models`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              provider: "openrouter",
+              model: "deepseek/deepseek-r1",
+              displayName: "DeepSeek R1",
+              isLocal: false,
+              promptTools: false,
+              responseStyle: "ultracave",
+              effort: "max",
+              openuiMode: false,
+            }),
+          });
+          expect(postRes.status).toBe(200);
+          const postJson = (await postRes.json()) as { ok: boolean; lastActive?: { provider: string; model: string } };
+          expect(postJson.ok).toBe(true);
+          expect(postJson.lastActive?.model).toBe("deepseek/deepseek-r1");
+        } finally {
+          await srv1.close();
+        }
+
+        const srv2 = await startDashboardServer({
+          workspaceDir: dir,
+          port: 0,
+          restoreWorkspace: false,
+          serviceModelsFile: stateFile,
+        });
+        try {
+          expect(srv2.url !== srv1.url).toBe(true);
+          const getRes = await fetch(`${srv2.url}/api/models/service-models`);
+          expect(getRes.status).toBe(200);
+          const getJson = (await getRes.json()) as {
+            lastActive?: {
+              provider: string;
+              model: string;
+              responseStyle?: string;
+              effort?: string;
+              openuiMode?: boolean;
+            };
+          };
+          expect(getJson.lastActive?.provider).toBe("openrouter");
+          expect(getJson.lastActive?.model).toBe("deepseek/deepseek-r1");
+          expect(getJson.lastActive?.responseStyle).toBe("ultracave");
+          expect(getJson.lastActive?.effort).toBe("max");
+          expect(getJson.lastActive?.openuiMode).toBe(false);
+        } finally {
+          await srv2.close();
         }
       });
     });

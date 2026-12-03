@@ -12,7 +12,12 @@ import type {
   StreamChunk,
   ToolCall,
 } from "../types.ts";
-import { OpenAIProvider } from "./openai.ts";
+import {
+  isImageInputUnsupportedError,
+  isKnownTextOnlyModel,
+  markModelNoImage,
+  OpenAIProvider,
+} from "./openai.ts";
 import {
   buildLlamaServerArgs,
   findCompanionMmproj,
@@ -231,7 +236,13 @@ export interface OllamaProviderOptions {
   fetchImpl?: typeof fetch;
 }
 
-function toOllamaMessages(systemPrompt: string | undefined, messages: Message[]): unknown[] {
+function toOllamaMessages(
+  systemPrompt: string | undefined,
+  messages: Message[],
+  opts?: { stripImages?: boolean; model?: string },
+): unknown[] {
+  const stripImages = Boolean(opts?.stripImages);
+  const modelLabel = opts?.model || "this Ollama model";
   const out: unknown[] = [];
   if (systemPrompt) out.push({ role: "system", content: systemPrompt });
 
@@ -255,7 +266,13 @@ function toOllamaMessages(systemPrompt: string | undefined, messages: Message[])
         } else if (att.kind === "text" && att.textContent) {
           textParts.push(`<attached_file name="${att.name ?? "file"}">\n${att.textContent}\n</attached_file>`);
         } else if (att.dataBase64 && att.mimeType.startsWith("image/")) {
-          images.push(att.dataBase64);
+          if (stripImages) {
+            textParts.push(
+              `[Image attachment omitted: "${att.name ?? "image"}" (${att.mimeType}) — "${modelLabel}" does not support image input.]`,
+            );
+          } else {
+            images.push(att.dataBase64);
+          }
         }
       }
       const entry: Record<string, unknown> = { role: "user", content: textParts.join("\n\n") };
@@ -305,10 +322,18 @@ export class OllamaProvider implements LLMProvider {
     }));
   }
 
-  private buildBody(request: ProviderRequest, stream: boolean): Record<string, unknown> {
+  private buildBody(
+    request: ProviderRequest,
+    stream: boolean,
+    buildOpts?: { stripImages?: boolean },
+  ): Record<string, unknown> {
+    const model = request.model ?? this.defaultModel;
     const body: Record<string, unknown> = {
-      model: request.model ?? this.defaultModel,
-      messages: toOllamaMessages(request.systemPrompt, request.messages),
+      model,
+      messages: toOllamaMessages(request.systemPrompt, request.messages, {
+        stripImages: buildOpts?.stripImages,
+        model,
+      }),
       stream,
     };
     if (this.keepAlive) body.keep_alive = this.keepAlive;
@@ -331,16 +356,32 @@ export class OllamaProvider implements LLMProvider {
   }
 
   async complete(request: ProviderRequest): Promise<ProviderResponse> {
-    const res = await this.fetchImpl(`${this.baseUrl}/api/chat`, {
+    const activeModel = request.model ?? this.defaultModel;
+    const stripUpfront = isKnownTextOnlyModel(activeModel);
+    let res = await this.fetchImpl(`${this.baseUrl}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(this.buildBody(request, false)),
+      body: JSON.stringify(this.buildBody(request, false, { stripImages: stripUpfront })),
       signal: request.signal,
     });
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`Ollama API error (${res.status}): ${errText}`);
+      const hadImages = request.messages.some((m) => m.attachments?.some((a) => a.mimeType?.startsWith("image/")));
+      if (!stripUpfront && hadImages && isImageInputUnsupportedError(res.status, errText)) {
+        markModelNoImage(activeModel);
+        res = await this.fetchImpl(`${this.baseUrl}/api/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(this.buildBody(request, false, { stripImages: true })),
+          signal: request.signal,
+        });
+        if (!res.ok) {
+          throw new Error(`Ollama API error (${res.status}): ${await res.text()}`);
+        }
+      } else {
+        throw new Error(`Ollama API error (${res.status}): ${errText}`);
+      }
     }
 
     const data = (await res.json()) as {
@@ -379,16 +420,32 @@ export class OllamaProvider implements LLMProvider {
   async *stream(
     request: ProviderRequest,
   ): AsyncGenerator<StreamChunk, ProviderResponse, void> {
-    const res = await this.fetchImpl(`${this.baseUrl}/api/chat`, {
+    const activeModel = request.model ?? this.defaultModel;
+    const stripUpfront = isKnownTextOnlyModel(activeModel);
+    let res = await this.fetchImpl(`${this.baseUrl}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(this.buildBody(request, true)),
+      body: JSON.stringify(this.buildBody(request, true, { stripImages: stripUpfront })),
       signal: request.signal,
     });
 
     if (!res.ok || !res.body) {
       const errText = await res.text();
-      throw new Error(`Ollama stream error (${res.status}): ${errText}`);
+      const hadImages = request.messages.some((m) => m.attachments?.some((a) => a.mimeType?.startsWith("image/")));
+      if (!stripUpfront && hadImages && isImageInputUnsupportedError(res.status, errText)) {
+        markModelNoImage(activeModel);
+        res = await this.fetchImpl(`${this.baseUrl}/api/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(this.buildBody(request, true, { stripImages: true })),
+          signal: request.signal,
+        });
+        if (!res.ok || !res.body) {
+          throw new Error(`Ollama stream error (${res.status}): ${await res.text()}`);
+        }
+      } else {
+        throw new Error(`Ollama stream error (${res.status}): ${errText}`);
+      }
     }
 
     const reader = res.body.getReader();

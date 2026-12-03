@@ -57,9 +57,22 @@ export interface RecentModelEntry {
   usedAt: number;
 }
 
+export interface LastActiveModelSelection {
+  provider: string;
+  model: string;
+  modelPath?: string;
+  displayName?: string;
+  promptTools?: boolean;
+  responseStyle?: string;
+  effort?: string;
+  openuiMode?: boolean;
+  updatedAt: number;
+}
+
 export interface ServiceModelsState {
   serviceModels: Record<string, ServiceModelSelection>;
   recentModels: RecentModelEntry[];
+  lastActive?: LastActiveModelSelection;
 }
 
 export interface NormalizedLocalModel {
@@ -571,10 +584,33 @@ export class ServiceModelsStore {
     try {
       const raw = await readFile(this.filePath, "utf8");
       const parsed = JSON.parse(raw) as Partial<ServiceModelsState>;
-      return {
-        serviceModels: parsed.serviceModels && typeof parsed.serviceModels === "object" ? parsed.serviceModels : {},
-        recentModels: Array.isArray(parsed.recentModels) ? parsed.recentModels : [],
-      };
+      const serviceModels =
+        parsed.serviceModels && typeof parsed.serviceModels === "object" ? parsed.serviceModels : {};
+      const recentModels = Array.isArray(parsed.recentModels) ? parsed.recentModels : [];
+      let lastActive: LastActiveModelSelection | undefined;
+      if (parsed.lastActive && typeof parsed.lastActive === "object" && typeof parsed.lastActive.provider === "string" && parsed.lastActive.provider.trim()) {
+        lastActive = {
+          provider: parsed.lastActive.provider.trim().toLowerCase(),
+          model: typeof parsed.lastActive.model === "string" ? parsed.lastActive.model : "",
+          modelPath: typeof parsed.lastActive.modelPath === "string" && parsed.lastActive.modelPath.trim() ? parsed.lastActive.modelPath.trim() : undefined,
+          displayName: typeof parsed.lastActive.displayName === "string" ? parsed.lastActive.displayName : undefined,
+          promptTools: typeof parsed.lastActive.promptTools === "boolean" ? parsed.lastActive.promptTools : undefined,
+          responseStyle: typeof parsed.lastActive.responseStyle === "string" && parsed.lastActive.responseStyle.trim() ? parsed.lastActive.responseStyle.trim() : undefined,
+          effort: typeof parsed.lastActive.effort === "string" && parsed.lastActive.effort.trim() ? parsed.lastActive.effort.trim() : undefined,
+          openuiMode: typeof parsed.lastActive.openuiMode === "boolean" ? parsed.lastActive.openuiMode : undefined,
+          updatedAt: typeof parsed.lastActive.updatedAt === "number" ? parsed.lastActive.updatedAt : Date.now(),
+        };
+      } else if (recentModels.length > 0 && recentModels[0]?.provider) {
+        const top = recentModels[0];
+        lastActive = {
+          provider: top.provider.trim().toLowerCase(),
+          model: top.model || "",
+          modelPath: top.modelPath,
+          displayName: top.displayName || top.model,
+          updatedAt: top.usedAt || Date.now(),
+        };
+      }
+      return { serviceModels, recentModels, ...(lastActive ? { lastActive } : {}) };
     } catch {
       return { serviceModels: {}, recentModels: [] };
     }
@@ -586,35 +622,62 @@ export class ServiceModelsStore {
     modelPath?: string;
     displayName?: string;
     isLocal: boolean;
+    promptTools?: boolean;
+    responseStyle?: string;
+    effort?: string;
+    openuiMode?: boolean;
   }): Promise<ServiceModelsState> {
     const prov = input.provider.trim().toLowerCase();
     const mod = (input.model || "").trim();
     const mp = (input.modelPath || "").trim();
-    if (!prov || (!mod && !mp)) return this.load();
+    if (!prov) return this.load();
 
     const state = await this.load();
     const now = Date.now();
-    state.serviceModels[prov] = {
+    const prev = state.lastActive;
+    const resolvedModel = mod || (mp ? path.basename(mp) : "");
+
+    state.lastActive = {
       provider: prov,
-      model: mod || path.basename(mp),
+      model: resolvedModel,
       modelPath: mp || undefined,
-      displayName: input.displayName || mod || path.basename(mp),
+      displayName: input.displayName || resolvedModel || prov,
+      promptTools: typeof input.promptTools === "boolean" ? input.promptTools : prev?.promptTools,
+      responseStyle:
+        typeof input.responseStyle === "string" && input.responseStyle.trim()
+          ? input.responseStyle.trim()
+          : prev?.responseStyle,
+      effort:
+        typeof input.effort === "string" && input.effort.trim()
+          ? input.effort.trim()
+          : prev?.effort,
+      openuiMode: typeof input.openuiMode === "boolean" ? input.openuiMode : prev?.openuiMode,
       updatedAt: now,
     };
 
-    const dedupKey = `${prov}:${(mp || mod).toLowerCase()}`;
-    const filtered = state.recentModels.filter(
-      (r) => `${r.provider.toLowerCase()}:${(r.modelPath || r.model).toLowerCase()}` !== dedupKey,
-    );
-    filtered.unshift({
-      provider: prov,
-      model: mod || path.basename(mp),
-      modelPath: mp || undefined,
-      displayName: input.displayName || mod || path.basename(mp),
-      isLocal: input.isLocal,
-      usedAt: now,
-    });
-    state.recentModels = filtered.slice(0, 12);
+    if (prov !== "mock" && (mod || mp)) {
+      state.serviceModels[prov] = {
+        provider: prov,
+        model: resolvedModel,
+        modelPath: mp || undefined,
+        displayName: input.displayName || resolvedModel,
+        updatedAt: now,
+      };
+
+      const dedupKey = `${prov}:${(mp || mod).toLowerCase()}`;
+      const filtered = state.recentModels.filter(
+        (r) => `${r.provider.toLowerCase()}:${(r.modelPath || r.model).toLowerCase()}` !== dedupKey,
+      );
+      filtered.unshift({
+        provider: prov,
+        model: resolvedModel,
+        modelPath: mp || undefined,
+        displayName: input.displayName || resolvedModel,
+        isLocal: input.isLocal,
+        usedAt: now,
+      });
+      state.recentModels = filtered.slice(0, 12);
+    }
 
     await mkdir(path.dirname(this.filePath), { recursive: true });
     await writeFile(this.filePath, JSON.stringify(state, null, 2), "utf8");
