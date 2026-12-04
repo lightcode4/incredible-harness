@@ -7,11 +7,19 @@ import type { CheckpointManager } from "./checkpoint.ts";
 import { ContextManager } from "./context.ts";
 import { CRASH_RESILIENT_SYSTEM_PROTOCOL, type CrashResilientMemory } from "./crash-memory.ts";
 import { PermissionEngine, PermissionPresets } from "./permissions.ts";
+import { modelSupportsVision } from "./providers/openai.ts";
 import { SessionStore } from "./session.ts";
 import { routeUserPrompt } from "./skill-router.ts";
 import { loadSessionTasks } from "./tasks.ts";
 import { createBuiltinTools } from "./tools/builtins.ts";
 import { ToolRegistry } from "./tools/registry.ts";
+import {
+  bridgeImageAttachments,
+  isImageAttachment,
+  resolveVisionBridgeConfig,
+  type VisionBridgeConfig,
+  type VisionBridgeConfigInput,
+} from "./vision-bridge.ts";
 import type {
   AgentEvent,
   AgentHooks,
@@ -70,6 +78,14 @@ export interface AgentHarnessOptions {
   initialMessages?: Message[];
   /** Nesting depth for subagents (0 = root agent). */
   depth?: number;
+  /**
+   * Native vision bridge: when the active model is text-only and a turn has image
+   * attachments, transcribe them to text (via a configurable OpenAI-compatible
+   * vision model) and substitute the text so the model can still "see". Omit to
+   * auto-resolve enablement + endpoint from `$VISION_API_KEY` / `$DASHSCOPE_API_KEY`
+   * / `$DEEPSEEK_API_KEY` and the `VISION_BRIDGE_*` env vars.
+   */
+  visionBridge?: VisionBridgeConfigInput;
 }
 
 const DEFAULT_SYSTEM_PROMPT = [
@@ -251,6 +267,8 @@ export class AgentHarness {
   /** True when the previous run proposed a plan and is awaiting inline approval. */
   private pendingPlan = false;
   private readonly toolOutputCompression: ToolCompressionMode;
+  private readonly visionBridgeInput?: VisionBridgeConfigInput;
+  private visionBridgeResolved?: VisionBridgeConfig;
 
   constructor(options: AgentHarnessOptions) {
     this.provider = options.provider;
@@ -279,6 +297,7 @@ export class AgentHarness {
     this.parallelTools = options.parallelTools ?? true;
     this.planMode = options.planMode ?? false;
     this.toolOutputCompression = options.toolOutputCompression ?? "auto";
+    this.visionBridgeInput = options.visionBridge;
     this.depth = options.depth ?? 0;
     if (options.initialMessages?.length) {
       this.context.setMessages(options.initialMessages.map((m) => ({ ...m })));
@@ -303,6 +322,14 @@ export class AgentHarness {
 
   setModel(model: string): void {
     this.model = model;
+  }
+
+  /** Lazily resolve (and cache) the vision-bridge config from options + environment. */
+  private getVisionBridge(): VisionBridgeConfig {
+    if (!this.visionBridgeResolved) {
+      this.visionBridgeResolved = resolveVisionBridgeConfig(this.visionBridgeInput);
+    }
+    return this.visionBridgeResolved;
   }
 
   /** Turn plan mode on/off for the next run (mutating tools blocked until approved). */
@@ -407,6 +434,18 @@ export class AgentHarness {
       attachments: options?.attachments?.length ? options.attachments : undefined,
       timestamp: Date.now(),
     };
+
+    // Native vision bridge: a text-only model can't read images, so transcribe
+    // each image to text and substitute it before the turn enters context. Runs
+    // once per user turn; downstream providers then see text, not image bytes.
+    if (userMsg.attachments?.some(isImageAttachment) && !modelSupportsVision(this.getModel())) {
+      const vb = this.getVisionBridge();
+      if (vb.enabled) {
+        const { attachments } = await bridgeImageAttachments(userMsg.attachments, vb);
+        userMsg.attachments = attachments;
+      }
+    }
+
     this.context.add(userMsg);
     if (this.sessionStore) {
       await this.sessionStore.appendMessage(this.sessionId, userMsg);

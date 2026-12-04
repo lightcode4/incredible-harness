@@ -254,6 +254,13 @@ import {
   type CyberModule,
   type CyberTarget,
 } from "../src/agent/cyber-labs.ts";
+import {
+  resolveVisionBridgeConfig,
+  isImageAttachment,
+  transcribeImage,
+  bridgeImageAttachments,
+} from "../src/agent/vision-bridge.ts";
+import { modelSupportsVision, isKnownTextOnlyModel } from "../src/agent/providers/openai.ts";
 
 export async function runAllTests(filter?: string): Promise<number> {
   const th = new TestHarness();
@@ -5437,6 +5444,154 @@ export async function runAllTests(filter?: string): Promise<number> {
       expect(report.report!.summary.includes("No vulnerabilities")).toBe(true);
     });
 
+  });
+
+  describe("Vision Bridge — text-only models see images", () => {
+    const mockFetchOk = (content: string, capture?: { url?: string; init?: RequestInit }) =>
+      (async (url: string, init?: RequestInit) => {
+        if (capture) {
+          capture.url = url;
+          capture.init = init;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ choices: [{ message: { content } }] }),
+          text: async () => "",
+        } as unknown as Response;
+      }) as unknown as typeof fetch;
+
+    test("modelSupportsVision / isKnownTextOnlyModel classify models correctly", () => {
+      expect(modelSupportsVision("deepseek-chat")).toBe(false);
+      expect(modelSupportsVision("deepseek-reasoner")).toBe(false);
+      expect(modelSupportsVision("qwen2.5-coder-32b")).toBe(false);
+      expect(modelSupportsVision("gpt-4o")).toBe(true);
+      expect(modelSupportsVision("claude-opus-4-8")).toBe(true);
+      expect(modelSupportsVision("llava-13b")).toBe(true);
+      expect(modelSupportsVision("deepseek-v4-flash-vision-exp")).toBe(true);
+      // text-only gate: deepseek is text-only, but its vision-exp variant is not
+      expect(isKnownTextOnlyModel("deepseek-chat")).toBe(true);
+      expect(isKnownTextOnlyModel("gpt-4o")).toBe(false);
+      expect(isKnownTextOnlyModel("deepseek-v4-flash-vision-exp")).toBe(false);
+    });
+
+    test("resolveVisionBridgeConfig — defaults are disabled with no key", () => {
+      const c = resolveVisionBridgeConfig({}, {});
+      expect(c.enabled).toBe(false);
+      expect(c.baseURL).toBe("https://api.deepseek.com/v1");
+      expect(c.model).toBe("deepseek-v4-flash-vision-exp");
+      expect(c.failureMode).toBe("placeholder");
+    });
+
+    test("resolveVisionBridgeConfig — a resolvable key enables it; VISION_API_KEY wins", () => {
+      const d = resolveVisionBridgeConfig(undefined, { DEEPSEEK_API_KEY: "sk-d" });
+      expect(d.enabled).toBe(true);
+      expect(d.apiKey).toBe("sk-d");
+      const both = resolveVisionBridgeConfig(undefined, { VISION_API_KEY: "sk-v", DEEPSEEK_API_KEY: "sk-d" });
+      expect(both.apiKey).toBe("sk-v");
+    });
+
+    test("resolveVisionBridgeConfig — local endpoint is anonymous + enabled", () => {
+      const c = resolveVisionBridgeConfig({ baseURL: "http://localhost:11434/v1" }, {});
+      expect(c.anonymous).toBe(true);
+      expect(c.enabled).toBe(true);
+    });
+
+    test("resolveVisionBridgeConfig — explicit disable and env kill-switch both win over a key", () => {
+      expect(resolveVisionBridgeConfig({ enabled: false, apiKey: "k" }, {}).enabled).toBe(false);
+      expect(
+        resolveVisionBridgeConfig(undefined, { DEEPSEEK_API_KEY: "k", VISION_BRIDGE_ENABLED: "0" }).enabled,
+      ).toBe(false);
+    });
+
+    test("isImageAttachment — only raw images qualify", () => {
+      expect(isImageAttachment({ kind: "image", mimeType: "image/png", dataBase64: "AAA" })).toBe(true);
+      expect(isImageAttachment({ kind: "text", mimeType: "text/plain", dataBase64: "", textContent: "x" })).toBe(false);
+      expect(isImageAttachment({ kind: "pdf", mimeType: "application/pdf", dataBase64: "AAA" })).toBe(false);
+      expect(isImageAttachment({ kind: "image", mimeType: "image/png", dataBase64: "" })).toBe(false);
+    });
+
+    test("transcribeImage — posts a data URL with Bearer auth and returns the text", async () => {
+      const cap: { url?: string; init?: RequestInit } = {};
+      const cfg = resolveVisionBridgeConfig({ apiKey: "sk-xyz", baseURL: "https://vlm.example/v1", model: "test-vlm" });
+      const out = await transcribeImage(
+        { dataBase64: "dGVzdC1pbWFnZS1hbHBoYQ==", mimeType: "image/png", name: "a.png" },
+        cfg,
+        mockFetchOk("A red square with the text HELLO", cap),
+      );
+      expect(out).toBe("A red square with the text HELLO");
+      expect(cap.url).toBe("https://vlm.example/v1/chat/completions");
+      const headers = cap.init?.headers as Record<string, string>;
+      expect(headers.authorization).toBe("Bearer sk-xyz");
+      expect(String(cap.init?.body)).toContain("data:image/png;base64,dGVzdC1pbWFnZS1hbHBoYQ==");
+    });
+
+    test("transcribeImage — a non-OK response throws", async () => {
+      const cfg = resolveVisionBridgeConfig({ apiKey: "k", baseURL: "https://vlm.example/v1", model: "m" });
+      const badFetch = (async () =>
+        ({ ok: false, status: 400, json: async () => ({}), text: async () => "no image support" }) as unknown as Response) as unknown as typeof fetch;
+      let threw = false;
+      try {
+        await transcribeImage({ dataBase64: "dGVzdC1pbWFnZS1icmF2bw==", mimeType: "image/png" }, cfg, badFetch);
+      } catch {
+        threw = true;
+      }
+      expect(threw).toBe(true);
+    });
+
+    test("bridgeImageAttachments — images become text, non-images pass through", async () => {
+      const cfg = resolveVisionBridgeConfig({ apiKey: "k", baseURL: "https://vlm.example/v1", model: "m", marker: "[img]" });
+      const res = await bridgeImageAttachments(
+        [
+          { kind: "image", mimeType: "image/jpeg", dataBase64: "dGVzdC1pbWFnZS1jaGFybGll", name: "photo.jpg" },
+          { kind: "text", mimeType: "text/plain", dataBase64: "", textContent: "keep me", name: "notes.txt" },
+        ],
+        cfg,
+        { fetchImpl: mockFetchOk("A photo of a cat on a sofa") },
+      );
+      expect(res.transcribed).toBe(1);
+      expect(res.failed).toBe(0);
+      expect(res.attachments.length).toBe(2);
+      expect(res.attachments[0].kind).toBe("text");
+      expect(res.attachments[0].textContent?.includes("[img]")).toBe(true);
+      expect(res.attachments[0].textContent?.includes("A photo of a cat on a sofa")).toBe(true);
+      // the non-image attachment is untouched
+      expect(res.attachments[1].textContent).toBe("keep me");
+    });
+
+    test("bridgeImageAttachments — placeholder mode keeps the turn alive on failure", async () => {
+      const cfg = resolveVisionBridgeConfig({ apiKey: "k", baseURL: "https://vlm.example/v1", model: "m", failureMode: "placeholder" });
+      const failFetch = (async () => {
+        throw new Error("endpoint down");
+      }) as unknown as typeof fetch;
+      const res = await bridgeImageAttachments(
+        [{ kind: "image", mimeType: "image/png", dataBase64: "dGVzdC1pbWFnZS1kZWx0YQ==", name: "x.png" }],
+        cfg,
+        { fetchImpl: failFetch },
+      );
+      expect(res.failed).toBe(1);
+      expect(res.transcribed).toBe(0);
+      expect(res.attachments[0].kind).toBe("text");
+      expect(res.attachments[0].textContent?.includes("transcription failed")).toBe(true);
+    });
+
+    test("bridgeImageAttachments — error mode rethrows", async () => {
+      const cfg = resolveVisionBridgeConfig({ apiKey: "k", baseURL: "https://vlm.example/v1", model: "m", failureMode: "error" });
+      const failFetch = (async () => {
+        throw new Error("endpoint down");
+      }) as unknown as typeof fetch;
+      let threw = false;
+      try {
+        await bridgeImageAttachments(
+          [{ kind: "image", mimeType: "image/png", dataBase64: "dGVzdC1pbWFnZS1lY2hv", name: "x.png" }],
+          cfg,
+          { fetchImpl: failFetch },
+        );
+      } catch {
+        threw = true;
+      }
+      expect(threw).toBe(true);
+    });
   });
 
   const summary = await th.run({ filter });

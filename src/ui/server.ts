@@ -6225,9 +6225,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       /* ── Session Tasks: Persistent Load & Live Sync ── */
       if (req.method === "GET" && url.pathname === "/api/tasks") {
         const sid = (url.searchParams.get("sessionId") || "").trim() || "default";
-        const activeId = await crashMemory.getActiveSessionId().catch(() => undefined);
+        // Each tab is its own session: show only its own per-session tasks.
+        // Fall back to the shared .harness/task.md ONLY for the workspace-level
+        // "default" board, never for an identified tab — otherwise a brand-new
+        // tab (no per-session file yet) would inherit the previous session's tasks.
         const tasks = await loadSessionTasks(workspaceDir, sid, {
-          fallbackToWorkspaceTaskMd: !activeId || activeId === sid,
+          fallbackToWorkspaceTaskMd: sid === "default",
         });
         sendJson(res, 200, { sessionId: sid, tasks });
         return;
@@ -7261,9 +7264,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const tokensUntilCompact = Math.max(0, compactThreshold - usedTokens);
         const msgsUntilCompact = Math.max(1, Math.round(tokensUntilCompact / 1200));
 
-        const activeSid = await crashMemory.getActiveSessionId().catch(() => undefined);
+        // Per-session tasks only — a new tab with no per-session file shows an
+        // empty overview rather than inheriting the shared task.md.
         const sessionTasks = await loadSessionTasks(workspaceDir, id, {
-          fallbackToWorkspaceTaskMd: !activeSid || activeSid === id,
+          fallbackToWorkspaceTaskMd: false,
         });
 
         sendJson(res, 200, {
@@ -7342,9 +7346,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             return inferred.length > 0 ? { ...m, media: inferred } : m;
           }),
         );
-        const prevActiveSid = await crashMemory.getActiveSessionId().catch(() => undefined);
         const tasks = await loadSessionTasks(workspaceDir, id, {
-          fallbackToWorkspaceTaskMd: !prevActiveSid || prevActiveSid === id,
+          fallbackToWorkspaceTaskMd: false,
         });
         if (messages.length > 0) {
           try {
@@ -8389,9 +8392,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const scopedSkillOpts = pinnedSkillIds.length > 0 ? { allowedSkills: pinnedSkillIds } : undefined;
 
           const taskTracker = new TaskTracker();
-          const activeWorkspaceSid = await crashMemory.getActiveSessionId().catch(() => undefined);
           const initialSessionTasks: TaskItem[] = await loadSessionTasks(sessionWorkspaceDir, sessionId, {
-            fallbackToWorkspaceTaskMd: !activeWorkspaceSid || activeWorkspaceSid === sessionId,
+            fallbackToWorkspaceTaskMd: false,
           }).catch(() => []);
           if (initialSessionTasks.length > 0) {
             taskTracker.set(initialSessionTasks);
@@ -8576,6 +8578,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               systemPrompt: enriched.systemPrompt,
               workspaceDir: sessionWorkspaceDir,
               allowedDirs: config.connectedFolders,
+              visionBridge: config.visionBridge,
               tools,
               sessionStore,
               sessionId,

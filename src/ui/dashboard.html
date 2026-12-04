@@ -2477,6 +2477,8 @@
     gap: 10px;
     box-shadow: 0 6px 22px rgba(0, 0, 0, 0.08);
     position: relative;
+    max-width: 640px;
+    align-self: flex-start;
   }
   .approval-card.risk-high { border-color: rgba(248, 113, 113, 0.55); }
   /* Resolved approval cards fade smoothly out once logged to Turn Trail */
@@ -2743,7 +2745,8 @@
     font-size: 12px;
     line-height: 1.5;
     color: #efe9dc;
-    overflow-x: auto;
+    overflow: auto;
+    max-height: 260px;
     white-space: pre-wrap;
     word-break: break-word;
   }

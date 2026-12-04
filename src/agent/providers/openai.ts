@@ -26,11 +26,21 @@ export function markModelNoImage(model: string): void {
  * Qwen Coder, Codestral, Devstral) so switching from a vision model back to a text-only model
  * mid-thread strips prior image payloads upfront with zero wasted 404/400 round-trip.
  */
+/**
+ * Name-based heuristic for models that natively accept image input. Shared with
+ * the vision bridge so a non-vision model's images get transcribed to text.
+ */
+export function modelSupportsVision(model: string): boolean {
+  const m = model.trim().toLowerCase();
+  if (!m) return false;
+  return /\b(?:vl|vision|multimodal|omni|4o|gemini|claude|pixtral|llava|minicpm-v|internvl|moondream|bakllava)\b/.test(m);
+}
+
 export function isKnownTextOnlyModel(model: string): boolean {
   const m = model.trim().toLowerCase();
   if (!m) return false;
   if (LEARNED_NO_IMAGE_MODELS.has(m)) return true;
-  if (/\b(?:vl|vision|multimodal|omni|4o|gemini|claude|pixtral|llava|minicpm-v|internvl|moondream|bakllava)\b/.test(m)) {
+  if (modelSupportsVision(m)) {
     return false;
   }
   return /(?:^|\/)(?:deepseek|qwen[^/]*coder|codestral|devstral|starcoder|codellama|o1-mini|r1)/i.test(m);

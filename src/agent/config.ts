@@ -3,6 +3,7 @@ import path from "node:path";
 import type { ConfiguredHook } from "./diagnostics.ts";
 import type { McpServerConfig } from "./mcp.ts";
 import type { PermissionAction, PermissionRule } from "./types.ts";
+import type { VisionBridgeConfigInput } from "./vision-bridge.ts";
 
 export interface HarnessConfigRule {
   tool: string;
@@ -99,6 +100,13 @@ export interface HarnessConfig {
   mcpServers?: McpServerConfig[];
   modelsDirs?: string[];
   appSettings?: AppSettings;
+  /**
+   * Native vision bridge: transcribe images to text for text-only models so they
+   * can still reason about images. Enabled automatically once a vision key is
+   * resolvable; set `{ "enabled": false }` to turn it off, or override `baseURL`
+   * / `model` / `apiKey` to point at your own OpenAI-compatible VLM or local Ollama.
+   */
+  visionBridge?: VisionBridgeConfigInput;
 }
 
 export interface EffectiveRuntimeProfile {
