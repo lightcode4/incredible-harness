@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, existsSync } from "node:fs";
 import { access, chmod, copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -27,7 +27,7 @@ export const DEFAULT_LLAMACPP_CONFIG: LlamaCppRuntimeConfig = {
 
 export interface LlamaCppRuntimeStatus {
   installed: boolean;
-  source: "managed" | "system" | "none";
+  source: "managed" | "bundled" | "system" | "none";
   binaryPath: string | null;
   version: string | null;
   managedDir: string;
@@ -53,6 +53,31 @@ export interface LlamaCppInstallProgress {
 
 export function getManagedLlamaBinDir(): string {
   return path.join(os.homedir(), ".lightcode4", "bin");
+}
+
+/**
+ * llama.cpp runtime shipped inside the installer (`<resources>/llama/`), present when the
+ * app runs from a packaged build that sets `LIGHTCODE_RESOURCES_DIR`.
+ */
+export function getBundledLlamaBinDir(): string | null {
+  const res = resolvePackagedResourcesDir();
+  return res ? path.join(res, "llama") : null;
+}
+
+/**
+ * Resources folder of a packaged build: `LIGHTCODE_RESOURCES_DIR` when set, otherwise the
+ * folder next to the compiled executable (`<exe dir>/resources` on Windows,
+ * `Contents/Resources` inside the macOS .app). Null when running from source.
+ */
+export function resolvePackagedResourcesDir(): string | null {
+  if (process.env.LIGHTCODE_RESOURCES_DIR) return path.resolve(process.env.LIGHTCODE_RESOURCES_DIR);
+  const execBase = path.basename(process.execPath).toLowerCase();
+  if (/^(bun|node)(\.exe)?$/.test(execBase)) return null;
+  const execDir = path.dirname(process.execPath);
+  for (const dir of [path.join(execDir, "resources"), path.resolve(execDir, "..", "Resources")]) {
+    if (existsSync(path.join(dir, "llama")) || existsSync(path.join(dir, "models"))) return dir;
+  }
+  return null;
 }
 
 export function getLlamaCppConfigPath(): string {
@@ -112,11 +137,11 @@ function runCommandQuick(cmd: string, args: string[], timeoutMs = 8000): Promise
 
 /**
  * Resolves `llama-server` prioritizing LightCode4's managed runtime (`~/.lightcode4/bin`),
- * then system installations (Homebrew, PATH, standard Windows directories).
+ * then the runtime bundled with the installer, then system installations (Homebrew, PATH, standard Windows directories).
  */
 export async function resolveLlamaServerBinary(explicitBinary?: string): Promise<{
   binaryPath: string | null;
-  source: "managed" | "system" | "none";
+  source: "managed" | "bundled" | "system" | "none";
 }> {
   if (explicitBinary) {
     return { binaryPath: explicitBinary, source: "system" };
@@ -126,6 +151,14 @@ export async function resolveLlamaServerBinary(explicitBinary?: string): Promise
   const managedPath = path.join(getManagedLlamaBinDir(), binName);
   if (await fileExists(managedPath)) {
     return { binaryPath: managedPath, source: "managed" };
+  }
+
+  const bundledDir = getBundledLlamaBinDir();
+  if (bundledDir) {
+    const bundledPath = path.join(bundledDir, binName);
+    if (await fileExists(bundledPath)) {
+      return { binaryPath: bundledPath, source: "bundled" };
+    }
   }
 
   const systemCandidates =
@@ -204,6 +237,46 @@ export function selectLlamaCppReleaseAsset(
     const hit = pool.find((a) => re.test(a.name));
     if (hit) return hit;
   }
+  return null;
+}
+
+/**
+ * Finds the newest ggml-org/llama.cpp release that has a prebuilt binary for this platform.
+ * llama.cpp publishes its `bNNNN` builds as prereleases, so `/releases/latest` can point at a
+ * release with no binaries; fall back to scanning the recent release list.
+ */
+export async function findLlamaCppReleaseAsset(options?: {
+  platform?: NodeJS.Platform;
+  arch?: string;
+  releaseApiUrl?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ tag: string | undefined; asset: GithubReleaseAssetLike } | null> {
+  const fetchImpl = options?.fetchImpl ?? fetch;
+  const platform = options?.platform ?? process.platform;
+  const arch = options?.arch ?? process.arch;
+  const headers = { Accept: "application/vnd.github+json", "User-Agent": "LightCode4-LlamaCpp-Installer" };
+  type Rel = { tag_name?: string; assets?: GithubReleaseAssetLike[] };
+
+  const urls = options?.releaseApiUrl
+    ? [options.releaseApiUrl]
+    : [
+        "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest",
+        "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=20",
+      ];
+  let lastStatus = 0;
+  for (const url of urls) {
+    const res = await fetchImpl(url, { headers });
+    if (!res.ok) {
+      lastStatus = res.status;
+      continue;
+    }
+    const body = (await res.json()) as Rel | Rel[];
+    for (const rel of Array.isArray(body) ? body : [body]) {
+      const asset = selectLlamaCppReleaseAsset(rel.assets ?? [], platform, arch);
+      if (asset) return { tag: rel.tag_name, asset };
+    }
+  }
+  if (lastStatus) throw new Error(`Failed to fetch llama.cpp release metadata (HTTP ${lastStatus})`);
   return null;
 }
 
@@ -309,27 +382,13 @@ export async function installLlamaCppRuntime(options?: {
   releaseApiUrl?: string;
 }): Promise<LlamaCppRuntimeStatus> {
   const emit = options?.onProgress ?? (() => {});
-  const releaseApiUrl =
-    options?.releaseApiUrl ?? "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest";
-
   emit({ stage: "checking", message: "Checking latest ggml-org/llama.cpp release…" });
-  const relRes = await fetch(releaseApiUrl, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      "User-Agent": "LightCode4-LlamaCpp-Installer",
-    },
-  });
-  if (!relRes.ok) {
-    throw new Error(`Failed to fetch llama.cpp release metadata (HTTP ${relRes.status})`);
-  }
-  const relJson = (await relRes.json()) as {
-    tag_name?: string;
-    assets?: GithubReleaseAssetLike[];
-  };
-  const asset = selectLlamaCppReleaseAsset(relJson.assets ?? []);
-  if (!asset) {
+  const found = await findLlamaCppReleaseAsset({ releaseApiUrl: options?.releaseApiUrl });
+  if (!found) {
     throw new Error(`No compatible prebuilt llama.cpp binary found for ${process.platform}/${process.arch}.`);
   }
+  const { asset } = found;
+  const relJson = { tag_name: found.tag };
 
   const tmpRoot = path.join(os.tmpdir(), `lc4-llamacpp-${Date.now()}`);
   const archivePath = path.join(tmpRoot, asset.name);

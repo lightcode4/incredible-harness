@@ -187,6 +187,7 @@ export type AgentEvent =
   | { type: "tool_start"; turn: number; call: ToolCall }
   | { type: "tool_end"; turn: number; record: ToolExecutionRecord }
   | { type: "context_compacted"; beforeCount: number; afterCount: number; estimatedTokens: number }
+  | { type: "plan_mode"; active: boolean; reason?: string }
   | {
       type: "skill_routed";
       matched: boolean;

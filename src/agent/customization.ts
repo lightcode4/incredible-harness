@@ -11,6 +11,22 @@ import {
 } from "./skills-loader.ts";
 import type { ToolDefinition } from "./types.ts";
 
+/**
+ * Universal working-method guidance injected into EVERY enriched agent prompt
+ * (default agent, gallery/custom agents, subagents, swarm workers, mission control).
+ * Activates the harness's built-in context-compaction, parallel tool batching,
+ * chunked file reads, and `task_write` plan list so long / multi-step tasks stay
+ * crash-safe, verifiable, and within the model's context window.
+ */
+export const WORKING_METHOD_PROMPT = [
+  "## Working method for large or multi-step tasks",
+  "- Plan before acting: for any request that needs more than a couple of steps, call `task_write` first to lay out an ordered checklist, mark exactly one step `in_progress`, and update it as you go. This keeps progress visible and crash-safe.",
+  "- Work in small, verifiable batches: do one step, confirm it worked, then move to the next. Catch a mistake at step 1 rather than at step 5. Prefer the least-destructive action that does the job, and confirm anything hard to reverse (deletes, overwrites, pushes) before doing it.",
+  "- Read large files in parts, not all at once: use `read_file` with `startLine`/`endLine` and search instead of pulling whole files into context. When a read is truncated, continue from the reported next line only if you actually need more.",
+  "- Batch tool calls intelligently: when several calls are independent (reads, searches, listings), issue them together in one turn so they run in parallel. When a call depends on another's result, wait for it and run them in order — never guess a value you haven't seen yet.",
+  "- The harness compacts older context automatically when it fills up, so don't dump everything into context defensively; pull in only what the current step needs.",
+].join("\n");
+
 export interface SkillEntry {
   name: string;
   description: string;
@@ -358,6 +374,8 @@ export async function buildEnrichedSystemPrompt(
   }));
 
   const sections = [basePrompt];
+
+  sections.push("\n" + WORKING_METHOD_PROMPT);
 
   if (hydratedSummary) {
     sections.push("\n" + hydratedSummary);

@@ -9,6 +9,7 @@ import { CRASH_RESILIENT_SYSTEM_PROTOCOL, type CrashResilientMemory } from "./cr
 import { PermissionEngine, PermissionPresets } from "./permissions.ts";
 import { SessionStore } from "./session.ts";
 import { routeUserPrompt } from "./skill-router.ts";
+import { loadSessionTasks } from "./tasks.ts";
 import { createBuiltinTools } from "./tools/builtins.ts";
 import { ToolRegistry } from "./tools/registry.ts";
 import type {
@@ -48,6 +49,12 @@ export interface AgentHarnessOptions {
   skillRoutingThreshold?: number;
   /** Execute multiple read-only tool calls in a single turn concurrently (default: true). */
   parallelTools?: boolean;
+  /**
+   * Plan mode: the agent may read, search and propose a step-by-step plan, but every
+   * mutating tool (write/edit/delete/shell/etc.) is blocked until the user approves.
+   * Can also be toggled per-run with `setPlanMode()`. Default: false.
+   */
+  planMode?: boolean;
   /** Caveman recoverable tool-output compression ("auto" | "aggressive" | "off"; default: "auto"). */
   toolOutputCompression?: ToolCompressionMode;
   hooks?: AgentHooks;
@@ -70,6 +77,63 @@ const DEFAULT_SYSTEM_PROMPT = [
   "Use your available tools to inspect files, make edits, and verify results rather than guessing.",
   "Keep responses concise and accurate.",
 ].join("\n");
+
+/** Instruction injected while plan mode is active. */
+const PLAN_MODE_ADDENDUM = [
+  "",
+  "",
+  "## PLAN MODE ACTIVE (read-only)",
+  "The user asked you to plan first. You are READ-ONLY: every file edit, delete, and mutating shell command is BLOCKED until they approve.",
+  "Do this instead:",
+  "1. Explore with read-only tools (`read_file`, `list_dir`, `grep`, search) to understand what the request needs.",
+  "2. Call `task_write` to lay out a clear, numbered, step-by-step checklist of what you WOULD do.",
+  "3. Present the plan to the user and STOP. Ask them to approve the whole plan, pick specific numbered steps, or adjust it.",
+  "Do NOT attempt edits — they will be denied. Wait for the user to approve before any changes are made.",
+].join("\n");
+
+/**
+ * Detect a natural-language request to plan first (e.g. "plan this first",
+ * "don't make changes yet", "just show me the steps"). Lets the user trigger
+ * plan mode by asking, without flipping a UI toggle or passing a flag.
+ */
+export function detectPlanModeRequest(prompt: string): boolean {
+  const p = (prompt || "").toLowerCase();
+  return (
+    /\b(plan|outline|game ?plan)\b[^.]*\b(first|before you start|before starting)\b/.test(p) ||
+    /\b(draft|write|make|create|give me|show me) (a|an|your|the) (plan|game ?plan)\b/.test(p) ||
+    /\bdon'?t (make|apply|do|start) (any )?(changes|edits|edit|work)\b/.test(p) ||
+    /\b(without (making|applying) (any )?(changes|edits)|no edits yet|don'?t edit (anything|yet))\b/.test(p) ||
+    /\b(just|only) (show|tell|give) me (the|a) (plan|steps|approach)\b/.test(p) ||
+    /\bwhat('?s| is) your plan\b/.test(p)
+  );
+}
+
+/**
+ * Detect an inline approval of a pending plan. Returns which steps the user
+ * green-lit: "all" for a blanket approve, or a 1-based list for "approve 1,3".
+ * Returns null when the message is not an approval.
+ */
+export function detectPlanApproval(prompt: string): { steps: number[] | "all" } | null {
+  const p = (prompt || "").trim().toLowerCase();
+  if (!/\b(approve|approved|go ahead|proceed|do it|execute|run it|lgtm|ship it|yes,? (go|do|proceed|execute))\b/.test(p)) {
+    return null;
+  }
+  // Pull explicit step numbers if present: "approve 1,3", "do steps 2 and 4", "proceed with 1-3".
+  const nums = new Set<number>();
+  const rangeRe = /\b(\d+)\s*(?:-|to|through|–)\s*(\d+)\b/g;
+  let rm: RegExpExecArray | null;
+  while ((rm = rangeRe.exec(p))) {
+    const a = Number(rm[1]);
+    const b = Number(rm[2]);
+    if (a > 0 && b >= a && b - a < 100) for (let i = a; i <= b; i++) nums.add(i);
+  }
+  const listPart = p.replace(rangeRe, " ");
+  for (const m of listPart.matchAll(/\b(\d+)\b/g)) {
+    const n = Number(m[1]);
+    if (n > 0 && n < 1000) nums.add(n);
+  }
+  return nums.size > 0 ? { steps: [...nums].sort((a, b) => a - b) } : { steps: "all" };
+}
 
 /** Format host OS cleanly (e.g. "macOS (Darwin 25.0.0, arm64)"). */
 export function formatHostOs(): string {
@@ -183,6 +247,9 @@ export class AgentHarness {
   private readonly maxTokens?: number;
   private readonly effort?: "low" | "medium" | "high" | "extra" | "max";
   private readonly parallelTools: boolean;
+  private planMode: boolean;
+  /** True when the previous run proposed a plan and is awaiting inline approval. */
+  private pendingPlan = false;
   private readonly toolOutputCompression: ToolCompressionMode;
 
   constructor(options: AgentHarnessOptions) {
@@ -210,6 +277,7 @@ export class AgentHarness {
     this.maxTokens = options.maxTokens;
     this.effort = options.effort;
     this.parallelTools = options.parallelTools ?? true;
+    this.planMode = options.planMode ?? false;
     this.toolOutputCompression = options.toolOutputCompression ?? "auto";
     this.depth = options.depth ?? 0;
     if (options.initialMessages?.length) {
@@ -237,6 +305,51 @@ export class AgentHarness {
     this.model = model;
   }
 
+  /** Turn plan mode on/off for the next run (mutating tools blocked until approved). */
+  setPlanMode(on: boolean): void {
+    this.planMode = on;
+  }
+
+  isPlanMode(): boolean {
+    return this.planMode;
+  }
+
+  /** True when a proposed plan is awaiting the user's inline approval. */
+  isPlanPending(): boolean {
+    return this.pendingPlan;
+  }
+
+  /** Build the directive injected when the user approves a pending plan. */
+  private async buildApprovalDirective(steps: number[] | "all"): Promise<string> {
+    let tasks: { title: string; status: string }[] = [];
+    try {
+      tasks = await loadSessionTasks(this.workspaceDir, this.sessionId, { fallbackToWorkspaceTaskMd: true });
+    } catch {
+      tasks = [];
+    }
+    const lines: string[] = ["", "", "## PLAN APPROVED — EXECUTE NOW"];
+    if (steps === "all") {
+      lines.push("The user approved the whole plan. You now have full tool access. Work through every step in your task list in order, marking each `in_progress` then `completed`, and verify as you go.");
+    } else if (tasks.length > 0) {
+      const picked = steps
+        .filter((n) => n >= 1 && n <= tasks.length)
+        .map((n) => `  ${n}. ${tasks[n - 1]!.title}`);
+      const skipped = tasks
+        .map((t, i) => ({ t, n: i + 1 }))
+        .filter(({ n }) => !steps.includes(n))
+        .map(({ t, n }) => `  ${n}. ${t.title}`);
+      lines.push(
+        `The user approved ONLY these step(s). Execute these and nothing else:`,
+        ...(picked.length ? picked : [`  (step numbers ${steps.join(", ")})`]),
+      );
+      if (skipped.length) lines.push("Leave these steps untouched for now:", ...skipped);
+    } else {
+      lines.push(`The user approved step(s) ${steps.join(", ")} of the plan you proposed. Execute only those, in order, and leave the rest.`);
+    }
+    lines.push("You are no longer read-only. Do the approved work, then report what you changed.");
+    return lines.join("\n");
+  }
+
   /** Return a snapshot of the conversation messages so far (used for forked subagents). */
   getMessages(): Message[] {
     return this.context.getMessages().map((m) => ({ ...m }));
@@ -247,6 +360,8 @@ export class AgentHarness {
     if (!this.sessionStore) return 0;
     const loaded = await this.sessionStore.loadMessages(this.sessionId);
     this.context.setMessages(loaded);
+    const meta = (await this.sessionStore.readAllMeta().catch(() => ({})))[this.sessionId];
+    if (meta?.planPending) this.pendingPlan = true;
     return loaded.length;
   }
 
@@ -302,8 +417,46 @@ export class AgentHarness {
 
     yield emitEvent({ type: "run_start", sessionId: this.sessionId, prompt });
 
+    // ── Plan mode & inline approval ───────────────────────────────────────────
+    // If a plan is pending and this message approves it ("approve", "approve 1,3",
+    // "go ahead"), plan mode turns OFF and the approved steps become the work to do now.
+    // Otherwise, the root agent may enter plan mode (explicitly or by request).
+    let planActive = this.planMode;
+    let approvalDirective = "";
+    const approval = this.pendingPlan ? detectPlanApproval(prompt) : null;
+    if (approval) {
+      planActive = false;
+      this.pendingPlan = false;
+      if (this.sessionStore) {
+        await this.sessionStore.updateMeta(this.sessionId, { planPending: false }).catch(() => {});
+      }
+      approvalDirective = await this.buildApprovalDirective(approval.steps);
+      yield emitEvent({
+        type: "plan_mode",
+        active: false,
+        reason:
+          approval.steps === "all"
+            ? "Plan approved — executing all steps."
+            : `Plan approved — executing step(s) ${approval.steps.join(", ")}.`,
+      });
+    } else {
+      // Only the root agent auto-detects — a subagent's task text must never silently flip
+      // it into read-only mode and leave it unable to do its job.
+      if (!planActive && this.depth === 0 && detectPlanModeRequest(prompt)) {
+        planActive = true;
+      }
+      if (planActive) {
+        yield emitEvent({
+          type: "plan_mode",
+          active: true,
+          reason: 'Edits are blocked until you approve the plan (reply "approve", or "approve 1,3" for specific steps).',
+        });
+      }
+    }
+
     // Minimal Skill Matching Loop (index -> score -> lazy tool schema load or un-skillified candidate log)
-    let effectiveSystemPrompt = this.systemPrompt;
+    let effectiveSystemPrompt =
+      (planActive ? this.systemPrompt + PLAN_MODE_ADDENDUM : this.systemPrompt) + approvalDirective;
     const shouldRouteSkills =
       this.enableSkillRouting === true ||
       (this.enableSkillRouting !== false &&
@@ -315,7 +468,7 @@ export class AgentHarness {
         recordCandidate: true,
       }).catch(() => null);
       if (route) {
-        effectiveSystemPrompt = `${this.systemPrompt}\n\n${route.promptDirective}`;
+        effectiveSystemPrompt = `${effectiveSystemPrompt}\n\n${route.promptDirective}`;
         yield emitEvent({
           type: "skill_routed",
           matched: route.matched,
@@ -567,7 +720,15 @@ export class AgentHarness {
           dangerous: toolDef?.dangerous ?? false,
           workspaceDir: this.workspaceDir,
         };
-        const permResult = await this.permissions.check(permReq);
+        let permResult = await this.permissions.check(permReq);
+        // Plan-mode gate: block every mutating tool until the user approves, no matter
+        // what the permission rules say. Read-only tools still run so the agent can explore.
+        if (planActive && !permReq.readOnly) {
+          permResult = {
+            allowed: false,
+            reason: "Plan mode: edits are blocked until you approve the plan. Finish exploring and present your plan.",
+          };
+        }
         yield emitEvent({
           type: "permission_check",
           turn: turns,
@@ -716,6 +877,15 @@ export class AgentHarness {
 
     if (this.crashMemory) {
       await this.crashMemory.onRunEnd(this.sessionId, stopReason, turns, finalOutput || errorMessage).catch(() => {});
+    }
+
+    // If this run ran in plan mode, it proposed a plan: remember that so the next
+    // message can approve it inline ("approve" / "approve 1,3").
+    if (planActive && stopReason === "completed") {
+      this.pendingPlan = true;
+      if (this.sessionStore) {
+        await this.sessionStore.updateMeta(this.sessionId, { planPending: true }).catch(() => {});
+      }
     }
 
     const result: AgentRunResult = {

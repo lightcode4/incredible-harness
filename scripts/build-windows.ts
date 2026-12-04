@@ -4,6 +4,7 @@ import { copyFile, cp, mkdir, readdir, readFile, rm, stat, writeFile } from "nod
 import os from "node:os";
 import path from "node:path";
 import { installFfmpegRuntime } from "../src/agent/ffmpeg-runtime.ts";
+import { bundleLlamaRuntime } from "./bundle-llama.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const RELEASE_DIR = path.join(ROOT, "release");
@@ -474,6 +475,11 @@ async function main(): Promise<void> {
   await copyFile(winCachedFf, path.join(resourcesDir, "bin", "ffmpeg.exe"));
   await copyFile(winCachedFp, path.join(resourcesDir, "bin", "ffprobe.exe"));
 
+  // Bundle llama.cpp (llama-server.exe + Vulkan/CPU DLLs)
+  console.log("    Bundling llama.cpp runtime (no AI model is included)...");
+  const llamaTag = await bundleLlamaRuntime(resourcesDir, { platform: "win32", arch: "x64" });
+  console.log(`    llama.cpp ${llamaTag}`);
+
   // 4. Write 1-Click Windows Installer (.bat + .ps1), Uninstaller, and README
   const installPs1 = `$ErrorActionPreference = "Stop"
 $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -597,6 +603,7 @@ Write-Host "LightCode4 has been removed." -ForegroundColor Green
     "NOTES",
     "================================================================",
     "- Keep the 'resources' folder next to LightCode4.exe / lightcode.exe.",
+    "- The llama.cpp engine is included; download a local model from the Models page to run offline.",
     "- If Windows SmartScreen warns on first launch (unsigned alpha build):",
     "  Click 'More info' -> 'Run anyway'.",
     "- Startup logs are written to: %LOCALAPPDATA%\\LightCode4\\desktop.log",

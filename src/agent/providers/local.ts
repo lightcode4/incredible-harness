@@ -22,6 +22,7 @@ import {
   buildLlamaServerArgs,
   findCompanionMmproj,
   resolveLlamaServerBinary,
+  resolvePackagedResourcesDir,
   type LlamaKvCacheQuant,
 } from "./llamacpp-runtime.ts";
 
@@ -805,6 +806,26 @@ export const LocalProviders = {
   },
 };
 
+/** Folder holding the `.gguf` model shipped inside the installer (`<resources>/models`). */
+export function getBundledModelsDir(): string | null {
+  const res = resolvePackagedResourcesDir();
+  return res ? path.join(res, "models") : null;
+}
+
+/** Absolute path of the default model bundled with the installer, if this build ships one. */
+export async function findBundledDefaultModel(): Promise<string | null> {
+  const dir = getBundledModelsDir();
+  if (!dir) return null;
+  try {
+    const names = (await readdir(dir))
+      .filter((n) => n.toLowerCase().endsWith(".gguf") && !/mmproj/i.test(n))
+      .sort();
+    return names.length ? path.join(dir, names[0]!) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function walkForGguf(
   root: string,
   source: LocalModelEntry["source"],
@@ -881,7 +902,9 @@ export async function discoverLocalModelFiles(
   await scanOllama(ollamaRoot, []);
 
   // 2. LM Studio & common GGUF model folders (deduplicated for case-insensitive macOS APFS)
+  const bundledModelsDir = getBundledModelsDir();
   const ggufRoots: Array<{ dir: string; source: LocalModelEntry["source"]; depth?: number }> = [
+    ...(bundledModelsDir ? [{ dir: bundledModelsDir, source: "gguf-file" as const, depth: 1 }] : []),
     { dir: path.join(home, ".lmstudio", "models"), source: "lmstudio" },
     { dir: path.join(home, ".cache", "lm-studio", "models"), source: "lmstudio" },
     { dir: path.join(home, "models"), source: "gguf-file" },

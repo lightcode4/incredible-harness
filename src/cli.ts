@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { existsSync, readdirSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -13,6 +14,7 @@ import {
   CrashResilientMemory,
   GeminiProvider,
   LocalGgufProvider,
+  getBundledModelsDir,
   LocalProviders,
   McpStdioClient,
   MemoryStore,
@@ -91,6 +93,7 @@ interface CliFlags {
   host?: string;
   session?: string;
   autoApprove: boolean;
+  plan: boolean;
   json: boolean;
   trials: number;
   port: number;
@@ -107,6 +110,7 @@ function parseArgs(argv: string[]): { command: string; positional: string[]; fla
     workspace: process.cwd(),
     workspaceExplicit: false,
     autoApprove: false,
+    plan: false,
     json: false,
     trials: 1,
     port: 4310,
@@ -127,6 +131,7 @@ function parseArgs(argv: string[]): { command: string; positional: string[]; fla
     else if (arg === "--host" && argv[i + 1]) flags.host = argv[++i]!;
     else if (arg === "--session" && argv[i + 1]) flags.session = argv[++i]!;
     else if (arg === "--auto-approve" || arg === "-y") flags.autoApprove = true;
+    else if (arg === "--plan") flags.plan = true;
     else if (arg === "--json") flags.json = true;
     else if (arg === "--trials" && argv[i + 1]) flags.trials = Number(argv[++i]) || 1;
     else if (arg === "--port" && argv[i + 1]) flags.port = Number(argv[++i]) || 4310;
@@ -198,6 +203,19 @@ function resolveProvider(
   if (process.env.GEMINI_API_KEY) return wrap(new GeminiProvider({ baseUrl, defaultModel: model }));
   if (process.env.OLLAMA_HOST || process.env.OLLAMA_MODEL) {
     return { provider: LocalProviders.ollama({ baseUrl, defaultModel: model, promptToolCalling: promptTools }), cleanup };
+  }
+
+  // Packaged builds ship an offline model: use it before falling back to the mock provider.
+  const bundledDir = getBundledModelsDir();
+  if (bundledDir && existsSync(bundledDir)) {
+    const bundledModel = readdirSync(bundledDir)
+      .filter((n) => n.toLowerCase().endsWith(".gguf") && !/mmproj/i.test(n))
+      .sort()[0];
+    if (bundledModel) {
+      const gguf = new LocalGgufProvider({ modelPath: path.join(bundledDir, bundledModel), promptToolCalling: true });
+      cleanup = () => gguf.close();
+      return { provider: gguf, cleanup };
+    }
   }
 
   console.error(
@@ -299,6 +317,7 @@ Flags:
   --workspace <dir>                  Workspace root (default: cwd)
   --session <id>                     Resume or name a persistent JSONL session
   --auto-approve, -y                 Auto-approve all tool executions
+  --plan                             Plan mode: explore read-only and propose a numbered plan; edits blocked until approved
   --port <n>                         Port for 'harness ui' (default: 4310)
   --html <file>                      Export HTML report for 'harness benchmark'
   --json                             Emit JSON output
@@ -438,6 +457,7 @@ async function runOneShot(prompt: string, flags: CliFlags): Promise<void> {
       sessionId: flags.session,
       checkpoints: config.checkpoints ? new CheckpointManager(flags.workspace) : undefined,
       parallelTools: rtProfile.parallelTools,
+      planMode: flags.plan,
       maxTurns: rtProfile.maxTurns,
       maxTokenBudget: config.maxTokenBudget,
       permissions: flags.autoApprove ? PermissionPresets.allowAll() : PermissionPresets.readOnly(),
@@ -452,7 +472,13 @@ async function runOneShot(prompt: string, flags: CliFlags): Promise<void> {
 
     for await (const event of harness.stream(prompt)) {
       if (event.type === "text_delta") process.stdout.write(event.text);
-      else if (event.type === "tool_start") {
+      else if (event.type === "plan_mode") {
+        console.error(
+          event.active
+            ? `\n[plan mode] Read-only. ${event.reason ?? ""}`
+            : `\n[plan approved] ${event.reason ?? ""}`,
+        );
+      } else if (event.type === "tool_start") {
         console.error(`\n[tool] ${event.call.name} ${JSON.stringify(event.call.arguments)}`);
       } else if (event.type === "error") {
         console.error(`\n[error] ${event.error}`);

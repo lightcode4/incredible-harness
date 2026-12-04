@@ -174,6 +174,7 @@ import {
   detectLocalGitHubAuth,
   discoverAgentWorkspaces,
   discoverLocalModelFiles,
+  findBundledDefaultModel,
   discoverSkillIndex,
   discoverSlashCommands,
   dismissImportPath,
@@ -254,6 +255,7 @@ import {
   type TaskItem,
   type MediaOutputItem,
 } from "../agent/index.ts";
+import { runCyberLab, parseTarget, getWifiTools, getJailbreakPrompts, getSpamSimulations, getBruteForceWordlists, getPostExploitationMethods, encodePayload, type CyberModule } from "../agent/cyber-labs.ts";
 import {
   BenchmarkRunner,
   EvalRunner,
@@ -4637,7 +4639,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (req.method === "GET" && url.pathname === "/api/models/service-models") {
-        sendJson(res, 200, await serviceModels.load());
+        const sm = await serviceModels.load();
+        // First launch of a packaged build: nothing chosen yet, so default to the bundled offline model.
+        const hasChoice = Boolean(sm?.lastActive) || (Array.isArray(sm?.recentModels) && sm.recentModels.length > 0);
+        if (!hasChoice) {
+          const bundled = await findBundledDefaultModel().catch(() => null);
+          if (bundled) {
+            sendJson(res, 200, {
+              ...sm,
+              lastActive: { provider: "gguf", model: path.basename(bundled), modelPath: bundled, promptTools: true, updatedAt: 0 },
+            });
+            return;
+          }
+        }
+        sendJson(res, 200, sm);
         return;
       }
 
@@ -5744,6 +5759,78 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         }
         const { results, findings } = await runVectorLab(plan);
         sendJson(res, 200, { ok: true, hosts, results, findings });
+        return;
+      }
+
+      // ── Cyber Labs API ────────────────────────────────────
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/run") {
+        const body = await readJsonBody<{ target: string; modules: CyberModule[] }>(req);
+        if (!body?.target || !body?.modules?.length) {
+          sendJson(res, 400, { error: "Missing 'target' or 'modules' array" });
+          return;
+        }
+        const report = await runCyberLab(body.target, body.modules);
+        sendJson(res, 200, report);
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/cyber/modules") {
+        const modules: CyberModule[] = ["recon","scan","exploit","wifi","jailbreak","spam","bruter","post","report","encode"];
+        const descs: Record<CyberModule, string> = {
+          recon:"Passive intel (DNS, subs, tech, certs, ports, whois, dorks)",
+          scan:"Active vuln scanning (CORS, XSS, SQLi, SSTI, CMDi, traversal, cookies, CSRF, SSRF)",
+          exploit:"Payload/PoC generation (reverse shells, webshells, SQLi, XSS, SSTI, CMDi, spray)",
+          wifi:"WiFi audit (monitor, handshake, WPA crack, deauth, evil twin, WPS, WPA3)",
+          jailbreak:"LLM prompt injection / jailbreak testing suite",
+          spam:"Phishing/simulation (email spoof, SMS, BEC, cred harvest)",
+          bruter:"Wordlists (subdomains, paths, passwords, usernames)",
+          post:"Post-exploitation (persistence, pivoting, exfil, log clear)",
+          report:"Generate structured pentest/bug-bounty report",
+          encode:"Encode payloads (base64, URL, hex, rot13, xor)",
+        };
+        sendJson(res, 200, { modules: modules.map(m => ({ id: m, description: descs[m] })) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/target") {
+        const body = await readJsonBody<{ target: string }>(req);
+        if (!body?.target) { sendJson(res, 400, { error: "Missing 'target'" }); return; }
+        sendJson(res, 200, parseTarget(body.target));
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/cyber/wifi") {
+        sendJson(res, 200, getWifiTools());
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/cyber/jailbreak") {
+        sendJson(res, 200, getJailbreakPrompts());
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/cyber/spam") {
+        const target = url.searchParams.get("target") ?? "example.com";
+        const parsed = parseTarget(target);
+        sendJson(res, 200, getSpamSimulations(parsed));
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/cyber/bruter") {
+        sendJson(res, 200, getBruteForceWordlists());
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/cyber/post") {
+        sendJson(res, 200, getPostExploitationMethods());
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/encode") {
+        const body = await readJsonBody<{ input: string; method: "base64"|"url"|"hex"|"rot13"|"xor" }>(req);
+        if (!body?.input) { sendJson(res, 400, { error: "Missing 'input'" }); return; }
+        sendJson(res, 200, { input: body.input, method: body.method ?? "base64", output: encodePayload(body.input, body.method ?? "base64") });
         return;
       }
 

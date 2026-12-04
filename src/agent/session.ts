@@ -28,6 +28,8 @@ export interface SessionMetaRecord {
   archived?: boolean;
   mode?: "chat" | "code";
   projectId?: string;
+  /** Set when the last run proposed a plan in plan mode and is awaiting the user's approval. */
+  planPending?: boolean;
 }
 
 export interface SessionSearchHit {

@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { chmod, copyFile, cp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { installFfmpegRuntime } from "../src/agent/ffmpeg-runtime.ts";
+import { bundleLlamaRuntime } from "./bundle-llama.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const RELEASE_DIR = path.join(ROOT, "release");
@@ -131,6 +132,11 @@ async function main(): Promise<void> {
   await chmod(path.join(RESOURCES_DIR, "bin", "ffmpeg"), 0o755);
   await chmod(path.join(RESOURCES_DIR, "bin", "ffprobe"), 0o755);
 
+  // Bundle llama.cpp (llama-server + Metal dylibs)
+  console.log("    Bundling llama.cpp runtime (no AI model is included)...");
+  const llamaTag = await bundleLlamaRuntime(RESOURCES_DIR, { platform: "darwin", arch: ARCH });
+  console.log(`    llama.cpp ${llamaTag}`);
+
   // 3. Build Retina macOS AppIcon.icns from assets/lightcode4-logo.png
   console.log("  [3/6] Generating Retina AppIcon.icns...");
   const logoPng = await readFile(path.join(ROOT, "assets", "lightcode4-logo.png"));
@@ -193,6 +199,15 @@ async function main(): Promise<void> {
   await chmod(nativeBinOut, 0o755);
 
   // Ad-hoc sign the .app bundle so macOS Gatekeeper accepts local launch cleanly
+  // (sign the bundled llama.cpp executables/dylibs first: --deep skips Contents/Resources)
+  try {
+    const llamaDir = path.join(RESOURCES_DIR, "llama");
+    for (const name of await readdir(llamaDir)) {
+      await run("codesign", ["--force", "--sign", "-", path.join(llamaDir, name)]).catch(() => {});
+    }
+  } catch {
+    // Non-fatal
+  }
   try {
     await run("codesign", ["--force", "--deep", "--sign", "-", APP_DIR]);
   } catch {
@@ -281,6 +296,8 @@ read -p "Press Enter to close..."
       "1. Drag LightCode4.app into the Applications folder.",
       "2. Double-click LightCode4 in Applications to launch.",
       "3. (Optional) Double-click 'Install CLI (lightcode).command' to use 'lightcode' in Terminal.",
+      "",
+      "The llama.cpp engine is included; download a local model from the Models page to run offline.",
       "",
       "If macOS asks about an unidentified developer on first launch:",
       "Right-click LightCode4.app -> Open -> Open.",
