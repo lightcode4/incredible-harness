@@ -1,0 +1,26 @@
+[
+  {
+    "id": "adr_mx8o63dk_m6rwm",
+    "number": 2,
+    "title": "Use `localhost` as a hostname over `127",
+    "decision": "Let me use `localhost` as a hostname instead of `127.0.0.1`:",
+    "alternatives": "`127",
+    "status": "accepted",
+    "sessionId": "thread_pu1rp9",
+    "sessionTitle": "ok",
+    "turnIndex": 40,
+    "createdAt": 1796369751704
+  },
+  {
+    "id": "adr_mx5umvym_1t89u",
+    "number": 1,
+    "title": "Use **t=5s** over the title card",
+    "decision": "Poster choice —** I compared candidate frames and picked **t=5s** over the title card.",
+    "alternatives": "the title card",
+    "status": "accepted",
+    "sessionId": "thread_pu1rp9",
+    "sessionTitle": "carry on",
+    "turnIndex": 12,
+    "createdAt": 1796199214414
+  }
+]
