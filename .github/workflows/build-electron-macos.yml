@@ -8,10 +8,18 @@ on:
 
 jobs:
   build-electron-macos:
-    # macos-latest is Apple Silicon (arm64); this produces an arm64 .dmg.
-    runs-on: macos-latest
+    name: Build Electron macOS (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest # Apple Silicon
+            arch: arm64
+          - runner: macos-13 # Intel
+            arch: x64
     steps:
       - uses: actions/checkout@v4
 
@@ -32,21 +40,21 @@ jobs:
         working-directory: desktop
         run: npm ci
 
-      # prepare-engine (--platform=mac) compiles the Bun engine and stages
-      # resources, then electron-builder --mac packages the .dmg.
+      # prepare-engine compiles the Bun engine for the runner's arch and
+      # electron-builder --mac packages the matching .dmg (arm64 or x64).
       - name: Build Electron macOS app
         working-directory: desktop
         run: npm run dist:mac
 
-      - name: Upload Electron macOS artifacts
+      - name: Upload Electron macOS ${{ matrix.arch }} artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: LightCode4-electron-macos-arm64
+          name: LightCode4-electron-macos-${{ matrix.arch }}
           path: |
             desktop/dist/*.dmg
             desktop/dist/*.dmg.blockmap
 
-      - name: Attach Electron macOS installer to GitHub Release (on tag)
+      - name: Attach Electron macOS ${{ matrix.arch }} installer to GitHub Release (on tag)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
