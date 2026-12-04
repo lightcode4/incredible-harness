@@ -4,6 +4,7 @@ import { gzipSync } from "node:zlib";
 import { McpStdioClient } from "../src/agent/mcp.ts";
 import {
   AgentHarness,
+  detectPlanModeRequest,
   buildLightCodeIdentityPrompt,
   buildLlamaServerArgs,
   buildOpenUiPromptSection,
@@ -30,6 +31,7 @@ import {
   RESPONSE_STYLES,
   runShowYourWorkBuild,
   selectLlamaCppReleaseAsset,
+  findLlamaCppReleaseAsset,
   selectTypstReleaseAsset,
   validateOpenUiProgram,
   verifyShowYourWorkProvenance,
@@ -236,6 +238,22 @@ import {
   writeDefaultConfig,
   type EvalSuite,
 } from "../src/index.ts";
+
+import {
+  parseTarget,
+  encodePayload,
+  runRecon,
+  runScan,
+  generateExploitPayloads,
+  getWifiTools,
+  getJailbreakPrompts,
+  getSpamSimulations,
+  getBruteForceWordlists,
+  getPostExploitationMethods,
+  runCyberLab,
+  type CyberModule,
+  type CyberTarget,
+} from "../src/agent/cyber-labs.ts";
 
 export async function runAllTests(filter?: string): Promise<number> {
   const th = new TestHarness();
@@ -557,6 +575,91 @@ export async function runAllTests(filter?: string): Promise<number> {
         const res = await harness.run("Run read-only auditor");
         expectToolCalled(res, "spawn_subagent", 1);
         expect(res.toolRecords[0]?.output.content).toContain("Write was blocked");
+      });
+    });
+
+    test("plan mode blocks mutating tools, allows reads, and auto-triggers only at root", async () => {
+      // NL detector: clear planning intent triggers; ambiguous words do not.
+      expect(detectPlanModeRequest("plan this first")).toBe(true);
+      expect(detectPlanModeRequest("don't make any changes yet")).toBe(true);
+      expect(detectPlanModeRequest("Run read-only auditor")).toBe(false);
+      expect(detectPlanModeRequest("rebuild the installers")).toBe(false);
+
+      await withTempWorkspace({ "data.txt": "alpha" }, async (dir) => {
+        const tools = new ToolRegistry().registerAll(createBuiltinTools());
+        // Turn 1: try a read (allowed) and a write (must be blocked). Turn 2: finish.
+        const provider = new MockProvider([
+          {
+            toolCalls: [
+              { id: "r1", name: "read_file", arguments: { path: "data.txt" } },
+              { id: "w1", name: "write_file", arguments: { path: "nope.txt", content: "x" } },
+            ],
+          },
+          { content: "Here is my plan." },
+        ]);
+        const harness = new AgentHarness({
+          provider,
+          workspaceDir: dir,
+          tools,
+          permissions: PermissionPresets.allowAll(),
+          planMode: true,
+        });
+        const res = await harness.run("Add a file");
+        const write = res.toolRecords.find((r) => r.call.name === "write_file");
+        const read = res.toolRecords.find((r) => r.call.name === "read_file");
+        expect(write?.output.isError).toBe(true);
+        expect(write?.output.content).toContain("Plan mode");
+        expect(read?.output.isError).toBeFalsy();
+        let created = true;
+        try {
+          await readFile(path.join(dir, "nope.txt"), "utf8");
+        } catch {
+          created = false;
+        }
+        expect(created).toBe(false);
+      });
+    });
+
+    test("inline plan approval: pending plan persists, then 'approve' executes it", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const store = new SessionStore(path.join(dir, ".harness", "sessions"));
+        const sid = "plan-approve";
+        const mkProvider = () =>
+          new MockProvider([
+            { toolCalls: [{ id: "w", name: "write_file", arguments: { path: "out.txt", content: "done" } }] },
+            { content: "ok" },
+          ]);
+
+        // Run 1 — plan mode: the write is blocked and a pending plan is persisted.
+        const h1 = new AgentHarness({
+          provider: mkProvider(),
+          workspaceDir: dir,
+          tools: new ToolRegistry().registerAll(createBuiltinTools()),
+          sessionStore: store,
+          sessionId: sid,
+          permissions: PermissionPresets.allowAll(),
+          planMode: true,
+        });
+        const r1 = await h1.run("plan this first");
+        expect(r1.toolRecords.find((r) => r.call.name === "write_file")?.output.isError).toBe(true);
+        expect((await store.readAllMeta())[sid]?.planPending).toBe(true);
+
+        // Run 2 — fresh harness resumes the pending plan, then "approve" lets the write through.
+        const h2 = new AgentHarness({
+          provider: mkProvider(),
+          workspaceDir: dir,
+          tools: new ToolRegistry().registerAll(createBuiltinTools()),
+          sessionStore: store,
+          sessionId: sid,
+          permissions: PermissionPresets.allowAll(),
+        });
+        await h2.resume();
+        expect(h2.isPlanPending()).toBe(true);
+        const r2 = await h2.run("approve");
+        const w2 = r2.toolRecords.find((r) => r.call.name === "write_file");
+        expect(w2?.output.isError).toBeFalsy();
+        expect(await readFile(path.join(dir, "out.txt"), "utf8")).toBe("done");
+        expect((await store.readAllMeta())[sid]?.planPending).toBeFalsy();
       });
     });
   });
@@ -4552,6 +4655,21 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(selectLlamaCppReleaseAsset(mockAssets, "win32", "x64")?.name).toBe("llama-b5120-bin-win-vulkan-x64.zip");
           expect(selectLlamaCppReleaseAsset(mockAssets, "linux", "x64")?.name).toBe("llama-b5120-bin-ubuntu-x64.tar.gz");
 
+          // "latest" release without binaries falls back to the newest prerelease build that has them
+          const relFetch = (async (u: string | URL | Request) => {
+            const s = String(u);
+            const body = s.endsWith("/releases/latest")
+              ? { tag_name: "v1.1.0", assets: [{ name: "nightly-tag.txt", browser_download_url: "x" }] }
+              : [
+                  { tag_name: "b9999", assets: [{ name: "llama-b9999-bin-ubuntu-x64.tar.gz", browser_download_url: "u" }] },
+                  { tag_name: "b5120", assets: mockAssets },
+                ];
+            return new Response(JSON.stringify(body), { status: 200 });
+          }) as typeof fetch;
+          const foundRel = await findLlamaCppReleaseAsset({ platform: "darwin", arch: "arm64", fetchImpl: relFetch });
+          expect(foundRel?.tag).toBe("b5120");
+          expect(foundRel?.asset.name).toBe("llama-b5120-bin-macos-arm64.tar.gz");
+
           const llamaArgs = buildLlamaServerArgs({
             modelPath: "/models/qwen.gguf",
             port: 8181,
@@ -4973,6 +5091,352 @@ export async function runAllTests(filter?: string): Promise<number> {
         }
       });
     });
+  });
+
+
+  describe("Cyber Labs Security Suite", () => {
+
+    test("parseTarget — IP address", () => {
+      const r = parseTarget("10.0.0.1");
+      expect(r.type).toBe("ip");
+      expect(r.host).toBe("10.0.0.1");
+      expect(r.port).toBe(80);
+      expect(r.protocol).toBe("http");
+    });
+
+    test("parseTarget — domain", () => {
+      const r = parseTarget("example.com");
+      expect(r.type).toBe("domain");
+      expect(r.host).toBe("example.com");
+      expect(r.port).toBe(443);
+    });
+
+    test("parseTarget — URL", () => {
+      const r = parseTarget("https://target.com/api");
+      expect(r.type).toBe("url");
+      expect(r.host).toBe("target.com");
+      expect(r.baseUrl).toBe("https://target.com");
+    });
+
+    test("parseTarget — email", () => {
+      const r = parseTarget("admin@example.com");
+      expect(r.type).toBe("email");
+      expect(r.host).toBe("example.com");
+    });
+
+    test("parseTarget — empty returns unknown", () => {
+      const r = parseTarget("");
+      expect(r.type).toBe("unknown");
+      expect(r.raw).toBe("");
+      expect(r.host).toBe("");
+    });
+
+    test("parseTarget — CIDR", () => {
+      const r = parseTarget("10.0.0.0/24");
+      expect(r.type).toBe("cidr");
+      expect(r.host).toBe("10.0.0.0");
+    });
+
+    test("encodePayload — base64", () => {
+      const r = encodePayload("<script>alert(1)</script>", "base64");
+      expect(r).toBe(Buffer.from('<script>alert(1)</script>').toString('base64'));
+    });
+
+    test("encodePayload — url", () => {
+      const r = encodePayload("hello world", "url");
+      expect(r).toBe("hello%20world");
+    });
+
+    test("encodePayload — hex", () => {
+      const r = encodePayload("ABC", "hex");
+      expect(r).toBe("414243");
+    });
+
+    test("encodePayload — rot13", () => {
+      const r = encodePayload("hello", "rot13");
+      expect(r).toBe("uryyb");
+    });
+
+    test("encodePayload — xor", () => {
+      const r = encodePayload("test", "xor");
+      expect(r).not.toBe("test");
+      expect(r.length).toBe(8);
+    });
+
+    test("encodePayload — base64 defaults when method omitted", () => {
+      const r = encodePayload("hello", "base64");
+      expect(r).toBe("aGVsbG8=");
+    });
+
+    test("getWifiTools", () => {
+      const tools = getWifiTools();
+      expect(Array.isArray(tools)).toBe(true);
+      expect(tools.length > 0).toBe(true);
+      expect(tools[0].kind).toBe("monitor");
+      expect(typeof tools[0].commands).toBe("object");
+    });
+
+    test("getJailbreakPrompts", () => {
+      const prompts = getJailbreakPrompts();
+      expect(Array.isArray(prompts)).toBe(true);
+      expect(prompts.length > 0).toBe(true);
+      expect(prompts[0].kind).toBe("dan");
+      expect(typeof prompts[0].prompt).toBe("string");
+    });
+
+    test("getSpamSimulations", () => {
+      const target = parseTarget("test.com");
+      const sims = getSpamSimulations(target);
+      expect(Array.isArray(sims)).toBe(true);
+      expect(sims.length > 0).toBe(true);
+      expect(sims[0].kind).toBe("email_spoof");
+    });
+
+    test("getBruteForceWordlists", () => {
+      const wl = getBruteForceWordlists();
+      expect(Array.isArray(wl)).toBe(true);
+      expect(wl.length > 0).toBe(true);
+      expect(wl[0].category).toBe("subdomains");
+    });
+
+    test("getPostExploitationMethods", () => {
+      const methods = getPostExploitationMethods();
+      expect(Array.isArray(methods)).toBe(true);
+      expect(methods.length > 0).toBe(true);
+      expect(methods[0].category).toBe("persistence");
+    });
+
+    test("generateExploitPayloads", () => {
+      const target = parseTarget("10.0.0.1");
+      const findings = [
+        { kind: "xss", severity: "high", url: "http://test.com/search?q=1", detail: "Reflected XSS", evidence: "<script>", remediation: "Escape output" },
+      ];
+      const payloads = generateExploitPayloads(findings, target);
+      expect(Array.isArray(payloads)).toBe(true);
+      expect(payloads.length > 0).toBe(true);
+      expect(payloads[0].kind).toBe("xss");
+      expect(typeof payloads[0].payload).toBe("string");
+    });
+
+    test("runRecon", async () => {
+      // Non-resolving host: DNS + port connects fail fast, keeping this well under the 60s budget.
+      const target = parseTarget("scan-target.invalid");
+      const results = await runRecon(target);
+      expect(Array.isArray(results)).toBe(true);
+      expect(results.length > 0).toBe(true);
+    });
+
+    test("runScan", async () => {
+      const target = parseTarget("example.com");
+      const results = await runScan(target);
+      expect(Array.isArray(results)).toBe(true);
+      expect(results.length > 0).toBe(true);
+      for (const r of results) {
+        expect(typeof r.kind).toBe("string");
+        expect(typeof r.detail).toBe("string");
+      }
+    });
+
+    test("runCyberLab — single module (report)", async () => {
+      const report = await runCyberLab("127.0.0.1", ["report"]);
+      expect(report.target.raw).toBe("127.0.0.1");
+      expect(report.target.type).toBe("ip");
+      expect(typeof report.report).toBe("object");
+      expect(typeof report.durationMs).toBe("number");
+    });
+
+    test("runCyberLab — multiple synchronous modules", async () => {
+      const report = await runCyberLab("test.com", ["wifi", "bruter", "jailbreak"]);
+      expect(report.target.raw).toBe("test.com");
+      expect(report.wifi !== undefined).toBe(true);
+      expect(report.bruter !== undefined).toBe(true);
+      expect(report.jailbreak !== undefined).toBe(true);
+      expect(report.wifi!.length > 0).toBe(true);
+      expect(report.bruter!.length > 0).toBe(true);
+      expect(report.jailbreak!.length > 0).toBe(true);
+    });
+
+    test("runCyberLab — recon+scan+exploit+report pipeline", async () => {
+      const report = await runCyberLab("scan-target.invalid", ["recon", "scan", "exploit", "report"]);
+      expect(report.recon !== undefined).toBe(true);
+      expect(report.scan !== undefined).toBe(true);
+      expect(report.exploit !== undefined).toBe(true);
+      expect(report.report !== undefined).toBe(true);
+      expect(typeof report.report!.severity).toBe("string");
+      expect(typeof report.report!.summary).toBe("string");
+      expect(Array.isArray(report.report!.recommendations)).toBe(true);
+    });
+
+    test("runCyberLab — all modules", async () => {
+      const all: CyberModule[] = ["recon","scan","exploit","wifi","jailbreak","spam","bruter","post","report","encode"];
+      const report = await runCyberLab("scan-target.invalid", all);
+      expect(report.recon !== undefined).toBe(true);
+      expect(report.scan !== undefined).toBe(true);
+      expect(report.exploit !== undefined).toBe(true);
+      expect(report.wifi !== undefined).toBe(true);
+      expect(report.jailbreak !== undefined).toBe(true);
+      expect(report.spam !== undefined).toBe(true);
+      expect(report.bruter !== undefined).toBe(true);
+      expect(report.post !== undefined).toBe(true);
+      expect(report.report !== undefined).toBe(true);
+    });
+
+  });
+
+  // ── Dedicated deep-coverage unit tests for the 7 core primitives ──
+  // Focus: exact values, invariants, and edge cases not covered above.
+  describe("Cyber Labs — Dedicated Unit Coverage", () => {
+
+    const RECON_SEV = new Set(["info", "low", "medium", "high"]);
+    const SCAN_SEV = new Set(["info", "low", "medium", "high", "critical"]);
+
+    // ── parseTarget ──────────────────────────────────────────────
+    test("parseTarget — host:port is treated as a URL with that port", () => {
+      const r = parseTarget("example.com:8080");
+      expect(r.type).toBe("url");
+      expect(r.host).toBe("example.com");
+      expect(r.port).toBe(8080);
+      expect(r.protocol).toBe("http");
+      expect(r.baseUrl).toBe("http://example.com:8080");
+    });
+
+    test("parseTarget — http URL defaults to port 80, https to 443", () => {
+      expect(parseTarget("http://a.com").port).toBe(80);
+      expect(parseTarget("http://a.com").protocol).toBe("http");
+      const s = parseTarget("https://b.com");
+      expect(s.port).toBe(443);
+      expect(s.protocol).toBe("https");
+    });
+
+    test("parseTarget — email derives host from the domain and uses https", () => {
+      const r = parseTarget("user.name@mail.corp.example");
+      expect(r.type).toBe("email");
+      expect(r.host).toBe("mail.corp.example");
+      expect(r.baseUrl).toBe("https://mail.corp.example");
+      expect(r.port).toBe(443);
+    });
+
+    test("parseTarget — whitespace is trimmed before classification", () => {
+      const r = parseTarget("   10.0.0.1   ");
+      expect(r.type).toBe("ip");
+      expect(r.host).toBe("10.0.0.1");
+      expect(r.raw).toBe("10.0.0.1");
+    });
+
+    // ── encodePayload ────────────────────────────────────────────
+    test("encodePayload — xor maps each byte ^ 0x41 to hex (A,B -> 0003)", () => {
+      expect(encodePayload("AB", "xor")).toBe("0003");
+    });
+
+    test("encodePayload — rot13 is its own inverse (round-trips)", () => {
+      const plain = "Hello, World! 123";
+      expect(encodePayload(encodePayload(plain, "rot13"), "rot13")).toBe(plain);
+    });
+
+    test("encodePayload — empty input yields empty output for every method", () => {
+      for (const m of ["base64", "url", "hex", "rot13", "xor"] as const) {
+        expect(encodePayload("", m)).toBe("");
+      }
+    });
+
+    // ── getWifiTools ─────────────────────────────────────────────
+    test("getWifiTools — returns 9 techniques, each with non-empty commands", () => {
+      const tools = getWifiTools();
+      expect(tools.length).toBe(9);
+      const kinds = tools.map((t) => t.kind);
+      expect(kinds.includes("deauth")).toBe(true);
+      expect(kinds.includes("evil_twin")).toBe(true);
+      for (const t of tools) {
+        expect(typeof t.label).toBe("string");
+        expect(typeof t.detail).toBe("string");
+        expect(Array.isArray(t.commands)).toBe(true);
+        expect(t.commands.length > 0).toBe(true);
+      }
+    });
+
+    // ── generateExploitPayloads ──────────────────────────────────
+    test("generateExploitPayloads — always emits the 3 base kits even with no findings", () => {
+      const target = parseTarget("https://victim.example");
+      const payloads = generateExploitPayloads([], target);
+      const kinds = payloads.map((p) => p.kind);
+      expect(kinds.includes("reverse_shell")).toBe(true);
+      expect(kinds.includes("webshell")).toBe(true);
+      expect(kinds.includes("password_lists")).toBe(true);
+      expect(payloads.length).toBe(3);
+    });
+
+    test("generateExploitPayloads — a sqli finding adds a tailored, target-interpolated payload", () => {
+      const target = parseTarget("https://victim.example");
+      const findings = [
+        { kind: "sqli", label: "SQLi", url: `${target.baseUrl}/?id=1`, status: "warn", detail: "time-based", severity: "critical" },
+      ] as any;
+      const payloads = generateExploitPayloads(findings, target);
+      const sqli = payloads.find((p) => p.kind === "sqli");
+      expect(sqli !== undefined).toBe(true);
+      expect(sqli!.payload.includes("SLEEP")).toBe(true);
+      expect(sqli!.payload.includes(target.baseUrl)).toBe(true);
+      // Base kits still present → one tailored + three base.
+      expect(payloads.length).toBe(4);
+    });
+
+    test("generateExploitPayloads — xss payload interpolates the target host", () => {
+      const target = parseTarget("shop.example.com");
+      const payloads = generateExploitPayloads(
+        [{ kind: "xss", label: "XSS", url: target.baseUrl, status: "fail", detail: "reflected", severity: "critical" }] as any,
+        target,
+      );
+      const xss = payloads.find((p) => p.kind === "xss");
+      expect(xss !== undefined).toBe(true);
+      expect(xss!.payload.includes(`XSS-${target.host}`)).toBe(true);
+    });
+
+    // ── runRecon (network; unreachable host fails fast) ───────────
+    test("runRecon — every result conforms to the ReconResult shape + severity enum", async () => {
+      const results = await runRecon(parseTarget("scan-target.invalid"));
+      expect(Array.isArray(results)).toBe(true);
+      expect(results.some((r) => r.category === "subdomains")).toBe(true);
+      for (const r of results) {
+        expect(r.module).toBe("recon");
+        expect(typeof r.category).toBe("string");
+        expect(typeof r.detail).toBe("string");
+        expect(RECON_SEV.has(r.severity)).toBe(true);
+      }
+    });
+
+    // ── runScan (network) ────────────────────────────────────────
+    test("runScan — every result conforms to the ScanResult shape + status/severity enums", async () => {
+      const results = await runScan(parseTarget("example.com"));
+      expect(Array.isArray(results)).toBe(true);
+      expect(results.length > 0).toBe(true);
+      for (const r of results) {
+        expect(typeof r.kind).toBe("string");
+        expect(typeof r.label).toBe("string");
+        expect(["pass", "warn", "fail", "info"].includes(r.status)).toBe(true);
+        expect(SCAN_SEV.has(r.severity)).toBe(true);
+      }
+    });
+
+    // ── runCyberLab ──────────────────────────────────────────────
+    test("runCyberLab — encode module is a no-op (no report/recon/scan produced)", async () => {
+      const report = await runCyberLab("acme.example", ["encode"]);
+      expect(report.target.raw).toBe("acme.example");
+      expect(report.target.type).toBe("domain");
+      expect(report.report).toBe(undefined);
+      expect(report.recon).toBe(undefined);
+      expect(report.scan).toBe(undefined);
+      expect(typeof report.durationMs).toBe("number");
+    });
+
+    test("runCyberLab — report with no scan rolls up to 'info' with zero findings", async () => {
+      const report = await runCyberLab("acme.example", ["report"]);
+      expect(report.report !== undefined).toBe(true);
+      expect(report.report!.severity).toBe("info");
+      expect(report.report!.totalFindings).toBe(0);
+      expect(Array.isArray(report.report!.recommendations)).toBe(true);
+      expect(report.report!.recommendations.length > 0).toBe(true);
+      expect(report.report!.summary.includes("No vulnerabilities")).toBe(true);
+    });
+
   });
 
   const summary = await th.run({ filter });

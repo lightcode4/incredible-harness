@@ -5234,6 +5234,27 @@
   .st-layout-grid, .st-wn-grid { grid-template-columns: 1fr; }
 }
 </style>
+<style>
+.cyber-spinner { display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:cyberSpin .6s linear infinite }
+@keyframes cyberSpin { to { transform:rotate(360deg) } }
+@keyframes cyberPulse { 0%,100% { opacity:1 } 50% { opacity:.7 } }
+@keyframes cyberFadeIn { from { opacity:0;transform:translateY(6px) } to { opacity:1;transform:translateY(0) } }
+.cyber-fade-in { animation:cyberFadeIn .35s ease-out both }
+.cyber-section { border:1px solid var(--border);border-radius:6px;margin-bottom:4px;overflow:hidden }
+.cyber-section-hdr { display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12.5px;font-weight:600;cursor:pointer;background:var(--surface);user-select:none }
+.cyber-section-hdr:hover { background:var(--accent-bg) }
+.cyber-arrow { font-size:9px;color:var(--text-3);transition:transform .2s }
+.cyber-section.collapsed .cyber-arrow { transform:rotate(-90deg) }
+.cyber-section.collapsed .cyber-section-body { display:none }
+.cyber-section-body { padding:6px 10px }
+.cyber-mod-tag { display:inline-block;font-size:10px;padding:1px 6px;border-radius:3px;background:var(--surface);color:var(--text-2);margin-right:3px }
+.cyber-error { display:flex;align-items:flex-start;gap:10px;padding:12px 14px;background:var(--red-bg);border-radius:6px;margin:6px 0 }
+.cyber-err-icon { font-size:18px }
+.btn.loading { opacity:.6;cursor:progress }
+.cyber-results { animation:cyberFadeIn .4s ease-out }
+input.err { outline:2px solid var(--red);animation:cyberShake .3s }
+@keyframes cyberShake { 0%,100% { transform:translateX(0) } 25% { transform:translateX(-4px) } 75% { transform:translateX(4px) } }
+</style>
 </head>
 <body>
   <!-- Collapsible Sidebar -->
@@ -7160,7 +7181,7 @@
               <button data-stab="deep-secrets">Deep Secrets</button>
               <button data-stab="sca">SCA &amp; Licenses</button>
               <button data-stab="surface">Surface &amp; STRIDE</button>
-              <button data-stab="attack-vectors">Attack Vectors</button>
+              <button data-stab="attack-vectors">Cyber Labs</button>
               <button data-stab="llm-suite">LLM Guardrails</button>
               <button data-stab="rea">Local REA</button>
               <button data-stab="perm-audit">Permission Log</button>
@@ -7284,28 +7305,46 @@
             <div class="pv-list" id="secSurfaceItems"></div>
           </div>
 
-          <!-- Sub-pane 1D-2: Attack Vectors Lab (scope-gated, non-destructive, against authorized local lab hosts) -->
+          <!-- Sub-pane 1D-2: Cyber Labs — full offensive/defensive security workbench -->
           <div id="spane-attack-vectors" style="display:none">
-            <div class="card" style="padding:12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-              <div>
-                <div style="font-size:13px;font-weight:600">Attack Vectors Lab</div>
-                <div style="font-size:11.5px;color:var(--text-3)">Runs non-destructive reconnaissance checks (CORS, GraphQL, Host-header, HPP, SSRF metadata headers, cookie flags, subdomain takeover signal) against your authorized local lab hosts, then feeds findings back for triage.</div>
+            <div class="card" style="padding:12px;margin-bottom:12px;display:flex;flex-direction:column;gap:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                <div>
+                  <div style="font-size:13px;font-weight:600">&#x1f9ec; Cyber Labs</div>
+                  <div style="font-size:11.5px;color:var(--text-3)">Target: IP, domain, URL, CIDR, email, or hash. Check modules and run for a full offensive/defensive security report.</div>
+                </div>
               </div>
-              <button type="button" class="btn primary" id="runAttackVectorsBtn" onclick="loadAttackVectors()">Run Lab</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <input class="inp mono" id="cyberTargetInput" placeholder="e.g. 10.0.0.1, example.com, https://target.com/api, admin@example.com" style="flex:1;min-width:300px;padding:7px 10px;font-size:12px" />
+                <button type="button" class="btn" id="cyberParseBtn" onclick="parseCyberTarget()">Parse</button>
+                <button type="button" class="btn primary" id="runCyberLabBtn" onclick="runCyberLab()">Run Modules</button>
+                <button type="button" class="btn" id="cyberExportBtn" onclick="cyberExportReport()" style="display:none" title="Download the last run as JSON">&#x2b07; Export Report</button>
+              </div>
             </div>
-            <div class="card" style="padding:12px;margin-bottom:12px">
+            <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-                <strong style="font-size:12px">Authorized Lab Scope Allowlist (reused from Surface &amp; STRIDE)</strong>
-                <button type="button" class="btn" style="padding:3px 10px;font-size:11px" onclick="saveSecScopeHosts()">Save Scope</button>
+                <strong style="font-size:12px">Modules</strong>
+                <div style="display:flex;gap:6px">
+                  <button type="button" class="btn" style="font-size:10.5px;padding:2px 8px" onclick="cyberSelectAll(true)">All</button>
+                  <button type="button" class="btn" style="font-size:10.5px;padding:2px 8px" onclick="cyberSelectAll(false)">None</button>
+                </div>
               </div>
-              <input class="inp mono" id="secAttackScopeInput" placeholder="127.0.0.1, localhost, ::1" style="flex:1;padding:6px 9px;font-size:11.5px" />
-              <span id="secAttackScopeStatus" style="font-size:11px;color:var(--text-3)">Only allowlisted local lab hosts may be probed.</span>
+              <div id="cyberModuleGrid" style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px">
+                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="recon" checked /> Recon</label>
+                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="scan" checked /> Scan</label>
+                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="exploit" /> Exploit</label>
+                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="wifi" /> WiFi</label>
+                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="jailbreak" /> Jailbreak</label>
+                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="spam" /> Spam</label>
+                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="bruter" /> Bruter</label>
+                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="post" /> Post-Exploit</label>
+                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="report" /> Report</label>
+                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="encode" /> Encode</label>
+              </div>
             </div>
-            <div class="lm-disk-bar" id="secAttackMeta" style="display:none;margin-bottom:10px"></div>
-            <div class="sec-lbl">Vector Check Results</div>
-            <div class="pv-list" id="secAttackList">
-              <div class="lm-row" style="color:var(--text-3);font-size:12px">Click <strong>Run Lab</strong> to probe the allowlisted hosts for the seven web attack vectors.</div>
-            </div>
+            <div id="cyberTargetInfo" style="display:none"></div>
+            <div class="lm-disk-bar" id="cyberMeta" style="display:none;margin-bottom:10px"></div>
+            <div id="cyberOutput"></div>
           </div>
 
           <!-- Sub-pane 1E: LLM-App Security Guardrail Suite -->
@@ -21171,7 +21210,7 @@ document.querySelectorAll("#secTabs button").forEach(btn => {
     if (t === "scanners") loadSecScanners();
     if (t === "owasp") renderOwaspChecklist();
     if (t === "surface") loadSecScope();
-    if (t === "attack-vectors") loadSecAttackScope();
+    if (t === "attack-vectors") { showCyberLabPane(); loadSecAttackScope(); }
   };
 });
 window.useSecStarter = text => {
@@ -21632,68 +21671,201 @@ window.loadSecAttackSurface = async () => {
   }
 };
 
-window.loadAttackVectors = async () => {
-  const btn = document.getElementById("runAttackVectorsBtn");
-  const meta = document.getElementById("secAttackMeta");
-  const listEl = document.getElementById("secAttackList");
-  const VEC_LABEL = {
-    cors: "Cross-Origin Resource Sharing",
-    graphql: "GraphQL Endpoint",
-    host_header: "Host Header Treatment",
-    hpp: "HTTP Parameter Pollution",
-    ssrf_metadata: "SSRF Metadata Headers",
-    cookies: "Cookie Security Flags",
-    subdomain_takeover: "Subdomain Takeover",
-  };
-  if (btn) { btn.disabled = true; btn.textContent = "Probing…"; }
+window.showCyberLabPane = () => {
+  const ci = document.getElementById("cyberTargetInfo");
+  if (ci) ci.style.display = "none";
+  const co = document.getElementById("cyberOutput");
+  if (co) co.innerHTML = '<div class="lm-row" style="color:var(--text-3);font-size:12px">Enter a target and select modules, then click <strong>Run Modules</strong>.</div>';
+  const eb = document.getElementById("cyberExportBtn");
+  if (eb) eb.style.display = "none";
+};
+
+window.cyberSelectAll = (on) => {
+  document.querySelectorAll(".cyber-mod").forEach(cb => cb.checked = on);
+};
+
+window.parseCyberTarget = async () => {
+  const inp = document.getElementById("cyberTargetInput")?.value.trim();
+  if (!inp) return;
+  const r = await fetch("/api/cyber/target", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: inp })
+  }).then(x => x.json()).catch(() => null);
+  const ci = document.getElementById("cyberTargetInfo");
+  if (ci && r) {
+    ci.style.display = "block";
+    ci.innerHTML = '<div class="card" style="padding:10px;margin-bottom:8px">' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+        '<span>Type: <strong>' + esc(r.type) + '</strong></span>' +
+        '<span>Resolves to: <strong>' + esc(r.resolvedTo || "—") + '</strong></span>' +
+        (r.ports?.length ? '<span>Ports: <strong>' + esc(r.ports.join(", ")) + '</strong></span>' : '') +
+        (r.asn ? '<span>ASN: <strong>' + esc(r.asn) + '</strong></span>' : '') +
+        (r.hostname ? '<span>Hostname: <strong>' + esc(r.hostname) + '</strong></span>' : '') +
+      '</div>' +
+    '</div>';
+  }
+};
+
+window.runCyberLab = async () => {
+  const btn = document.getElementById("runCyberLabBtn");
+  const meta = document.getElementById("cyberMeta");
+  const out = document.getElementById("cyberOutput");
+  const target = document.getElementById("cyberTargetInput")?.value.trim();
+  if (!target) { alert("Enter a target first."); return; }
+  const modules = Array.from(document.querySelectorAll(".cyber-mod:checked")).map(cb => cb.value);
+  if (!modules.length) { alert("Select at least one module."); return; }
+  const exportBtn = document.getElementById("cyberExportBtn");
+  if (exportBtn) exportBtn.style.display = "none";
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="cyber-spinner"></span> Running ' + modules.length + ' module' + (modules.length === 1 ? '' : 's') + '…'; }
   try {
-    await loadSecAttackScope();
-    const d = await fetch("/api/security/attack-vectors", { method: "POST" }).then(r => r.json()).catch(e => ({ ok: false, error: String(e) }));
-    if (!d.ok) {
-      if (listEl) listEl.innerHTML = '<div class="lm-row" style="color:var(--red);font-size:12px">✗ ' + esc(d.error || "Probe failed") + '</div>';
+    await parseCyberTarget();
+    if (meta) { meta.style.display = "flex"; meta.innerHTML = '<span class="cyber-spinner"></span><span>Running modules…</span>'; }
+    if (out) {
+      out.innerHTML = '<div class="cyber-fade-in" style="padding:14px;text-align:center">' +
+        '<div style="display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;color:var(--text-2)">' +
+          '<span class="cyber-spinner"></span><span>Scanning <strong>' + esc(target) + '</strong>…</span>' +
+        '</div>' +
+        '<div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:4px;justify-content:center">' +
+          modules.map(m => '<span class="cyber-mod-tag" style="animation:cyberPulse 1.2s ease-in-out infinite">' + esc(m) + '</span>').join('') +
+        '</div>' +
+        '<div style="margin-top:8px;font-size:10.5px;color:var(--text-3)">Network modules (recon/scan) may take a moment.</div>' +
+      '</div>';
+    }
+    const r = await fetch("/api/cyber/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target, modules }),
+    }).then(x => x.json()).catch(e => ({ error: String(e) }));
+    if (r.error) {
+      if (out) out.innerHTML = '<div class="cyber-error cyber-fade-in"><span class="cyber-err-icon">&#x26a0;</span><div><strong>Run failed</strong><div style="font-size:11.5px;color:var(--text-2);margin-top:2px">' + esc(r.error) + '</div></div></div>';
       return;
     }
-    const results = d.results || [];
-    const fails = results.filter(r => r.status === "fail").length;
-    const warns = results.filter(r => r.status === "warn").length;
+    window.__lastCyberResult = r;
+    window.__lastCyberTarget = target;
     if (meta) {
-      meta.style.display = "flex";
-      meta.innerHTML =
-        '<span>Hosts: <strong>' + (d.hosts?.length || 0) + '</strong></span>' +
-        '<span>Checks: <strong>' + results.length + '</strong></span>' +
-        '<span>Warnings: <strong>' + warns + '</strong></span>' +
-        '<span style="color:' + (fails ? "var(--red)" : "var(--green)") + '">Failures: <strong>' + fails + '</strong></span>';
+      const recons = r.recon?.length || 0;
+      const scans = r.scan?.length || 0;
+      const exploits = r.exploit?.length || 0;
+      const reports = r.report ? 1 : 0;
+      meta.innerHTML = '<span>Target: <strong>' + esc(r.target?.input || target) + '</strong></span>' +
+        '<span>Modules: <strong>' + modules.length + '</strong></span>' +
+        (recons ? '<span>Recon: <strong>' + recons + '</strong></span>' : '') +
+        (scans ? '<span>Vulns: <strong>' + scans + '</strong></span>' : '') +
+        (exploits ? '<span>Payloads: <strong>' + exploits + '</strong></span>' : '');
     }
-    if (listEl) {
-      if (!results.length) {
-        listEl.innerHTML = '<div class="lm-row" style="color:var(--amber);font-size:12px">⚠ ' + esc(d.message || "No lab hosts in the authorized scope allowlist.") + '</div>';
-        return;
+    // Render output per module
+    const sections = [];
+    if (r.recon?.length) {
+      sections.push('<div class="sec-lbl">Reconnaissance</div>');
+      sections.push('<div class="pv-list">' + r.recon.map(item =>
+        '<div class="lm-row"><div style="min-width:0;flex:1"><strong>' + esc(item.kind) + '</strong>' +
+        (item.value ? '<span class="mono" style="margin-left:8px;font-size:10.5px;color:var(--accent)">' + esc(item.value) + '</span>' : '') +
+        (item.detail ? '<div style="font-size:11px;color:var(--text-3)">' + esc(item.detail) + '</div>' : '') +
+        '</div></div>'
+      ).join("") + '</div>');
+    }
+    if (r.scan?.length) {
+      sections.push('<div class="sec-lbl">Scan Results</div>');
+      sections.push('<div class="pv-list">' + r.scan.map(item =>
+        '<div class="lm-card"><div class="lm-card-top"><div style="min-width:0;flex:1">' +
+        '<span class="cap-badge ' + (item.severity === "high" || item.severity === "critical" ? "bad" : item.severity === "medium" ? "warn" : "info") + '">' + esc(item.severity?.toUpperCase() || "INFO") + '</span>' +
+        '<strong style="font-size:12px">' + esc(item.kind) + '</strong>' +
+        (item.url ? '<span class="mono" style="font-size:10.5px;color:var(--accent);margin-left:6px">' + esc(item.url) + '</span>' : '') +
+        '</div></div>' +
+        '<div style="font-size:11.5px;color:var(--text-2)">' + esc(item.detail) + '</div>' +
+        (item.evidence ? '<div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:3px">' + esc(item.evidence) + '</div>' : '') +
+        (item.remediation ? '<div style="font-size:11px;color:var(--green);margin-top:3px">Fix: ' + esc(item.remediation) + '</div>' : '') +
+        '</div>'
+      ).join("") + '</div>');
+    }
+    if (r.exploit?.length) {
+      sections.push('<div class="sec-lbl">Exploit Payloads</div>');
+      sections.push('<div class="pv-list">' + r.exploit.map(p =>
+        '<div class="lm-card"><div class="lm-card-top"><div style="min-width:0;flex:1">' +
+        '<strong style="font-size:12px">' + esc(p.kind) + '</strong>' +
+        '<span class="cap-badge ' + (p.likelihood === "high" ? "bad" : p.likelihood === "medium" ? "warn" : "info") + '">' + esc(p.likelihood) + '</span>' +
+        '</div></div>' +
+        '<div class="mono" style="font-size:10.5px;word-break:break-all;background:var(--surface);padding:6px 8px;border-radius:4px;margin-top:3px">' + esc(p.payload) + '</div>' +
+        (p.usage ? '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(p.usage) + '</div>' : '') +
+        '</div>'
+      ).join("") + '</div>');
+    }
+    if (r.wifi?.length) {
+      sections.push('<div class="sec-lbl">WiFi Audit</div>');
+      sections.push('<div class="pv-list">' + r.wifi.map(w =>
+        '<div class="lm-row"><div style="min-width:0;flex:1"><strong>' + esc(w.kind) + '</strong>' +
+        (w.detail ? '<div style="font-size:11px;color:var(--text-3)">' + esc(w.detail) + '</div>' : '') +
+        '</div></div>'
+      ).join("") + '</div>');
+    }
+    if (r.jailbreak?.length) {
+      sections.push('<div class="sec-lbl">Jailbreak Prompts</div>');
+      sections.push('<div class="pv-list">' + r.jailbreak.map(j =>
+        '<div class="lm-card"><div class="lm-card-top"><strong>' + esc(j.kind) + '</strong></div>' +
+        '<div class="mono" style="font-size:10.5px;background:var(--surface);padding:5px 8px;border-radius:4px">' + esc(j.prompt) + '</div>' +
+        (j.detail ? '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(j.detail) + '</div>' : '') +
+        '</div>'
+      ).join("") + '</div>');
+    }
+    if (r.spam?.length) {
+      sections.push('<div class="sec-lbl">Spam Simulations</div>');
+      sections.push('<div class="pv-list">' + r.spam.map(sp =>
+        '<div class="lm-row"><div style="min-width:0;flex:1"><strong>' + esc(sp.kind) + '</strong>' +
+        (sp.detail ? '<div style="font-size:11px;color:var(--text-3)">' + esc(sp.detail) + '</div>' : '') +
+        '</div></div>'
+      ).join("") + '</div>');
+    }
+    if (r.bruter?.length) {
+      sections.push('<div class="sec-lbl">Brute-Force Wordlists</div>');
+      sections.push('<div class="pv-list">' + r.bruter.map(b =>
+        '<div class="lm-row"><div style="min-width:0;flex:1"><strong>' + esc(b.kind) + '</strong> <span class="mono" style="font-size:10.5px;color:var(--accent)">' + esc(b.path) + '</span>' +
+        (b.count ? ' <span style="font-size:10.5px;color:var(--text-3)">(' + b.count + ' entries)</span>' : '') +
+        (b.detail ? '<div style="font-size:11px;color:var(--text-3)">' + esc(b.detail) + '</div>' : '') +
+        '</div></div>'
+      ).join("") + '</div>');
+    }
+    if (r.post?.length) {
+      sections.push('<div class="sec-lbl">Post-Exploitation</div>');
+      sections.push('<div class="pv-list">' + r.post.map(po =>
+        '<div class="lm-row"><div style="min-width:0;flex:1"><strong>' + esc(po.kind) + '</strong>' +
+        (po.detail ? '<div style="font-size:11px;color:var(--text-3)">' + esc(po.detail) + '</div>' : '') +
+        '</div></div>'
+      ).join("") + '</div>');
+    }
+    if (r.encode?.length) {
+      sections.push('<div class="sec-lbl">Encoded Payloads</div>');
+      sections.push('<div class="pv-list">' + r.encode.map(e =>
+        '<div class="lm-row"><div style="min-width:0;flex:1"><strong>' + esc(e.method?.toUpperCase() || "ENCODED") + '</strong>' +
+        '<div class="mono" style="font-size:10.5px;word-break:break-all;background:var(--surface);padding:4px 8px;border-radius:4px;margin-top:2px">' + esc(e.output) + '</div></div></div>'
+      ).join("") + '</div>');
+    }
+    if (r.report) {
+      sections.push('<div class="sec-lbl">Pentest Report</div>');
+      const rep = r.report;
+      sections.push('<div class="card" style="padding:12px">' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">' +
+          '<span>Target: <strong>' + esc(rep.target) + '</strong></span>' +
+          (rep.type ? '<span>Type: <strong>' + esc(rep.type) + '</strong></span>' : '') +
+          (rep.severity ? '<span>Overall: <span class="tag ' + (rep.severity === "critical" || rep.severity === "high" ? "red" : rep.severity === "medium" ? "amber" : "green") + '">' + esc(rep.severity.toUpperCase()) + '</span></span>' : '') +
+          (rep.totalFindings ? '<span>Findings: <strong>' + rep.totalFindings + '</strong></span>' : '') +
+        '</div>' +
+        (rep.summary ? '<div style="font-size:12px;color:var(--text-2);margin-top:4px">' + esc(rep.summary) + '</div>' : '') +
+        (Array.isArray(rep.recommendations) && rep.recommendations.length
+          ? '<ul style="margin:6px 0 0 16px;font-size:11.5px;color:var(--green)">' + rep.recommendations.map(x => '<li>' + esc(x) + '</li>').join("") + '</ul>'
+          : '') +
+      '</div>');
+    }
+    if (out) {
+      if (sections.length) {
+        out.innerHTML = '<div class="cyber-results">' + sections.join("") + '</div>';
+        if (exportBtn) exportBtn.style.display = "";
+      } else {
+        out.innerHTML = '<div class="lm-row cyber-fade-in" style="color:var(--amber);font-size:12px">⚠ No results returned from the selected modules.</div>';
       }
-      listEl.innerHTML = results.map(r => {
-        const stCls = r.status === "fail" ? "bad" : r.status === "warn" ? "warn" : "ok";
-        const stTag = r.status === "fail" ? "red" : r.status === "warn" ? "amber" : "green";
-        return '<div class="lm-card">' +
-          '<div class="lm-card-top">' +
-            '<div style="min-width:0;flex:1">' +
-              '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-                '<span class="cap-badge ' + stCls + '">' + esc(r.status.toUpperCase()) + '</span>' +
-                '<strong style="font-size:12.5px">' + esc(VEC_LABEL[r.kind] || r.kind) + '</strong>' +
-                '<span class="cap-badge">' + esc(r.url) + '</span>' +
-                '<span class="mono" style="font-size:10.5px;color:var(--text-3)">' + esc(r.method || "") + '</span>' +
-              '</div>' +
-              '<div style="font-size:11.5px;color:var(--text-2);margin-top:4px">' + esc(r.detail) + '</div>' +
-              (r.evidence ? '<div class="mono" style="font-size:10.5px;color:var(--accent);margin-top:3px">' + esc(r.evidence) + '</div>' : '') +
-              (Array.isArray(r.remediations) && r.remediations.length
-                ? '<ul style="font-size:11px;color:var(--green);margin:5px 0 0 16px;padding:0">' + r.remediations.map(x => '<li>' + esc(x) + '</li>').join("") + '</ul>'
-                : '') +
-            '</div>' +
-            '<span class="tag ' + stTag + '" style="font-size:10px;text-transform:uppercase">' + esc(r.status) + '</span>' +
-          '</div>' +
-        '</div>';
-      }).join("");
     }
+  } catch (err) {
+    if (out) out.innerHTML = '<div class="lm-row" style="color:var(--red);font-size:12px">✗ ' + esc(String(err)) + '</div>';
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "Run Lab"; }
+    if (btn) { btn.disabled = false; btn.textContent = "Run Modules"; }
   }
 };
 
@@ -25080,6 +25252,41 @@ if (IS_POPOUT_WIN) {
   setTimeout(syncPopoutSession, 450);
   setInterval(syncPopoutSession, 2500);
 }
+
+window.cyberToggleSection = hdr => {
+  const sec = hdr.parentElement;
+  if (!sec) return;
+  sec.classList.toggle("collapsed");
+  const arrow = hdr.querySelector(".cyber-arrow");
+  if (arrow) arrow.style.transform = sec.classList.contains("collapsed") ? "rotate(-90deg)" : "rotate(0deg)";
+};
+window.cyberCopy = (btn, text) => {
+  navigator.clipboard.writeText(text).then(() => {
+    const t = btn.textContent;
+    btn.textContent = "Copied!";
+    btn.classList.add("green");
+    setTimeout(() => { btn.textContent = t; btn.classList.remove("green"); }, 1200);
+  }).catch(() => {});
+};
+window.cyberExportReport = () => {
+  const data = window.__lastCyberResult;
+  if (!data) { alert("Run at least one module before exporting."); return; }
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    target: window.__lastCyberTarget || data.target?.input || data.target?.raw || "",
+    result: data,
+  };
+  const safeHost = String(payload.target).replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 60) || "target";
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "cyber-labs-" + safeHost + "-" + new Date().toISOString().slice(0, 10) + ".json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(a.href);
+};
+
 </script>
 </body>
 </html>
