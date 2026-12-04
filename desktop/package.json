@@ -33,7 +33,7 @@
       "target": ["dmg"],
       "icon": "build/icon.icns",
       "category": "public.app-category.developer-tools",
-      "artifactName": "LightCode4-${version}-${arch}.${ext}"
+      "artifactName": "LightCode4-${version}-${arch}-electron.${ext}"
     },
     "win": {
       "target": ["nsis"],
