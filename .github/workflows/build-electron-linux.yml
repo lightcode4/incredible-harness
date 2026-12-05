@@ -44,13 +44,12 @@ jobs:
           name: LightCode4-electron-linux-x64
           path: |
             desktop/dist/*.AppImage
-            desktop/dist/*.deb
 
       - name: Attach Electron Linux installers to GitHub Release (on tag)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for f in desktop/dist/*.AppImage desktop/dist/*.deb; do
+          for f in desktop/dist/*.AppImage; do
             [ -f "$f" ] && gh release upload "${{ github.ref_name }}" "$f" --clobber
           done

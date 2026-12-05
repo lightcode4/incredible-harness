@@ -52,7 +52,7 @@
       "uninstallerIcon": "build/icon.ico"
     },
     "linux": {
-      "target": ["AppImage", "deb"],
+      "target": ["AppImage"],
       "icon": "build/icon.png",
       "category": "Development",
       "artifactName": "LightCode4-${version}-${arch}.${ext}"
