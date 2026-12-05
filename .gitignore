@@ -38,3 +38,22 @@ local-benchmark-report.html
 .DS_Store
 benchmark-report.html
 _to_delete/
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Harness runtime state / scratch
+.harness/security-scope.json
+.harness/security-scope-audit.jsonl
+.harness/skills/
+.harness/tasks/
+.harness/tmp/
+.harness/test_cyber_*.ts
+
+# Root-level scratch files
+/_*.ts
+
+# Stray generated output / assets
+brag-output/
+kovak-photo.jpg
