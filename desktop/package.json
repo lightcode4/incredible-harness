@@ -1,6 +1,6 @@
 {
   "name": "lightcode4-desktop",
-  "version": "1.0.0",
+  "version": "1.0.0-alpha.7",
   "description": "LightCode4 standalone desktop app (Electron shell around the local engine)",
   "main": "main.js",
   "author": "LightCode4",
