@@ -1,5 +1,16 @@
 [
   {
+    "id": "adr_mx983u3v_v257x",
+    "number": 3,
+    "title": "keep evidence gating in `generateConfirmedPayloads` (used by the lab), b",
+    "decision": "keep evidence gating in `generateConfirmedPayloads` (used by the lab), but make the legacy `generateExploitPayloads` default to full kit (backwards compatible with tests): default `requirePrimitive` to false and `includeSpray` to...",
+    "status": "accepted",
+    "sessionId": "thread_6ekoce",
+    "sessionTitle": "also important scope it for all tergets like i m",
+    "turnIndex": 24,
+    "createdAt": 1796403238699
+  },
+  {
     "id": "adr_mx8o63dk_m6rwm",
     "number": 2,
     "title": "Use `localhost` as a hostname over `127",

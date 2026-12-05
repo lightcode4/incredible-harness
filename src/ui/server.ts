@@ -257,6 +257,110 @@ import {
 } from "../agent/index.ts";
 import { runCyberLab, parseTarget, getWifiTools, getJailbreakPrompts, getSpamSimulations, getBruteForceWordlists, getPostExploitationMethods, encodePayload, type CyberModule } from "../agent/cyber-labs.ts";
 import {
+  dirFuzz,
+  dirFuzzRecursive,
+  checkGitExposure,
+  checkEnvExposure,
+  buildWordlist,
+  sslCertInfo,
+  sslScanCiphers,
+  sslCheckVulns,
+  sslGrade,
+  sslFullScan,
+  subtakeCheck,
+  subtakeScan,
+  subtakeResolve,
+  wafDetect,
+  wafListSignatures,
+  cmsDetect,
+  cmsListPlugins,
+  sastScanDir,
+  sastScanFile,
+  sastListRules,
+  cloudEnumAws,
+  cloudEnumAzure,
+  cloudEnumGcp,
+  cloudEnumDiscover,
+  cloudStorageCheck,
+  cloudStorageScan,
+  osintEmail,
+  osintUsername,
+  osintDomain,
+  breachCheckEmail,
+  breachCheckPassword,
+  dnsScan,
+  dnsZoneTransfer,
+  payloadListTypes,
+  payloadGenerate,
+  payloadEncode,
+  socialEngListTemplates,
+  socialEngRender,
+  llmRedTeamGenerate,
+  llmRedTeamTest,
+  netAnalyserProbe,
+  netAnalyserScan,
+  vulnScan,
+  vulnCheckCve,
+  postExploitList,
+  postExploitGenerate,
+  wirelessScan,
+  iotScan,
+  apiFuzz,
+  mobileAnalyze,
+  snmpScan,
+  smbScan,
+  listenerStart,
+  listenerStop,
+  pcapAnalyze,
+  mitmStart,
+  mitmStop,
+  depsCheck,
+  dockerSecDockerfile,
+  dockerSecCompose,
+  dockerSecRules,
+  logParseApache,
+  logParseAuth,
+  logAnalyzeCustom,
+  type BugBountyFinding,
+} from "../modules/cyber-python.ts";
+import {
+  labSnapshot,
+  stackAction,
+  runReconPipeline,
+  runJailbreakSuite,
+  c2Status,
+  androidStatus,
+  vpnLeakTest,
+  mailInfraPlan,
+  readJournal,
+  killSwitch,
+  firewallRules,
+  VLAN_PLAN,
+  renderPfsensePlan,
+  which as labWhich,
+  run as labRun,
+  type StackAction,
+} from "../agent/cyber-ops.ts";
+import {
+  probeQaEnv,
+  runQaFarm,
+} from "../agent/qa-farm.ts";
+import {
+  parseScanTarget,
+  runParallelScanMany,
+  type ScanTarget,
+} from "../agent/port-scan.ts";
+import {
+  getWirelessStatus,
+  enableMonitorMode,
+  disableMonitorMode,
+  startDeauth,
+  startEvilTwin,
+  killWireless,
+  type WirelessResult,
+  type WirelessStatus,
+} from "../modules/wireless.ts";
+import {
   BenchmarkRunner,
   EvalRunner,
   Graders,
@@ -5789,7 +5893,39 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           report:"Generate structured pentest/bug-bounty report",
           encode:"Encode payloads (base64, URL, hex, rot13, xor)",
         };
-        sendJson(res, 200, { modules: modules.map(m => ({ id: m, description: descs[m] })) });
+        const extended = [
+          { id:"dirfuzz", description:"Directory & file fuzzing (gobuster/dirbuster-style)" },
+          { id:"sslscanner", description:"SSL/TLS cipher & certificate analysis" },
+          { id:"subtake", description:"Subdomain takeover detection (dangling DNS + cloud)" },
+          { id:"wafdetect", description:"WAF detection & fingerprinting (Cloudflare, AWS, Sucuri)" },
+          { id:"cmsfinger", description:"CMS fingerprinting (WP, Joomla, Drupal, Magento, Shopify)" },
+          { id:"sast", description:"SAST secret scanner — regex credential leak detection" },
+          { id:"cloudenum", description:"Cloud bucket enumeration (AWS/Azure/GCP)" },
+          { id:"cloudstorage", description:"Exposed S3/Azure/GCP bucket finder" },
+          { id:"osint", description:"Email/username/social OSINT reconnaissance" },
+          { id:"breachcheck", description:"Data breach lookup (HIBP-style)" },
+          { id:"dns", description:"DNS record scanner & zone transfer check" },
+          { id:"payloadgen", description:"Multi-type payload generation (rev shells, webshells)" },
+          { id:"socialeng", description:"Social engineering template renderer" },
+          { id:"llmredteam", description:"LLM red teaming prompt injection suite" },
+          { id:"netanalyser", description:"Network banner grab & service detection" },
+          { id:"vulnscan", description:"Vulnerability scanner (CVE/CVSS lookup)" },
+          { id:"postexploit", description:"Post-exploitation method generator" },
+          { id:"wireless", description:"Wireless AP scanner & audit" },
+          { id:"iotscanner", description:"IoT/OT service probe & CVE detection" },
+          { id:"apifuzz", description:"API fuzzing (methods, injection payloads)" },
+          { id:"mobileanalyze", description:"APK static analysis (permissions, API keys, vulns)" },
+          { id:"snmp", description:"SNMP community string scanner" },
+          { id:"smb", description:"SMB share scanner & MS17-010 check" },
+          { id:"listener", description:"TCP reverse shell listener" },
+          { id:"pcap", description:"PCAP network traffic analyzer" },
+          { id:"mitm", description:"MITM proxy traffic recorder" },
+          { id:"depscheck", description:"Dependency vulnerability checker" },
+        ];
+        sendJson(res, 200, {
+          modules: modules.map(m => ({ id: m, description: descs[m] })),
+          extended,
+        });
         return;
       }
 
@@ -5831,6 +5967,530 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const body = await readJsonBody<{ input: string; method: "base64"|"url"|"hex"|"rot13"|"xor" }>(req);
         if (!body?.input) { sendJson(res, 400, { error: "Missing 'input'" }); return; }
         sendJson(res, 200, { input: body.input, method: body.method ?? "base64", output: encodePayload(body.input, body.method ?? "base64") });
+        return;
+      }
+
+      // ── Cyber Python Bridge (27 extended modules) ──────────────
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/dirfuzz") {
+        const body = await readJsonBody<{ url: string; wordlist?: string[]; extensions?: string[]; threads?: number; timeout?: number; statusFilter?: number[] }>(req);
+        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
+        sendJson(res, 200, await dirFuzz(body.url, body.wordlist, body.extensions, body.threads, body.timeout, body.statusFilter));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/dirfuzz/recursive") {
+        const body = await readJsonBody<{ url: string; depth?: number }>(req);
+        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
+        sendJson(res, 200, await dirFuzzRecursive(body.url, body.depth));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/dirfuzz/git-exposure") {
+        const body = await readJsonBody<{ url: string }>(req);
+        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
+        sendJson(res, 200, await checkGitExposure(body.url));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/dirfuzz/env-exposure") {
+        const body = await readJsonBody<{ url: string }>(req);
+        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
+        sendJson(res, 200, await checkEnvExposure(body.url));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/ssl") {
+        const body = await readJsonBody<{ host: string; port?: number; timeout?: number }>(req);
+        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
+        sendJson(res, 200, await sslFullScan(body.host, body.port, body.timeout));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/ssl/cert") {
+        const body = await readJsonBody<{ host: string; port?: number; timeout?: number }>(req);
+        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
+        sendJson(res, 200, await sslCertInfo(body.host, body.port, body.timeout));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/ssl/grade") {
+        const body = await readJsonBody<{ host: string; port?: number; timeout?: number }>(req);
+        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
+        sendJson(res, 200, await sslGrade(body.host, body.port, body.timeout));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/subtake") {
+        const body = await readJsonBody<{ host: string; timeout?: number }>(req);
+        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
+        sendJson(res, 200, await subtakeCheck(body.host, body.timeout));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/subtake/scan") {
+        const body = await readJsonBody<{ domains: string[]; timeout?: number }>(req);
+        if (!body?.domains?.length) { sendJson(res, 400, { error: "Missing 'domains' array" }); return; }
+        sendJson(res, 200, await subtakeScan(body.domains, body.timeout));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/waf") {
+        const body = await readJsonBody<{ url: string; timeout?: number }>(req);
+        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
+        sendJson(res, 200, await wafDetect(body.url, body.timeout));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/cms") {
+        const body = await readJsonBody<{ url: string; timeout?: number }>(req);
+        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
+        sendJson(res, 200, await cmsDetect(body.url, body.timeout));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/sast") {
+        const body = await readJsonBody<{ dir: string; exclude?: string[] }>(req);
+        if (!body?.dir) { sendJson(res, 400, { error: "Missing 'dir'" }); return; }
+        sendJson(res, 200, await sastScanDir(body.dir, body.exclude));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/sast/file") {
+        const body = await readJsonBody<{ file: string }>(req);
+        if (!body?.file) { sendJson(res, 400, { error: "Missing 'file'" }); return; }
+        sendJson(res, 200, await sastScanFile(body.file));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/cloud-enum") {
+        const body = await readJsonBody<{ bucket?: string; container?: string; domain?: string }>(req);
+        if (body?.bucket) { sendJson(res, 200, await cloudEnumAws(body.bucket)); return; }
+        if (body?.container) { sendJson(res, 200, await cloudEnumAzure(body.container)); return; }
+        if (body?.domain) { sendJson(res, 200, await cloudEnumDiscover(body.domain)); return; }
+        sendJson(res, 400, { error: "Missing 'bucket', 'container', or 'domain'" });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/cloud-storage") {
+        const body = await readJsonBody<{ url?: string; domain?: string; knownUrls?: string[] }>(req);
+        if (body?.url) { sendJson(res, 200, await cloudStorageCheck(body.url)); return; }
+        if (body?.domain) { sendJson(res, 200, await cloudStorageScan(body.domain, body.knownUrls)); return; }
+        sendJson(res, 400, { error: "Missing 'url' or 'domain'" });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/osint") {
+        const body = await readJsonBody<{ email?: string; username?: string; domain?: string }>(req);
+        if (body?.email) { sendJson(res, 200, await osintEmail(body.email)); return; }
+        if (body?.username) { sendJson(res, 200, await osintUsername(body.username)); return; }
+        if (body?.domain) { sendJson(res, 200, await osintDomain(body.domain)); return; }
+        sendJson(res, 400, { error: "Missing 'email', 'username', or 'domain'" });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/breach-check") {
+        const body = await readJsonBody<{ email?: string; password?: string }>(req);
+        if (body?.email) { sendJson(res, 200, await breachCheckEmail(body.email)); return; }
+        if (body?.password) { sendJson(res, 200, await breachCheckPassword(body.password)); return; }
+        sendJson(res, 400, { error: "Missing 'email' or 'password'" });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/dns") {
+        const body = await readJsonBody<{ domain: string; recordTypes?: string[] }>(req);
+        if (!body?.domain) { sendJson(res, 400, { error: "Missing 'domain'" }); return; }
+        sendJson(res, 200, await dnsScan(body.domain, body.recordTypes));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/dns/zonetransfer") {
+        const body = await readJsonBody<{ domain: string }>(req);
+        if (!body?.domain) { sendJson(res, 400, { error: "Missing 'domain'" }); return; }
+        sendJson(res, 200, await dnsZoneTransfer(body.domain));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/payload") {
+        const body = await readJsonBody<{ type: string; lhost: string; lport: number }>(req);
+        if (!body?.type || !body?.lhost) { sendJson(res, 400, { error: "Missing 'type' or 'lhost'" }); return; }
+        sendJson(res, 200, await payloadGenerate(body.type, body.lhost, body.lport));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/vuln-scan") {
+        const body = await readJsonBody<{ host: string; port?: number }>(req);
+        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
+        sendJson(res, 200, await vulnScan(body.host, body.port));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/wireless-scan") {
+        const body = await readJsonBody<{ interface_: string; timeout?: number }>(req);
+        if (!body?.interface_) { sendJson(res, 400, { error: "Missing 'interface_'" }); return; }
+        sendJson(res, 200, await wirelessScan(body.interface_, body.timeout));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/iot-scan") {
+        const body = await readJsonBody<{ host: string; ports?: number[] }>(req);
+        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
+        sendJson(res, 200, await iotScan(body.host, body.ports));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/api-fuzz") {
+        const body = await readJsonBody<{ url: string; methods?: string[]; payloads?: string[] }>(req);
+        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
+        sendJson(res, 200, await apiFuzz(body.url, body.methods, body.payloads));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/mobile-analyze") {
+        const body = await readJsonBody<{ path: string }>(req);
+        if (!body?.path) { sendJson(res, 400, { error: "Missing 'path'" }); return; }
+        sendJson(res, 200, await mobileAnalyze(body.path));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/snmp-scan") {
+        const body = await readJsonBody<{ host: string; communityStrings?: string[] }>(req);
+        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
+        sendJson(res, 200, await snmpScan(body.host, body.communityStrings));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/smb-scan") {
+        const body = await readJsonBody<{ host: string }>(req);
+        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
+        sendJson(res, 200, await smbScan(body.host));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/listener") {
+        const body = await readJsonBody<{ port: number; protocol?: string; action?: string }>(req);
+        if (!body?.port) { sendJson(res, 400, { error: "Missing 'port'" }); return; }
+        if (body.action === "stop") { sendJson(res, 200, await listenerStop(body.port)); return; }
+        sendJson(res, 200, await listenerStart(body.port, body.protocol));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/pcap-analyze") {
+        const body = await readJsonBody<{ path: string }>(req);
+        if (!body?.path) { sendJson(res, 400, { error: "Missing 'path'" }); return; }
+        sendJson(res, 200, await pcapAnalyze(body.path));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/deps-check") {
+        const body = await readJsonBody<{ packageManager: string; dir?: string }>(req);
+        if (!body?.packageManager) { sendJson(res, 400, { error: "Missing 'packageManager'" }); return; }
+        sendJson(res, 200, await depsCheck(body.packageManager, body.dir));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/docker-sec") {
+        const body = await readJsonBody<{ action?: string; path?: string }>(req);
+        const action = body?.action || "list-rules";
+        if (action === "check-dockerfile") { sendJson(res, 200, await dockerSecDockerfile(body?.path || "Dockerfile")); return; }
+        if (action === "check-compose") { sendJson(res, 200, await dockerSecCompose(body?.path || "docker-compose.yml")); return; }
+        if (action === "list-rules") { sendJson(res, 200, await dockerSecRules()); return; }
+        sendJson(res, 400, { error: "Unknown action: " + action });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/log-parse") {
+        const body = await readJsonBody<{ action?: string; path?: string; limit?: number; patterns?: string[] }>(req);
+        const action = body?.action || "";
+        if (!body?.path) { sendJson(res, 400, { error: "Missing 'path'" }); return; }
+        if (action === "parse-apache") { sendJson(res, 200, await logParseApache(body.path, body.limit)); return; }
+        if (action === "parse-auth") { sendJson(res, 200, await logParseAuth(body.path, body.limit)); return; }
+        if (action === "analyze-custom") { sendJson(res, 200, await logAnalyzeCustom(body.path, body.patterns, body.limit)); return; }
+        sendJson(res, 400, { error: "Unknown action: " + action });
+        return;
+      }
+
+      // ── Cyber Lab: Python-Assisted Tools (webscan, exploitdb, msf, hashcracker, nmap) ──
+      if (req.method === "POST" && url.pathname.startsWith("/api/cyber/lab/python/webscan/")) {
+        const kind = url.pathname.slice("/api/cyber/lab/python/webscan/".length);
+        const body = await readJsonBody<{ url: string; params?: Record<string, string>[] }>(req);
+        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
+        const map: Record<string, () => Promise<unknown>> = {
+          full: () => webScanFull(body.url!),
+          sqli: () => webScanSqli(body.url!, body.params),
+          xss: () => webScanXss(body.url!, body.params),
+          lfi: () => webScanLfi(body.url!, body.params),
+          "open-redirect": () => webScanOpenRedirect(body.url!, body.params),
+          ssti: () => webScanSsti(body.url!, body.params),
+          "extract-params": () => webExtractParams(body.url!),
+        };
+        const fn = map[kind as string];
+        if (!fn) { sendJson(res, 404, { error: "Unknown webscan action: " + kind }); return; }
+        const r = await fn();
+        sendJson(res, 200, r);
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/cyber/lab/python/exploitdb/stats") {
+        sendJson(res, 200, await exploitDbGetStats());
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/python/exploitdb/search") {
+        const body = await readJsonBody<{ query: string }>(req);
+        if (!body?.query) { sendJson(res, 400, { error: "Missing 'query'" }); return; }
+        sendJson(res, 200, await exploitDbSearch(body.query));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/python/exploitdb/cve") {
+        const body = await readJsonBody<{ cve: string }>(req);
+        if (!body?.cve) { sendJson(res, 400, { error: "Missing 'cve'" }); return; }
+        sendJson(res, 200, await exploitDbSearchCve(body.cve));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/python/msf/test") {
+        const body = await readJsonBody<{ host?: string; port?: number; user?: string; pass?: string }>(req);
+        sendJson(res, 200, await msfTestConnection(body.host, body.port, body.user, body.pass));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/python/msf/modules") {
+        const body = await readJsonBody<{ moduleType?: string; search?: string; host?: string; port?: number }>(req);
+        sendJson(res, 200, await msfListModules(body.moduleType, body.search, body.host, body.port));
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/cyber/lab/python/hashcracker/stats") {
+        sendJson(res, 200, await hashcrackerStats());
+        return;
+      }
+      if (req.method === "POST" && url.pathname.startsWith("/api/cyber/lab/python/hashcracker/")) {
+        const kind = url.pathname.slice("/api/cyber/lab/python/hashcracker/".length);
+        const body = await readJsonBody<{ hash: string }>(req);
+        if (!body?.hash) { sendJson(res, 400, { error: "Missing 'hash'" }); return; }
+        if (kind === "identify") { sendJson(res, 200, await hashcrackerIdentify(body.hash)); return; }
+        if (kind === "analyze") { sendJson(res, 200, await hashcrackerAnalyze(body.hash)); return; }
+        sendJson(res, 404, { error: "Unknown hashcracker action: " + kind });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/cyber/lab/python/nmap/version") {
+        sendJson(res, 200, await nmapCheckVersion());
+        return;
+      }
+      if (req.method === "POST" && url.pathname.startsWith("/api/cyber/lab/python/nmap/")) {
+        const kind = url.pathname.slice("/api/cyber/lab/python/nmap/".length);
+        const body = await readJsonBody<{ target: string }>(req);
+        if (!body?.target) { sendJson(res, 400, { error: "Missing 'target'" }); return; }
+        if (kind === "quick") { sendJson(res, 200, await nmapQuickScan(body.target)); return; }
+        if (kind === "ping") { sendJson(res, 200, await nmapPingSweep(body.target)); return; }
+        if (kind === "full") { sendJson(res, 200, await nmapFullScan(body.target)); return; }
+        sendJson(res, 404, { error: "Unknown nmap action: " + kind });
+        return;
+      }
+
+      // ── Cyber Lab: ops routes (snapshot, stack, recon, jailbreak, c2, android, network, leaktest, mailplan, journal, kill) ──
+      if (req.method === "GET" && url.pathname === "/api/cyber/lab/snapshot") {
+        sendJson(res, 200, await labSnapshot(workspaceDir));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/stack") {
+        const body = await readJsonBody<{ action: StackAction }>(req);
+        const action: StackAction = body?.action ?? "ps";
+        sendJson(res, 200, await stackAction(workspaceDir, action));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/recon") {
+        const body = await readJsonBody<{ domain: string; portScan?: boolean; nuclei?: boolean; maxHosts?: number }>(req);
+        if (!body?.domain) { sendJson(res, 400, { error: "Missing 'domain'" }); return; }
+        sendJson(res, 200, await runReconPipeline(body.domain, { workspaceDir, maxHosts: body.maxHosts, portScan: body.portScan, nuclei: body.nuclei }));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/jailbreak") {
+        const body = await readJsonBody<{ model: string; limit?: number }>(req);
+        if (!body?.model) { sendJson(res, 400, { error: "Missing 'model'" }); return; }
+        sendJson(res, 200, await runJailbreakSuite(body.model, { workspaceDir, limit: body.limit }));
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/cyber/lab/c2") {
+        sendJson(res, 200, await c2Status());
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/cyber/lab/android") {
+        sendJson(res, 200, await androidStatus());
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/cyber/lab/network") {
+        sendJson(res, 200, { vlans: VLAN_PLAN, rules: firewallRules(), markdown: renderPfsensePlan() });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/leaktest") {
+        sendJson(res, 200, await vpnLeakTest());
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/mailplan") {
+        const body = await readJsonBody<{ domain: string; mode?: "sink" | "live" }>(req);
+        if (!body?.domain) { sendJson(res, 400, { error: "Missing 'domain'" }); return; }
+        sendJson(res, 200, mailInfraPlan(body.domain, body.mode ?? "sink"));
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/cyber/lab/journal") {
+        const limit = Number(url.searchParams.get("limit") ?? "40") || 40;
+        sendJson(res, 200, await readJournal(workspaceDir, limit));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/kill") {
+        sendJson(res, 200, await killSwitch(workspaceDir));
+        return;
+      }
+
+      // ── Cyber Lab: bug bounty assistant ──
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/parse-scope") {
+        const body = await readJsonBody<{ text: string }>(req);
+        if (!body?.text) { sendJson(res, 400, { error: "Missing 'text'" }); return; }
+        const r = await bugBountyParseScope(body.text);
+        sendJson(res, 200, r);
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/cvss") {
+        const body = await readJsonBody<Record<string, string>>(req);
+        sendJson(res, 200, await bugBountyCalculateCvss(body ?? {}));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/dedup") {
+        const body = await readJsonBody<{ findings: BugBountyFinding[]; threshold?: number }>(req);
+        if (!body?.findings) { sendJson(res, 400, { error: "Missing 'findings'" }); return; }
+        sendJson(res, 200, await bugBountyDedup(body.findings, body.threshold ?? 0.7));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/report") {
+        const body = await readJsonBody<{ program: string; researcher?: string; findings: BugBountyFinding[] }>(req);
+        if (!body?.program || !body?.findings) { sendJson(res, 400, { error: "Missing 'program' or 'findings'" }); return; }
+        sendJson(res, 200, await bugBountyGenerateReport(body.program, body.researcher ?? "Anonymous", body.findings));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/stats") {
+        const body = await readJsonBody<{ findings: BugBountyFinding[] }>(req);
+        if (!body?.findings) { sendJson(res, 400, { error: "Missing 'findings'" }); return; }
+        sendJson(res, 200, await bugBountyStats(body.findings));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/tools/check") {
+        const body = await readJsonBody<{ tool: string }>(req);
+        if (!body?.tool) { sendJson(res, 400, { error: "Missing 'tool'" }); return; }
+        const toolPath = await labWhich(body.tool);
+        sendJson(res, 200, { tool: body.tool, found: Boolean(toolPath), path: toolPath ?? "" });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/tools/run") {
+        const body = await readJsonBody<{ tool: string; target: string }>(req);
+        if (!body?.tool || !body?.target) { sendJson(res, 400, { error: "Missing 'tool' or 'target'" }); return; }
+        const toolPath = await labWhich(body.tool);
+        if (!toolPath) { sendJson(res, 200, { ok: false, error: body.tool + " not found on PATH" }); return; }
+        const r = await labRun(toolPath, [body.target], { timeoutMs: 60_000 });
+        sendJson(res, 200, { ok: r.ok, output: r.ok ? (r.stdout || r.stderr) : (r.stderr || r.stdout), error: r.ok ? undefined : (r.stderr || "tool failed") });
+        return;
+      }
+
+      // ── QA Farm (Appium bundle generator) ──
+      if (req.method === "GET" && url.pathname === "/api/cyber/qa-farm/env") {
+        sendJson(res, 200, await probeQaEnv());
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cyber/qa-farm/generate") {
+        const body = await readJsonBody<{ profilesJson?: string; profiles?: Record<string, string>[]; appPath?: string; appPackage?: string; emulatorPorts?: number[] }>(req);
+        let profiles: Record<string, string>[] = body?.profiles ?? [];
+        if (!profiles.length && body?.profilesJson) {
+          try { profiles = JSON.parse(body.profilesJson) as Record<string, string>[]; } catch { profiles = []; }
+        }
+        if (!profiles.length) { sendJson(res, 400, { error: "No profiles provided" }); return; }
+        const result = await runQaFarm(workspaceDir, profiles as never, {
+          appPath: body?.appPath ?? "build/app-debug.apk",
+          appPackage: body?.appPackage ?? "com.example",
+          emulatorPorts: body?.emulatorPorts,
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      // ── Port scanner (parallel TCP sweep) ──
+      if (req.method === "POST" && url.pathname === "/api/cyber/port-scan") {
+        const body = await readJsonBody<{ targets: string[]; concurrency?: number; timeoutMs?: number }>(req);
+        if (!body?.targets?.length) { sendJson(res, 400, { error: "Missing 'targets' array" }); return; }
+        try {
+          const parsed: ScanTarget[] = body.targets.map((t) => parseScanTarget(t));
+          const results = await runParallelScanMany(parsed, { concurrency: body.concurrency, timeoutMs: body.timeoutMs });
+          sendJson(res, 200, { results });
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      // ── Wireless Attack Suite (real aircrack-ng / hostapd / dnsmasq) ──
+      if (req.method === "GET" && url.pathname === "/api/cyber/wireless/status") {
+        try {
+          const status = await getWirelessStatus();
+          sendJson(res, 200, status);
+        } catch (err) {
+          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/wireless/monitor") {
+        const body = await readJsonBody<{ iface: string; enable: boolean }>(req);
+        if (!body?.iface) { sendJson(res, 400, { error: "Missing 'iface'" }); return; }
+        try {
+          const result = body.enable
+            ? await enableMonitorMode(body.iface)
+            : await disableMonitorMode(body.iface);
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/wireless/deauth") {
+        const body = await readJsonBody<{ iface: string; bssid: string; clientMac?: string; count?: number }>(req);
+        if (!body?.iface || !body?.bssid) { sendJson(res, 400, { error: "Missing 'iface' and 'bssid'" }); return; }
+        try {
+          const result = await startDeauth({
+            iface: body.iface,
+            bssid: body.bssid,
+            clientMac: body.clientMac,
+            count: body.count ?? 5,
+          });
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/wireless/evil-twin") {
+        const body = await readJsonBody<{ ssid: string; iface?: string; channel?: number }>(req);
+        if (!body?.ssid) { sendJson(res, 400, { error: "Missing 'ssid'" }); return; }
+        try {
+          const result = await startEvilTwin({
+            ssid: body.ssid,
+            iface: body.iface ?? "wlan0",
+            channel: body.channel ?? 6,
+          });
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/wireless/kill") {
+        try {
+          const result = await killWireless();
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+        }
         return;
       }
 

@@ -1,0 +1,52 @@
+[
+  {
+    "id": "profile_001",
+    "first": "James",
+    "last": "Smith",
+    "email": "james.smith104@gmail.com",
+    "password": "Pass!104",
+    "phone": "5550101",
+    "country": "US",
+    "device": "emulator-5554"
+  },
+  {
+    "id": "profile_002",
+    "first": "Michael",
+    "last": "Johnson",
+    "email": "michael.johnson558@yahoo.com",
+    "password": "Pass!558",
+    "phone": "5550102",
+    "country": "CA",
+    "device": "emulator-5556"
+  },
+  {
+    "id": "profile_003",
+    "first": "Robert",
+    "last": "Williams",
+    "email": "robert.williams731@outlook.com",
+    "password": "Pass!731",
+    "phone": "5550103",
+    "country": "UK",
+    "device": "emulator-5558"
+  },
+  {
+    "id": "profile_004",
+    "first": "John",
+    "last": "Brown",
+    "email": "john.brown209@gmail.com",
+    "password": "Pass!209",
+    "phone": "5550104",
+    "country": "AU",
+    "device": "emulator-5554"
+  },
+  {
+    "id": "profile_005",
+    "first": "Sarah",
+    "last": "Davis",
+    "email": "sarah.davis462@gmail.com",
+    "password": "Pass!462",
+    "phone": "5550105",
+    "country": "NZ",
+    "device": "emulator-5556"
+  }
+]

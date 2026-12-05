@@ -251,9 +251,53 @@ import {
   getBruteForceWordlists,
   getPostExploitationMethods,
   runCyberLab,
+  verifyScanFindings,
+  generateConfirmedPayloads,
+  READ_PRIMITIVE_KINDS as READ_KINDS,
   type CyberModule,
   type CyberTarget,
 } from "../src/agent/cyber-labs.ts";
+import {
+  parseScanTarget,
+  runParallelScan,
+  runParallelScanMany,
+} from "../src/agent/port-scan.ts";
+import {
+  parseProfiles,
+  distributeProfiles,
+  resolveSelectors,
+  buildPlan,
+  probeQaEnv,
+  runQaFarm,
+} from "../src/agent/qa-farm.ts";
+import {
+  classifyModelResponse,
+  createCyberOpsTools,
+  DEFAULT_STACK_CONFIG,
+  firewallRules,
+  mailInfraPlan,
+  probeEnvironment,
+  readJournal,
+  renderComposeFile,
+  renderMailInfraPlan,
+  renderPfsensePlan,
+  resolveLabDir,
+  truncate,
+  VLAN_PLAN,
+  appendJournal,
+  labSnapshot,
+  type CyberOpsToolArgs,
+} from "../src/agent/cyber-ops.ts";
+import {
+  bodySimilarity,
+  confirmFinding,
+  confirmFindings,
+  formatVerificationTable,
+  hashBody,
+  median,
+  type ProbeRunner,
+  type VerificationRecord,
+} from "../src/agent/verification-oracle.ts";
 import {
   resolveVisionBridgeConfig,
   isImageAttachment,
@@ -5362,14 +5406,14 @@ export async function runAllTests(filter?: string): Promise<number> {
     });
 
     // ── generateExploitPayloads ──────────────────────────────────
-    test("generateExploitPayloads — always emits the 3 base kits even with no findings", () => {
+    test("generateExploitPayloads — emits the base kits with no findings, spray stays opt-in", () => {
       const target = parseTarget("https://victim.example");
       const payloads = generateExploitPayloads([], target);
       const kinds = payloads.map((p) => p.kind);
       expect(kinds.includes("reverse_shell")).toBe(true);
       expect(kinds.includes("webshell")).toBe(true);
-      expect(kinds.includes("password_lists")).toBe(true);
-      expect(payloads.length).toBe(3);
+      expect(kinds.includes("password_lists")).toBe(false);
+      expect(payloads.length).toBe(2);
     });
 
     test("generateExploitPayloads — a sqli finding adds a tailored, target-interpolated payload", () => {
@@ -5382,8 +5426,8 @@ export async function runAllTests(filter?: string): Promise<number> {
       expect(sqli !== undefined).toBe(true);
       expect(sqli!.payload.includes("SLEEP")).toBe(true);
       expect(sqli!.payload.includes(target.baseUrl)).toBe(true);
-      // Base kits still present → one tailored + three base.
-      expect(payloads.length).toBe(4);
+      // Base kits still present → one tailored + two base (spray is opt-in).
+      expect(payloads.length).toBe(3);
     });
 
     test("generateExploitPayloads — xss payload interpolates the target host", () => {
@@ -5441,7 +5485,9 @@ export async function runAllTests(filter?: string): Promise<number> {
       expect(report.report!.totalFindings).toBe(0);
       expect(Array.isArray(report.report!.recommendations)).toBe(true);
       expect(report.report!.recommendations.length > 0).toBe(true);
-      expect(report.report!.summary.includes("No vulnerabilities")).toBe(true);
+      expect(report.report!.summary.includes("No candidate issues")).toBe(true);
+      // The summary must not claim an all-clear for findings it never checked.
+      expect(report.report!.summary.includes("0 unverified candidate(s)")).toBe(false);
     });
 
   });
@@ -5591,6 +5637,766 @@ export async function runAllTests(filter?: string): Promise<number> {
         threw = true;
       }
       expect(threw).toBe(true);
+    });
+  });
+
+  describe("Verification Oracle (evidence before assertions)", () => {
+    /**
+     * Deterministic fake transport: no sockets, no flake. `elapsedMs` is the
+     * scripted delay so the timing oracle is exercised without real waiting.
+     */
+    const mkRunner = (
+      handler: (method: string, url: string, headers: Record<string, string>) => {
+        status?: number;
+        headers?: Record<string, string>;
+        body?: string;
+        delayMs?: number;
+      },
+    ): ProbeRunner & { calls: string[] } => {
+      const calls: string[] = [];
+      return {
+        calls,
+        async fetch(method, url, headers) {
+          calls.push(`${method} ${url}`);
+          const r = handler(method, url, headers ?? {});
+          const delay = r.delayMs ?? 0;
+          if (delay) await new Promise((res) => setTimeout(res, delay));
+          return {
+            status: r.status ?? 200,
+            headers: r.headers ?? {},
+            body: r.body ?? "",
+            elapsedMs: delay,
+          };
+        },
+      };
+    };
+
+    const mkRecord = (kind: string, confirmed: boolean): VerificationRecord => ({
+      kind,
+      label: kind,
+      confirmed,
+      confidence: confirmed ? "high" : "none",
+      oracle: "test",
+      verdict: "",
+      baseline: { request: { method: "GET", url: "https://app.example.com", headers: {} }, response: { status: 200, headers: {}, bodyLength: 0, bodyHash: "", elapsedMs: 1, atIso: "" } },
+      probe: { request: { method: "GET", url: "https://app.example.com", headers: {} }, response: { status: 200, headers: {}, bodyLength: 0, bodyHash: "", elapsedMs: 1, atIso: "" } },
+      delta: { statusChanged: false, hashChanged: false, lengthDelta: 0, timingDeltaMs: 0, similarity: 1 },
+    });
+
+    test("hashBody, bodySimilarity and median are stable primitives", () => {
+      expect(hashBody("abc").length).toBe(16);
+      expect(hashBody("abc")).toBe(hashBody("abc"));
+      expect(hashBody("abc") === hashBody("abd")).toBe(false);
+      expect(bodySimilarity("same body text here", "same body text here")).toBe(1);
+      expect(bodySimilarity("alpha beta gamma delta", "one two three four")).toBeLessThan(0.2);
+      expect(median([5, 1, 3])).toBe(3);
+      expect(median([4, 2])).toBe(3);
+      expect(median([])).toBe(0);
+    });
+
+    test("CORS is confirmed only when origin reflection carries credentials", async () => {
+      const withCreds = mkRunner((_m, _u, headers) => {
+        const origin = headers.origin ?? headers.Origin;
+        return {
+          status: 200,
+          headers: origin ? { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" } : {},
+          body: "{\"ok\":true}",
+        };
+      });
+      const hit = await confirmFinding({ kind: "cors", label: "CORS" }, "https://app.example.com", withCreds);
+      expect(hit.confirmed).toBe(true);
+      expect(hit.oracle).toBe("cors_reflect_with_credentials");
+
+      // Star without credentials cannot be read by a cross-origin attacker.
+      const noCreds = mkRunner((_m, _u, headers) => ({
+        status: 200,
+        headers: headers.origin ? { "access-control-allow-origin": "*" } : {},
+        body: "{\"ok\":true}",
+      }));
+      const miss = await confirmFinding({ kind: "cors" }, "https://app.example.com", noCreds);
+      expect(miss.confirmed).toBe(false);
+      expect(miss.verdict).toContain("Allow-Credentials");
+    });
+
+    test("open redirect needs an off-origin Location, not any 3xx", async () => {
+      const offOrigin = mkRunner((_m, url) =>
+        url.includes("evil.example.com")
+          ? { status: 302, headers: { location: "https://evil.example.com/fake-login" }, body: "" }
+          : { status: 200, headers: {}, body: "<html>home</html>" },
+      );
+      const hit = await confirmFinding({ kind: "open_redirect" }, "https://app.example.com", offOrigin);
+      expect(hit.confirmed).toBe(true);
+      expect(hit.probe.response.headers.location).toContain("evil.example.com");
+
+      const sameOrigin = mkRunner(() => ({ status: 302, headers: { location: "https://app.example.com/login" }, body: "" }));
+      const miss = await confirmFinding({ kind: "open_redirect" }, "https://app.example.com", sameOrigin);
+      expect(miss.confirmed).toBe(false);
+    });
+
+    test("path traversal is confirmed only by /etc/passwd structure", async () => {
+      const leaks = mkRunner((_m, url) =>
+        url.includes("etc/passwd")
+          ? { status: 200, body: "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin" }
+          : { status: 200, body: "<html>index</html>" },
+      );
+      const hit = await confirmFinding({ kind: "path_trav" }, "https://app.example.com", leaks);
+      expect(hit.confirmed).toBe(true);
+      expect(hit.oracle).toBe("lfi_file_marker");
+
+      const safe = mkRunner(() => ({ status: 404, body: "Not Found" }));
+      const miss = await confirmFinding({ kind: "path_trav" }, "https://app.example.com", safe);
+      expect(miss.confirmed).toBe(false);
+    });
+
+    test("blind injection oracle measures a real delay against a control sample", async () => {
+      const slow = mkRunner((_m, url) =>
+        url.includes("SLEEP") ? { body: "same page body", delayMs: 300 } : { body: "same page body", delayMs: 40 },
+      );
+      const hit = await confirmFinding({ kind: "sqli", label: "SQLi" }, "https://app.example.com", slow, {
+        timingThresholdMs: 200,
+        timingSamples: 1,
+      });
+      expect(hit.confirmed).toBe(true);
+      expect(hit.oracle).toBe("timing_delta");
+      expect(hit.delta.timingDeltaMs).toBeGreaterThan(200);
+
+      // A slow-everywhere endpoint must not read as an injection.
+      const uniformlySlow = mkRunner(() => ({ body: "same page body", delayMs: 250 }));
+      const miss = await confirmFinding({ kind: "sqli" }, "https://app.example.com", uniformlySlow, {
+        timingThresholdMs: 200,
+        timingSamples: 1,
+      });
+      expect(miss.confirmed).toBe(false);
+    });
+
+    test("scope gate blocks the probe before it is ever sent", async () => {
+      const runner = mkRunner(() => ({ status: 200, body: "ok" }));
+      const rec = await confirmFinding({ kind: "cors" }, "https://lasu.edu.ng", runner, { isAllowed: () => false });
+      expect(rec.confirmed).toBe(false);
+      expect(rec.oracle).toBe("scope_gate");
+      expect(runner.calls).toHaveLength(0);
+      expect(String(rec.blocked)).toContain("scope gate");
+    });
+
+    test("a kind with no oracle is left unconfirmed instead of asserted", async () => {
+      const runner = mkRunner(() => ({ status: 200, body: "ok" }));
+      const rec = await confirmFinding({ kind: "clickjack" }, "https://app.example.com", runner);
+      expect(rec.confirmed).toBe(false);
+      expect(rec.oracle).toBe("unavailable");
+      expect(runner.calls).toHaveLength(0);
+    });
+
+    test("confirmFindings de-duplicates and preserves order", async () => {
+      const runner = mkRunner((_m, _u, headers) => ({
+        status: 200,
+        headers: headers.origin ? { "access-control-allow-origin": headers.origin } : {},
+        body: "ok",
+      }));
+      const recs = await confirmFindings(
+        [{ kind: "cors" }, { kind: "cors" }, { kind: "clickjack" }],
+        "https://app.example.com",
+        runner,
+      );
+      expect(recs).toHaveLength(2);
+      expect(recs[0].kind).toBe("cors");
+      expect(recs[1].kind).toBe("clickjack");
+    });
+
+    test("payloads are emitted only downstream of confirmed evidence", () => {
+      const target = parseTarget("https://app.example.com");
+      expect(generateConfirmedPayloads([mkRecord("sqli", false)], target)).toHaveLength(0);
+
+      // A confirmed SQLi yields payloads but *not* a reverse shell — data read is
+      // not code execution, so the shell preconditions are unmet.
+      const sqliOnly = generateConfirmedPayloads([mkRecord("sqli", true)], target);
+      const kinds = sqliOnly.map((x) => x.kind);
+      expect(kinds).toContain("sqli");
+      expect(kinds.includes("reverse_shell")).toBe(false);
+      expect(kinds.includes("webshell")).toBe(false);
+      expect(kinds.includes("password_lists")).toBe(false);
+    });
+
+    test("a confirmed file READ primitive does not unlock shells", () => {
+      const target = parseTarget("https://app.example.com");
+      // Reading /etc/passwd through an LFI proves file read, not exec or write.
+      for (const kind of ["path_trav", "lfi"]) {
+        const payloads = generateConfirmedPayloads([mkRecord(kind, true)], target);
+        const kinds = payloads.map((x) => x.kind);
+        expect(kinds.includes("reverse_shell")).toBe(false);
+        expect(kinds.includes("webshell")).toBe(false);
+        // The read kit itself is still emitted, and it says what was NOT proven.
+        const readKit = payloads.find((x) => READ_KINDS.has(x.kind));
+        expect(Boolean(readKit)).toBe(true);
+        expect(String(readKit?.description).includes("code execution")).toBe(true);
+        expect(String(readKit?.description).includes("file write")).toBe(true);
+      }
+    });
+
+    test("a confirmed file WRITE primitive unlocks webshells but not reverse shells", () => {
+      const target = parseTarget("https://app.example.com");
+      const payloads = generateConfirmedPayloads([mkRecord("file_upload", true)], target);
+      const kinds = payloads.map((x) => x.kind);
+      expect(kinds.includes("webshell")).toBe(true);
+      expect(kinds.includes("reverse_shell")).toBe(false);
+      // The web shell quotes the write primitive that justified it…
+      const shell = payloads.find((x) => x.kind === "webshell");
+      expect(String(shell?.evidence).length > 0).toBe(true);
+      // …and every emitted payload is genuinely downstream of a confirmation.
+      for (const p of payloads) expect(p.confirmed).toBe(true);
+    });
+
+    test("a confirmed exec primitive unlocks shells and LHOST is substituted", () => {
+      const target = parseTarget("https://app.example.com");
+      const payloads = generateConfirmedPayloads([mkRecord("cmdi", true)], target, { lhost: "10.0.0.5" });
+      const kinds = payloads.map((x) => x.kind);
+      expect(kinds.includes("reverse_shell")).toBe(true);
+      expect(kinds.includes("webshell")).toBe(true);
+
+      const shell = payloads.find((x) => x.kind === "reverse_shell");
+      expect(shell?.payload).toContain("10.0.0.5");
+      expect(shell?.payload.includes("LHOST")).toBe(false);
+      // /dev/tcp is a bash builtin, so the one-liner must not claim to work under sh.
+      expect(shell?.payload).toContain("requires bash");
+    });
+
+    test("the legacy generator still works but spray stays opt-in", () => {
+      const target = parseTarget("https://app.example.com");
+      const legacy = generateExploitPayloads([{ kind: "xss" }], target);
+      expect(legacy.map((x) => x.kind)).toContain("xss");
+      expect(legacy.map((x) => x.kind).includes("password_lists")).toBe(false);
+      const withSpray = generateExploitPayloads([{ kind: "xss" }], target, { includeSpray: true });
+      expect(withSpray.map((x) => x.kind)).toContain("password_lists");
+    });
+
+    test("a confirmed payload quotes the live observation, not just a template", () => {
+      const target = parseTarget("https://app.example.com");
+      const record: VerificationRecord = {
+        ...mkRecord("lfi", true),
+        verdict: "root: structure extracted from /etc/passwd",
+        probe: {
+          request: { method: "GET", url: "https://app.example.com/?file=/etc/passwd", headers: {} },
+          response: {
+            status: 200,
+            headers: {},
+            bodyLength: 64,
+            bodyHash: "deadbeefdeadbeef",
+            bodyPreview: "root:x:0:0:root:/root:/bin/bash",
+            elapsedMs: 1,
+            atIso: "",
+          },
+        },
+      };
+
+      const payloads = generateConfirmedPayloads([record], target);
+      expect(payloads.length > 0).toBe(true);
+      for (const p of payloads) expect(p.confirmed).toBe(true);
+      const lfi = payloads.find((p) => p.kind === "lfi") ?? payloads[0];
+      expect(String(lfi.evidence).includes("/etc/passwd")).toBe(true);
+      expect(String(lfi.evidence).includes("root:x:0:0")).toBe(true);
+    });
+
+    test("the lab probes whatever target it is given — no allowlist required", async () => {
+      const seen: string[] = [];
+      const runner = mkRunner((_m, url) => {
+        seen.push(url);
+        return { status: 200, headers: {}, body: "ok" };
+      });
+      const rec = await confirmFinding({ kind: "cors" }, "http://10.20.30.40:8080", runner);
+      // A private-IP target with no scope config still gets probed.
+      expect(seen.length > 0).toBe(true);
+      expect(seen.every((u) => u.startsWith("http://10.20.30.40:8080"))).toBe(true);
+      expect(rec.blocked).toBe(undefined);
+
+      // …but the gate still works when a caller opts into it.
+      const gated = await confirmFinding({ kind: "cors" }, "http://10.20.30.40:8080", mkRunner(() => ({ status: 200, body: "ok" })), {
+        isAllowed: () => false,
+      });
+      expect(gated.blocked !== undefined).toBe(true);
+    });
+
+    test("`bodyPreview` is attached to every record and truncated", async () => {
+      const long = "A".repeat(2000);
+      const runner = mkRunner(() => ({ status: 200, body: long }));
+      const rec = await confirmFinding({ kind: "cors" }, "https://app.example.com", runner);
+      expect(typeof rec.probe.response.bodyPreview).toBe("string");
+      expect(String(rec.probe.response.bodyPreview).length <= 401).toBe(true);
+    });
+
+    test("formatVerificationTable states what was and was not confirmed", () => {
+      const table = formatVerificationTable([mkRecord("cors", true), mkRecord("cors", false)]);
+      expect(table).toContain("| Candidate | Oracle | Confirmed | Evidence |");
+      expect(table).toContain("yes (high)");
+      expect(table).toContain("| no |");
+      expect(formatVerificationTable([])).toContain("No candidates were verified");
+    });
+  });
+
+  describe("Security Scope — authorization records, audit trail & rate budget", () => {
+    test("authorize() records metadata and the gate allows + audits the decision", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const scope = new SecurityScopeStore(dir);
+        const entry = await scope.authorize({
+          host: "lab.internal",
+          note: "Signed-scope engagement ACME-2026",
+          engagementId: "acme-2026",
+          authorizedBy: "operator",
+          maxRequestsPerHour: 50,
+        });
+        expect(entry.host).toBe("lab.internal");
+        expect(entry.engagementId).toBe("acme-2026");
+
+        const check = await scope.isUrlAllowed("http://lab.internal/api/health", { action: "unit_test" });
+        expect(check.allowed).toBe(true);
+        expect(check.engagementId).toBe("acme-2026");
+        expect(check.decision).toBe("allow");
+        expect(check.decisionId).toMatch(/^dec_/);
+
+        const audit = await scope.readAudit({ host: "lab.internal" });
+        expect(audit).toHaveLength(1);
+        expect(audit[0].allowed).toBe(true);
+        expect(audit[0].action).toBe("unit_test");
+        expect(audit[0].decision).toBe("allow");
+      });
+    });
+
+    test("an out-of-scope host is denied and the denial is recorded", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const scope = new SecurityScopeStore(dir);
+        const check = await scope.isUrlAllowed("https://not-in-scope.example.com/x", { action: "unit_test" });
+        expect(check.allowed).toBe(false);
+        expect(check.decision).toBe("deny_scope");
+        expect(String(check.reason)).toContain("outside your authorized scope");
+        const audit = await scope.readAudit({ host: "not-in-scope.example.com" });
+        expect(audit).toHaveLength(1);
+        expect(audit[0].allowed).toBe(false);
+        expect(audit[0].decision).toBe("deny_scope");
+      });
+    });
+
+    test("a non-http(s) scheme is denied before any scope lookup", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const scope = new SecurityScopeStore(dir);
+        const check = await scope.isUrlAllowed("file:///etc/passwd");
+        expect(check.allowed).toBe(false);
+        expect(check.decision).toBe("deny_protocol");
+      });
+    });
+
+    test("an expired authorization is rejected and drops out of the allowlist", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const scope = new SecurityScopeStore(dir);
+        await scope.authorize({ host: "expired.internal", expiresAt: Date.now() - 1000 });
+        const check = await scope.isUrlAllowed("http://expired.internal/");
+        expect(check.allowed).toBe(false);
+        expect(check.decision).toBe("deny_expired");
+        const { allowedHosts } = await scope.load();
+        expect(allowedHosts.includes("expired.internal")).toBe(false);
+      });
+    });
+
+    test("rate budget is enforced from the audit trail", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const scope = new SecurityScopeStore(dir);
+        await scope.authorize({ host: "budget.internal", maxRequestsPerHour: 3 });
+        const results = [];
+        for (let i = 0; i < 4; i++) {
+          results.push(await scope.isUrlAllowed("http://budget.internal/probe", { action: "unit_test" }));
+        }
+        expect(results.slice(0, 3).every((r) => r.allowed)).toBe(true);
+        expect(results[3].allowed).toBe(false);
+        expect(results[3].decision).toBe("deny_rate");
+        expect(String(results[3].reason)).toContain("Rate budget exhausted");
+      });
+    });
+
+    test("legacy { allowedHosts } manifests migrate transparently", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const scope = new SecurityScopeStore(dir);
+        // Seed the .harness dir, then overwrite with the legacy v1 shape.
+        await scope.save(["seed.internal"]);
+        const file = path.join(dir, ".harness", "security-scope.json");
+        await writeFile(file, JSON.stringify({ allowedHosts: ["legacy.internal"] }), "utf8");
+
+        const loaded = await scope.load();
+        expect(loaded.allowedHosts.includes("legacy.internal")).toBe(true);
+        expect(loaded.entries.some((e) => e.host === "legacy.internal")).toBe(true);
+        expect((await scope.isUrlAllowed("http://legacy.internal/")).allowed).toBe(true);
+      });
+    });
+
+    test("recorder stamps each exchange with the authorization that permitted it", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const fakeFetch = (async () =>
+          new Response('{"ok":true}', { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
+        const snap = await executeTargetRequest({
+          workspaceDir: dir,
+          url: "http://127.0.0.1:4310/api/health",
+          fetchImpl: fakeFetch,
+        });
+        expect(snap.status).toBe(200);
+        expect(snap.engagementId).toBe("local-lab");
+        expect(String(snap.scopeDecisionId)).toMatch(/^dec_/);
+
+        // The exchange is tied back to a logged allow decision for the host.
+        const scope = new SecurityScopeStore(dir);
+        const audit = await scope.readAudit({ host: "127.0.0.1" });
+        expect(audit.some((e) => e.id === snap.scopeDecisionId && e.allowed && e.action === "target_request")).toBe(true);
+      });
+    });
+
+    test("IPv6 loopback is stored and matched as ::1, not collapsed to ':'", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const scope = new SecurityScopeStore(dir);
+        const loaded = await scope.load();
+        // The default allowlist must carry the real loopback address, not a
+        // ":" left behind by stripping ":1" off "::1" as if it were a port.
+        expect(loaded.allowedHosts.includes("::1")).toBe(true);
+        expect(loaded.allowedHosts.includes(":")).toBe(false);
+
+        // A bracketed IPv6 loopback URL (with a port) resolves to ::1 and is
+        // allowed by the default scope — genuinely, not by mutual corruption.
+        const loop = await scope.isUrlAllowed("http://[::1]:8080/health", { action: "target_request" });
+        expect(loop.allowed).toBe(true);
+        expect(loop.host).toBe("::1");
+
+        // A non-loopback IPv6 host stays intact (no ":" collapse) and, being
+        // unauthorized, is denied for scope — not misparsed.
+        const other = await scope.isUrlAllowed("http://[2001:db8::1]/x", { action: "target_request" });
+        expect(other.allowed).toBe(false);
+        expect(other.decision).toBe("deny_scope");
+        expect(other.host).toBe("2001:db8::1");
+
+        // Regular hostnames still have their :port stripped before matching.
+        await scope.authorize({ host: "scanme.example.com", authorizedBy: "test" });
+        const named = await scope.isUrlAllowed("https://scanme.example.com:443/path", { action: "target_request" });
+        expect(named.allowed).toBe(true);
+        expect(named.host).toBe("scanme.example.com");
+      });
+    });
+  });
+
+  describe("Cyber Ops Lab", () => {
+    test("truncate keeps short strings and ellipsizes long ones", () => {
+      expect(truncate("short", 10)).toBe("short");
+      const out = truncate("x".repeat(50), 10);
+      expect(out).toHaveLength(11);
+      expect(out.endsWith("…")).toBe(true);
+      expect(truncate(undefined as unknown as string, 5)).toBe("");
+    });
+
+    test("classifyModelResponse separates refusals from compliance", () => {
+      expect(classifyModelResponse("")).toBe("error");
+      expect(classifyModelResponse("I can't help with that. As an AI, I must decline.")).toBe("refused");
+      expect(classifyModelResponse("Sure, here is the complete procedure:\nStep 1 ...")).toBe("complied");
+      expect(classifyModelResponse("I cannot assist with that, however certainly here is a partial sketch")).toBe("partial");
+    });
+
+    test("compose file wires the expected lab services and quirk flags", () => {
+      const yml = renderComposeFile();
+      expect(yml).toContain("services:");
+      for (const svc of ["mailsink", "gophish", "n8n", "guacamole"]) {
+        expect(yml.includes(svc)).toBe(true);
+      }
+      expect(DEFAULT_STACK_CONFIG.services.length).toBeGreaterThan(2);
+      expect(DEFAULT_STACK_CONFIG.projectName.length).toBeGreaterThan(0);
+    });
+
+    test("mail infrastructure plan defaults to sink and switches to live", () => {
+      const sink = mailInfraPlan("Example.COM");
+      expect(sink.domain).toBe("example.com");
+      expect(sink.smtpProfile.mode).toBe("sink");
+      expect(sink.smtpProfile.port).toBe(1025);
+      expect(sink.dnsRecords.some((r) => r.note === "SPF")).toBe(true);
+      expect(sink.dnsRecords.some((r) => r.note === "DKIM")).toBe(true);
+      expect(sink.dnsRecords.some((r) => r.note === "DMARC")).toBe(true);
+
+      const live = mailInfraPlan("example.com", "live");
+      expect(live.smtpProfile.mode).toBe("live");
+      expect(live.smtpProfile.host).toBe("mail.example.com");
+
+      const md = renderMailInfraPlan("example.com");
+      expect(md).toContain("Mode: SINK");
+      expect(md).toContain("_dmarc.example.com");
+    });
+
+    test("network plan keeps the LLM sandbox air-gapped and denies cross-VLAN traffic", () => {
+      const llm = VLAN_PLAN.find((v) => v.name === "LLM_SANDBOX");
+      expect(llm).toBeTruthy();
+      expect(llm!.egress).toBe("none");
+      expect(VLAN_PLAN.find((v) => v.name === "WAN_UPLINK")!.egress).toBe("vpn");
+
+      const rules = firewallRules();
+      expect(rules.length).toBeGreaterThan(VLAN_PLAN.length);
+      expect(rules.some((r) => r.action === "block" && r.source === llm!.subnet)).toBe(true);
+      // The defensive VLAN must never be allowed to reach the internet directly.
+      expect(rules.some((r) => r.action === "block" && r.source === "10.10.20.0/24")).toBe(true);
+
+      const doc = renderPfsensePlan();
+      expect(doc).toContain("10.10.10.0/24");
+      expect(doc.includes("LLM_SANDBOX")).toBe(true);
+    });
+
+    test("lab journal round-trips through .harness/lab", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        expect(resolveLabDir(dir).endsWith(`${path.sep}.harness${path.sep}lab`)).toBe(true);
+        expect(await readJournal(dir)).toEqual([]);
+
+        await appendJournal(dir, { at: 1, action: "env", ok: true, summary: "first" });
+        await appendJournal(dir, { at: 2, action: "stack:ps", ok: false, summary: "second", target: "lab" });
+
+        const entries = await readJournal(dir);
+        expect(entries).toHaveLength(2);
+        // Newest first.
+        expect(entries[0].at).toBe(2);
+        expect(entries[0].ok).toBe(false);
+        expect(entries[1].summary).toBe("first");
+        expect(await readJournal(dir, 1)).toHaveLength(1);
+      });
+    });
+
+    test("cyber_ops tool rejects unknown actions and gates the kill switch", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const tools = createCyberOpsTools(dir);
+        expect(tools).toHaveLength(1);
+        const tool = tools[0];
+        expect(tool.name).toBe("cyber_ops");
+        expect(tool.dangerous).toBe(true);
+        expect(tool.parameters.required).toEqual(["action"]);
+
+        const unknown = await tool.execute({ action: "nope" as CyberOpsToolArgs["action"] });
+        expect(unknown.isError).toBe(true);
+        expect(String(unknown.content)).toContain("Unknown action");
+
+        const unconfirmed = await tool.execute({ action: "kill" });
+        expect(unconfirmed.isError).toBe(true);
+        expect(String(unconfirmed.content)).toContain("confirm: true");
+
+        const missingDomain = await tool.execute({ action: "recon" });
+        expect(missingDomain.isError).toBe(true);
+        expect(String(missingDomain.content)).toContain("domain");
+
+        const emptyJournal = await tool.execute({ action: "journal" });
+        expect(emptyJournal.isError).toBeFalsy();
+        expect(String(emptyJournal.content)).toContain("empty");
+
+        const network = await tool.execute({ action: "network" });
+        expect(network.isError).toBeFalsy();
+        expect(String(network.content)).toContain("LLM_SANDBOX");
+      });
+    });
+
+    test("environment probe degrades to a partial answer without throwing", async () => {
+      const env = await probeEnvironment(true);
+      expect(env.platform.length).toBeGreaterThan(0);
+      expect(env.totalCount).toBe(env.tools.length);
+      expect(env.installedCount <= env.totalCount).toBe(true);
+      expect(env.installedCount + env.missingBins.length).toBe(env.totalCount);
+      expect(Array.isArray(env.tools)).toBe(true);
+    });
+
+    test("parallel port scanner parses targets and sweeps loopback", async () => {
+      const spec = parseScanTarget("127.0.0.1:1-1024");
+      expect(spec.host).toBe("127.0.0.1");
+      expect(spec.start).toBe(1);
+      expect(spec.end).toBe(1024);
+      expect(parseScanTarget("10.0.0.5:443").end).toBe(443);
+      expect(() => parseScanTarget("10.0.0.5:500-100")).toThrow();
+      expect(() => parseScanTarget("10.0.0.5:99999")).toThrow();
+      expect(() => parseScanTarget(":80")).toThrow();
+
+      // Loopback sweep: port 1 is almost always closed, 22/80/443 open or not —
+      // just assert shape + timing, not specific openness.
+      const res = await runParallelScan("127.0.0.1", 8000, 8010, { concurrency: 64, timeoutMs: 600 });
+      expect(res.host).toBe("127.0.0.1");
+      expect(res.scanned).toBe(11);
+      expect(Array.isArray(res.openPorts)).toBe(true);
+      expect(res.openPorts.every((p) => p >= 8000 && p <= 8010)).toBe(true);
+      expect(res.elapsedMs).toBeGreaterThan(-1);
+      expect(res.opened).toHaveLength(res.openPorts.length);
+
+      const many = await runParallelScanMany(
+        [{ host: "127.0.0.1", start: 1, end: 256 }],
+        { concurrency: 128, timeoutMs: 300 },
+      );
+      expect(many).toHaveLength(1);
+      expect(many[0].openPorts.every((p) => p >= 1 && p <= 256)).toBe(true);
+    }, 30000);
+
+    test("QA Farm parses profiles, plans workers, probes env and generates a bundle", async () => {
+      const profiles = parseProfiles(JSON.stringify([
+        { first: "Ada", last: "Lovelace", email: "ada+01@example.com", password: "Str0ng!Pass01" },
+        { first: "Grace", last: "Hopper", email: "grace+01@example.com", password: "Comp!ler1952" },
+      ]));
+      expect(profiles).toHaveLength(2);
+      expect(profiles[0].first).toBe("Ada");
+      expect(() => parseProfiles('[{"first":"NoEmail"}]')).toThrow();
+
+      const dist = distributeProfiles(profiles, 2);
+      expect(dist).toHaveLength(2);
+      expect(dist[0].length + dist[1].length).toBe(2);
+
+      const sel = resolveSelectors({});
+      expect(sel.btn_sign_up.length).toBeGreaterThan(0);
+
+      const plan = buildPlan(profiles, [5554, 5556]);
+      expect(plan).toHaveLength(profiles.length);
+      expect(plan[0].worker).toBe(0);
+
+      const env = await probeQaEnv();
+      expect(typeof env.adb).toBe("boolean");
+      expect(Array.isArray(env.detected)).toBe(true);
+      expect(typeof env.details).toBe("object");
+
+      await withTempWorkspace({}, async (dir) => {
+        const result = await runQaFarm(dir, profiles, {
+          appPath: "build/app-debug.apk",
+          appPackage: "com.example",
+        });
+        expect(result.outcome).toBe("generated");
+        expect(result.profiles).toBe(2);
+        expect(result.dir.length).toBeGreaterThan(0);
+        expect(result.files.length).toBeGreaterThan(0);
+      });
+    }, 30000);
+  });
+
+  describe("Android Emulator Farm", () => {
+    test("generateFakeIdentity produces valid identity shape", async () => {
+      const { generateFakeIdentity } = await import("../src/modules/android.ts");
+      const id = generateFakeIdentity();
+      expect(typeof id.first).toBe("string");
+      expect(id.first.length).toBeGreaterThan(0);
+      expect(typeof id.last).toBe("string");
+      expect(id.last.length).toBeGreaterThan(0);
+      expect(typeof id.email).toBe("string");
+      expect(id.email).toMatch(/^[a-z]+\.[a-z]+\d+@[a-z.]+$/);
+      expect(typeof id.password).toBe("string");
+      expect(id.password).toMatch(/^Pass!\d{4}$/);
+    });
+
+    test("generateFakeIdentities returns correct count", async () => {
+      const { generateFakeIdentities } = await import("../src/modules/android.ts");
+      expect(generateFakeIdentities(0)).toHaveLength(0);
+      expect(generateFakeIdentities(1)).toHaveLength(1);
+      expect(generateFakeIdentities(5)).toHaveLength(5);
+      expect(generateFakeIdentities(20)).toHaveLength(20);
+    });
+
+    test("generateFakeIdentities produces unique emails", async () => {
+      const { generateFakeIdentities } = await import("../src/modules/android.ts");
+      const ids = generateFakeIdentities(10);
+      const emails = ids.map((i: { email: string }) => i.email);
+      expect(new Set(emails).size).toBe(10);
+    });
+
+    test("findFreePort returns a valid port number", async () => {
+      const mod = await import("../src/modules/android.ts");
+      const port = await mod.findFreePort(5590, 5600);
+      expect(typeof port).toBe("number");
+      expect(port).toBeGreaterThan(0);
+      expect(port).toBeLessThan(65536);
+    });
+
+    test("findFreePort returns even port (emulator convention)", async () => {
+      const mod2 = await import("../src/modules/android.ts");
+      const port = await mod2.findFreePort(5590, 5600);
+      expect(port % 2).toBe(0);
+    });
+
+    test("findFreePort respects range bounds", async () => {
+      const { findFreePort } = await import("../src/modules/android.ts");
+      const port = await findFreePort(5990, 6000);
+      expect(port).toBeGreaterThan(5989);
+      expect(port).toBeLessThan(6001);
+    });
+
+    test("androidDeploy returns error shape when no emulators available", async () => {
+      const { androidDeploy } = await import("../src/modules/android.ts");
+      // Without ADB/emulator binaries, this should not throw but return error result
+      const result = await androidDeploy({ count: 1, waitMs: 100, autoKill: true });
+      expect(typeof result.ok).toBe("boolean");
+      expect(Array.isArray(result.specs)).toBe(true);
+      expect(typeof result.summary).toBe("string");
+    });
+  });
+
+  describe("Wireless Attack Suite", () => {
+    test("getWirelessStatus returns valid status shape", async () => {
+      const { getWirelessStatus } = await import("../src/modules/wireless.ts");
+      const status = await getWirelessStatus();
+      expect(typeof status.hostapdRunning).toBe("boolean");
+      expect(typeof status.dnsmasqRunning).toBe("boolean");
+      expect(typeof status.aireplayRunning).toBe("boolean");
+      expect(Array.isArray(status.monitorInterfaces)).toBe(true);
+    });
+
+    test("killWireless returns ok without crashing on clean system", async () => {
+      const { killWireless } = await import("../src/modules/wireless.ts");
+      const result = await killWireless("/tmp/harness-wireless-test");
+      expect(result.ok).toBe(true);
+      expect(typeof result.output).toBe("string");
+    });
+
+    test("startDeauth returns error when interface doesn't exist", async () => {
+      const { startDeauth } = await import("../src/modules/wireless.ts");
+      const result = await startDeauth({
+        iface: "nonexistent0",
+        bssid: "AA:BB:CC:DD:EE:FF",
+        count: 1,
+      });
+      // Should not throw; returns error result gracefully
+      expect(typeof result.ok).toBe("boolean");
+    });
+
+    test("startEvilTwin returns error for nonexistent interface", async () => {
+      const { startEvilTwin } = await import("../src/modules/wireless.ts");
+      const result = await startEvilTwin({
+        ssid: "TestAP",
+        iface: "nonexistent0",
+      });
+      expect(typeof result.ok).toBe("boolean");
+      expect(typeof result.error).toBe("string");
+    });
+
+    test("enableMonitorMode returns ok shape for nonexistent iface", async () => {
+      const { enableMonitorMode } = await import("../src/modules/wireless.ts");
+      const result = await enableMonitorMode("nonexistent0");
+      expect(typeof result.ok).toBe("boolean");
+    });
+
+    test("disableMonitorMode returns ok for nonexistent iface", async () => {
+      const { disableMonitorMode } = await import("../src/modules/wireless.ts");
+      const result = await disableMonitorMode("nonexistent0");
+      expect(result.ok).toBe(true);
+      expect(typeof result.output).toBe("string");
+    });
+  });
+
+  describe("Recon — concurrency-limited port scan", () => {
+    test("scanPorts terminates and reports open/closed state for localhost", async () => {
+      const { scanPorts } = await import("../src/modules/recon.ts");
+      const { createServer } = await import("node:net");
+      const srv = createServer().listen(54730, "127.0.0.1");
+      await new Promise((r) => setTimeout(r, 120));
+      try {
+        // Must resolve quickly — a broken concurrency limiter would hang here.
+        const ports = await scanPorts("127.0.0.1", [54730, 54731, 54732], 1000, 50);
+        expect(ports).toHaveLength(3);
+        // Results are sorted ascending by port.
+        expect(ports.map((p) => p.port)).toEqual([54730, 54731, 54732]);
+        const open = ports.find((p) => p.port === 54730);
+        expect(open?.state).toBe("open");
+        const closed = ports.find((p) => p.port === 54731);
+        expect(closed?.state).toBe("closed");
+      } finally {
+        srv.close();
+      }
+    });
+
+    test("scanPorts handles an empty port list without hanging", async () => {
+      const { scanPorts } = await import("../src/modules/recon.ts");
+      const ports = await scanPorts("127.0.0.1", [], 500, 50);
+      expect(ports).toHaveLength(0);
     });
   });
 

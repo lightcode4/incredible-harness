@@ -1,0 +1,1 @@
+"""LightCode4 cyber security Python helpers — heavy-lifting scripts called by the TS bridge."""

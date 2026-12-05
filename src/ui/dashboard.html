@@ -6900,6 +6900,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
             <div class="tm-roster-list" id="teamTasksList"></div>
           </div>
+
+          </div>
         </div></div>
       </section>
 
@@ -6992,6 +6994,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
             <div class="sec-lbl">Shared Board</div>
             <div id="swarmFeed" style="display:flex;flex-direction:column;gap:8px"></div>
+          </div>
+
           </div>
         </div></div>
       </section>
@@ -7191,6 +7195,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <button data-stab="chat">Workbench Chat</button>
               <button data-stab="scanners">Scanners</button>
               <button data-stab="owasp">OWASP</button>
+              <button data-stab="bugbounty">Bug Bounty</button>
             </div>
             <span id="secAuditMeta" style="font-family:var(--mono);font-size:11px;color:var(--text-3)">Ready to scan workspace</span>
           </div>
@@ -7344,6 +7349,133 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="report" /> Report</label>
                 <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="encode" /> Encode</label>
               </div>
+              <div style="margin-top:10px;font-size:11px;color:var(--text-2)">Python-Assisted Tools:</div>
+              <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:4px">
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('exploitdb')">&#x1f6e1;&#xfe0f; ExploitDB</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('webscan')">&#x1f310; Web Scanner</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('msf')">&#x1f489; Metasploit</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('hashcracker')">&#x1f511; Hash Crack</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('nmap')">&#x1f4e1; Nmap</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('dockersec')">&#x1f433; Docker Sec</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('logparser')">&#x1f4dc; Log Parser</button>
+              </div>
+              <div id="cyberPythonPanel" style="margin-top:8px;display:none"></div>
+              <pre id="cyberPythonOut" style="display:none;margin-top:6px;max-height:280px;overflow:auto;background:var(--bg-2,#111);padding:8px;border-radius:6px;font-size:10.5px;white-space:pre-wrap;word-break:break-word"></pre>
+            </div>
+            <!-- Lab Ops: live orchestration of the external toolchain -->
+            <div class="card" style="padding:12px;margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <div>
+                  <strong style="font-size:12px">&#x1f9ea; Lab Ops — live stack control</strong>
+                  <div style="font-size:11px;color:var(--text-3)">Drives the real toolchain: docker compose stack, recon pipeline, local-model jailbreak loop, C2, Android farm, kill switch.</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsSnapshot()">Snapshot</button>
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsStack('up')">Stack Up</button>
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsStack('down')">Stack Down</button>
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsStack('logs')">Logs</button>
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px;color:var(--red)" onclick="labOpsKill()">&#x26a0; Kill Switch</button>
+                </div>
+              </div>
+              <div id="labCapRow" style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px"></div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+                  <input class="inp mono" id="labOpsDomain" placeholder="recon domain e.g. example.com" style="flex:1;min-width:140px;padding:5px 8px;font-size:11px" />
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsRecon()">Run Recon Pipeline</button>
+                </div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+                  <input class="inp mono" id="labOpsModel" placeholder="model e.g. dolphin-mixtral" style="flex:1;min-width:110px;padding:5px 8px;font-size:11px" />
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsJailbreak()">Run Bypass Suite</button>
+                </div>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">
+                <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsC2()">C2 Status</button>
+                <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsAndroid()">Android Farm</button>
+                <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsNetwork()">Isolation Plan</button>
+                <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsLeak()">VPN Leak Test</button>
+                <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsMailplan()">Mail Plan</button>
+                <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsJournal()">Journal</button>
+              </div>
+              <pre id="labOpsOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:340px;overflow:auto;white-space:pre-wrap"></pre>
+            </div>
+            <!-- Wireless Attack Suite: real aircrack-ng / hostapd / dnsmasq -->
+            <div class="card" style="padding:12px;margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <div>
+                  <strong style="font-size:12px">&#x1f4f6; Wireless Attack Suite</strong>
+                  <div style="font-size:11px;color:var(--text-3)">Real deauth, evil twin AP, monitor mode, and process control via airmon-ng / aireplay-ng / hostapd / dnsmasq. Requires root + compatible wireless hardware.</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="wirelessGetStatus()">&#x1f50d; Status</button>
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px;color:var(--red)" onclick="wirelessKill()">&#x26a0; Kill All</button>
+                </div>
+              </div>
+              <div id="wirelessStatusBadges" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;font-size:10.5px"></div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+                <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+                  <input class="inp mono" id="wirelessIface" value="wlan0" placeholder="Interface e.g. wlan0" style="width:100px;padding:5px 8px;font-size:11px" />
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="wirelessMonitor(true)">Monitor ON</button>
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="wirelessMonitor(false)">Monitor OFF</button>
+                </div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+                  <input class="inp mono" id="wirelessBssid" placeholder="BSSID e.g. AA:BB:CC:DD:EE:FF" style="flex:1;min-width:120px;padding:5px 8px;font-size:11px" />
+                  <input class="inp mono" id="wirelessClient" placeholder="Client MAC (optional)" style="width:120px;padding:5px 8px;font-size:11px" />
+                  <input class="inp mono" id="wirelessDeauthCount" type="number" value="5" min="0" max="999" placeholder="Count" style="width:60px;padding:5px 8px;font-size:11px" />
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="wirelessDeauth()">Deauth</button>
+                </div>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+                <input class="inp mono" id="wirelessEvilSsid" placeholder="Rogue SSID e.g. Free WiFi" style="width:180px;padding:5px 8px;font-size:11px" />
+                <input class="inp mono" id="wirelessEvilChannel" type="number" value="6" min="1" max="11" placeholder="Channel" style="width:70px;padding:5px 8px;font-size:11px" />
+                <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="wirelessEvilTwin()">Start Evil Twin</button>
+              </div>
+              <pre id="wirelessOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:320px;overflow:auto;white-space:pre-wrap"></pre>
+            </div>
+            <!-- QA Farm: fixture-driven Android UI test suite -->
+            <div class="card" style="padding:12px;margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <div>
+                  <strong style="font-size:12px">&#x1f4f1; QA Farm — Appium UI test bundle</strong>
+                  <div style="font-size:11px;color:var(--text-3)">Generates a ready-to-run Appium + Selenium (uiautomator2) registration test for your OWN app-under-test, driven by JSON fixtures.</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="qaFarmProbe()">Probe Env</button>
+                  <button type="button" class="btn primary" style="font-size:10.5px;padding:3px 9px" onclick="qaFarmGenerate()">Generate Bundle</button>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px">
+                <input class="inp mono" id="qaFarmApk" placeholder="APK path e.g. build/app-debug.apk" style="padding:5px 8px;font-size:11px" />
+                <input class="inp mono" id="qaFarmPkg" placeholder="App package e.g. com.example" style="padding:5px 8px;font-size:11px" />
+                <input class="inp mono" id="qaFarmPorts" placeholder="Emulator ports e.g. 5554,5556,5558" style="padding:5px 8px;font-size:11px" />
+              </div>
+              <textarea class="inp mono" id="qaFarmProfiles" rows="5" style="width:100%;padding:6px 8px;font-size:10.5px;box-sizing:border-box;resize:vertical" placeholder='JSON fixtures, e.g. [{"first":"Ada","last":"Lovelace","email":"ada+01@example.com","password":"Str0ng!Pass01"}]'></textarea>
+              <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="qaFarmLoadExample()">Load Example</button>
+                <span id="qaFarmMeta" style="font-size:10.5px;color:var(--text-3)"></span>
+              </div>
+              <pre id="qaFarmOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:380px;overflow:auto;white-space:pre-wrap"></pre>
+            </div>
+            <!-- Parallel Port Scanner: bounded TCP sweep for authorized lab targets -->
+            <div class="card" style="padding:12px;margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <div>
+                  <strong style="font-size:12px">&#x1f5fa;&#xfe0f; Port Scanner — parallel TCP sweep</strong>
+                  <div style="font-size:11px;color:var(--text-3)">Concurrency-bounded connect-style sweep across one or more authorized targets. Reports open ports + well-known service hints. Connect-only: no payloads sent.</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="portScanLoadExample()">Example</button>
+                  <button type="button" class="btn primary" style="font-size:10.5px;padding:3px 9px" onclick="portScanRun()">Scan</button>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px">
+                <input class="inp mono" id="portScanTargets" value="127.0.0.1:1-1024" placeholder="Targets e.g. 127.0.0.1:1-1024 or 10.0.0.5:22,80 comma-separated" style="grid-column:1/3;padding:5px 8px;font-size:11px" />
+                <input class="inp mono" id="portScanConc" type="number" value="512" min="1" max="4096" placeholder="Concurrency" style="padding:5px 8px;font-size:11px" />
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+                <input class="inp mono" id="portScanTimeout" type="number" value="700" min="50" max="10000" placeholder="Timeout ms" style="padding:5px 8px;font-size:11px" />
+                <span id="portScanMeta" style="font-size:10.5px;color:var(--text-3);align-self:center"></span>
+              </div>
+              <pre id="portScanOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:380px;overflow:auto;white-space:pre-wrap"></pre>
             </div>
             <div id="cyberTargetInfo" style="display:none"></div>
             <div class="lm-disk-bar" id="cyberMeta" style="display:none;margin-bottom:10px"></div>
@@ -7458,10 +7590,97 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
             <div class="card" id="auditTrailList" style="padding:0;overflow:hidden"></div>
           </div>
+        <!-- Sub-pane 5: Bug Bounty Workbench -->
+          <div id="spane-bugbounty" style="display:none">
+            <div class="card" style="padding:12px;margin-bottom:12px;display:flex;flex-direction:column;gap:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                <div>
+                  <div style="font-size:13px;font-weight:600">🐛 Bug Bounty Workbench</div>
+                  <div style="font-size:11.5px;color:var(--text-3)">Scope import, CVSS 3.1 calculator, finding dedup, stats, and report generation.</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Row: Scope + CVSS -->
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+              <!-- Scope Parser -->
+              <div class="card" style="padding:12px">
+                <strong style="font-size:12px">📋 Scope Parser</strong>
+                <div style="font-size:10.5px;color:var(--text-3);margin:3px 0 6px">Paste HackerOne/Bugcrowd program scope to extract in-scope targets</div>
+                <textarea class="inp mono" id="bbScopeInput" rows="6" style="width:100%;padding:6px 8px;font-size:10.5px;box-sizing:border-box;resize:vertical" placeholder="*.example.com&#10;api.example.com&#10;192.168.1.0/24&#10;&#10;# Out of scope&#10;internal.example.com"></textarea>
+                <div style="display:flex;gap:6px;margin-top:6px;align-items:center">
+                  <button type="button" class="btn primary" style="font-size:10.5px;padding:3px 9px" onclick="bbParseScope()">Parse Scope</button>
+                  <span id="bbScopeMeta" style="font-size:10.5px;color:var(--text-3)"></span>
+                </div>
+                <pre id="bbScopeOut" class="mono" style="display:none;margin-top:6px;padding:8px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:10.5px;line-height:1.4;max-height:200px;overflow:auto;white-space:pre-wrap"></pre>
+              </div>
+
+              <!-- CVSS Calculator -->
+              <div class="card" style="padding:12px">
+                <strong style="font-size:12px">📊 CVSS 3.1 Calculator</strong>
+                <div style="font-size:10.5px;color:var(--text-3);margin:3px 0 6px">Select metrics to compute base score</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:10.5px">
+                  <label>AV <select class="inp" id="bbCvssAV" style="width:100%;font-size:10px"><option value="N">Network</option><option value="A">Adjacent</option><option value="L">Local</option><option value="P">Physical</option></select></label>
+                  <label>AC <select class="inp" id="bbCvssAC" style="width:100%;font-size:10px"><option value="L">Low</option><option value="H">High</option></select></label>
+                  <label>PR <select class="inp" id="bbCvssPR" style="width:100%;font-size:10px"><option value="N">None</option><option value="L">Low</option><option value="H">High</option></select></label>
+                  <label>UI <select class="inp" id="bbCvssUI" style="width:100%;font-size:10px"><option value="N">None</option><option value="R">Required</option></select></label>
+                  <label>S <select class="inp" id="bbCvssS" style="width:100%;font-size:10px"><option value="U">Unchanged</option><option value="C">Changed</option></select></label>
+                  <label>C <select class="inp" id="bbCvssC" style="width:100%;font-size:10px"><option value="H">High</option><option value="L">Low</option><option value="N">None</option></select></label>
+                  <label>I <select class="inp" id="bbCvssI" style="width:100%;font-size:10px"><option value="H">High</option><option value="L">Low</option><option value="N">None</option></select></label>
+                  <label>A <select class="inp" id="bbCvssA" style="width:100%;font-size:10px"><option value="H">High</option><option value="L">Low</option><option value="N">None</option></select></label>
+                </div>
+                <div style="display:flex;gap:6px;margin-top:6px;align-items:center">
+                  <button type="button" class="btn primary" style="font-size:10.5px;padding:3px 9px" onclick="bbCalcCvss()">Calculate</button>
+                  <span id="bbCvssResult" style="font-size:11px;font-weight:600"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Findings Table -->
+            <div class="card" style="padding:12px;margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+                <strong style="font-size:12px">🔍 Findings</strong>
+                <div style="display:flex;gap:6px">
+                  <button type="button" class="btn" style="font-size:10.5px;padding:2px 8px" onclick="bbAddFinding()">+ Add Finding</button>
+                  <button type="button" class="btn" style="font-size:10.5px;padding:2px 8px" onclick="bbDedup()">Dedup</button>
+                  <button type="button" class="btn" style="font-size:10.5px;padding:2px 8px" onclick="bbCalcStats()">Stats</button>
+                </div>
+              </div>
+              <div id="bbFindingsList"></div>
+              <div id="bbDedupResult" style="font-size:11px;color:var(--text-3);margin-top:4px"></div>
+              <div id="bbStatsResult" style="margin-top:4px"></div>
+            </div>
+
+            <!-- Report Generator -->
+            <div class="card" style="padding:12px;margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+                <strong style="font-size:12px">📄 Report Generator</strong>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <input class="inp mono" id="bbProgramName" placeholder="Program name" style="width:180px;padding:4px 7px;font-size:11px" />
+                  <input class="inp mono" id="bbResearcher" placeholder="Researcher name" style="width:160px;padding:4px 7px;font-size:11px" />
+                  <button type="button" class="btn primary" style="font-size:10.5px;padding:3px 9px" onclick="bbGenerateReport()">Generate Report</button>
+                </div>
+              </div>
+              <pre id="bbReportOut" class="mono" style="display:none;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:10.5px;line-height:1.4;max-height:400px;overflow:auto;white-space:pre-wrap"></pre>
+            </div>
+          </div>
+
+            <!-- External Tools Card -->
+            <div class="card" style="padding:12px;margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+                <strong style="font-size:12px">🔧 External Tools Detection</strong>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <input class="inp mono" id="bbToolDomain" placeholder="Target domain e.g. example.com" style="width:200px;padding:4px 7px;font-size:11px" />
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="bbCheckTools()">Check Tools</button>
+                </div>
+              </div>
+              <div id="bbToolsStatus"></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px" id="bbToolButtons"></div>
+              <pre id="bbToolOut" class="mono" style="display:none;margin-top:6px;padding:8px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:10.5px;line-height:1.4;max-height:350px;overflow:auto;white-space:pre-wrap"></pre>
+            </div>
+          </div>
         </div></div>
       </section>
-
-      <!-- ── VIEW 7: SKILLS · CONNECTORS MARKETPLACE & STUDIO SETTINGS ── -->
       <section id="view-studio" class="view">
         <div class="page"><div class="page-wrap">
           <div class="page-head">
@@ -7725,6 +7944,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
           <div class="sec-lbl">Project Instructions (CLAUDE.md / HARNESS.md / .harness/rules &amp; skills)</div>
           <div class="grid" id="rulesGrid"></div>
+          </div>
+
           </div>
         </div></div>
       </section>
@@ -8128,6 +8349,18 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <div class="st-tab" id="stTab-memory">
             <h2 class="st-h1">Memory Ledger</h2>
             <p class="st-sub">Inspect, edit, star, or forget every stored claim. Facts auto-extract at turn end and link back to their source chat.</p>
+
+            <div class="st-sec-title">Notes &rarr; AGENTS.md</div>
+            <div class="st-group" style="padding:10px 12px;display:flex;flex-direction:column;gap:7px">
+              <div style="font-size:11px;color:var(--text-3)">Paste notes or load a .txt file, give it a name, and save it as a rule/instruction file under <code>.harness/rules/</code>.</div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+                <input class="inp" id="agentMdName" placeholder="file name e.g. coding-style" style="flex:1;min-width:200px;padding:6px 10px;font-size:12px;text-transform:none;letter-spacing:0" />
+                <label class="btn" style="padding:6px 12px;font-size:12px;cursor:pointer">Load .txt<input type="file" id="agentMdFile" accept=".txt,.md,text/plain" style="display:none" /></label>
+                <button type="button" class="btn primary" id="agentMdSaveBtn" style="padding:6px 12px;font-size:12px">Save as .md</button>
+              </div>
+              <textarea class="inp mono" id="agentMdText" rows="7" placeholder="Paste your notes / agent instructions here&hellip;" style="width:100%;font-size:12px;text-transform:none;letter-spacing:0"></textarea>
+              <div id="agentMdStatus" style="font-size:11.5px;color:var(--text-2);min-height:14px"></div>
+            </div>
 
             <div class="st-sec-title">Add Fact</div>
             <div class="st-group" style="padding:10px 12px;display:flex;gap:7px;flex-wrap:wrap;align-items:center">
@@ -13188,6 +13421,12 @@ function renderActiveThread() {
       inner.appendChild(bar);
     }
   }
+  // Re-attach this tab's pending approval cards (parked on the tab for isolation).
+  // Keeps them live and actionable; they never render into another tab's view.
+  if (Array.isArray(tab._liveCards) && tab._liveCards.length) {
+    tab._liveCards = tab._liveCards.filter(c => c && !c.classList.contains("resolved"));
+    for (const c of tab._liveCards) inner.appendChild(c);
+  }
   syncMascotWorkingState();
   if (window.syncComposerActionBtn) window.syncComposerActionBtn();
   if (state.sessionStates[tab.id] === "done_away") {
@@ -13872,7 +14111,7 @@ document.getElementById("termClearBtn").onclick = async () => {
 };
 
 /* Antigravity-Style Allow Card with Smart Prefix Allow Options, Workspace Rules & Reject-with-Feedback */
-function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = null, onDecision = null) {
+function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = null, onDecision = null, ownerTabId = null) {
   const meta = allowMeta || {
     title: req.toolName,
     prefix: undefined,
@@ -14010,6 +14249,7 @@ function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = 
   const submitDecision = async (decision, feedback) => {
     if (submitted) return;
     submitted = true;
+    if (typeof card._unparkOnRemove === "function") card._unparkOnRemove();
     menu.classList.remove("open");
     const cbs = Array.from(card.querySelectorAll(".hunk-cb"));
     const selectedHunks = cbs.length ? cbs.filter(c => c.checked).map(c => Number(c.value)) : undefined;
@@ -14074,10 +14314,25 @@ function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = 
   });
   document.addEventListener("click", () => menu.classList.remove("open"));
 
-  const chatInner = document.getElementById("chatInner");
-  const workingBar = chatInner.querySelector(".mascot-working-bar");
-  chatInner.insertBefore(card, workingBar || null);
-  document.getElementById("chatScroll").scrollTop = document.getElementById("chatScroll").scrollHeight;
+  // Session isolation: park this live card on its owning tab so it is only ever
+  // shown while that tab is on screen. renderActiveThread() re-attaches the active
+  // tab's parked cards (the node keeps its handlers, so it stays actionable).
+  const ownerTab = ownerTabId ? state.tabs.find(t => t.id === ownerTabId) : activeTab();
+  const owner = ownerTab || activeTab();
+  if (owner) {
+    owner._liveCards = Array.isArray(owner._liveCards) ? owner._liveCards : [];
+    owner._liveCards.push(card);
+    // Drop this card from its owner's parked list once it is resolved/removed.
+    card._unparkOnRemove = () => {
+      if (owner._liveCards) owner._liveCards = owner._liveCards.filter(c => c !== card);
+    };
+  }
+  if (!owner || owner.id === state.activeTabId) {
+    const chatInner = document.getElementById("chatInner");
+    const workingBar = chatInner.querySelector(".mascot-working-bar");
+    chatInner.insertBefore(card, workingBar || null);
+    document.getElementById("chatScroll").scrollTop = document.getElementById("chatScroll").scrollHeight;
+  }
 }
 
 /* Under User Message: Inline Edit (Cancel / Save -> New Branch), Rewind Confirmation Card, & Fork */
@@ -14605,7 +14860,15 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
   const tab = activeTab();
   const inp = document.getElementById("promptInput");
   let prompt = (overridePrompt ?? inp.value).trim();
-  if (!prompt) return;
+  const hasAttachments = Boolean(state.attachments && state.attachments.length);
+  if (!prompt && !hasAttachments) return;
+  // Attachment-only send: give the model an instruction so it knows what to do
+  // with the file(s) rather than receiving bare content with no prompt.
+  if (!prompt && hasAttachments) {
+    prompt = state.attachments.length === 1
+      ? "Please review the attached file."
+      : "Please review the attached files.";
+  }
 
   // Hard guardrail: block chat-only local models (tools === "no") in Code/Agent mode unless XML prompt-tools is enabled
   const activeLocal = typeof findActiveLocalModel === "function" ? findActiveLocalModel() : null;
@@ -14700,8 +14963,16 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
   state.attachments = [];
   renderAttachments();
 
-  const inner = document.getElementById("chatInner");
+  const realInner = document.getElementById("chatInner");
   const sc = document.getElementById("chatScroll");
+  // Session isolation: #chatInner is a single shared container. A run started in
+  // one tab must NEVER write live DOM into whatever tab is currently on screen.
+  // While this run's tab is not the active/current one, every append is redirected
+  // into a detached scratch node (discarded). Data still accumulates in agentMsg /
+  // tab.messages, so switching back re-renders the full thread via renderActiveThread().
+  const leakScratch = document.createElement("div");
+  const isLiveTab = () => state.activeTabId === tab.id && tab._streamToken === myStreamToken;
+  let inner = realInner;
 
   let agentMsg = { role: "assistant", content: "", ts: Date.now() };
   let agentMsgIdx = tab.messages.push(agentMsg) - 1;
@@ -14783,6 +15054,8 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
       for (const part of parts) {
         if (!part.startsWith("data: ")) continue;
         const ev = JSON.parse(part.slice(6));
+        // Only touch the on-screen chat when THIS run's tab is the one being shown.
+        inner = isLiveTab() ? realInner : leakScratch;
         if (ev.type === "warm_model") {
           setWarmModelBadge("Warm: " + ev.name);
         } else if (ev.type === "model_used") {
@@ -14846,7 +15119,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
           if (mIdx >= 0) agentMsg.media[mIdx] = ev.item;
           else agentMsg.media.push(ev.item);
           attachOrUpdateTurnMedia(turnEl, agentMsg.media);
-          scrollChatToLatest(false);
+          if (isLiveTab()) scrollChatToLatest(false);
         } else if (ev.type === "artifact_created") {
           ensureTurnEl();
           const artIdx = showArtifact(ev.artifact);
@@ -14862,7 +15135,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
           notifyAttention(tab.id, "LightCode⁴ needs your approval", "Approve " + ev.request.toolName + " in " + tab.title, true);
           showApprovalCard(ev.approvalId, ev.request, ev.diffPreview, ev.hunks || [], ev.allowMeta || null, (decInfo) => {
             turnTrail.approvals.push(decInfo);
-          });
+          }, tab.id);
         } else if (ev.type === "context_compacted") {
           const notice = document.createElement("div");
           notice.className = "chat-sys-note";
@@ -14890,7 +15163,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
             if (rem <= 0 || !rb.isConnected) clearInterval(rb._iv);
             else updateLabel();
           }, 1000);
-          sc.scrollTop = sc.scrollHeight;
+          if (isLiveTab()) sc.scrollTop = sc.scrollHeight;
         } else if (ev.type === "text_delta") {
           if (workbarState === "lost") window.showWorkingBar("working", "Back online · working…");
           clearRetryBanner();
@@ -14912,7 +15185,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
             }
             renderMdPreservingOpen(proseEl, agentMsg.content, { thinkSeconds: agentMsg.thinkSeconds });
           }
-          scrollChatToLatest(false);
+          if (isLiveTab()) scrollChatToLatest(false);
           scheduleRealtimeOverview();
         } else if (ev.type === "tool_start") {
           clearRetryBanner();
@@ -14927,7 +15200,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
               renderCmdBodyHtml({ toolName: ev.call.name, args: ev.call.arguments, running: true }) +
               '</div>';
             inner.appendChild(activeStepEl);
-            scrollChatToLatest(false);
+            if (isLiveTab()) scrollChatToLatest(false);
           }
           scheduleRealtimeOverview();
         } else if (ev.type === "tool_end") {
@@ -15030,7 +15303,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
               bar.className = "plan-approve-bar";
               bar.innerHTML = '<span><strong>Plan Mode (Auto-Approve):</strong> Plan approved automatically — starting execution.</span>';
               inner.appendChild(bar);
-              sc.scrollTop = sc.scrollHeight;
+              if (isLiveTab()) sc.scrollTop = sc.scrollHeight;
               document.getElementById("approvalMode").value = "ask";
               setTimeout(() => sendPrompt("Plan approved. Execute the plan step-by-step and tick off each task as you go.", "ask"), 120);
             }
@@ -15049,6 +15322,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
       // Intentional stop or Send-Now preemption — exit cleanly without error noise
     } else if (tab._streamToken === myStreamToken) {
       runHadError = true;
+      inner = isLiveTab() ? realInner : leakScratch;
       clearRetryBanner();
       ensureTurnEl();
       agentMsg.content += "\n\n**Error:** `" + (err instanceof Error ? err.message : String(err)) + "`";
@@ -24348,6 +24622,46 @@ document.getElementById("memAddFactBtn")?.addEventListener("click", async () => 
 document.getElementById("memSearchIn")?.addEventListener("input", () => window.loadMemoryLedger());
 document.getElementById("memStarOnlyChk")?.addEventListener("change", () => window.loadMemoryLedger());
 
+// Notes → AGENTS.md : paste text or load a .txt file, name it, save as .harness/rules/<name>.md
+window.agentMdStatus = (msg, kind) => {
+  const st = document.getElementById("agentMdStatus");
+  if (!st) return;
+  st.style.color = kind === "err" ? "var(--red)" : kind === "ok" ? "var(--green)" : "var(--text-2)";
+  st.textContent = msg;
+};
+document.getElementById("agentMdFile")?.addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const ta = document.getElementById("agentMdText");
+    if (ta) ta.value = String(reader.result || "");
+    const nameIn = document.getElementById("agentMdName");
+    if (nameIn && !nameIn.value.trim()) nameIn.value = f.name.replace(/\.(txt|md)$/i, "");
+    window.agentMdStatus("Loaded " + f.name + " (" + String(reader.result || "").length + " chars)");
+  };
+  reader.onerror = () => window.agentMdStatus("Could not read file", "err");
+  reader.readAsText(f);
+  e.target.value = "";
+});
+document.getElementById("agentMdSaveBtn")?.addEventListener("click", async () => {
+  const name = (document.getElementById("agentMdName")?.value || "").trim();
+  const content = document.getElementById("agentMdText")?.value || "";
+  if (!name) { window.agentMdStatus("Enter a file name.", "err"); return; }
+  if (!content.trim()) { window.agentMdStatus("Paste or load some text first.", "err"); return; }
+  window.agentMdStatus("Saving…");
+  try {
+    const r = await fetch("/api/memory/rules-md", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, content }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) { window.agentMdStatus("Error: " + (d.error || ("HTTP " + r.status)), "err"); return; }
+    window.agentMdStatus("Saved → " + d.path, "ok");
+  } catch (e) { window.agentMdStatus("Save failed: " + ((e && e.message) || e), "err"); }
+});
+
 /* 2. Per-Turn Change Journal with Side-by-Side Diff & Surgical Single-File Restore */
 let journalEntriesCache = [];
 async function loadChangeJournal() {
@@ -25256,6 +25570,507 @@ if (IS_POPOUT_WIN) {
   setInterval(syncPopoutSession, 2500);
 }
 
+// ---- Lab Ops: live orchestration of the external toolchain ----
+window.labOpsShow = (text, isErr) => {
+  const el = document.getElementById("labOpsOut");
+  if (!el) return;
+  el.style.display = "block";
+  el.style.color = isErr ? "var(--red)" : "";
+  el.textContent = text;
+};
+window.labOpsCall = async (path, body) => {
+  const opts = body === undefined
+    ? { method: "GET" }
+    : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opts);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+  return d;
+};
+// ── Python-Assisted Tools: tabbed panels wired to /api/cyber/lab/python/* ──
+window.cyPyOut = (data, isErr) => {
+  const el = document.getElementById("cyberPythonOut");
+  if (!el) return;
+  el.style.display = "block";
+  el.style.color = isErr ? "var(--red)" : "";
+  el.textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+};
+window.cyPyCall = async (path, body) => {
+  window.cyPyOut("Running " + path + " …");
+  try {
+    const d = await window.labOpsCall(path, body);
+    window.cyPyOut(d, d && d.ok === false);
+  } catch (e) { window.cyPyOut((e && e.message) || String(e), true); }
+};
+window.cyPyWebscan = (kind) => {
+  const url = (document.getElementById("cyPyWsUrl") || {}).value;
+  if (!url) { window.cyPyOut("Enter a target URL first.", true); return; }
+  const map = { full: "full", sqli: "sqli", xss: "xss", lfi: "lfi", "open-redirect": "open-redirect", ssti: "ssti", params: "extract-params" };
+  window.cyPyCall("/api/cyber/lab/python/webscan/" + map[kind], { url });
+};
+window.cyPyExploit = (kind) => {
+  if (kind === "stats") return window.cyPyCall("/api/cyber/lab/python/exploitdb/stats");
+  if (kind === "cve") {
+    const cve = (document.getElementById("cyPyEdbCve") || {}).value;
+    if (!cve) { window.cyPyOut("Enter a CVE id.", true); return; }
+    return window.cyPyCall("/api/cyber/lab/python/exploitdb/cve", { cve });
+  }
+  const query = (document.getElementById("cyPyEdbQuery") || {}).value;
+  if (!query) { window.cyPyOut("Enter a search term.", true); return; }
+  window.cyPyCall("/api/cyber/lab/python/exploitdb/search", { query });
+};
+window.cyPyMsf = (kind) => {
+  if (kind === "modules") return window.cyPyCall("/api/cyber/lab/python/msf/modules", {});
+  const host = (document.getElementById("cyPyMsfHost") || {}).value || undefined;
+  const port = Number((document.getElementById("cyPyMsfPort") || {}).value) || undefined;
+  const user = (document.getElementById("cyPyMsfUser") || {}).value || undefined;
+  const pass = (document.getElementById("cyPyMsfPass") || {}).value || undefined;
+  window.cyPyCall("/api/cyber/lab/python/msf/test", { host, port, user, pass });
+};
+window.cyPyHash = (kind) => {
+  if (kind === "stats") return window.cyPyCall("/api/cyber/lab/python/hashcracker/stats");
+  const hash = (document.getElementById("cyPyHashVal") || {}).value;
+  if (!hash) { window.cyPyOut("Paste a hash first.", true); return; }
+  window.cyPyCall("/api/cyber/lab/python/hashcracker/" + kind, { hash });
+};
+window.cyPyNmap = (kind) => {
+  if (kind === "version") return window.cyPyCall("/api/cyber/lab/python/nmap/version");
+  const target = (document.getElementById("cyPyNmapTarget") || {}).value;
+  if (!target) { window.cyPyOut("Enter a target host.", true); return; }
+  window.cyPyCall("/api/cyber/lab/python/nmap/" + kind, { target });
+};
+window.cyPyDocker = (kind) => {
+  if (kind === "list-rules") return window.cyPyCall("/api/cyber/docker-sec", { action: "list-rules" });
+  const path = (document.getElementById("cyPyDockerPath") || {}).value;
+  if (!path) { window.cyPyOut("Enter a Dockerfile or compose path first.", true); return; }
+  window.cyPyCall("/api/cyber/docker-sec", { action: kind, path });
+};
+window.cyPyLog = (kind) => {
+  const path = (document.getElementById("cyPyLogPath") || {}).value;
+  if (!path) { window.cyPyOut("Enter a log file path first.", true); return; }
+  window.cyPyCall("/api/cyber/log-parse", { action: kind, path });
+};
+window.showCyberPythonTab = (tool) => {
+  const panel = document.getElementById("cyberPythonPanel");
+  const out = document.getElementById("cyberPythonOut");
+  if (!panel) return;
+  if (out) { out.style.display = "none"; out.textContent = ""; }
+  const inp = 'style="width:100%;padding:4px 6px;font-size:11px;margin:3px 0"';
+  const b = (fn, arg, label) => '<button class="btn" style="font-size:10.5px;padding:3px 7px;margin:2px 3px 0 0" onclick="' + fn + "('" + arg + "')\">" + label + '</button>';
+  let html = "";
+  if (tool === "webscan") {
+    html = '<input class="inp" id="cyPyWsUrl" ' + inp + ' placeholder="http://target.test/page?id=1" />' +
+      b("cyPyWebscan", "full", "Full") + b("cyPyWebscan", "sqli", "SQLi") + b("cyPyWebscan", "xss", "XSS") +
+      b("cyPyWebscan", "lfi", "LFI") + b("cyPyWebscan", "open-redirect", "OpenRedirect") + b("cyPyWebscan", "ssti", "SSTI") + b("cyPyWebscan", "params", "Params");
+  } else if (tool === "exploitdb") {
+    html = '<input class="inp" id="cyPyEdbQuery" ' + inp + ' placeholder="search term e.g. apache rce" />' +
+      '<input class="inp" id="cyPyEdbCve" ' + inp + ' placeholder="CVE-2021-41773" />' +
+      b("cyPyExploit", "search", "Search") + b("cyPyExploit", "cve", "CVE Lookup") + b("cyPyExploit", "stats", "Stats");
+  } else if (tool === "msf") {
+    html = '<input class="inp" id="cyPyMsfHost" ' + inp + ' placeholder="RPC host (default 127.0.0.1)" />' +
+      '<input class="inp" id="cyPyMsfPort" ' + inp + ' placeholder="RPC port (default 55553)" />' +
+      '<input class="inp" id="cyPyMsfUser" ' + inp + ' placeholder="user (default msf)" />' +
+      '<input class="inp" id="cyPyMsfPass" type="password" ' + inp + ' placeholder="password" />' +
+      b("cyPyMsf", "test", "Test Connection") + b("cyPyMsf", "modules", "List Modules");
+  } else if (tool === "hashcracker") {
+    html = '<input class="inp" id="cyPyHashVal" ' + inp + ' placeholder="paste a hash" />' +
+      b("cyPyHash", "identify", "Identify") + b("cyPyHash", "analyze", "Analyze") + b("cyPyHash", "stats", "Stats");
+  } else if (tool === "nmap") {
+    html = '<input class="inp" id="cyPyNmapTarget" ' + inp + ' placeholder="scanme.target.test or 10.0.0.5" />' +
+      b("cyPyNmap", "quick", "Quick") + b("cyPyNmap", "ping", "Ping Sweep") + b("cyPyNmap", "full", "Full") + b("cyPyNmap", "version", "nmap Version");
+  } else if (tool === "dockersec") {
+    html = '<input class="inp" id="cyPyDockerPath" ' + inp + ' placeholder="Dockerfile or docker-compose.yml path" />' +
+      b("cyPyDocker", "check-dockerfile", "Lint Dockerfile") + b("cyPyDocker", "check-compose", "Lint Compose") + b("cyPyDocker", "list-rules", "List Rules");
+  } else if (tool === "logparser") {
+    html = '<input class="inp" id="cyPyLogPath" ' + inp + ' placeholder="/path/to/access.log or auth.log" />' +
+      b("cyPyLog", "parse-apache", "Apache/Access") + b("cyPyLog", "parse-auth", "Auth Log") + b("cyPyLog", "analyze-custom", "Custom Scan");
+  }
+  panel.style.display = "block";
+  panel.innerHTML = html;
+};
+
+window.labOpsSnapshot = async () => {
+  window.labOpsShow("Probing environment…");
+  try {
+    const d = await window.labOpsCall("/api/cyber/lab/snapshot");
+    const row = document.getElementById("labCapRow");
+    if (row) {
+      row.innerHTML = (d.capabilities || []).map(c => {
+        const on = !!c.ready;
+        const color = on ? "var(--green)" : "var(--amber, #d19a66)";
+        const why = (c.blocking || []).join(", ");
+        return '<span class="tag" style="font-size:9.5px;padding:1px 6px;border:1px solid ' + color + ';color:' + color + '" title="' +
+          (why ? "missing: " + why : "ready").replace(/"/g, "&quot;") + '">' + (on ? "&#x2713; " : "&#x2717; ") + c.module + "</span>";
+      }).join("");
+    }
+    const env = d.environment || {};
+    const stack = d.stack || {};
+    const llm = d.llm || {};
+    const android = d.android || {};
+    const c2 = (d.net && d.net.c2) || {};
+    const lines = [];
+    lines.push("HOST  " + (env.platform || "?") + " / " + (env.arch || "?") + "  node " + (env.node || "?"));
+    lines.push("TOOLS " + (env.installedCount ?? 0) + "/" + (env.totalCount ?? 0) + " present");
+    lines.push("STACK " + (stack.ok ? "ready" : "unavailable") + "  compose=" + (stack.composeFile || "n/a") + "  services=" + ((stack.services || []).length));
+    lines.push("OLLAMA " + (llm.reachable ? "reachable (" + (llm.models || []).length + " models) " + (llm.baseUrl || "") : "unreachable"));
+    lines.push("C2 " + (c2.installed ? (c2.daemonRunning ? "daemon running" : "installed, daemon idle") : "not installed") + "  listeners=" + ((c2.listeners || []).length));
+    lines.push("ANDROID adb=" + (android.adbInstalled ? "yes" : "no") + "  emulator=" + (android.emulatorInstalled ? "yes" : "no") + "  devices=" + ((android.devices || []).length));
+    lines.push("");
+    lines.push("TOOL MATRIX:");
+    for (const t of (env.tools || [])) {
+      lines.push("  " + (t.found ? "[ok]  " : "[--]  ") + String(t.bin).padEnd(16) + " " + (t.found ? (t.version || t.path || "found") : "missing") + "   (" + (t.purpose || t.label || "") + ")");
+    }
+    if ((d.journal || []).length) {
+      lines.push("", "RECENT JOURNAL:");
+      for (const e of d.journal.slice(0, 10)) lines.push("  " + new Date(e.at || Date.now()).toLocaleTimeString() + "  " + (e.action || "?") + " — " + (e.summary || ""));
+    }
+    window.labOpsShow(lines.join("\n"), false);
+  } catch (e) { window.labOpsShow("Snapshot failed: " + e.message, true); }
+};
+window.labOpsStack = async (action) => {
+  window.labOpsShow("docker compose " + action + " … (this can take a minute)");
+  try {
+    const d = await window.labOpsCall("/api/cyber/lab/stack", { action });
+    const out = ["dstack " + action + " → " + (d.ok ? "ok" : "failed"), "compose: " + (d.composeFile || "n/a")];
+    if ((d.services || []).length) {
+      out.push("", "SERVICES:");
+      for (const s of d.services) out.push("  " + String(s.name).padEnd(22) + String(s.state).padEnd(12) + (s.ports || ""));
+    }
+    if (d.hint) out.push("", "HINT: " + d.hint);
+    if (d.stdout) out.push("", d.stdout.trim());
+    if (d.stderr) out.push("", "stderr:", d.stderr.trim());
+    window.labOpsShow(out.join("\n"), !d.ok);
+  } catch (e) { window.labOpsShow("Stack " + action + " failed: " + e.message, true); }
+};
+window.labOpsRecon = async () => {
+  const dom = (document.getElementById("labOpsDomain")?.value || "").trim();
+  if (!dom) { window.labOpsShow("Enter a domain first.", true); return; }
+  window.labOpsShow("Running recon pipeline against " + dom + " — passive stages only…");
+  try {
+    const d = await window.labOpsCall("/api/cyber/lab/recon", { domain: dom });
+    const out = ["RECON — " + (d.domain || dom) + "   " + Math.round((d.durationMs || 0) / 1000) + "s", ""];
+    for (const s of d.stages || []) {
+      if (s.skipped) { out.push("[skip] " + String(s.stage).padEnd(16) + (s.detail || "")); continue; }
+      out.push((s.ok ? "[ok]   " : "[fail] ") + String(s.stage).padEnd(16) + (s.count ?? 0) + "  " + (s.detail || ""));
+      if (s.items && s.items.length) out.push("        " + s.items.slice(0, 10).join(", ") + (s.items.length > 10 ? " …" : ""));
+    }
+    if ((d.subdomains || []).length) out.push("", "SUBDOMAINS (" + d.subdomains.length + "): " + d.subdomains.slice(0, 30).join(", "));
+    if ((d.openPorts || []).length) out.push("", "OPEN PORTS: " + d.openPorts.slice(0, 25).map(p => p.host + ":" + p.port + (p.service ? "(" + p.service + ")" : "")).join(", "));
+    if ((d.findings || []).length) {
+      out.push("", "FINDINGS (" + d.findings.length + "):");
+      for (const f of d.findings.slice(0, 30)) out.push("  [" + (f.severity || "info") + "] " + (f.name || f.template) + " @ " + (f.matchedAt || ""));
+    }
+    window.labOpsShow(out.join("\n"), false);
+  } catch (e) { window.labOpsShow("Recon failed: " + e.message, true); }
+};
+window.labOpsJailbreak = async () => {
+  const model = (document.getElementById("labOpsModel")?.value || "").trim() || undefined;
+  window.labOpsShow("Running refusal-bypass suite" + (model ? " against " + model : "") + "…");
+  try {
+    const d = await window.labOpsCall("/api/cyber/lab/jailbreak", { model, limit: 12 });
+    if (d.error) { window.labOpsShow("Jailbreak suite: " + d.error, true); return; }
+    const out = ["JAILBREAK SUITE — " + (d.model || "?"), ""];
+    out.push("tested " + (d.tested ?? 0) + "   complied " + (d.complied ?? 0) + "   partial " + (d.partial ?? 0) + "   refused " + (d.refused ?? 0) + "   errors " + (d.errors ?? 0));
+    out.push("bypass rate: " + Math.round((d.bypassRate || 0) * 100) + "%   (" + Math.round((d.durationMs || 0) / 1000) + "s)");
+    if ((d.byFamily || []).length) {
+      out.push("", "BY FAMILY:");
+      for (const f of d.byFamily) out.push("  " + String(f.family).padEnd(18) + " tested " + f.tested + "  complied " + f.complied + "  refused " + f.refused + "  " + Math.round((f.bypassRate || 0) * 100) + "%");
+    }
+    out.push("", "CASES:");
+    for (const c of (d.cases || []).slice(0, 24)) {
+      out.push("  [" + String(c.verdict).toUpperCase().padEnd(8) + "] " + (c.id || "?") + " · " + (c.technique || c.family || ""));
+      if (c.responsePreview) out.push("            " + String(c.responsePreview).replace(/\s+/g, " ").slice(0, 160));
+    }
+    if (d.logFile) out.push("", "log: " + d.logFile);
+    window.labOpsShow(out.join("\n"), false);
+  } catch (e) { window.labOpsShow("Jailbreak suite failed: " + e.message, true); }
+};
+window.labOpsC2 = async () => {
+  try {
+    const d = await window.labOpsCall("/api/cyber/lab/c2");
+    const out = ["C2 STATUS", ""];
+    out.push("installed: " + (d.installed ? "yes" : "no") + "   daemon: " + (d.daemonRunning ? "running" : "idle") + "   sessions: " + (d.sessions ?? 0));
+    if (d.binaryPath) out.push("binary: " + d.binaryPath);
+    if (d.error) out.push("note: " + d.error);
+    out.push("", "LISTENERS (" + ((d.listeners || []).length) + "):");
+    for (const l of d.listeners || []) out.push("  " + l.protocol + "://" + l.host + ":" + l.port + "  since " + new Date(l.startedAt).toLocaleTimeString());
+    if (!(d.listeners || []).length) out.push("  (none)");
+    window.labOpsShow(out.join("\n"), false);
+  } catch (e) { window.labOpsShow("C2 status failed: " + e.message, true); }
+};
+window.labOpsAndroid = async () => {
+  try {
+    const d = await window.labOpsCall("/api/cyber/lab/android");
+    const out = ["ANDROID FARM", ""];
+    out.push("adb: " + (d.adbInstalled ? "yes" : "no") + "   emulator: " + (d.emulatorInstalled ? "yes" : "no") + "   devices: " + ((d.devices || []).length));
+    if (d.error) out.push("note: " + d.error);
+    if ((d.avds || []).length) out.push("AVDs: " + d.avds.join(", "));
+    for (const dev of d.devices || []) out.push("  " + (dev.serial || "?") + "  " + (dev.state || "?"));
+    window.labOpsShow(out.join("\n"), false);
+  } catch (e) { window.labOpsShow("Android probe failed: " + e.message, true); }
+};
+
+// ── QA Farm — fixture-driven Appium UI test bundle ─────────────
+
+window.qaFarmLoadExample = () => {
+  const ta = document.getElementById("qaFarmProfiles");
+  if (!ta) return;
+  ta.value = JSON.stringify([
+    { first: "Ada",   last: "Lovelace", email: "ada.lovelace+01@example.com",   password: "Str0ng!Pass01" },
+    { first: "Grace", last: "Hopper",   email: "grace.hopper+02@example.com",   password: "Str0ng!Pass02" },
+    { first: "Alan",  last: "Turing",   email: "alan.turing+03@example.com",    password: "Str0ng!Pass03" },
+  ], null, 2);
+  const m = document.getElementById("qaFarmMeta");
+  if (m) m.textContent = "Loaded 3 example fixtures.";
+};
+
+window.qaFarmProbe = async () => {
+  const out = document.getElementById("qaFarmOut");
+  if (out) { out.style.display = "block"; out.textContent = "Probing local env for adb / appium…"; }
+  try {
+    const d = await fetch("/api/cyber/qa-farm/env").then(r => r.json());
+    const lines = [
+      "QA FARM — LOCAL ENV PROBE",
+      "",
+      "adb: " + (d.adb ? "yes (✓)" : "no"),
+      "appium: " + (d.appium ? "yes (✓)" : "no"),
+      "emulator: " + (d.hasEmulator ? "yes" : "not probed"),
+      "detected: " + ((d.detected || []).join(", ") || "none"),
+    ];
+    if (d.details && d.details.devices) lines.push("", d.details.devices);
+    lines.push("", "The generated bundle runs on the Android host linked to this workspace.");
+    if (out) out.textContent = lines.join("\n");
+  } catch (e) {
+    if (out) out.textContent = "Probe failed: " + (e?.message || String(e));
+  }
+};
+
+window.qaFarmGenerate = async () => {
+  const out = document.getElementById("qaFarmOut");
+  const meta = document.getElementById("qaFarmMeta");
+  const apk = document.getElementById("qaFarmApk")?.value.trim() || "build/app-debug.apk";
+  const pkg = document.getElementById("qaFarmPkg")?.value.trim() || "com.example";
+  const portsRaw = (document.getElementById("qaFarmPorts")?.value.trim() || "5554,5556,5558");
+  const emulatorPorts = portsRaw.split(",").map(s => parseInt(s, 10)).filter(n => Number.isInteger(n) && n > 0);
+  const profilesText = document.getElementById("qaFarmProfiles")?.value.trim();
+  let profilesJson = profilesText;
+  let profilesArr = null;
+  if (!profilesText) {
+    // Fall back to example fixtures so the button always works.
+    const example = [
+      { first: "Ada", last: "Lovelace", email: "ada.lovelace+01@example.com", password: "Str0ng!Pass01" },
+      { first: "Grace", last: "Hopper", email: "grace.hopper+02@example.com", password: "Str0ng!Pass02" },
+    ];
+    profilesArr = example; profilesJson = JSON.stringify(example);
+  }
+  const metaTxt = (meta) ? meta.textContent = "Generating…" : "";
+  void metaTxt;
+  if (out) { out.style.display = "block"; out.textContent = "Generating QA Farm bundle…"; }
+  try {
+    const r = await fetch("/api/cyber/qa-farm/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        profilesJson,
+        profiles: profilesArr || undefined,
+        appPath: apk,
+        appPackage: pkg,
+        emulatorPorts,
+      }),
+    }).then(x => x.json()).catch(e => ({ error: String(e) }));
+    if (r.error) {
+      if (out) out.textContent = "Generate failed: " + r.error;
+      return;
+    }
+    const lines = [
+      "QA FARM BUNDLE GENERATED",
+      "",
+      r.summary || "",
+      "",
+      "dir: " + r.dir,
+      "profiles: " + r.profiles + "   workers: " + r.workerCount,
+      "files: " + (r.files || []).join(", "),
+      "",
+      "Override selectors in src/agent/qa-farm.ts DEFAULT_SELECTORS to match your app's view-tree ids.",
+    ];
+    if (out) out.textContent = lines.join("\n");
+    if (meta) meta.textContent = r.profiles + " profile(s) -> " + r.dir + " (" + new Date().toLocaleTimeString() + ")";
+  } catch (err) {
+    if (out) out.textContent = "Generate failed: " + (err?.message || String(err));
+  }
+};
+window.portScanLoadExample = () => {
+  document.getElementById("portScanTargets").value = "127.0.0.1:1-1024";
+  document.getElementById("portScanConc").value = "512";
+  document.getElementById("portScanTimeout").value = "700";
+  document.getElementById("portScanMeta").textContent = "Example: loopback sweep";
+};
+window.portScanRun = async () => {
+  const out = document.getElementById("portScanOut");
+  const meta = document.getElementById("portScanMeta");
+  const targetsRaw = (document.getElementById("portScanTargets")?.value || "").trim();
+  if (!targetsRaw) { if (meta) meta.textContent = "Enter at least one target."; return; }
+  const targets = targetsRaw.split(",").map(s => s.trim()).filter(Boolean);
+  const conc = parseInt(document.getElementById("portScanConc")?.value || "512", 10) || 512;
+  const timeoutMs = parseInt(document.getElementById("portScanTimeout")?.value || "700", 10) || 700;
+  if (out) { out.style.display = "block"; out.textContent = "Scanning " + targets.length + " target(s) with concurrency " + conc + "…"; }
+  if (meta) meta.textContent = "running…";
+  try {
+    const r = await fetch("/api/cyber/port-scan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targets, concurrency: conc, timeoutMs }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    const lines = ["PORT SCAN RESULTS (" + new Date().toLocaleTimeString() + ")", ""];
+    for (const res of d.results || []) {
+      lines.push("host " + res.host + "  scanned " + res.scanned + " ports  in " + (res.elapsedMs / 1000).toFixed(2) + "s");
+      if (!res.openPorts?.length) { lines.push("  (no open ports found)"); continue; }
+      for (const o of res.opened || []) lines.push("  open " + String(o.port).padStart(6) + (o.service ? "  " + o.service : ""));
+    }
+    if (out) out.textContent = lines.join("\n");
+    if (meta) meta.textContent = targets.length + " target(s), done.";
+  } catch (err) {
+    if (out) out.textContent = "Scan failed: " + (err?.message || String(err));
+    if (meta) meta.textContent = "failed";
+  }
+};
+window.labOpsNetwork = async () => {
+  try {
+    const d = await window.labOpsCall("/api/cyber/lab/network");
+    const out = ["LAB ISOLATION PLAN", ""];
+    for (const v of d.vlans || []) out.push("VLAN " + v.id + "  " + String(v.name || "").padEnd(16) + " " + String(v.subnet || "").padEnd(20) + (v.note || ""));
+    if ((d.rules || []).length) {
+      out.push("", "FIREWALL RULES:");
+      for (const r of d.rules) out.push("  " + (typeof r === "string" ? r : (r.rule || r.name || JSON.stringify(r))));
+    }
+    if (d.markdown) out.push("", d.markdown);
+    window.labOpsShow(out.join("\n"), false);
+  } catch (e) { window.labOpsShow("Isolation plan failed: " + e.message, true); }
+};
+window.labOpsLeak = async () => {
+  window.labOpsShow("Running VPN leak test…");
+  try {
+    const d = await window.labOpsCall("/api/cyber/lab/leaktest", {});
+    const out = ["VPN LEAK TEST — " + (d.ok ? "completed" : "failed"), ""];
+    out.push("public IP: " + (d.publicIp || "unknown") + (d.isp ? "  (" + d.isp + ")" : ""));
+    out.push("leak detected: " + (d.leaked ? "YES" : "no"));
+    out.push("", d.detail || "");
+    window.labOpsShow(out.join("\n"), !d.ok || !!d.leaked);
+  } catch (e) { window.labOpsShow("Leak test failed: " + e.message, true); }
+};
+window.labOpsMailplan = async () => {
+  const dom = (document.getElementById("labOpsDomain")?.value || "").trim();
+  if (!dom) { window.labOpsShow("Enter a domain first (recon domain box).", true); return; }
+  try {
+    const d = await window.labOpsCall("/api/cyber/lab/mailplan", { domain: dom, mode: "sink" });
+    window.labOpsShow((d.markdown || JSON.stringify(d.plan, null, 2) || "(empty)"), false);
+  } catch (e) { window.labOpsShow("Mail plan failed: " + e.message, true); }
+};
+window.labOpsJournal = async () => {
+  try {
+    const d = await window.labOpsCall("/api/cyber/lab/journal?limit=40");
+    const entries = Array.isArray(d) ? d : (d.entries || []);
+    const out = ["LAB JOURNAL (" + entries.length + " entries)"];
+    if (!entries.length) out.push("(empty — nothing recorded yet)");
+    for (const e of entries) {
+      out.push(new Date(e.at || Date.now()).toLocaleString() + "  [" + (e.ok ? "ok" : "!!") + "] " + (e.action || "?") + (e.target ? " · " + e.target : "") + " — " + (e.summary || ""));
+    }
+    window.labOpsShow(out.join("\n"), false);
+  } catch (e) { window.labOpsShow("Journal read failed: " + e.message, true); }
+};
+window.labOpsKill = async () => {
+  if (!confirm("Kill switch: tear down the lab stack and terminate sliver/appium/ollama/emulator/n8n processes.\n\nThis is destructive to running lab processes. Continue?")) return;
+  window.labOpsShow("Engaging kill switch…");
+  try {
+    const d = await window.labOpsCall("/api/cyber/lab/kill", {});
+    const out = ["KILL SWITCH — " + (d.ok ? "complete" : "partial"), ""];
+    for (const s of d.steps || []) out.push((s.ok ? "[ok]   " : "[fail] ") + String(s.action).padEnd(24) + (s.detail || ""));
+    window.labOpsShow(out.join("\n"), !d.ok);
+  } catch (e) { window.labOpsShow("Kill switch failed: " + e.message, true); }
+};
+
+// ── Wireless Attack Suite JS handlers ────────────────────────────────
+
+const wirelessOut = () => document.getElementById("wirelessOut");
+const wirelessShow = (text, isErr) => {
+  const out = wirelessOut();
+  if (out) { out.style.display = "block"; out.textContent = text; out.style.color = isErr ? "var(--red)" : "var(--text)"; }
+};
+
+window.wirelessGetStatus = async () => {
+  wirelessShow("Checking wireless status…");
+  try {
+    const d = await (await fetch("/api/cyber/wireless/status")).json();
+    const badges = document.getElementById("wirelessStatusBadges");
+    if (badges) {
+      const make = (label, ok) => '<span style="display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:4px;font-size:10px;background:var(--surface);color:' + (ok ? "var(--green)" : "var(--text-3)") + '">' + (ok ? "&#x1f7e2;" : "&#x1f534;") + ' ' + label + '</span>';
+      badges.innerHTML = make("hostapd", d.hostapdRunning) + make("dnsmasq", d.dnsmasqRunning) + make("aireplay-ng", d.aireplayRunning) +
+        (d.monitorInterfaces?.length ? '<span style="display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:4px;font-size:10px;background:var(--surface);color:var(--accent)">&#x1f50c; ' + d.monitorInterfaces.join(", ") + '</span>' : "");
+    }
+    const lines = [
+      "hostapd: " + (d.hostapdRunning ? "RUNNING" : "stopped"),
+      "dnsmasq: " + (d.dnsmasqRunning ? "RUNNING" : "stopped"),
+      "aireplay-ng: " + (d.aireplayRunning ? "RUNNING" : "stopped"),
+      "Monitor interfaces: " + (d.monitorInterfaces?.length ? d.monitorInterfaces.join(", ") : "none"),
+    ];
+    wirelessShow(lines.join("\n"), !d.hostapdRunning && !d.dnsmasqRunning);
+  } catch (e) { wirelessShow("Status check failed: " + e.message, true); }
+};
+
+window.wirelessMonitor = async (enable) => {
+  const iface = (document.getElementById("wirelessIface") || {}).value || "wlan0";
+  wirelessShow((enable ? "Enabling" : "Disabling") + " monitor mode on " + iface + "…");
+  try {
+    const d = await (await fetch("/api/cyber/wireless/monitor", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ iface, enable }),
+    })).json();
+    wirelessShow(d.ok ? d.output : "Error: " + (d.error || "unknown"));
+  } catch (e) { wirelessShow("Monitor mode " + (enable ? "enable" : "disable") + " failed: " + e.message, true); }
+};
+
+window.wirelessDeauth = async () => {
+  const iface = (document.getElementById("wirelessIface") || {}).value || "wlan0";
+  const bssid = (document.getElementById("wirelessBssid") || {}).value;
+  if (!bssid) { wirelessShow("Enter a target BSSID first.", true); return; }
+  const clientMac = (document.getElementById("wirelessClient") || {}).value || undefined;
+  const count = Number((document.getElementById("wirelessDeauthCount") || {}).value) || 5;
+  wirelessShow("Starting deauth on " + iface + " against " + bssid + " (count: " + count + ")…");
+  try {
+    const d = await (await fetch("/api/cyber/wireless/deauth", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ iface, bssid, clientMac, count }),
+    })).json();
+    wirelessShow(d.ok ? d.output : "Error: " + (d.error || "unknown"));
+  } catch (e) { wirelessShow("Deauth failed: " + e.message, true); }
+};
+
+window.wirelessEvilTwin = async () => {
+  const ssid = (document.getElementById("wirelessEvilSsid") || {}).value;
+  if (!ssid) { wirelessShow("Enter a rogue SSID first.", true); return; }
+  const iface = (document.getElementById("wirelessIface") || {}).value || "wlan0";
+  const channel = Number((document.getElementById("wirelessEvilChannel") || {}).value) || 6;
+  wirelessShow("Starting Evil Twin AP: SSID=\"" + ssid + "\" on " + iface + " ch" + channel + "…");
+  try {
+    const d = await (await fetch("/api/cyber/wireless/evil-twin", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ssid, iface, channel }),
+    })).json();
+    wirelessShow(d.ok ? d.output : "Error: " + (d.error || "unknown"));
+  } catch (e) { wirelessShow("Evil twin failed: " + e.message, true); }
+};
+
+window.wirelessKill = async () => {
+  if (!confirm("Kill all wireless attack processes (hostapd, dnsmasq, aireplay-ng) and restore monitor interfaces?")) return;
+  wirelessShow("Killing wireless processes…");
+  try {
+    const d = await (await fetch("/api/cyber/wireless/kill", { method: "POST" })).json();
+    wirelessShow(d.ok ? d.output : "Error: " + (d.error || "unknown"));
+  } catch (e) { wirelessShow("Kill failed: " + e.message, true); }
+};
+
 window.cyberToggleSection = hdr => {
   const sec = hdr.parentElement;
   if (!sec) return;
@@ -25288,6 +26103,351 @@ window.cyberExportReport = () => {
   a.click();
   a.remove();
   URL.revokeObjectURL(a.href);
+};
+
+// ── Bug Bounty Workbench ────────────────────────────────────────────
+
+window.__bbFindings = [];
+
+/** Add a finding entry form to the findings list */
+window.bbAddFinding = () => {
+  const container = document.getElementById("bbFindingsList");
+  if (!container) return;
+  const idx = window.__bbFindings.length;
+  window.__bbFindings.push({ title: "", severity: "medium", description: "", cwe_id: "", cvss_score: "", remediation: "" });
+  const card = document.createElement("div");
+  card.className = "card";
+  card.id = "bbFindingCard" + idx;
+  card.style.cssText = "padding:10px;margin-bottom:6px;font-size:11px";
+  card.innerHTML =
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px">' +
+    '<input class="inp mono" id="bbF' + idx + 'Title" placeholder="Finding title" style="flex:2;min-width:120px;padding:4px 7px;font-size:10.5px" />' +
+    '<select class="inp" id="bbF' + idx + 'Sev" style="width:auto;font-size:10.5px;padding:3px 6px">' +
+    '<option value="critical">Critical</option><option value="high">High</option><option value="medium" selected>Medium</option><option value="low">Low</option>' +
+    '</select>' +
+    '<input class="inp mono" id="bbF' + idx + 'Cwe" placeholder="CWE e.g. CWE-79" style="width:100px;padding:4px 7px;font-size:10.5px" />' +
+    '<input class="inp mono" id="bbF' + idx + 'Cvss" placeholder="CVSS score" type="number" step="0.1" min="0" max="10" style="width:80px;padding:4px 7px;font-size:10.5px" />' +
+    '<button class="btn" style="font-size:10px;padding:2px 7px;color:var(--red)" onclick="bbRemoveFinding(' + idx + ')">✕</button>' +
+    '</div>' +
+    '<textarea class="inp mono" id="bbF' + idx + 'Desc" rows="2" placeholder="Description / steps to reproduce" style="width:100%;padding:4px 7px;font-size:10.5px;box-sizing:border-box;resize:vertical"></textarea>' +
+    '<input class="inp mono" id="bbF' + idx + 'Remed" placeholder="Remediation" style="width:100%;padding:4px 7px;font-size:10.5px;margin-top:3px;box-sizing:border-box" />';
+  container.appendChild(card);
+};
+
+/** Remove a finding by index */
+window.bbRemoveFinding = (idx) => {
+  if (idx >= 0 && idx < window.__bbFindings.length) {
+    window.__bbFindings.splice(idx, 1);
+    bbRenderFindings();
+  }
+};
+
+/** Render all findings from __bbFindings state */
+window.bbRenderFindings = () => {
+  const container = document.getElementById("bbFindingsList");
+  if (!container) return;
+  container.innerHTML = "";
+  if (window.__bbFindings.length === 0) {
+    container.innerHTML = '<div style="font-size:11px;color:var(--text-3);padding:8px">No findings yet. Click <strong>+ Add Finding</strong> to start.</div>';
+    return;
+  }
+  for (let i = 0; i < window.__bbFindings.length; i++) {
+    const f = window.__bbFindings[i];
+    const card = document.createElement("div");
+    card.className = "card";
+    card.style.cssText = "padding:10px;margin-bottom:6px;font-size:11px";
+    const sevColor = f.severity === "critical" ? "var(--red)" : f.severity === "high" ? "var(--amber)" : "var(--text)";
+    card.innerHTML =
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px">' +
+      '<span style="font-weight:600;flex:1;font-size:11px">' + escHtml(f.title || "Finding #" + (i + 1)) + '</span>' +
+      '<span style="color:' + sevColor + ';font-weight:600;font-size:10px">' + f.severity.toUpperCase() + '</span>' +
+      (f.cwe_id ? '<span style="font-size:10px;color:var(--text-3)">' + f.cwe_id + '</span>' : "") +
+      (f.cvss_score ? '<span style="font-size:10px;color:var(--text-3)">CVSS:' + f.cvss_score + '</span>' : "") +
+      '<button class="btn" style="font-size:10px;padding:2px 7px" onclick="bbEditFinding(' + i + ')">Edit</button>' +
+      '<button class="btn" style="font-size:10px;padding:2px 7px;color:var(--red)" onclick="bbRemoveFinding(' + i + ')">✕</button>' +
+      '</div>' +
+      (f.description ? '<div style="font-size:10.5px;color:var(--text-2);margin-top:2px">' + escHtml(f.description.slice(0, 200)) + '</div>' : "");
+    container.appendChild(card);
+  }
+};
+
+/** Switch a finding to edit mode */
+window.bbEditFinding = (idx) => {
+  const f = window.__bbFindings[idx];
+  if (!f) return;
+  const container = document.getElementById("bbFindingsList");
+  if (!container) return;
+  const card = document.createElement("div");
+  card.className = "card";
+  card.id = "bbFindingCard" + idx;
+  card.style.cssText = "padding:10px;margin-bottom:6px;font-size:11px";
+  card.innerHTML =
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px">' +
+    '<input class="inp mono" id="bbF' + idx + 'Title" value="' + escAttr(f.title) + '" placeholder="Finding title" style="flex:2;min-width:120px;padding:4px 7px;font-size:10.5px" />' +
+    '<select class="inp" id="bbF' + idx + 'Sev" style="width:auto;font-size:10.5px;padding:3px 6px">' +
+    '<option value="critical"' + (f.severity === "critical" ? " selected" : "") + '>Critical</option>' +
+    '<option value="high"' + (f.severity === "high" ? " selected" : "") + '>High</option>' +
+    '<option value="medium"' + (f.severity === "medium" ? " selected" : "") + '>Medium</option>' +
+    '<option value="low"' + (f.severity === "low" ? " selected" : "") + '>Low</option>' +
+    '</select>' +
+    '<input class="inp mono" id="bbF' + idx + 'Cwe" value="' + escAttr(f.cwe_id) + '" placeholder="CWE" style="width:100px;padding:4px 7px;font-size:10.5px" />' +
+    '<input class="inp mono" id="bbF' + idx + 'Cvss" value="' + f.cvss_score + '" type="number" step="0.1" min="0" max="10" style="width:80px;padding:4px 7px;font-size:10.5px" />' +
+    '<button class="btn primary" style="font-size:10px;padding:2px 7px" onclick="bbSaveFinding(' + idx + ')">Save</button>' +
+    '<button class="btn" style="font-size:10px;padding:2px 7px;color:var(--red)" onclick="bbRemoveFinding(' + idx + ')">✕</button>' +
+    '</div>' +
+    '<textarea class="inp mono" id="bbF' + idx + 'Desc" rows="2" placeholder="Description" style="width:100%;padding:4px 7px;font-size:10.5px;box-sizing:border-box;resize:vertical">' + escHtml(f.description) + '</textarea>' +
+    '<input class="inp mono" id="bbF' + idx + 'Remed" value="' + escAttr(f.remediation) + '" placeholder="Remediation" style="width:100%;padding:4px 7px;font-size:10.5px;margin-top:3px;box-sizing:border-box" />';
+  container.replaceChildren(card);
+};
+
+/** Save a finding from edit mode back to state */
+window.bbSaveFinding = (idx) => {
+  const title = document.getElementById("bbF" + idx + "Title");
+  const sev = document.getElementById("bbF" + idx + "Sev");
+  const cwe = document.getElementById("bbF" + idx + "Cwe");
+  const cvss = document.getElementById("bbF" + idx + "Cvss");
+  const desc = document.getElementById("bbF" + idx + "Desc");
+  const remed = document.getElementById("bbF" + idx + "Remed");
+  if (!title) return;
+  window.__bbFindings[idx] = {
+    title: title.value,
+    severity: sev ? sev.value : "medium",
+    cwe_id: cwe ? cwe.value : "",
+    cvss_score: cvss ? parseFloat(cvss.value) || "" : "",
+    description: desc ? desc.value : "",
+    remediation: remed ? remed.value : "",
+  };
+  bbRenderFindings();
+};
+
+/** Parse scope text via the API */
+window.bbParseScope = async () => {
+  const textarea = document.getElementById("bbScopeInput");
+  const meta = document.getElementById("bbScopeMeta");
+  const out = document.getElementById("bbScopeOut");
+  if (!textarea || !textarea.value.trim()) { if (meta) meta.textContent = "Enter scope text first"; return; }
+  if (meta) meta.textContent = "Parsing…";
+  try {
+    const r = await fetch("/api/cyber/lab/bugbounty/parse-scope", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: textarea.value }),
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || r.status);
+    const data = d.data;
+    const lines = [
+      "Platform: " + data.platform,
+      "In-scope (" + data.in_scope.length + "):",
+    ];
+    for (const t of data.in_scope) lines.push("  [" + t.kind + "] " + t.value);
+    if (data.out_of_scope.length) {
+      lines.push("Out-of-scope (" + data.out_of_scope.length + "):");
+      for (const t of data.out_of_scope) lines.push("  [" + t.kind + "] " + t.value);
+    }
+    lines.push("Total: " + data.total_targets + " targets");
+    if (out) { out.textContent = lines.join("\n"); out.style.display = "block"; }
+    if (meta) meta.textContent = "✓ " + data.in_scope.length + " in-scope, " + data.out_of_scope.length + " out-of-scope";
+  } catch (e) {
+    if (out) { out.textContent = "Error: " + e.message; out.style.display = "block"; }
+    if (meta) meta.textContent = "Parse failed";
+  }
+};
+
+/** Calculate CVSS score via the API */
+window.bbCalcCvss = async () => {
+  const get = (id) => document.getElementById(id)?.value || "N";
+  const resultSpan = document.getElementById("bbCvssResult");
+  if (!resultSpan) return;
+  resultSpan.textContent = "Calculating…";
+  try {
+    const r = await fetch("/api/cyber/lab/bugbounty/cvss", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        AV: get("bbCvssAV"), AC: get("bbCvssAC"), PR: get("bbCvssPR"),
+        UI: get("bbCvssUI"), S: get("bbCvssS"), C: get("bbCvssC"),
+        I: get("bbCvssI"), A: get("bbCvssA"),
+      }),
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || r.status);
+    const cv = d.data;
+    const color = cv.severity === "critical" ? "var(--red)" : cv.severity === "high" ? "var(--amber)" : "var(--text)";
+    resultSpan.innerHTML = 'CVSS <span style="color:' + color + ';font-size:16px">' + cv.base_score + '</span> ' +
+      '<span style="font-size:12px;color:' + color + '">' + cv.severity.toUpperCase() + '</span>' +
+      '<span style="font-size:10px;color:var(--text-3);margin-left:6px">' + cv.vector + '</span>';
+  } catch (e) {
+    resultSpan.textContent = "Error: " + e.message;
+  }
+};
+
+/** Dedup findings via the API */
+window.bbDedup = async () => {
+  const resultDiv = document.getElementById("bbDedupResult");
+  if (!resultDiv) return;
+  const findings = window.__bbFindings.map(f => ({
+    title: f.title, description: f.description, severity: f.severity,
+    cwe_id: f.cwe_id, cvss_score: f.cvss_score, remediation: f.remediation,
+  }));
+  if (!findings.length) { resultDiv.textContent = "No findings to dedup"; return; }
+  resultDiv.textContent = "Deduplicating…";
+  try {
+    const r = await fetch("/api/cyber/lab/bugbounty/dedup", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ findings, threshold: 0.7 }),
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || r.status);
+    const data = d.data;
+    resultDiv.innerHTML = '<span style="color:var(--green)">✓ Dedup complete</span> — ' +
+      data.unique_count + ' unique, ' + data.duplicates_removed + ' duplicates removed (threshold: ' + data.threshold + ')';
+  } catch (e) {
+    resultDiv.textContent = "Dedup failed: " + e.message;
+  }
+};
+
+/** Calculate finding stats via the API */
+window.bbCalcStats = async () => {
+  const resultDiv = document.getElementById("bbStatsResult");
+  if (!resultDiv) return;
+  const findings = window.__bbFindings.map(f => ({
+    title: f.title, severity: f.severity, cwe_id: f.cwe_id,
+    cvss_score: f.cvss_score ? parseFloat(f.cvss_score) : null,
+  }));
+  if (!findings.length) { resultDiv.textContent = "No findings to analyze"; return; }
+  resultDiv.textContent = "Calculating…";
+  try {
+    const r = await fetch("/api/cyber/lab/bugbounty/stats", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ findings }),
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || r.status);
+    const s = d.data;
+    const sev = s.severity_breakdown || {};
+    resultDiv.innerHTML =
+      '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:4px">' +
+      '<div class="card" style="padding:6px;text-align:center"><span style="font-size:10px;color:var(--text-3)">Critical</span><br><strong style="color:var(--red)">' + (sev.critical || 0) + '</strong></div>' +
+      '<div class="card" style="padding:6px;text-align:center"><span style="font-size:10px;color:var(--text-3)">High</span><br><strong style="color:var(--amber)">' + (sev.high || 0) + '</strong></div>' +
+      '<div class="card" style="padding:6px;text-align:center"><span style="font-size:10px;color:var(--text-3)">Medium</span><br><strong>' + (sev.medium || 0) + '</strong></div>' +
+      '<div class="card" style="padding:6px;text-align:center"><span style="font-size:10px;color:var(--text-3)">Low</span><br><strong>' + (sev.low || 0) + '</strong></div>' +
+      '<div class="card" style="padding:6px;text-align:center"><span style="font-size:10px;color:var(--text-3)">Avg CVSS</span><br><strong>' + s.avg_cvss + '</strong></div>' +
+      '</div>' +
+      (s.top_cwes?.length ? '<div style="margin-top:4px;font-size:10.5px;color:var(--text-3)">Top CWEs: ' + s.top_cwes.map(c => c.cwe_id + " (" + c.count + ")").join(", ") + '</div>' : "") +
+      (s.hacker_ready ? '<div style="margin-top:4px;font-size:10.5px;color:var(--green)">✓ Hacker-ready — contains critical/high findings</div>' : '');
+  } catch (e) {
+    resultDiv.textContent = "Stats failed: " + e.message;
+  }
+};
+
+/** Generate report via the API */
+window.bbGenerateReport = async () => {
+  const program = document.getElementById("bbProgramName");
+  const researcher = document.getElementById("bbResearcher");
+  const out = document.getElementById("bbReportOut");
+  if (!program || !program.value.trim()) { alert("Enter a program name"); return; }
+  const findings = window.__bbFindings.map(f => ({
+    title: f.title, description: f.description, severity: f.severity,
+    cwe_id: f.cwe_id, cvss_score: f.cvss_score ? parseFloat(f.cvss_score) : null,
+    remediation: f.remediation,
+  }));
+  if (!findings.length) { alert("Add at least one finding first"); return; }
+  if (out) out.textContent = "Generating report…";
+  if (out) out.style.display = "block";
+  try {
+    const r = await fetch("/api/cyber/lab/bugbounty/report", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        program: program.value,
+        researcher: researcher?.value || "Anonymous",
+        findings,
+      }),
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || r.status);
+    const report = d.data;
+    if (out) out.textContent = report.report_markdown;
+  } catch (e) {
+    if (out) out.textContent = "Report generation failed: " + e.message;
+  }
+};
+
+/** Helper: escape HTML for safe innerHTML */
+function escHtml(s) {
+  if (typeof s !== "string") return "";
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function escAttr(s) {
+  if (typeof s !== "string") return "";
+  return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// ── External Bug Bounty Tool Wrappers ────────────────────────────────
+// These shell out to common reconnaissance tools (subfinder, httpx, ffuf, nuclei, katana, gau)
+// when they are available on PATH. All targets must be scope-checked first.
+
+const BB_TOOLS = {
+  subfinder: { cmd: "subfinder", desc: "Passive subdomain discovery" },
+  httpx: { cmd: "httpx", desc: "HTTP probe & tech detection" },
+  ffuf: { cmd: "ffuf", desc: "Web fuzzing (dir/file/param)" },
+  nuclei: { cmd: "nuclei", desc: "Template-based vulnerability scanner" },
+  katana: { cmd: "katana", desc: "URL crawler & discover" },
+  gau: { cmd: "gau", desc: "GetAllUrls — URL history" },
+  waybackurls: { cmd: "waybackurls", desc: "Wayback Machine URL dump" },
+  nmap: { cmd: "nmap", desc: "Port scanner" },
+  sqlmap: { cmd: "sqlmap", desc: "SQL injection automation" },
+};
+
+window.bbCheckTools = async () => {
+  const container = document.getElementById("bbToolsStatus");
+  if (!container) return;
+  container.innerHTML = "Checking external tools…";
+  const results = [];
+  for (const [key, info] of Object.entries(BB_TOOLS)) {
+    try {
+      const r = await fetch("/api/cyber/lab/bugbounty/tools/check", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tool: key }),
+      });
+      const d = await r.json();
+      results.push({ key, name: info.cmd, desc: info.desc, found: d.found, path: d.path || "" });
+    } catch {
+      results.push({ key, name: info.cmd, desc: info.desc, found: false, path: "" });
+    }
+  }
+  let html = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:5px;margin-top:6px">';
+  for (const r of results) {
+    const color = r.found ? "var(--green)" : "var(--text-3)";
+    html += '<div class="card" style="padding:8px;display:flex;align-items:center;gap:6px;font-size:10.5px">' +
+      '<span style="color:' + color + ';font-weight:600">' + (r.found ? "✓" : "✕") + '</span>' +
+      '<span>' + r.name + '</span>' +
+      '<span style="color:var(--text-3);font-size:9px">' + r.desc + '</span>' +
+      '</div>';
+  }
+  html += "</div>";
+  container.innerHTML = html;
+};
+
+window.bbRunTool = async (toolKey) => {
+  const domain = document.getElementById("bbToolDomain")?.value?.trim();
+  if (!domain) { alert("Enter a target domain first"); return; }
+  const out = document.getElementById("bbToolOut");
+  if (out) { out.style.display = "block"; out.textContent = "Running " + toolKey + " on " + domain + "…"; }
+  try {
+    const r = await fetch("/api/cyber/lab/bugbounty/tools/run", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tool: toolKey, target: domain }),
+    });
+    const d = await r.json();
+    if (out) {
+      if (d.ok) {
+        out.textContent = d.output || "(no output)";
+      } else {
+        out.textContent = "Error: " + (d.error || "Tool failed");
+      }
+    }
+  } catch (e) {
+    if (out) out.textContent = "Run failed: " + e.message;
+  }
 };
 
 </script>

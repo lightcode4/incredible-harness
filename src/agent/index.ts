@@ -393,6 +393,24 @@ export {
   createNotebookTools,
 } from "./tools/notebook.ts";
 export {
+  createCyberOpsTools,
+  type CyberOpsAction,
+  type CyberOpsToolArgs,
+} from "./cyber-ops.ts";
+export {
+  runQaFarm,
+  probeQaEnv,
+  qaFarmVersion,
+} from "./qa-farm.ts";
+export {
+  parseScanTarget,
+  runParallelScan,
+  runParallelScanMany,
+  type PortScanOptions,
+  type PortScanResult,
+  type ScanTarget,
+} from "./port-scan.ts";
+export {
   runPostEditDiagnostics,
   findSymbolLocations,
   codeIntelTool,

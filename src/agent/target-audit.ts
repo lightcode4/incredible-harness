@@ -22,6 +22,10 @@ export interface RedactedRequestSnapshot {
   bodyPreview: string;
   bodyBytes: number;
   bodyHash: string;
+  /** Engagement the authorized host belongs to — ties this exchange to the scope decision that permitted it. */
+  engagementId?: string;
+  /** id of the scope audit event that authorized this request. */
+  scopeDecisionId?: string;
 }
 
 export interface EndpointProbeRow {
@@ -298,7 +302,7 @@ export async function executeTargetRequest(input: {
   fetchImpl?: typeof fetch;
 }): Promise<RedactedRequestSnapshot> {
   const scope = new SecurityScopeStore(input.workspaceDir);
-  const check = await scope.isUrlAllowed(input.url);
+  const check = await scope.isUrlAllowed(input.url, { action: "target_request" });
   if (!check.allowed) {
     throw new Error(check.reason || "Target URL is outside the authorized scope allowlist.");
   }
@@ -350,6 +354,8 @@ export async function executeTargetRequest(input: {
     bodyPreview: redactBodyText(rawText, 1800),
     bodyBytes,
     bodyHash,
+    engagementId: check.engagementId,
+    scopeDecisionId: check.decisionId,
   };
 }
 

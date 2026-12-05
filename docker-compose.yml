@@ -1,0 +1,149 @@
+# infinite-harness-lightcode4 — Omni-Harness Docker Services
+# Spin up: docker compose up -d
+# Tear down: docker compose down
+# Volumes persist under ./docker-data/
+
+version: "3.9"
+
+networks:
+  harness-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.22.0.0/24
+
+services:
+  # ── Portainer: Container Management UI ──────────────────────────
+  portainer:
+    image: portainer/portainer-ce:latest
+    container_name: harness-portainer
+    restart: unless-stopped
+    networks:
+      - harness-net
+    ports:
+      - "9000:9000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./docker-data/portainer:/data
+
+  # ── SpiderFoot: OSINT / Reconnaissance ─────────────────────────
+  spiderfoot:
+    image: ghcr.io/smicallef/spiderfoot:latest
+    container_name: harness-spiderfoot
+    restart: unless-stopped
+    networks:
+      - harness-net
+    ports:
+      - "5001:5001"
+    volumes:
+      - ./docker-data/spiderfoot:/home/spiderfoot/.spiderfoot
+    environment:
+      - SPIDERFOOT_DEBUG=false
+
+  # ── GoPhish: Phishing Campaign Manager ─────────────────────────
+  gophish:
+    image: ghcr.io/gophish/gophish:latest
+    container_name: harness-gophish
+    restart: unless-stopped
+    networks:
+      - harness-net
+    ports:
+      - "3333:3333"   # Admin UI
+      - "8080:80"     # Phishing landing (HTTPS)
+      - "8443:443"    # Phishing landing (HTTP)
+    volumes:
+      - ./docker-data/gophish:/data
+    environment:
+      - GOPHISH_ADMIN_LISTEN=0.0.0.0:3333
+      - GOPHISH_PHISHING_LISTEN=0.0.0.0:8080
+
+  # ── Wazuh: SIEM / Log Monitoring (Blue Team) ──────────────────
+  wazuh-indexer:
+    image: wazuh/wazuh-indexer:latest
+    container_name: harness-wazuh-indexer
+    restart: unless-stopped
+    networks:
+      - harness-net
+    ports:
+      - "9200:9200"
+    environment:
+      - "OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - ./docker-data/wazuh-indexer:/var/lib/elasticsearch
+
+  wazuh-manager:
+    image: wazuh/wazuh-manager:latest
+    container_name: harness-wazuh-manager
+    restart: unless-stopped
+    networks:
+      - harness-net
+    ports:
+      - "1514:1514"
+      - "1515:1515"
+      - "55000:55000"
+    depends_on:
+      - wazuh-indexer
+    volumes:
+      - ./docker-data/wazuh-manager:/var/ossec/data
+
+  wazuh-dashboard:
+    image: wazuh/wazuh-dashboard:latest
+    container_name: harness-wazuh-dashboard
+    restart: unless-stopped
+    networks:
+      - harness-net
+    ports:
+      - "5601:5601"
+    depends_on:
+      - wazuh-manager
+
+  # ── Pi-hole: DNS Sinkhole / Telemetry Blocker ─────────────────
+  pihole:
+    image: pihole/pihole:latest
+    container_name: harness-pihole
+    restart: unless-stopped
+    networks:
+      - harness-net
+    ports:
+      - "8053:80/tcp"
+      - "53:53/tcp"
+      - "53:53/udp"
+    environment:
+      TZ: "America/New_York"
+      WEBPASSWORD: "harness-admin"
+      PIHOLE_DNS_: "9.9.9.9;1.1.1.1"
+    volumes:
+      - ./docker-data/pihole:/etc/pihole
+
+  # ── n8n: Workflow Automation ──────────────────────────────────
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: harness-n8n
+    restart: unless-stopped
+    networks:
+      - harness-net
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=false
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:5678/
+    volumes:
+      - ./docker-data/n8n:/home/node/.n8n
+
+  # ── T-Pot: Multi-Honeypot Platform ─────────────────────────────
+  # NOTE: Requires docker socket access — run with privileged mode
+  # t-pot:
+  #   image: dtagdevsec/tpot:latest
+  #   container_name: harness-tpot
+  #   restart: unless-stopped
+  #   network_mode: "host"
+  #   privileged: true
+  #   volumes:
+  #     - ./docker-data/tpot:/data

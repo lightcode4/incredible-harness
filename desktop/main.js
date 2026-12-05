@@ -7,6 +7,7 @@
 
 const { app, BrowserWindow, shell, dialog } = require("electron");
 const { spawn } = require("node:child_process");
+const net = require("node:net");
 const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -101,8 +102,56 @@ function startEngine(port) {
   });
 }
 
-function pickPort() {
+// The window loads http://127.0.0.1:<port>, and the browser scopes localStorage
+// (themes, settings, mascot, etc.) per origin — which includes the port. A random
+// port every launch meant a fresh, empty localStorage each time, so after a
+// force-close (which kills the engine) the user's themes/settings/mascot appeared
+// to "reset". We persist the chosen port and reuse it so the origin stays stable,
+// only picking a new one if the saved port is genuinely in use.
+const PORT_FILE = path.join(logDir(), "port");
+
+function randomPort() {
   return 4300 + Math.floor(Math.random() * 400);
+}
+
+function readSavedPort() {
+  try {
+    const n = parseInt(fs.readFileSync(PORT_FILE, "utf8").trim(), 10);
+    if (Number.isInteger(n) && n >= 1024 && n <= 65535) return n;
+  } catch {}
+  return null;
+}
+
+function savePort(p) {
+  try {
+    fs.writeFileSync(PORT_FILE, String(p));
+  } catch {}
+}
+
+function isPortFree(port) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once("error", () => resolve(false));
+    srv.once("listening", () => srv.close(() => resolve(true)));
+    srv.listen(port, "127.0.0.1");
+  });
+}
+
+// Prefer the previously-used port so localStorage persists across launches; fall
+// back to a fresh free port (and remember it) only if the saved one is taken.
+async function pickPort() {
+  const saved = readSavedPort();
+  if (saved && (await isPortFree(saved))) return saved;
+  for (let i = 0; i < 80; i++) {
+    const cand = randomPort();
+    if (await isPortFree(cand)) {
+      savePort(cand);
+      return cand;
+    }
+  }
+  const fallback = randomPort();
+  savePort(fallback);
+  return fallback;
 }
 
 async function createWindow() {
@@ -132,7 +181,7 @@ async function createWindow() {
   });
 
   try {
-    const port = pickPort();
+    const port = await pickPort();
     const url = await startEngine(port);
     log(`loading ${url}`);
     await mainWindow.loadURL(url);

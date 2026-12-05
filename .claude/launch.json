@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dashboard",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "src/cli.ts", "ui", "--port", "4310"],
+      "port": 4310
+    }
+  ]
+}

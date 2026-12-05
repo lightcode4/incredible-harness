@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { PermissionEngine } from "./permissions.ts";
@@ -512,60 +512,352 @@ export class SecurityBaselineStore {
   }
 }
 
+/**
+ * One authorization record in the scope manifest: a host the operator has
+ * explicitly put in scope, with the metadata that makes the authorization
+ * auditable — who put it there, when, under which engagement, when it lapses,
+ * and how much traffic it may receive.
+ */
+export interface ScopeAuthorizationEntry {
+  /** Lowercased hostname only — no scheme, port, or path. */
+  host: string;
+  /** Epoch ms the authorization was recorded. */
+  authorizedAt: number;
+  /** Free-form operator identity. Never auto-populated with personal data. */
+  authorizedBy?: string;
+  /** Human note: why this host is in scope / the engagement it belongs to. */
+  note?: string;
+  /** Engagement or lab identifier this host is authorized under. */
+  engagementId?: string;
+  /** Epoch ms after which the authorization is void (null = no expiry). */
+  expiresAt?: number | null;
+  /** Rate budget: max allowed requests to this host per rolling hour. */
+  maxRequestsPerHour?: number;
+}
+
+export interface ScopeManifest {
+  version: number;
+  entries: ScopeAuthorizationEntry[];
+}
+
+export type ScopeDecision =
+  | "allow"
+  | "deny_invalid"
+  | "deny_protocol"
+  | "deny_scope"
+  | "deny_expired"
+  | "deny_rate";
+
+/** One append-only audit record: a single allow/deny decision. */
+export interface ScopeAuditEvent {
+  id: string;
+  ts: number;
+  url: string;
+  host?: string;
+  allowed: boolean;
+  decision: ScopeDecision;
+  reason?: string;
+  /** What asked for the check, e.g. "target_request", "endpoint_inventory". */
+  action?: string;
+  /** Engagement the host belongs to, when the decision was an allow. */
+  engagementId?: string;
+}
+
+export interface ScopeCheckResult {
+  allowed: boolean;
+  host?: string;
+  reason?: string;
+  decision: ScopeDecision;
+  engagementId?: string;
+  /** id of the audit event written for this decision. */
+  decisionId: string;
+}
+
+const DEFAULT_SCOPE_HOSTS = ["127.0.0.1", "localhost", "::1"];
+const DEFAULT_MAX_REQUESTS_PER_HOUR = 600;
+const SCOPE_RATE_WINDOW_MS = 60 * 60 * 1000;
+/** Audit log is rotated one generation past this size to bound growth. */
+const SCOPE_AUDIT_MAX_BYTES = 1_000_000;
+
+function normalizeScopeHost(raw: string): string {
+  let host = String(raw)
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/.*$/, "");
+  // Bracketed IPv6, with or without a port: "[::1]" / "[::1]:8080" → "::1".
+  const bracketed = host.match(/^\[([^\]]+)\](?::\d+)?$/);
+  if (bracketed) return bracketed[1];
+  // Bare IPv6 (2+ colons): never strip a trailing ":port", or "::1" would lose
+  // its final group and collapse to ":". Leave the address intact.
+  if ((host.match(/:/g) || []).length >= 2) return host;
+  // Hostname / IPv4: strip an optional ":port" suffix.
+  return host.replace(/:\d+$/, "");
+}
+
+/**
+ * The authorization gate for every outbound request the lab makes. It is the
+ * precondition the request recorder writes behind: nothing is sent, and no
+ * exchange is recorded, unless a decision here allowed it — and every decision,
+ * allow or deny, is appended to a tamper-evident JSONL audit trail.
+ *
+ * On disk under `.harness/`:
+ *   - `security-scope.json`       the authorization manifest (v2 entries)
+ *   - `security-scope-audit.jsonl` append-only decision log
+ *
+ * The legacy v1 `{ allowedHosts: string[] }` shape is migrated transparently on
+ * read, and `load()` / `save(string[])` keep their old shapes so existing
+ * callers and the `/api/security/scope` endpoint are unaffected.
+ */
 export class SecurityScopeStore {
   private readonly filePath: string;
+  private readonly auditPath: string;
 
   constructor(workspaceDir: string) {
-    this.filePath = path.join(path.resolve(workspaceDir), ".harness", "security-scope.json");
+    const base = path.join(path.resolve(workspaceDir), ".harness");
+    this.filePath = path.join(base, "security-scope.json");
+    this.auditPath = path.join(base, "security-scope-audit.jsonl");
   }
 
-  async load(): Promise<{ allowedHosts: string[] }> {
+  private defaultEntry(host: string): ScopeAuthorizationEntry {
+    return {
+      host,
+      authorizedAt: Date.now(),
+      note: "Default local lab host.",
+      engagementId: "local-lab",
+      expiresAt: null,
+      maxRequestsPerHour: DEFAULT_MAX_REQUESTS_PER_HOUR,
+    };
+  }
+
+  private defaultEntries(): ScopeAuthorizationEntry[] {
+    return DEFAULT_SCOPE_HOSTS.map((h) => this.defaultEntry(h));
+  }
+
+  private normalizeEntry(e: Partial<ScopeAuthorizationEntry> | undefined): ScopeAuthorizationEntry | null {
+    const host = normalizeScopeHost(String(e?.host ?? ""));
+    if (!host) return null;
+    return {
+      host,
+      authorizedAt: typeof e?.authorizedAt === "number" ? e!.authorizedAt : Date.now(),
+      authorizedBy: typeof e?.authorizedBy === "string" && e.authorizedBy.trim() ? e.authorizedBy.trim() : undefined,
+      note: typeof e?.note === "string" && e.note.trim() ? e.note.trim() : undefined,
+      engagementId: typeof e?.engagementId === "string" && e.engagementId.trim() ? e.engagementId.trim() : undefined,
+      expiresAt: typeof e?.expiresAt === "number" ? e!.expiresAt : null,
+      maxRequestsPerHour:
+        typeof e?.maxRequestsPerHour === "number" && e.maxRequestsPerHour > 0
+          ? Math.floor(e.maxRequestsPerHour)
+          : DEFAULT_MAX_REQUESTS_PER_HOUR,
+    };
+  }
+
+  /** Read the full manifest, migrating the legacy `{ allowedHosts }` shape. */
+  async loadManifest(): Promise<ScopeManifest> {
     try {
       const raw = await readFile(this.filePath, "utf8");
-      const parsed = JSON.parse(raw) as { allowedHosts?: string[] };
-      const hosts = Array.isArray(parsed.allowedHosts)
-        ? parsed.allowedHosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean)
-        : [];
-      return { allowedHosts: hosts.length ? hosts : ["127.0.0.1", "localhost", "::1"] };
+      const parsed = JSON.parse(raw) as Partial<ScopeManifest> & { allowedHosts?: string[] };
+      if (Array.isArray(parsed.entries)) {
+        const entries = parsed.entries
+          .map((e) => this.normalizeEntry(e))
+          .filter((e): e is ScopeAuthorizationEntry => e !== null);
+        return { version: 2, entries: entries.length ? entries : this.defaultEntries() };
+      }
+      if (Array.isArray(parsed.allowedHosts)) {
+        const hosts = parsed.allowedHosts.map(normalizeScopeHost).filter(Boolean);
+        const seed = hosts.length ? hosts : DEFAULT_SCOPE_HOSTS;
+        return { version: 2, entries: seed.map((h) => this.defaultEntry(h)) };
+      }
+      return { version: 2, entries: this.defaultEntries() };
     } catch {
-      return { allowedHosts: ["127.0.0.1", "localhost", "::1"] };
+      return { version: 2, entries: this.defaultEntries() };
     }
   }
 
-  async save(allowedHosts: string[]): Promise<{ allowedHosts: string[] }> {
-    const clean = Array.from(
-      new Set(
-        allowedHosts
-          .map((h) => h.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, ""))
-          .filter(Boolean),
-      ),
-    );
-    const finalHosts = clean.length ? clean : ["127.0.0.1", "localhost", "::1"];
-    await mkdir(path.dirname(this.filePath), { recursive: true });
-    await writeFile(this.filePath, JSON.stringify({ allowedHosts: finalHosts }, null, 2), "utf8");
-    return { allowedHosts: finalHosts };
+  /**
+   * Back-compat view used by existing callers and the GET endpoint.
+   * `allowedHosts` lists only currently-valid (non-expired) hosts, so gates
+   * that read nothing but `allowedHosts` still honor expiry.
+   */
+  async load(): Promise<{ allowedHosts: string[]; entries: ScopeAuthorizationEntry[]; version: number }> {
+    const manifest = await this.loadManifest();
+    const now = Date.now();
+    const allowedHosts = manifest.entries
+      .filter((e) => e.expiresAt == null || e.expiresAt > now)
+      .map((e) => e.host);
+    return { allowedHosts, entries: manifest.entries, version: manifest.version };
   }
 
-  async isUrlAllowed(rawUrl: string): Promise<{ allowed: boolean; host?: string; reason?: string }> {
+  private async writeManifest(manifest: ScopeManifest): Promise<void> {
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, JSON.stringify(manifest, null, 2), "utf8");
+  }
+
+  /** Back-compat: set scope from a bare host list, preserving existing metadata. */
+  async save(allowedHosts: string[]): Promise<{ allowedHosts: string[]; entries: ScopeAuthorizationEntry[] }> {
+    const existing = await this.loadManifest();
+    const byHost = new Map(existing.entries.map((e) => [e.host, e]));
+    const clean = Array.from(new Set(allowedHosts.map(normalizeScopeHost).filter(Boolean)));
+    const hosts = clean.length ? clean : DEFAULT_SCOPE_HOSTS;
+    const entries = hosts.map((h) => byHost.get(h) ?? this.defaultEntry(h));
+    await this.writeManifest({ version: 2, entries });
+    return { allowedHosts: hosts, entries };
+  }
+
+  /** Add or update one authorization record with full metadata. */
+  async authorize(input: Partial<ScopeAuthorizationEntry> & { host: string }): Promise<ScopeAuthorizationEntry> {
+    const host = normalizeScopeHost(input.host);
+    if (!host) throw new Error("A hostname is required to authorize scope.");
+    const manifest = await this.loadManifest();
+    const existing = manifest.entries.find((e) => e.host === host);
+    const entry: ScopeAuthorizationEntry = {
+      host,
+      authorizedAt: Date.now(),
+      authorizedBy: input.authorizedBy?.trim() || existing?.authorizedBy,
+      note: input.note?.trim() || existing?.note,
+      engagementId: input.engagementId?.trim() || existing?.engagementId || "local-lab",
+      expiresAt: input.expiresAt === undefined ? existing?.expiresAt ?? null : input.expiresAt,
+      maxRequestsPerHour:
+        input.maxRequestsPerHour && input.maxRequestsPerHour > 0
+          ? Math.floor(input.maxRequestsPerHour)
+          : existing?.maxRequestsPerHour ?? DEFAULT_MAX_REQUESTS_PER_HOUR,
+    };
+    manifest.entries = [entry, ...manifest.entries.filter((e) => e.host !== host)];
+    await this.writeManifest(manifest);
+    return entry;
+  }
+
+  /** Remove a host from scope. Returns whether anything was removed. */
+  async revoke(host: string): Promise<{ removed: boolean }> {
+    const h = normalizeScopeHost(host);
+    const manifest = await this.loadManifest();
+    const before = manifest.entries.length;
+    manifest.entries = manifest.entries.filter((e) => e.host !== h);
+    if (manifest.entries.length === before) return { removed: false };
+    await this.writeManifest(manifest);
+    return { removed: true };
+  }
+
+  /**
+   * The gate. Validates the URL, enforces scope/expiry/rate budget, and appends
+   * an audit event for the decision before returning. Callers await this, so by
+   * the time it returns the decision is durably logged — which also makes the
+   * rate budget deterministic across sequential checks.
+   */
+  async isUrlAllowed(rawUrl: string, context: { action?: string } = {}): Promise<ScopeCheckResult> {
     let parsed: URL;
     try {
       parsed = new URL(rawUrl);
     } catch {
-      return { allowed: false, reason: "Invalid URL format." };
+      return this.record(rawUrl, context, "deny_invalid", { reason: "Invalid URL format." });
     }
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return { allowed: false, reason: `Disallowed protocol "${parsed.protocol}" — only http/https lab URLs allowed.` };
+      return this.record(rawUrl, context, "deny_protocol", {
+        reason: `Disallowed protocol "${parsed.protocol}" — only http/https lab URLs allowed.`,
+      });
     }
-    const host = parsed.hostname.toLowerCase();
-    const { allowedHosts } = await this.load();
-    if (!allowedHosts.includes(host)) {
-      return {
-        allowed: false,
+    const host = normalizeScopeHost(parsed.hostname);
+    const manifest = await this.loadManifest();
+    const entry = manifest.entries.find((e) => e.host === host);
+    if (!entry) {
+      const hosts = manifest.entries.map((e) => e.host).join(", ");
+      return this.record(rawUrl, context, "deny_scope", {
         host,
-        reason: `Host "${host}" is outside your authorized scope allowlist (${allowedHosts.join(", ")}).`,
-      };
+        reason: `Host "${host}" is outside your authorized scope allowlist (${hosts}).`,
+      });
     }
-    return { allowed: true, host };
+    const now = Date.now();
+    if (entry.expiresAt != null && now > entry.expiresAt) {
+      return this.record(rawUrl, context, "deny_expired", {
+        host,
+        engagementId: entry.engagementId,
+        reason: `Authorization for "${host}" expired on ${new Date(entry.expiresAt).toISOString()}. Re-authorize to continue.`,
+      });
+    }
+    const budget = entry.maxRequestsPerHour ?? DEFAULT_MAX_REQUESTS_PER_HOUR;
+    const used = await this.recentAllowedCount(host, SCOPE_RATE_WINDOW_MS);
+    if (used >= budget) {
+      return this.record(rawUrl, context, "deny_rate", {
+        host,
+        engagementId: entry.engagementId,
+        reason: `Rate budget exhausted for "${host}": ${used}/${budget} allowed requests in the last hour.`,
+      });
+    }
+    return this.record(rawUrl, context, "allow", { host, engagementId: entry.engagementId });
+  }
+
+  private async record(
+    rawUrl: string,
+    context: { action?: string },
+    decision: ScopeDecision,
+    extra: { host?: string; reason?: string; engagementId?: string },
+  ): Promise<ScopeCheckResult> {
+    const decisionId = `dec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    const allowed = decision === "allow";
+    await this.appendAudit({
+      id: decisionId,
+      ts: Date.now(),
+      url: rawUrl,
+      host: extra.host,
+      allowed,
+      decision,
+      reason: extra.reason,
+      action: context.action,
+      engagementId: allowed ? extra.engagementId : undefined,
+    });
+    return { allowed, host: extra.host, reason: extra.reason, decision, engagementId: extra.engagementId, decisionId };
+  }
+
+  private async appendAudit(evt: ScopeAuditEvent): Promise<void> {
+    try {
+      await mkdir(path.dirname(this.auditPath), { recursive: true });
+      // Best-effort single-generation rotation to bound the log's growth.
+      try {
+        const st = await stat(this.auditPath);
+        if (st.size > SCOPE_AUDIT_MAX_BYTES) {
+          const old = await readFile(this.auditPath, "utf8");
+          await writeFile(this.auditPath + ".1", old, "utf8");
+          await writeFile(this.auditPath, "", "utf8");
+        }
+      } catch {
+        /* no log yet — nothing to rotate */
+      }
+      await appendFile(this.auditPath, JSON.stringify(evt) + "\n", "utf8");
+    } catch {
+      // Audit logging is best-effort: a logging failure must never flip a
+      // decision or break a probe. The allowlist remains the hard gate.
+    }
+  }
+
+  /** Read the decision log, newest first. */
+  async readAudit(opts: { host?: string; sinceMs?: number; limit?: number } = {}): Promise<ScopeAuditEvent[]> {
+    let raw = "";
+    try {
+      raw = await readFile(this.auditPath, "utf8");
+    } catch {
+      return [];
+    }
+    const host = opts.host ? normalizeScopeHost(opts.host) : undefined;
+    const minTs = opts.sinceMs ? Date.now() - opts.sinceMs : 0;
+    const events: ScopeAuditEvent[] = [];
+    for (const line of raw.split("\n")) {
+      const t = line.trim();
+      if (!t) continue;
+      try {
+        const e = JSON.parse(t) as ScopeAuditEvent;
+        if (host && e.host !== host) continue;
+        if (e.ts < minTs) continue;
+        events.push(e);
+      } catch {
+        /* skip a malformed line rather than fail the whole read */
+      }
+    }
+    events.reverse();
+    return opts.limit ? events.slice(0, opts.limit) : events;
+  }
+
+  private async recentAllowedCount(host: string, windowMs: number): Promise<number> {
+    const events = await this.readAudit({ host, sinceMs: windowMs });
+    return events.filter((e) => e.allowed).length;
   }
 }
 
