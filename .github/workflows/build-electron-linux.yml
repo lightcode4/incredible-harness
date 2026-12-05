@@ -31,9 +31,17 @@ jobs:
         working-directory: desktop
         run: npm ci
 
+      # On a v* tag, rewrite both package.json versions from the tag so the
+      # AppImage name and app metadata match the release (no manual bump).
+      - name: Set version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: node desktop/scripts/set-version.mjs
+
       # prepare-engine (--platform=linux) cross-compiles the Bun engine to a
       # linux-x64 binary and stages resources, then electron-builder --linux
-      # packages the AppImage and .deb natively on the Ubuntu runner.
+      # packages the AppImage natively on the Ubuntu runner.
       - name: Build Electron Linux installers
         working-directory: desktop
         run: npm run dist:linux

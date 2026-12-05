@@ -31,6 +31,14 @@ jobs:
         working-directory: desktop
         run: npm ci
 
+      # On a v* tag, rewrite both package.json versions from the tag so the
+      # installer name and app metadata match the release (no manual bump).
+      - name: Set version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: node desktop/scripts/set-version.mjs
+
       # prepare-engine (--platform=win) cross-compiles the Bun engine to a
       # Windows exe and stages resources, then electron-builder --win packages
       # the NSIS installer natively on the Windows runner (no wine required).

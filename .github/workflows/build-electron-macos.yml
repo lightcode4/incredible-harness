@@ -40,6 +40,14 @@ jobs:
         working-directory: desktop
         run: npm ci
 
+      # On a v* tag, rewrite both package.json versions from the tag so the
+      # .dmg name and app metadata match the release (no manual bump).
+      - name: Set version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: node desktop/scripts/set-version.mjs
+
       # prepare-engine compiles the Bun engine for the runner's arch and
       # electron-builder --mac packages the matching .dmg (arm64 or x64).
       - name: Build Electron macOS app
