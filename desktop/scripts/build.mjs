@@ -13,11 +13,12 @@ const ENGINE_DIR = path.join(DESKTOP, "engine");
 const RES_DIR = path.join(DESKTOP, "engine-resources");
 
 const arg = (process.argv.find((a) => a.startsWith("--platform=")) || "--platform=current").split("=")[1];
-const platform = arg === "mac" ? "mac" : arg === "win" ? "win" : "current";
+const platform = arg === "mac" ? "mac" : arg === "win" ? "win" : arg === "linux" ? "linux" : "current";
 
 function bunTarget() {
   if (platform === "win") return "bun-windows-x64";
   if (platform === "mac") return process.arch === "arm64" ? "bun-darwin-arm64" : "bun-darwin-x64";
+  if (platform === "linux") return "bun-linux-x64";
   return null; // current host
 }
 

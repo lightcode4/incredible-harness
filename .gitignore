@@ -57,3 +57,6 @@ __pycache__/
 # Stray generated output / assets
 brag-output/
 kovak-photo.jpg
+
+# Downloaded CI build artifacts (installers)
+dist-downloads/

@@ -10,6 +10,7 @@
     "start": "npm run prepare-engine -- --platform=current && electron .",
     "dist:mac": "npm run prepare-engine -- --platform=mac && electron-builder --mac",
     "dist:win": "npm run prepare-engine -- --platform=win && electron-builder --win",
+    "dist:linux": "npm run prepare-engine -- --platform=linux && electron-builder --linux",
     "dist": "npm run dist:mac && npm run dist:win"
   },
   "devDependencies": {
@@ -51,9 +52,10 @@
       "uninstallerIcon": "build/icon.ico"
     },
     "linux": {
-      "target": ["AppImage"],
+      "target": ["AppImage", "deb"],
       "icon": "build/icon.png",
-      "category": "Development"
+      "category": "Development",
+      "artifactName": "LightCode4-${version}-${arch}.${ext}"
     }
   }
 }
