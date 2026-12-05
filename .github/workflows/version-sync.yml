@@ -1,0 +1,51 @@
+name: Sync package version from tag
+
+# Keeps the committed package.json versions in lockstep with release tags.
+# The Electron build workflows already rewrite the version on the runner so
+# artifacts are named correctly; this workflow writes that same version back
+# into the repo so the committed source matches the tag too (no manual bump).
+#
+# Runs as a single job (the build workflows run a 4-way matrix, which would
+# race on the push). On the dev-branch commit it tags [skip ci] so the build
+# workflows don't re-run for a version-only change.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: version-sync-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  sync-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Rewrite package.json versions from tag
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: node desktop/scripts/set-version.mjs
+
+      - name: Commit and push if changed
+        run: |
+          if git diff --quiet -- package.json desktop/package.json; then
+            echo "Versions already match ${GITHUB_REF_NAME}; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json desktop/package.json
+          git commit -m "chore: sync version to ${GITHUB_REF_NAME} [skip ci]"
+          git push origin HEAD:dev
