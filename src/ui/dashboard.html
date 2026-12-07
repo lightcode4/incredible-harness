@@ -7567,11 +7567,19 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <div style="font-size:11px;color:var(--text-3)">Target local <em>or</em> a remote host over SSH — e.g. a gaming PC / RTX 4090 for GPU hashcrack, or a Linux box for the monitor-mode wireless suite. Each host's capability matrix is probed live.</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="envListQuick()" title="List configured environments without probing capabilities">&#x1f4cb; List</button>
                   <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="envRefresh()">&#x21bb; Probe All</button>
                 </div>
               </div>
               <div id="envList" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;font-size:10.5px"></div>
               <div id="envMatrix" style="display:none"></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;padding-top:8px;border-top:1px solid var(--border)">
+                <strong style="font-size:10.5px;color:var(--text-3)">&#x1f511; GPU Hashcrack</strong>
+                <input class="inp mono" id="envHashFile" placeholder="hash file path" style="flex:1;min-width:140px;padding:4px 8px;font-size:10.5px" />
+                <input class="inp mono" id="envWordlist" placeholder="wordlist path" style="flex:1;min-width:140px;padding:4px 8px;font-size:10.5px" />
+                <input class="inp mono" id="envHashEnv" placeholder="env id (opt)" style="width:90px;padding:4px 8px;font-size:10.5px" />
+                <button type="button" class="btn" style="font-size:10.5px;padding:4px 9px" onclick="envHashcrack()" title="Runs hashcat on the selected environment. Requires offensive mode ON.">Crack</button>
+              </div>
               <pre id="envOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:320px;overflow:auto;white-space:pre-wrap"></pre>
             </div>
             <!-- QA Farm: fixture-driven Android UI test suite -->
@@ -26576,6 +26584,43 @@ window.envRefresh = async () => {
     }
     envShow(JSON.stringify(envs, null, 2));
   } catch (e) { envShow("Probe failed: " + e.message, true); }
+};
+
+window.envListQuick = async () => {
+  const list = document.getElementById("envList");
+  envShow("Listing environments…");
+  try {
+    const d = await (await fetch("/api/cyber/env/list")).json();
+    const envs = d.environments || [];
+    if (list) {
+      list.innerHTML = envs.map(e =>
+        '<span class="card" style="padding:3px 8px;font-size:10.5px;display:inline-flex;gap:5px;align-items:center">' +
+        '<span>' + escHtml(e.label || e.id) + '</span>' +
+        '<span style="color:var(--text-3);font-size:9px">' + escHtml(e.kind || "local") + '</span>' +
+        (e.host ? '<span style="color:var(--text-3);font-size:9px">' + escHtml(e.host) + '</span>' : '') +
+        '</span>'
+      ).join("");
+    }
+    envShow(JSON.stringify(envs, null, 2));
+  } catch (e) { envShow("List failed: " + e.message, true); }
+};
+
+window.envHashcrack = async () => {
+  const hashFile = (document.getElementById("envHashFile") || {}).value?.trim();
+  const wordlist = (document.getElementById("envWordlist") || {}).value?.trim();
+  const envId = (document.getElementById("envHashEnv") || {}).value?.trim();
+  if (!hashFile || !wordlist) { envShow("Enter both a hash file and a wordlist path.", true); return; }
+  envShow("Running hashcat on " + (envId || "local") + "…");
+  try {
+    const r = await fetch("/api/cyber/env/hashcrack", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hashFile, wordlist, envId: envId || undefined }),
+    });
+    const d = await r.json();
+    if (r.status === 403) { envShow("Blocked: " + (d.error || "offensive mode is off") + "\n\nEnable offensive mode (button in the Cyber Labs header) first.", true); return; }
+    if (!r.ok) { envShow("Hashcrack failed: " + (d.error || r.status), true); return; }
+    envShow(JSON.stringify(d, null, 2));
+  } catch (e) { envShow("Hashcrack failed: " + e.message, true); }
 };
 
 window.envExec = async () => {
