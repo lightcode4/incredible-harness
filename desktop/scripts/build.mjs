@@ -72,11 +72,13 @@ function assembleResources() {
   const ext = path.join(ROOT, "extensions", "chrome-bridge");
   if (existsSync(ext)) cpSync(ext, path.join(RES_DIR, "extensions", "chrome-bridge"), { recursive: true });
 
-  // ffmpeg/ffprobe are optional; copy if a prior installer build left them in release output.
+  // ffmpeg/ffprobe are optional; copy if a prior installer build left matching platform binaries.
   const ffSrc =
     platform === "win"
       ? path.join(ROOT, "release", "LightCode4-win-x64", "resources", "bin")
-      : path.join(ROOT, "release", "LightCode4.app", "Contents", "Resources", "bin");
+      : platform === "linux"
+        ? path.join(ROOT, "release", "LightCode4-linux-x64", "resources", "bin")
+        : path.join(ROOT, "release", "LightCode4.app", "Contents", "Resources", "bin");
   if (existsSync(ffSrc)) {
     cpSync(ffSrc, path.join(RES_DIR, "bin"), { recursive: true });
     console.log("[resources] bundled ffmpeg/ffprobe");

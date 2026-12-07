@@ -3,15 +3,16 @@
   "version": "1.0.0-alpha.7",
   "description": "LightCode4 standalone desktop app (Electron shell around the local engine)",
   "main": "main.js",
-  "author": "LightCode4",
+  "author": "LightCode4 <56872536+lightcode4@users.noreply.github.com>",
+  "homepage": "https://github.com/lightcode4/incredible-harness",
   "license": "MIT",
   "scripts": {
     "prepare-engine": "node scripts/build.mjs",
     "start": "npm run prepare-engine -- --platform=current && electron .",
     "dist:mac": "npm run prepare-engine -- --platform=mac && electron-builder --mac",
-    "dist:win": "npm run prepare-engine -- --platform=win && electron-builder --win",
-    "dist:linux": "npm run prepare-engine -- --platform=linux && electron-builder --linux",
-    "dist": "npm run dist:mac && npm run dist:win"
+    "dist:win": "npm run prepare-engine -- --platform=win && electron-builder --win --x64",
+    "dist:linux": "npm run prepare-engine -- --platform=linux && electron-builder --linux --x64",
+    "dist": "npm run dist:mac && npm run dist:win && npm run dist:linux"
   },
   "devDependencies": {
     "electron": "^33.2.0",
@@ -52,9 +53,10 @@
       "uninstallerIcon": "build/icon.ico"
     },
     "linux": {
-      "target": ["AppImage"],
+      "target": ["AppImage", "deb", "rpm", "pacman", "tar.gz"],
       "icon": "build/icon.png",
       "category": "Development",
+      "maintainer": "LightCode4 <56872536+lightcode4@users.noreply.github.com>",
       "artifactName": "LightCode4-${version}-${arch}.${ext}"
     }
   }
