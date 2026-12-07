@@ -538,6 +538,14 @@ export interface ScopeAuthorizationEntry {
 export interface ScopeManifest {
   version: number;
   entries: ScopeAuthorizationEntry[];
+  /**
+   * Master switch for active/offensive operations (wireless attacks, exploit
+   * execution, password cracking, arbitrary environment exec). Defaults to
+   * false (fail-closed): offensive actions are refused until an operator
+   * explicitly enables it after confirming written authorization for the
+   * target. Persisted here so the setting survives restarts and is auditable.
+   */
+  offensiveMode?: boolean;
 }
 
 export type ScopeDecision =
@@ -546,7 +554,11 @@ export type ScopeDecision =
   | "deny_protocol"
   | "deny_scope"
   | "deny_expired"
-  | "deny_rate";
+  | "deny_rate"
+  // Offensive-mode gate decisions (active/offensive operations):
+  | "allow_offensive"
+  | "deny_offensive_disabled"
+  | "offensive_mode_change";
 
 /** One append-only audit record: a single allow/deny decision. */
 export interface ScopeAuditEvent {
@@ -620,12 +632,76 @@ export class SecurityScopeStore {
     this.auditPath = path.join(base, "security-scope-audit.jsonl");
   }
 
-  public setOffensiveMode(enabled: boolean) {
-    this.offensiveMode = enabled;
+  /**
+   * Read the persisted offensive-mode flag (authoritative, from the manifest)
+   * and refresh the in-memory cache. Fail-closed: any read error → false.
+   */
+  async getOffensiveMode(): Promise<boolean> {
+    const manifest = await this.loadManifest();
+    this.offensiveMode = manifest.offensiveMode === true;
+    return this.offensiveMode;
   }
 
+  /**
+   * Turn offensive mode on/off, persist it to the manifest, refresh the cache,
+   * and append an audit record of the change. Returns the new state.
+   */
+  async setOffensiveMode(enabled: boolean, opts: { by?: string; reason?: string } = {}): Promise<boolean> {
+    const manifest = await this.loadManifest();
+    manifest.offensiveMode = enabled === true;
+    await this.writeManifest(manifest);
+    this.offensiveMode = enabled === true;
+    await this.appendAudit({
+      id: `off_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      ts: Date.now(),
+      url: `offensive-mode://${enabled ? "enable" : "disable"}`,
+      allowed: true,
+      decision: "offensive_mode_change",
+      reason: opts.reason,
+      action: opts.by ? `set-offensive-mode:${opts.by}` : "set-offensive-mode",
+    });
+    return this.offensiveMode;
+  }
+
+  /** Last-known offensive-mode value without hitting disk (call getOffensiveMode first to hydrate). */
   public isOffensiveMode(): boolean {
     return this.offensiveMode;
+  }
+
+  /**
+   * The gate for active/offensive operations. Reads the persisted flag and
+   * audits the decision. When offensive mode is off, every offensive action is
+   * refused (fail-closed) with an actionable reason; when on, the allow is
+   * logged so the engagement has a trail of what was run.
+   */
+  async assertOffensiveAllowed(action: string): Promise<ScopeCheckResult> {
+    const enabled = await this.getOffensiveMode();
+    const decisionId = `dec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    if (!enabled) {
+      const reason =
+        `Offensive action "${action}" refused: offensive mode is OFF. ` +
+        `Enable it only after confirming written authorization for the target ` +
+        `(POST /api/security/offensive-mode {"enabled":true} or \`harness offensive-mode on\`).`;
+      await this.appendAudit({
+        id: decisionId,
+        ts: Date.now(),
+        url: `offensive://${action}`,
+        allowed: false,
+        decision: "deny_offensive_disabled",
+        reason,
+        action,
+      });
+      return { allowed: false, reason, decision: "deny_offensive_disabled", decisionId };
+    }
+    await this.appendAudit({
+      id: decisionId,
+      ts: Date.now(),
+      url: `offensive://${action}`,
+      allowed: true,
+      decision: "allow_offensive",
+      action,
+    });
+    return { allowed: true, decision: "allow_offensive", decisionId };
   }
 
   private defaultEntry(host: string): ScopeAuthorizationEntry {
@@ -665,20 +741,21 @@ export class SecurityScopeStore {
     try {
       const raw = await readFile(this.filePath, "utf8");
       const parsed = JSON.parse(raw) as Partial<ScopeManifest> & { allowedHosts?: string[] };
+      const offensiveMode = parsed.offensiveMode === true;
       if (Array.isArray(parsed.entries)) {
         const entries = parsed.entries
           .map((e) => this.normalizeEntry(e))
           .filter((e): e is ScopeAuthorizationEntry => e !== null);
-        return { version: 2, entries: entries.length ? entries : this.defaultEntries() };
+        return { version: 2, entries: entries.length ? entries : this.defaultEntries(), offensiveMode };
       }
       if (Array.isArray(parsed.allowedHosts)) {
         const hosts = parsed.allowedHosts.map(normalizeScopeHost).filter(Boolean);
         const seed = hosts.length ? hosts : DEFAULT_SCOPE_HOSTS;
-        return { version: 2, entries: seed.map((h) => this.defaultEntry(h)) };
+        return { version: 2, entries: seed.map((h) => this.defaultEntry(h)), offensiveMode };
       }
-      return { version: 2, entries: this.defaultEntries() };
+      return { version: 2, entries: this.defaultEntries(), offensiveMode };
     } catch {
-      return { version: 2, entries: this.defaultEntries() };
+      return { version: 2, entries: this.defaultEntries(), offensiveMode: false };
     }
   }
 
@@ -708,7 +785,7 @@ export class SecurityScopeStore {
     const clean = Array.from(new Set(allowedHosts.map(normalizeScopeHost).filter(Boolean)));
     const hosts = clean.length ? clean : DEFAULT_SCOPE_HOSTS;
     const entries = hosts.map((h) => byHost.get(h) ?? this.defaultEntry(h));
-    await this.writeManifest({ version: 2, entries });
+    await this.writeManifest({ version: 2, entries, offensiveMode: existing.offensiveMode === true });
     return { allowedHosts: hosts, entries };
   }
 

@@ -77,6 +77,7 @@ import {
 import { withTempWorkspace } from "./testing/index.ts";
 import { deployFarm } from "./modules/android.ts";
 import { startDeauth, startEvilTwin, getWirelessStatus } from "./modules/wireless.ts";
+import { SecurityScopeStore } from "./agent/security-suite.ts";
 import { quickRecon, type ReconResult, type PortResult } from "./modules/recon.ts";
 import {
   quickJailbreak,
@@ -861,6 +862,8 @@ async function deauthCmd(positional: string[], flags: CliFlags): Promise<void> {
     process.exitCode = 1;
     return;
   }
+  const gate = await new SecurityScopeStore(flags.workspace).assertOffensiveAllowed("wireless-deauth");
+  if (!gate.allowed) { console.error(gate.reason); process.exitCode = 1; return; }
   const result = await startDeauth({ iface, bssid, count });
   if (flags.json) console.log(JSON.stringify(result, null, 2));
   else console.log(result.ok ? `Deauth started PID ${result.pid} on ${iface} → ${bssid}` : `Failed: ${result.error}`);
@@ -875,9 +878,26 @@ async function evilTwinCmd(positional: string[], flags: CliFlags): Promise<void>
     process.exitCode = 1;
     return;
   }
+  const gate = await new SecurityScopeStore(flags.workspace).assertOffensiveAllowed("wireless-evil-twin");
+  if (!gate.allowed) { console.error(gate.reason); process.exitCode = 1; return; }
   const result = await startEvilTwin({ ssid, iface, channel });
   if (flags.json) console.log(JSON.stringify(result, null, 2));
   else console.log(result.ok ? `Evil Twin "${ssid}" on ${iface} ch${channel}` : `Failed: ${result.error}`);
+}
+
+async function offensiveModeCmd(positional: string[], flags: CliFlags): Promise<void> {
+  const store = new SecurityScopeStore(flags.workspace);
+  const arg = (positional[0] || "status").toLowerCase();
+  if (arg === "on" || arg === "enable" || arg === "off" || arg === "disable") {
+    const enabled = arg === "on" || arg === "enable";
+    await store.setOffensiveMode(enabled, { by: "cli", reason: positional.slice(1).join(" ") || undefined });
+    if (flags.json) console.log(JSON.stringify({ offensiveMode: enabled }, null, 2));
+    else console.log(`Offensive mode ${enabled ? "ENABLED — active/offensive operations are now permitted." : "disabled — offensive operations are blocked."}`);
+    return;
+  }
+  const current = await store.getOffensiveMode();
+  if (flags.json) console.log(JSON.stringify({ offensiveMode: current }, null, 2));
+  else console.log(`Offensive mode is ${current ? "ON" : "OFF"}.  (harness offensive-mode <on|off>)`);
 }
 
 async function reconCmd(domain: string | undefined, flags: CliFlags): Promise<void> {
@@ -1484,6 +1504,10 @@ async function main(): Promise<void> {
       break;
     case "eviltwin":
       await evilTwinCmd(positional, flags);
+      break;
+    case "offensive-mode":
+    case "offensive":
+      await offensiveModeCmd(positional, flags);
       break;
     case "wireless":
       await wirelessStatusCmd(positional, flags);

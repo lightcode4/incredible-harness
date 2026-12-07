@@ -6605,6 +6605,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/cyber/wireless/deauth") {
         const body = await readJsonBody<{ iface: string; bssid: string; clientMac?: string; count?: number }>(req);
         if (!body?.iface || !body?.bssid) { sendJson(res, 400, { error: "Missing 'iface' and 'bssid'" }); return; }
+        {
+          const gate = await new SecurityScopeStore(workspaceDir).assertOffensiveAllowed("wireless-deauth");
+          if (!gate.allowed) { sendJson(res, 403, { error: gate.reason, decision: gate.decision }); return; }
+        }
         try {
           const result = await startDeauth({
             iface: body.iface,
@@ -6622,6 +6626,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/cyber/wireless/evil-twin") {
         const body = await readJsonBody<{ ssid: string; iface?: string; channel?: number }>(req);
         if (!body?.ssid) { sendJson(res, 400, { error: "Missing 'ssid'" }); return; }
+        {
+          const gate = await new SecurityScopeStore(workspaceDir).assertOffensiveAllowed("wireless-evil-twin");
+          if (!gate.allowed) { sendJson(res, 403, { error: gate.reason, decision: gate.decision }); return; }
+        }
         try {
           const result = await startEvilTwin({
             ssid: body.ssid,
@@ -6671,6 +6679,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/cyber/env/exec") {
         const body = await readJsonBody<{ id: string; cmd: string; args?: string[]; timeoutMs?: number }>(req);
         if (!body?.id || !body?.cmd) { sendJson(res, 400, { error: "Missing 'id' and 'cmd'" }); return; }
+        {
+          const gate = await new SecurityScopeStore(workspaceDir).assertOffensiveAllowed(`env-exec:${body.cmd}`);
+          if (!gate.allowed) { sendJson(res, 403, { error: gate.reason, decision: gate.decision }); return; }
+        }
         try {
           const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as any }));
           const specs: EnvironmentSpec[] = config.environments?.length ? config.environments : [{ id: "local", label: "Local (this machine)", kind: "local" }];
@@ -6686,6 +6698,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/cyber/env/hashcrack") {
         const body = await readJsonBody<{ hashFile: string; wordlist: string; extraArgs?: string[]; envId?: string }>(req);
         if (!body?.hashFile || !body?.wordlist) { sendJson(res, 400, { error: "Missing 'hashFile' and 'wordlist'" }); return; }
+        {
+          const gate = await new SecurityScopeStore(workspaceDir).assertOffensiveAllowed("hashcrack");
+          if (!gate.allowed) { sendJson(res, 403, { error: gate.reason, decision: gate.decision }); return; }
+        }
         try {
           const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as any }));
           const specs: EnvironmentSpec[] = config.environments?.length ? config.environments : [{ id: "local", label: "Local (this machine)", kind: "local" }];
@@ -6695,6 +6711,21 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         } catch (err) {
           sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
         }
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/security/offensive-mode") {
+        const scopeStore = new SecurityScopeStore(workspaceDir);
+        sendJson(res, 200, { offensiveMode: await scopeStore.getOffensiveMode() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/offensive-mode") {
+        const body = await readJsonBody<{ enabled?: boolean; reason?: string }>(req);
+        if (typeof body?.enabled !== "boolean") { sendJson(res, 400, { error: "Missing boolean 'enabled'" }); return; }
+        const scopeStore = new SecurityScopeStore(workspaceDir);
+        const offensiveMode = await scopeStore.setOffensiveMode(body.enabled, { by: "dashboard", reason: body.reason });
+        sendJson(res, 200, { offensiveMode });
         return;
       }
 

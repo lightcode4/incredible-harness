@@ -6619,6 +6619,46 @@ export async function runAllTests(filter?: string): Promise<number> {
     });
   });
 
+  describe("Offensive Mode Gate — fail-closed switch for active/offensive ops", () => {
+    test("defaults off, gates offensive actions, persists across stores, survives scope save & is audited", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const store = new SecurityScopeStore(dir);
+
+        // 1. Fail-closed by default
+        expect(await store.getOffensiveMode()).toBe(false);
+        const denied = await store.assertOffensiveAllowed("wireless-evil-twin");
+        expect(denied.allowed).toBe(false);
+        expect(denied.decision).toBe("deny_offensive_disabled");
+        expect(String(denied.reason)).toContain("offensive mode is OFF");
+
+        // 2. Enable → persists to the manifest (a fresh store reads it back)
+        expect(await store.setOffensiveMode(true, { by: "test" })).toBe(true);
+        expect(await store.getOffensiveMode()).toBe(true);
+        const reopened = new SecurityScopeStore(dir);
+        expect(await reopened.getOffensiveMode()).toBe(true);
+
+        // 3. With it on, offensive actions are allowed (and logged)
+        const allowed = await reopened.assertOffensiveAllowed("wireless-evil-twin");
+        expect(allowed.allowed).toBe(true);
+        expect(allowed.decision).toBe("allow_offensive");
+
+        // 4. A back-compat scope save() must NOT clobber offensiveMode
+        await reopened.save(["example.com"]);
+        expect(await reopened.getOffensiveMode()).toBe(true);
+
+        // 5. Disable → gate closes again
+        expect(await reopened.setOffensiveMode(false)).toBe(false);
+        expect((await reopened.assertOffensiveAllowed("hashcrack")).allowed).toBe(false);
+
+        // 6. Every change & decision is on the tamper-evident audit trail
+        const audit = await reopened.readAudit({ limit: 50 });
+        expect(audit.some((e) => e.decision === "offensive_mode_change")).toBe(true);
+        expect(audit.some((e) => e.decision === "deny_offensive_disabled")).toBe(true);
+        expect(audit.some((e) => e.decision === "allow_offensive")).toBe(true);
+      });
+    });
+  });
+
   const summary = await th.run({ filter });
   return summary.failed;
 }
