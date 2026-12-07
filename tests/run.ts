@@ -6659,6 +6659,45 @@ export async function runAllTests(filter?: string): Promise<number> {
     });
   });
 
+  describe("JWT Security Analyzer — decode, analyze & weak-secret crack", () => {
+    test("decodes claims, flags alg:none + symmetric alg, and recovers a weak HS256 secret", async () => {
+      const { jwtDecode, jwtAnalyze, jwtCrack } = await import("../src/modules/cyber-python.ts");
+      const { createHmac } = await import("node:crypto");
+      const b64u = (s: string) => Buffer.from(s).toString("base64url");
+      const header = b64u(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+      const payload = b64u(JSON.stringify({ user: "admin", role: "admin" }));
+      const sig = createHmac("sha256", "secret").update(`${header}.${payload}`).digest("base64url");
+      const token = `${header}.${payload}.${sig}`;
+
+      // decode: claims + authorization-claim audit
+      const dec = await jwtDecode(token);
+      expect(dec.ok).toBe(true);
+      expect((dec.data as any).result.header.alg).toBe("HS256");
+      expect((dec.data as any).result.payload.role).toBe("admin");
+
+      // analyze: HS256 is symmetric → crackable; findings flag it
+      const an = await jwtAnalyze(token);
+      expect(an.ok).toBe(true);
+      expect((an.data as any).result.crackable).toBe(true);
+      expect(((an.data as any).result.findings as any[]).some((f) => f.id === "alg-symmetric")).toBe(true);
+
+      // analyze alg:none → critical
+      const noneTok = `${b64u(JSON.stringify({ alg: "none", typ: "JWT" }))}.${payload}.`;
+      const none = await jwtAnalyze(noneTok);
+      expect((none.data as any).result.overall_severity).toBe("critical");
+
+      // crack: finds the weak secret in the candidate list
+      const cracked = await jwtCrack(token, { secrets: ["wrong", "password", "secret"] });
+      expect(cracked.ok).toBe(true);
+      expect((cracked.data as any).result.cracked).toBe(true);
+      expect((cracked.data as any).result.secret).toBe("secret");
+
+      // crack refuses non-HMAC tokens (subprocess runs, but reports ok:false in its payload)
+      const bad = await jwtCrack(noneTok, { secrets: ["x"] });
+      expect((bad.data as any).ok).toBe(false);
+    });
+  });
+
   const summary = await th.run({ filter });
   return summary.failed;
 }

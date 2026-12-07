@@ -332,6 +332,9 @@ import {
   logParseApache,
   logParseAuth,
   logAnalyzeCustom,
+  jwtDecode,
+  jwtAnalyze,
+  jwtCrack,
   type BugBountyFinding,
 } from "../modules/cyber-python.ts";
 import {
@@ -6218,6 +6221,24 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         if (action === "parse-apache") { sendJson(res, 200, await logParseApache(body.path, body.limit)); return; }
         if (action === "parse-auth") { sendJson(res, 200, await logParseAuth(body.path, body.limit)); return; }
         if (action === "analyze-custom") { sendJson(res, 200, await logAnalyzeCustom(body.path, body.patterns, body.limit)); return; }
+        sendJson(res, 400, { error: "Unknown action: " + action });
+        return;
+      }
+
+      // JWT Security Analyzer. decode/analyze are read-only; crack is an
+      // offensive (weak-secret brute) action and is gated behind offensive mode.
+      if (req.method === "POST" && url.pathname === "/api/cyber/jwt") {
+        const body = await readJsonBody<{ action?: string; token?: string; secrets?: string[]; wordlist?: string }>(req);
+        const action = body?.action || "analyze";
+        if (!body?.token) { sendJson(res, 400, { error: "Missing 'token'" }); return; }
+        if (action === "decode") { sendJson(res, 200, await jwtDecode(body.token)); return; }
+        if (action === "analyze") { sendJson(res, 200, await jwtAnalyze(body.token)); return; }
+        if (action === "crack") {
+          const gate = await new SecurityScopeStore(workspaceDir).assertOffensiveAllowed("jwt-crack");
+          if (!gate.allowed) { sendJson(res, 403, { error: gate.reason, decision: gate.decision }); return; }
+          sendJson(res, 200, await jwtCrack(body.token, { secrets: body.secrets, wordlist: body.wordlist }));
+          return;
+        }
         sendJson(res, 400, { error: "Unknown action: " + action });
         return;
       }

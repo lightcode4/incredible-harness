@@ -7486,6 +7486,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('nmap')">&#x1f4e1; Nmap</button>
                 <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('dockersec')">&#x1f433; Docker Sec</button>
                 <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('logparser')">&#x1f4dc; Log Parser</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('jwt')">&#x1f3ab; JWT</button>
               </div>
               <div id="cyberPythonPanel" style="margin-top:8px;display:none"></div>
               <pre id="cyberPythonOut" style="display:none;margin-top:6px;max-height:280px;overflow:auto;background:var(--bg-2,#111);padding:8px;border-radius:6px;font-size:10.5px;white-space:pre-wrap;word-break:break-word"></pre>
@@ -26100,6 +26101,17 @@ window.cyPyLog = (kind) => {
   if (!path) { window.cyPyOut("Enter a log file path first.", true); return; }
   window.cyPyCall("/api/cyber/log-parse", { action: kind, path });
 };
+window.cyPyJwt = (kind) => {
+  const token = ((document.getElementById("cyPyJwtToken") || {}).value || "").trim();
+  if (!token) { window.cyPyOut("Paste a JWT first.", true); return; }
+  if (kind === "crack") {
+    const secrets = ((document.getElementById("cyPyJwtSecrets") || {}).value || "").split(/[\s,]+/).filter(Boolean);
+    const wordlist = ((document.getElementById("cyPyJwtWordlist") || {}).value || "").trim();
+    window.cyPyCall("/api/cyber/jwt", { action: "crack", token, secrets, wordlist });
+    return;
+  }
+  window.cyPyCall("/api/cyber/jwt", { action: kind, token });
+};
 window.showCyberPythonTab = (tool) => {
   const panel = document.getElementById("cyberPythonPanel");
   const out = document.getElementById("cyberPythonOut");
@@ -26134,6 +26146,11 @@ window.showCyberPythonTab = (tool) => {
   } else if (tool === "logparser") {
     html = '<input class="inp" id="cyPyLogPath" ' + inp + ' placeholder="/path/to/access.log or auth.log" />' +
       b("cyPyLog", "parse-apache", "Apache/Access") + b("cyPyLog", "parse-auth", "Auth Log") + b("cyPyLog", "analyze-custom", "Custom Scan");
+  } else if (tool === "jwt") {
+    html = '<input class="inp" id="cyPyJwtToken" ' + inp + ' placeholder="paste JWT: eyJhbG...header.eyJ...payload.signature" />' +
+      '<input class="inp" id="cyPyJwtSecrets" ' + inp + ' placeholder="crack: candidate secrets (space/comma separated)" />' +
+      '<input class="inp" id="cyPyJwtWordlist" ' + inp + ' placeholder="crack: wordlist path (optional)" />' +
+      b("cyPyJwt", "decode", "Decode") + b("cyPyJwt", "analyze", "Analyze") + b("cyPyJwt", "crack", "Crack (offensive)");
   }
   panel.style.display = "block";
   panel.innerHTML = html;

@@ -1671,3 +1671,44 @@ export async function logAnalyzeCustom(filePath: string, patterns?: string[], li
     limit,
   });
 }
+
+// ── JWT Security Analyzer ──────────────────────────────────────────
+export interface JwtFinding {
+  id: string;
+  severity: "critical" | "high" | "medium" | "low" | "info";
+  note: string;
+}
+export interface JwtAnalysis {
+  alg: string;
+  header: Record<string, unknown>;
+  payload: Record<string, unknown>;
+  findings: JwtFinding[];
+  claim_audit: Array<{ claim: string; severity: string; note: string }>;
+  overall_severity: string;
+  crackable: boolean;
+}
+export interface JwtCrackResult {
+  cracked: boolean;
+  secret?: string;
+  alg: string;
+  tried: number;
+  note: string;
+}
+
+/** Decode a JWT (no signature verification) and audit its standard claims. */
+export async function jwtDecode(token: string): Promise<PythonBridgeResult<{ action: string; result: { header: Record<string, unknown>; payload: Record<string, unknown>; claim_audit: Array<{ claim: string; severity: string; note: string }> } }>> {
+  return runPythonArgv("jwt_analyzer_assist", "decode", { token });
+}
+
+/** Full security assessment of a JWT (alg:none, weak alg, jku/kid abuse, claim audit). */
+export async function jwtAnalyze(token: string): Promise<PythonBridgeResult<{ action: string; result: JwtAnalysis }>> {
+  return runPythonArgv("jwt_analyzer_assist", "analyze", { token });
+}
+
+/**
+ * Offline weak-secret test for HS256/384/512 tokens against candidate secrets
+ * and/or a wordlist file. Offensive action — gate behind offensive mode.
+ */
+export async function jwtCrack(token: string, opts: { secrets?: string[]; wordlist?: string } = {}): Promise<PythonBridgeResult<{ action: string; result: JwtCrackResult }>> {
+  return runPythonArgv("jwt_analyzer_assist", "crack", { token, secrets: opts.secrets ?? [], wordlist: opts.wordlist ?? "" });
+}
