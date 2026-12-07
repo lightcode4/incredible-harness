@@ -631,7 +631,7 @@ export class LocalDocRag {
       if (!st || st.size > 160_000) continue;
       const content = await readFile(abs, "utf8").catch(() => "");
       if (!content.trim()) continue;
-      const rel = path.relative(this.workspaceDir, abs);
+      const rel = path.relative(this.workspaceDir, abs).replaceAll("\\", "/");
       // Chunk by markdown headings or ~900-char blocks
       const sections = content.split(/\n(?=#{1,3}\s)/);
       let idx = 0;

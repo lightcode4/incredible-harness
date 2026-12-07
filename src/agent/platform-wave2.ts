@@ -277,10 +277,13 @@ export class MacroStore {
       const step = macro.steps[i]!;
       const started = Date.now();
       if (step.kind === "shell" && step.command) {
+        const isWin = process.platform === "win32";
+        const shellCmd = isWin ? process.env.ComSpec || "cmd.exe" : "/bin/zsh";
+        const shellArgs = isWin ? ["/d", "/s", "/c", step.command!] : ["-lc", step.command!];
         const res = await new Promise<{ ok: boolean; out: string }>((resolve) => {
           execFile(
-            "/bin/zsh",
-            ["-lc", step.command!],
+            shellCmd,
+            shellArgs,
             { cwd, timeout: 25_000, maxBuffer: 512 * 1024 },
             (err, stdout, stderr) => {
               resolve({

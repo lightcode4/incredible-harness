@@ -391,7 +391,7 @@ export const listFilesTool: ToolDefinition<{ dir?: string; maxDepth?: number }> 
       for (const entry of entries) {
         if (SKIP_DIRS.has(entry.name)) continue;
         const full = path.join(current, entry.name);
-        const rel = path.relative(ctx.workspaceDir, full);
+        const rel = path.relative(ctx.workspaceDir, full).replaceAll("\\", "/");
         if (entry.isDirectory()) {
           results.push(`${rel}/`);
           await walk(full, depth + 1);
@@ -443,7 +443,7 @@ export const grepTool: ToolDefinition<{
           if (info.size > 512_000) continue; // skip large / binary files
           const content = await readFile(full, "utf8");
           if (content.includes("\0")) continue;
-          const rel = path.relative(ctx.workspaceDir, full);
+          const rel = path.relative(ctx.workspaceDir, full).replaceAll("\\", "/");
           const lines = content.split("\n");
           for (let i = 0; i < lines.length && matches.length < maxResults; i++) {
             const line = lines[i]!;
@@ -581,7 +581,7 @@ export const deleteFileTool: ToolDefinition<{ path: string; permanent?: boolean 
     if (abs === root) {
       return { content: "Refusing to delete workspace root directory.", isError: true };
     }
-    const rel = path.relative(root, abs);
+    const rel = path.relative(root, abs).replaceAll("\\", "/");
     if (args.permanent) {
       await rm(abs, { recursive: true, force: false });
       return {
@@ -593,9 +593,10 @@ export const deleteFileTool: ToolDefinition<{ path: string; permanent?: boolean 
     const trashAbs = resolveSafePath(ctx.workspaceDir, trashRel);
     await mkdir(path.dirname(trashAbs), { recursive: true });
     await rename(abs, trashAbs);
+    const trashRelDisplay = trashRel.replaceAll("\\", "/");
     return {
-      content: `Safe-deleted "${rel}" -> moved to "${trashRel}" (reversible).`,
-      metadata: { path: rel, movedTo: trashRel, mode: "trash" },
+      content: `Safe-deleted "${rel}" -> moved to "${trashRelDisplay}" (reversible).`,
+      metadata: { path: rel, movedTo: trashRelDisplay, mode: "trash" },
     };
   },
 };

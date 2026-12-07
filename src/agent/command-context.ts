@@ -205,7 +205,7 @@ async function searchSymbolInWorkspace(workspaceDir: string, symbol: string): Pr
           for (let i = 0; i < lines.length; i++) {
             if (defRe.test(lines[i]!)) {
               const snippet = lines.slice(Math.max(0, i - 1), Math.min(lines.length, i + 28)).join("\n");
-              return { file: path.relative(workspaceDir, abs), snippet };
+              return { file: path.relative(workspaceDir, abs).replaceAll("\\", "/"), snippet };
             }
           }
         } catch {
@@ -391,7 +391,7 @@ export async function resolveAtMentions(
           const content = (await readFile(candidateAbs, "utf8")).slice(0, 24_000);
           contexts.push({
             mention: `@${target}`,
-            source: path.relative(root, candidateAbs) || target,
+            source: path.relative(root, candidateAbs).replaceAll("\\", "/") || target,
             kind: "file",
             content,
           });
@@ -407,7 +407,7 @@ export async function resolveAtMentions(
             .join("\n");
           contexts.push({
             mention: `@${target}`,
-            source: (path.relative(root, candidateAbs) || ".") + "/",
+            source: (path.relative(root, candidateAbs).replaceAll("\\", "/") || ".") + "/",
             kind: "folder",
             content: listing || "(empty directory)",
           });

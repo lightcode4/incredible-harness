@@ -1251,7 +1251,7 @@ export async function runSecretDeepScan(
       if (!isEnv && !isNb && !isCfg) continue;
       if (lower === "package-lock.json" || lower === "yarn.lock" || lower === "pnpm-lock.yaml") continue;
       const full = path.join(dir, e.name);
-      const rel = path.relative(root, full);
+      const rel = path.relative(root, full).replaceAll("\\", "/");
       try {
         const st = await stat(full);
         if (st.size > 512_000) continue;
@@ -1560,7 +1560,7 @@ export async function parseRawConfigAndCodeInventory(
     for (const e of entries) {
       if (configFilesParsed >= 120) break;
       const full = path.join(dir, e.name);
-      const rel = path.relative(root, full);
+      const rel = path.relative(root, full).replaceAll("\\", "/");
       if (e.isDirectory()) {
         if (!SKIP.has(e.name)) await walk(full, depth + 1);
         continue;
@@ -1815,7 +1815,7 @@ export async function buildAttackSurfaceAndThreatModel(
     for (const e of entries) {
       if (scanned >= 200) break;
       const full = path.join(dir, e.name);
-      const rel = path.relative(root, full);
+      const rel = path.relative(root, full).replaceAll("\\", "/");
       if (e.isDirectory()) {
         if (!SKIP.has(e.name)) await walk(full, depth + 1);
         continue;

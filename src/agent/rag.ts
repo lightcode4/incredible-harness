@@ -136,7 +136,7 @@ export class CodebaseIndex {
           const content = await readFile(full, "utf8");
           if (content.includes("\0")) continue;
           files++;
-          const rel = path.relative(this.workspaceDir, full);
+          const rel = path.relative(this.workspaceDir, full).replaceAll("\\", "/");
           const lines = content.split("\n");
 
           for (let start = 0; start < lines.length; start += CHUNK_LINES - CHUNK_OVERLAP) {

@@ -135,7 +135,7 @@ export async function installMarketplacePlugin(
     );
     return {
       ok: true,
-      installedPath: path.relative(root, file),
+      installedPath: path.relative(root, file).replaceAll("\\", "/"),
       message: `Installed skill "${plugin.name}"`,
     };
   }
@@ -151,7 +151,7 @@ export async function installMarketplacePlugin(
     );
     return {
       ok: true,
-      installedPath: path.relative(root, file),
+      installedPath: path.relative(root, file).replaceAll("\\", "/"),
       message: `Installed custom sub-agent "${plugin.name}" into .claude/agents/${slug}.md`,
     };
   }

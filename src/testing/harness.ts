@@ -381,7 +381,10 @@ export async function withTempWorkspace<T>(
     }
     return await fn(dir);
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    // maxRetries/retryDelay let Node retry EBUSY/EPERM/ENOTEMPTY — on Windows a
+    // just-closed child process or file handle can briefly keep the temp dir
+    // locked, which otherwise throws EBUSY and fails the test during teardown.
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 
