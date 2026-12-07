@@ -8,10 +8,28 @@ name: Sync package version from tag
 # Runs as a single job (the build workflows run a 4-way matrix, which would
 # race on the push). On the dev-branch commit it tags [skip ci] so the build
 # workflows don't re-run for a version-only change.
+#
+# Also runnable manually (workflow_dispatch) to test it without a release tag
+# and without the heavy installer builds:
+#   - version: the version to apply (a leading "v" is stripped). Defaults to a
+#     throwaway "0.0.0-dispatch-test" so an accidental run is obvious.
+#   - commit:  false (default) = dry run; rewrites and prints the diff but does
+#     NOT commit or push. true = actually commit the result back to dev.
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to write (leading v optional), e.g. v1.0.1"
+        required: false
+        default: "0.0.0-dispatch-test"
+      commit:
+        description: "Commit the result back to dev? (false = dry run)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -33,19 +51,34 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Rewrite package.json versions from tag
+      # On a tag push VERSION is the tag (inputs.* is empty); on a manual run
+      # it is the dispatch input.
+      - name: Rewrite package.json versions
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ inputs.version || github.ref_name }}
         run: node desktop/scripts/set-version.mjs
 
+      # Manual dry run only: show what would change, commit nothing.
+      - name: Show diff (dry run)
+        if: github.event_name == 'workflow_dispatch' && inputs.commit != true
+        run: |
+          echo "Dry run — the following change would be committed to dev:"
+          git --no-pager diff -- package.json desktop/package.json || true
+          git diff --quiet -- package.json desktop/package.json \
+            && echo "(no change: versions already match)"
+
+      # Commit back on a real tag push, or on a manual run with commit=true.
       - name: Commit and push if changed
+        if: github.event_name == 'push' || inputs.commit == true
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
         run: |
           if git diff --quiet -- package.json desktop/package.json; then
-            echo "Versions already match ${GITHUB_REF_NAME}; nothing to commit."
+            echo "Versions already match ${VERSION}; nothing to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json desktop/package.json
-          git commit -m "chore: sync version to ${GITHUB_REF_NAME} [skip ci]"
+          git commit -m "chore: sync version to ${VERSION} [skip ci]"
           git push origin HEAD:dev
