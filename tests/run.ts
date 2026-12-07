@@ -6704,7 +6704,15 @@ export async function runAllTests(filter?: string): Promise<number> {
 
 if (import.meta.main || process.argv[1]?.endsWith("tests/run.ts")) {
   const filter = process.argv[2];
-  runAllTests(filter).then((failed) => {
-    if (failed > 0) process.exitCode = 1;
-  });
+  runAllTests(filter)
+    .then((failed) => {
+      // Force exit: some tests spawn child processes / open sockets. Relying on
+      // the event loop to drain lets a single leaked handle hang the process
+      // forever after tests pass (notably on Windows CI). Exit deterministically.
+      process.exit(failed > 0 ? 1 : 0);
+    })
+    .catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
 }

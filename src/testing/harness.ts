@@ -36,6 +36,18 @@ interface RegisteredTest {
  */
 export class TestHarness {
   private readonly tests: RegisteredTest[] = [];
+  /**
+   * Per-test wall-clock limit. A test that exceeds it fails (by name) instead of
+   * hanging the whole run forever — critical in CI, where a single leaked child
+   * process or socket would otherwise block the runner until the job cap.
+   * Override with TEST_TIMEOUT_MS (e.g. 0 to disable).
+   */
+  private readonly timeoutMs: number = (() => {
+    const raw = process.env.TEST_TIMEOUT_MS;
+    if (raw === undefined) return 120_000;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? n : 120_000;
+  })();
   private currentSuite = "default";
   private suiteBeforeEach: Array<() => Promise<void> | void> = [];
   private suiteAfterEach: Array<() => Promise<void> | void> = [];
@@ -112,7 +124,7 @@ export class TestHarness {
       try {
         for (const hook of t.beforeEach) await hook();
         try {
-          await t.fn();
+          await runWithTimeout(t.fn, this.timeoutMs);
         } finally {
           for (const hook of [...t.afterEach].reverse()) await hook();
         }
@@ -161,6 +173,45 @@ export class AssertionError extends Error {
     super(message);
     this.name = "AssertionError";
   }
+}
+
+/**
+ * Runs a test function under a wall-clock limit. On timeout the returned promise
+ * rejects so the harness records a normal failure; the (possibly hung) test
+ * promise is abandoned rather than awaited. `ms <= 0` disables the limit.
+ */
+function runWithTimeout(fn: () => Promise<void> | void, ms: number): Promise<void> {
+  if (!ms || ms <= 0) return Promise.resolve().then(fn);
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(
+        new AssertionError(
+          `Test timed out after ${ms}ms (possible hang — leaked child process, socket, or server; set TEST_TIMEOUT_MS to adjust)`,
+        ),
+      );
+    }, ms);
+    // Don't let the timer itself keep the event loop alive.
+    (timer as { unref?: () => void }).unref?.();
+    Promise.resolve()
+      .then(fn)
+      .then(
+        () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve();
+        },
+        (err) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        },
+      );
+  });
 }
 
 function makeMatchers<T>(actual: T, negated: boolean) {

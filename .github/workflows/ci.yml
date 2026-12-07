@@ -20,9 +20,11 @@ jobs:
           node-version: "22"
 
       - name: Run software test harness (Bun)
+        timeout-minutes: 10
         run: bun run tests/run.ts
 
       - name: Run software test harness (Node.js native TS)
+        timeout-minutes: 10
         run: node tests/run.ts
 
       - name: Run offline agent + eval + benchmark demo

@@ -31,6 +31,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Run test suite on macOS
+        timeout-minutes: 10
         run: bun run tests/run.ts
 
       # build:installer picks arch from process.arch, so the Intel runner

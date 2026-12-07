@@ -22,6 +22,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Run test suite on Windows
+        timeout-minutes: 10
         run: bun run tests/run.ts
 
       - name: Build Windows x64 Desktop App & CLI
