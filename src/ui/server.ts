@@ -113,11 +113,22 @@ import {
   buildLightCodeIdentityPrompt,
   buildOpenUiPromptSection,
   compileTypst,
+  BugHunterStore,
+  DEFENSIVE_REVIEW_TAXONOMY,
+  PlanCanvasStore,
+  createBugHunterTools,
   createFfmpegTools,
+  createPlanCanvasTools,
   createRepomixTools,
   createShowYourWorkTarball,
   createShowYourWorkTools,
   createTypstTools,
+  evaluateScope,
+  mapWorkspaceDefensiveSurface,
+  parseScopeText,
+  type PlanAnnotationKind,
+  type PlanVerdictStatus,
+  type TriageGateInput,
   getFfmpegRuntimeStatus,
   getLlamaCppRuntimeStatus,
   getTypstRuntimeStatus,
@@ -360,6 +371,7 @@ import {
   type WirelessResult,
   type WirelessStatus,
 } from "../modules/wireless.ts";
+import { EnvironmentRegistry, type EnvironmentSpec } from "../agent/environments.ts";
 import {
   BenchmarkRunner,
   EvalRunner,
@@ -6391,6 +6403,145 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      // ── BugHunter Defensive Engine (Fail-Closed Scope · 7-Question Triage · Workspace Review Map · 24-Class OWASP/CWE Taxonomy) ──
+      if (req.method === "GET" && url.pathname === "/api/bughunter/state") {
+        const bh = new BugHunterStore(workspaceDir);
+        const st = await bh.load();
+        sendJson(res, 200, { ok: true, state: st, taxonomy: DEFENSIVE_REVIEW_TAXONOMY });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/bughunter/scope/import") {
+        const body = await readJsonBody<{ text?: string; name?: string }>(req);
+        if (!body?.text?.trim()) {
+          sendJson(res, 400, { ok: false, error: "scope text is required" });
+          return;
+        }
+        const bh = new BugHunterStore(workspaceDir);
+        const parsed = parseScopeText(body.text, body.name?.trim() || "default-engagement");
+        const state = await bh.setScope(parsed);
+        sendJson(res, 200, { ok: true, state });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/bughunter/scope/check") {
+        const body = await readJsonBody<{ target?: string }>(req);
+        if (!body?.target?.trim()) {
+          sendJson(res, 400, { ok: false, error: "target is required" });
+          return;
+        }
+        const bh = new BugHunterStore(workspaceDir);
+        const st = await bh.load();
+        const result = evaluateScope(body.target, st.scope);
+        sendJson(res, 200, { ok: true, result });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/bughunter/review-map") {
+        const body = await readJsonBody<{ maxFiles?: number }>(req);
+        const map = await mapWorkspaceDefensiveSurface(workspaceDir, body?.maxFiles ?? 300);
+        const bh = new BugHunterStore(workspaceDir);
+        const { state, mapPath } = await bh.saveSurfaceMap(map);
+        sendJson(res, 200, { ok: true, map, mapPath, state });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/bughunter/triage") {
+        const body = await readJsonBody<TriageGateInput>(req);
+        if (!body?.title?.trim()) {
+          sendJson(res, 400, { ok: false, error: "title is required" });
+          return;
+        }
+        const bh = new BugHunterStore(workspaceDir);
+        const out = await bh.recordTriagedFinding(body);
+        sendJson(res, 200, { ok: true, ...out });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/bughunter/report") {
+        const body = await readJsonBody<{ researcher?: string }>(req);
+        const bh = new BugHunterStore(workspaceDir);
+        const out = await bh.generateReport(body?.researcher);
+        sendJson(res, 200, { ok: true, ...out });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/bughunter/report.md") {
+        const bh = new BugHunterStore(workspaceDir);
+        const { markdown } = await bh.generateReport();
+        res.writeHead(200, {
+          "Content-Type": "text/markdown; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="lightcode4-bughunter-report.md"',
+        });
+        res.end(markdown);
+        return;
+      }
+
+      // ── Plan Canvas ("Review plans by pointing, not retyping") ──
+      if (req.method === "GET" && url.pathname === "/api/plan-canvas/list") {
+        const pc = new PlanCanvasStore(workspaceDir);
+        sendJson(res, 200, { ok: true, plans: await pc.list() });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/plan-canvas/create") {
+        const body = await readJsonBody<{ title?: string; markdown?: string; id?: string }>(req);
+        if (!body?.markdown?.trim()) {
+          sendJson(res, 400, { ok: false, error: "markdown is required" });
+          return;
+        }
+        const pc = new PlanCanvasStore(workspaceDir);
+        const plan = await pc.create({ title: body.title, markdown: body.markdown, id: body.id });
+        sendJson(res, 200, { ok: true, plan });
+        return;
+      }
+      const pcAnnDelMatch = req.method === "DELETE" ? url.pathname.match(/^\/api\/plan-canvas\/([^/]+)\/annotate\/([^/]+)$/) : null;
+      if (pcAnnDelMatch) {
+        const pc = new PlanCanvasStore(workspaceDir);
+        const plan = await pc.removeAnnotation(decodeURIComponent(pcAnnDelMatch[1]!), decodeURIComponent(pcAnnDelMatch[2]!));
+        sendJson(res, 200, { ok: true, plan });
+        return;
+      }
+      const pcAnnMatch = req.method === "POST" ? url.pathname.match(/^\/api\/plan-canvas\/([^/]+)\/annotate$/) : null;
+      if (pcAnnMatch) {
+        const body = await readJsonBody<{ blockId?: string; kind?: PlanAnnotationKind; comment?: string }>(req);
+        if (!body?.blockId || !body?.comment?.trim()) {
+          sendJson(res, 400, { ok: false, error: "blockId and comment are required" });
+          return;
+        }
+        const pc = new PlanCanvasStore(workspaceDir);
+        try {
+          const plan = await pc.addAnnotation(decodeURIComponent(pcAnnMatch[1]!), {
+            blockId: body.blockId,
+            kind: body.kind ?? "change",
+            comment: body.comment,
+          });
+          sendJson(res, 200, { ok: true, plan });
+        } catch (err) {
+          sendJson(res, 404, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      const pcSubMatch = req.method === "POST" ? url.pathname.match(/^\/api\/plan-canvas\/([^/]+)\/submit$/) : null;
+      if (pcSubMatch) {
+        const body = await readJsonBody<{ verdict?: PlanVerdictStatus; summary?: string }>(req);
+        const pc = new PlanCanvasStore(workspaceDir);
+        try {
+          const out = await pc.submitVerdict(decodeURIComponent(pcSubMatch[1]!), {
+            verdict: body?.verdict ?? "request_changes",
+            summary: body?.summary,
+          });
+          sendJson(res, 200, { ok: true, plan: out.record, verdict: out.verdict });
+        } catch (err) {
+          sendJson(res, 404, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      const pcGetMatch = req.method === "GET" ? url.pathname.match(/^\/api\/plan-canvas\/([^/]+)$/) : null;
+      if (pcGetMatch) {
+        const pc = new PlanCanvasStore(workspaceDir);
+        const plan = await pc.get(decodeURIComponent(pcGetMatch[1]!));
+        if (!plan) {
+          sendJson(res, 404, { ok: false, error: "Plan not found" });
+          return;
+        }
+        sendJson(res, 200, { ok: true, plan });
+        return;
+      }
+
       // ── QA Farm (Appium bundle generator) ──
       if (req.method === "GET" && url.pathname === "/api/cyber/qa-farm/env") {
         sendJson(res, 200, await probeQaEnv());
@@ -6487,6 +6638,59 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/cyber/wireless/kill") {
         try {
           const result = await killWireless();
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      // ── Environment plane (local + remote GPU/wireless hosts) ──
+      if (req.method === "GET" && url.pathname === "/api/cyber/env/list") {
+        const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as any }));
+        const specs: EnvironmentSpec[] = config.environments?.length ? config.environments : [{ id: "local", label: "Local (this machine)", kind: "local" }];
+        const registry = new EnvironmentRegistry(specs);
+        sendJson(res, 200, { environments: registry.list() });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/cyber/env/probe") {
+        const id = url.searchParams.get("id") || "local";
+        try {
+          const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as any }));
+          const specs: EnvironmentSpec[] = config.environments?.length ? config.environments : [{ id: "local", label: "Local (this machine)", kind: "local" }];
+          const registry = new EnvironmentRegistry(specs);
+          const result = id === "all" ? await registry.probeAll() : await registry.probe(id);
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/env/exec") {
+        const body = await readJsonBody<{ id: string; cmd: string; args?: string[]; timeoutMs?: number }>(req);
+        if (!body?.id || !body?.cmd) { sendJson(res, 400, { error: "Missing 'id' and 'cmd'" }); return; }
+        try {
+          const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as any }));
+          const specs: EnvironmentSpec[] = config.environments?.length ? config.environments : [{ id: "local", label: "Local (this machine)", kind: "local" }];
+          const registry = new EnvironmentRegistry(specs);
+          const result = await registry.exec(body.id, body.cmd, body.args ?? [], body.timeoutMs ?? 30_000);
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/cyber/env/hashcrack") {
+        const body = await readJsonBody<{ hashFile: string; wordlist: string; extraArgs?: string[]; envId?: string }>(req);
+        if (!body?.hashFile || !body?.wordlist) { sendJson(res, 400, { error: "Missing 'hashFile' and 'wordlist'" }); return; }
+        try {
+          const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as any }));
+          const specs: EnvironmentSpec[] = config.environments?.length ? config.environments : [{ id: "local", label: "Local (this machine)", kind: "local" }];
+          const registry = new EnvironmentRegistry(specs);
+          const result = await registry.gpuHashcat(body.hashFile, body.wordlist, body.extraArgs ?? [], body.envId);
           sendJson(res, 200, result);
         } catch (err) {
           sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
@@ -9067,6 +9271,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             .registerAll(createRichMediaTools())
             .register(renderOpenUiTool)
             .registerAll(createTypstTools())
+            .registerAll(createPlanCanvasTools())
             .register(readPdfTool)
             .register(readDocumentTool)
             .register(readArchiveTool)
@@ -9088,7 +9293,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               .register(createCodeSearchTool(codeIndex))
               .registerAll(createRepomixTools())
               .registerAll(createFfmpegTools())
-              .registerAll(createShowYourWorkTools());
+              .registerAll(createShowYourWorkTools())
+              .registerAll(createBugHunterTools());
             mcpTools = await loadConnectedMcpTools(config.mcpServers);
             if (mcpTools.length > 0) {
               tools.registerAll(mcpTools);
@@ -9148,7 +9354,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const basePrompt =
             workspaceMode === "chat"
               ? `${identityBlock}\n\nYou are LightCode⁴ in Chat Mode (no local folder edits or shell). You can search the web (\`web_search\`/\`fetch_url\`), create interactive web/SVG/diagram/code Artifacts (\`create_artifact\`), build offline interactive ECharts (\`create_chart\` or \`\`\`echarts blocks), render Mermaid diagrams (\`\`\`mermaid) and LaTeX math ($...$ / $$...$$), look up places on OpenStreetMap (\`map_places\`), generate images (\`generate_image\`), and read PDFs/DOCX/PPTX/XLSX.`
-              : `${identityBlock}\n\nYou are LightCode⁴, a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`pack_repo\`, \`pack_remote_repo\`, \`ffmpeg_media\`, \`rea_analyze\`, \`syw_init\`/\`syw_build\`/\`syw_provenance\`/\`syw_tarball\`, \`render_typst\`, \`watch_video\`, \`remotion_studio\`, \`agent_reach\`, \`graphify_graph\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`show_media\`, \`generate_image\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, \`render_openui\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.\n\n## Live Media, Built-in FFmpeg & Interactive Previews\nLightCode⁴ ships built-in \`ffmpeg\` and \`ffprobe\` wired automatically onto \`PATH\`, \`FFMPEG_PATH\`, and \`FFPROBE_PATH\` for every shell command, script, and skill — plus the first-class \`ffmpeg_media\` tool (\`probe\`, \`transcode\`, \`thumbnail\`, \`trim\`, \`gif\`, \`extract_audio\`, \`concat\`, \`custom\`). Whenever you generate, render, or refer to a workspace image (.png/.jpg/.webp/.gif/.svg), video (.mp4/.webm/.mov), audio clip (.mp3/.wav), or standalone interactive HTML page, ALWAYS call \`show_media\` with its workspace path so the video player, image preview, zoom lightbox, and built-in Reveal/Save controls appear directly inline in chat. NEVER tell the user to run \`open ...\` or \`open -R ...\` shell commands to view workspace media — LightCode⁴ plays videos and displays images natively inside the chat. For MP4 videos rendered with ffmpeg/Remotion/Python, encode with H.264 (\`-vcodec libx264 -pix_fmt yuv420p\`) + AAC + \`-movflags +faststart\` so playback works smoothly in macOS WKWebView and browsers.\n\n## Live Session Tasks Protocol\nWhen a job has 3+ steps, call \`task_write\` upfront with a clear checklist. ALWAYS mark the step you are starting as \`in_progress\` BEFORE executing it, and mark each step \`completed\` IMMEDIATELY after finishing it (never wait until the end to check off completed steps).\n\n## Git Commit Attribution\nWhenever you create a git commit (via \`run_shell\` or Git tools), include the trailer \`Co-authored-by: LightCode4 <56872536+lightcode4@users.noreply.github.com>\` at the end of the commit message so GitHub credits LightCode⁴ as a contributor.${
+              : `${identityBlock}\n\nYou are LightCode⁴, a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`pack_repo\`, \`pack_remote_repo\`, \`ffmpeg_media\`, \`rea_analyze\`, \`syw_init\`/\`syw_build\`/\`syw_provenance\`/\`syw_tarball\`, \`bughunter_scope\`/\`bughunter_review_map\`/\`bughunter_triage\`/\`bughunter_checklist\`/\`bughunter_report\`, \`plan_canvas\`, \`render_typst\`, \`watch_video\`, \`remotion_studio\`, \`agent_reach\`, \`graphify_graph\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`show_media\`, \`generate_image\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, \`render_openui\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.\n\n## Live Media, Built-in FFmpeg & Interactive Previews\nLightCode⁴ ships built-in \`ffmpeg\` and \`ffprobe\` wired automatically onto \`PATH\`, \`FFMPEG_PATH\`, and \`FFPROBE_PATH\` for every shell command, script, and skill — plus the first-class \`ffmpeg_media\` tool (\`probe\`, \`transcode\`, \`thumbnail\`, \`trim\`, \`gif\`, \`extract_audio\`, \`concat\`, \`custom\`). Whenever you generate, render, or refer to a workspace image (.png/.jpg/.webp/.gif/.svg), video (.mp4/.webm/.mov), audio clip (.mp3/.wav), or standalone interactive HTML page, ALWAYS call \`show_media\` with its workspace path so the video player, image preview, zoom lightbox, and built-in Reveal/Save controls appear directly inline in chat. NEVER tell the user to run \`open ...\` or \`open -R ...\` shell commands to view workspace media — LightCode⁴ plays videos and displays images natively inside the chat. For MP4 videos rendered with ffmpeg/Remotion/Python, encode with H.264 (\`-vcodec libx264 -pix_fmt yuv420p\`) + AAC + \`-movflags +faststart\` so playback works smoothly in macOS WKWebView and browsers.\n\n## Live Session Tasks Protocol\nWhen a job has 3+ steps, call \`task_write\` upfront with a clear checklist. ALWAYS mark the step you are starting as \`in_progress\` BEFORE executing it, and mark each step \`completed\` IMMEDIATELY after finishing it (never wait until the end to check off completed steps).\n\n## Git Commit Attribution\nWhenever you create a git commit (via \`run_shell\` or Git tools), include the trailer \`Co-authored-by: LightCode4 <56872536+lightcode4@users.noreply.github.com>\` at the end of the commit message so GitHub credits LightCode⁴ as a contributor.${
             initialSessionTasks.length > 0
               ? `\nCurrent persisted tasks for this session:\n${initialSessionTasks
                   .map((t) => `- [${t.status === "completed" ? "x" : t.status === "in_progress" ? "/" : " "}] ${t.title}`)

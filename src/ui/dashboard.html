@@ -1884,6 +1884,91 @@
     background: transparent;
   }
 
+  /* ── Model Vision Color Identification (Green = Native Vision, Purple = Text-only) ── */
+  .mv-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: inline-block;
+  }
+  .mv-dot.is-vision {
+    background: #34d399;
+    box-shadow: 0 0 6px rgba(52, 211, 153, .55);
+  }
+  .mv-dot.is-text {
+    background: #a78bfa;
+    box-shadow: 0 0 5px rgba(167, 139, 250, .35);
+  }
+  .mv-dot.is-hidden { display: none; }
+  .mv-eye {
+    width: 13px;
+    height: 13px;
+    color: #34d399;
+    flex-shrink: 0;
+    opacity: .92;
+  }
+  .mv-aa {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    color: #a78bfa;
+    opacity: .88;
+    flex-shrink: 0;
+    letter-spacing: -.02em;
+    line-height: 1;
+  }
+  .mp-hdr-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .mv-vision-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color .12s, background .12s, color .12s;
+  }
+  .mv-vision-toggle:hover {
+    border-color: rgba(52, 211, 153, .55);
+    color: var(--text);
+  }
+  .mv-vision-toggle.active {
+    border-color: #34d399;
+    background: rgba(52, 211, 153, .14);
+    color: #34d399;
+  }
+  .mp-model-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .mv-legend {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 2px 0;
+    font-size: 10px;
+    color: var(--text-3);
+  }
+  .mv-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .mv-legend-sep { opacity: .45; }
+
   .model-input {
     width: 100%;
     background: var(--bg);
@@ -2798,6 +2883,32 @@
   }
   .ag-split-caret:hover { filter: brightness(1.1); }
   .ag-split-caret svg { width: 13px; height: 13px; }
+
+  /* Plan Canvas ("Review plans by pointing, not retyping") */
+  .modal.pc-modal { width: 1040px; max-width: 96vw; height: 84vh; max-height: 820px; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+  .pc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .pc-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 0.95fr); }
+  .pc-doc { overflow-y: auto; overflow-x: hidden; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; border-right: 1px solid var(--border); }
+  .pc-side { display: flex; flex-direction: column; min-height: 0; background: var(--bg-2); }
+  .pc-side-list { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .pc-side-foot { padding: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; background: var(--surface); }
+  .pc-blk { position: relative; padding: 8px 11px 8px 46px; border-radius: 9px; border: 1px solid transparent; cursor: pointer; transition: background .12s, border-color .12s; }
+  .pc-blk:hover { background: var(--hover); border-color: var(--border); }
+  .pc-blk.is-selected { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+  .pc-blk.has-ann { border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .pc-blk.has-remove { border-left-color: var(--red); }
+  .pc-blk.has-approve { border-left-color: var(--green); }
+  .pc-ln { position: absolute; left: 8px; top: 9px; font-family: var(--mono); font-size: 10px; color: var(--text-3); user-select: none; }
+  .pc-blk-tag { position: absolute; right: 8px; top: 7px; font-size: 10px; color: var(--text-3); opacity: 0; transition: opacity .12s; }
+  .pc-blk:hover .pc-blk-tag, .pc-blk.is-selected .pc-blk-tag { opacity: 1; }
+  .pc-inline-form { margin-top: 8px; padding: 8px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); display: flex; flex-direction: column; gap: 6px; cursor: default; }
+  .pc-ann-chip { margin-top: 6px; padding: 5px 8px; border-radius: 6px; font-size: 11px; background: var(--surface); border: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .pc-kind-pill { font-size: 9.5px; font-weight: 600; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); }
+  .pc-kind-pill.change { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+  .pc-kind-pill.remove { color: var(--red); border-color: rgba(239, 68, 68, .45); }
+  .pc-kind-pill.approve { color: var(--green); border-color: rgba(34, 197, 94, .45); }
+  .pc-kind-pill.question { color: var(--amber); border-color: rgba(245, 158, 11, .45); }
+  @media (max-width: 820px) { .pc-body { grid-template-columns: 1fr; } .pc-doc { border-right: none; border-bottom: 1px solid var(--border); } }
   .ag-menu {
     display: none;
     position: absolute;
@@ -3090,6 +3201,9 @@
   .pv-form .inp { flex: 1; min-width: 190px; padding: 6px 10px; font-size: 12px; }
   .pv-models { display: flex; flex-wrap: wrap; gap: 5px; max-height: 128px; overflow-y: auto; padding-top: 2px; }
   .pv-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     background: var(--surface);
     border: 1px solid var(--border);
     color: var(--text-2);
@@ -5785,6 +5899,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
                     <!-- Compact Model Pill -->
                     <button type="button" class="model-pill-btn" id="modelPopBtn" title="Model, Provider &amp; Response Style">
+                      <span class="mv-dot is-hidden" id="modelPillVisionDot"></span>
                       <span id="modelPillLabel">Mock</span>
                       <svg class="ic ic-sm" style="opacity:.65" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
@@ -5806,9 +5921,19 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                         <input type="hidden" id="effortSelect" value="max" />
                       </div>
                       <div class="mp-row">
-                        <span class="mp-lbl" id="popModelSearchLbl">Available Models for Provider</span>
+                        <div class="mp-hdr-row">
+                          <span class="mp-lbl" id="popModelSearchLbl">Available Models for Provider</span>
+                          <button type="button" class="mv-vision-toggle" id="popVisionOnlyBtn" title="Show only models with native image/vision support">
+                            <span class="mv-dot is-vision"></span>Vision only
+                          </button>
+                        </div>
                         <input class="model-input" id="popModelSearch" placeholder="Search models in selected provider..." />
                         <div id="popModelResults" class="mp-results"></div>
+                        <div class="mv-legend" id="popModelLegend">
+                          <span class="mv-legend-item"><span class="mv-dot is-vision"></span>Native Vision</span>
+                          <span class="mv-legend-sep">·</span>
+                          <span class="mv-legend-item"><span class="mv-dot is-text"></span>Text-only</span>
+                        </div>
                       </div>
                       <div class="mp-divider"></div>
                       <div class="mp-grid">
@@ -6321,7 +6446,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <button type="button" class="lm-fchip" data-mf="cloud">☁️ Cloud</button>
             <button type="button" class="lm-fchip" data-mf="recent">Recent</button>
             <button type="button" class="lm-fchip" data-mf="tools">Tools ✓</button>
-            <button type="button" class="lm-fchip" data-mf="vision">Vision</button>
+            <button type="button" class="lm-fchip" data-mf="vision" style="display:inline-flex;align-items:center;gap:5px"><span class="mv-dot is-vision"></span>Vision</button>
             <button type="button" class="lm-fchip" data-mf="reasoning">Reasoning</button>
           </div>
           <div id="globalModelMatches" style="display:none;margin-bottom:14px;max-height:240px;overflow-y:auto;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:6px"></div>
@@ -7431,6 +7556,21 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
               <pre id="wirelessOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:320px;overflow:auto;white-space:pre-wrap"></pre>
             </div>
+            <!-- Environment Plane: local + remote GPU/wireless hosts -->
+            <div class="card" style="padding:12px;margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <div>
+                  <strong style="font-size:12px">&#x1f5a5; Environment Plane</strong>
+                  <div style="font-size:11px;color:var(--text-3)">Target local <em>or</em> a remote host over SSH — e.g. a gaming PC / RTX 4090 for GPU hashcrack, or a Linux box for the monitor-mode wireless suite. Each host's capability matrix is probed live.</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="envRefresh()">&#x21bb; Probe All</button>
+                </div>
+              </div>
+              <div id="envList" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;font-size:10.5px"></div>
+              <div id="envMatrix" style="display:none"></div>
+              <pre id="envOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:320px;overflow:auto;white-space:pre-wrap"></pre>
+            </div>
             <!-- QA Farm: fixture-driven Android UI test suite -->
             <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
@@ -7663,7 +7803,79 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
               <pre id="bbReportOut" class="mono" style="display:none;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:10.5px;line-height:1.4;max-height:400px;overflow:auto;white-space:pre-wrap"></pre>
             </div>
-          </div>
+
+            <!-- BugHunter Engine: Fail-Closed Scope Gate, 7-Question Triage, $0 Workspace Review Map & 24-Class OWASP/CWE Taxonomy -->
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+              <!-- Fail-Closed Scope Gate -->
+              <div class="card" style="padding:12px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                  <strong style="font-size:12px">Fail-Closed Scope Gate</strong>
+                  <span id="bhScopeCounts" class="tag" style="font-size:10px">0 in · 0 out</span>
+                </div>
+                <div style="font-size:10.5px;color:var(--text-3);margin:3px 0 6px">Deny-wins, default-deny scope verification (apex, *.wildcard, CIDR, re:regex, JSON/CSV/Markdown).</div>
+                <div style="display:flex;gap:6px;margin-bottom:6px">
+                  <input class="inp mono" id="bhEngagementName" placeholder="Engagement name" style="flex:1;padding:4px 7px;font-size:11px" />
+                  <button type="button" class="btn primary" style="font-size:10.5px;padding:3px 9px" onclick="bhImportScopeFromBox()">Save Scope</button>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <input class="inp mono" id="bhScopeTestUrl" placeholder="Test URL or host (e.g. https://api.example.com/v1)" style="flex:1;padding:4px 7px;font-size:11px" />
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="bhCheckScopeUrl()">Check</button>
+                </div>
+                <div id="bhScopeCheckOut" style="font-size:11px;margin-top:6px;color:var(--text-2)"></div>
+              </div>
+
+              <!-- Deterministic $0 Workspace Defensive Review Map -->
+              <div class="card" style="padding:12px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                  <strong style="font-size:12px">Workspace Defensive Review Map ($0)</strong>
+                  <button type="button" class="btn primary" style="font-size:10.5px;padding:3px 9px" onclick="bhRunReviewMap()">Map Workspace</button>
+                </div>
+                <div style="font-size:10.5px;color:var(--text-3);margin:3px 0 6px">Offline route, parameter &amp; CI workflow scanner mapped to 24 OWASP/CWE review classes.</div>
+                <div id="bhReviewMapMeta" style="font-size:11px;color:var(--text-3);margin-bottom:6px">Not mapped yet.</div>
+                <div id="bhReviewMapList" style="max-height:175px;overflow:auto;display:flex;flex-direction:column;gap:4px"></div>
+              </div>
+            </div>
+
+            <!-- 7-Question Triage Validation Gate -->
+            <div class="card" style="padding:12px;margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+                <div>
+                  <strong style="font-size:12px">7-Question Triage Validation Gate</strong>
+                  <div style="font-size:10.5px;color:var(--text-3)">Validate scope, reproducibility, and impact before generating a disclosure report (GO / CHAIN_REQUIRED / DOWNGRADE / KILL).</div>
+                </div>
+                <a class="btn" href="/api/bughunter/report.md" download="lightcode4-bughunter-report.md" style="font-size:10.5px;padding:3px 9px;text-decoration:none">Export Gate Report .md</a>
+              </div>
+              <div style="display:grid;grid-template-columns:1.3fr 1fr 0.8fr 0.5fr;gap:6px;margin-bottom:8px">
+                <input class="inp" id="bhTriTitle" placeholder="Finding title (e.g. Missing ownership check on /api/orders/:id)" style="padding:5px 8px;font-size:11px" />
+                <input class="inp mono" id="bhTriTarget" placeholder="Target URL or file:line" style="padding:5px 8px;font-size:11px" />
+                <select class="inp" id="bhTriClass" style="padding:5px 8px;font-size:11px"></select>
+                <input class="inp mono" id="bhTriCvss" type="number" step="0.1" min="0" max="10" placeholder="CVSS" style="padding:5px 8px;font-size:11px" />
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 10px;font-size:11px;margin-bottom:8px">
+                <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bhQ1" checked /> Q1: Concrete reproducible evidence right now?</label>
+                <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bhQ2" checked /> Q2: Impact type accepted by program policy?</label>
+                <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bhQ3" checked /> Q3: Asset verified in-scope (cross-checked)?</label>
+                <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bhQ4" checked /> Q4: Works without admin-only privileges?</label>
+                <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bhQ5" checked /> Q5: Not documented/intended or known?</label>
+                <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bhQ6" checked /> Q6: Concrete security impact proven?</label>
+                <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bhQ7" checked /> Q7: Not informational-only (or chained)?</label>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+                <input class="inp" id="bhTriSummary" placeholder="Concise summary &amp; redacted evidence..." style="flex:1;padding:5px 8px;font-size:11px" />
+                <button type="button" class="btn primary" style="font-size:11px;padding:4px 11px" onclick="bhRunTriageGate()">Run 7-Question Gate</button>
+              </div>
+              <div id="bhTriVerdictOut" style="font-size:11.5px;margin-bottom:6px"></div>
+              <div id="bhTriHistory" style="display:flex;flex-direction:column;gap:4px"></div>
+            </div>
+
+            <!-- 24-Class OWASP / CWE Defensive Review Taxonomy -->
+            <div class="card" style="padding:12px;margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <strong style="font-size:12px">24-Class OWASP / CWE Defensive Review Taxonomy</strong>
+                <input class="inp" id="bhTaxSearch" placeholder="Filter classes, CWE, params (e.g. idor, ssrf, oauth, CWE-918)..." style="width:280px;padding:4px 8px;font-size:11px" oninput="bhRenderTaxonomy()" />
+              </div>
+              <div id="bhTaxonomyList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;max-height:280px;overflow:auto"></div>
+            </div>
 
             <!-- External Tools Card -->
             <div class="card" style="padding:12px;margin-bottom:10px">
@@ -9328,6 +9540,38 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
       </div>
       <div id="ghReposList" class="pv-list" style="max-height:240px;overflow-y:auto"></div>
       <div id="ghCloneMsg" style="font-size:11.5px;color:var(--text-2)"></div>
+    </div>
+  </div></div>
+
+  <!-- Plan Canvas Modal ("Review plans by pointing, not retyping") -->
+  <div class="modal-bg" id="planCanvasBg"><div class="modal pc-modal">
+    <div class="pc-head">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0">
+        <strong style="font-size:14px;white-space:nowrap">Plan Canvas</strong>
+        <select class="inp" id="pcPlanSelect" style="max-width:300px;padding:4px 8px;font-size:11.5px" onchange="pcSelectPlan(this.value)"></select>
+        <span id="pcStatusTag" class="tag" style="font-size:10.5px">pending</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span style="font-size:11px;color:var(--text-3)">Click any block to point &amp; annotate</span>
+        <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="closePlanCanvas()">Close</button>
+      </div>
+    </div>
+    <div class="pc-body">
+      <div class="pc-doc" id="pcDocBlocks"></div>
+      <div class="pc-side">
+        <div style="padding:10px 12px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
+          <strong style="font-size:12px">Pinpointed Annotations</strong>
+          <span id="pcAnnCount" class="tag" style="font-size:10px">0</span>
+        </div>
+        <div class="pc-side-list" id="pcSideList"></div>
+        <div class="pc-side-foot">
+          <textarea class="inp" id="pcSummaryInput" rows="2" placeholder="Optional overall review note..." style="width:100%;padding:6px 8px;font-size:11.5px;box-sizing:border-box;resize:none"></textarea>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn" id="pcReqChangesBtn" style="flex:1;font-size:11.5px;padding:6px 10px" onclick="pcSubmitVerdict('request_changes')">Request Changes</button>
+            <button type="button" class="btn primary" id="pcApproveBtn" style="flex:1;font-size:11.5px;padding:6px 10px" onclick="pcSubmitVerdict('approve')">Approve &amp; Execute</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div></div>
 
@@ -11891,19 +12135,23 @@ window.installTypstFromInline = async (btn) => {
   }
 };
 
-function buildPlanReviewCard() {
+function buildPlanReviewCard(planMarkdown) {
   const card = document.createElement("div");
   card.className = "plan-review-card";
   card.innerHTML =
     '<div class="plan-review-meta">' +
       '<span class="plan-review-title">Plan Ready for Review</span>' +
-      '<span class="plan-review-sub">Approve to switch out of read-only Plan Mode and execute step by step.</span>' +
+      '<span class="plan-review-sub">Review by pointing &amp; annotating blocks in Plan Canvas, or approve to execute step by step.</span>' +
     '</div>' +
     '<div class="plan-review-acts">' +
-      '<button type="button" class="btn primary" data-pact="approve" style="padding:5px 12px;font-size:12px">Approve &amp; Execute</button>' +
+      '<button type="button" class="btn primary" data-pact="canvas" style="padding:5px 12px;font-size:12px">Open Plan Canvas</button>' +
+      '<button type="button" class="btn" data-pact="approve" style="padding:5px 11px;font-size:12px">Approve &amp; Execute</button>' +
       '<button type="button" class="btn" data-pact="revise" style="padding:5px 10px;font-size:12px">Revise</button>' +
       '<button type="button" class="code-btn" data-pact="dismiss">Dismiss</button>' +
     '</div>';
+  card.querySelector('[data-pact="canvas"]').onclick = () => {
+    window.openPlanCanvasWithMarkdown && window.openPlanCanvasWithMarkdown(planMarkdown || "");
+  };
   card.querySelector('[data-pact="approve"]').onclick = () => {
     const modeEl = document.getElementById("approvalMode");
     if (modeEl && modeEl.value === "plan") modeEl.value = "ask";
@@ -14424,9 +14672,14 @@ async function rewindAndEdit(msgIdx) {
 /* Composer Slash Commands (/clear, /plan, /compact, /brag, /review, /fix, /test, ...) + Dynamic .harness/commands/*.md */
 const BUILTIN_SLASH_CMDS = [
   { cmd: "/plan ", desc: "Switch to Plan Mode (read-only checklist before editing)" },
+  { cmd: "/canvas", desc: "Open Plan Canvas to review & annotate plans by pointing, not retyping" },
   { cmd: "/caveman ", desc: "Toggle Caveman terse mode (/caveman | ultra | off)" },
   { cmd: "/pack ", desc: "Pack local repo or GitHub URL with Repomix into compact context" },
   { cmd: "/syw ", desc: "ShowYourWork reproducible pipeline (/syw init | build | provenance | tarball)" },
+  { cmd: "/scope ", desc: "BugHunter fail-closed scope gate (/scope check <url> | show)" },
+  { cmd: "/review-map", desc: "BugHunter $0 offline OWASP/CWE workspace defensive surface map" },
+  { cmd: "/triage ", desc: "Open BugHunter 7-Question Triage Validation Gate for a finding" },
+  { cmd: "/bh-report", desc: "Generate BugHunter validated security assessment report (.md)" },
   { cmd: "/watch ", desc: "Extract keyframes & transcript from a video or URL (Claude Video)" },
   { cmd: "/graphify ", desc: "Build or query the codebase knowledge graph (/graphify build)" },
   { cmd: "/superpowers", desc: "Install/activate the 6 obra/superpowers engineering workflow skills" },
@@ -14600,6 +14853,71 @@ async function handleSlashCommand(raw) {
       });
     }
     renderActiveThread();
+    return true;
+  }
+  if (cmd === "/scope") {
+    const sub = arg.trim();
+    if (sub.toLowerCase().startsWith("check ")) {
+      const target = sub.slice(6).trim();
+      const r = await fetch("/api/bughunter/scope/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target }),
+      }).then(x => x.json());
+      const res = r.result || {};
+      tab.messages.push({
+        role: "assistant",
+        content: "**BugHunter Scope Gate:** `" + esc(target) + "` → **" + (res.inScope ? "IN SCOPE ✓" : "OUT OF SCOPE ✕") + "** (" + (res.decision || "deny") + ")\n\n" + (res.reason || ""),
+      });
+    } else {
+      const d = await fetch("/api/bughunter/state").then(x => x.json());
+      const sc = d.state?.scope || { inScope: [], outOfScope: [] };
+      tab.messages.push({
+        role: "assistant",
+        content: "**BugHunter Active Scope** (`" + (d.state?.engagementName || "default-engagement") + "`)\n- **In-scope (" + (sc.inScope?.length || 0) + "):** " + ((sc.inScope || []).map(s => "`" + s + "`").join(", ") || "_none_") + "\n- **Out-of-scope (" + (sc.outOfScope?.length || 0) + "):** " + ((sc.outOfScope || []).map(s => "`" + s + "`").join(", ") || "_none_") + "\n\nUse `/scope check <url>` or open **Cyber Security → Bug Bounty** to import rules.",
+      });
+    }
+    renderActiveThread();
+    return true;
+  }
+  if (cmd === "/review-map") {
+    const r = await fetch("/api/bughunter/review-map", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(x => x.json());
+    if (r.ok && r.map) {
+      tab.messages.push({
+        role: "assistant",
+        content: r.map.markdown.slice(0, 6000) + "\n\nSaved full defensive review map to `.harness/bughunter/review-map.md`.",
+      });
+    } else {
+      tab.messages.push({ role: "assistant", content: "BugHunter review map failed: " + (r.error || "error") });
+    }
+    renderActiveThread();
+    return true;
+  }
+  if (cmd === "/triage") {
+    switchView("security");
+    document.querySelector('#secTabs button[data-stab="bugbounty"]')?.click();
+    if (arg.trim()) {
+      const el = document.getElementById("bhTriTitle");
+      if (el) { el.value = arg.trim(); el.focus(); }
+    }
+    return true;
+  }
+  if (cmd === "/bh-report") {
+    const r = await fetch("/api/bughunter/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(x => x.json());
+    tab.messages.push({
+      role: "assistant",
+      content: r.ok ? (r.markdown || "Empty report.") : ("Report generation failed: " + (r.error || "error")),
+    });
+    renderActiveThread();
+    return true;
+  }
+  if (cmd === "/canvas") {
+    const lastAsst = [...(tab.messages || [])].reverse().find(m => m.role === "assistant" && (m.content || "").trim());
+    if (lastAsst && lastAsst.content.trim()) {
+      await window.openPlanCanvasWithMarkdown(lastAsst.content);
+    } else {
+      await window.openPlanCanvasLatest();
+    }
     return true;
   }
   if (cmd === "/compact") {
@@ -15270,7 +15588,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
             ensureTurnEl();
             const planPolicy = window.getAppPlanReviewPolicy ? window.getAppPlanReviewPolicy() : "always_ask";
             if ((mode === "plan" || ev.planMode) && !runHadError && agentMsg.content.trim() && planPolicy !== "auto_approve") {
-              turnEl.appendChild(buildPlanReviewCard());
+              turnEl.appendChild(buildPlanReviewCard(agentMsg.content));
             }
             const actionsBar = buildReplyActionsBar(agentMsg, agentMsgIdx);
             turnEl.appendChild(actionsBar);
@@ -16727,6 +17045,55 @@ window.selectModelChoice = (providerId, modelId, ggufPath) => {
   switchView("chat");
 };
 
+const VISION_EYE_SVG = '<svg class="mv-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+
+function isModelVisionCapable(providerId, modelId, meta) {
+  if (meta && typeof meta.vision === "boolean") return meta.vision;
+  const pid = String(providerId || "").toLowerCase();
+  const raw = String(modelId || "").trim();
+  const low = raw.toLowerCase();
+  if (!low || pid === "mock") return false;
+  if (!meta && Array.isArray(allSearchableModels) && allSearchableModels.length) {
+    const found = allSearchableModels.find(x =>
+      x.providerId.toLowerCase() === pid &&
+      (x.modelId.toLowerCase() === low || (x.path && x.path.toLowerCase() === low))
+    );
+    if (found && typeof found.vision === "boolean") return found.vision;
+  }
+  // Explicit text-only models (excluded before broader family patterns)
+  if (/deepseek-(chat|reasoner|r1|coder)|deepseek-v[234](?!.*vl)|qwen[\d.]*-coder|codestral|devstral|o[13]-mini|gpt-3\.5|text-embedding|embedding|whisper|tts-|aqa\b|llama-3\.[013]\b|gemma-?2\b|phi-3-mini|phi-4-mini/i.test(low)) {
+    return false;
+  }
+  // Native multimodal / vision families
+  if (
+    /claude-(3|4|sonnet|opus|haiku)/i.test(low) ||
+    /gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|chatgpt-4o|(?:^|[/:_-])o[134](?:$|[.-]|-pro|-high|-mini|-preview)/i.test(low) ||
+    /gemini/i.test(low) ||
+    /grok-(2-vision|3|4|vision)/i.test(low) ||
+    /pixtral|mistral-large-25|mistral-medium-3|mistral-small-3\.1|ministral-3/i.test(low) ||
+    /llama-?3\.2.*vision|llama-?4\b/i.test(low) ||
+    /qwen[\d.]*-vl|qvq|deepseek-vl/i.test(low) ||
+    /gemma-?3\b|paligemma/i.test(low) ||
+    /llava|minicpm-v|internvl|molmo|kimi-vl|kimi-k2\.5|phi-3\.5-vision|phi-4-multimodal|granite.*vision|yi-vision|glm-4\.?5?v|cogvlm|moondream|smolvlm|mmproj|multimodal|\bvision\b|(?:^|[-_/])vl(?:$|[-_/\d])/i.test(low)
+  ) {
+    return true;
+  }
+  return false;
+}
+window.isModelVisionCapable = isModelVisionCapable;
+
+function visionDotHtml(isVision) {
+  return '<span class="mv-dot ' + (isVision ? 'is-vision' : 'is-text') + '" title="' + (isVision ? 'Native Vision (supports images)' : 'Text-only model') + '"></span>';
+}
+
+function visionRightHintHtml(isVision) {
+  return isVision
+    ? '<span title="Native Vision (supports images)" style="display:inline-flex;align-items:center">' + VISION_EYE_SVG + '</span>'
+    : '<span class="mv-aa" title="Text-only model">Aa</span>';
+}
+
+let popVisionOnly = false;
+
 function rebuildSearchableModels(providers, localFiles, localServers, normalizedLocal) {
   const list = [];
   const familySet = new Set();
@@ -16755,7 +17122,7 @@ function rebuildSearchableModels(providers, localFiles, localServers, normalized
         hasKey: Boolean(p.hasKey || p.configured),
         family: fam,
         tools: "yes",
-        vision: /claude-3|claude-sonnet-4|claude-opus-4|gpt-4o|gpt-4\.1|gpt-5|gemini|pixtral|vision|vl/i.test(low),
+        vision: isModelVisionCapable(p.id, m, {}),
         reasoning: /r1|o1|o3|o4|reason|think|opus|sonnet-4|gemini-2\.5/i.test(low),
         chatOnly: false,
       });
@@ -16831,6 +17198,7 @@ function rebuildSearchableModels(providers, localFiles, localServers, normalized
   const countEl = document.getElementById("totalModelsCount");
   if (countEl) countEl.textContent = list.length + " models";
   renderPopModelSearch(document.getElementById("popModelSearch")?.value || "");
+  if (typeof updateModelPillLabel === "function") updateModelPillLabel();
 }
 
 function matchesSizeBucket(paramsBillions) {
@@ -16869,6 +17237,7 @@ function renderGlobalModelSearch(q) {
     .slice(0, 40);
   box.style.display = "grid";
   box.innerHTML = hits.map(h => {
+    const hasVis = isModelVisionCapable(h.providerId, h.modelId, h);
     const miniLogo = h.isLocal
       ? '<span class="pv-logo" style="width:24px;height:24px;border-radius:6px;background:var(--accent-soft);color:var(--accent)">' + LOCAL_DRIVE_SVG + '</span>'
       : '<span style="transform:scale(.82);transform-origin:left center;display:inline-flex">' + providerLogoHtml(h.providerId) + '</span>';
@@ -16879,7 +17248,7 @@ function renderGlobalModelSearch(q) {
     ].filter(Boolean).join(" · ");
     return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface)">' +
       '<div style="display:flex;align-items:center;gap:7px;min-width:0">' + miniLogo +
-      '<div style="min-width:0"><div style="font-family:var(--mono);font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(h.displayName || h.modelId) + '</div>' +
+      '<div style="min-width:0"><div style="display:flex;align-items:center;gap:6px;min-width:0">' + visionDotHtml(hasVis) + '<span style="font-family:var(--mono);font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(h.displayName || h.modelId) + '</span>' + visionRightHintHtml(hasVis) + '</div>' +
       '<div style="font-size:10.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(h.providerName) + (badges ? (' · ' + esc(badges)) : (h.hasKey ? ' · ready' : ' · add key')) + '</div></div></div>' +
       '<button class="btn primary" style="padding:3px 9px;font-size:11px;flex-shrink:0" onclick="selectModelChoice(' + jarg(h.providerId) + ',' + jarg(h.modelId) + ',' + jarg(h.path || "") + ')">Use</button>' +
     '</div>';
@@ -16915,6 +17284,8 @@ function renderPopModelSearch(q) {
   const lbl = document.getElementById("popModelSearchLbl");
   const inp = document.getElementById("popModelSearch");
   const provSel = document.getElementById("provider");
+  const visBtn = document.getElementById("popVisionOnlyBtn");
+  const legend = document.getElementById("popModelLegend");
   if (!box) return;
   const needle = (q || "").trim().toLowerCase();
   const curProv = (provSel?.value || "").toLowerCase();
@@ -16923,6 +17294,11 @@ function renderPopModelSearch(q) {
 
   if (lbl) lbl.textContent = "Models for " + curProvLabel;
   if (inp) inp.placeholder = "Search models in " + curProvLabel + "...";
+  if (visBtn) {
+    visBtn.style.display = curProv === "mock" ? "none" : "";
+    visBtn.classList.toggle("active", popVisionOnly);
+  }
+  if (legend) legend.style.display = curProv === "mock" ? "none" : "";
 
   if (curProv === "mock") {
     box.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:8px;text-align:center">Offline demo mode. Pick an API provider or Local GGUF below to browse real models.</div>';
@@ -16939,24 +17315,29 @@ function renderPopModelSearch(q) {
     return;
   }
 
-  const filtered = needle
-    ? providerModels.filter(x => x.modelId.toLowerCase().includes(needle))
-    : providerModels;
+  const filtered = providerModels.filter(x => {
+    if (needle && !x.modelId.toLowerCase().includes(needle) && !(x.displayName || "").toLowerCase().includes(needle)) return false;
+    if (popVisionOnly && !isModelVisionCapable(x.providerId, x.modelId, x)) return false;
+    return true;
+  });
   const pool = filtered.slice(0, 32);
 
   if (!pool.length) {
     box.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:8px;text-align:center">' +
-      (needle
-        ? 'No models in ' + esc(curProvLabel) + ' matching "' + esc(q) + '".'
-        : isLocalProv
-          ? 'No local models detected for ' + esc(curProvLabel) + ' yet. Add or download one in Models.'
-          : 'No models fetched yet for ' + esc(curProvLabel) + '. Click Test &amp; Fetch in Models.') +
+      (popVisionOnly && !needle
+        ? 'No vision-capable models in ' + esc(curProvLabel) + '. Turn off <strong>Vision only</strong> to see text-only models.'
+        : needle
+          ? 'No models in ' + esc(curProvLabel) + ' matching "' + esc(q) + '".'
+          : isLocalProv
+            ? 'No local models detected for ' + esc(curProvLabel) + ' yet. Add or download one in Models.'
+            : 'No models fetched yet for ' + esc(curProvLabel) + '. Click Test &amp; Fetch in Models.') +
       '</div>';
     return;
   }
 
   box.innerHTML = pool.map(h => {
     const isActive = h.providerId.toLowerCase() === curProv && (h.modelId.toLowerCase() === curMod || (h.path && h.path.toLowerCase() === curMod));
+    const hasVis = isModelVisionCapable(h.providerId, h.modelId, h);
     const badgeText = h.isLocal
       ? [
           h.tools === "yes" ? "tools ✓" : h.tools === "partial" ? "tools ~" : "chat only",
@@ -16964,13 +17345,23 @@ function renderPopModelSearch(q) {
         ].join(" · ")
       : (h.providerName || h.providerId);
     const badgeColor = h.isLocal && h.chatOnly ? ' style="color:var(--amber)"' : '';
-    return '<button type="button" class="mp-model-row' + (isActive ? ' active' : '') + '" title="' + esc(h.path || h.modelId) + '" onclick="selectModelChoice(' + jarg(h.providerId) + ',' + jarg(h.modelId) + ',' + jarg(h.path || "") + ')">' +
+    const rowTitle = (h.path || h.modelId) + (hasVis ? ' — Native Vision (images supported)' : ' — Text-only');
+    return '<button type="button" class="mp-model-row' + (isActive ? ' active' : '') + '" title="' + esc(rowTitle) + '" onclick="selectModelChoice(' + jarg(h.providerId) + ',' + jarg(h.modelId) + ',' + jarg(h.path || "") + ')">' +
+      visionDotHtml(hasVis) +
       '<span class="mp-model-name">' + (isActive ? '✓ ' : '') + esc(h.displayName || h.modelId) + '</span>' +
-      '<span class="mp-model-badge"' + badgeColor + '>' + esc(badgeText) + '</span>' +
+      '<span class="mp-model-right">' +
+        visionRightHintHtml(hasVis) +
+        '<span class="mp-model-badge"' + badgeColor + '>' + esc(badgeText) + '</span>' +
+      '</span>' +
     '</button>';
   }).join("");
 }
 document.getElementById("popModelSearch").oninput = e => renderPopModelSearch(e.target.value);
+document.getElementById("popVisionOnlyBtn")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  popVisionOnly = !popVisionOnly;
+  renderPopModelSearch(document.getElementById("popModelSearch")?.value || "");
+});
 
 const PROVIDER_LOGOS = {
   // Claude / Anthropic warm terracotta spark burst
@@ -17636,9 +18027,10 @@ window.filterProviderModels = (id, q) => {
   const sourceModels = (draft && Array.isArray(draft.models) && draft.models.length) ? draft.models : (p.models || []);
   const needle = (q || "").trim().toLowerCase();
   const list = sourceModels.filter(m => !needle || m.toLowerCase().includes(needle)).slice(0, 48);
-  box.innerHTML = list.map(m =>
-    '<button type="button" class="pv-chip" onclick="selectModelChoice(' + jarg(p.id) + ',' + jarg(m) + ',\'\')">' + esc(m) + '</button>'
-  ).join("") || '<span style="font-size:11px;color:var(--text-3)">No models matching "' + esc(q) + '".</span>';
+  box.innerHTML = list.map(m => {
+    const hasVis = isModelVisionCapable(p.id, m);
+    return '<button type="button" class="pv-chip" title="' + esc(m + (hasVis ? ' — Native Vision (images supported)' : ' — Text-only')) + '" onclick="selectModelChoice(' + jarg(p.id) + ',' + jarg(m) + ',\'\')">' + visionDotHtml(hasVis) + esc(m) + '</button>';
+  }).join("") || '<span style="font-size:11px;color:var(--text-3)">No models matching "' + esc(q) + '".</span>';
 };
 
 function renderApiProviders(providers) {
@@ -17753,7 +18145,10 @@ function renderApiProviders(providers) {
         (models.length > 8 ? '<input class="inp" placeholder="Filter ' + models.length + ' ' + esc(p.name) + ' models..." style="padding:4px 9px;font-size:11.5px;max-width:300px" oninput="filterProviderModels(' + jarg(p.id) + ',this.value)" />' : '') +
         (shownModels.length
           ? '<div class="pv-models">' +
-              shownModels.map(m => '<button type="button" class="pv-chip" onclick="selectModelChoice(' + jarg(p.id) + ',' + jarg(m) + ',\'\')">' + esc(m) + '</button>').join("") +
+              shownModels.map(m => {
+                const hasVis = isModelVisionCapable(p.id, m);
+                return '<button type="button" class="pv-chip" title="' + esc(m + (hasVis ? ' — Native Vision (images supported)' : ' — Text-only')) + '" onclick="selectModelChoice(' + jarg(p.id) + ',' + jarg(m) + ',\'\')">' + visionDotHtml(hasVis) + esc(m) + '</button>';
+              }).join("") +
               (models.length > 24 ? '<span style="font-size:10.5px;color:var(--text-3);padding:4px">+' + (models.length - 24) + ' more · filter above</span>' : '') +
             '</div>'
           : '') +
@@ -18177,12 +18572,14 @@ function renderRecentModelsStrip() {
   el.classList.toggle("visible", list.length > 0);
   if (!list.length) { el.innerHTML = ""; return; }
   el.innerHTML = '<span style="font-weight:600;text-transform:uppercase;letter-spacing:.04em;font-size:10px">Recently used</span>' +
-    list.map(r =>
-      '<button type="button" class="lm-recent-chip" title="Switch to ' + esc(r.displayName || r.model) + ' (' + esc(r.provider) + ')" onclick="selectModelChoice(' + jarg(r.provider) + ',' + jarg(r.model) + ',' + jarg(r.modelPath || "") + ')">' +
+    list.map(r => {
+      const hasVis = isModelVisionCapable(r.provider, r.model);
+      return '<button type="button" class="lm-recent-chip" title="Switch to ' + esc(r.displayName || r.model) + ' (' + esc(r.provider) + (hasVis ? ' · Native Vision' : ' · Text-only') + ')" onclick="selectModelChoice(' + jarg(r.provider) + ',' + jarg(r.model) + ',' + jarg(r.modelPath || "") + ')">' +
+        visionDotHtml(hasVis) +
         '<span>' + (r.isLocal ? '💻' : '☁️') + '</span>' +
         '<span>' + esc((r.displayName || r.model).slice(0, 28)) + '</span>' +
-      '</button>'
-    ).join("");
+      '</button>';
+    }).join("");
 }
 window.renderRecentModelsStrip = renderRecentModelsStrip;
 
@@ -18644,7 +19041,10 @@ function renderOverviewCloudAndCustom(providers) {
           '</div>' +
         '</div>' +
         (ready && topModels.length
-          ? '<div class="pv-models">' + topModels.map(m => '<button type="button" class="pv-chip" onclick="selectModelChoice(' + jarg(p.id) + ',' + jarg(m) + ',\'\')">' + esc(m) + '</button>').join("") + '</div>'
+          ? '<div class="pv-models">' + topModels.map(m => {
+              const hasVis = isModelVisionCapable(p.id, m);
+              return '<button type="button" class="pv-chip" title="' + esc(m + (hasVis ? ' — Native Vision (images supported)' : ' — Text-only')) + '" onclick="selectModelChoice(' + jarg(p.id) + ',' + jarg(m) + ',\'\')">' + visionDotHtml(hasVis) + esc(m) + '</button>';
+            }).join("") + '</div>'
           : '') +
       '</div>';
     }).join("") || '<div class="lm-row" style="color:var(--text-3);font-size:12px">No cloud providers loaded.</div>';
@@ -20879,6 +21279,17 @@ function updateModelPillLabel() {
   let label = baseName;
   if (st && st !== "normal") label += " · " + st[0].toUpperCase() + st.slice(1);
   document.getElementById("modelPillLabel").textContent = label;
+  const pillDot = document.getElementById("modelPillVisionDot");
+  if (pillDot) {
+    if (!prov || prov === "mock") {
+      pillDot.className = "mv-dot is-hidden";
+      pillDot.title = "";
+    } else {
+      const hasVis = isModelVisionCapable(prov, rawModel);
+      pillDot.className = "mv-dot " + (hasVis ? "is-vision" : "is-text");
+      pillDot.title = hasVis ? "Native Vision (supports images)" : "Text-only model";
+    }
+  }
   syncRuntimePopoverUi();
   if (typeof updateCurrentModelBanner === "function") updateCurrentModelBanner();
   if (typeof updateChatOnlyGuardrail === "function") updateChatOnlyGuardrail();
@@ -21472,6 +21883,7 @@ const SEC_PANE_IDS = [
   "chat",
   "scanners",
   "owasp",
+  "bugbounty",
 ];
 
 document.querySelectorAll("#secTabs button").forEach(btn => {
@@ -21488,6 +21900,7 @@ document.querySelectorAll("#secTabs button").forEach(btn => {
     if (t === "owasp") renderOwaspChecklist();
     if (t === "surface") loadSecScope();
     if (t === "attack-vectors") { showCyberLabPane(); loadSecAttackScope(); }
+    if (t === "bugbounty") { loadBugHunterState(); }
   };
 });
 window.useSecStarter = text => {
@@ -26071,6 +26484,86 @@ window.wirelessKill = async () => {
   } catch (e) { wirelessShow("Kill failed: " + e.message, true); }
 };
 
+// ── Environment Plane JS handlers ────────────────────────────────────
+const envOut = () => document.getElementById("envOut");
+const envShow = (text, isErr) => {
+  const out = envOut();
+  if (out) { out.style.display = "block"; out.textContent = text; out.style.color = isErr ? "var(--red)" : "var(--text)"; }
+};
+
+window.envRefresh = async () => {
+  const list = document.getElementById("envList");
+  const matrix = document.getElementById("envMatrix");
+  envShow("Probing all environments…");
+  try {
+    const d = await (await fetch("/api/cyber/env/probe?id=all")).json();
+    const envs = d.environments || [];
+    if (list) {
+      list.innerHTML = envs.map(e => {
+        // Overall status color based on capabilities
+        const score = e.score || 0;
+        const color = score >= 0.8 ? "var(--green)" : score >= 0.5 ? "var(--amber)" : "var(--text-3)";
+        return '<span class="card" style="padding:3px 8px;font-size:10.5px;display:inline-flex;gap:5px;align-items:center">' +
+          '<span style="color:' + color + ';font-weight:600">●</span>' +
+          '<span>' + escHtml(e.label || e.id) + '</span>' +
+          '<span style="color:var(--text-3);font-size:9px">' + (e.kind || "local") + '</span>' +
+          '<span style="color:var(--text-3);font-size:9px">score ' + Math.round(score * 100) + '%</span>' +
+          '</span>';
+      }).join("");
+    }
+    if (matrix && envs.length) {
+      matrix.style.display = "block";
+      // Collect all unique capability IDs across all envs
+      const allCaps = new Set();
+      for (const e of envs) {
+        for (const c of (e.capabilities || [])) allCaps.add(c.id);
+      }
+      const capIds = Array.from(allCaps).sort();
+      let html = '<div style="display:grid;grid-template-columns:1.5fr repeat(' + capIds.length + ',1fr);gap:2px;font-size:10.5px">';
+      html += '<div style="padding:5px;font-weight:600;border-bottom:1px solid var(--border)">Host</div>';
+      for (const cid of capIds) {
+        const label = envs[0]?.capabilities?.find(c => c.id === cid)?.label || cid;
+        html += '<div style="padding:5px;font-weight:600;border-bottom:1px solid var(--border)" title="' + escAttr(label) + '">' + escHtml(label) + '</div>';
+      }
+      for (const e of envs) {
+        html += '<div style="padding:5px">' + escHtml(e.label || e.id) + '</div>';
+        for (const cid of capIds) {
+          const cap = (e.capabilities || []).find(c => c.id === cid);
+          if (!cap) {
+            html += '<div style="padding:5px;color:var(--text-3)">—</div>';
+            continue;
+          }
+          let bg = "var(--red)";
+          let txt = "✕";
+          if (cap.level === "yes") { bg = "var(--green)"; txt = "✓"; }
+          else if (cap.level === "boosted") { bg = "var(--cyan)"; txt = "★"; }
+          else if (cap.level === "partial") { bg = "var(--amber)"; txt = "~"; }
+          html += '<div style="padding:5px;color:' + bg + '" title="' + escAttr(cap.detail) + '">' + txt + '</div>';
+        }
+      }
+      html += "</div>";
+      html += '<div style="font-size:9px;color:var(--text-3);margin-top:4px">Legend: ✓ native · ★ native+booster · ~ partial · ✕ no / impossible</div>';
+      matrix.innerHTML = html;
+    }
+    envShow(JSON.stringify(envs, null, 2));
+  } catch (e) { envShow("Probe failed: " + e.message, true); }
+};
+
+window.envExec = async () => {
+  const id = prompt("Environment id (e.g. local, gpu-box):", "local");
+  if (!id) return;
+  const cmd = prompt("Command to run:", "uname -a");
+  if (!cmd) return;
+  envShow("Executing on " + id + "…");
+  try {
+    const d = await (await fetch("/api/cyber/env/exec", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, cmd: cmd.split(/\s+/)[0], args: cmd.split(/\s+/).slice(1) }),
+    })).json();
+    envShow((d.ok ? "[ok] " : "[fail] ") + (d.output || d.error || JSON.stringify(d)));
+  } catch (e) { envShow("Exec failed: " + e.message, true); }
+};
+
 window.cyberToggleSection = hdr => {
   const sec = hdr.parentElement;
   if (!sec) return;
@@ -26449,6 +26942,390 @@ window.bbRunTool = async (toolKey) => {
     if (out) out.textContent = "Run failed: " + e.message;
   }
 };
+
+/* ── BugHunter Defensive Engine UI Controller ── */
+let bhTaxonomyCache = [];
+let bhStateCache = null;
+
+function bhRenderTaxonomy() {
+  const container = document.getElementById("bhTaxonomyList");
+  if (!container) return;
+  const q = (document.getElementById("bhTaxSearch")?.value || "").trim().toLowerCase();
+  const list = (bhTaxonomyCache || []).filter(c => {
+    if (!q) return true;
+    return c.id.toLowerCase().includes(q) || c.name.toLowerCase().includes(q) || c.cwe.toLowerCase().includes(q) || c.owasp.toLowerCase().includes(q) || (c.paramHints || []).some(p => p.toLowerCase().includes(q));
+  });
+  container.innerHTML = list.map(c =>
+    '<div style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-2);display:flex;flex-direction:column;gap:4px">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">' +
+        '<strong style="font-size:11.5px">' + esc(c.name) + '</strong>' +
+        '<span class="tag" style="font-size:9.5px;white-space:nowrap">' + esc(c.cwe) + ' · ' + esc(c.owasp) + '</span>' +
+      '</div>' +
+      '<div style="font-size:10.5px;color:var(--text-2)">' + esc((c.reviewChecks || [])[0] || "") + '</div>' +
+      '<div style="font-size:10px;color:var(--text-3)"><strong>Fix:</strong> ' + esc(c.remediation || "") + '</div>' +
+    '</div>'
+  ).join("") || '<div style="font-size:11px;color:var(--text-3)">No matching classes.</div>';
+}
+window.bhRenderTaxonomy = bhRenderTaxonomy;
+
+function bhRenderState(st) {
+  if (!st) return;
+  bhStateCache = st;
+  const nameEl = document.getElementById("bhEngagementName");
+  if (nameEl && !nameEl.value) nameEl.value = st.engagementName || "default-engagement";
+  const cntEl = document.getElementById("bhScopeCounts");
+  if (cntEl) cntEl.textContent = (st.scope?.inScope?.length || 0) + " in · " + (st.scope?.outOfScope?.length || 0) + " out";
+
+  const mapMeta = document.getElementById("bhReviewMapMeta");
+  const mapList = document.getElementById("bhReviewMapList");
+  if (st.lastSurfaceMap && mapMeta && mapList) {
+    mapMeta.textContent = "Scanned " + st.lastSurfaceMap.filesScanned + " files · " + st.lastSurfaceMap.itemCount + " prioritized review point(s)";
+    mapList.innerHTML = (st.lastSurfaceMap.topItems || []).slice(0, 20).map(it =>
+      '<div style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-2);font-size:10.5px;display:flex;justify-content:space-between;gap:8px;align-items:center">' +
+        '<div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="mono" style="color:var(--accent)">' + esc((it.method ? it.method + " " : "") + it.symbol) + '</span> <span style="color:var(--text-3)">' + esc(it.file + ":" + it.line) + '</span></div>' +
+        '<span class="tag" style="font-size:9.5px;white-space:nowrap">' + esc(it.matchedClasses.slice(0, 2).join(", ")) + '</span>' +
+      '</div>'
+    ).join("") || '<div style="font-size:10.5px;color:var(--text-3)">No routes/parameters matched.</div>';
+  }
+
+  const histEl = document.getElementById("bhTriHistory");
+  if (histEl) {
+    histEl.innerHTML = (st.findings || []).slice(0, 10).map(f => {
+      const cls = f.verdict === "GO" ? "green" : f.verdict === "KILL" ? "red" : "";
+      return '<div style="padding:6px 9px;border:1px solid var(--border);border-radius:6px;background:var(--bg-2);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px">' +
+        '<div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>' + esc(f.title) + '</strong> <span class="mono" style="color:var(--text-3);font-size:10px">' + esc(f.target || "") + '</span></div>' +
+        '<span class="tag ' + cls + '" style="font-size:10px;white-space:nowrap">' + esc(f.verdict) + ' (' + f.passedCount + '/7)</span>' +
+      '</div>';
+    }).join("");
+  }
+}
+
+async function loadBugHunterState() {
+  try {
+    const d = await fetch("/api/bughunter/state").then(r => r.json());
+    if (Array.isArray(d.taxonomy)) {
+      bhTaxonomyCache = d.taxonomy;
+      const sel = document.getElementById("bhTriClass");
+      if (sel && sel.options.length === 0) {
+        sel.innerHTML = bhTaxonomyCache.map(c => '<option value="' + esc(c.id) + '">' + esc(c.name + " (" + c.cwe + ")") + '</option>').join("");
+      }
+      bhRenderTaxonomy();
+    }
+    if (d.state) bhRenderState(d.state);
+  } catch {}
+}
+window.loadBugHunterState = loadBugHunterState;
+
+window.bhImportScopeFromBox = async () => {
+  const text = document.getElementById("bbScopeInput")?.value?.trim();
+  const out = document.getElementById("bhScopeCheckOut");
+  if (!text) {
+    if (out) out.innerHTML = '<span style="color:var(--amber)">Paste scope rules in the Scope Parser box above first.</span>';
+    return;
+  }
+  const name = document.getElementById("bhEngagementName")?.value?.trim() || "default-engagement";
+  const d = await fetch("/api/bughunter/scope/import", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, name }),
+  }).then(r => r.json());
+  if (d.ok && d.state) {
+    bhRenderState(d.state);
+    if (out) out.innerHTML = '<span style="color:var(--green)">Saved scope (' + (d.state.scope.inScope.length) + ' in-scope, ' + (d.state.scope.outOfScope.length) + ' out-of-scope).</span>';
+  }
+};
+
+window.bhCheckScopeUrl = async () => {
+  const target = document.getElementById("bhScopeTestUrl")?.value?.trim();
+  const out = document.getElementById("bhScopeCheckOut");
+  if (!target || !out) return;
+  const d = await fetch("/api/bughunter/scope/check", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target }),
+  }).then(r => r.json());
+  const res = d.result;
+  if (!res) return;
+  out.innerHTML = res.inScope
+    ? '<span class="tag green">IN SCOPE ✓</span> <span style="margin-left:6px">' + esc(res.reason) + '</span>'
+    : '<span class="tag red">OUT OF SCOPE ✕</span> <span style="margin-left:6px">' + esc(res.reason) + '</span>';
+};
+
+window.bhRunReviewMap = async () => {
+  const meta = document.getElementById("bhReviewMapMeta");
+  if (meta) meta.textContent = "Scanning workspace routes & parameters…";
+  const d = await fetch("/api/bughunter/review-map", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ maxFiles: 300 }),
+  }).then(r => r.json());
+  if (d.ok && d.state) bhRenderState(d.state);
+};
+
+window.bhRunTriageGate = async () => {
+  const title = document.getElementById("bhTriTitle")?.value?.trim();
+  const out = document.getElementById("bhTriVerdictOut");
+  if (!title) {
+    if (out) out.innerHTML = '<span style="color:var(--amber)">Enter a finding title first.</span>';
+    return;
+  }
+  const cvssRaw = document.getElementById("bhTriCvss")?.value;
+  const payload = {
+    title,
+    target: document.getElementById("bhTriTarget")?.value?.trim() || "",
+    vulnClass: document.getElementById("bhTriClass")?.value || "other",
+    cvssScore: cvssRaw ? parseFloat(cvssRaw) : undefined,
+    summary: document.getElementById("bhTriSummary")?.value?.trim() || "",
+    q1ReproducibleNow: Boolean(document.getElementById("bhQ1")?.checked),
+    q2AcceptedImpact: Boolean(document.getElementById("bhQ2")?.checked),
+    q3InScopeAsset: Boolean(document.getElementById("bhQ3")?.checked),
+    q4NoAdminRequired: Boolean(document.getElementById("bhQ4")?.checked),
+    q5NotKnownOrIntended: Boolean(document.getElementById("bhQ5")?.checked),
+    q6ConcreteImpactProven: Boolean(document.getElementById("bhQ6")?.checked),
+    q7NotNeverSubmitOrChained: Boolean(document.getElementById("bhQ7")?.checked),
+  };
+  const d = await fetch("/api/bughunter/triage", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }).then(r => r.json());
+  if (d.ok && d.gate) {
+    const cls = d.gate.verdict === "GO" ? "green" : d.gate.verdict === "KILL" ? "red" : "";
+    if (out) {
+      out.innerHTML = '<span class="tag ' + cls + '">' + esc(d.gate.verdict) + ' (' + d.gate.passedCount + '/7)</span> <span style="margin-left:6px;color:var(--text-2)">' + esc(d.gate.recommendation) + '</span>';
+    }
+    if (d.state) bhRenderState(d.state);
+  }
+};
+
+/* ── Plan Canvas Controller ("Review plans by pointing, not retyping") ── */
+let pcActivePlan = null;
+let pcSelectedBlockId = null;
+
+function closePlanCanvas() {
+  document.getElementById("planCanvasBg")?.classList.remove("open");
+}
+window.closePlanCanvas = closePlanCanvas;
+
+function pcRenderActivePlan() {
+  const docEl = document.getElementById("pcDocBlocks");
+  const sideEl = document.getElementById("pcSideList");
+  const statusEl = document.getElementById("pcStatusTag");
+  const cntEl = document.getElementById("pcAnnCount");
+  const reqBtn = document.getElementById("pcReqChangesBtn");
+  if (!docEl || !sideEl) return;
+
+  if (!pcActivePlan) {
+    docEl.innerHTML = '<div style="padding:24px;color:var(--text-3);font-size:12.5px">No saved plan yet. Run <code>/plan</code> or use the <code>plan_canvas</code> tool to create one.</div>';
+    sideEl.innerHTML = "";
+    if (cntEl) cntEl.textContent = "0";
+    return;
+  }
+
+  const anns = pcActivePlan.annotations || [];
+  if (statusEl) {
+    statusEl.textContent = pcActivePlan.status || "pending";
+    statusEl.className = "tag " + (pcActivePlan.status === "approve" ? "green" : pcActivePlan.status === "request_changes" ? "" : "");
+  }
+  if (cntEl) cntEl.textContent = String(anns.length);
+  if (reqBtn) reqBtn.textContent = anns.length ? ("Request Changes (" + anns.length + ")") : "Request Changes";
+  const planSel = document.getElementById("pcPlanSelect");
+  if (planSel && pcActivePlan.id) {
+    const opt = Array.from(planSel.options).find(o => o.value === pcActivePlan.id);
+    if (opt) opt.textContent = pcActivePlan.title + " (" + anns.length + " notes)";
+  }
+
+  const annsByBlock = new Map();
+  for (const a of anns) {
+    if (!annsByBlock.has(a.blockId)) annsByBlock.set(a.blockId, []);
+    annsByBlock.get(a.blockId).push(a);
+  }
+
+  docEl.innerHTML = (pcActivePlan.blocks || []).map(b => {
+    const bAnns = annsByBlock.get(b.id) || [];
+    const isSel = pcSelectedBlockId === b.id;
+    const hasRemove = bAnns.some(a => a.kind === "remove");
+    const hasApprove = bAnns.length > 0 && bAnns.every(a => a.kind === "approve");
+    const ln = b.startLine === b.endLine ? ("L" + b.startLine) : ("L" + b.startLine + "-" + b.endLine);
+
+    let bodyHtml = "";
+    if (b.kind === "heading") {
+      const sz = b.level === 1 ? "18px" : b.level === 2 ? "15px" : "13.5px";
+      bodyHtml = '<div style="font-weight:700;font-size:' + sz + ';letter-spacing:-0.01em">' + esc(b.text) + '</div>';
+    } else if (b.kind === "checklist") {
+      bodyHtml = '<div style="display:flex;align-items:flex-start;gap:7px;font-size:13px"><span style="color:var(--accent)">' + (b.checked ? "☑" : "☐") + '</span><span>' + esc(b.text) + '</span></div>';
+    } else if (b.kind === "code") {
+      bodyHtml = '<pre class="mono" style="margin:0;padding:8px 10px;border-radius:7px;background:var(--code-bg);color:#efe9dc;font-size:11.5px;overflow:auto;white-space:pre-wrap">' + esc(b.text) + '</pre>';
+    } else if (b.kind === "blockquote") {
+      bodyHtml = '<div style="border-left:2px solid var(--border-strong);padding-left:10px;color:var(--text-2);font-size:12.5px">' + esc(b.text) + '</div>';
+    } else {
+      bodyHtml = '<div style="font-size:13px;line-height:1.5;white-space:pre-wrap">' + esc(b.text) + '</div>';
+    }
+
+    const annChips = bAnns.map(a =>
+      '<div class="pc-ann-chip" onclick="event.stopPropagation()">' +
+        '<div style="display:flex;align-items:center;gap:6px;min-width:0">' +
+          '<span class="pc-kind-pill ' + esc(a.kind) + '">' + esc(a.kind) + '</span>' +
+          '<span style="overflow:hidden;text-overflow:ellipsis">' + esc(a.comment) + '</span>' +
+        '</div>' +
+        '<button type="button" class="code-btn" title="Remove annotation" onclick="pcDeleteAnnotation(' + jarg(a.id) + ')">×</button>' +
+      '</div>'
+    ).join("");
+
+    const inlineForm = isSel
+      ? '<div class="pc-inline-form" onclick="event.stopPropagation()">' +
+          '<div style="display:flex;gap:6px;align-items:center">' +
+            '<select class="inp" id="pcAnnKind" style="width:auto;padding:3px 7px;font-size:11px">' +
+              '<option value="change">Change</option>' +
+              '<option value="question">Question</option>' +
+              '<option value="remove">Remove</option>' +
+              '<option value="approve">Approve</option>' +
+            '</select>' +
+            '<input class="inp" id="pcAnnInput" placeholder="Pointed note for ' + esc(b.id + " (" + ln + ")") + '..." style="flex:1;padding:4px 8px;font-size:11.5px" onkeydown="if(event.key===\'Enter\'){event.preventDefault();pcSaveInlineAnnotation(' + jarg(b.id) + ');}" />' +
+            '<button type="button" class="btn primary" style="padding:4px 10px;font-size:11px" onclick="pcSaveInlineAnnotation(' + jarg(b.id) + ')">Pin</button>' +
+          '</div>' +
+        '</div>'
+      : "";
+
+    return '<div class="pc-blk' + (isSel ? " is-selected" : "") + (bAnns.length ? " has-ann" : "") + (hasRemove ? " has-remove" : hasApprove ? " has-approve" : "") + '" data-bid="' + esc(b.id) + '" onclick="pcToggleBlock(' + jarg(b.id) + ')">' +
+      '<span class="pc-ln">' + esc(ln) + '</span>' +
+      '<span class="pc-blk-tag">' + (isSel ? "Annotating" : "+ Annotate") + '</span>' +
+      bodyHtml + annChips + inlineForm +
+    '</div>';
+  }).join("");
+
+  if (pcSelectedBlockId) {
+    setTimeout(() => document.getElementById("pcAnnInput")?.focus(), 20);
+  }
+
+  sideEl.innerHTML = anns.map(a => {
+    const ln = a.startLine === a.endLine ? ("L" + a.startLine) : ("L" + a.startLine + "-" + a.endLine);
+    return '<div style="padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface);display:flex;flex-direction:column;gap:4px;cursor:pointer" onclick="pcJumpToBlock(' + jarg(a.blockId) + ')">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">' +
+        '<div style="display:flex;align-items:center;gap:6px"><span class="pc-kind-pill ' + esc(a.kind) + '">' + esc(a.kind) + '</span><span class="mono" style="font-size:10px;color:var(--text-3)">' + esc(a.blockId + " · " + ln) + '</span></div>' +
+        '<button type="button" class="code-btn" onclick="event.stopPropagation();pcDeleteAnnotation(' + jarg(a.id) + ')">×</button>' +
+      '</div>' +
+      '<div style="font-size:10.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">"' + esc(a.quote) + '"</div>' +
+      '<div style="font-size:11.5px;color:var(--text)">' + esc(a.comment) + '</div>' +
+    '</div>';
+  }).join("") || '<div style="padding:12px;font-size:11.5px;color:var(--text-3)">Click any heading, step, or code block on the left to pin feedback without retyping context.</div>';
+}
+
+window.pcToggleBlock = (blockId) => {
+  pcSelectedBlockId = pcSelectedBlockId === blockId ? null : blockId;
+  pcRenderActivePlan();
+};
+
+window.pcJumpToBlock = (blockId) => {
+  pcSelectedBlockId = blockId;
+  pcRenderActivePlan();
+  const el = document.querySelector('#pcDocBlocks .pc-blk[data-bid="' + CSS.escape(blockId) + '"]');
+  el?.scrollIntoView({ behavior: "smooth", block: "center" });
+};
+
+window.pcSaveInlineAnnotation = async (blockId) => {
+  if (!pcActivePlan) return;
+  const kind = document.getElementById("pcAnnKind")?.value || "change";
+  const comment = document.getElementById("pcAnnInput")?.value?.trim();
+  if (!comment) return;
+  const d = await fetch("/api/plan-canvas/" + encodeURIComponent(pcActivePlan.id) + "/annotate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ blockId, kind, comment }),
+  }).then(r => r.json());
+  if (d.ok && d.plan) {
+    pcActivePlan = d.plan;
+    pcSelectedBlockId = null;
+    pcRenderActivePlan();
+  }
+};
+
+window.pcDeleteAnnotation = async (annId) => {
+  if (!pcActivePlan) return;
+  const d = await fetch("/api/plan-canvas/" + encodeURIComponent(pcActivePlan.id) + "/annotate/" + encodeURIComponent(annId), {
+    method: "DELETE",
+  }).then(r => r.json());
+  if (d.ok && d.plan) {
+    pcActivePlan = d.plan;
+    pcRenderActivePlan();
+  }
+};
+
+async function pcRefreshPlanList(selectedId) {
+  const sel = document.getElementById("pcPlanSelect");
+  if (!sel) return [];
+  const d = await fetch("/api/plan-canvas/list").then(r => r.json()).catch(() => ({ plans: [] }));
+  const list = d.plans || [];
+  sel.innerHTML = list.map(p =>
+    '<option value="' + esc(p.id) + '">' + esc(p.title + " (" + p.annotationCount + " notes)") + '</option>'
+  ).join("") || '<option value="">No saved plans</option>';
+  if (selectedId && list.some(p => p.id === selectedId)) sel.value = selectedId;
+  return list;
+}
+
+window.pcSelectPlan = async (id) => {
+  if (!id) return;
+  const d = await fetch("/api/plan-canvas/" + encodeURIComponent(id)).then(r => r.json()).catch(() => null);
+  if (d?.ok && d.plan) {
+    pcActivePlan = d.plan;
+    pcSelectedBlockId = null;
+    pcRenderActivePlan();
+  }
+};
+
+window.openPlanCanvasWithMarkdown = async (markdown, title) => {
+  const bg = document.getElementById("planCanvasBg");
+  if (markdown && markdown.trim()) {
+    const d = await fetch("/api/plan-canvas/create", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, markdown }),
+    }).then(r => r.json()).catch(() => null);
+    if (d?.ok && d.plan) {
+      pcActivePlan = d.plan;
+      pcSelectedBlockId = null;
+      await pcRefreshPlanList(pcActivePlan.id);
+      pcRenderActivePlan();
+      bg?.classList.add("open");
+      return;
+    }
+  }
+  await window.openPlanCanvasLatest();
+};
+
+window.openPlanCanvasLatest = async () => {
+  const bg = document.getElementById("planCanvasBg");
+  const list = await pcRefreshPlanList();
+  if (list.length > 0) {
+    await window.pcSelectPlan(list[0].id);
+  } else {
+    pcActivePlan = null;
+    pcRenderActivePlan();
+  }
+  bg?.classList.add("open");
+};
+
+window.pcSubmitVerdict = async (verdict) => {
+  if (!pcActivePlan) return;
+  const summary = document.getElementById("pcSummaryInput")?.value?.trim() || "";
+  const d = await fetch("/api/plan-canvas/" + encodeURIComponent(pcActivePlan.id) + "/submit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ verdict, summary }),
+  }).then(r => r.json());
+  if (!d?.ok || !d.verdict) return;
+  pcActivePlan = d.plan;
+  closePlanCanvas();
+  const sumInp = document.getElementById("pcSummaryInput");
+  if (sumInp) sumInp.value = "";
+  if (verdict === "approve") {
+    const modeEl = document.getElementById("approvalMode");
+    if (modeEl && modeEl.value === "plan") modeEl.value = "ask";
+    sendPrompt(d.verdict.formattedPrompt, "ask");
+  } else {
+    sendPrompt(d.verdict.formattedPrompt);
+  }
+};
+
+document.getElementById("planCanvasBg")?.addEventListener("click", e => {
+  if (e.target.id === "planCanvasBg") closePlanCanvas();
+});
 
 </script>
 </body>

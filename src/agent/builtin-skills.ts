@@ -624,6 +624,73 @@ Guide users directly to the right LightCode⁴ view or side-drawer panel when he
 - Audio: Whisper/transcription pass aligned to \`MM:SS\` timestamps`,
     },
   },
+  {
+    name: "bughunter-scope-triage",
+    slug: "bughunter-scope-triage",
+    title: "BugHunter Scope Gate & 7-Question Triage Validation",
+    category: "security",
+    description:
+      "Enforces fail-closed engagement scope validation (apex, wildcard, CIDR, regex, deny-wins, default-deny) and the 7-Question Triage Validation Gate before filing any security report. Use when setting authorized program scope, checking whether an asset is in-scope, triaging a finding, or writing a HackerOne/Bugcrowd disclosure report.",
+    body: `# BugHunter Scope & 7-Question Triage Protocol
+
+1. **Enforce Scope First**: Import the authorized scope via \`bughunter_scope(action="import")\` and verify every target with \`bughunter_scope(action="check")\`. Deny wins and default is deny.
+2. **Apply the 7-Question Gate (\`bughunter_triage\`)** before writing any submission:
+   - Q1: Concrete verified evidence captured right now?
+   - Q2: Impact class accepted by the program policy?
+   - Q3: Asset verified in-scope (cross-checked against scope policy)?
+   - Q4: Reproducible without privileged/admin-only access?
+   - Q5: Not documented/intended or previously disclosed?
+   - Q6: Concrete security impact proven beyond bare status code or speculation?
+   - Q7: Not on the informational/never-submit list (or backed by an accepted impact chain)?
+3. **Report Only \`GO\` Findings**: Generate clean, redacted Markdown reports with remediation guidance via \`bughunter_report\`.`,
+    references: {
+      "seven-question-gate.md": `# 7-Question Triage Gate Reference
+- Hard-kill gates: Q1, Q2, Q3, Q4, Q5 -> Verdict: KILL
+- Informational exclusion without chain: Q7 -> Verdict: CHAIN_REQUIRED
+- Unproven concrete impact: Q6 -> Verdict: DOWNGRADE
+- All 7 pass -> Verdict: GO (ready for redacted disclosure + remediation report)`,
+    },
+  },
+  {
+    name: "bughunter-defensive-review",
+    slug: "bughunter-defensive-review",
+    title: "BugHunter 24-Class OWASP/CWE Defensive Surface Review",
+    category: "security",
+    description:
+      "Deterministically maps workspace HTTP routes, API parameters, and CI workflows against 24 OWASP/CWE security review classes with prioritized defensive checks and remediation guidance. Use when auditing a codebase for authorization, injection, SSRF, OAuth/SAML/JWT, CORS, upload, race-condition, or CI/CD flaws.",
+    body: `# BugHunter Defensive Code Review Workflow
+
+1. Run \`bughunter_review_map\` first ($0, offline) to produce a prioritized route & parameter review checklist in \`.harness/bughunter/review-map.md\`.
+2. Query \`bughunter_checklist\` for the specific OWASP/CWE class (e.g. \`idor\`, \`ssrf\`, \`oauth\`, \`race-condition\`, \`cloud-cicd\`) to inspect exact code-level verification checks and remediation patterns.
+3. Record confirmed issues through \`bughunter_triage\` and export a redacted remediation report with \`bughunter_report\`.`,
+    references: {
+      "taxonomy-overview.md": `# 24-Class OWASP/CWE Defensive Review Taxonomy
+- Web App: ssrf, sqli, rce, xss, lfi, ssti, xxe, csrf, open-redirect, file-upload, deserialization
+- Auth & Identity: idor, auth-bypass, oauth, saml, jwt-crypto
+- API & Logic: cors, graphql, race-condition, business-logic
+- Infra, Cloud & AI: secrets, host-cache, llm-ai, cloud-cicd`,
+    },
+  },
+  {
+    name: "plan-canvas-review",
+    slug: "plan-canvas-review",
+    title: "Plan Canvas — Visual Point-and-Annotate Plan Review",
+    category: "dev",
+    description:
+      "Saves structured implementation plans (.harness/plans/*.plan.md) with clickable addressable blocks and processes pinpointed JSON review annotations and verdicts (approve / request_changes) via plan_canvas. Use when writing an implementation plan, entering Plan Mode, or revising a plan from Plan Canvas annotations.",
+    body: `# Plan Canvas Review Workflow ("Review plans by pointing, not retyping")
+
+1. When creating a multi-step implementation plan, write clear headings, numbered steps, and \`- [ ]\` checklist items, and save it via \`plan_canvas(action="create", title=..., markdown=...)\` so the user can point and annotate any block directly in LightCode⁴'s Plan Canvas.
+2. When you receive a **Plan Canvas Verdict: REQUEST CHANGES**, revise ONLY the exact annotated block IDs and line ranges cited in the structured feedback, preserve unannotated steps, and save the updated plan.
+3. When you receive **Plan Canvas Verdict: APPROVE & EXECUTE**, switch out of Plan Mode and execute the approved plan step by step.`,
+    references: {
+      "canvas-protocol.md": `# Plan Canvas Structured JSON Verdict Format
+- Block IDs: \`b1\`, \`b2\`, ... mapped to exact 1-based line ranges (\`L12-L14\`)
+- Annotation kinds: \`change\`, \`question\`, \`remove\`, \`approve\`
+- Verdicts: \`approve\` | \`request_changes\` | \`reject\`
+- Storage: \`.harness/plans/<slug>.plan.md\` + \`.harness/plans/<slug>.review.json\``,
+    },
+  },
 ];
 
 function ensureTriggerDescription(item: GallerySkillItem): string {

@@ -29,11 +29,13 @@ import {
   buildEnrichedSystemPrompt,
   configRulesToPermissionRules,
   createBuiltinTools,
+  createBugHunterTools,
   createClaudeAppTools,
   createCodeSearchTool,
   createEcosystemTools,
   createFfmpegTools,
   createMemoryTools,
+  createPlanCanvasTools,
   createRepomixTools,
   createRichMediaTools,
   createShowYourWorkTools,
@@ -562,6 +564,8 @@ async function runChat(flags: CliFlags): Promise<void> {
     .registerAll(createRepomixTools())
     .registerAll(createFfmpegTools())
     .registerAll(createShowYourWorkTools())
+    .registerAll(createBugHunterTools())
+    .registerAll(createPlanCanvasTools())
     .registerAll(createTypstTools())
     .register(renderOpenUiTool)
     .register(readPdfTool)

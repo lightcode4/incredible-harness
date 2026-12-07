@@ -612,11 +612,20 @@ function normalizeScopeHost(raw: string): string {
 export class SecurityScopeStore {
   private readonly filePath: string;
   private readonly auditPath: string;
+  private offensiveMode: boolean = false;
 
   constructor(workspaceDir: string) {
     const base = path.join(path.resolve(workspaceDir), ".harness");
     this.filePath = path.join(base, "security-scope.json");
     this.auditPath = path.join(base, "security-scope-audit.jsonl");
+  }
+
+  public setOffensiveMode(enabled: boolean) {
+    this.offensiveMode = enabled;
+  }
+
+  public isOffensiveMode(): boolean {
+    return this.offensiveMode;
   }
 
   private defaultEntry(host: string): ScopeAuthorizationEntry {

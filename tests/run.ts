@@ -6400,6 +6400,225 @@ export async function runAllTests(filter?: string): Promise<number> {
     });
   });
 
+  describe("BugHunter Defensive Engine — Scope Gate, 7-Question Triage & Workspace Review Map", () => {
+    test("fail-closed scope engine, 7-Question Triage Gate, $0 defensive surface map & /api/bughunter routes work end-to-end", async () => {
+      const {
+        BugHunterStore,
+        DEFENSIVE_REVIEW_TAXONOMY,
+        evaluateScope,
+        evaluateTriageGate,
+        mapWorkspaceDefensiveSurface,
+        parseScopeText,
+      } = await import("../src/agent/bughunter.ts");
+
+      expect(DEFENSIVE_REVIEW_TAXONOMY.length >= 24).toBe(true);
+
+      // 1. Scope parsing (Markdown sections) & fail-closed evaluation
+      const parsed = parseScopeText(
+        "# In Scope\n*.example.com\n10.20.0.0/16\nre:^staging[0-9]+\\.corp\\.org$\n\n# Out of scope\nadmin.example.com\n",
+        "acme-program",
+      );
+      expect(parsed.name).toBe("acme-program");
+      expect(parsed.inScope).toContain("*.example.com");
+      expect(parsed.outOfScope).toContain("admin.example.com");
+
+      // Wildcard matches subdomain, rejects bare apex, deny wins on admin.example.com
+      expect(evaluateScope("https://api.example.com/v1/orders", parsed).inScope).toBe(true);
+      expect(evaluateScope("https://example.com/", parsed).inScope).toBe(false);
+      expect(evaluateScope("https://admin.example.com/panel", parsed).decision).toBe("deny_explicit");
+      expect(evaluateScope("10.20.5.9", parsed).inScope).toBe(true);
+      expect(evaluateScope("10.21.5.9", parsed).inScope).toBe(false);
+      expect(evaluateScope("https://staging42.corp.org/health", parsed).inScope).toBe(true);
+      // Parser-differential hardening: backslash authority, curl globbing, file:// scheme all fail closed
+      expect(evaluateScope("https://admin.example.com\\@api.example.com/", parsed).decision).toBe("deny_invalid");
+      expect(evaluateScope("https://{api,dev}.example.com/", parsed).decision).toBe("deny_invalid");
+      expect(evaluateScope("file:///etc/passwd", parsed).decision).toBe("deny_invalid");
+
+      // 2. 7-Question Triage Validation Gate
+      const goGate = evaluateTriageGate(
+        {
+          title: "Missing tenant ownership check on /api/orders/:id",
+          target: "https://api.example.com/api/orders/123",
+          vulnClass: "idor",
+          q1ReproducibleNow: true,
+          q2AcceptedImpact: true,
+          q3InScopeAsset: true,
+          q4NoAdminRequired: true,
+          q5NotKnownOrIntended: true,
+          q6ConcreteImpactProven: true,
+          q7NotNeverSubmitOrChained: true,
+        },
+        parsed,
+      );
+      expect(goGate.verdict).toBe("GO");
+      expect(goGate.passedCount).toBe(7);
+
+      // Out-of-scope target overrides q3InScopeAsset=true -> KILL
+      const oosGate = evaluateTriageGate(
+        {
+          title: "Admin panel issue",
+          target: "https://admin.example.com/users",
+          vulnClass: "idor",
+          q1ReproducibleNow: true,
+          q2AcceptedImpact: true,
+          q3InScopeAsset: true,
+          q4NoAdminRequired: true,
+          q5NotKnownOrIntended: true,
+          q6ConcreteImpactProven: true,
+          q7NotNeverSubmitOrChained: true,
+        },
+        parsed,
+      );
+      expect(oosGate.verdict).toBe("KILL");
+      expect(oosGate.failedGates.some((g) => g.id === "Q3")).toBe(true);
+
+      const chainGate = evaluateTriageGate({
+        title: "Unvalidated redirect on /login",
+        vulnClass: "open-redirect",
+        q1ReproducibleNow: true,
+        q2AcceptedImpact: true,
+        q3InScopeAsset: true,
+        q4NoAdminRequired: true,
+        q5NotKnownOrIntended: true,
+        q6ConcreteImpactProven: true,
+        q7NotNeverSubmitOrChained: false,
+      });
+      expect(chainGate.verdict).toBe("CHAIN_REQUIRED");
+
+      // 3. Deterministic $0 Workspace Defensive Surface Map + BugHunterStore + HTTP API
+      await withTempWorkspace(
+        {
+          "src/server.ts": [
+            'app.get("/api/orders/:id", (req, res) => { const uid = req.query.user_id; const cb = req.query.webhook; });',
+            'app.post("/api/upload", (req, res) => { const f = req.body.file; });',
+          ].join("\n"),
+          ".github/workflows/ci.yml": "name: CI\non: [push]\n",
+        },
+        async (dir) => {
+          const surface = await mapWorkspaceDefensiveSurface(dir);
+          expect(surface.items.length >= 3).toBe(true);
+          expect(surface.items.some((i) => i.matchedClasses.includes("idor"))).toBe(true);
+          expect(surface.items.some((i) => i.matchedClasses.includes("ssrf"))).toBe(true);
+          expect(surface.items.some((i) => i.matchedClasses.includes("cloud-cicd"))).toBe(true);
+
+          const store = new BugHunterStore(dir);
+          await store.setScope(parsed);
+          await store.saveSurfaceMap(surface);
+          await store.recordTriagedFinding({
+            title: "Missing ownership check on /api/orders/:id",
+            target: "https://api.example.com/api/orders/123",
+            vulnClass: "idor",
+            cvssScore: 8.1,
+            summary: "Verified with two test accounts in staging.",
+            q1ReproducibleNow: true,
+            q2AcceptedImpact: true,
+            q3InScopeAsset: true,
+            q4NoAdminRequired: true,
+            q5NotKnownOrIntended: true,
+            q6ConcreteImpactProven: true,
+            q7NotNeverSubmitOrChained: true,
+          });
+          const rep = await store.generateReport("LightCode4");
+          expect(rep.markdown).toContain("Missing ownership check on /api/orders/:id");
+          expect(rep.markdown).toContain("CWE-639");
+
+          // Verify HTTP API endpoints live
+          const srv = await startDashboardServer({ workspaceDir: dir, port: 0, restoreWorkspace: false });
+          try {
+            const stRes = await fetch(`${srv.url}/api/bughunter/state`).then((r) => r.json()) as {
+              ok: boolean;
+              taxonomy: unknown[];
+              state: { findings: unknown[] };
+            };
+            expect(stRes.ok).toBe(true);
+            expect(stRes.taxonomy.length >= 24).toBe(true);
+            expect(stRes.state.findings.length).toBe(1);
+
+            const chkRes = await fetch(`${srv.url}/api/bughunter/scope/check`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ target: "https://api.example.com/v1" }),
+            }).then((r) => r.json()) as { ok: boolean; result: { inScope: boolean } };
+            expect(chkRes.ok).toBe(true);
+            expect(chkRes.result.inScope).toBe(true);
+          } finally {
+            await srv.close();
+          }
+        },
+      );
+    });
+  });
+
+  describe("Plan Canvas — Visual Point-and-Annotate Plan Review", () => {
+    test("parses addressable blocks, persists pinpointed annotations, generates structured verdicts & serves /api/plan-canvas/*", async () => {
+      const { PlanCanvasStore, parsePlanBlocks } = await import("../src/agent/plan-canvas.ts");
+
+      const sampleMd = [
+        "# Auth Refactor Plan",
+        "",
+        "## Steps",
+        "- [ ] Replace session cookies with short-lived JWTs",
+        "- [ ] Add Redis rate limiter for /api/login",
+        "1. Update middleware in src/auth.ts",
+        "2. Add integration tests",
+        "",
+        "```ts",
+        "export function verifyToken(tok: string) { return tok.length > 0; }",
+        "```",
+      ].join("\n");
+
+      const blocks = parsePlanBlocks(sampleMd);
+      expect(blocks.length >= 7).toBe(true);
+      expect(blocks[0]?.kind).toBe("heading");
+      expect(blocks.some((b) => b.kind === "checklist" && b.text.includes("Redis"))).toBe(true);
+      expect(blocks.some((b) => b.kind === "code" && b.language === "ts")).toBe(true);
+
+      await withTempWorkspace({}, async (dir) => {
+        const store = new PlanCanvasStore(dir);
+        const created = await store.create({ markdown: sampleMd });
+        expect(created.title).toBe("Auth Refactor Plan");
+        expect(created.status).toBe("pending");
+
+        const redisBlk = created.blocks.find((b) => b.text.includes("Redis"))!;
+        const withAnn = await store.addAnnotation(created.id, {
+          blockId: redisBlk.id,
+          kind: "remove",
+          comment: "Drop Redis for v1, use in-memory token bucket",
+        });
+        expect(withAnn.annotations.length).toBe(1);
+
+        const submitted = await store.submitVerdict(created.id, {
+          verdict: "request_changes",
+          summary: "Keep v1 dependency-free.",
+        });
+        expect(submitted.verdict.verdict).toBe("request_changes");
+        expect(submitted.verdict.formattedPrompt).toContain("REQUEST CHANGES");
+        expect(submitted.verdict.formattedPrompt).toContain("Drop Redis for v1");
+        expect(submitted.verdict.formattedPrompt).toContain(redisBlk.id);
+
+        // HTTP API round-trip
+        const srv = await startDashboardServer({ workspaceDir: dir, port: 0, restoreWorkspace: false });
+        try {
+          const listRes = (await fetch(`${srv.url}/api/plan-canvas/list`).then((r) => r.json())) as {
+            ok: boolean;
+            plans: Array<{ id: string; annotationCount: number }>;
+          };
+          expect(listRes.ok).toBe(true);
+          expect(listRes.plans.length).toBe(1);
+          expect(listRes.plans[0]?.annotationCount).toBe(1);
+
+          const getRes = (await fetch(`${srv.url}/api/plan-canvas/${encodeURIComponent(created.id)}`).then((r) =>
+            r.json(),
+          )) as { ok: boolean; plan: { id: string; status: string } };
+          expect(getRes.ok).toBe(true);
+          expect(getRes.plan.status).toBe("request_changes");
+        } finally {
+          await srv.close();
+        }
+      });
+    });
+  });
+
   const summary = await th.run({ filter });
   return summary.failed;
 }

@@ -4,6 +4,7 @@ import type { ConfiguredHook } from "./diagnostics.ts";
 import type { McpServerConfig } from "./mcp.ts";
 import type { PermissionAction, PermissionRule } from "./types.ts";
 import type { VisionBridgeConfigInput } from "./vision-bridge.ts";
+import type { EnvironmentSpec } from "./environments.ts";
 
 export interface HarnessConfigRule {
   tool: string;
@@ -107,6 +108,13 @@ export interface HarnessConfig {
    * / `model` / `apiKey` to point at your own OpenAI-compatible VLM or local Ollama.
    */
   visionBridge?: VisionBridgeConfigInput;
+  /**
+   * Environments the cyber workbench can target. Each entry is a machine — local
+   * or a remote host reachable over SSH (e.g. your gaming PC with an RTX 4090 for
+   * GPU hashcracking, or a Linux box for the monitor-mode wireless suite). When
+   * omitted, the registry defaults to a single local machine.
+   */
+  environments?: EnvironmentSpec[];
 }
 
 export interface EffectiveRuntimeProfile {
