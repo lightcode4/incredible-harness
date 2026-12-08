@@ -5711,9 +5711,12 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div class="queue-bubbles" id="queueBubbles" aria-live="polite">
                 <div class="queue-bubbles-hdr" id="queueBubblesHdr" style="display:none">
                   <span id="queueBarText">Queued</span>
-                  <button type="button" class="inline-link-btn danger" id="clearQueueBtn" style="font-size:11px">Clear all</button>
+                  <div style="display:flex;align-items:center;gap:10px">
+                    <button type="button" class="inline-link-btn" id="sendAllQueueBtn" style="font-size:11px;color:var(--accent);font-weight:600" title="Combine and send all queued messages right now" onclick="sendAllQueuedMessages()">Send all ↑</button>
+                    <button type="button" class="inline-link-btn danger" id="clearQueueBtn" style="font-size:11px">Clear all</button>
+                  </div>
                 </div>
-                <div id="queueBubblesList" style="display:flex;flex-direction:column;gap:5px"></div>
+                <div id="queueBubblesList" style="display:flex;flex-direction:column;gap:5px;max-height:126px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px"></div>
               </div>
 
               <div class="chat-only-banner" id="chatOnlyModelBanner" role="status">
@@ -5736,12 +5739,16 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 </div>
                 <div class="slash-menu" id="slashMenu"></div>
                 <div class="attach-row" id="attachRow"></div>
-                <textarea id="promptInput" rows="2" placeholder="Ask for changes, type @ to attach files, / for commands, or drop images, PDFs &amp; Office docs"></textarea>
+                <textarea id="promptInput" rows="2" placeholder="Ask for changes, type @ to attach files, / for commands, or drop any files &amp; folders"></textarea>
                 <div class="composer-actions">
                   <div class="comp-left">
-                    <input type="file" id="fileAttachInput" accept="image/*,.pdf,.docx,.pptx,.xlsx,.mp3,.wav,.m4a,.mp4,.mov,.txt,.md,.ts,.tsx,.js,.json,.py,.css,.html" multiple style="display:none" />
-                    <button class="ic-btn" id="plusAttachBtn" title="Attach images, PDFs, Word/Excel/PPT, audio/video, or code files">
+                    <input type="file" id="fileAttachInput" multiple style="display:none" />
+                    <input type="file" id="folderAttachInput" webkitdirectory directory multiple style="display:none" />
+                    <button class="ic-btn" id="plusAttachBtn" title="Attach any file format (images, PDFs, Office, code, archives, audio/video, binaries)">
                       <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                    </button>
+                    <button class="ic-btn" id="folderAttachBtn" title="Attach an entire folder (preserves directory tree)">
+                      <svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
                     </button>
                     <span class="comp-sep" aria-hidden="true"></span>
 
@@ -15126,6 +15133,25 @@ window.clearAllQueuedMessages = () => {
   state.messageQueue = [];
   renderQueueBar();
 };
+window.sendAllQueuedMessages = () => {
+  if (!state.messageQueue.length) return;
+  const texts = state.messageQueue
+    .map(item => (typeof item === "string" ? item : item.text || "").trim())
+    .filter(Boolean);
+  if (!texts.length) {
+    state.messageQueue = [];
+    renderQueueBar();
+    return;
+  }
+  const combined = texts.length === 1 ? texts[0] : texts.join("\n\n");
+  state.messageQueue = [];
+  renderQueueBar();
+  const tab = activeTab();
+  if (tab && tab.streaming) {
+    stopActiveStream(tab, { notifyServer: false });
+  }
+  sendPrompt(combined, undefined, undefined, { skipSecretScan: true });
+};
 function stopActiveStream(targetTab = activeTab(), opts = {}) {
   const tab = targetTab;
   if (!tab) return;
@@ -16094,14 +16120,33 @@ function renderAttachments() {
     );
   }
   state.attachments.forEach((a, i) => {
+    const extLabel = a.kind === "folder"
+      ? "FOLDER"
+      : a.kind === "pdf"
+        ? "PDF"
+        : a.kind === "audio"
+          ? "AUDIO"
+          : a.kind === "video"
+            ? "VIDEO"
+            : a.kind === "text"
+              ? "TEXT"
+              : ((a.name || "").split(".").pop() || "FILE").slice(0, 6).toUpperCase();
+    const sizeNote = a.kind === "folder"
+      ? " (" + (a.folderFiles?.length || 0) + " files" + (a.sizeBytes ? " · " + fmtAttachSize(a.sizeBytes) : "") + ")"
+      : (a.sizeBytes && a.kind !== "image" ? " (" + fmtAttachSize(a.sizeBytes) + ")" : "");
     chips.push(
       '<div class="attach-chip">' +
-        (a.kind === "image" ? '<img src="data:' + esc(a.mimeType) + ';base64,' + a.dataBase64 + '" />' : '<span class="tag">' + esc(a.kind.toUpperCase()) + '</span>') +
-        '<span>' + esc(a.name) + '</span><button type="button" title="Remove attachment" onclick="rmAtt(' + i + ')">×</button></div>'
+        (a.kind === "image" && a.dataBase64 ? '<img src="data:' + esc(a.mimeType) + ';base64,' + a.dataBase64 + '" />' : '<span class="tag">' + esc(extLabel) + '</span>') +
+        '<span>' + esc(a.name) + esc(sizeNote) + '</span><button type="button" title="Remove attachment" onclick="rmAtt(' + i + ')">×</button></div>'
     );
   });
   row.innerHTML = chips.join("");
   syncComposerActionBtn();
+}
+function fmtAttachSize(bytes) {
+  if (!bytes || bytes < 1024) return (bytes || 0) + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
 }
 window.rmAtt = i => { state.attachments.splice(i, 1); renderAttachments(); };
 window.rmCtxSkill = id => {
@@ -16119,39 +16164,207 @@ window.rmCtxProject = () => {
   renderAttachments();
 };
 
-function ingestFiles(list) {
+const MAX_SINGLE_ATTACH_BYTES = 100 * 1024 * 1024; // 100 MB
+const MAX_FOLDER_FILES = 200;
+const MAX_FOLDER_TOTAL_BYTES = 120 * 1024 * 1024;
+const SKIP_FOLDER_SEGMENTS = new Set([".git", "node_modules", "__pycache__", ".DS_Store", "Thumbs.db", ".venv", "dist", ".next"]);
+
+function classifyAttachFile(f) {
+  const name = f.name || "attachment";
+  const type = (f.type || "").toLowerCase();
+  const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
+  if (type.startsWith("image/") || /^(png|jpe?g|webp|gif|bmp|avif|ico|tiff?|heic)$/.test(ext)) return "image";
+  if (type === "application/pdf" || ext === "pdf") return "pdf";
+  if (type.startsWith("audio/") || /^(mp3|wav|m4a|ogg|flac|aac|opus|wma)$/.test(ext)) return "audio";
+  if (type.startsWith("video/") || /^(mp4|mov|webm|mkv|avi|m4v|wmv|flv)$/.test(ext)) return "video";
+  const isTextExt = /^(txt|md|markdown|csv|tsv|json|jsonl|ndjson|yaml|yml|toml|xml|svg|html?|css|scss|sass|less|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|kts|swift|c|h|cc|cpp|cxx|hpp|cs|php|sh|zsh|bash|fish|ps1|bat|cmd|sql|graphql|gql|proto|env|ini|cfg|conf|log|diff|patch|tex|typ|rst|org|srt|vtt|ics|tf|tfvars|hcl|nix|lua|zig|sol|pl|r|scala|clj|ex|exs|erl|hs|ml|dart|vue|svelte|astro|gradle|properties|dockerfile|makefile|gitignore|dockerignore|editorconfig)$/i.test(ext)
+    || /^(makefile|dockerfile|gemfile|rakefile|procfile|brewfile|cmakelists\.txt|license|readme)$/i.test(name);
+  if (type.startsWith("text/") || /^application\/(json|xml|javascript|x-javascript|typescript|x-sh|x-yaml|toml)$/.test(type) || isTextExt) {
+    return "text";
+  }
+  return "file";
+}
+
+function readFileAsBase64(f) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const m = String(r.result || "").match(/^data:([^;]*);base64,(.*)$/);
+      resolve({ mimeType: (m && m[1]) || f.type || "application/octet-stream", dataBase64: (m && m[2]) || "" });
+    };
+    r.onerror = () => reject(r.error || new Error("Failed to read file"));
+    r.readAsDataURL(f);
+  });
+}
+
+function readFileAsText(f) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ""));
+    r.onerror = () => reject(r.error || new Error("Failed to read text file"));
+    r.readAsText(f);
+  });
+}
+
+async function ingestFiles(list) {
   for (const f of Array.from(list || [])) {
-    const isBinaryDoc = /\.(docx|pptx|xlsx)$/i.test(f.name || "");
-    if (f.type.startsWith("image/") || f.type === "application/pdf" || isBinaryDoc) {
-      const r = new FileReader();
-      r.onload = () => {
-        const m = String(r.result || "").match(/^data:([^;]+);base64,(.+)$/);
-        if (m) {
-          state.attachments.push({
-            kind: f.type === "application/pdf" ? "pdf" : isBinaryDoc ? "text" : "image",
-            mimeType: m[1],
-            dataBase64: m[2],
-            name: f.name || "attachment",
-          });
-          renderAttachments();
-        }
-      };
-      r.readAsDataURL(f);
-    } else {
-      const r = new FileReader();
-      r.onload = () => {
-        state.attachments.push({ kind: "text", mimeType: f.type || "text/plain", dataBase64: "", textContent: String(r.result || "").slice(0, 50_000), name: f.name });
-        renderAttachments();
-      };
-      r.readAsText(f);
+    if (!f) continue;
+    if (f.size > MAX_SINGLE_ATTACH_BYTES) {
+      if (typeof showToast === "function") showToast("Skipped " + f.name + " (over 100 MB limit)", "warn");
+      continue;
+    }
+    const kind = classifyAttachFile(f);
+    try {
+      if (kind === "text" && f.size <= 512 * 1024) {
+        const txt = await readFileAsText(f);
+        state.attachments.push({
+          kind: "text",
+          mimeType: f.type || "text/plain",
+          dataBase64: "",
+          textContent: txt.slice(0, 100_000),
+          name: f.name || "file.txt",
+          sizeBytes: f.size,
+        });
+      } else {
+        const { mimeType, dataBase64 } = await readFileAsBase64(f);
+        state.attachments.push({
+          kind: kind === "text" ? "file" : kind,
+          mimeType,
+          dataBase64,
+          name: f.name || "attachment",
+          sizeBytes: f.size,
+        });
+      }
+      renderAttachments();
+    } catch (err) {
+      console.warn("Attach failed:", f.name, err);
     }
   }
 }
+
+async function ingestFolderEntries(entries, rootName) {
+  const folderFiles = [];
+  let totalBytes = 0;
+  for (const item of entries) {
+    if (folderFiles.length >= MAX_FOLDER_FILES) break;
+    const rel = String(item.relativePath || item.file?.name || "").replace(/^\/+/, "");
+    if (!rel) continue;
+    const parts = rel.split("/");
+    if (parts.some(seg => SKIP_FOLDER_SEGMENTS.has(seg))) continue;
+    const f = item.file;
+    if (!f || f.size > MAX_SINGLE_ATTACH_BYTES) continue;
+    if (totalBytes + f.size > MAX_FOLDER_TOTAL_BYTES) continue;
+    totalBytes += f.size;
+    const kind = classifyAttachFile(f);
+    try {
+      if (kind === "text" && f.size <= 256 * 1024) {
+        const txt = await readFileAsText(f);
+        folderFiles.push({
+          relativePath: rel,
+          mimeType: f.type || "text/plain",
+          textContent: txt,
+          sizeBytes: f.size,
+        });
+      } else {
+        const { mimeType, dataBase64 } = await readFileAsBase64(f);
+        folderFiles.push({
+          relativePath: rel,
+          mimeType,
+          dataBase64,
+          sizeBytes: f.size,
+        });
+      }
+    } catch {}
+  }
+  if (!folderFiles.length) return;
+  state.attachments.push({
+    kind: "folder",
+    name: rootName || "folder",
+    mimeType: "inode/directory",
+    dataBase64: "",
+    sizeBytes: totalBytes,
+    folderFiles,
+  });
+  renderAttachments();
+}
+
+function walkFileSystemEntry(entry, prefix) {
+  return new Promise(resolve => {
+    if (!entry) return resolve([]);
+    if (SKIP_FOLDER_SEGMENTS.has(entry.name)) return resolve([]);
+    if (entry.isFile) {
+      entry.file(
+        file => resolve([{ file, relativePath: prefix ? (prefix + "/" + entry.name) : entry.name }]),
+        () => resolve([])
+      );
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      const allEntries = [];
+      const readBatch = () => {
+        reader.readEntries(async batch => {
+          if (!batch.length) {
+            const nested = [];
+            for (const child of allEntries) {
+              if (nested.length >= MAX_FOLDER_FILES) break;
+              const sub = await walkFileSystemEntry(child, prefix ? (prefix + "/" + entry.name) : entry.name);
+              nested.push(...sub);
+            }
+            resolve(nested);
+          } else {
+            allEntries.push(...batch);
+            readBatch();
+          }
+        }, () => resolve([]));
+      };
+      readBatch();
+    } else {
+      resolve([]);
+    }
+  });
+}
+
 document.getElementById("plusAttachBtn").onclick = () => document.getElementById("fileAttachInput").click();
+document.getElementById("folderAttachBtn").onclick = () => document.getElementById("folderAttachInput").click();
 document.getElementById("fileAttachInput").onchange = e => { ingestFiles(e.target.files); e.target.value = ""; };
+document.getElementById("folderAttachInput").onchange = async e => {
+  const files = Array.from(e.target.files || []);
+  e.target.value = "";
+  if (!files.length) return;
+  const firstRel = files[0].webkitRelativePath || files[0].name;
+  const rootName = firstRel.includes("/") ? firstRel.split("/")[0] : "folder";
+  const entries = files.map(f => {
+    const rel = f.webkitRelativePath || f.name;
+    const stripped = rel.startsWith(rootName + "/") ? rel.slice(rootName.length + 1) : rel;
+    return { file: f, relativePath: stripped || f.name };
+  });
+  await ingestFolderEntries(entries, rootName);
+};
 document.getElementById("promptInput").addEventListener("paste", e => { if (e.clipboardData?.files?.length) ingestFiles(e.clipboardData.files); });
 document.getElementById("chatScroll").addEventListener("dragover", e => e.preventDefault());
-document.getElementById("chatScroll").addEventListener("drop", e => { e.preventDefault(); ingestFiles(e.dataTransfer?.files); });
+document.getElementById("chatScroll").addEventListener("drop", async e => {
+  e.preventDefault();
+  const items = Array.from(e.dataTransfer?.items || []);
+  const entries = items.map(it => (typeof it.webkitGetAsEntry === "function" ? it.webkitGetAsEntry() : null)).filter(Boolean);
+  const hasDir = entries.some(en => en.isDirectory);
+  if (hasDir) {
+    const looseFiles = [];
+    for (const en of entries) {
+      if (en.isDirectory) {
+        const walked = await walkFileSystemEntry(en, "");
+        const stripped = walked.map(x => ({
+          file: x.file,
+          relativePath: x.relativePath.startsWith(en.name + "/") ? x.relativePath.slice(en.name.length + 1) : x.relativePath,
+        }));
+        await ingestFolderEntries(stripped, en.name);
+      } else if (en.isFile) {
+        await new Promise(res => en.file(f => { looseFiles.push(f); res(); }, () => res()));
+      }
+    }
+    if (looseFiles.length) await ingestFiles(looseFiles);
+  } else if (e.dataTransfer?.files?.length) {
+    await ingestFiles(e.dataTransfer.files);
+  }
+});
 
 /* Background Commands Manager (Synced in both Terminal Panel & Inspector) */
 async function loadBgJobs() {

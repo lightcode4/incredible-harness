@@ -8845,39 +8845,194 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const folderRules = configRulesToPermissionRules(config.permissions?.rules);
         process.env.HARNESS_SANDBOX_COMMANDS = config.sandboxCommands ? "1" : "0";
 
-        // Automatically extract readable text from attached PDFs and Office docs (DOCX/PPTX/XLSX)
+        // Universal attachment processor: stages ANY file format & entire folders into
+        // .harness/uploads/ so the agent can inspect them directly, extracts text for
+        // PDFs / Office docs / UTF-8 files, and passes images natively to vision models.
+        const uploadsRoot = path.join(sessionWorkspaceDir, ".harness", "uploads");
+        const safeSeg = (s: string, fallback: string) =>
+          (s || fallback).replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^\.+/, "").slice(0, 96) || fallback;
+        const fmtBytes = (n: number) =>
+          n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1024 * 1024)).toFixed(1)} MB`;
+        const looksLikeUtf8Text = (buf: Buffer): boolean => {
+          if (buf.length === 0) return true;
+          const sample = buf.subarray(0, Math.min(buf.length, 8192));
+          let suspicious = 0;
+          for (let i = 0; i < sample.length; i++) {
+            const b = sample[i]!;
+            if (b === 0) return false;
+            if (b < 7 || (b > 14 && b < 32 && b !== 27)) suspicious++;
+          }
+          return suspicious / sample.length < 0.05;
+        };
+
         const processedAttachments: ImageAttachment[] | undefined = body.attachments?.length
           ? await Promise.all(
               body.attachments.map(async (att) => {
+                const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+                // 1. Whole folder attachment -> materialize directory tree under .harness/uploads/
+                if (att.kind === "folder" && Array.isArray(att.folderFiles) && att.folderFiles.length) {
+                  const folderSlug = `${stamp}-${safeSeg(att.name || "folder", "folder")}`;
+                  const destDir = path.join(uploadsRoot, folderSlug);
+                  const relDir = path.relative(sessionWorkspaceDir, destDir);
+                  await mkdir(destDir, { recursive: true });
+                  const listing: string[] = [];
+                  const inlineSnippets: string[] = [];
+                  let inlineBudget = 24_000;
+                  let totalBytes = 0;
+
+                  for (const ff of att.folderFiles.slice(0, 250)) {
+                    const cleanRel = String(ff.relativePath || "")
+                      .replace(/\\/g, "/")
+                      .split("/")
+                      .filter((seg) => seg && seg !== "." && seg !== "..")
+                      .join("/");
+                    if (!cleanRel) continue;
+                    const targetPath = path.resolve(destDir, cleanRel);
+                    if (!targetPath.startsWith(destDir + path.sep) && targetPath !== destDir) continue;
+                    await mkdir(path.dirname(targetPath), { recursive: true });
+                    let rawBuf: Buffer;
+                    if (typeof ff.textContent === "string" && !ff.dataBase64) {
+                      rawBuf = Buffer.from(ff.textContent, "utf8");
+                    } else {
+                      rawBuf = Buffer.from(ff.dataBase64 || "", "base64");
+                    }
+                    await writeFile(targetPath, rawBuf);
+                    totalBytes += rawBuf.length;
+                    listing.push(`- ${cleanRel} (${fmtBytes(rawBuf.length)})`);
+
+                    if (inlineBudget > 400 && rawBuf.length <= 12_000) {
+                      const txt = typeof ff.textContent === "string"
+                        ? ff.textContent
+                        : looksLikeUtf8Text(rawBuf)
+                          ? rawBuf.toString("utf8")
+                          : "";
+                      if (txt) {
+                        const clip = txt.slice(0, Math.min(4_000, inlineBudget));
+                        inlineSnippets.push(`--- ${relDir}/${cleanRel} ---\n${clip}`);
+                        inlineBudget -= clip.length;
+                      }
+                    }
+                  }
+
+                  const summary = [
+                    `[Attached Folder: ${att.name || "folder"}]`,
+                    `Saved to workspace path: ${relDir} (${listing.length} files, ${fmtBytes(totalBytes)})`,
+                    `Use \`list_dir\`, \`read_file\`, \`grep\`, or \`run_shell\` on \`${relDir}\` to inspect any file inside this folder.`,
+                    "",
+                    "Files:",
+                    listing.slice(0, 120).join("\n") + (listing.length > 120 ? `\n... (+${listing.length - 120} more)` : ""),
+                    inlineSnippets.length ? "\nInline previews:\n" + inlineSnippets.join("\n\n") : "",
+                  ].join("\n");
+
+                  return {
+                    kind: "text" as const,
+                    mimeType: "text/plain",
+                    dataBase64: "",
+                    name: att.name || "folder",
+                    savedPath: relDir,
+                    sizeBytes: totalBytes,
+                    textContent: summary.slice(0, 40_000),
+                  };
+                }
+
+                // 2. PDF attachment -> stage raw PDF + extract readable text
                 if (
                   (att.kind === "pdf" || att.mimeType === "application/pdf") &&
                   att.dataBase64 &&
                   !att.textContent
                 ) {
                   try {
-                    const parsed = await extractPdfPages(Buffer.from(att.dataBase64, "base64"));
-                    return { ...att, kind: "pdf" as const, textContent: parsed.text.slice(0, 20_000) };
-                  } catch {
-                    return att;
-                  }
-                }
-                if (att.name && isOfficeDocumentPath(att.name) && att.dataBase64 && !att.textContent) {
-                  try {
-                    const docText = extractOfficeDocument(
-                      att.name,
-                      Buffer.from(att.dataBase64, "base64"),
-                    );
+                    const pdfBuf = Buffer.from(att.dataBase64, "base64");
+                    await mkdir(uploadsRoot, { recursive: true });
+                    const dest = path.join(uploadsRoot, `${stamp}-${safeSeg(att.name || "document.pdf", "document.pdf")}`);
+                    await writeFile(dest, pdfBuf);
+                    const relPath = path.relative(sessionWorkspaceDir, dest);
+                    const parsed = await extractPdfPages(pdfBuf);
                     return {
                       ...att,
-                      kind: "text" as const,
-                      mimeType: "text/plain",
-                      dataBase64: "",
-                      textContent: docText.slice(0, 20_000),
+                      kind: "pdf" as const,
+                      savedPath: relPath,
+                      textContent: `[Attached PDF saved at ${relPath} (${fmtBytes(pdfBuf.length)})]\n\n${parsed.text}`.slice(0, 24_000),
                     };
                   } catch {
                     return att;
                   }
                 }
+
+                // 3. Office documents (DOCX/PPTX/XLSX) -> stage raw file + extract text
+                if (att.name && isOfficeDocumentPath(att.name) && att.dataBase64 && !att.textContent) {
+                  try {
+                    const docBuf = Buffer.from(att.dataBase64, "base64");
+                    await mkdir(uploadsRoot, { recursive: true });
+                    const dest = path.join(uploadsRoot, `${stamp}-${safeSeg(att.name, "document")}`);
+                    await writeFile(dest, docBuf);
+                    const relPath = path.relative(sessionWorkspaceDir, dest);
+                    const docText = extractOfficeDocument(att.name, docBuf);
+                    return {
+                      ...att,
+                      kind: "text" as const,
+                      mimeType: "text/plain",
+                      dataBase64: "",
+                      savedPath: relPath,
+                      textContent: `[Attached Office document saved at ${relPath} (${fmtBytes(docBuf.length)})]\n\n${docText}`.slice(0, 24_000),
+                    };
+                  } catch {
+                    return att;
+                  }
+                }
+
+                // 4. Images -> preserve base64 for vision models + stage a copy on disk
+                if ((att.kind === "image" || (att.mimeType || "").startsWith("image/")) && att.dataBase64) {
+                  try {
+                    const imgBuf = Buffer.from(att.dataBase64, "base64");
+                    await mkdir(uploadsRoot, { recursive: true });
+                    const dest = path.join(uploadsRoot, `${stamp}-${safeSeg(att.name || "image.png", "image.png")}`);
+                    await writeFile(dest, imgBuf);
+                    return { ...att, savedPath: path.relative(sessionWorkspaceDir, dest), sizeBytes: imgBuf.length };
+                  } catch {
+                    return att;
+                  }
+                }
+
+                // 5. ALL other file formats (audio, video, archives, binaries, APKs, PCAPs, SQLite, unknown extensions)
+                if (att.dataBase64 && !att.textContent) {
+                  try {
+                    const rawBuf = Buffer.from(att.dataBase64, "base64");
+                    await mkdir(uploadsRoot, { recursive: true });
+                    const dest = path.join(uploadsRoot, `${stamp}-${safeSeg(att.name || "attachment.bin", "attachment.bin")}`);
+                    await writeFile(dest, rawBuf);
+                    const relPath = path.relative(sessionWorkspaceDir, dest);
+                    const isText = looksLikeUtf8Text(rawBuf);
+                    const hexHead = rawBuf.subarray(0, 32).toString("hex").match(/.{1,2}/g)?.join(" ") || "";
+                    const toolHint = att.kind === "video"
+                      ? "Use `watch_video`, `ffmpeg_media`, or `read_file` to inspect this video."
+                      : att.kind === "audio"
+                        ? "Use `ffmpeg_media` or `read_file` to inspect/transcode this audio."
+                        : "Use `read_file`, `run_shell`, or `rea_analyze` on this path to inspect, unpack, or analyze it.";
+                    const textBody = isText
+                      ? `[Attached File: ${att.name || "file"} | ${att.mimeType || "text/plain"} | ${fmtBytes(rawBuf.length)} | saved at ${relPath}]\n\n${rawBuf.toString("utf8").slice(0, 24_000)}`
+                      : [
+                          `[Attached Binary/Media File: ${att.name || "file"}]`,
+                          `Saved to workspace path: ${relPath}`,
+                          `MIME: ${att.mimeType || "application/octet-stream"} · Size: ${fmtBytes(rawBuf.length)}`,
+                          hexHead ? `Header hex (first 32B): ${hexHead}` : "",
+                          toolHint,
+                        ].filter(Boolean).join("\n");
+                    return {
+                      ...att,
+                      kind: "text" as const,
+                      mimeType: "text/plain",
+                      dataBase64: "",
+                      savedPath: relPath,
+                      sizeBytes: rawBuf.length,
+                      textContent: textBody,
+                    };
+                  } catch {
+                    return att;
+                  }
+                }
+
                 return att;
               }),
             )

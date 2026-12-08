@@ -6,14 +6,28 @@ export interface ToolCall {
   arguments: Record<string, unknown>;
 }
 
+export interface FolderAttachmentFile {
+  relativePath: string;
+  mimeType: string;
+  dataBase64?: string;
+  textContent?: string;
+  sizeBytes?: number;
+}
+
 export interface ImageAttachment {
-  /** "image" | "pdf" | "text" (defaults to "image" when omitted for backwards compatibility). */
-  kind?: "image" | "pdf" | "text";
+  /** "image" | "pdf" | "text" | "audio" | "video" | "file" | "folder" (defaults to "image" when omitted for backwards compatibility). */
+  kind?: "image" | "pdf" | "text" | "audio" | "video" | "file" | "folder";
   mimeType: string;
   dataBase64: string;
-  /** Plain UTF-8 text when attaching text/code files directly. */
+  /** Plain UTF-8 text when attaching text/code/extracted files directly. */
   textContent?: string;
   name?: string;
+  /** Workspace-relative path where a staged binary/media/folder attachment was saved. */
+  savedPath?: string;
+  /** Original byte length of the attached file or folder. */
+  sizeBytes?: number;
+  /** Files included when attaching a whole folder. */
+  folderFiles?: FolderAttachmentFile[];
 }
 
 export interface MediaOutputItem {
