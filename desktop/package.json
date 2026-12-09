@@ -1,6 +1,6 @@
 {
   "name": "lightcode4-desktop",
-  "version": "1.0.0-alpha.7",
+  "version": "1.0.0-alpha.8",
   "description": "LightCode4 standalone desktop app (Electron shell around the local engine)",
   "main": "main.js",
   "author": "LightCode4 <56872536+lightcode4@users.noreply.github.com>",
@@ -26,19 +26,32 @@
       "buildResources": "build",
       "output": "dist"
     },
-    "files": ["main.js", "build/icon.*"],
+    "files": [
+      "main.js",
+      "build/icon.*"
+    ],
     "extraResources": [
-      { "from": "engine", "to": "engine" },
-      { "from": "engine-resources", "to": "engine-resources" }
+      {
+        "from": "engine",
+        "to": "engine"
+      },
+      {
+        "from": "engine-resources",
+        "to": "engine-resources"
+      }
     ],
     "mac": {
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "icon": "build/icon.icns",
       "category": "public.app-category.developer-tools",
       "artifactName": "LightCode4-${version}-${arch}-electron.${ext}"
     },
     "win": {
-      "target": ["nsis"],
+      "target": [
+        "nsis"
+      ],
       "icon": "build/icon.ico",
       "artifactName": "LightCode4-Setup-${version}-${arch}.${ext}"
     },
@@ -53,7 +66,13 @@
       "uninstallerIcon": "build/icon.ico"
     },
     "linux": {
-      "target": ["AppImage", "deb", "rpm", "pacman", "tar.gz"],
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm",
+        "pacman",
+        "tar.gz"
+      ],
       "icon": "build/icon.png",
       "category": "Development",
       "maintainer": "LightCode4 <56872536+lightcode4@users.noreply.github.com>",
