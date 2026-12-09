@@ -920,6 +920,45 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   }
   const backgroundModelDownloads = new Map<string, BackgroundModelDownload>();
   let bgDownloadSeq = 0;
+  const recentDownloadsPath = path.join(os.homedir(), ".lightcode4-recent-downloads.json");
+  interface RecentModelDownload {
+    id: string;
+    filename: string;
+    path: string;
+    destDir: string;
+    bytes: number;
+    url?: string;
+    downloadedAt: string;
+  }
+  const loadRecentModelDownloads = async (): Promise<RecentModelDownload[]> => {
+    try {
+      if (!existsSync(recentDownloadsPath)) return [];
+      const raw = JSON.parse(await readFile(recentDownloadsPath, "utf8"));
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  };
+  const saveRecentModelDownloads = async (items: RecentModelDownload[]): Promise<void> => {
+    try {
+      await writeFile(recentDownloadsPath, JSON.stringify(items.slice(0, 30), null, 2), "utf8");
+    } catch {}
+  };
+  const recordRecentModelDownload = async (entry: Omit<RecentModelDownload, "id" | "downloadedAt">): Promise<void> => {
+    const list = await loadRecentModelDownloads();
+    const norm = path.resolve(entry.path);
+    const filtered = list.filter((x) => path.resolve(x.path) !== norm);
+    filtered.unshift({
+      id: `rdl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      filename: entry.filename,
+      path: norm,
+      destDir: entry.destDir || path.dirname(norm),
+      bytes: entry.bytes,
+      url: entry.url,
+      downloadedAt: new Date().toISOString(),
+    });
+    await saveRecentModelDownloads(filtered);
+  };
 
   const launchBackgroundModelDownload = (job: BackgroundModelDownload) => {
     const controller = new AbortController();
@@ -964,6 +1003,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         job.percent = 100;
         job.bytesPerSec = 0;
         job.status = "done";
+        await recordRecentModelDownload({
+          filename: done.filename,
+          path: done.path,
+          destDir: path.dirname(done.path),
+          bytes: done.bytes,
+          url: job.url,
+        });
       } catch (err) {
         const aborted = controller.signal.aborted || (err instanceof Error && err.name === "AbortError");
         if (job.pauseRequested) {
@@ -5439,6 +5485,78 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       /* Non-blocking background model download manager (uses 0 persistent browser HTTP connections) */
+      if (req.method === "GET" && url.pathname === "/api/models/downloads/recent") {
+        const stored = await loadRecentModelDownloads();
+        const seen = new Set(stored.map((x) => path.resolve(x.path)));
+        const items = stored.map((x) => ({
+          ...x,
+          exists: existsSync(x.path),
+        }));
+        // Also surface recently downloaded .gguf files in ~/models & saved folders if history is light
+        if (items.length < 12) {
+          try {
+            const saved = await loadLocalModelPaths();
+            const extraDirs = [path.join(os.homedir(), "models"), ...(saved.folders || [])];
+            const discovered = await discoverLocalModelFiles(extraDirs);
+            const ggufs = discovered
+              .filter((f) => f.path && f.path.toLowerCase().endsWith(".gguf") && !seen.has(path.resolve(f.path)))
+              .slice(0, 12 - items.length);
+            for (const g of ggufs) {
+              const abs = path.resolve(g.path);
+              seen.add(abs);
+              let mtimeIso = "";
+              try {
+                const st = await stat(abs);
+                mtimeIso = st.mtime.toISOString();
+              } catch {}
+              items.push({
+                id: `disc_${Buffer.from(abs).toString("base64url").slice(0, 12)}`,
+                filename: path.basename(abs),
+                path: abs,
+                destDir: path.dirname(abs),
+                bytes: g.sizeBytes || 0,
+                downloadedAt: mtimeIso || new Date(0).toISOString(),
+                exists: existsSync(abs),
+              });
+            }
+          } catch {}
+        }
+        items.sort((a, b) => Date.parse(b.downloadedAt || "") - Date.parse(a.downloadedAt || ""));
+        sendJson(res, 200, { ok: true, recent: items.slice(0, 20) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/downloads/recent/clear") {
+        const body = await readJsonBody<{ path?: string }>(req);
+        if (body.path) {
+          const target = path.resolve(body.path);
+          const list = await loadRecentModelDownloads();
+          await saveRecentModelDownloads(list.filter((x) => path.resolve(x.path) !== target));
+        } else {
+          await saveRecentModelDownloads([]);
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/reveal") {
+        const body = await readJsonBody<{ path?: string }>(req);
+        const target = body.path?.trim() ? path.resolve(expandHome(body.path.trim())) : "";
+        if (!target || !existsSync(target)) {
+          sendJson(res, 404, { ok: false, error: "File not found on disk" });
+          return;
+        }
+        if (process.platform === "darwin") {
+          execFile("open", ["-R", target], () => {});
+        } else if (process.platform === "win32") {
+          execFile("explorer.exe", [`/select,${target}`], () => {});
+        } else {
+          execFile("xdg-open", [path.dirname(target)], () => {});
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/models/downloads") {
         const downloads = Array.from(backgroundModelDownloads.values()).map((j) => ({
           id: j.id,
