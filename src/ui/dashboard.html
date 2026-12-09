@@ -1983,13 +1983,92 @@
     justify-content: space-between;
     align-items: center;
     gap: 8px;
-    margin-bottom: 10px;
     flex-wrap: wrap;
+    cursor: pointer;
+    user-select: none;
+  }
+  .dl-mgr-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 220px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .dl-mgr-sub {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .dl-total-track {
+    margin-top: 8px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    overflow: hidden;
   }
   .dl-job-list {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    margin-top: 10px;
+  }
+  .rdl-hdr {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    cursor: pointer;
+    user-select: none;
+  }
+  .rdl-latest {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 340px;
+  }
+  .rdl-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+    gap: 7px;
+    margin-top: 10px;
+  }
+  .hf-card-downloaded {
+    border-color: rgba(52, 211, 153, .42) !important;
+    background: linear-gradient(90deg, rgba(52, 211, 153, .06) 0%, var(--surface) 45%) !important;
+  }
+  .hf-badge-dl {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    background: rgba(52, 211, 153, .14);
+    border: 1px solid rgba(52, 211, 153, .45);
+    color: #34d399;
+  }
+  .hf-badge-active {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    font-family: var(--mono);
+    background: rgba(245, 158, 11, .14);
+    border: 1px solid rgba(245, 158, 11, .45);
+    color: #f59e0b;
   }
   .dl-job-row {
     padding: 9px 11px;
@@ -17077,49 +17156,86 @@ window.resetModelDownloadFolder = () => {
 syncModelDownloadDestUi();
 
 let lastModelDlStructureSig = "";
+let modelDlExpanded = false;
+let recentDlExpanded = false;
+let recentDownloadsCache = [];
+
+window.toggleModelDlExpanded = (e) => {
+  if (e) e.stopPropagation();
+  modelDlExpanded = !modelDlExpanded;
+  lastModelDlStructureSig = "";
+  renderModelDownloads();
+};
+window.toggleRecentDlExpanded = (e) => {
+  if (e) e.stopPropagation();
+  recentDlExpanded = !recentDlExpanded;
+  renderRecentModelDownloads();
+};
+
+function computeCombinedDlStats(jobs) {
+  let activeCount = 0, pausedCount = 0, totalDl = 0, totalBytes = 0, totalSpeed = 0;
+  for (const j of jobs) {
+    if (j.status === "active") {
+      activeCount++;
+      totalSpeed += j.bytesPerSec || 0;
+    } else if (j.status === "paused") {
+      pausedCount++;
+    }
+    if (j.status === "active" || j.status === "paused" || j.status === "done") {
+      totalDl += j.downloadedBytes || 0;
+      totalBytes += j.totalBytes || j.downloadedBytes || 0;
+    }
+  }
+  const pct = totalBytes > 0 ? Math.min(100, (totalDl / totalBytes) * 100) : (jobs.length ? jobs.reduce((s, j) => s + (j.pct || 0), 0) / jobs.length : 0);
+  const spdStr = totalSpeed > 0 ? (" · " + (totalSpeed / (1024 * 1024)).toFixed(1) + " MB/s") : "";
+  const summarySub = (activeCount > 0 || pausedCount > 0)
+    ? (pct.toFixed(1) + "%" + spdStr)
+    : (jobs.length + " finished");
+  return { activeCount, pausedCount, pct, summarySub };
+}
 
 function renderModelDownloads() {
   const jobs = Array.from(activeModelDownloads.values());
-  const sig = jobs.map(j => j.id + ":" + j.status + ":" + (j.donePath || "")).join("|");
+  const sig = (modelDlExpanded ? "E|" : "C|") + jobs.map(j => j.id + ":" + j.status + ":" + (j.donePath || "")).join("|");
+  const comb = computeCombinedDlStats(jobs);
 
-  // Fast-path in-place update when only progress/stats changed (zero button flicker or dropped clicks!)
+  // Fast-path in-place update when structure hasn't changed (zero button flicker or dropped clicks!)
   if (sig && sig === lastModelDlStructureSig) {
     for (const boxId of ["dlBox", "hfDlBox"]) {
       const box = document.getElementById(boxId);
       if (!box) continue;
-      for (const j of jobs) {
-        const sEl = box.querySelector('[data-dl-stats="' + CSS.escape(j.id) + '"]');
-        const bEl = box.querySelector('[data-dl-bar="' + CSS.escape(j.id) + '"]');
-        if (sEl) sEl.textContent = j.stats;
-        if (bEl) bEl.style.width = Math.max(0, Math.min(100, j.pct || 0)).toFixed(1) + "%";
+      const totSub = box.querySelector("[data-dl-total-sub]");
+      const totBar = box.querySelector("[data-dl-total-bar]");
+      if (totSub) totSub.textContent = comb.summarySub;
+      if (totBar) totBar.style.width = comb.pct.toFixed(1) + "%";
+      if (modelDlExpanded) {
+        for (const j of jobs) {
+          const sEl = box.querySelector('[data-dl-stats="' + CSS.escape(j.id) + '"]');
+          const bEl = box.querySelector('[data-dl-bar="' + CSS.escape(j.id) + '"]');
+          if (sEl) sEl.textContent = j.stats;
+          if (bEl) bEl.style.width = Math.max(0, Math.min(100, j.pct || 0)).toFixed(1) + "%";
+        }
       }
     }
     return;
   }
   lastModelDlStructureSig = sig;
 
-  const activeCount = jobs.filter(j => j.status === "active").length;
-  const pausedCount = jobs.filter(j => j.status === "paused").length;
+  const { activeCount, pausedCount, pct, summarySub } = comb;
   const liveCount = activeCount + pausedCount;
   const finishedCount = jobs.length - liveCount;
   const hdrTitle = activeCount > 0 && pausedCount > 0
     ? ('Downloading ' + activeCount + ' · Paused ' + pausedCount)
     : activeCount > 0
-      ? ('Downloading ' + activeCount + (activeCount === 1 ? ' model' : ' models in parallel'))
+      ? ('Downloading ' + activeCount + (activeCount === 1 ? ' model' : ' models'))
       : pausedCount > 0
         ? ('Paused (' + pausedCount + ')')
         : 'Downloads';
-  const html = jobs.length
-    ? '<div class="dl-mgr-hdr">' +
-        '<span style="font-size:11.5px;font-weight:600;color:var(--text-2)">' + hdrTitle + '</span>' +
-        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-          (activeCount > 1 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="pauseAllModelDownloads()">Pause all</button>' : '') +
-          (pausedCount > 0 ? '<button type="button" class="btn primary" style="padding:2px 8px;font-size:10.5px" onclick="resumeAllModelDownloads()">' + (pausedCount > 1 ? 'Resume all' : 'Resume') + '</button>' : '') +
-          (liveCount > 1 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="cancelAllModelDownloads()">Cancel all</button>' : '') +
-          (finishedCount > 0 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="clearFinishedModelDownloads()">Clear completed</button>' : '') +
-        '</div>' +
-      '</div>' +
-      '<div class="dl-job-list">' +
+  const totalBarCls = activeCount > 0 ? "is-active" : pausedCount > 0 ? "is-paused" : "is-done";
+  const dlIcon = '<svg class="ic ic-sm" style="width:14px;height:14px;color:' + (activeCount > 0 ? 'var(--accent)' : pausedCount > 0 ? 'var(--amber,#f59e0b)' : 'var(--green,#34d399)') + ';flex-shrink:0" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>';
+
+  const rowsHtml = modelDlExpanded
+    ? '<div class="dl-job-list">' +
         jobs.map(j => {
           const fillCls = j.status === "done"
             ? "is-done"
@@ -17157,6 +17273,24 @@ function renderModelDownloads() {
           '</div>';
         }).join("") +
       '</div>'
+    : '<div class="dl-total-track"><span class="dl-bar-fill ' + totalBarCls + '" data-dl-total-bar style="width:' + pct.toFixed(1) + '%"></span></div>';
+
+  const html = jobs.length
+    ? '<div class="dl-mgr-hdr" onclick="toggleModelDlExpanded(event)">' +
+        '<span class="dl-mgr-summary">' +
+          dlIcon +
+          '<span>' + hdrTitle + '</span>' +
+          '<span class="dl-mgr-sub" data-dl-total-sub>' + esc(summarySub) + '</span>' +
+        '</span>' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap" onclick="event.stopPropagation()">' +
+          (activeCount > 0 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="pauseAllModelDownloads()">' + (activeCount > 1 ? 'Pause all' : 'Pause') + '</button>' : '') +
+          (pausedCount > 0 ? '<button type="button" class="btn primary" style="padding:2px 8px;font-size:10.5px" onclick="resumeAllModelDownloads()">' + (pausedCount > 1 ? 'Resume all' : 'Resume') + '</button>' : '') +
+          (liveCount > 0 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="cancelAllModelDownloads()">' + (liveCount > 1 ? 'Cancel all' : 'Cancel') + '</button>' : '') +
+          (finishedCount > 0 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="clearFinishedModelDownloads()">Clear</button>' : '') +
+          '<button type="button" class="btn" style="padding:2px 9px;font-size:10.5px" onclick="toggleModelDlExpanded(event)">' + (modelDlExpanded ? 'Hide ▴' : ('Show (' + jobs.length + ') ▾')) + '</button>' +
+        '</div>' +
+      '</div>' +
+      rowsHtml
     : "";
 
   for (const boxId of ["dlBox", "hfDlBox"]) {
@@ -17188,49 +17322,68 @@ function shortFolderLabel(dir) {
   return "…/" + parts.slice(-2).join("/");
 }
 
+function renderRecentModelDownloads() {
+  const items = recentDownloadsCache || [];
+  const latest = items[0];
+  const latestTxt = latest
+    ? ('Latest: ' + latest.filename + (latest.downloadedAt ? (' · ' + fmtRelativeTime(latest.downloadedAt)) : ''))
+    : '';
+  const checkIcon = '<svg class="ic ic-sm" style="width:14px;height:14px;color:#34d399;flex-shrink:0" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>';
+
+  const gridHtml = recentDlExpanded
+    ? '<div class="rdl-grid">' +
+        items.map(it => {
+          const hasVis = typeof isModelVisionCapable === "function" ? isModelVisionCapable("gguf", it.filename) : false;
+          const metaParts = [
+            it.bytes ? fmtB(it.bytes) : null,
+            fmtRelativeTime(it.downloadedAt),
+            shortFolderLabel(it.destDir),
+          ].filter(Boolean).join(" · ");
+          return '<div class="rdl-card' + (it.exists === false ? ' is-missing' : '') + '" title="' + esc(it.path) + '">' +
+            '<div class="rdl-info">' +
+              '<div class="rdl-name">' +
+                (typeof visionDotHtml === "function" ? visionDotHtml(hasVis) : '') +
+                '<span class="rdl-name-txt">' + esc(it.filename) + '</span>' +
+              '</div>' +
+              '<div class="rdl-meta">' + esc(it.exists === false ? ('Moved/deleted · ' + metaParts) : metaParts) + '</div>' +
+            '</div>' +
+            '<div class="rdl-acts">' +
+              (it.exists !== false ? '<button type="button" class="btn primary" style="padding:2px 8px;font-size:10.5px" onclick="useGguf(' + jarg(it.path) + ')">Use</button>' : '') +
+              (it.exists !== false ? '<button type="button" class="btn" style="padding:2px 7px;font-size:10.5px" title="Show in Finder / Explorer" onclick="revealDownloadedModel(' + jarg(it.path) + ')">Folder</button>' : '') +
+              '<button type="button" class="btn" style="padding:1px 6px;font-size:11px" title="Remove from recent list" onclick="removeRecentDownload(' + jarg(it.path) + ')">×</button>' +
+            '</div>' +
+          '</div>';
+        }).join("") +
+      '</div>'
+    : '';
+
+  const html = items.length
+    ? '<div class="rdl-hdr" onclick="toggleRecentDlExpanded(event)">' +
+        '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;flex-wrap:wrap">' +
+          '<span class="rdl-title">' + checkIcon + 'Recently Downloaded (' + items.length + ')</span>' +
+          (!recentDlExpanded && latestTxt ? '<span class="rdl-latest" title="' + esc(latest.filename) + '">' + esc(latestTxt) + '</span>' : '') +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:6px" onclick="event.stopPropagation()">' +
+          (recentDlExpanded ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="clearRecentDownloads()">Clear history</button>' : '') +
+          '<button type="button" class="btn" style="padding:2px 9px;font-size:10.5px" onclick="toggleRecentDlExpanded(event)">' + (recentDlExpanded ? 'Hide ▴' : 'Show ▾') + '</button>' +
+        '</div>' +
+      '</div>' +
+      gridHtml
+    : "";
+
+  for (const boxId of ["hfRecentDownloadsBox", "localRecentDownloadsBox"]) {
+    const el = document.getElementById(boxId);
+    if (!el) continue;
+    el.style.display = items.length ? "block" : "none";
+    el.innerHTML = html;
+  }
+}
+
 async function loadRecentModelDownloads() {
   try {
     const res = await fetch("/api/models/downloads/recent").then(r => r.json());
-    const items = (res && res.ok && Array.isArray(res.recent)) ? res.recent : [];
-    const html = items.length
-      ? '<div class="rdl-hdr">' +
-          '<span class="rdl-title">' +
-            '<svg class="ic ic-sm" style="width:13px;height:13px;opacity:.8" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>' +
-            'Recently Downloaded (' + items.length + ')' +
-          '</span>' +
-          '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="clearRecentDownloads()">Clear history</button>' +
-        '</div>' +
-        '<div class="rdl-grid">' +
-          items.map(it => {
-            const hasVis = typeof isModelVisionCapable === "function" ? isModelVisionCapable("gguf", it.filename) : false;
-            const metaParts = [
-              it.bytes ? fmtB(it.bytes) : null,
-              fmtRelativeTime(it.downloadedAt),
-              shortFolderLabel(it.destDir),
-            ].filter(Boolean).join(" · ");
-            return '<div class="rdl-card' + (it.exists === false ? ' is-missing' : '') + '" title="' + esc(it.path) + '">' +
-              '<div class="rdl-info">' +
-                '<div class="rdl-name">' +
-                  (typeof visionDotHtml === "function" ? visionDotHtml(hasVis) : '') +
-                  '<span class="rdl-name-txt">' + esc(it.filename) + '</span>' +
-                '</div>' +
-                '<div class="rdl-meta">' + esc(it.exists === false ? ('Moved/deleted · ' + metaParts) : metaParts) + '</div>' +
-              '</div>' +
-              '<div class="rdl-acts">' +
-                (it.exists !== false ? '<button type="button" class="btn primary" style="padding:2px 8px;font-size:10.5px" onclick="useGguf(' + jarg(it.path) + ')">Use</button>' : '') +
-                (it.exists !== false ? '<button type="button" class="btn" style="padding:2px 7px;font-size:10.5px" title="Show in Finder / Explorer" onclick="revealDownloadedModel(' + jarg(it.path) + ')">Folder</button>' : '') +
-                '<button type="button" class="btn" style="padding:1px 6px;font-size:11px" title="Remove from recent list" onclick="removeRecentDownload(' + jarg(it.path) + ')">×</button>' +
-              '</div>' +
-            '</div>';
-          }).join("") +
-        '</div>'
-      : "";
-    for (const boxId of ["hfRecentDownloadsBox", "localRecentDownloadsBox"]) {
-      const el = document.getElementById(boxId);
-      if (!el) continue;
-      el.style.display = items.length ? "block" : "none";
-      el.innerHTML = html;
-    }
+    recentDownloadsCache = (res && res.ok && Array.isArray(res.recent)) ? res.recent : [];
+    renderRecentModelDownloads();
   } catch {}
 }
 window.loadRecentModelDownloads = loadRecentModelDownloads;
@@ -17297,6 +17450,9 @@ async function pollModelDownloads() {
         title: d.filename,
         stats,
         pct: d.percent || 0,
+        downloadedBytes: d.downloadedBytes || 0,
+        totalBytes: d.totalBytes || 0,
+        bytesPerSec: d.bytesPerSec || 0,
         status: d.status,
         donePath: d.path || "",
         abort: null,
@@ -17489,8 +17645,7 @@ async function loadHuggingFaceModels(overrideQuery) {
       tokBadge.textContent = d.hasToken ? "HF Token connected ✓" : "Public Hub · No key needed";
       tokBadge.className = "tag " + (d.hasToken ? "green" : "");
     }
-    const destEl = document.getElementById("hfDestHint");
-    if (destEl && d.destDir) destEl.textContent = "Saves to " + d.destDir;
+    syncModelDownloadDestUi();
 
     if (!d.ok && d.offline) {
       if (banner) {
@@ -17521,23 +17676,75 @@ async function loadHuggingFaceModels(overrideQuery) {
       return;
     }
 
+    const normModelStem = (s) => String(s || "")
+      .toLowerCase()
+      .replace(/\.gguf$/i, "")
+      .replace(/[-_.]?(gguf|imatrix|im|abliterated|uncensored|instruct|chat|fp16|bf16|f16|q[1-8]_[0-9a-z_]+|iq[1-8]_[0-9a-z_]+|\d{5}-of-\d{5})$/gi, "")
+      .replace(/[^a-z0-9]+/g, "");
+    const matchHfRepoLocalStatus = (repoId) => {
+      const repoLow = String(repoId || "").toLowerCase();
+      const repoName = repoLow.includes("/") ? repoLow.split("/").slice(1).join("/") : repoLow;
+      const repoStem = normModelStem(repoName);
+      const savedPaths = [];
+      // 1. Exact URL match from recent download history
+      for (const r of (recentDownloadsCache || [])) {
+        if (r.exists === false) continue;
+        if (r.url && String(r.url).toLowerCase().includes("/" + repoLow + "/")) {
+          savedPaths.push(r.path);
+        }
+      }
+      // 2. Filename stem match against all local GGUF models on disk
+      if (repoStem.length >= 6) {
+        for (const [fname, fpath] of localDownloadedByName.entries()) {
+          const fstem = normModelStem(fname);
+          if (fstem && (fstem.includes(repoStem) || (repoStem.includes(fstem) && fstem.length >= 8))) {
+            if (!savedPaths.includes(fpath)) savedPaths.push(fpath);
+          }
+        }
+      }
+      // 3. Check if any active/paused download belongs to this repo
+      let activeJob = null;
+      for (const j of activeModelDownloads.values()) {
+        if (j.status !== "active" && j.status !== "paused") continue;
+        const jstem = normModelStem(j.title);
+        if (repoStem.length >= 6 && jstem && (jstem.includes(repoStem) || repoStem.includes(jstem))) {
+          activeJob = j;
+          break;
+        }
+      }
+      return { savedPaths, activeJob };
+    };
+
     grid.innerHTML = models.map((m, i) => {
       const filesBoxId = "hfRepoFiles_" + i;
       const tagsHtml = (m.tags || []).slice(0, 4).map(t => '<span class="tag" style="font-size:10px">' + esc(t) + '</span>').join("");
       const gatedTag = m.gated ? '<span class="tag amber" style="font-size:10px" title="Requires a free Hugging Face token with access accepted on huggingface.co">Gated</span>' : '';
-      return '<div class="lm-row" style="flex-direction:column;align-items:stretch;gap:8px">' +
+      const st = matchHfRepoLocalStatus(m.id);
+      const isSaved = st.savedPaths.length > 0;
+      const savedBadge = isSaved
+        ? '<span class="hf-badge-dl" title="' + esc(st.savedPaths[0]) + '">✓ Downloaded' + (st.savedPaths.length > 1 ? (' (' + st.savedPaths.length + ')') : '') + '</span>'
+        : '';
+      const activeBadge = st.activeJob
+        ? '<span class="hf-badge-active">' + (st.activeJob.status === "paused" ? '⏸ Paused ' : '↓ Downloading ') + Math.round(st.activeJob.pct || 0) + '%</span>'
+        : '';
+      const hasVis = typeof isModelVisionCapable === "function" ? isModelVisionCapable("gguf", m.id) : false;
+      return '<div class="lm-row' + (isSaved ? ' hf-card-downloaded' : '') + '" style="flex-direction:column;align-items:stretch;gap:8px">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +
           '<div style="min-width:0;flex:1">' +
             '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">' +
+              (typeof visionDotHtml === "function" ? visionDotHtml(hasVis) : '') +
               '<span class="pv-title">' + esc(m.id) + '</span>' +
+              savedBadge +
+              activeBadge +
               gatedTag +
               '<span style="font-family:var(--mono);font-size:11px;color:var(--text-3)">↓ ' + fmtCount(m.downloads) + ' · ♥ ' + fmtCount(m.likes) + '</span>' +
             '</div>' +
             '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px">' + tagsHtml + '</div>' +
           '</div>' +
           '<div class="pv-right">' +
+            (isSaved ? '<button type="button" class="btn primary" style="padding:4px 10px;font-size:11.5px" onclick="useGguf(' + jarg(st.savedPaths[0]) + ')">Use</button>' : '') +
             '<a class="btn" href="' + esc(m.url) + '" target="_blank" style="padding:4px 9px;font-size:11px;text-decoration:none">HF ↗</a>' +
-            '<button type="button" class="btn primary" style="padding:4px 11px;font-size:11.5px" onclick="toggleHfRepoFiles(' + jarg(m.id) + ',' + jarg(filesBoxId) + ',this)">Select .gguf ▾</button>' +
+            '<button type="button" class="btn' + (isSaved ? '' : ' primary') + '" style="padding:4px 11px;font-size:11.5px" onclick="toggleHfRepoFiles(' + jarg(m.id) + ',' + jarg(filesBoxId) + ',this)">Select .gguf ▾</button>' +
           '</div>' +
         '</div>' +
         '<div id="' + filesBoxId + '" style="display:none;border-top:1px solid var(--border);padding-top:8px"></div>' +
@@ -17578,16 +17785,21 @@ window.toggleHfRepoFiles = async (repo, boxId, btnEl) => {
     box.innerHTML = '<div style="display:flex;flex-direction:column;gap:5px">' +
       files.slice(0, 24).map(f => {
         const existingPath = localDownloadedByName.get(f.filename.toLowerCase());
-        return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:7px;background:var(--bg);border:1px solid var(--border);flex-wrap:wrap">' +
+        const activeFileJob = Array.from(activeModelDownloads.values()).find(
+          j => (j.status === "active" || j.status === "paused") && String(j.title || "").toLowerCase() === f.filename.toLowerCase()
+        );
+        return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:7px;background:var(--bg);border:1px solid ' + (existingPath ? 'rgba(52,211,153,.4)' : 'var(--border)') + ';flex-wrap:wrap">' +
           '<div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1">' +
             '<span class="tag ' + (f.recommended ? 'green' : '') + '" style="font-size:10px;flex-shrink:0">' + esc(f.quantization) + (f.recommended ? ' · Rec' : '') + '</span>' +
             '<span class="mono" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(f.path) + '">' + esc(f.filename) + '</span>' +
             '<span class="mono" style="font-size:11px;color:var(--text-3);flex-shrink:0">' + (f.sizeBytes ? fmtB(f.sizeBytes) : '') + '</span>' +
           '</div>' +
-          '<div style="display:flex;gap:5px;flex-shrink:0">' +
+          '<div style="display:flex;gap:5px;flex-shrink:0;align-items:center">' +
             (existingPath
-              ? '<span class="tag green" style="font-size:10px">Downloaded ✓</span><button type="button" class="btn primary" style="padding:3px 9px;font-size:11px" onclick="useGguf(' + jarg(existingPath) + ')">Use</button>'
-              : '<button type="button" class="btn primary" style="padding:3px 10px;font-size:11px" onclick="pullGguf(' + jarg(f.url) + ',' + jarg(f.filename) + ')">Download</button>') +
+              ? '<span class="hf-badge-dl">✓ Downloaded</span><button type="button" class="btn primary" style="padding:3px 9px;font-size:11px" onclick="useGguf(' + jarg(existingPath) + ')">Use</button>'
+              : activeFileJob
+                ? '<span class="hf-badge-active">' + (activeFileJob.status === "paused" ? '⏸ Paused ' : '↓ ') + Math.round(activeFileJob.pct || 0) + '%</span>'
+                : '<button type="button" class="btn primary" style="padding:3px 10px;font-size:11px" onclick="pullGguf(' + jarg(f.url) + ',' + jarg(f.filename) + ')">Download</button>') +
           '</div>' +
         '</div>';
       }).join("") +
