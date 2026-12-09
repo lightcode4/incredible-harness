@@ -2070,6 +2070,208 @@
     border: 1px solid rgba(245, 158, 11, .45);
     color: #f59e0b;
   }
+
+  /* ── Option A: Orbital Progress Ring Topbar Download Button & Fluid Downloads Drawer ── */
+  .dl-orb-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+  .dl-orb-btn {
+    position: relative;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease, transform .12s ease;
+  }
+  .dl-orb-btn:hover,
+  .dl-orb-btn.open {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .dl-orb-btn:active { transform: scale(.94); }
+  .dl-orb-svg {
+    position: absolute;
+    inset: 0;
+    width: 30px;
+    height: 30px;
+    transform: rotate(-90deg);
+    pointer-events: none;
+  }
+  .dl-orb-track {
+    fill: none;
+    stroke: var(--border);
+    stroke-width: 2;
+    opacity: .6;
+  }
+  .dl-orb-arc {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-dasharray: 78.54;
+    stroke-dashoffset: 78.54;
+    transition: stroke-dashoffset 260ms cubic-bezier(.22, 1, .36, 1), stroke .2s ease;
+  }
+  .dl-orb-btn.is-active .dl-orb-arc {
+    stroke: var(--accent);
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 55%, transparent));
+  }
+  .dl-orb-btn.is-paused .dl-orb-arc {
+    stroke: var(--amber, #f59e0b);
+    stroke-dasharray: 4.5 3.5;
+    stroke-dashoffset: 0;
+    opacity: .9;
+  }
+  .dl-orb-btn.is-just-done .dl-orb-arc {
+    stroke: #34d399;
+    stroke-dashoffset: 0;
+  }
+  .dl-orb-arrow {
+    width: 14px;
+    height: 14px;
+    position: relative;
+    z-index: 1;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .dl-orb-btn.is-active .dl-orb-arrow { color: var(--text); }
+  .dl-orb-badge {
+    position: absolute;
+    top: -3px;
+    right: -4px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #141210;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 15px;
+    text-align: center;
+    box-shadow: 0 1px 4px rgba(0,0,0,.45);
+    pointer-events: none;
+  }
+  .dl-orb-btn.is-paused .dl-orb-badge {
+    background: var(--amber, #f59e0b);
+    color: #141210;
+  }
+  .dl-orb-badge[hidden] { display: none; }
+
+  .dl-drawer {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: min(440px, calc(100vw - 24px));
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .03);
+    z-index: 950;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    transform-origin: top right;
+  }
+  .dl-drawer.open {
+    display: flex;
+    animation: dlFadeIn .16s cubic-bezier(.22, 1, .36, 1);
+  }
+  .dl-drawer-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 14px 8px;
+    flex-wrap: wrap;
+  }
+  .dl-drawer-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .dl-drawer-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 14px 10px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .dl-dtab {
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .12s, color .12s, border-color .12s;
+  }
+  .dl-dtab:hover { background: var(--hover); color: var(--text); }
+  .dl-dtab.active {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--accent);
+  }
+  .dl-dtab.is-paused-tab.active {
+    background: rgba(245, 158, 11, .16);
+    border-color: rgba(245, 158, 11, .5);
+    color: #f59e0b;
+  }
+  .dl-drawer-body {
+    padding: 10px 12px;
+    max-height: 360px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .dl-drawer-empty {
+    padding: 26px 14px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .dl-drawer-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+    flex-wrap: wrap;
+  }
+  .dl-drawer-dest {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    flex: 1;
+  }
   .dl-job-row {
     padding: 9px 11px;
     border-radius: 10px;
@@ -5841,6 +6043,42 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <button class="tb-iconbtn" id="openArtifactBtn" title="Show side panel (Artifacts)" aria-label="Show side panel">
             <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M15 4.5v15"/></svg>
           </button>
+
+          <!-- Option A: Orbital Progress Ring Downloads Button & Fluid Drawer -->
+          <span class="dl-orb-wrap" id="dlOrbWrap">
+            <button type="button" class="dl-orb-btn" id="dlOrbBtn" title="Model Downloads (Active · Paused · Downloaded)" aria-label="Downloads" aria-haspopup="dialog" aria-expanded="false">
+              <svg class="dl-orb-svg" viewBox="0 0 30 30" aria-hidden="true">
+                <circle class="dl-orb-track" cx="15" cy="15" r="12.5" />
+                <circle class="dl-orb-arc" id="dlOrbArc" cx="15" cy="15" r="12.5" />
+              </svg>
+              <svg class="dl-orb-arrow" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 20h14"/>
+              </svg>
+              <span class="dl-orb-badge" id="dlOrbBadge" hidden>0</span>
+            </button>
+            <div class="dl-drawer" id="dlDrawerPopover" role="dialog" aria-label="Model Downloads">
+              <div class="dl-drawer-hdr">
+                <span class="dl-drawer-title">Downloads</span>
+                <div id="dlDrawerBatchActs" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap"></div>
+              </div>
+              <div class="dl-drawer-tabs" id="dlDrawerTabs">
+                <button type="button" class="dl-dtab active" data-dtab="all">All (0)</button>
+                <button type="button" class="dl-dtab" data-dtab="active">Active (0)</button>
+                <button type="button" class="dl-dtab is-paused-tab" data-dtab="paused">Paused (0)</button>
+                <button type="button" class="dl-dtab" data-dtab="downloaded">Downloaded (0)</button>
+              </div>
+              <div class="dl-drawer-body" id="dlDrawerBody">
+                <div class="dl-drawer-empty">No downloads yet.</div>
+              </div>
+              <div class="dl-drawer-foot">
+                <span class="dl-drawer-dest" id="dlDrawerDestHint">Saves to ~/models · 8× parallel</span>
+                <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
+                  <button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="chooseModelDownloadFolder()">Choose Folder…</button>
+                  <button type="button" class="btn" id="dlDrawerResetDestBtn" style="padding:2px 7px;font-size:10.5px;display:none" onclick="resetModelDownloadFolder()">Reset</button>
+                </div>
+              </div>
+            </div>
+          </span>
         </div>
 
         <span class="tb-divider" aria-hidden="true"></span>
@@ -17119,11 +17357,11 @@ function getModelDownloadDestDir() {
 function syncModelDownloadDestUi() {
   const dir = getModelDownloadDestDir();
   const text = dir ? ("Saves to " + dir + " · 8× parallel speed") : "Saves to ~/models · 8× parallel speed";
-  for (const id of ["hfDestHint", "localDestHint"]) {
+  for (const id of ["hfDestHint", "localDestHint", "dlDrawerDestHint"]) {
     const el = document.getElementById(id);
     if (el) { el.textContent = text; el.title = dir || "~/models"; }
   }
-  for (const id of ["hfDestResetBtn", "localDestResetBtn"]) {
+  for (const id of ["hfDestResetBtn", "localDestResetBtn", "dlDrawerResetDestBtn"]) {
     const el = document.getElementById(id);
     if (el) el.style.display = dir ? "inline-flex" : "none";
   }
@@ -17156,21 +17394,10 @@ window.resetModelDownloadFolder = () => {
 syncModelDownloadDestUi();
 
 let lastModelDlStructureSig = "";
-let modelDlExpanded = false;
-let recentDlExpanded = false;
+let dlDrawerTab = "all"; // "all" | "active" | "paused" | "downloaded"
 let recentDownloadsCache = [];
-
-window.toggleModelDlExpanded = (e) => {
-  if (e) e.stopPropagation();
-  modelDlExpanded = !modelDlExpanded;
-  lastModelDlStructureSig = "";
-  renderModelDownloads();
-};
-window.toggleRecentDlExpanded = (e) => {
-  if (e) e.stopPropagation();
-  recentDlExpanded = !recentDlExpanded;
-  renderRecentModelDownloads();
-};
+let dlOrbJustDoneTimer = null;
+const DL_ORB_CIRC = 78.54; // 2 * PI * 12.5
 
 function computeCombinedDlStats(jobs) {
   let activeCount = 0, pausedCount = 0, totalDl = 0, totalBytes = 0, totalSpeed = 0;
@@ -17194,112 +17421,226 @@ function computeCombinedDlStats(jobs) {
   return { activeCount, pausedCount, pct, summarySub };
 }
 
-function renderModelDownloads() {
-  const jobs = Array.from(activeModelDownloads.values());
-  const sig = (modelDlExpanded ? "E|" : "C|") + jobs.map(j => j.id + ":" + j.status + ":" + (j.donePath || "")).join("|");
-  const comb = computeCombinedDlStats(jobs);
+function syncDownloadOrb(jobs, comb) {
+  const btn = document.getElementById("dlOrbBtn");
+  const arc = document.getElementById("dlOrbArc");
+  const badge = document.getElementById("dlOrbBadge");
+  if (!btn || !arc || !badge) return;
+  const { activeCount, pausedCount, pct } = comb;
+  const liveCount = activeCount + pausedCount;
 
-  // Fast-path in-place update when structure hasn't changed (zero button flicker or dropped clicks!)
-  if (sig && sig === lastModelDlStructureSig) {
-    for (const boxId of ["dlBox", "hfDlBox"]) {
-      const box = document.getElementById(boxId);
-      if (!box) continue;
-      const totSub = box.querySelector("[data-dl-total-sub]");
-      const totBar = box.querySelector("[data-dl-total-bar]");
-      if (totSub) totSub.textContent = comb.summarySub;
-      if (totBar) totBar.style.width = comb.pct.toFixed(1) + "%";
-      if (modelDlExpanded) {
-        for (const j of jobs) {
-          const sEl = box.querySelector('[data-dl-stats="' + CSS.escape(j.id) + '"]');
-          const bEl = box.querySelector('[data-dl-bar="' + CSS.escape(j.id) + '"]');
-          if (sEl) sEl.textContent = j.stats;
-          if (bEl) bEl.style.width = Math.max(0, Math.min(100, j.pct || 0)).toFixed(1) + "%";
-        }
-      }
+  btn.classList.toggle("is-active", activeCount > 0);
+  btn.classList.toggle("is-paused", activeCount === 0 && pausedCount > 0);
+  if (activeCount > 0) {
+    const clamped = Math.max(4, Math.min(100, pct || 0));
+    arc.style.strokeDashoffset = (DL_ORB_CIRC * (1 - clamped / 100)).toFixed(2);
+    btn.title = "Downloading " + activeCount + (activeCount === 1 ? " model" : " models") + " · " + comb.summarySub;
+  } else if (pausedCount > 0) {
+    arc.style.strokeDashoffset = "0";
+    btn.title = pausedCount + (pausedCount === 1 ? " paused download" : " paused downloads") + " — click to resume";
+  } else {
+    arc.style.strokeDashoffset = String(DL_ORB_CIRC);
+    btn.title = "Model Downloads (" + (recentDownloadsCache?.length || 0) + " downloaded)";
+  }
+
+  if (liveCount > 0) {
+    badge.hidden = false;
+    badge.textContent = String(liveCount);
+  } else {
+    badge.hidden = true;
+  }
+}
+
+function flashDownloadOrbDone() {
+  const btn = document.getElementById("dlOrbBtn");
+  if (!btn) return;
+  btn.classList.add("is-just-done");
+  if (dlOrbJustDoneTimer) clearTimeout(dlOrbJustDoneTimer);
+  dlOrbJustDoneTimer = setTimeout(() => {
+    btn.classList.remove("is-just-done");
+    dlOrbJustDoneTimer = null;
+  }, 2400);
+}
+
+function renderDownloadsDrawer(forceRebuild = false) {
+  // Keep Models Hub completely clean & calm (inline boxes stay hidden)
+  for (const id of ["dlBox", "hfDlBox", "hfRecentDownloadsBox", "localRecentDownloadsBox"]) {
+    const el = document.getElementById(id);
+    if (el) el.style.display = "none";
+  }
+
+  const jobs = Array.from(activeModelDownloads.values());
+  const comb = computeCombinedDlStats(jobs);
+  syncDownloadOrb(jobs, comb);
+
+  const activeJobs = jobs.filter(j => j.status === "active");
+  const pausedJobs = jobs.filter(j => j.status === "paused" || j.status === "error");
+  const recentItems = (recentDownloadsCache || []).filter(r => r && r.path);
+  const totalCount = activeJobs.length + pausedJobs.length + recentItems.length;
+
+  // Update tab counts
+  const tabsEl = document.getElementById("dlDrawerTabs");
+  if (tabsEl) {
+    const counts = {
+      all: totalCount,
+      active: activeJobs.length,
+      paused: pausedJobs.length,
+      downloaded: recentItems.length,
+    };
+    const labels = { all: "All", active: "Active", paused: "Paused", downloaded: "Downloaded" };
+    tabsEl.querySelectorAll(".dl-dtab").forEach(b => {
+      const k = b.dataset.dtab;
+      b.classList.toggle("active", k === dlDrawerTab);
+      b.textContent = labels[k] + " (" + counts[k] + ")";
+    });
+  }
+
+  // Fast-path in-place progress update when drawer structure hasn't changed (zero flicker!)
+  const sig = dlDrawerTab + "|" +
+    jobs.map(j => j.id + ":" + j.status + ":" + (j.donePath || "")).join(",") + "|" +
+    recentItems.map(r => r.path + ":" + (r.exists !== false)).join(",");
+  const bodyEl = document.getElementById("dlDrawerBody");
+  if (!forceRebuild && sig === lastModelDlStructureSig && bodyEl) {
+    for (const j of jobs) {
+      const sEl = bodyEl.querySelector('[data-dl-stats="' + CSS.escape(j.id) + '"]');
+      const bEl = bodyEl.querySelector('[data-dl-bar="' + CSS.escape(j.id) + '"]');
+      if (sEl) sEl.textContent = j.stats;
+      if (bEl) bEl.style.width = Math.max(0, Math.min(100, j.pct || 0)).toFixed(1) + "%";
     }
     return;
   }
   lastModelDlStructureSig = sig;
 
-  const { activeCount, pausedCount, pct, summarySub } = comb;
-  const liveCount = activeCount + pausedCount;
-  const finishedCount = jobs.length - liveCount;
-  const hdrTitle = activeCount > 0 && pausedCount > 0
-    ? ('Downloading ' + activeCount + ' · Paused ' + pausedCount)
-    : activeCount > 0
-      ? ('Downloading ' + activeCount + (activeCount === 1 ? ' model' : ' models'))
-      : pausedCount > 0
-        ? ('Paused (' + pausedCount + ')')
-        : 'Downloads';
-  const totalBarCls = activeCount > 0 ? "is-active" : pausedCount > 0 ? "is-paused" : "is-done";
-  const dlIcon = '<svg class="ic ic-sm" style="width:14px;height:14px;color:' + (activeCount > 0 ? 'var(--accent)' : pausedCount > 0 ? 'var(--amber,#f59e0b)' : 'var(--green,#34d399)') + ';flex-shrink:0" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>';
+  // Header batch controls
+  const actsEl = document.getElementById("dlDrawerBatchActs");
+  if (actsEl) {
+    actsEl.innerHTML =
+      (pausedJobs.length > 0 ? '<button type="button" class="btn primary" style="padding:2px 8px;font-size:10.5px" onclick="resumeAllModelDownloads()">' + (pausedJobs.length > 1 ? 'Resume all' : 'Resume') + '</button>' : '') +
+      (activeJobs.length > 0 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="pauseAllModelDownloads()">' + (activeJobs.length > 1 ? 'Pause all' : 'Pause') + '</button>' : '') +
+      ((activeJobs.length + pausedJobs.length) > 1 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="cancelAllModelDownloads()">Cancel all</button>' : '') +
+      (dlDrawerTab === "downloaded" && recentItems.length > 0 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="clearRecentDownloads()">Clear</button>' : '');
+  }
 
-  const rowsHtml = modelDlExpanded
-    ? '<div class="dl-job-list">' +
-        jobs.map(j => {
-          const fillCls = j.status === "done"
-            ? "is-done"
-            : j.status === "paused"
-              ? "is-paused"
-              : (j.status === "error" || j.status === "cancelled")
-                ? "is-error"
-                : "is-active";
-          const statColor = j.status === "done"
-            ? "var(--green)"
-            : j.status === "paused"
-              ? "var(--amber, #f59e0b)"
-              : j.status === "error"
-                ? "var(--red)"
-                : "var(--text-2)";
-          const hasVis = typeof isModelVisionCapable === "function" ? isModelVisionCapable("gguf", j.title) : false;
-          return '<div class="dl-job-row">' +
-            '<div class="dl-job-top">' +
-              '<span class="dl-job-name" title="' + esc(j.title) + '">' +
-                (typeof visionDotHtml === "function" ? visionDotHtml(hasVis) : '') +
-                '<span>' + esc(j.title) + '</span>' +
-              '</span>' +
-              '<div class="dl-job-right">' +
-                '<span class="dl-job-stats" data-dl-stats="' + esc(j.id) + '" style="color:' + statColor + '">' + esc(j.stats) + '</span>' +
-                (j.status === "active" ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="pauseModelDownload(' + jarg(j.id) + ')">Pause</button>' : '') +
-                (j.status === "paused" ? '<button type="button" class="btn primary" style="padding:2px 9px;font-size:10.5px" onclick="resumeModelDownload(' + jarg(j.id) + ')">Resume</button>' : '') +
-                (j.status === "error" ? '<button type="button" class="btn primary" style="padding:2px 8px;font-size:10.5px" onclick="resumeModelDownload(' + jarg(j.id) + ')">Retry</button>' : '') +
-                ((j.status === "active" || j.status === "paused") ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="cancelModelDownload(' + jarg(j.id) + ')">Cancel</button>' : '') +
-                (j.donePath ? '<button type="button" class="btn primary" style="padding:2px 9px;font-size:10.5px" onclick="useGguf(' + jarg(j.donePath) + ')">Use Model Now</button>' : '') +
-                (j.donePath ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" title="Reveal in Finder / Explorer" onclick="revealDownloadedModel(' + jarg(j.donePath) + ')">Folder</button>' : '') +
-                (j.status !== "active" && j.status !== "paused" ? '<button type="button" class="btn" style="padding:1px 7px;font-size:11px" title="Dismiss" onclick="dismissModelDownload(' + jarg(j.id) + ')">×</button>' : '') +
-              '</div>' +
-            '</div>' +
-            '<div class="dl-bar-track"><span class="dl-bar-fill ' + fillCls + '" data-dl-bar="' + esc(j.id) + '" style="width:' + Math.max(0, Math.min(100, j.pct || 0)).toFixed(1) + '%"></span></div>' +
-          '</div>';
-        }).join("") +
-      '</div>'
-    : '<div class="dl-total-track"><span class="dl-bar-fill ' + totalBarCls + '" data-dl-total-bar style="width:' + pct.toFixed(1) + '%"></span></div>';
+  if (!bodyEl) return;
 
-  const html = jobs.length
-    ? '<div class="dl-mgr-hdr" onclick="toggleModelDlExpanded(event)">' +
-        '<span class="dl-mgr-summary">' +
-          dlIcon +
-          '<span>' + hdrTitle + '</span>' +
-          '<span class="dl-mgr-sub" data-dl-total-sub>' + esc(summarySub) + '</span>' +
+  const renderJobRow = (j) => {
+    const fillCls = j.status === "done"
+      ? "is-done"
+      : j.status === "paused"
+        ? "is-paused"
+        : (j.status === "error" || j.status === "cancelled")
+          ? "is-error"
+          : "is-active";
+    const statColor = j.status === "done"
+      ? "var(--green)"
+      : j.status === "paused"
+        ? "var(--amber, #f59e0b)"
+        : j.status === "error"
+          ? "var(--red)"
+          : "var(--text-2)";
+    const hasVis = typeof isModelVisionCapable === "function" ? isModelVisionCapable("gguf", j.title) : false;
+    return '<div class="dl-job-row">' +
+      '<div class="dl-job-top">' +
+        '<span class="dl-job-name" title="' + esc(j.title) + '">' +
+          (typeof visionDotHtml === "function" ? visionDotHtml(hasVis) : '') +
+          '<span>' + esc(j.title) + '</span>' +
         '</span>' +
-        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap" onclick="event.stopPropagation()">' +
-          (activeCount > 0 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="pauseAllModelDownloads()">' + (activeCount > 1 ? 'Pause all' : 'Pause') + '</button>' : '') +
-          (pausedCount > 0 ? '<button type="button" class="btn primary" style="padding:2px 8px;font-size:10.5px" onclick="resumeAllModelDownloads()">' + (pausedCount > 1 ? 'Resume all' : 'Resume') + '</button>' : '') +
-          (liveCount > 0 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="cancelAllModelDownloads()">' + (liveCount > 1 ? 'Cancel all' : 'Cancel') + '</button>' : '') +
-          (finishedCount > 0 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="clearFinishedModelDownloads()">Clear</button>' : '') +
-          '<button type="button" class="btn" style="padding:2px 9px;font-size:10.5px" onclick="toggleModelDlExpanded(event)">' + (modelDlExpanded ? 'Hide ▴' : ('Show (' + jobs.length + ') ▾')) + '</button>' +
+        '<div class="dl-job-right">' +
+          (j.status === "active" ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="pauseModelDownload(' + jarg(j.id) + ')">Pause</button>' : '') +
+          (j.status === "paused" ? '<button type="button" class="btn primary" style="padding:2px 9px;font-size:10.5px" onclick="resumeModelDownload(' + jarg(j.id) + ')">Resume</button>' : '') +
+          (j.status === "error" ? '<button type="button" class="btn primary" style="padding:2px 8px;font-size:10.5px" onclick="resumeModelDownload(' + jarg(j.id) + ')">Retry</button>' : '') +
+          ((j.status === "active" || j.status === "paused") ? '<button type="button" class="btn" style="padding:1px 7px;font-size:11px" title="Cancel & delete partial file" onclick="cancelModelDownload(' + jarg(j.id) + ')">×</button>' : '') +
+          (j.status === "error" || j.status === "cancelled" ? '<button type="button" class="btn" style="padding:1px 7px;font-size:11px" title="Dismiss" onclick="dismissModelDownload(' + jarg(j.id) + ')">×</button>' : '') +
         '</div>' +
       '</div>' +
-      rowsHtml
-    : "";
+      '<div class="dl-bar-track"><span class="dl-bar-fill ' + fillCls + '" data-dl-bar="' + esc(j.id) + '" style="width:' + Math.max(0, Math.min(100, j.pct || 0)).toFixed(1) + '%"></span></div>' +
+      '<div class="dl-job-stats" data-dl-stats="' + esc(j.id) + '" style="margin-top:5px;color:' + statColor + '">' + esc(j.stats) + '</div>' +
+    '</div>';
+  };
 
-  for (const boxId of ["dlBox", "hfDlBox"]) {
-    const box = document.getElementById(boxId);
-    if (!box) continue;
-    box.style.display = jobs.length ? "block" : "none";
-    box.innerHTML = html;
+  const renderRecentRow = (it) => {
+    const hasVis = typeof isModelVisionCapable === "function" ? isModelVisionCapable("gguf", it.filename) : false;
+    const metaParts = [
+      it.bytes ? fmtB(it.bytes) : null,
+      fmtRelativeTime(it.downloadedAt),
+      shortFolderLabel(it.destDir),
+    ].filter(Boolean).join(" · ");
+    return '<div class="rdl-card' + (it.exists === false ? ' is-missing' : '') + '" title="' + esc(it.path) + '">' +
+      '<div class="rdl-info">' +
+        '<div class="rdl-name">' +
+          (typeof visionDotHtml === "function" ? visionDotHtml(hasVis) : '') +
+          '<span class="rdl-name-txt">' + esc(it.filename) + '</span>' +
+        '</div>' +
+        '<div class="rdl-meta">' + esc(it.exists === false ? ('Moved/deleted · ' + metaParts) : metaParts) + '</div>' +
+      '</div>' +
+      '<div class="rdl-acts">' +
+        (it.exists !== false ? '<button type="button" class="btn primary" style="padding:2px 8px;font-size:10.5px" onclick="useGguf(' + jarg(it.path) + ');closeDownloadsDrawer()">Use</button>' : '') +
+        (it.exists !== false ? '<button type="button" class="btn" style="padding:2px 7px;font-size:10.5px" title="Show in Finder / Explorer" onclick="revealDownloadedModel(' + jarg(it.path) + ')">Folder</button>' : '') +
+        '<button type="button" class="btn" style="padding:1px 6px;font-size:11px" title="Remove from history" onclick="removeRecentDownload(' + jarg(it.path) + ')">×</button>' +
+      '</div>' +
+    '</div>';
+  };
+
+  let rows = "";
+  if (dlDrawerTab === "active") {
+    rows = activeJobs.map(renderJobRow).join("") || '<div class="dl-drawer-empty">No active downloads.</div>';
+  } else if (dlDrawerTab === "paused") {
+    rows = pausedJobs.map(renderJobRow).join("") || '<div class="dl-drawer-empty">No paused downloads.</div>';
+  } else if (dlDrawerTab === "downloaded") {
+    rows = recentItems.map(renderRecentRow).join("") || '<div class="dl-drawer-empty">No downloaded models yet.</div>';
+  } else {
+    const parts = [];
+    if (activeJobs.length) parts.push(activeJobs.map(renderJobRow).join(""));
+    if (pausedJobs.length) parts.push(pausedJobs.map(renderJobRow).join(""));
+    if (recentItems.length) parts.push(recentItems.slice(0, 12).map(renderRecentRow).join(""));
+    rows = parts.join("") || '<div class="dl-drawer-empty">No downloads yet. Browse Models → Hugging Face Hub to download local models.</div>';
   }
+  bodyEl.innerHTML = rows;
 }
+
+function renderModelDownloads() {
+  renderDownloadsDrawer(false);
+}
+function renderRecentModelDownloads() {
+  renderDownloadsDrawer(true);
+}
+
+window.closeDownloadsDrawer = () => {
+  const pop = document.getElementById("dlDrawerPopover");
+  const btn = document.getElementById("dlOrbBtn");
+  if (pop) pop.classList.remove("open");
+  if (btn) { btn.classList.remove("open"); btn.setAttribute("aria-expanded", "false"); }
+};
+window.openDownloadsDrawer = (tab) => {
+  if (tab) dlDrawerTab = tab;
+  const pop = document.getElementById("dlDrawerPopover");
+  const btn = document.getElementById("dlOrbBtn");
+  if (pop) pop.classList.add("open");
+  if (btn) { btn.classList.add("open"); btn.setAttribute("aria-expanded", "true"); }
+  renderDownloadsDrawer(true);
+  pollModelDownloads();
+  loadRecentModelDownloads();
+};
+
+document.getElementById("dlOrbBtn")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const pop = document.getElementById("dlDrawerPopover");
+  if (pop?.classList.contains("open")) {
+    window.closeDownloadsDrawer();
+  } else {
+    window.openDownloadsDrawer();
+  }
+});
+document.getElementById("dlDrawerPopover")?.addEventListener("click", (e) => e.stopPropagation());
+document.querySelectorAll("#dlDrawerTabs .dl-dtab").forEach(btn => {
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    dlDrawerTab = btn.dataset.dtab || "all";
+    renderDownloadsDrawer(true);
+  });
+});
+document.addEventListener("click", () => window.closeDownloadsDrawer());
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") window.closeDownloadsDrawer(); });
 
 function fmtRelativeTime(iso) {
   if (!iso) return "";
@@ -17320,63 +17661,6 @@ function shortFolderLabel(dir) {
   const parts = String(dir).replace(/\\/g, "/").split("/").filter(Boolean);
   if (parts.length <= 2) return dir;
   return "…/" + parts.slice(-2).join("/");
-}
-
-function renderRecentModelDownloads() {
-  const items = recentDownloadsCache || [];
-  const latest = items[0];
-  const latestTxt = latest
-    ? ('Latest: ' + latest.filename + (latest.downloadedAt ? (' · ' + fmtRelativeTime(latest.downloadedAt)) : ''))
-    : '';
-  const checkIcon = '<svg class="ic ic-sm" style="width:14px;height:14px;color:#34d399;flex-shrink:0" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>';
-
-  const gridHtml = recentDlExpanded
-    ? '<div class="rdl-grid">' +
-        items.map(it => {
-          const hasVis = typeof isModelVisionCapable === "function" ? isModelVisionCapable("gguf", it.filename) : false;
-          const metaParts = [
-            it.bytes ? fmtB(it.bytes) : null,
-            fmtRelativeTime(it.downloadedAt),
-            shortFolderLabel(it.destDir),
-          ].filter(Boolean).join(" · ");
-          return '<div class="rdl-card' + (it.exists === false ? ' is-missing' : '') + '" title="' + esc(it.path) + '">' +
-            '<div class="rdl-info">' +
-              '<div class="rdl-name">' +
-                (typeof visionDotHtml === "function" ? visionDotHtml(hasVis) : '') +
-                '<span class="rdl-name-txt">' + esc(it.filename) + '</span>' +
-              '</div>' +
-              '<div class="rdl-meta">' + esc(it.exists === false ? ('Moved/deleted · ' + metaParts) : metaParts) + '</div>' +
-            '</div>' +
-            '<div class="rdl-acts">' +
-              (it.exists !== false ? '<button type="button" class="btn primary" style="padding:2px 8px;font-size:10.5px" onclick="useGguf(' + jarg(it.path) + ')">Use</button>' : '') +
-              (it.exists !== false ? '<button type="button" class="btn" style="padding:2px 7px;font-size:10.5px" title="Show in Finder / Explorer" onclick="revealDownloadedModel(' + jarg(it.path) + ')">Folder</button>' : '') +
-              '<button type="button" class="btn" style="padding:1px 6px;font-size:11px" title="Remove from recent list" onclick="removeRecentDownload(' + jarg(it.path) + ')">×</button>' +
-            '</div>' +
-          '</div>';
-        }).join("") +
-      '</div>'
-    : '';
-
-  const html = items.length
-    ? '<div class="rdl-hdr" onclick="toggleRecentDlExpanded(event)">' +
-        '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;flex-wrap:wrap">' +
-          '<span class="rdl-title">' + checkIcon + 'Recently Downloaded (' + items.length + ')</span>' +
-          (!recentDlExpanded && latestTxt ? '<span class="rdl-latest" title="' + esc(latest.filename) + '">' + esc(latestTxt) + '</span>' : '') +
-        '</div>' +
-        '<div style="display:flex;align-items:center;gap:6px" onclick="event.stopPropagation()">' +
-          (recentDlExpanded ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="clearRecentDownloads()">Clear history</button>' : '') +
-          '<button type="button" class="btn" style="padding:2px 9px;font-size:10.5px" onclick="toggleRecentDlExpanded(event)">' + (recentDlExpanded ? 'Hide ▴' : 'Show ▾') + '</button>' +
-        '</div>' +
-      '</div>' +
-      gridHtml
-    : "";
-
-  for (const boxId of ["hfRecentDownloadsBox", "localRecentDownloadsBox"]) {
-    const el = document.getElementById(boxId);
-    if (!el) continue;
-    el.style.display = items.length ? "block" : "none";
-    el.innerHTML = html;
-  }
 }
 
 async function loadRecentModelDownloads() {
@@ -17467,6 +17751,7 @@ async function pollModelDownloads() {
       modelDlPollTimer = null;
     }
     if (newlyFinished) {
+      flashDownloadOrbDone();
       await loadModels();
       loadRecentModelDownloads();
       if (typeof populateSecModelSelect === "function" && typeof newlyFinished === "string") {

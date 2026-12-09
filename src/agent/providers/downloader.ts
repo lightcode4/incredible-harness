@@ -451,7 +451,7 @@ export async function downloadGgufModel(
           if (!force && now - lastStateSave < 800) return;
           lastStateSave = now;
           try {
-            await writeFile(statePath, JSON.stringify({ totalBytes, chunks }), "utf8");
+            await writeFile(statePath, JSON.stringify({ url: options.url, totalBytes, chunks }), "utf8");
           } catch {}
         };
 

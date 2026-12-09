@@ -920,7 +920,95 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   }
   const backgroundModelDownloads = new Map<string, BackgroundModelDownload>();
   let bgDownloadSeq = 0;
+  const downloadQueuePath = path.join(os.homedir(), ".lightcode4-download-queue.json");
   const recentDownloadsPath = path.join(os.homedir(), ".lightcode4-recent-downloads.json");
+
+  const persistDownloadQueue = async (): Promise<void> => {
+    try {
+      const entries = Array.from(backgroundModelDownloads.values())
+        .filter((j) => j.status === "active" || j.status === "paused" || j.status === "error")
+        .map((j) => ({
+          id: j.id,
+          key: j.key,
+          filename: j.filename,
+          url: j.url,
+          destDir: j.destDir,
+          partPath: j.partPath,
+          connections: j.connections,
+          status: j.status === "error" ? "error" : "paused",
+          downloadedBytes: j.downloadedBytes,
+          totalBytes: j.totalBytes,
+          percent: j.percent,
+          error: j.status === "error" ? j.error : "",
+          startedAt: j.startedAt,
+        }));
+      await writeFile(downloadQueuePath, JSON.stringify(entries, null, 2), "utf8");
+    } catch {}
+  };
+
+  const restorePersistedDownloads = async (): Promise<void> => {
+    try {
+      let hfToken = process.env.HF_TOKEN ?? "";
+      try {
+        const creds = await providerKeys.resolveCredentials("huggingface");
+        if (creds.apiKey) hfToken = creds.apiKey;
+      } catch {}
+
+      if (existsSync(downloadQueuePath)) {
+        const raw = JSON.parse(await readFile(downloadQueuePath, "utf8"));
+        if (Array.isArray(raw)) {
+          for (const item of raw) {
+            if (!item || !item.url || !item.partPath) continue;
+            const partExists = existsSync(item.partPath);
+            const stateFile = `${item.partPath}.state.json`;
+            let dlBytes = Number(item.downloadedBytes || 0);
+            let totBytes = Number(item.totalBytes || 0);
+            if (existsSync(stateFile)) {
+              try {
+                const st = JSON.parse(await readFile(stateFile, "utf8"));
+                if (st && Number(st.totalBytes) > 0 && Array.isArray(st.chunks)) {
+                  totBytes = Number(st.totalBytes);
+                  dlBytes = st.chunks.reduce(
+                    (s: number, c: { start?: number; cursor?: number }) =>
+                      s + Math.max(0, Number(c.cursor || 0) - Number(c.start || 0)),
+                    0,
+                  );
+                }
+              } catch {}
+            } else if (partExists) {
+              try {
+                const st = await stat(item.partPath);
+                if (st.size > 0) dlBytes = st.size;
+              } catch {}
+            }
+            const pct = totBytes > 0 ? Math.min(100, (dlBytes / totBytes) * 100) : Number(item.percent || 0);
+            const id = String(item.id || `mdl_restored_${++bgDownloadSeq}`);
+            backgroundModelDownloads.set(id, {
+              id,
+              key: String(item.key || `${item.destDir || ""}|${item.filename}`).toLowerCase(),
+              filename: String(item.filename || path.basename(item.partPath).replace(/\.part$/i, "")),
+              url: String(item.url),
+              destDir: item.destDir ? String(item.destDir) : undefined,
+              partPath: String(item.partPath),
+              connections: Number(item.connections || 8),
+              hfToken: hfToken || undefined,
+              status: item.status === "error" ? "error" : "paused",
+              pauseRequested: false,
+              downloadedBytes: dlBytes,
+              totalBytes: totBytes,
+              percent: pct,
+              bytesPerSec: 0,
+              path: "",
+              error: String(item.error || ""),
+              startedAt: Number(item.startedAt || Date.now()),
+              abort: null,
+            });
+          }
+        }
+      }
+    } catch {}
+  };
+  void restorePersistedDownloads();
   interface RecentModelDownload {
     id: string;
     filename: string;
@@ -967,6 +1055,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     job.status = "active";
     job.error = "";
     job.bytesPerSec = 0;
+    void persistDownloadQueue();
 
     void (async () => {
       try {
@@ -1010,6 +1099,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           bytes: done.bytes,
           url: job.url,
         });
+        void persistDownloadQueue();
       } catch (err) {
         const aborted = controller.signal.aborted || (err instanceof Error && err.name === "AbortError");
         if (job.pauseRequested) {
@@ -1027,6 +1117,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           job.bytesPerSec = 0;
           job.error = err instanceof Error ? err.message : String(err);
         }
+        void persistDownloadQueue();
       } finally {
         if (job.abort === controller) job.abort = null;
       }
@@ -5598,6 +5689,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             j.abort = null;
           }
         }
+        await persistDownloadQueue();
         sendJson(res, 200, { ok: true });
         return;
       }
@@ -5632,6 +5724,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           }
           await rm(j.partPath, { force: true }).catch(() => {});
           await rm(`${j.partPath}.state.json`, { force: true }).catch(() => {});
+          await persistDownloadQueue();
         };
         if (body.all) {
           for (const j of backgroundModelDownloads.values()) {
