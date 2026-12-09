@@ -2334,6 +2334,10 @@
     border-radius: 12px;
     box-shadow: 0 20px 60px rgba(0, 0, 0, .65);
   }
+  .composer-card.drag-hover {
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent), 0 12px 32px rgba(0, 0, 0, .35) !important;
+  }
   .dl-job-row {
     padding: 9px 11px;
     border-radius: 10px;
@@ -11991,6 +11995,7 @@ window.openSavedInTab = async id => {
     content: m.content || "",
     toolName: m.toolName,
     isError: m.isError,
+    attachments: Array.isArray(m.attachments) && m.attachments.length ? m.attachments : undefined,
     media: Array.isArray(m.media) && m.media.length ? m.media : undefined,
   }));
   tab.tasks = Array.isArray(d.tasks) ? d.tasks : [];
@@ -14217,11 +14222,16 @@ function renderActiveThread() {
           const strip = document.createElement("div");
           strip.className = "user-att-strip";
           for (const a of m.attachments) {
-            const isImg = (a.kind === "image" || String(a.mimeType || "").startsWith("image/")) && a.dataBase64;
-            if (isImg) {
+            const isImgType = a.kind === "image" || String(a.mimeType || "").startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(a.name || "");
+            const imgSrc = a.dataBase64
+              ? ("data:" + (a.mimeType || "image/png") + ";base64," + a.dataBase64)
+              : a.savedPath
+                ? ("/api/media/file?path=" + encodeURIComponent(a.savedPath))
+                : "";
+            if (isImgType && imgSrc) {
               const img = document.createElement("img");
               img.className = "user-att-img";
-              img.src = "data:" + (a.mimeType || "image/png") + ";base64," + a.dataBase64;
+              img.src = imgSrc;
               img.alt = a.name || "Attached image";
               img.title = (a.name || "Image") + " — click to zoom";
               img.onclick = () => {
@@ -16956,7 +16966,11 @@ function walkFileSystemEntry(entry, prefix) {
 
 document.getElementById("plusAttachBtn").onclick = () => document.getElementById("fileAttachInput").click();
 document.getElementById("folderAttachBtn").onclick = () => document.getElementById("folderAttachInput").click();
-document.getElementById("fileAttachInput").onchange = e => { ingestFiles(e.target.files); e.target.value = ""; };
+document.getElementById("fileAttachInput").onchange = async e => {
+  const files = Array.from(e.target.files || []);
+  e.target.value = "";
+  if (files.length) await ingestFiles(files);
+};
 document.getElementById("folderAttachInput").onchange = async e => {
   const files = Array.from(e.target.files || []);
   e.target.value = "";
@@ -16970,32 +16984,88 @@ document.getElementById("folderAttachInput").onchange = async e => {
   });
   await ingestFolderEntries(entries, rootName);
 };
-document.getElementById("promptInput").addEventListener("paste", e => { if (e.clipboardData?.files?.length) ingestFiles(e.clipboardData.files); });
-document.getElementById("chatScroll").addEventListener("dragover", e => e.preventDefault());
-document.getElementById("chatScroll").addEventListener("drop", async e => {
-  e.preventDefault();
-  const items = Array.from(e.dataTransfer?.items || []);
-  const entries = items.map(it => (typeof it.webkitGetAsEntry === "function" ? it.webkitGetAsEntry() : null)).filter(Boolean);
-  const hasDir = entries.some(en => en.isDirectory);
-  if (hasDir) {
-    const looseFiles = [];
-    for (const en of entries) {
-      if (en.isDirectory) {
-        const walked = await walkFileSystemEntry(en, "");
-        const stripped = walked.map(x => ({
-          file: x.file,
-          relativePath: x.relativePath.startsWith(en.name + "/") ? x.relativePath.slice(en.name.length + 1) : x.relativePath,
-        }));
-        await ingestFolderEntries(stripped, en.name);
-      } else if (en.isFile) {
-        await new Promise(res => en.file(f => { looseFiles.push(f); res(); }, () => res()));
-      }
-    }
-    if (looseFiles.length) await ingestFiles(looseFiles);
-  } else if (e.dataTransfer?.files?.length) {
-    await ingestFiles(e.dataTransfer.files);
+document.getElementById("promptInput").addEventListener("paste", e => {
+  const files = Array.from(e.clipboardData?.files || []);
+  if (files.length) {
+    e.preventDefault();
+    ingestFiles(files);
   }
 });
+
+// Global drag-and-drop across the entire Chat view (including #promptInput textarea, .composer-card, and #chatScroll)
+window.addEventListener("dragover", e => {
+  if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+    e.preventDefault();
+  }
+});
+window.addEventListener("drop", e => {
+  if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+    e.preventDefault();
+  }
+});
+
+(() => {
+  const chatView = document.getElementById("view-chat") || document.body;
+  const composerCard = document.querySelector(".composer-card");
+  let dragDepth = 0;
+
+  const isFileDrag = (e) => {
+    const types = Array.from(e.dataTransfer?.types || []);
+    return types.includes("Files");
+  };
+
+  chatView.addEventListener("dragenter", e => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    dragDepth++;
+    if (composerCard) composerCard.classList.add("drag-hover");
+  });
+  chatView.addEventListener("dragover", e => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    if (composerCard) composerCard.classList.add("drag-hover");
+  });
+  chatView.addEventListener("dragleave", e => {
+    if (!isFileDrag(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0 && composerCard) composerCard.classList.remove("drag-hover");
+  });
+  chatView.addEventListener("drop", async e => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepth = 0;
+    if (composerCard) composerCard.classList.remove("drag-hover");
+
+    // Snapshot files & entries synchronously BEFORE any await (Chromium clears DataTransfer after yield)
+    const rawFiles = Array.from(e.dataTransfer?.files || []);
+    const items = Array.from(e.dataTransfer?.items || []);
+    const entries = items
+      .map(it => (typeof it.webkitGetAsEntry === "function" ? it.webkitGetAsEntry() : null))
+      .filter(Boolean);
+    const hasDir = entries.some(en => en.isDirectory);
+
+    if (hasDir) {
+      const looseFiles = [];
+      for (const en of entries) {
+        if (en.isDirectory) {
+          const walked = await walkFileSystemEntry(en, "");
+          const stripped = walked.map(x => ({
+            file: x.file,
+            relativePath: x.relativePath.startsWith(en.name + "/") ? x.relativePath.slice(en.name.length + 1) : x.relativePath,
+          }));
+          await ingestFolderEntries(stripped, en.name);
+        } else if (en.isFile) {
+          await new Promise(res => en.file(f => { looseFiles.push(f); res(); }, () => res()));
+        }
+      }
+      if (looseFiles.length) await ingestFiles(looseFiles);
+    } else if (rawFiles.length) {
+      await ingestFiles(rawFiles);
+    }
+  });
+})();
 
 /* Background Commands Manager (Synced in both Terminal Panel & Inspector) */
 async function loadBgJobs() {
