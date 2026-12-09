@@ -904,7 +904,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     filename: string;
     url: string;
     destDir?: string;
-    status: "active" | "done" | "error" | "cancelled";
+    partPath: string;
+    connections: number;
+    hfToken?: string;
+    status: "active" | "paused" | "done" | "error" | "cancelled";
+    pauseRequested: boolean;
     downloadedBytes: number;
     totalBytes: number;
     percent: number;
@@ -916,6 +920,72 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   }
   const backgroundModelDownloads = new Map<string, BackgroundModelDownload>();
   let bgDownloadSeq = 0;
+
+  const launchBackgroundModelDownload = (job: BackgroundModelDownload) => {
+    const controller = new AbortController();
+    job.abort = controller;
+    job.pauseRequested = false;
+    job.status = "active";
+    job.error = "";
+    job.bytesPerSec = 0;
+
+    void (async () => {
+      try {
+        const done = await downloadGgufModel({
+          url: job.url,
+          filename: job.filename,
+          destDir: job.destDir,
+          connections: job.connections,
+          hfToken: job.hfToken || undefined,
+          signal: controller.signal,
+          preservePartialOnAbort: true,
+          onProgress: (p) => {
+            if (job.pauseRequested || job.status !== "active") return;
+            job.filename = p.filename || job.filename;
+            job.downloadedBytes = p.downloadedBytes;
+            job.totalBytes = p.totalBytes;
+            job.percent = p.percent;
+            job.bytesPerSec = p.bytesPerSec;
+          },
+        });
+        if (job.destDir) {
+          try {
+            const saved = await loadLocalModelPaths();
+            if (!saved.folders.includes(job.destDir)) {
+              saved.folders.push(job.destDir);
+              await saveLocalModelPaths(saved);
+            }
+          } catch {}
+        }
+        job.filename = done.filename;
+        job.path = done.path;
+        job.downloadedBytes = done.bytes;
+        job.totalBytes = job.totalBytes || done.bytes;
+        job.percent = 100;
+        job.bytesPerSec = 0;
+        job.status = "done";
+      } catch (err) {
+        const aborted = controller.signal.aborted || (err instanceof Error && err.name === "AbortError");
+        if (job.pauseRequested) {
+          job.status = "paused";
+          job.bytesPerSec = 0;
+          job.error = "";
+        } else if (aborted) {
+          job.status = "cancelled";
+          job.bytesPerSec = 0;
+          job.error = "Download cancelled";
+          await rm(job.partPath, { force: true }).catch(() => {});
+          await rm(`${job.partPath}.state.json`, { force: true }).catch(() => {});
+        } else {
+          job.status = "error";
+          job.bytesPerSec = 0;
+          job.error = err instanceof Error ? err.message : String(err);
+        }
+      } finally {
+        if (job.abort === controller) job.abort = null;
+      }
+    })();
+  };
   const bgManager = new BackgroundProcessManager();
   const terminal = new InteractiveTerminal(workspaceDir);
   const browser = new BrowserController(workspaceDir);
@@ -5388,12 +5458,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      if (req.method === "POST" && url.pathname === "/api/models/download/cancel") {
+      if (req.method === "POST" && url.pathname === "/api/models/download/pause") {
         const body = await readJsonBody<{ id?: string; all?: boolean }>(req);
         if (body.all) {
           for (const j of backgroundModelDownloads.values()) {
             if (j.status === "active" && j.abort) {
-              j.status = "cancelled";
+              j.pauseRequested = true;
+              j.status = "paused";
+              j.bytesPerSec = 0;
               try { j.abort.abort(); } catch {}
               j.abort = null;
             }
@@ -5401,9 +5473,58 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         } else if (body.id) {
           const j = backgroundModelDownloads.get(body.id);
           if (j && j.status === "active" && j.abort) {
-            j.status = "cancelled";
+            j.pauseRequested = true;
+            j.status = "paused";
+            j.bytesPerSec = 0;
             try { j.abort.abort(); } catch {}
             j.abort = null;
+          }
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/download/resume") {
+        const body = await readJsonBody<{ id?: string; all?: boolean }>(req);
+        if (body.all) {
+          for (const j of backgroundModelDownloads.values()) {
+            if (j.status === "paused" || j.status === "error") {
+              launchBackgroundModelDownload(j);
+            }
+          }
+        } else if (body.id) {
+          const j = backgroundModelDownloads.get(body.id);
+          if (j && (j.status === "paused" || j.status === "error")) {
+            launchBackgroundModelDownload(j);
+          }
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/download/cancel") {
+        const body = await readJsonBody<{ id?: string; all?: boolean }>(req);
+        const cancelOne = async (j: BackgroundModelDownload) => {
+          j.pauseRequested = false;
+          j.status = "cancelled";
+          j.bytesPerSec = 0;
+          if (j.abort) {
+            try { j.abort.abort(); } catch {}
+            j.abort = null;
+          }
+          await rm(j.partPath, { force: true }).catch(() => {});
+          await rm(`${j.partPath}.state.json`, { force: true }).catch(() => {});
+        };
+        if (body.all) {
+          for (const j of backgroundModelDownloads.values()) {
+            if (j.status === "active" || j.status === "paused") {
+              await cancelOne(j);
+            }
+          }
+        } else if (body.id) {
+          const j = backgroundModelDownloads.get(body.id);
+          if (j && (j.status === "active" || j.status === "paused")) {
+            await cancelOne(j);
           }
         }
         sendJson(res, 200, { ok: true });
@@ -5414,10 +5535,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const body = await readJsonBody<{ id?: string }>(req);
         if (body.id) {
           const j = backgroundModelDownloads.get(body.id);
-          if (j && j.status !== "active") backgroundModelDownloads.delete(body.id);
+          if (j && j.status !== "active" && j.status !== "paused") backgroundModelDownloads.delete(body.id);
         } else {
           for (const [id, j] of backgroundModelDownloads.entries()) {
-            if (j.status !== "active") backgroundModelDownloads.delete(id);
+            if (j.status !== "active" && j.status !== "paused") backgroundModelDownloads.delete(id);
           }
         }
         sendJson(res, 200, { ok: true });
@@ -5450,25 +5571,37 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               : "");
           const target = resolveCuratedOrUrl(rawTarget);
           const customDest = body.destDir?.trim() ? path.resolve(expandHome(body.destDir.trim())) : undefined;
+          const resolvedDest = customDest ?? path.resolve(os.homedir(), "models");
           const filename = body.filename || target.filename;
-          const dedupKey = `${customDest || ""}|${filename}`.toLowerCase();
+          const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+          const partPath = path.join(resolvedDest, `${safeName}.part`);
+          const dedupKey = `${resolvedDest}|${safeName}`.toLowerCase();
 
           for (const existing of backgroundModelDownloads.values()) {
-            if (existing.status === "active" && existing.key === dedupKey) {
+            if (existing.key === dedupKey && existing.status === "active") {
               sendJson(res, 200, { ok: true, id: existing.id, filename: existing.filename, existing: true });
+              return;
+            }
+            if (existing.key === dedupKey && (existing.status === "paused" || existing.status === "error")) {
+              launchBackgroundModelDownload(existing);
+              sendJson(res, 200, { ok: true, id: existing.id, filename: existing.filename, resumed: true });
               return;
             }
           }
 
           const id = `mdl_${Date.now()}_${++bgDownloadSeq}`;
-          const controller = new AbortController();
+          const connections = Number.isFinite(body.connections) ? Number(body.connections) : 8;
           const job: BackgroundModelDownload = {
             id,
             key: dedupKey,
             filename,
             url: target.url,
             destDir: customDest,
+            partPath,
+            connections,
+            hfToken: hfToken || undefined,
             status: "active",
+            pauseRequested: false,
             downloadedBytes: 0,
             totalBytes: 0,
             percent: 0,
@@ -5476,52 +5609,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             path: "",
             error: "",
             startedAt: Date.now(),
-            abort: controller,
+            abort: null,
           };
           backgroundModelDownloads.set(id, job);
-
-          const connections = Number.isFinite(body.connections) ? Number(body.connections) : 8;
-          // Run completely detached in background so HTTP response returns in <5ms
-          void (async () => {
-            try {
-              const done = await downloadGgufModel({
-                url: target.url,
-                filename,
-                destDir: customDest,
-                connections,
-                hfToken: hfToken || undefined,
-                signal: controller.signal,
-                onProgress: (p) => {
-                  job.filename = p.filename || job.filename;
-                  job.downloadedBytes = p.downloadedBytes;
-                  job.totalBytes = p.totalBytes;
-                  job.percent = p.percent;
-                  job.bytesPerSec = p.bytesPerSec;
-                },
-              });
-              if (customDest) {
-                try {
-                  const saved = await loadLocalModelPaths();
-                  if (!saved.folders.includes(customDest)) {
-                    saved.folders.push(customDest);
-                    await saveLocalModelPaths(saved);
-                  }
-                } catch {}
-              }
-              job.filename = done.filename;
-              job.path = done.path;
-              job.downloadedBytes = done.bytes;
-              job.totalBytes = job.totalBytes || done.bytes;
-              job.percent = 100;
-              job.status = "done";
-            } catch (err) {
-              const aborted = controller.signal.aborted || (err instanceof Error && err.name === "AbortError");
-              job.status = aborted ? "cancelled" : "error";
-              job.error = aborted ? "Download cancelled" : (err instanceof Error ? err.message : String(err));
-            } finally {
-              job.abort = null;
-            }
-          })();
+          launchBackgroundModelDownload(job);
 
           sendJson(res, 200, { ok: true, id, filename, destDir: customDest });
         } catch (err) {

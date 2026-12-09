@@ -16904,28 +16904,53 @@ syncModelDownloadDestUi();
 function renderModelDownloads() {
   const jobs = Array.from(activeModelDownloads.values());
   const activeCount = jobs.filter(j => j.status === "active").length;
-  const finishedCount = jobs.length - activeCount;
+  const pausedCount = jobs.filter(j => j.status === "paused").length;
+  const liveCount = activeCount + pausedCount;
+  const finishedCount = jobs.length - liveCount;
+  const hdrTitle = activeCount > 0 && pausedCount > 0
+    ? ('Downloading ' + activeCount + ' · Paused ' + pausedCount)
+    : activeCount > 0
+      ? ('Downloading ' + activeCount + (activeCount === 1 ? ' model' : ' models in parallel'))
+      : pausedCount > 0
+        ? ('Paused (' + pausedCount + ')')
+        : 'Downloads';
   const html = jobs.length
     ? '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">' +
-        '<span style="font-size:11.5px;font-weight:600;color:var(--text-2)">' +
-          (activeCount > 0 ? ('Downloading ' + activeCount + (activeCount === 1 ? ' model' : ' models in parallel')) : 'Downloads') +
-        '</span>' +
-        '<div style="display:flex;align-items:center;gap:6px">' +
-          (activeCount > 1 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="cancelAllModelDownloads()">Cancel all</button>' : '') +
+        '<span style="font-size:11.5px;font-weight:600;color:var(--text-2)">' + hdrTitle + '</span>' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+          (activeCount > 1 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="pauseAllModelDownloads()">Pause all</button>' : '') +
+          (pausedCount > 0 ? '<button type="button" class="btn primary" style="padding:2px 8px;font-size:10.5px" onclick="resumeAllModelDownloads()">' + (pausedCount > 1 ? 'Resume all' : 'Resume') + '</button>' : '') +
+          (liveCount > 1 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="cancelAllModelDownloads()">Cancel all</button>' : '') +
           (finishedCount > 0 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="clearFinishedModelDownloads()">Clear completed</button>' : '') +
         '</div>' +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:10px">' +
         jobs.map(j => {
-          const barColor = j.status === "done" ? "background:var(--green)" : (j.status === "error" || j.status === "cancelled") ? "background:var(--red)" : "";
+          const barColor = j.status === "done"
+            ? "background:var(--green)"
+            : j.status === "paused"
+              ? "background:var(--amber, #f59e0b)"
+              : (j.status === "error" || j.status === "cancelled")
+                ? "background:var(--red)"
+                : "";
+          const statColor = j.status === "done"
+            ? "var(--green)"
+            : j.status === "paused"
+              ? "var(--amber, #f59e0b)"
+              : j.status === "error"
+                ? "var(--red)"
+                : "var(--text-2)";
           return '<div>' +
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;flex-wrap:wrap">' +
-              '<span style="font-family:var(--mono);font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;max-width:460px;white-space:nowrap" title="' + esc(j.title) + '">' + esc(j.title) + '</span>' +
-              '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">' +
-                '<span style="font-family:var(--mono);font-size:11px;color:' + (j.status === "done" ? "var(--green)" : j.status === "error" ? "var(--red)" : "var(--text-2)") + '">' + esc(j.stats) + '</span>' +
-                (j.status === "active" ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="cancelModelDownload(' + jarg(j.id) + ')">Cancel</button>' : '') +
+              '<span style="font-family:var(--mono);font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;max-width:440px;white-space:nowrap" title="' + esc(j.title) + '">' + esc(j.title) + '</span>' +
+              '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                '<span style="font-family:var(--mono);font-size:11px;color:' + statColor + '">' + esc(j.stats) + '</span>' +
+                (j.status === "active" ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="pauseModelDownload(' + jarg(j.id) + ')">Pause</button>' : '') +
+                (j.status === "paused" ? '<button type="button" class="btn primary" style="padding:2px 9px;font-size:10.5px" onclick="resumeModelDownload(' + jarg(j.id) + ')">Resume</button>' : '') +
+                (j.status === "error" ? '<button type="button" class="btn primary" style="padding:2px 8px;font-size:10.5px" onclick="resumeModelDownload(' + jarg(j.id) + ')">Retry</button>' : '') +
+                ((j.status === "active" || j.status === "paused") ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="cancelModelDownload(' + jarg(j.id) + ')">Cancel</button>' : '') +
                 (j.donePath ? '<button type="button" class="btn primary" style="padding:2px 9px;font-size:10.5px" onclick="useGguf(' + jarg(j.donePath) + ')">Use Model Now</button>' : '') +
-                (j.status !== "active" ? '<button type="button" class="btn" style="padding:1px 7px;font-size:11px" title="Dismiss" onclick="dismissModelDownload(' + jarg(j.id) + ')">×</button>' : '') +
+                (j.status !== "active" && j.status !== "paused" ? '<button type="button" class="btn" style="padding:1px 7px;font-size:11px" title="Dismiss" onclick="dismissModelDownload(' + jarg(j.id) + ')">×</button>' : '') +
               '</div>' +
             '</div>' +
             '<div class="meter"><span style="width:' + Math.max(0, Math.min(100, j.pct || 0)).toFixed(1) + '%;' + barColor + '"></span></div>' +
@@ -16960,6 +16985,10 @@ async function pollModelDownloads() {
               ? (fmtB(d.downloadedBytes) + " / " + fmtB(d.totalBytes) + " (" + Number(d.percent || 0).toFixed(1) + "%)" + spd)
               : (fmtB(d.downloadedBytes) + spd))
           : "Starting download…";
+      } else if (d.status === "paused") {
+        stats = d.downloadedBytes > 0 && d.totalBytes
+          ? ("Paused · " + fmtB(d.downloadedBytes) + " / " + fmtB(d.totalBytes) + " (" + Number(d.percent || 0).toFixed(1) + "%)")
+          : "Paused";
       } else if (d.status === "done") {
         stats = "✓ Saved (" + fmtB(d.downloadedBytes || d.totalBytes) + ")";
         if (!completedModelDownloadIds.has(d.id)) {
@@ -16999,6 +17028,40 @@ async function pollModelDownloads() {
   } catch {}
 }
 
+window.pauseModelDownload = async (id) => {
+  await fetch("/api/models/download/pause", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  }).catch(() => {});
+  pollModelDownloads();
+};
+window.pauseAllModelDownloads = async () => {
+  await fetch("/api/models/download/pause", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ all: true }),
+  }).catch(() => {});
+  pollModelDownloads();
+};
+window.resumeModelDownload = async (id) => {
+  await fetch("/api/models/download/resume", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  }).catch(() => {});
+  await pollModelDownloads();
+  if (!modelDlPollTimer) modelDlPollTimer = setInterval(pollModelDownloads, 600);
+};
+window.resumeAllModelDownloads = async () => {
+  await fetch("/api/models/download/resume", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ all: true }),
+  }).catch(() => {});
+  await pollModelDownloads();
+  if (!modelDlPollTimer) modelDlPollTimer = setInterval(pollModelDownloads, 600);
+};
 window.cancelModelDownload = async (id) => {
   await fetch("/api/models/download/cancel", {
     method: "POST",

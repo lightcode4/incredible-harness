@@ -1,5 +1,5 @@
 import { createWriteStream, existsSync } from "node:fs";
-import { mkdir, open, rename, rm } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -57,6 +57,8 @@ export interface DownloadGgufOptions {
   fetchImpl?: typeof fetch;
   /** Number of parallel HTTP Range connections for large files (default: 8). */
   connections?: number;
+  /** When true, aborting preserves `.part` and `.part.state.json` on disk so the download can be resumed. */
+  preservePartialOnAbort?: boolean;
 }
 
 const NON_LLM_PIPELINES = new Set([
@@ -343,11 +345,17 @@ export function resolveCuratedOrUrl(input: string): { url: string; filename: str
 const MULTI_CONN_MIN_BYTES = 8 * 1024 * 1024; // 8 MB threshold for parallel Range download
 const FALLBACK_SINGLE_STREAM = Symbol("FALLBACK_SINGLE_STREAM");
 
+interface ParallelResumeState {
+  totalBytes: number;
+  chunks: Array<{ start: number; end: number; cursor: number }>;
+}
+
 /**
  * Streams a `.gguf` model download into `destDir` (default: `~/models`) using a
  * `.part` staging file and atomic rename on completion.
  * Automatically accelerates large files (>= 8 MB) with parallel HTTP Range connections
- * (default 8x) when the CDN supports `Accept-Ranges: bytes`, with seamless single-stream fallback.
+ * (default 8x) when the CDN supports `Accept-Ranges: bytes`, with true byte-exact
+ * pause/resume via `.part.state.json` and seamless single-stream fallback.
  */
 export async function downloadGgufModel(
   options: DownloadGgufOptions,
@@ -364,6 +372,7 @@ export async function downloadGgufModel(
   await mkdir(destDir, { recursive: true });
   const finalPath = path.join(destDir, safeName);
   const partPath = `${finalPath}.part`;
+  const statePath = `${partPath}.state.json`;
 
   const headers: Record<string, string> = {};
   const hfToken = options.hfToken || process.env.HF_TOKEN;
@@ -372,8 +381,12 @@ export async function downloadGgufModel(
   }
 
   const maxConns = Math.max(1, Math.min(16, Math.floor(options.connections ?? 8)));
+  const preserveOnAbort = Boolean(options.preservePartialOnAbort);
   const startedAt = Date.now();
   let lastEmit = 0;
+
+  const isAbortErr = (err: unknown) =>
+    Boolean(options.signal?.aborted) || (err instanceof Error && err.name === "AbortError");
 
   // Attempt parallel HTTP Range download when maxConns > 1 and server supports Accept-Ranges: bytes
   if (maxConns > 1) {
@@ -389,12 +402,60 @@ export async function downloadGgufModel(
       const resolvedUrl = headRes.url || options.url;
 
       if (headRes.ok && acceptRanges.includes("bytes") && totalBytes >= MULTI_CONN_MIN_BYTES) {
-        const numChunks = Math.min(maxConns, Math.max(2, Math.ceil(totalBytes / (4 * 1024 * 1024))));
-        const chunkSize = Math.ceil(totalBytes / numChunks);
-        const fh = await open(partPath, "w+");
-        let downloadedBytes = 0;
+        // Try restoring saved chunk cursors from a previous paused/interrupted download
+        let chunks: Array<{ start: number; end: number; cursor: number }> | null = null;
+        let resumed = false;
+        if (existsSync(partPath) && existsSync(statePath)) {
+          try {
+            const saved = JSON.parse(await readFile(statePath, "utf8")) as ParallelResumeState;
+            const partStat = await stat(partPath);
+            if (
+              saved &&
+              saved.totalBytes === totalBytes &&
+              partStat.size === totalBytes &&
+              Array.isArray(saved.chunks) &&
+              saved.chunks.length > 0 &&
+              saved.chunks.every(
+                (c) =>
+                  Number.isFinite(c.start) &&
+                  Number.isFinite(c.end) &&
+                  Number.isFinite(c.cursor) &&
+                  c.cursor >= c.start &&
+                  c.cursor <= c.end + 1,
+              )
+            ) {
+              chunks = saved.chunks.map((c) => ({ start: c.start, end: c.end, cursor: c.cursor }));
+              resumed = true;
+            }
+          } catch {}
+        }
+
+        if (!chunks) {
+          const numChunks = Math.min(maxConns, Math.max(2, Math.ceil(totalBytes / (4 * 1024 * 1024))));
+          const chunkSize = Math.ceil(totalBytes / numChunks);
+          chunks = [];
+          for (let i = 0; i < numChunks; i++) {
+            const start = i * chunkSize;
+            const end = Math.min(totalBytes - 1, start + chunkSize - 1);
+            if (start <= end) chunks.push({ start, end, cursor: start });
+          }
+        }
+
+        const fh = await open(partPath, resumed ? "r+" : "w+");
+        let downloadedBytes = chunks.reduce((sum, c) => sum + Math.max(0, c.cursor - c.start), 0);
+        const sessionStartBytes = downloadedBytes;
+        let lastStateSave = 0;
+
+        const saveState = async (force = false) => {
+          const now = Date.now();
+          if (!force && now - lastStateSave < 800) return;
+          lastStateSave = now;
+          try {
+            await writeFile(statePath, JSON.stringify({ totalBytes, chunks }), "utf8");
+          } catch {}
+        };
+
         const chunkHeaders: Record<string, string> = {};
-        // Forward auth header only if resolved URL stays on same origin (CDN signed URLs reject extra Authorization)
         try {
           if (hfToken && new URL(resolvedUrl).origin === new URL(options.url).origin) {
             chunkHeaders.Authorization = `Bearer ${hfToken}`;
@@ -407,27 +468,27 @@ export async function downloadGgufModel(
           if (!force && now - lastEmit < 120 && downloadedBytes < totalBytes) return;
           lastEmit = now;
           const elapsedSec = Math.max(0.05, (now - startedAt) / 1000);
+          const sessionBytes = Math.max(0, downloadedBytes - sessionStartBytes);
           options.onProgress({
             filename: safeName,
             downloadedBytes,
             totalBytes,
             percent: Math.min(100, (downloadedBytes / totalBytes) * 100),
-            bytesPerSec: Math.round(downloadedBytes / elapsedSec),
+            bytesPerSec: Math.round(sessionBytes / elapsedSec),
           });
         };
 
         try {
-          await fh.truncate(totalBytes);
-          const ranges: Array<{ start: number; end: number }> = [];
-          for (let i = 0; i < numChunks; i++) {
-            const start = i * chunkSize;
-            const end = Math.min(totalBytes - 1, start + chunkSize - 1);
-            if (start <= end) ranges.push({ start, end });
+          if (!resumed) {
+            await fh.truncate(totalBytes);
+            await saveState(true);
+          } else {
+            emitProgress(true);
           }
 
           await Promise.all(
-            ranges.map(async ({ start, end }) => {
-              let cursor = start;
+            chunks.map(async (chunk) => {
+              if (chunk.cursor > chunk.end) return; // already finished before pause
               const maxRetries = 3;
               for (let attempt = 0; attempt <= maxRetries; attempt++) {
                 if (options.signal?.aborted) {
@@ -435,7 +496,7 @@ export async function downloadGgufModel(
                 }
                 try {
                   const rRes = await fetchImpl(resolvedUrl, {
-                    headers: { ...chunkHeaders, Range: `bytes=${cursor}-${end}` },
+                    headers: { ...chunkHeaders, Range: `bytes=${chunk.cursor}-${chunk.end}` },
                     redirect: "follow",
                     signal: options.signal,
                   });
@@ -444,25 +505,29 @@ export async function downloadGgufModel(
                     throw FALLBACK_SINGLE_STREAM;
                   }
                   if (rRes.status !== 206 || !rRes.body) {
-                    throw new Error(`Range chunk failed (${rRes.status}) for bytes=${cursor}-${end}`);
+                    throw new Error(`Range chunk failed (${rRes.status}) for bytes=${chunk.cursor}-${chunk.end}`);
                   }
                   const reader = rRes.body.getReader();
                   while (true) {
                     const { value, done } = await reader.read();
                     if (done) break;
                     if (!value || value.byteLength === 0) continue;
-                    const writeLen = Math.min(value.byteLength, end - cursor + 1);
+                    const writeLen = Math.min(value.byteLength, chunk.end - chunk.cursor + 1);
                     if (writeLen <= 0) break;
-                    await fh.write(value, 0, writeLen, cursor);
-                    cursor += writeLen;
+                    await fh.write(value, 0, writeLen, chunk.cursor);
+                    chunk.cursor += writeLen;
                     downloadedBytes += writeLen;
                     emitProgress();
+                    void saveState(false);
                   }
-                  if (cursor > end) return;
-                  throw new Error(`Truncated chunk at ${cursor}/${end}`);
+                  if (chunk.cursor > chunk.end) {
+                    await saveState(true);
+                    return;
+                  }
+                  throw new Error(`Truncated chunk at ${chunk.cursor}/${chunk.end}`);
                 } catch (err) {
                   if (err === FALLBACK_SINGLE_STREAM) throw err;
-                  if (options.signal?.aborted || (err instanceof Error && err.name === "AbortError")) throw err;
+                  if (isAbortErr(err)) throw err;
                   if (attempt === maxRetries) throw err;
                   await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
                 }
@@ -472,24 +537,47 @@ export async function downloadGgufModel(
 
           await fh.close();
           await rename(partPath, finalPath);
+          await rm(statePath, { force: true }).catch(() => {});
           emitProgress(true);
           return { path: finalPath, filename: safeName, bytes: downloadedBytes };
         } catch (err) {
+          if (preserveOnAbort && isAbortErr(err)) {
+            await saveState(true);
+            await fh.close().catch(() => {});
+            throw err;
+          }
           await fh.close().catch(() => {});
-          await rm(partPath, { force: true }).catch(() => {});
+          if (!preserveOnAbort) {
+            await rm(partPath, { force: true }).catch(() => {});
+            await rm(statePath, { force: true }).catch(() => {});
+          }
           if (err !== FALLBACK_SINGLE_STREAM) throw err;
         }
       }
     } catch (err) {
-      if (options.signal?.aborted || (err instanceof Error && err.name === "AbortError")) {
+      if (isAbortErr(err)) {
         throw err;
       }
       // If HEAD isn't supported or failed transiently, fall back cleanly to single-stream GET
     }
   }
 
+  // Single-stream download with automatic HTTP Range resume if `.part` exists
+  let existingBytes = 0;
+  if (existsSync(partPath) && !existsSync(statePath)) {
+    try {
+      const st = await stat(partPath);
+      if (st.size > 0) existingBytes = st.size;
+    } catch {}
+  }
+
+  const reqHeaders: Record<string, string> = { ...headers };
+  if (existingBytes > 0) {
+    reqHeaders.Range = `bytes=${existingBytes}-`;
+  }
+
   const res = await fetchImpl(options.url, {
-    headers,
+    headers: reqHeaders,
     redirect: "follow",
     signal: options.signal,
   });
@@ -498,10 +586,13 @@ export async function downloadGgufModel(
     throw new Error(`Download failed (${res.status} ${res.statusText}) for ${options.url}`);
   }
 
-  const totalBytes = Number(res.headers.get("content-length") ?? 0);
+  const isPartialResume = res.status === 206 && existingBytes > 0;
+  const contentLen = Number(res.headers.get("content-length") ?? 0);
+  const totalBytes = isPartialResume ? existingBytes + contentLen : contentLen;
   const reader = res.body.getReader();
-  const writer = createWriteStream(partPath);
-  let downloadedBytes = 0;
+  const writer = createWriteStream(partPath, { flags: isPartialResume ? "a" : "w" });
+  let downloadedBytes = isPartialResume ? existingBytes : 0;
+  const sessionStartBytes = downloadedBytes;
 
   try {
     while (true) {
@@ -515,12 +606,13 @@ export async function downloadGgufModel(
       if (options.onProgress && (now - lastEmit >= 120 || downloadedBytes === totalBytes)) {
         lastEmit = now;
         const elapsedSec = Math.max(0.05, (now - startedAt) / 1000);
+        const sessionBytes = Math.max(0, downloadedBytes - sessionStartBytes);
         options.onProgress({
           filename: safeName,
           downloadedBytes,
           totalBytes,
           percent: totalBytes > 0 ? Math.min(100, (downloadedBytes / totalBytes) * 100) : 0,
-          bytesPerSec: Math.round(downloadedBytes / elapsedSec),
+          bytesPerSec: Math.round(sessionBytes / elapsedSec),
         });
       }
     }
@@ -530,20 +622,24 @@ export async function downloadGgufModel(
     });
 
     await rename(partPath, finalPath);
+    await rm(statePath, { force: true }).catch(() => {});
     options.onProgress?.({
       filename: safeName,
       downloadedBytes,
       totalBytes: totalBytes || downloadedBytes,
       percent: 100,
       bytesPerSec: Math.round(
-        downloadedBytes / Math.max(0.05, (Date.now() - startedAt) / 1000),
+        Math.max(0, downloadedBytes - sessionStartBytes) / Math.max(0.05, (Date.now() - startedAt) / 1000),
       ),
     });
 
     return { path: finalPath, filename: safeName, bytes: downloadedBytes };
   } catch (err) {
     writer.destroy();
-    await rm(partPath, { force: true }).catch(() => {});
+    if (!(preserveOnAbort && isAbortErr(err))) {
+      await rm(partPath, { force: true }).catch(() => {});
+      await rm(statePath, { force: true }).catch(() => {});
+    }
     throw err;
   }
 }
