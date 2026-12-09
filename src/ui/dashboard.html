@@ -8665,7 +8665,11 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
             <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px">
               <select class="inp" id="svcImageProvider">
-                <option value="openai">Images: OpenAI Images</option>
+                <option value="auto">Images: Auto (Best Available / Free FLUX)</option>
+                <option value="pollinations">Images: Pollinations FLUX (Free · No Key)</option>
+                <option value="gemini">Images: Google Gemini (Flash Image)</option>
+                <option value="huggingface">Images: Hugging Face (FLUX.1-schnell)</option>
+                <option value="openai">Images: OpenAI Images (gpt-image-1)</option>
                 <option value="replicate">Images: Replicate (Flux)</option>
                 <option value="fal">Images: fal.ai (Flux)</option>
               </select>
@@ -9526,6 +9530,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <div class="st-row-desc">Supports both generation and editing existing workspace images via <code>generate_image</code>.</div>
                 </div>
                 <select class="st-select" id="stSvcImgProvider">
+                  <option value="auto">Auto (Best Available / Free FLUX)</option>
+                  <option value="pollinations">Pollinations FLUX (Free · No Key)</option>
+                  <option value="gemini">Google Gemini (Flash Image)</option>
+                  <option value="huggingface">Hugging Face (FLUX.1-schnell)</option>
                   <option value="openai">OpenAI Images (gpt-image-1)</option>
                   <option value="replicate">Replicate (FLUX / Kontext)</option>
                   <option value="fal">fal.ai (FLUX)</option>
@@ -21908,7 +21916,7 @@ async function loadStudio() {
   document.getElementById("svcSearchProvider").value = cachedSettingsConfig.searchProvider || "duckduckgo";
   document.getElementById("svcSearchKey").value = cachedSettingsConfig.searchApiKey || "";
   document.getElementById("svcSearxngUrl").value = cachedSettingsConfig.searxngUrl || "";
-  document.getElementById("svcImageProvider").value = cachedSettingsConfig.imageProvider || "openai";
+  document.getElementById("svcImageProvider").value = cachedSettingsConfig.imageProvider || "auto";
   document.getElementById("svcImageKey").value = cachedSettingsConfig.imageApiKey || "";
   document.getElementById("svcS3Endpoint").value = cachedSettingsConfig.s3Endpoint || "";
   document.getElementById("svcS3Bucket").value = cachedSettingsConfig.s3Bucket || "";
@@ -26002,7 +26010,7 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
       setV("stSvcSearchProvider", cfg.searchProvider || "duckduckgo");
       setV("stSvcSearchKey", cfg.searchApiKey || "");
       setV("stSvcSearxngUrl", cfg.searxngUrl || "");
-      setV("stSvcImgProvider", cfg.imageProvider || "openai");
+      setV("stSvcImgProvider", cfg.imageProvider || "auto");
       setV("stSvcImgKey", cfg.imageApiKey || "");
       setV("stSvcS3Endpoint", cfg.s3Endpoint || "");
       setV("stSvcS3Bucket", cfg.s3Bucket || "");
@@ -26033,7 +26041,7 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
       searchProvider: getV("stSvcSearchProvider") || "duckduckgo",
       searchApiKey: getV("stSvcSearchKey"),
       searxngUrl: getV("stSvcSearxngUrl"),
-      imageProvider: getV("stSvcImgProvider") || "openai",
+      imageProvider: getV("stSvcImgProvider") || "auto",
       imageApiKey: getV("stSvcImgKey"),
       s3Endpoint: getV("stSvcS3Endpoint"),
       s3Bucket: getV("stSvcS3Bucket"),

@@ -411,44 +411,62 @@ export const generateImageTool: ToolDefinition<{
 }> = {
   name: "generate_image",
   description:
-    "Generate or edit an image using OpenAI Images, Replicate, or fal.ai (configured in Settings -> Services) and save it to the workspace. Pass `sourceImage` to edit an existing workspace image.",
+    "Generate or edit an image and save it to the workspace (automatically displays inline in chat and Artifacts). Works out of the box in Auto mode using OpenAI Images, Google Gemini, Hugging Face FLUX, Replicate, fal.ai, or free zero-key Pollinations FLUX. Pass `sourceImage` to edit an existing workspace image.",
   readOnly: false,
-  timeoutMs: 60_000,
+  timeoutMs: 90_000,
   parameters: {
     type: "object",
     properties: {
       prompt: { type: "string", description: "Detailed visual prompt describing the image to generate or the edit to apply." },
       sourceImage: { type: "string", description: "Optional workspace path to an existing image (PNG/JPEG/WebP) to edit." },
-      outputPath: { type: "string", description: "Optional workspace path to save the PNG (default .harness/generated-<id>.png)." },
-      size: { type: "string", description: "Optional image size (e.g. '1024x1024')." },
+      outputPath: { type: "string", description: "Optional workspace path to save the PNG (default .harness/media/generated-<id>.png)." },
+      size: { type: "string", description: "Optional image size (e.g. '1024x1024', '1280x720', '1536x1024')." },
     },
     required: ["prompt"],
   },
   async execute(args, ctx) {
     const { config } = await loadHarnessConfig(ctx.workspaceDir);
-    const provider = (config.imageProvider ?? "openai").toLowerCase();
+    const configured = (config.imageProvider ?? "auto").toLowerCase();
     const savedKeys = await new ProviderKeyStore().readAll().catch(() => ({} as Record<string, { apiKey?: string }>));
-    const apiKey =
-      config.imageApiKey ||
-      (provider === "openai"
-        ? process.env.OPENAI_API_KEY || savedKeys.openai?.apiKey
-        : provider === "replicate"
-          ? process.env.REPLICATE_API_TOKEN
-          : process.env.FAL_KEY) ||
-      "";
 
-    if (!apiKey) {
+    const openaiKey = (configured === "openai" ? config.imageApiKey : "") || process.env.OPENAI_API_KEY || savedKeys.openai?.apiKey || "";
+    const geminiKey = (configured === "gemini" ? config.imageApiKey : "") || process.env.GEMINI_API_KEY || savedKeys.gemini?.apiKey || "";
+    const hfKey = (configured === "huggingface" ? config.imageApiKey : "") || process.env.HF_TOKEN || savedKeys.huggingface?.apiKey || "";
+    const repKey = (configured === "replicate" ? config.imageApiKey : "") || process.env.REPLICATE_API_TOKEN || "";
+    const falKey = (configured === "fal" ? config.imageApiKey : "") || process.env.FAL_KEY || "";
+
+    // Resolve active provider: if "auto" (or legacy default "openai" with no key), pick best available with free Pollinations fallback
+    let provider = configured;
+    let apiKey = config.imageApiKey || "";
+    if (provider === "auto" || (provider === "openai" && !openaiKey && !config.imageApiKey)) {
+      if (openaiKey) { provider = "openai"; apiKey = openaiKey; }
+      else if (geminiKey) { provider = "gemini"; apiKey = geminiKey; }
+      else if (hfKey) { provider = "huggingface"; apiKey = hfKey; }
+      else if (repKey) { provider = "replicate"; apiKey = repKey; }
+      else if (falKey) { provider = "fal"; apiKey = falKey; }
+      else { provider = "pollinations"; apiKey = ""; }
+    } else if (provider === "openai") apiKey = openaiKey;
+    else if (provider === "gemini") apiKey = geminiKey;
+    else if (provider === "huggingface") apiKey = hfKey;
+    else if (provider === "replicate") apiKey = repKey;
+    else if (provider === "fal") apiKey = falKey;
+
+    if (provider !== "pollinations" && !apiKey) {
       return {
-        content: `No API key configured for image provider "${provider}". Add your key in Settings -> Services (Image Generation).`,
+        content: `No API key configured for image provider "${provider}". Add your key in Settings -> Services (Image Generation), or switch Image Provider to "Auto" / "Pollinations (Free)".`,
         isError: true,
       };
     }
+
+    const sizeMatch = String(args.size || "1024x1024").match(/^(\d+)x(\d+)$/i);
+    const reqW = Math.max(256, Math.min(2048, Number(sizeMatch?.[1] || 1024)));
+    const reqH = Math.max(256, Math.min(2048, Number(sizeMatch?.[2] || 1024)));
 
     let sourceBuf: Buffer | null = null;
     let sourceMime = "image/png";
     let sourceName = "source.png";
     if (args.sourceImage) {
-      const srcAbs = resolveSafePath(ctx.workspaceDir, args.sourceImage);
+      const srcAbs = resolveSafePath(ctx.workspaceDir, args.sourceImage, ctx.allowedDirs);
       sourceBuf = await readFile(srcAbs);
       sourceName = path.basename(srcAbs);
       const ext = path.extname(srcAbs).toLowerCase();
@@ -494,6 +512,57 @@ export const generateImageTool: ToolDefinition<{
       } else {
         return { content: "OpenAI Images returned no image data.", isError: true };
       }
+    } else if (provider === "gemini") {
+      const parts: Array<Record<string, unknown>> = [{ text: args.prompt }];
+      if (sourceBuf) {
+        parts.push({ inlineData: { mimeType: sourceMime, data: sourceBuf.toString("base64") } });
+      }
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
+          }),
+          signal: ctx.signal,
+        },
+      );
+      if (!res.ok) {
+        return { content: `Gemini Image error (${res.status}): ${await res.text()}`, isError: true };
+      }
+      const data = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string } }> } }>;
+      };
+      const b64 = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData?.data;
+      if (!b64) return { content: "Gemini returned no image data.", isError: true };
+      imgBuffer = Buffer.from(b64, "base64");
+    } else if (provider === "huggingface") {
+      const res = await fetch(
+        "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({ inputs: args.prompt, parameters: { width: reqW, height: reqH } }),
+          signal: ctx.signal,
+        },
+      );
+      if (!res.ok) {
+        return { content: `Hugging Face FLUX error (${res.status}): ${await res.text()}`, isError: true };
+      }
+      imgBuffer = Buffer.from(await res.arrayBuffer());
+    } else if (provider === "pollinations") {
+      const seed = Math.floor(Math.random() * 1_000_000);
+      const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(args.prompt)}?width=${reqW}&height=${reqH}&model=flux&nologo=true&seed=${seed}`;
+      const res = await fetch(url, { redirect: "follow", signal: ctx.signal });
+      if (!res.ok) {
+        return { content: `Pollinations FLUX error (${res.status}): ${await res.text()}`, isError: true };
+      }
+      imgBuffer = Buffer.from(await res.arrayBuffer());
     } else if (provider === "fal") {
       const endpoint = sourceBuf
         ? "https://fal.run/fal-ai/flux/dev/image-to-image"

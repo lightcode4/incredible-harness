@@ -79,7 +79,7 @@ export interface HarnessConfig {
   searchApiKey?: string;
   searxngUrl?: string;
   /** Image generation service: openai, replicate, or fal. */
-  imageProvider?: "openai" | "replicate" | "fal";
+  imageProvider?: "auto" | "pollinations" | "gemini" | "huggingface" | "openai" | "replicate" | "fal";
   imageApiKey?: string;
   /** Cloud file hosting (S3 / Cloudflare R2). */
   s3Endpoint?: string;
