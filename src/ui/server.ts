@@ -385,6 +385,7 @@ import {
 } from "../eval/index.ts";
 import defaultEvalSuite from "../../examples/eval-suite.ts";
 import { benchmarkCases, benchmarkTargets } from "../../examples/benchmark-matrix.ts";
+import { handleSecurityScan, handleSecurityModules } from "./security-api.ts";
 
 export interface DashboardServerOptions {
   workspaceDir: string;
@@ -1374,6 +1375,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         });
         return;
       }
+      /* Security Scan API — invoke Python lightcode4 engine */
+      if (await handleSecurityScan(req, res, workspaceDir)) return;
+
+      /* Security modules list */
+      if (await handleSecurityModules(req, res, workspaceDir)) return;
+
 
       if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/popout")) {
         const htmlBuf = await readFirstExisting([
@@ -5350,6 +5357,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           filePath?: string;
           revision?: string;
           filename?: string;
+          destDir?: string;
+          connections?: number;
         }>(req);
         res.writeHead(200, {
           "Content-Type": "text/event-stream; charset=utf-8",
@@ -5377,14 +5386,27 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   .join("/")}`
               : "");
           const target = resolveCuratedOrUrl(rawTarget);
-          send({ type: "start", filename: body.filename || target.filename, url: target.url });
+          const customDest = body.destDir?.trim() ? path.resolve(expandHome(body.destDir.trim())) : undefined;
+          const connections = Number.isFinite(body.connections) ? Number(body.connections) : 8;
+          send({ type: "start", filename: body.filename || target.filename, url: target.url, destDir: customDest });
           const done = await downloadGgufModel({
             url: target.url,
             filename: body.filename || target.filename,
+            destDir: customDest,
+            connections,
             hfToken: hfToken || undefined,
             signal: controller.signal,
             onProgress: (p) => send({ type: "progress", ...p }),
           });
+          if (customDest) {
+            try {
+              const saved = await loadLocalModelPaths();
+              if (!saved.folders.includes(customDest)) {
+                saved.folders.push(customDest);
+                await saveLocalModelPaths(saved);
+              }
+            } catch {}
+          }
           send({ type: "done", ...done });
         } catch (err) {
           send({ type: "error", error: err instanceof Error ? err.message : String(err) });

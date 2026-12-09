@@ -1,0 +1,25 @@
+.git/HEAD .git/config .svn/entries .hg/store .DS_Store .env .env.local .env.production
+.env.backup .aws/credentials .dockerignore .editorconfig .htaccess .htpasswd
+.well-known/security.txt .well-known/change-password robots.txt sitemap.xml
+crossdomain.xml clientaccesspolicy.xml favicon.ico humans.txt ads.txt
+admin admin/ administrator/ admin.php admin/login admin/login.php login login.php
+login.html signin signup register logout dashboard panel console manage management
+wp-admin/ wp-login.php wp-json/wp/v2/users wp-content/ xmlrpc.php
+api api/ api/v1 api/v2 api/docs api/swagger api/swagger.json api/openapi.json
+swagger swagger-ui.html swagger.json openapi.json graphql graphiql
+backup backups backup.zip backup.tar.gz backup.sql db.sql dump.sql site.zip www.zip
+old old/ test test/ dev staging demo temp tmp cache logs log files uploads downloads
+uploads/ files/ images/ assets/ static/ media/ docs documentation
+config config.php config.json config.yml config.yaml configuration.php
+phpinfo.php info.php test.php index.php index.html index.htm default.html
+server-status server-info health healthz status metrics debug
+console/ actuator actuator/health actuator/env actuator/mappings
+phpmyadmin/ pma/ adminer.php dbadmin/ mysql/
+cgi-bin/ cgi-bin/test.cgi
+source src assets/js assets/css js css img
+upload.php download.php search.php contact.php about.php
+sitemap_index.xml feed rss atom.xml
+package.json composer.json yarn.lock package-lock.json web.config
+composer.lock Gemfile.lock requirements.txt
+.vscode/ .idea/ .github/ .gitlab-ci.yml .travis.yml Jenkinsfile
+Dockerfile docker-compose.yml kubernetes.yaml

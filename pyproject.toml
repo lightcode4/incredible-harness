@@ -1,0 +1,29 @@
+[project]
+name = "lightcode4"
+version = "0.4.0"
+description = "LightCode4 - offensive & defensive security framework"
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.27", "dnspython>=2.6"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio"]
+
+[project.scripts]
+lightcode4 = "lightcode4.cli:main"
+
+[project.entry-points."lightcode4.modules"]
+# third-party plugins register here
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["lightcode4*"]
+
+[tool.setuptools.package-data]
+lightcode4 = ["data/*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

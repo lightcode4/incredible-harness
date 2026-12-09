@@ -39,9 +39,11 @@ local-benchmark-report.html
 benchmark-report.html
 _to_delete/
 
-# Python caches
+# Python caches & build metadata
 __pycache__/
 *.py[cod]
+*.egg-info/
+.pytest_cache/
 
 # Harness runtime state / scratch
 .harness/security-scope.json

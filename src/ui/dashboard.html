@@ -6703,14 +6703,18 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <svg class="step-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
               </summary>
               <div style="margin-top:10px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+                  <span style="font-family:var(--mono);font-size:11px;color:var(--text-3)" id="localDestHint">Saves to ~/models · 8× parallel speed</span>
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="chooseModelDownloadFolder()">Choose Folder…</button>
+                    <button type="button" class="btn" id="localDestResetBtn" style="padding:3px 8px;font-size:11px;display:none" onclick="resetModelDownloadFolder()">Reset</button>
+                  </div>
+                </div>
                 <div style="display:flex;gap:8px;margin-bottom:10px">
                   <input class="inp mono" id="customDlUrl" placeholder="HuggingFace .gguf URL or preset (e.g. qwen2.5-coder-3b)" style="flex:1" />
                   <button class="btn primary" id="customDlBtn">Download</button>
                 </div>
-                <div class="card" id="dlBox" style="display:none;margin-bottom:10px">
-                  <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;margin-bottom:6px"><span id="dlTitle"></span><span id="dlStats"></span></div>
-                  <div class="meter"><span id="dlBar" style="width:0%"></span></div>
-                </div>
+                <div class="card" id="dlBox" style="display:none;margin-bottom:10px;padding:12px"></div>
                 <div class="pv-list" id="catalogGrid"></div>
               </div>
             </details>
@@ -6722,7 +6726,9 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                 <div class="sec-lbl" style="margin:0">Hugging Face Hub · GGUF Models</div>
                 <span class="tag green" id="hfTokenStatus">Public Hub · No key needed</span>
-                <span style="font-family:var(--mono);font-size:11px;color:var(--text-3)" id="hfDestHint">Saves to ~/Models</span>
+                <span style="font-family:var(--mono);font-size:11px;color:var(--text-3)" id="hfDestHint">Saves to ~/models · 8× parallel speed</span>
+                <button type="button" class="btn" style="padding:2px 9px;font-size:11px" onclick="chooseModelDownloadFolder()" title="Choose where downloaded models are saved (internal or external drive)">Choose Folder…</button>
+                <button type="button" class="btn" id="hfDestResetBtn" style="padding:2px 8px;font-size:11px;display:none" onclick="resetModelDownloadFolder()" title="Reset to default ~/models folder">Reset</button>
               </div>
               <div style="display:flex;gap:6px;align-items:center">
                 <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="openAddProviderModal('huggingface', 'provider')" title="Optional: add a Hugging Face token to access gated repos like Llama or Gemma">HF Token (Gated Repos)</button>
@@ -6752,18 +6758,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <button type="button" class="lc-chip" data-hfq="smollm2">Tiny / Fast</button>
             </div>
 
-            <!-- Live Download Progress Card -->
-            <div class="card" id="hfDlBox" style="display:none;margin-bottom:12px;padding:12px">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
-                <span id="hfDlTitle" style="font-family:var(--mono);font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis"></span>
-                <div style="display:flex;align-items:center;gap:8px">
-                  <span id="hfDlStats" style="font-family:var(--mono);font-size:11.5px;color:var(--text-2)"></span>
-                  <button type="button" class="btn" id="hfDlCancelBtn" style="padding:2px 9px;font-size:11px;display:none">Cancel</button>
-                  <button type="button" class="btn primary" id="hfDlUseBtn" style="padding:2px 10px;font-size:11px;display:none">Use Model Now</button>
-                </div>
-              </div>
-              <div class="meter"><span id="hfDlBar" style="width:0%"></span></div>
-            </div>
+            <!-- Live Concurrent Download Manager Card -->
+            <div class="card" id="hfDlBox" style="display:none;margin-bottom:12px;padding:12px"></div>
 
             <div id="hfStatusBanner" style="display:none;margin-bottom:10px;padding:8px 11px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text-2)"></div>
             <div class="pv-list" id="hfResultsGrid"></div>
@@ -7320,6 +7316,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <button data-stab="deep-secrets">Deep Secrets</button>
               <button data-stab="sca">SCA &amp; Licenses</button>
               <button data-stab="surface">Surface &amp; STRIDE</button>
+              <button data-stab="security-scan">Security Scan</button>
               <button data-stab="attack-vectors">Cyber Labs</button>
               <button data-stab="llm-suite">LLM Guardrails</button>
               <button data-stab="rea">Local REA</button>
@@ -7443,6 +7440,41 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
             <div class="sec-lbl">Extracted Routes, Auth Boundaries &amp; Sensitive Sinks</div>
             <div class="pv-list" id="secSurfaceItems"></div>
+          </div>
+
+          <!-- Sub-pane 1D-1: Security Scan — REST endpoint + Security panel wiring -->
+          <div id="spane-security-scan" style="display:none">
+            <div class="card" style="padding:12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div>
+                <div style="font-size:13px;font-weight:600">🔍 Security Scan — REST Endpoint + Panel Wiring</div>
+                <div style="font-size:11.5px;color:var(--text-3)">Run the full security scan via REST API and wire results into the Security panel. Includes SAST, secret scanning, dependency hygiene, LLM guardrails, and OWASP checklist.</div>
+              </div>
+              <button type="button" class="btn primary" id="runSecScanBtn" onclick="loadSecScan()">Run Full Security Scan</button>
+            </div>
+
+            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin-bottom:14px">
+              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Scan Status</div><div id="secScanStatus" style="font-size:20px;font-weight:700;color:var(--accent);margin-top:2px">Ready</div></div>
+              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Duration</div><div id="secScanDuration" style="font-size:20px;font-weight:700;color:var(--text-2);margin-top:2px">—</div></div>
+              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Total Findings</div><div id="secScanTotal" style="font-size:20px;font-weight:700;color:var(--text-2);margin-top:2px">0</div></div>
+            </div>
+
+            <div class="sec-lbl">SAST Findings (CWE / OWASP / Rule / File / Severity)</div>
+            <div class="pv-list" id="secScanSastList" style="margin-bottom:14px"></div>
+
+            <div class="sec-lbl">Secret Scan Results</div>
+            <div class="pv-list" id="secScanSecretsList" style="margin-bottom:14px"></div>
+
+            <div class="sec-lbl">Dependency Hygiene (SCA / Licenses)</div>
+            <div class="pv-list" id="secScanScaList" style="margin-bottom:14px"></div>
+
+            <div class="sec-lbl">LLM Guardrails Suite Results</div>
+            <div class="pv-list" id="secScanLlmList" style="margin-bottom:14px"></div>
+
+            <div class="sec-lbl">OWASP Checklist Coverage</div>
+            <div class="pv-list" id="secScanOwaspList" style="margin-bottom:14px"></div>
+
+            <div class="sec-lbl">Raw JSON Output (for API consumers)</div>
+            <pre class="diff-box" id="secScanRawJson" style="margin-bottom:14px;max-height:300px;overflow:auto;white-space:pre-wrap;font-size:11px"></pre>
           </div>
 
           <!-- Sub-pane 1D-2: Cyber Labs — full offensive/defensive security workbench -->
@@ -16822,41 +16854,145 @@ document.getElementById("refreshUsageBtn").onclick = loadUsage;
 /* Local Models, Hugging Face Hub, Swarm, Evals, Git, Automations, Studio */
 const fmtB = b => !b ? "" : b >= 1e9 ? (b / (1024**3)).toFixed(2) + " GB" : (b / (1024**2)).toFixed(0) + " MB";
 const fmtCount = n => !n ? "0" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(n);
-let activeDownloadAbort = null;
+const activeModelDownloads = new Map(); // id -> { id, key, title, stats, pct, status, donePath, abort }
+let modelDlSeq = 0;
 let localDownloadedByName = new Map(); // lower filename -> full path
+const MODEL_DEST_STORAGE_KEY = "lightcode4-model-dest-dir";
+
+function getModelDownloadDestDir() {
+  try { return (localStorage.getItem(MODEL_DEST_STORAGE_KEY) || "").trim(); } catch { return ""; }
+}
+function syncModelDownloadDestUi() {
+  const dir = getModelDownloadDestDir();
+  const text = dir ? ("Saves to " + dir + " · 8× parallel speed") : "Saves to ~/models · 8× parallel speed";
+  for (const id of ["hfDestHint", "localDestHint"]) {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = text; el.title = dir || "~/models"; }
+  }
+  for (const id of ["hfDestResetBtn", "localDestResetBtn"]) {
+    const el = document.getElementById(id);
+    if (el) el.style.display = dir ? "inline-flex" : "none";
+  }
+}
+window.chooseModelDownloadFolder = async () => {
+  try {
+    const res = await fetch("/api/models/browse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "folder" }),
+    }).then(r => r.json());
+    if (res && res.ok && res.path) {
+      try { localStorage.setItem(MODEL_DEST_STORAGE_KEY, res.path); } catch {}
+      syncModelDownloadDestUi();
+      if (typeof loadModels === "function") loadModels();
+      return;
+    }
+    if (res && res.cancelled) return;
+  } catch {}
+  const manual = prompt("Enter full folder path where downloaded models should be saved:", getModelDownloadDestDir() || "~/models");
+  if (manual && manual.trim()) {
+    try { localStorage.setItem(MODEL_DEST_STORAGE_KEY, manual.trim()); } catch {}
+    syncModelDownloadDestUi();
+  }
+};
+window.resetModelDownloadFolder = () => {
+  try { localStorage.removeItem(MODEL_DEST_STORAGE_KEY); } catch {}
+  syncModelDownloadDestUi();
+};
+syncModelDownloadDestUi();
+
+function renderModelDownloads() {
+  const jobs = Array.from(activeModelDownloads.values());
+  const activeCount = jobs.filter(j => j.status === "active").length;
+  const finishedCount = jobs.length - activeCount;
+  const html = jobs.length
+    ? '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">' +
+        '<span style="font-size:11.5px;font-weight:600;color:var(--text-2)">' +
+          (activeCount > 0 ? ('Downloading ' + activeCount + (activeCount === 1 ? ' model' : ' models in parallel')) : 'Downloads') +
+        '</span>' +
+        '<div style="display:flex;align-items:center;gap:6px">' +
+          (activeCount > 1 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="cancelAllModelDownloads()">Cancel all</button>' : '') +
+          (finishedCount > 0 ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="clearFinishedModelDownloads()">Clear completed</button>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:10px">' +
+        jobs.map(j => {
+          const barColor = j.status === "done" ? "background:var(--green)" : (j.status === "error" || j.status === "cancelled") ? "background:var(--red)" : "";
+          return '<div>' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;flex-wrap:wrap">' +
+              '<span style="font-family:var(--mono);font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;max-width:460px;white-space:nowrap" title="' + esc(j.title) + '">' + esc(j.title) + '</span>' +
+              '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">' +
+                '<span style="font-family:var(--mono);font-size:11px;color:' + (j.status === "done" ? "var(--green)" : j.status === "error" ? "var(--red)" : "var(--text-2)") + '">' + esc(j.stats) + '</span>' +
+                (j.status === "active" ? '<button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="cancelModelDownload(' + jarg(j.id) + ')">Cancel</button>' : '') +
+                (j.donePath ? '<button type="button" class="btn primary" style="padding:2px 9px;font-size:10.5px" onclick="useGguf(' + jarg(j.donePath) + ')">Use Model Now</button>' : '') +
+                (j.status !== "active" ? '<button type="button" class="btn" style="padding:1px 7px;font-size:11px" title="Dismiss" onclick="dismissModelDownload(' + jarg(j.id) + ')">×</button>' : '') +
+              '</div>' +
+            '</div>' +
+            '<div class="meter"><span style="width:' + Math.max(0, Math.min(100, j.pct || 0)).toFixed(1) + '%;' + barColor + '"></span></div>' +
+          '</div>';
+        }).join("") +
+      '</div>'
+    : "";
+
+  for (const boxId of ["dlBox", "hfDlBox"]) {
+    const box = document.getElementById(boxId);
+    if (!box) continue;
+    box.style.display = jobs.length ? "block" : "none";
+    box.innerHTML = html;
+  }
+}
+
+window.cancelModelDownload = (id) => {
+  const j = activeModelDownloads.get(id);
+  if (j && j.abort) { try { j.abort.abort(); } catch {} }
+};
+window.cancelAllModelDownloads = () => {
+  for (const j of activeModelDownloads.values()) {
+    if (j.status === "active" && j.abort) { try { j.abort.abort(); } catch {} }
+  }
+};
+window.dismissModelDownload = (id) => {
+  activeModelDownloads.delete(id);
+  renderModelDownloads();
+};
+window.clearFinishedModelDownloads = () => {
+  for (const [id, j] of activeModelDownloads.entries()) {
+    if (j.status !== "active") activeModelDownloads.delete(id);
+  }
+  renderModelDownloads();
+};
 
 window.pullGguf = async (v, filenameHint) => {
-  if (activeDownloadAbort) { try { activeDownloadAbort.abort(); } catch {} }
-  activeDownloadAbort = new AbortController();
-  const label = filenameHint || v;
-
-  const setBox = (idPrefix, title, stats, pct, showCancel, donePath) => {
-    const box = document.getElementById(idPrefix + "Box");
-    if (!box) return;
-    box.style.display = "block";
-    const tEl = document.getElementById(idPrefix + "Title");
-    const sEl = document.getElementById(idPrefix + "Stats");
-    const bEl = document.getElementById(idPrefix + "Bar");
-    const cEl = document.getElementById(idPrefix + "CancelBtn");
-    const uEl = document.getElementById(idPrefix + "UseBtn");
-    if (tEl && title !== null) tEl.textContent = title;
-    if (sEl && stats !== null) sEl.textContent = stats;
-    if (bEl && pct !== null) bEl.style.width = pct.toFixed(1) + "%";
-    if (cEl) cEl.style.display = showCancel ? "inline-flex" : "none";
-    if (uEl) {
-      uEl.style.display = donePath ? "inline-flex" : "none";
-      if (donePath) uEl.onclick = () => window.useGguf(donePath);
+  const dedupKey = String(filenameHint || v || "").trim().toLowerCase();
+  for (const existing of activeModelDownloads.values()) {
+    if (existing.status === "active" && existing.key === dedupKey) {
+      renderModelDownloads();
+      return;
     }
+  }
+
+  const id = "dl_" + (++modelDlSeq);
+  const controller = new AbortController();
+  const job = {
+    id,
+    key: dedupKey,
+    title: filenameHint || v,
+    stats: "Connecting…",
+    pct: 0,
+    status: "active",
+    donePath: "",
+    abort: controller,
   };
-  setBox("dl", label, "Connecting…", 0, false, "");
-  setBox("hfDl", label, "Connecting…", 0, true, "");
+  activeModelDownloads.set(id, job);
+  renderModelDownloads();
 
   try {
+    const customDest = getModelDownloadDestDir();
     const res = await fetch("/api/models/download", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ presetOrUrl: v, filename: filenameHint || undefined }),
-      signal: activeDownloadAbort.signal,
+      body: JSON.stringify({ presetOrUrl: v, filename: filenameHint || undefined, destDir: customDest || undefined, connections: 8 }),
+      signal: controller.signal,
     });
     const r = res.body.getReader(), dec = new TextDecoder();
     let buf = "";
@@ -16870,39 +17006,42 @@ window.pullGguf = async (v, filenameHint) => {
         if (!p.startsWith("data: ")) continue;
         const ev = JSON.parse(p.slice(6));
         if (ev.type === "start") {
-          setBox("dl", ev.filename || label, "Starting download…", 0, false, "");
-          setBox("hfDl", ev.filename || label, "Starting download…", 0, true, "");
+          job.title = ev.filename || job.title;
+          job.stats = "Starting download…";
+          job.pct = 0;
+          renderModelDownloads();
         } else if (ev.type === "progress") {
           const spd = ev.bytesPerSec ? (" · " + (ev.bytesPerSec / (1024 * 1024)).toFixed(1) + " MB/s") : "";
-          const prog = ev.totalBytes
+          job.stats = ev.totalBytes
             ? (fmtB(ev.downloadedBytes) + " / " + fmtB(ev.totalBytes) + " (" + ev.percent.toFixed(1) + "%)" + spd)
             : (fmtB(ev.downloadedBytes) + spd);
-          setBox("dl", null, prog, ev.percent || 0, false, "");
-          setBox("hfDl", null, prog, ev.percent || 0, true, "");
+          job.pct = ev.percent || 0;
+          renderModelDownloads();
         } else if (ev.type === "done") {
-          const msg = "Saved (" + fmtB(ev.bytes) + ")";
-          setBox("dl", ev.filename || label, msg, 100, false, ev.path || "");
-          setBox("hfDl", ev.filename || label, "✓ " + msg, 100, false, ev.path || "");
+          job.title = ev.filename || job.title;
+          job.stats = "✓ Saved (" + fmtB(ev.bytes) + ")";
+          job.pct = 100;
+          job.status = "done";
+          job.donePath = ev.path || "";
+          renderModelDownloads();
           await loadModels();
           if (typeof populateSecModelSelect === "function") populateSecModelSelect(ev.path || "");
         } else if (ev.type === "error") {
-          setBox("dl", null, "Error: " + ev.error, null, false, "");
-          setBox("hfDl", null, "Error: " + ev.error, null, false, "");
+          job.stats = "Error: " + ev.error;
+          job.status = "error";
+          renderModelDownloads();
         }
       }
     }
   } catch (err) {
     const cancelled = err && err.name === "AbortError";
-    const msg = cancelled ? "Download cancelled" : ("Error: " + String(err));
-    setBox("dl", null, msg, null, false, "");
-    setBox("hfDl", null, msg, null, false, "");
+    job.stats = cancelled ? "Download cancelled" : ("Error: " + String(err));
+    job.status = cancelled ? "cancelled" : "error";
+    renderModelDownloads();
   } finally {
-    activeDownloadAbort = null;
+    job.abort = null;
   }
 };
-document.getElementById("hfDlCancelBtn")?.addEventListener("click", () => {
-  if (activeDownloadAbort) activeDownloadAbort.abort();
-});
 document.getElementById("customDlBtn").onclick = () => { const v = document.getElementById("customDlUrl").value.trim(); if (v) window.pullGguf(v); };
 
 /* Unified Models Hub: API Providers + Local Models + Hugging Face Hub */
@@ -22101,6 +22240,7 @@ const SEC_PANE_IDS = [
   "deep-secrets",
   "sca",
   "surface",
+  "security-scan",
   "attack-vectors",
   "llm-suite",
   "rea",
@@ -22124,6 +22264,7 @@ document.querySelectorAll("#secTabs button").forEach(btn => {
     if (t === "scanners") loadSecScanners();
     if (t === "owasp") renderOwaspChecklist();
     if (t === "surface") loadSecScope();
+    if (t === "security-scan") loadSecScan();
     if (t === "attack-vectors") { showCyberLabPane(); loadSecAttackScope(); refreshOffensiveMode(); }
     if (t === "bugbounty") { loadBugHunterState(); }
   };
@@ -22583,6 +22724,130 @@ window.loadSecAttackSurface = async () => {
     }
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "Generate Map & STRIDE"; }
+  }
+};
+
+window.loadSecScan = async () => {
+  const btn = document.getElementById("runSecScanBtn");
+  if (btn) { btn.disabled = true; btn.textContent = "Scanning…"; }
+  const statusEl = document.getElementById("secScanStatus");
+  const durationEl = document.getElementById("secScanDuration");
+  const totalEl = document.getElementById("secScanTotal");
+  const rawJsonEl = document.getElementById("secScanRawJson");
+  const start = Date.now();
+  try {
+    if (statusEl) statusEl.textContent = "Running…";
+    const d = await fetch("/api/security/scan").then(r => r.json());
+    const dur = Date.now() - start;
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
+    const findings = d.findings || [];
+    if (totalEl) totalEl.textContent = String(findings.length);
+    if (rawJsonEl) rawJsonEl.textContent = JSON.stringify(d, null, 2);
+
+    // SAST Findings
+    const sastEl = document.getElementById("secScanSastList");
+    if (sastEl) {
+      const sast = findings.filter(f => f.type === "sast");
+      sastEl.innerHTML = sast.length
+        ? sast.map(f =>
+            '<div class="lm-row">' +
+              '<div style="min-width:0;flex:1">' +
+                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                  '<span class="cap-badge ' + (f.severity === "high" ? "bad" : f.severity === "medium" ? "warn" : "info") + '">' + f.severity.toUpperCase() + '</span>' +
+                  '<span class="cap-badge">' + esc(f.cwe || "CWE") + '</span>' +
+                  '<span class="cap-badge">' + esc(f.owasp || "OWASP") + '</span>' +
+                  '<span class="cap-badge">' + esc(f.rule || "rule") + '</span>' +
+                  '<strong style="font-family:var(--mono);font-size:11.5px">' + esc(f.file || "") + ':' + (f.line || "") + '</strong>' +
+                '</div>' +
+                '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(f.message || "") + '</div>' +
+              '</div>' +
+            '</div>'
+          ).join("")
+        : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No SAST findings.</div>';
+    }
+
+    // Secret Scan Results
+    const secEl = document.getElementById("secScanSecretsList");
+    if (secEl) {
+      const secrets = findings.filter(f => f.type === "secret");
+      secEl.innerHTML = secrets.length
+        ? secrets.map(f =>
+            '<div class="lm-row">' +
+              '<div style="min-width:0;flex:1">' +
+                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                  '<span class="cap-badge bad">SECRET</span>' +
+                  '<strong style="font-family:var(--mono);font-size:11.5px">' + esc(f.file || "") + ':' + (f.line || "") + '</strong>' +
+                '</div>' +
+                '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(f.message || "") + ' — <em>Rotate immediately</em></div>' +
+              '</div>' +
+            '</div>'
+          ).join("")
+        : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No secrets detected.</div>';
+    }
+
+    // SCA / Dependency Hygiene
+    const scaEl = document.getElementById("secScanScaList");
+    if (scaEl) {
+      const sca = findings.filter(f => f.type === "sca");
+      scaEl.innerHTML = sca.length
+        ? sca.map(f =>
+            '<div class="lm-row">' +
+              '<div style="min-width:0;flex:1">' +
+                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                  '<span class="cap-badge ' + (f.severity === "high" ? "bad" : f.severity === "medium" ? "warn" : "info") + '">' + f.severity.toUpperCase() + '</span>' +
+                  '<span class="cap-badge">' + esc(f.package || "") + '</span>' +
+                  '<strong style="font-family:var(--mono);font-size:11.5px">' + esc(f.version || "") + '</strong>' +
+                '</div>' +
+                '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(f.message || "") + ' — Fix: ' + esc(f.fix || "update") + '</div>' +
+              '</div>' +
+            '</div>'
+          ).join("")
+        : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No dependency issues.</div>';
+    }
+
+    // LLM Guardrails
+    const llmEl = document.getElementById("secScanLlmList");
+    if (llmEl) {
+      const llm = findings.filter(f => f.type === "llm-guardrail");
+      llmEl.innerHTML = llm.length
+        ? llm.map(f =>
+            '<div class="lm-row">' +
+              '<div style="min-width:0;flex:1">' +
+                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                  '<span class="cap-badge ' + (f.severity === "high" ? "bad" : f.severity === "medium" ? "warn" : "info") + '">' + f.severity.toUpperCase() + '</span>' +
+                  '<span class="cap-badge">' + esc(f.check || "guardrail") + '</span>' +
+                '</div>' +
+                '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(f.message || "") + '</div>' +
+              '</div>' +
+            '</div>'
+          ).join("")
+        : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ All LLM guardrails passed.</div>';
+    }
+
+    // OWASP Checklist
+    const owaspEl = document.getElementById("secScanOwaspList");
+    if (owaspEl) {
+      const owasp = d.owasp || [];
+      owaspEl.innerHTML = owasp.length
+        ? owasp.map(o =>
+            '<div class="lm-row">' +
+              '<div style="min-width:0;flex:1">' +
+                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                  '<span class="cap-badge ' + (o.status === "pass" ? "ok" : "warn") + '">' + o.status.toUpperCase() + '</span>' +
+                  '<strong style="font-family:var(--mono);font-size:11.5px">' + esc(o.id || "") + '</strong>' +
+                '</div>' +
+                '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(o.title || "") + '</div>' +
+              '</div>' +
+            '</div>'
+          ).join("")
+        : '<div class="lm-row" style="color:var(--text-3);font-size:12px">No OWASP checklist data.</div>';
+    }
+  } catch (e) {
+    if (statusEl) statusEl.textContent = "Error";
+    if (rawJsonEl) rawJsonEl.textContent = "Error: " + e.message;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Run Full Security Scan"; }
   }
 };
 

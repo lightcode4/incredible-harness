@@ -1,5 +1,5 @@
 import { createWriteStream, existsSync } from "node:fs";
-import { mkdir, rename, rm } from "node:fs/promises";
+import { mkdir, open, rename, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -55,6 +55,8 @@ export interface DownloadGgufOptions {
   signal?: AbortSignal;
   onProgress?: (progress: DownloadProgress) => void;
   fetchImpl?: typeof fetch;
+  /** Number of parallel HTTP Range connections for large files (default: 8). */
+  connections?: number;
 }
 
 const NON_LLM_PIPELINES = new Set([
@@ -338,9 +340,14 @@ export function resolveCuratedOrUrl(input: string): { url: string; filename: str
   };
 }
 
+const MULTI_CONN_MIN_BYTES = 8 * 1024 * 1024; // 8 MB threshold for parallel Range download
+const FALLBACK_SINGLE_STREAM = Symbol("FALLBACK_SINGLE_STREAM");
+
 /**
  * Streams a `.gguf` model download into `destDir` (default: `~/models`) using a
  * `.part` staging file and atomic rename on completion.
+ * Automatically accelerates large files (>= 8 MB) with parallel HTTP Range connections
+ * (default 8x) when the CDN supports `Accept-Ranges: bytes`, with seamless single-stream fallback.
  */
 export async function downloadGgufModel(
   options: DownloadGgufOptions,
@@ -364,6 +371,123 @@ export async function downloadGgufModel(
     headers.Authorization = `Bearer ${hfToken}`;
   }
 
+  const maxConns = Math.max(1, Math.min(16, Math.floor(options.connections ?? 8)));
+  const startedAt = Date.now();
+  let lastEmit = 0;
+
+  // Attempt parallel HTTP Range download when maxConns > 1 and server supports Accept-Ranges: bytes
+  if (maxConns > 1) {
+    try {
+      const headRes = await fetchImpl(options.url, {
+        method: "HEAD",
+        headers,
+        redirect: "follow",
+        signal: options.signal,
+      });
+      const acceptRanges = (headRes.headers.get("accept-ranges") ?? "").toLowerCase();
+      const totalBytes = Number(headRes.headers.get("content-length") ?? 0);
+      const resolvedUrl = headRes.url || options.url;
+
+      if (headRes.ok && acceptRanges.includes("bytes") && totalBytes >= MULTI_CONN_MIN_BYTES) {
+        const numChunks = Math.min(maxConns, Math.max(2, Math.ceil(totalBytes / (4 * 1024 * 1024))));
+        const chunkSize = Math.ceil(totalBytes / numChunks);
+        const fh = await open(partPath, "w+");
+        let downloadedBytes = 0;
+        const chunkHeaders: Record<string, string> = {};
+        // Forward auth header only if resolved URL stays on same origin (CDN signed URLs reject extra Authorization)
+        try {
+          if (hfToken && new URL(resolvedUrl).origin === new URL(options.url).origin) {
+            chunkHeaders.Authorization = `Bearer ${hfToken}`;
+          }
+        } catch {}
+
+        const emitProgress = (force = false) => {
+          if (!options.onProgress) return;
+          const now = Date.now();
+          if (!force && now - lastEmit < 120 && downloadedBytes < totalBytes) return;
+          lastEmit = now;
+          const elapsedSec = Math.max(0.05, (now - startedAt) / 1000);
+          options.onProgress({
+            filename: safeName,
+            downloadedBytes,
+            totalBytes,
+            percent: Math.min(100, (downloadedBytes / totalBytes) * 100),
+            bytesPerSec: Math.round(downloadedBytes / elapsedSec),
+          });
+        };
+
+        try {
+          await fh.truncate(totalBytes);
+          const ranges: Array<{ start: number; end: number }> = [];
+          for (let i = 0; i < numChunks; i++) {
+            const start = i * chunkSize;
+            const end = Math.min(totalBytes - 1, start + chunkSize - 1);
+            if (start <= end) ranges.push({ start, end });
+          }
+
+          await Promise.all(
+            ranges.map(async ({ start, end }) => {
+              let cursor = start;
+              const maxRetries = 3;
+              for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                if (options.signal?.aborted) {
+                  throw options.signal.reason ?? new DOMException("Aborted", "AbortError");
+                }
+                try {
+                  const rRes = await fetchImpl(resolvedUrl, {
+                    headers: { ...chunkHeaders, Range: `bytes=${cursor}-${end}` },
+                    redirect: "follow",
+                    signal: options.signal,
+                  });
+                  if (rRes.status === 200) {
+                    rRes.body?.cancel().catch(() => {});
+                    throw FALLBACK_SINGLE_STREAM;
+                  }
+                  if (rRes.status !== 206 || !rRes.body) {
+                    throw new Error(`Range chunk failed (${rRes.status}) for bytes=${cursor}-${end}`);
+                  }
+                  const reader = rRes.body.getReader();
+                  while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    if (!value || value.byteLength === 0) continue;
+                    const writeLen = Math.min(value.byteLength, end - cursor + 1);
+                    if (writeLen <= 0) break;
+                    await fh.write(value, 0, writeLen, cursor);
+                    cursor += writeLen;
+                    downloadedBytes += writeLen;
+                    emitProgress();
+                  }
+                  if (cursor > end) return;
+                  throw new Error(`Truncated chunk at ${cursor}/${end}`);
+                } catch (err) {
+                  if (err === FALLBACK_SINGLE_STREAM) throw err;
+                  if (options.signal?.aborted || (err instanceof Error && err.name === "AbortError")) throw err;
+                  if (attempt === maxRetries) throw err;
+                  await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+                }
+              }
+            }),
+          );
+
+          await fh.close();
+          await rename(partPath, finalPath);
+          emitProgress(true);
+          return { path: finalPath, filename: safeName, bytes: downloadedBytes };
+        } catch (err) {
+          await fh.close().catch(() => {});
+          await rm(partPath, { force: true }).catch(() => {});
+          if (err !== FALLBACK_SINGLE_STREAM) throw err;
+        }
+      }
+    } catch (err) {
+      if (options.signal?.aborted || (err instanceof Error && err.name === "AbortError")) {
+        throw err;
+      }
+      // If HEAD isn't supported or failed transiently, fall back cleanly to single-stream GET
+    }
+  }
+
   const res = await fetchImpl(options.url, {
     headers,
     redirect: "follow",
@@ -377,9 +501,7 @@ export async function downloadGgufModel(
   const totalBytes = Number(res.headers.get("content-length") ?? 0);
   const reader = res.body.getReader();
   const writer = createWriteStream(partPath);
-  const startedAt = Date.now();
   let downloadedBytes = 0;
-  let lastEmit = 0;
 
   try {
     while (true) {

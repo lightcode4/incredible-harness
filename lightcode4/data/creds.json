@@ -1,0 +1,97 @@
+{
+  "default_creds": [
+    {"username": "admin", "password": "admin"},
+    {"username": "admin", "password": "password"},
+    {"username": "admin", "password": "123456"},
+    {"username": "admin", "password": "admin123"},
+    {"username": "root", "password": "root"},
+    {"username": "root", "password": "toor"},
+    {"username": "root", "password": "password"},
+    {"username": "administrator", "password": "administrator"},
+    {"username": "administrator", "password": "password"},
+    {"username": "user", "password": "user"},
+    {"username": "user", "password": "password"},
+    {"username": "guest", "password": "guest"},
+    {"username": "test", "password": "test"},
+    {"username": "demo", "password": "demo"},
+    {"username": "admin", "password": ""},
+    {"username": "root", "password": ""},
+    {"username": "", "password": "admin"},
+    {"username": "oracle", "password": "oracle"},
+    {"username": "postgres", "password": "postgres"},
+    {"username": "mysql", "password": "mysql"},
+    {"username": "sa", "password": "sa"},
+    {"username": "sa", "password": ""},
+    {"username": "sys", "password": "sys"},
+    {"username": "system", "password": "manager"}
+  ],
+  "common_services": {
+    "ssh": [
+      {"username": "root", "password": "root"},
+      {"username": "admin", "password": "admin"},
+      {"username": "ubuntu", "password": "ubuntu"},
+      {"username": "centos", "password": "centos"},
+      {"username": "ec2-user", "password": "ec2-user"}
+    ],
+    "ftp": [
+      {"username": "anonymous", "password": "anonymous@"},
+      {"username": "ftp", "password": "ftp"},
+      {"username": "admin", "password": "admin"},
+      {"username": "user", "password": "user"}
+    ],
+    "rdp": [
+      {"username": "administrator", "password": "password"},
+      {"username": "admin", "password": "admin"},
+      {"username": "Administrator", "password": ""}
+    ],
+    "smb": [
+      {"username": "administrator", "password": "password"},
+      {"username": "admin", "password": "admin"},
+      {"username": "guest", "password": ""},
+      {"username": "", "password": ""}
+    ],
+    "snmp": [
+      {"community": "public"},
+      {"community": "private"},
+      {"community": "community"},
+      {"community": "admin"},
+      {"community": "cisco"}
+    ],
+    "database": [
+      {"username": "root", "password": "root"},
+      {"username": "sa", "password": "sa"},
+      {"username": "postgres", "password": "postgres"},
+      {"username": "mysql", "password": "mysql"},
+      {"username": "oracle", "password": "oracle"},
+      {"username": "db2admin", "password": "db2admin"}
+    ],
+    "tomcat": [
+      {"username": "admin", "password": "admin"},
+      {"username": "tomcat", "password": "tomcat"},
+      {"username": "manager", "password": "manager"},
+      {"username": "role1", "password": "role1"}
+    ],
+    "jenkins": [
+      {"username": "admin", "password": "admin"},
+      {"username": "jenkins", "password": "jenkins"}
+    ],
+    "gitlab": [
+      {"username": "root", "password": "5iveL!fe"},
+      {"username": "admin", "password": "admin"}
+    ],
+    "grafana": [
+      {"username": "admin", "password": "admin"}
+    ],
+    "kibana": [
+      {"username": "elastic", "password": "changeme"}
+    ],
+    "mongodb": [
+      {"username": "admin", "password": "admin"},
+      {"username": "", "password": ""}
+    ],
+    "redis": [
+      {"username": "", "password": ""},
+      {"username": "default", "password": "redis"}
+    ]
+  }
+}
