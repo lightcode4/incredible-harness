@@ -6519,6 +6519,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                             <option value="llamacpp">llama.cpp</option>
                             <option value="vllm">vLLM</option>
                             <option value="mlx">MLX</option>
+                            <option value="basalt">Basalt (Blackwell / Local)</option>
                             <option value="mock" selected>Mock (offline demo)</option>
                           </select>
                         </div>
@@ -7241,6 +7242,76 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
             <div id="localPathMsg" style="font-size:11.5px;color:var(--text-2);margin-bottom:8px;display:none"></div>
             <div class="lm-folders" id="localFoldersBar" style="display:none"></div>
+
+            <!-- Local Inference Speed & Engine Switches (Auto-Detected + Manual Control) -->
+            <details id="localPerfCard" style="margin-bottom:12px;border:1px solid var(--border);border-radius:12px;padding:10px 13px;background:var(--surface)">
+              <summary style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;list-style:none;user-select:none">
+                <span style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600">
+                  <span>⚡ Local Inference Speed &amp; Engine Switches</span>
+                  <span class="tag green" id="perfPresetBadge" style="font-size:10px">Auto Optimized</span>
+                  <span class="tag" id="perfHwBadge" style="font-size:10px;font-family:var(--mono)">Detecting hardware…</span>
+                </span>
+                <span style="font-size:11px;color:var(--text-3)">Configure presets, MoE offload, speculative decoding &amp; Basalt ▾</span>
+              </summary>
+              <div style="margin-top:12px;display:flex;flex-direction:column;gap:10px">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap" id="perfPresetBtns">
+                  <button type="button" class="lm-fchip active" data-preset="auto" onclick="selectLocalPerfPreset('auto')">Auto Optimized</button>
+                  <button type="button" class="lm-fchip" data-preset="max_speed" onclick="selectLocalPerfPreset('max_speed')">Max Speed</button>
+                  <button type="button" class="lm-fchip" data-preset="long_context" onclick="selectLocalPerfPreset('long_context')">Long Context (32K · q4_0)</button>
+                  <button type="button" class="lm-fchip" data-preset="moe_hybrid" onclick="selectLocalPerfPreset('moe_hybrid')">MoE Hybrid (RAM Experts)</button>
+                  <button type="button" class="lm-fchip" data-preset="safe" onclick="selectLocalPerfPreset('safe')">Safe / Default</button>
+                </div>
+
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px">
+                  <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);font-size:11.5px">
+                    <span>Flash Attention (<code>--flash-attn</code>)</span>
+                    <input type="checkbox" id="perfFlashAttn" checked onchange="saveLocalPerfSettingsUi()" />
+                  </label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);font-size:11.5px">
+                    <span>Prompt Cache Reuse (<code>--cache-reuse</code>)</span>
+                    <input type="checkbox" id="perfCacheReuse" checked onchange="saveLocalPerfSettingsUi()" />
+                  </label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);font-size:11.5px">
+                    <span>Fast Prefill Batch (<code>-b 2048</code>)</span>
+                    <input type="checkbox" id="perfFastBatch" checked onchange="saveLocalPerfSettingsUi()" />
+                  </label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);font-size:11.5px">
+                    <span>MoE CPU Experts (<code>--n-cpu-moe</code>)</span>
+                    <input type="checkbox" id="perfMoeOffload" onchange="saveLocalPerfSettingsUi()" />
+                  </label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);font-size:11.5px">
+                    <span>Pin Weights in RAM (<code>--mlock</code>)</span>
+                    <input type="checkbox" id="perfMlock" onchange="saveLocalPerfSettingsUi()" />
+                  </label>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);font-size:11.5px">
+                    <span>KV-Cache Quant</span>
+                    <select class="inp mono" id="perfKvQuant" style="width:auto;padding:3px 7px;font-size:11px" onchange="saveLocalPerfSettingsUi()">
+                      <option value="q8_0">q8_0 (50% less RAM)</option>
+                      <option value="q4_0">q4_0 (75% less RAM)</option>
+                      <option value="f16">f16 (Unquantized)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px">
+                  <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);font-size:11.5px">
+                    <span style="white-space:nowrap">Speculative Draft</span>
+                    <select class="inp mono" id="perfDraftModel" style="flex:1;min-width:0;padding:3px 7px;font-size:11px" onchange="saveLocalPerfSettingsUi()">
+                      <option value="">Off (single model)</option>
+                    </select>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:7px;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);font-size:11.5px;flex-wrap:wrap">
+                    <label style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap">
+                      <input type="checkbox" id="perfBasaltEnabled" checked onchange="saveLocalPerfSettingsUi()" />
+                      <strong>Basalt</strong>
+                    </label>
+                    <input class="inp mono" id="perfBasaltUrl" value="http://127.0.0.1:8080" placeholder="http://127.0.0.1:8080" style="flex:1;min-width:140px;padding:3px 7px;font-size:11px" onchange="saveLocalPerfSettingsUi()" />
+                    <span class="tag" id="perfBasaltStatus" style="font-size:10px">Checking…</span>
+                  </div>
+                </div>
+                <div id="perfSaveStatus" style="font-size:11px;color:var(--text-3)"></div>
+              </div>
+            </details>
 
             <div class="sec-lbl">Local Runtime Health</div>
             <div class="lm-health-strip" id="lmHealthStripLocal"></div>
@@ -18048,6 +18119,113 @@ pollModelDownloads();
 loadRecentModelDownloads();
 document.getElementById("customDlBtn").onclick = () => { const v = document.getElementById("customDlUrl").value.trim(); if (v) window.pullGguf(v); };
 
+/* Local Inference Speed Presets, Engine Switches & Basalt Auto-Detection */
+let localPerfState = { speedPreset: "auto" };
+const PERF_PRESET_LABELS = {
+  auto: "Auto Optimized",
+  max_speed: "Max Speed",
+  long_context: "Long Context",
+  moe_hybrid: "MoE Hybrid",
+  safe: "Safe / Default",
+};
+
+function syncLocalPerfUi(d) {
+  if (!d) return;
+  const s = d.settings || localPerfState;
+  localPerfState = s;
+  const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ""; };
+  setChk("perfFlashAttn", s.flashAttention);
+  setChk("perfCacheReuse", s.promptCacheReuse);
+  setChk("perfFastBatch", s.fastPrefillBatch);
+  setChk("perfMoeOffload", s.moeCpuOffload);
+  setChk("perfMlock", s.mlock);
+  setChk("perfBasaltEnabled", s.basaltEnabled);
+  setVal("perfKvQuant", s.kvCacheQuant || "q8_0");
+  setVal("perfBasaltUrl", s.basaltUrl || "http://127.0.0.1:8080");
+
+  const badge = document.getElementById("perfPresetBadge");
+  if (badge) badge.textContent = PERF_PRESET_LABELS[s.speedPreset] || "Auto Optimized";
+  document.querySelectorAll("#perfPresetBtns .lm-fchip").forEach(b => {
+    b.classList.toggle("active", b.dataset.preset === (s.speedPreset || "auto"));
+  });
+
+  if (d.hardware) {
+    const hw = document.getElementById("perfHwBadge");
+    if (hw) hw.textContent = (d.hardware.platform === "darwin" ? "Apple Silicon" : d.hardware.platform) + " · " + d.hardware.perfCores + " P-cores · " + d.hardware.totalRamGb + " GB RAM";
+  }
+  if (d.basalt) {
+    const bs = document.getElementById("perfBasaltStatus");
+    if (bs) {
+      bs.className = "tag " + (d.basalt.online ? "green" : "");
+      bs.textContent = !s.basaltEnabled ? "Disabled" : d.basalt.online ? ("Online · " + (d.basalt.models?.length || 1) + " model(s)") : "Offline";
+    }
+  }
+  // Populate speculative draft model selector with smaller local .gguf files
+  const draftSel = document.getElementById("perfDraftModel");
+  if (draftSel) {
+    const cur = s.draftModelPath || "";
+    const locals = Array.from(localDownloadedByName.entries()).map(([name, fullPath]) => ({ name, fullPath }));
+    draftSel.innerHTML = '<option value="">Off (single model)</option>' +
+      locals.map(f => '<option value="' + esc(f.fullPath) + '"' + (f.fullPath === cur ? ' selected' : '') + '>' + esc(f.name) + '</option>').join("");
+    if (cur && !locals.some(f => f.fullPath === cur)) {
+      draftSel.innerHTML += '<option value="' + esc(cur) + '" selected>' + esc(cur.split(/[\\/]/).pop() || cur) + '</option>';
+    }
+  }
+}
+
+async function loadLocalPerfSettingsUi() {
+  try {
+    const d = await fetch("/api/models/perf").then(r => r.json());
+    if (d && d.ok) syncLocalPerfUi(d);
+  } catch {}
+}
+window.loadLocalPerfSettingsUi = loadLocalPerfSettingsUi;
+
+window.selectLocalPerfPreset = async (preset) => {
+  const presets = {
+    auto: { speedPreset: "auto", flashAttention: true, kvCacheQuant: "q8_0", promptCacheReuse: true, fastPrefillBatch: true, moeCpuOffload: false, mlock: false },
+    max_speed: { speedPreset: "max_speed", flashAttention: true, kvCacheQuant: "q8_0", promptCacheReuse: true, fastPrefillBatch: true, moeCpuOffload: false, mlock: true },
+    long_context: { speedPreset: "long_context", flashAttention: true, kvCacheQuant: "q4_0", promptCacheReuse: true, fastPrefillBatch: true, moeCpuOffload: false, mlock: false },
+    moe_hybrid: { speedPreset: "moe_hybrid", flashAttention: true, kvCacheQuant: "q8_0", promptCacheReuse: true, fastPrefillBatch: true, moeCpuOffload: true, mlock: false },
+    safe: { speedPreset: "safe", flashAttention: false, kvCacheQuant: "f16", promptCacheReuse: false, fastPrefillBatch: false, moeCpuOffload: false, mlock: false },
+  };
+  const patch = presets[preset] || presets.auto;
+  syncLocalPerfUi({ settings: { ...localPerfState, ...patch } });
+  await saveLocalPerfSettingsUi(patch);
+};
+
+window.saveLocalPerfSettingsUi = async (overridePatch) => {
+  const payload = {
+    speedPreset: overridePatch?.speedPreset || localPerfState.speedPreset || "auto",
+    flashAttention: Boolean(document.getElementById("perfFlashAttn")?.checked),
+    kvCacheQuant: document.getElementById("perfKvQuant")?.value || "q8_0",
+    promptCacheReuse: Boolean(document.getElementById("perfCacheReuse")?.checked),
+    fastPrefillBatch: Boolean(document.getElementById("perfFastBatch")?.checked),
+    moeCpuOffload: Boolean(document.getElementById("perfMoeOffload")?.checked),
+    mlock: Boolean(document.getElementById("perfMlock")?.checked),
+    draftModelPath: document.getElementById("perfDraftModel")?.value || "",
+    basaltEnabled: Boolean(document.getElementById("perfBasaltEnabled")?.checked),
+    basaltUrl: (document.getElementById("perfBasaltUrl")?.value || "http://127.0.0.1:8080").trim(),
+    ...(overridePatch || {}),
+  };
+  const stEl = document.getElementById("perfSaveStatus");
+  try {
+    const d = await fetch("/api/models/perf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).then(r => r.json());
+    if (d && d.ok) {
+      syncLocalPerfUi(d);
+      if (stEl) stEl.textContent = "✓ Saved — applies automatically on your next local model run.";
+    }
+  } catch (err) {
+    if (stEl) stEl.textContent = "Failed to save: " + String(err);
+  }
+};
+loadLocalPerfSettingsUi();
+
 /* Unified Models Hub: API Providers + Local Models + Hugging Face Hub */
 let apiProvidersCache = [];
 let localInventoryCache = null;
@@ -22695,7 +22873,7 @@ document.querySelectorAll("[data-max-runtime-toggle]").forEach(chk => {
 })();
 
 function updateModelPillLabel() {
-  const provMap = { mock: "Mock", gguf: "GGUF", ollama: "Ollama", lmstudio: "LM Studio", mlx: "MLX", anthropic: "Claude", openai: "OpenAI", openrouter: "OpenRouter", gemini: "Gemini", deepseek: "DeepSeek", groq: "Groq", xai: "xAI", mistral: "Mistral", together: "Together", fireworks: "Fireworks", custom: "Custom" };
+  const provMap = { mock: "Mock", gguf: "GGUF", ollama: "Ollama", lmstudio: "LM Studio", mlx: "MLX", basalt: "Basalt", anthropic: "Claude", openai: "OpenAI", openrouter: "OpenRouter", gemini: "Gemini", deepseek: "DeepSeek", groq: "Groq", xai: "xAI", mistral: "Mistral", together: "Together", fireworks: "Fireworks", custom: "Custom" };
   const prov = document.getElementById("provider").value;
   const rawModel = document.getElementById("modelInput").value.trim();
   const baseName = rawModel ? rawModel.split("/").pop().replace(/\.gguf$/i, "").slice(0, 28) : (provMap[prov] || prov);

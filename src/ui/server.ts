@@ -386,6 +386,12 @@ import {
 import defaultEvalSuite from "../../examples/eval-suite.ts";
 import { benchmarkCases, benchmarkTargets } from "../../examples/benchmark-matrix.ts";
 import { handleSecurityScan, handleSecurityModules } from "./security-api.ts";
+import {
+  DEFAULT_LOCAL_PERF_SETTINGS,
+  detectPerformanceCores,
+  isLikelyMoEModel,
+  type LocalEnginePerfSettings,
+} from "../agent/providers/llamacpp-runtime.ts";
 
 export interface DashboardServerOptions {
   workspaceDir: string;
@@ -922,6 +928,39 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   let bgDownloadSeq = 0;
   const downloadQueuePath = path.join(os.homedir(), ".lightcode4-download-queue.json");
   const recentDownloadsPath = path.join(os.homedir(), ".lightcode4-recent-downloads.json");
+  const localPerfPath = path.join(os.homedir(), ".lightcode4-local-perf.json");
+
+  const loadLocalPerfSettings = async (): Promise<LocalEnginePerfSettings> => {
+    try {
+      if (!existsSync(localPerfPath)) return { ...DEFAULT_LOCAL_PERF_SETTINGS };
+      const raw = JSON.parse(await readFile(localPerfPath, "utf8"));
+      return { ...DEFAULT_LOCAL_PERF_SETTINGS, ...(raw && typeof raw === "object" ? raw : {}) };
+    } catch {
+      return { ...DEFAULT_LOCAL_PERF_SETTINGS };
+    }
+  };
+  const saveLocalPerfSettings = async (patch: Partial<LocalEnginePerfSettings>): Promise<LocalEnginePerfSettings> => {
+    const cur = await loadLocalPerfSettings();
+    const next: LocalEnginePerfSettings = { ...cur, ...patch };
+    await writeFile(localPerfPath, JSON.stringify(next, null, 2), "utf8");
+    return next;
+  };
+  const probeBasaltServer = async (baseUrl: string): Promise<{ online: boolean; url: string; models: string[] }> => {
+    const clean = (baseUrl || "http://127.0.0.1:8080").trim().replace(/\/+$/, "");
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 1200);
+    try {
+      const r = await fetch(`${clean}/v1/models`, { signal: ctrl.signal });
+      if (!r.ok) return { online: false, url: clean, models: [] };
+      const d = (await r.json()) as { data?: Array<{ id?: string }> };
+      const models = (d.data || []).map((m) => String(m.id || "")).filter(Boolean);
+      return { online: true, url: clean, models };
+    } catch {
+      return { online: false, url: clean, models: [] };
+    } finally {
+      clearTimeout(t);
+    }
+  };
 
   const persistDownloadQueue = async (): Promise<void> => {
     try {
@@ -1273,28 +1312,27 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         localModelSettings.get(makeBenchmarkKey("gguf", resolvedPath)).catch(() => undefined),
       ]);
       const ggufRt = resolveRuntimeProfile(ggufCfg);
-      const llamaCfg = await loadLlamaCppConfig();
-      const wantCtx = perModelCfg?.contextSize ?? llamaCfg.contextSize ?? ggufRt.localContextSize;
+      const [llamaCfg, perf] = await Promise.all([loadLlamaCppConfig(), loadLocalPerfSettings()]);
+      const wantCtx = perModelCfg?.contextSize ?? (perf.speedPreset === "long_context" ? 32768 : llamaCfg.contextSize ?? ggufRt.localContextSize);
       const wantNgl = perModelCfg?.gpuLayers ?? llamaCfg.gpuLayers ?? 99;
-      const wantFa = llamaCfg.flashAttention;
-      const wantKv = llamaCfg.kvCacheQuant;
+      const wantFa = perf.speedPreset === "safe" ? false : perf.flashAttention;
+      const wantKv = perf.speedPreset === "safe" ? "f16" : perf.kvCacheQuant;
       const wantMmproj = llamaCfg.autoDetectMmproj;
-      const warmMeta = warmGguf as {
-        contextSize?: number;
-        gpuLayers?: number;
-        flashAttention?: boolean;
-        kvCacheQuant?: string;
-        autoDetectMmproj?: boolean;
-      } | null;
+      const wantBatch = perf.speedPreset === "safe" || !perf.fastPrefillBatch ? undefined : (perf.speedPreset === "max_speed" ? 4096 : 2048);
+      const wantUbatch = perf.speedPreset === "safe" || !perf.fastPrefillBatch ? undefined : (perf.speedPreset === "max_speed" ? 1024 : 512);
+      const wantCacheReuse = perf.speedPreset === "safe" || !perf.promptCacheReuse ? undefined : 256;
+      const wantThreads = perf.speedPreset === "safe" ? undefined : detectPerformanceCores();
+      const wantMoeCpu = perf.moeCpuOffload && isLikelyMoEModel(resolvedPath) ? Math.max(1, perf.moeCpuLayers || 16) : undefined;
+      const wantDraft = perf.draftModelPath && existsSync(perf.draftModelPath) && path.resolve(perf.draftModelPath) !== resolvedPath ? perf.draftModelPath : undefined;
+      const perfSig = JSON.stringify({
+        p: perf.speedPreset, wantCtx, wantNgl, wantFa, wantKv, wantBatch, wantUbatch, wantCacheReuse, wantThreads, mlock: perf.mlock, wantMoeCpu, wantDraft, wantMmproj,
+      });
+      const warmMeta = warmGguf as { perfSig?: string } | null;
       if (
         !warmGguf ||
         warmGguf.modelPath !== resolvedPath ||
         warmGguf.promptTools !== promptTools ||
-        warmMeta?.contextSize !== wantCtx ||
-        warmMeta?.gpuLayers !== wantNgl ||
-        warmMeta?.flashAttention !== wantFa ||
-        warmMeta?.kvCacheQuant !== wantKv ||
-        warmMeta?.autoDetectMmproj !== wantMmproj
+        warmMeta?.perfSig !== perfSig
       ) {
         unloadWarmGguf();
         warmGguf = Object.assign(
@@ -1308,24 +1346,38 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               flashAttention: wantFa,
               kvCacheQuant: wantKv,
               autoDetectMmproj: wantMmproj,
+              speedPreset: perf.speedPreset,
+              batchSize: wantBatch,
+              ubatchSize: wantUbatch,
+              cacheReuse: wantCacheReuse,
+              threads: wantThreads,
+              mlock: perf.mlock,
+              draftModelPath: wantDraft,
+              moeCpuExperts: wantMoeCpu,
               extraArgs: llamaCfg.extraArgs,
               promptToolCalling: promptTools,
             }),
             loadedAt: Date.now(),
           },
-          {
-            contextSize: wantCtx,
-            gpuLayers: wantNgl,
-            flashAttention: wantFa,
-            kvCacheQuant: wantKv,
-            autoDetectMmproj: wantMmproj,
-          },
+          { perfSig },
         );
       }
       return warmGguf.provider;
     }
 
     const provKey = (body.provider ?? "mock").toLowerCase();
+    if (provKey === "basalt") {
+      const perf = await loadLocalPerfSettings();
+      const base = (body.baseUrl || perf.basaltUrl || "http://127.0.0.1:8080").replace(/\/+$/, "");
+      return wrap(
+        new OpenAICompatibleProvider({
+          name: "basalt",
+          baseUrl: base.endsWith("/v1") ? base : `${base}/v1`,
+          apiKey: "basalt-local",
+          defaultModel: body.model || "default",
+        }),
+      );
+    }
     const apiPreset = await providerKeys.resolvePreset(provKey);
     if (apiPreset) {
       const creds = await providerKeys.resolveCredentials(apiPreset.id);
@@ -5572,6 +5624,38 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             error: err instanceof Error ? err.message : String(err),
           });
         }
+        return;
+      }
+
+      /* Local Engine Speed Presets, Optimization Switches & Basalt Runtime Probe */
+      if (req.method === "GET" && url.pathname === "/api/models/perf") {
+        const settings = await loadLocalPerfSettings();
+        const basalt = settings.basaltEnabled
+          ? await probeBasaltServer(settings.basaltUrl)
+          : { online: false, url: settings.basaltUrl, models: [] };
+        sendJson(res, 200, {
+          ok: true,
+          settings,
+          hardware: {
+            platform: process.platform,
+            arch: process.arch,
+            perfCores: detectPerformanceCores(),
+            totalCores: os.cpus().length,
+            totalRamGb: Math.round(os.totalmem() / (1024 ** 3)),
+          },
+          basalt,
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/perf") {
+        const body = await readJsonBody<Partial<LocalEnginePerfSettings>>(req);
+        const settings = await saveLocalPerfSettings(body);
+        unloadWarmGguf();
+        const basalt = settings.basaltEnabled
+          ? await probeBasaltServer(settings.basaltUrl)
+          : { online: false, url: settings.basaltUrl, models: [] };
+        sendJson(res, 200, { ok: true, settings, basalt });
         return;
       }
 

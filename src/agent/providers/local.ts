@@ -583,6 +583,22 @@ export interface LocalGgufProviderOptions {
   extraArgs?: string[];
   /** Enable `<tool_call>` prompt fallback instead of server Jinja tool calling. */
   promptToolCalling?: boolean;
+  /** Optimization preset (auto | max_speed | long_context | moe_hybrid | safe). */
+  speedPreset?: "auto" | "max_speed" | "long_context" | "moe_hybrid" | "safe";
+  /** Prefill batch size `-b`. */
+  batchSize?: number;
+  /** Micro-batch size `-ub`. */
+  ubatchSize?: number;
+  /** Prompt KV-cache reuse threshold `--cache-reuse`. */
+  cacheReuse?: number;
+  /** Generation thread count `-t`. */
+  threads?: number;
+  /** Lock weights in RAM (`--mlock`). */
+  mlock?: boolean;
+  /** Optional tiny draft GGUF for speculative decoding (`-md`). */
+  draftModelPath?: string;
+  /** Number of MoE expert layers offloaded to CPU (`--n-cpu-moe`). */
+  moeCpuExperts?: number;
 }
 
 async function getFreePort(): Promise<number> {
@@ -650,6 +666,14 @@ export class LocalGgufProvider implements LLMProvider {
           flashAttention: this.options.flashAttention,
           kvCacheQuant: this.options.kvCacheQuant,
           mmprojPath,
+          speedPreset: this.options.speedPreset,
+          batchSize: this.options.batchSize,
+          ubatchSize: this.options.ubatchSize,
+          cacheReuse: this.options.cacheReuse,
+          threads: this.options.threads,
+          mlock: this.options.mlock,
+          draftModelPath: this.options.draftModelPath,
+          moeCpuExperts: this.options.moeCpuExperts,
           extraArgs: this.options.extraArgs,
         });
 

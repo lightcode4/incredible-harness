@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createWriteStream, existsSync } from "node:fs";
 import { access, chmod, copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -302,6 +302,65 @@ export async function findCompanionMmproj(modelPath: string): Promise<string | n
   }
 }
 
+export type LocalSpeedPreset = "auto" | "max_speed" | "long_context" | "moe_hybrid" | "safe";
+
+export interface LocalEnginePerfSettings {
+  speedPreset: LocalSpeedPreset;
+  flashAttention: boolean;
+  kvCacheQuant: LlamaKvCacheQuant;
+  promptCacheReuse: boolean;
+  fastPrefillBatch: boolean;
+  moeCpuOffload: boolean;
+  moeCpuLayers: number;
+  mlock: boolean;
+  draftModelPath: string;
+  basaltEnabled: boolean;
+  basaltUrl: string;
+}
+
+export const DEFAULT_LOCAL_PERF_SETTINGS: LocalEnginePerfSettings = {
+  speedPreset: "auto",
+  flashAttention: true,
+  kvCacheQuant: "q8_0",
+  promptCacheReuse: true,
+  fastPrefillBatch: true,
+  moeCpuOffload: false,
+  moeCpuLayers: 16,
+  mlock: false,
+  draftModelPath: "",
+  basaltEnabled: true,
+  basaltUrl: "http://127.0.0.1:8080",
+};
+
+let cachedPerfCores: number | null = null;
+
+/** Detect Apple Silicon Performance cores (or physical half of logical cores on Linux/Windows). */
+export function detectPerformanceCores(): number {
+  if (cachedPerfCores !== null) return cachedPerfCores;
+  const totalLogical = Math.max(2, os.cpus().length || 4);
+  if (process.platform === "darwin") {
+    try {
+      const out = execFileSync("sysctl", ["-n", "hw.perflevel0.physicalcpu"], {
+        encoding: "utf8",
+        timeout: 1500,
+      }).trim();
+      const n = Number(out);
+      if (Number.isInteger(n) && n >= 2 && n <= totalLogical) {
+        cachedPerfCores = n;
+        return n;
+      }
+    } catch {}
+  }
+  cachedPerfCores = Math.max(2, Math.min(16, Math.floor(totalLogical / 2)));
+  return cachedPerfCores;
+}
+
+/** Detect whether a GGUF filename/path belongs to a Mixture-of-Experts (MoE) architecture. */
+export function isLikelyMoEModel(modelPath: string): boolean {
+  const s = path.basename(modelPath || "").toLowerCase();
+  return /\b(a3b|a4b|a14b|a22b|8x7b|8x22b|moe|mixtral)\b|deepseek[-_.]?(v[234]|r1)|qwen[34][._-]?(30b|35b|235b)|gemma[-_.]?4[-_.]?26b|glm[-_.]?(4\.5|5)|llama[-_.]?4[-_.]?(scout|maverick)/i.test(s);
+}
+
 export interface BuildLlamaServerArgsOptions {
   modelPath: string;
   port: number;
@@ -311,15 +370,58 @@ export interface BuildLlamaServerArgsOptions {
   flashAttention?: boolean;
   kvCacheQuant?: LlamaKvCacheQuant;
   mmprojPath?: string | null;
+  speedPreset?: LocalSpeedPreset;
+  batchSize?: number;
+  ubatchSize?: number;
+  cacheReuse?: number;
+  threads?: number;
+  mlock?: boolean;
+  draftModelPath?: string | null;
+  draftMax?: number;
+  moeCpuExperts?: number;
   extraArgs?: string[];
 }
 
 /**
  * Pure CLI argument builder for `llama-server` supporting GPU offload (`-ngl`),
  * Flash Attention (`--flash-attn on`), KV-cache quantization (`-ctk`/`-ctv`),
- * multimodal vision (`--mmproj`), and Jinja tool calling (`--jinja`).
+ * fast prefill batching (`-b`/`-ub`), prompt KV-cache reuse (`--cache-reuse`),
+ * speculative decoding (`-md`), MoE CPU expert offload (`--n-cpu-moe`),
+ * P-core threading (`-t`), multimodal vision (`--mmproj`), and Jinja tool calling (`--jinja`).
  */
 export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[] {
+  const preset = opts.speedPreset;
+  const isMoE = isLikelyMoEModel(opts.modelPath);
+  const totalRamGb = Math.round(os.totalmem() / (1024 ** 3));
+
+  let flashAttention = opts.flashAttention;
+  let kvCacheQuant = opts.kvCacheQuant;
+  let batchSize = opts.batchSize;
+  let ubatchSize = opts.ubatchSize;
+  let cacheReuse = opts.cacheReuse;
+  let threads = opts.threads;
+  let mlock = opts.mlock;
+  let moeCpuExperts = opts.moeCpuExperts;
+  let contextSize = opts.contextSize ?? 8192;
+
+  if (preset && preset !== "safe") {
+    if (flashAttention === undefined) flashAttention = true;
+    if (kvCacheQuant === undefined) {
+      kvCacheQuant = preset === "long_context" ? "q4_0" : "q8_0";
+    }
+    if (batchSize === undefined) {
+      batchSize = preset === "max_speed" && totalRamGb >= 32 ? 4096 : 2048;
+    }
+    if (ubatchSize === undefined) {
+      ubatchSize = preset === "max_speed" && totalRamGb >= 32 ? 1024 : 512;
+    }
+    if (cacheReuse === undefined) cacheReuse = 256;
+    if (threads === undefined) threads = detectPerformanceCores();
+    if (preset === "max_speed" && mlock === undefined) mlock = true;
+    if (preset === "long_context" && opts.contextSize === undefined) contextSize = 32768;
+    if (preset === "moe_hybrid" && isMoE && moeCpuExperts === undefined) moeCpuExperts = 16;
+  }
+
   const gpuLayers = opts.gpuLayers ?? 99;
   const args: string[] = [
     "-m",
@@ -329,7 +431,7 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
     "--port",
     String(opts.port),
     "-c",
-    String(opts.contextSize ?? 8192),
+    String(contextSize),
     "-ngl",
     String(gpuLayers),
   ];
@@ -337,11 +439,32 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
   if (gpuLayers === 0) {
     args.push("--device", "none");
   }
-  if (opts.flashAttention) {
+  if (flashAttention) {
     args.push("--flash-attn", "on");
   }
-  if (opts.kvCacheQuant && opts.kvCacheQuant !== "f16") {
-    args.push("-ctk", opts.kvCacheQuant, "-ctv", opts.kvCacheQuant);
+  if (kvCacheQuant && kvCacheQuant !== "f16") {
+    args.push("-ctk", kvCacheQuant, "-ctv", kvCacheQuant);
+  }
+  if (batchSize && batchSize > 0) {
+    args.push("-b", String(batchSize));
+  }
+  if (ubatchSize && ubatchSize > 0) {
+    args.push("-ub", String(ubatchSize));
+  }
+  if (cacheReuse && cacheReuse > 0) {
+    args.push("--cache-reuse", String(cacheReuse));
+  }
+  if (threads && threads > 0) {
+    args.push("-t", String(threads));
+  }
+  if (mlock) {
+    args.push("--mlock");
+  }
+  if (moeCpuExperts && moeCpuExperts > 0) {
+    args.push("--n-cpu-moe", String(moeCpuExperts));
+  }
+  if (opts.draftModelPath && existsSync(opts.draftModelPath)) {
+    args.push("-md", opts.draftModelPath, "--draft-max", String(opts.draftMax ?? 8));
   }
   if (opts.mmprojPath) {
     args.push("--mmproj", opts.mmprojPath);
