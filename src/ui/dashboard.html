@@ -16942,106 +16942,136 @@ function renderModelDownloads() {
   }
 }
 
-window.cancelModelDownload = (id) => {
-  const j = activeModelDownloads.get(id);
-  if (j && j.abort) { try { j.abort.abort(); } catch {} }
+let modelDlPollTimer = null;
+const completedModelDownloadIds = new Set();
+
+async function pollModelDownloads() {
+  try {
+    const res = await fetch("/api/models/downloads").then(r => r.json());
+    if (!res || !res.ok || !Array.isArray(res.downloads)) return;
+    let newlyFinished = false;
+    activeModelDownloads.clear();
+    for (const d of res.downloads) {
+      const spd = d.bytesPerSec ? (" · " + (d.bytesPerSec / (1024 * 1024)).toFixed(1) + " MB/s") : "";
+      let stats = "Connecting…";
+      if (d.status === "active") {
+        stats = d.downloadedBytes > 0
+          ? (d.totalBytes
+              ? (fmtB(d.downloadedBytes) + " / " + fmtB(d.totalBytes) + " (" + Number(d.percent || 0).toFixed(1) + "%)" + spd)
+              : (fmtB(d.downloadedBytes) + spd))
+          : "Starting download…";
+      } else if (d.status === "done") {
+        stats = "✓ Saved (" + fmtB(d.downloadedBytes || d.totalBytes) + ")";
+        if (!completedModelDownloadIds.has(d.id)) {
+          completedModelDownloadIds.add(d.id);
+          newlyFinished = d.path || true;
+        }
+      } else if (d.status === "cancelled") {
+        stats = "Download cancelled";
+      } else if (d.status === "error") {
+        stats = "Error: " + (d.error || "Download failed");
+      }
+      activeModelDownloads.set(d.id, {
+        id: d.id,
+        key: d.key || d.filename,
+        title: d.filename,
+        stats,
+        pct: d.percent || 0,
+        status: d.status,
+        donePath: d.path || "",
+        abort: null,
+      });
+    }
+    renderModelDownloads();
+    const hasActive = res.downloads.some(d => d.status === "active");
+    if (hasActive) {
+      if (!modelDlPollTimer) modelDlPollTimer = setInterval(pollModelDownloads, 600);
+    } else if (modelDlPollTimer) {
+      clearInterval(modelDlPollTimer);
+      modelDlPollTimer = null;
+    }
+    if (newlyFinished) {
+      await loadModels();
+      if (typeof populateSecModelSelect === "function" && typeof newlyFinished === "string") {
+        populateSecModelSelect(newlyFinished);
+      }
+    }
+  } catch {}
+}
+
+window.cancelModelDownload = async (id) => {
+  await fetch("/api/models/download/cancel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  }).catch(() => {});
+  pollModelDownloads();
 };
-window.cancelAllModelDownloads = () => {
-  for (const j of activeModelDownloads.values()) {
-    if (j.status === "active" && j.abort) { try { j.abort.abort(); } catch {} }
-  }
+window.cancelAllModelDownloads = async () => {
+  await fetch("/api/models/download/cancel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ all: true }),
+  }).catch(() => {});
+  pollModelDownloads();
 };
-window.dismissModelDownload = (id) => {
+window.dismissModelDownload = async (id) => {
   activeModelDownloads.delete(id);
   renderModelDownloads();
+  await fetch("/api/models/download/clear", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  }).catch(() => {});
 };
-window.clearFinishedModelDownloads = () => {
+window.clearFinishedModelDownloads = async () => {
   for (const [id, j] of activeModelDownloads.entries()) {
     if (j.status !== "active") activeModelDownloads.delete(id);
   }
   renderModelDownloads();
+  await fetch("/api/models/download/clear", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  }).catch(() => {});
 };
 
 window.pullGguf = async (v, filenameHint) => {
-  const dedupKey = String(filenameHint || v || "").trim().toLowerCase();
-  for (const existing of activeModelDownloads.values()) {
-    if (existing.status === "active" && existing.key === dedupKey) {
+  const customDest = getModelDownloadDestDir();
+  try {
+    const res = await fetch("/api/models/download/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        presetOrUrl: v,
+        filename: filenameHint || undefined,
+        destDir: customDest || undefined,
+        connections: 8,
+      }),
+    }).then(r => r.json());
+    if (!res || !res.ok) {
+      const id = "dl_err_" + (++modelDlSeq);
+      activeModelDownloads.set(id, {
+        id, key: id, title: filenameHint || v,
+        stats: "Error: " + (res?.error || "Failed to start download"),
+        pct: 0, status: "error", donePath: "", abort: null,
+      });
       renderModelDownloads();
       return;
     }
-  }
-
-  const id = "dl_" + (++modelDlSeq);
-  const controller = new AbortController();
-  const job = {
-    id,
-    key: dedupKey,
-    title: filenameHint || v,
-    stats: "Connecting…",
-    pct: 0,
-    status: "active",
-    donePath: "",
-    abort: controller,
-  };
-  activeModelDownloads.set(id, job);
-  renderModelDownloads();
-
-  try {
-    const customDest = getModelDownloadDestDir();
-    const res = await fetch("/api/models/download", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ presetOrUrl: v, filename: filenameHint || undefined, destDir: customDest || undefined, connections: 8 }),
-      signal: controller.signal,
-    });
-    const r = res.body.getReader(), dec = new TextDecoder();
-    let buf = "";
-    while (true) {
-      const { value, done } = await r.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      const parts = buf.split("\n\n");
-      buf = parts.pop() || "";
-      for (const p of parts) {
-        if (!p.startsWith("data: ")) continue;
-        const ev = JSON.parse(p.slice(6));
-        if (ev.type === "start") {
-          job.title = ev.filename || job.title;
-          job.stats = "Starting download…";
-          job.pct = 0;
-          renderModelDownloads();
-        } else if (ev.type === "progress") {
-          const spd = ev.bytesPerSec ? (" · " + (ev.bytesPerSec / (1024 * 1024)).toFixed(1) + " MB/s") : "";
-          job.stats = ev.totalBytes
-            ? (fmtB(ev.downloadedBytes) + " / " + fmtB(ev.totalBytes) + " (" + ev.percent.toFixed(1) + "%)" + spd)
-            : (fmtB(ev.downloadedBytes) + spd);
-          job.pct = ev.percent || 0;
-          renderModelDownloads();
-        } else if (ev.type === "done") {
-          job.title = ev.filename || job.title;
-          job.stats = "✓ Saved (" + fmtB(ev.bytes) + ")";
-          job.pct = 100;
-          job.status = "done";
-          job.donePath = ev.path || "";
-          renderModelDownloads();
-          await loadModels();
-          if (typeof populateSecModelSelect === "function") populateSecModelSelect(ev.path || "");
-        } else if (ev.type === "error") {
-          job.stats = "Error: " + ev.error;
-          job.status = "error";
-          renderModelDownloads();
-        }
-      }
-    }
+    await pollModelDownloads();
+    if (!modelDlPollTimer) modelDlPollTimer = setInterval(pollModelDownloads, 600);
   } catch (err) {
-    const cancelled = err && err.name === "AbortError";
-    job.stats = cancelled ? "Download cancelled" : ("Error: " + String(err));
-    job.status = cancelled ? "cancelled" : "error";
+    const id = "dl_err_" + (++modelDlSeq);
+    activeModelDownloads.set(id, {
+      id, key: id, title: filenameHint || v,
+      stats: "Error: " + String(err),
+      pct: 0, status: "error", donePath: "", abort: null,
+    });
     renderModelDownloads();
-  } finally {
-    job.abort = null;
   }
 };
+pollModelDownloads();
 document.getElementById("customDlBtn").onclick = () => { const v = document.getElementById("customDlUrl").value.trim(); if (v) window.pullGguf(v); };
 
 /* Unified Models Hub: API Providers + Local Models + Hugging Face Hub */

@@ -898,6 +898,24 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const pendingApprovals = new Map<string, PendingApproval>();
   const sessionAllowRules = new Map<string, SessionAllowRule[]>();
   const activeRuns = new Map<string, AbortController>();
+  interface BackgroundModelDownload {
+    id: string;
+    key: string;
+    filename: string;
+    url: string;
+    destDir?: string;
+    status: "active" | "done" | "error" | "cancelled";
+    downloadedBytes: number;
+    totalBytes: number;
+    percent: number;
+    bytesPerSec: number;
+    path: string;
+    error: string;
+    startedAt: number;
+    abort: AbortController | null;
+  }
+  const backgroundModelDownloads = new Map<string, BackgroundModelDownload>();
+  let bgDownloadSeq = 0;
   const bgManager = new BackgroundProcessManager();
   const terminal = new InteractiveTerminal(workspaceDir);
   const browser = new BrowserController(workspaceDir);
@@ -5346,6 +5364,168 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             files: [],
             error: err instanceof Error ? err.message : String(err),
           });
+        }
+        return;
+      }
+
+      /* Non-blocking background model download manager (uses 0 persistent browser HTTP connections) */
+      if (req.method === "GET" && url.pathname === "/api/models/downloads") {
+        const downloads = Array.from(backgroundModelDownloads.values()).map((j) => ({
+          id: j.id,
+          key: j.key,
+          filename: j.filename,
+          destDir: j.destDir,
+          status: j.status,
+          downloadedBytes: j.downloadedBytes,
+          totalBytes: j.totalBytes,
+          percent: j.percent,
+          bytesPerSec: j.bytesPerSec,
+          path: j.path,
+          error: j.error,
+          startedAt: j.startedAt,
+        }));
+        sendJson(res, 200, { ok: true, downloads });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/download/cancel") {
+        const body = await readJsonBody<{ id?: string; all?: boolean }>(req);
+        if (body.all) {
+          for (const j of backgroundModelDownloads.values()) {
+            if (j.status === "active" && j.abort) {
+              j.status = "cancelled";
+              try { j.abort.abort(); } catch {}
+              j.abort = null;
+            }
+          }
+        } else if (body.id) {
+          const j = backgroundModelDownloads.get(body.id);
+          if (j && j.status === "active" && j.abort) {
+            j.status = "cancelled";
+            try { j.abort.abort(); } catch {}
+            j.abort = null;
+          }
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/download/clear") {
+        const body = await readJsonBody<{ id?: string }>(req);
+        if (body.id) {
+          const j = backgroundModelDownloads.get(body.id);
+          if (j && j.status !== "active") backgroundModelDownloads.delete(body.id);
+        } else {
+          for (const [id, j] of backgroundModelDownloads.entries()) {
+            if (j.status !== "active") backgroundModelDownloads.delete(id);
+          }
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/download/start") {
+        const body = await readJsonBody<{
+          presetOrUrl?: string;
+          repo?: string;
+          filePath?: string;
+          revision?: string;
+          filename?: string;
+          destDir?: string;
+          connections?: number;
+        }>(req);
+        try {
+          let hfToken = process.env.HF_TOKEN ?? "";
+          try {
+            const creds = await providerKeys.resolveCredentials("huggingface");
+            if (creds.apiKey) hfToken = creds.apiKey;
+          } catch {}
+          const rawTarget =
+            body.presetOrUrl?.trim() ||
+            (body.repo && body.filePath
+              ? `https://huggingface.co/${body.repo.trim()}/resolve/${encodeURIComponent(body.revision || "main")}/${body.filePath
+                  .split("/")
+                  .map(encodeURIComponent)
+                  .join("/")}`
+              : "");
+          const target = resolveCuratedOrUrl(rawTarget);
+          const customDest = body.destDir?.trim() ? path.resolve(expandHome(body.destDir.trim())) : undefined;
+          const filename = body.filename || target.filename;
+          const dedupKey = `${customDest || ""}|${filename}`.toLowerCase();
+
+          for (const existing of backgroundModelDownloads.values()) {
+            if (existing.status === "active" && existing.key === dedupKey) {
+              sendJson(res, 200, { ok: true, id: existing.id, filename: existing.filename, existing: true });
+              return;
+            }
+          }
+
+          const id = `mdl_${Date.now()}_${++bgDownloadSeq}`;
+          const controller = new AbortController();
+          const job: BackgroundModelDownload = {
+            id,
+            key: dedupKey,
+            filename,
+            url: target.url,
+            destDir: customDest,
+            status: "active",
+            downloadedBytes: 0,
+            totalBytes: 0,
+            percent: 0,
+            bytesPerSec: 0,
+            path: "",
+            error: "",
+            startedAt: Date.now(),
+            abort: controller,
+          };
+          backgroundModelDownloads.set(id, job);
+
+          const connections = Number.isFinite(body.connections) ? Number(body.connections) : 8;
+          // Run completely detached in background so HTTP response returns in <5ms
+          void (async () => {
+            try {
+              const done = await downloadGgufModel({
+                url: target.url,
+                filename,
+                destDir: customDest,
+                connections,
+                hfToken: hfToken || undefined,
+                signal: controller.signal,
+                onProgress: (p) => {
+                  job.filename = p.filename || job.filename;
+                  job.downloadedBytes = p.downloadedBytes;
+                  job.totalBytes = p.totalBytes;
+                  job.percent = p.percent;
+                  job.bytesPerSec = p.bytesPerSec;
+                },
+              });
+              if (customDest) {
+                try {
+                  const saved = await loadLocalModelPaths();
+                  if (!saved.folders.includes(customDest)) {
+                    saved.folders.push(customDest);
+                    await saveLocalModelPaths(saved);
+                  }
+                } catch {}
+              }
+              job.filename = done.filename;
+              job.path = done.path;
+              job.downloadedBytes = done.bytes;
+              job.totalBytes = job.totalBytes || done.bytes;
+              job.percent = 100;
+              job.status = "done";
+            } catch (err) {
+              const aborted = controller.signal.aborted || (err instanceof Error && err.name === "AbortError");
+              job.status = aborted ? "cancelled" : "error";
+              job.error = aborted ? "Download cancelled" : (err instanceof Error ? err.message : String(err));
+            } finally {
+              job.abort = null;
+            }
+          })();
+
+          sendJson(res, 200, { ok: true, id, filename, destDir: customDest });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
         }
         return;
       }
