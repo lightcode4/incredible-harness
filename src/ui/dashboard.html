@@ -267,16 +267,17 @@
     position: relative;
     height: 36px;
     min-width: 132px;
+    flex: 0 1 200px;
+    min-width: 96px;
     max-width: 210px;
-    padding: 0 12px 0 13px;
+    padding: 0 10px 0 12px;
     border-radius: 11px 11px 0 0;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     font-size: 12.5px;
     color: var(--text-2);
     cursor: pointer;
-    flex-shrink: 0;
     transition: background 0.14s, color 0.14s;
   }
   .thread-tab:hover:not(.active) { background: rgba(255, 255, 255, 0.04); color: var(--text); }
@@ -304,10 +305,11 @@
     right: -12px;
     background: radial-gradient(circle at 100% 0, transparent 12px, var(--bg) 12.5px);
   }
-  .tab-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tab-close {
     width: 18px;
     height: 18px;
+    flex-shrink: 0;
     border-radius: 5px;
     border: none;
     background: transparent;
@@ -2271,6 +2273,66 @@
     white-space: nowrap;
     min-width: 0;
     flex: 1;
+  }
+
+  /* ── User Chat Bubble Image Thumbnails & File Pills ── */
+  .user-att-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+    align-items: flex-end;
+  }
+  .user-att-img {
+    max-width: 240px;
+    max-height: 170px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    object-fit: cover;
+    cursor: zoom-in;
+    display: block;
+    background: var(--bg);
+    transition: transform .15s ease, border-color .15s ease;
+  }
+  .user-att-img:hover {
+    transform: scale(1.015);
+    border-color: var(--accent);
+  }
+  .user-att-file {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-2);
+    max-width: 260px;
+  }
+  .user-att-file span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .user-img-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    background: rgba(0, 0, 0, .82);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    cursor: zoom-out;
+  }
+  .user-img-lightbox img {
+    max-width: 92vw;
+    max-height: 90vh;
+    border-radius: 12px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .65);
   }
   .dl-job-row {
     padding: 9px 11px;
@@ -9643,7 +9705,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           </div>
           <span id="iwScanSummary" style="font-size:11px;color:var(--text-3)">Scanning registries…</span>
         </div>
-        <div id="iwProjectsList" style="display:flex;flex-direction:column;gap:7px;overflow-y:auto;max-height:360px;padding-right:2px"></div>
+        <div id="iwProjectsList" style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;overscroll-behavior:contain;flex:1;min-height:180px;max-height:54vh;padding:2px 4px 2px 0"></div>
         <details id="iwMissingWrap" style="display:none;border:1px solid var(--border);border-radius:10px;padding:8px 12px;background:var(--surface)">
           <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--amber);user-select:none">
             <span id="iwMissingTitle">Missing or Moved Folders (0)</span>
@@ -14143,6 +14205,38 @@ function renderActiveThread() {
     tab.messages.forEach((m, idx) => {
       if (m.role === "user") {
         const d = document.createElement("div"); d.className = "turn user";
+        if (Array.isArray(m.attachments) && m.attachments.length) {
+          const strip = document.createElement("div");
+          strip.className = "user-att-strip";
+          for (const a of m.attachments) {
+            const isImg = (a.kind === "image" || String(a.mimeType || "").startsWith("image/")) && a.dataBase64;
+            if (isImg) {
+              const img = document.createElement("img");
+              img.className = "user-att-img";
+              img.src = "data:" + (a.mimeType || "image/png") + ";base64," + a.dataBase64;
+              img.alt = a.name || "Attached image";
+              img.title = (a.name || "Image") + " — click to zoom";
+              img.onclick = () => {
+                const lb = document.createElement("div");
+                lb.className = "user-img-lightbox";
+                const big = document.createElement("img");
+                big.src = img.src;
+                big.alt = img.alt;
+                lb.appendChild(big);
+                lb.onclick = () => lb.remove();
+                document.body.appendChild(lb);
+              };
+              strip.appendChild(img);
+            } else {
+              const chip = document.createElement("span");
+              chip.className = "user-att-file";
+              const tag = a.kind === "folder" ? "FOLDER" : ((a.name || "").split(".").pop() || a.kind || "FILE").slice(0, 6).toUpperCase();
+              chip.innerHTML = '<span class="tag" style="font-size:9.5px">' + esc(tag) + '</span><span>' + esc(a.name || "attachment") + '</span>';
+              strip.appendChild(chip);
+            }
+          }
+          d.appendChild(strip);
+        }
         const prose = document.createElement("div"); prose.className = "prose"; prose.textContent = m.content;
         const acts = document.createElement("div"); acts.className = "turn-actions";
 
@@ -15820,11 +15914,19 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     tab.title = prompt.slice(0, 28);
     renderTabs();
   }
+  const atts = state.attachments.slice();
+  state.attachments = [];
+  renderAttachments();
   const myStreamToken = Symbol("stream");
   const streamCtrl = new AbortController();
   tab._streamToken = myStreamToken;
   tab.abortController = streamCtrl;
-  tab.messages.push({ role: "user", content: prompt, ts: Date.now() });
+  tab.messages.push({
+    role: "user",
+    content: prompt,
+    attachments: atts.length ? atts : undefined,
+    ts: Date.now(),
+  });
   tab.streaming = true;
   state.sessionStates[tab.id] = "running";
   loadSavedHistory();
@@ -15839,9 +15941,6 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
   const effort = document.getElementById("effortSelect").value || "max";
   const responseStyle = document.getElementById("responseStyleSelect")?.value || "normal";
   const capVal = Number(document.getElementById("spendCapInput").value);
-  const atts = state.attachments.slice();
-  state.attachments = [];
-  renderAttachments();
 
   const realInner = document.getElementById("chatInner");
   const sc = document.getElementById("chatScroll");
@@ -26109,20 +26208,20 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
       const gitInfo = p.hasGit
         ? '<span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);white-space:nowrap;flex-shrink:0">' + esc(p.gitBranch || "main") + (p.gitDirtyCount ? (' · <span style="color:var(--amber)">' + p.gitDirtyCount + ' modified</span>') : '') + '</span>'
         : '';
-      return '<div class="st-group" style="padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:12px">' +
-        '<div style="min-width:0;flex:1">' +
-          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-            '<strong style="font-size:13.5px;color:var(--text)">' + esc(p.name) + '</strong>' +
-            srcBadges + ruleMarkers +
+      return '<div class="st-group" style="flex-shrink:0;padding:11px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--surface);border-radius:11px;border:1px solid var(--border);transition:border-color .15s ease">' +
+        '<div style="min-width:0;flex:1 1 280px;overflow:hidden">' +
+          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;line-height:1.35">' +
+            '<strong style="font-size:13.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px">' + esc(p.name) + '</strong>' +
+            '<span style="display:inline-flex;gap:4px;flex-wrap:wrap">' + srcBadges + ruleMarkers + '</span>' +
           '</div>' +
-          '<div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.path) + '</div>' +
-          '<div style="display:flex;align-items:center;gap:10px;margin-top:4px;font-size:11px;color:var(--text-3);min-width:0">' +
+          '<div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.path) + '</div>' +
+          '<div style="display:flex;align-items:center;gap:8px;margin-top:4px;font-size:11px;color:var(--text-3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
             gitInfo +
             '<span style="white-space:nowrap;flex-shrink:0">' + esc(fmtRelTime(p.lastActivityAt)) + '</span>' +
             (p.lastCommitSubject ? '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">· ' + esc(p.lastCommitSubject) + '</span>' : '') +
           '</div>' +
         '</div>' +
-        '<button type="button" class="btn primary" style="padding:5px 12px;font-size:11.5px;flex-shrink:0" onclick="window.inspectImportFolder(' + jarg(p.path) + ')">Inspect &amp; Import →</button>' +
+        '<button type="button" class="btn primary" style="padding:6px 13px;font-size:11.5px;flex-shrink:0;white-space:nowrap" onclick="window.inspectImportFolder(' + jarg(p.path) + ')">Inspect &amp; Import →</button>' +
       '</div>';
     }).join("") || '<div style="padding:18px;text-align:center;color:var(--text-3);font-size:12.5px">No matching projects found. Click <strong>Browse Folder…</strong> to import any directory.</div>';
 
