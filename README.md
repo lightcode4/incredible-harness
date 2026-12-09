@@ -1,124 +1,82 @@
-# my-harness
+<div align="center">
+  <img src="assets/lightcode4-logo.png" alt="LightCode⁴" width="112" height="112" />
 
-A modular, zero-dependency TypeScript **AI Agent Harness**, **LLM Evaluation Harness**, and **Software Testing Harness** — usable as a CLI, an embeddable SDK, or a clean reference architecture to hack on.
+  <h1>LightCode⁴</h1>
 
-Runs natively on **Bun** (`>=1.1`) and **Node.js** (`>=22.18` native TypeScript), with first-class support for both **cloud APIs** and **locally downloaded models**.
+  <p><strong>Local-first AI Coding Harness, Multi-Model Hub &amp; Security Workbench — Cloud + Offline GGUF in one standalone desktop app &amp; CLI</strong></p>
+
+  <p>
+    <a href="https://github.com/lightcode4/incredible-harness/releases">
+      <img src="https://img.shields.io/github/v/release/lightcode4/incredible-harness?include_prereleases&style=flat-square&color=e09145&label=release" alt="Release" />
+    </a>
+    <a href="https://lightcode4.github.io/incredible-harness/">
+      <img src="https://img.shields.io/badge/website-live-34d399?style=flat-square" alt="Website" />
+    </a>
+    <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-a78bfa?style=flat-square" alt="Platforms" />
+    <img src="https://img.shields.io/badge/runtime-Bun%20%7C%20Node%2022%2B-38bdf8?style=flat-square" alt="Runtime" />
+    <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="License" />
+  </p>
+</div>
+
+---
+
+## Why LightCode⁴?
+
+Most AI coding tools lock you into a single cloud vendor, choke on large local models, or scatter your security, eval, and media workflows across ten different apps. **LightCode⁴** pairs a **dual-runtime TypeScript agent engine** (`Bun` + `Node.js` + standalone compiled binary) with a **calm, standalone Electron desktop UI** that works seamlessly with **every major cloud API** and **offline local models** (`GGUF`, `llama.cpp`, `Ollama`, `LM Studio`, `vLLM`, `MLX`).
+
+## Key Features
+
+- **Unified Cloud & Local Model Hub**: Connect Anthropic, OpenAI, OpenRouter, Google Gemini, DeepSeek, Groq, xAI, Mistral, Together, Fireworks, or any custom OpenAI-compatible endpoint alongside local GGUF / Ollama / LM Studio / MLX models — with instant **Green (Native Vision)** & **Purple (Text-only)** color indicators and a 1-click **Vision only** filter.
+- **8× Parallel Resumable Model Downloader & Orbital Ring**: Download multiple Hugging Face GGUF models simultaneously with **8× parallel HTTP Range connections**, **byte-exact Pause & Resume** that survives app restarts, custom save folders (internal or external drives), and a sleek top-bar **Orbital Progress Ring** + **Downloads Drawer** (`All · Active · Paused · Downloaded`).
+- **Autonomous Coding Agent & Plan Canvas**: Multi-step coding loop with auto-checkpoints & 1-click undo, parallel read-only tools, git worktree isolation, visual point-and-annotate **Plan Canvas**, compact scrollable queued-messages tray with **Send all ↑**, and **Multi-Agent Swarm** orchestration.
+- **Universal All-File & Whole-Folder Attachments**: Drag-and-drop, paste, or pick *any* file extension (`.py`, code, PDFs, Office docs, archives, audio/video, binaries, images) or entire folders directly into chat — with inline zoomable image thumbnails and automatic `.harness/uploads/` staging.
+- **Built-In Cyber Security Workbench & BugHunter Engine**: Fail-closed Scope Gate, 7-Question Triage Gate, `$0` Workspace Defensive Review Map, 24-class OWASP/CWE taxonomy, live `GET/POST /api/security/scan`, 23-module Python `lightcode4/` security engine, JWT analyzer, Environment Plane, and Local REA.
+- **Built-In Media, Browser & Zero-Key Image Generation**: Bundled `ffmpeg`/`ffprobe`, headless Playwright browser automation, interactive HTML/SVG/Mermaid/KaTeX/OpenUI artifacts, and out-of-the-box `generate_image` (Auto cascade: OpenAI → Gemini → Hugging Face FLUX → Replicate → fal.ai → free zero-key Pollinations FLUX).
+- **Eval Runner & Multi-Model Benchmark Matrix**: Run multi-trial workspace evals, grade side effects, compare models side-by-side, and export HTML benchmark reports.
+
+---
+
+## Download
+
+Grab the latest standalone desktop installer from **[GitHub Releases](https://github.com/lightcode4/incredible-harness/releases)** or the **[LightCode⁴ Landing Page](https://lightcode4.github.io/incredible-harness/)**:
+
+| Platform | Distribution / Architecture | Package |
+|---|---|---|
+| **macOS** | Apple Silicon (`arm64`) | `LightCode4-*-arm64-electron.dmg` |
+| **Windows** | Windows 10 / 11 (`x64`) | `LightCode4-Setup-*-x64.exe` |
+| **Linux** | Universal (any distro, `x64`) | `LightCode4-*-x86_64.AppImage` |
+| **Linux** | Debian / Ubuntu / Kali / Mint / Pop!_OS | `LightCode4-*-amd64.deb` |
+| **Linux** | Fedora / RHEL / Rocky / openSUSE | `LightCode4-*-x86_64.rpm` |
+| **Linux** | Arch / Manjaro / EndeavourOS | `LightCode4-*-x64.pacman` |
+| **Linux** | Portable (Gentoo / NixOS / Alpine) | `LightCode4-*-x64.tar.gz` |
+
+---
+
+## Quick Start (CLI / From Source)
+
+```bash
+git clone https://github.com/lightcode4/incredible-harness.git
+cd incredible-harness
+bun install
+
+# Launch the full Mission Control web UI
+bun run ui
+
+# Interactive terminal chat
+bun run chat
+
+# Run the full test suite (Bun & Node.js 22+)
+bun run test
+```
 
 ## Architecture
 
-```text
-src/
-├── index.ts                 # Unified SDK exports
-├── cli.ts                   # CLI: demo, models, chat, run, eval, test
-├── agent/                   # 1. AI Agent Harness
-│   ├── harness.ts           # Core AgentHarness loop (run + stream, hooks, budgets)
-│   ├── types.ts             # Messages, ToolDefinitions, Events, Providers
-│   ├── context.ts           # Token estimation & 2-stage context compaction
-│   ├── permissions.ts       # Rule-based allow / deny / ask approval engine
-│   ├── session.ts           # Append-only JSONL persistence (resume + fork)
-│   ├── subagent.ts          # Scoped child agent delegation with depth limits
-│   ├── mcp.ts               # Lightweight JSON-RPC 2.0 stdio MCP client
-│   ├── tools/
-│   │   ├── registry.ts      # JSON Schema validation, timeouts, error capture
-│   │   └── builtins.ts      # Sandboxed read/write/edit/list/grep/shell tools
-│   └── providers/
-│       ├── local.ts         # Ollama, LM Studio, llama.cpp, MLX, vLLM, direct .gguf, discovery, XML tool fallback
-│       ├── openai.ts        # OpenAI-compatible Chat Completions (streaming + tools)
-│       ├── anthropic.ts     # Anthropic Messages API
-│       ├── gemini.ts        # Google Gemini API
-│       └── mock.ts          # Scriptable deterministic mock provider
-├── eval/                    # 2. LLM Evaluation & Benchmark Harness
-│   ├── runner.ts            # Concurrent EvalRunner, pass@k trials, isolated temp workspaces, baseline diffs
-│   └── graders.ts           # exactMatch, contains, regex, usedTool, fileExists, fileContains, maxTurns, llmJudge
-└── testing/                 # 3. Software Testing Harness
-    └── harness.ts           # describe/test/hooks, expect(), createSpy(), withTempWorkspace()
-```
+- `src/agent/` — Core agent loop, tools, checkpoints, Plan Canvas, BugHunter, swarm coordinator, and cloud/local providers (`downloader.ts`, `openai.ts`, `anthropic.ts`, `local.ts`, `llama-runtime.ts`).
+- `src/ui/` — Embedded HTTP/SSE Mission Control server (`server.ts`, `security-api.ts`) and standalone dashboard (`dashboard.html`).
+- `desktop/` — Standalone Electron desktop shell and cross-platform packaging (`macOS`, `Windows`, `Linux`).
+- `lightcode4/` — 23-module Python async security analysis & scanning framework.
+- `tests/` — Dual-runtime TypeScript test suite (`177+` tests) and Python `pytest` suite.
 
-## Quick Start
+## License
 
-```bash
-# 1. Run the offline end-to-end demo (agent + auto-checkpoints + diff + subagent + eval + benchmark matrix)
-bun run demo
-
-# 2. Launch the built-in local Web Dashboard (chat, live tool trace, local models, sessions, evals)
-bun run ui
-
-# 3. Create a starter harness.config.json in your workspace (permissions, MCP servers, local model defaults)
-bun run init
-
-# 4. Run the multi-model benchmark matrix (optionally export an HTML report)
-bun run benchmark
-bun run src/cli.ts benchmark --html benchmark-report.html
-
-# 5. Run the full test suite (works on both Bun and Node!)
-bun run test
-node tests/run.ts
-
-# 6. Discover locally downloaded models & running local inference servers
-bun run models
-```
-
-## Using Local Downloaded Models
-
-`my-harness` supports local models out of the box in 3 ways:
-
-### 1. Discover what you already have downloaded
-```bash
-bun run src/cli.ts models
-# Optionally scan a custom folder of .gguf files:
-bun run src/cli.ts models --models-dir ~/Downloads
-```
-
-### 2. Run against a local server (Ollama, LM Studio, llama.cpp, MLX, vLLM)
-```bash
-# Ollama (native /api/chat with streaming & tool calling)
-bun run src/cli.ts chat --provider ollama --model qwen2.5-coder:7b
-
-# LM Studio (default http://127.0.0.1:1234/v1)
-bun run src/cli.ts chat --provider lmstudio --model local-model
-
-# Apple Silicon MLX (mlx_lm.server on :8080) or llama-server
-bun run src/cli.ts chat --provider mlx --model mlx-community/Qwen2.5-Coder-7B-Instruct-4bit
-
-# Add --prompt-tools for older/smaller local models without native function calling:
-bun run src/cli.ts chat --provider ollama --model llama3.2:3b --prompt-tools
-```
-
-### 3. Run a downloaded `.gguf` file directly (auto-managed `llama-server`)
-```bash
-bun run src/cli.ts chat --model-path ~/models/qwen2.5-coder-7b-q4_k_m.gguf
-```
-`LocalGgufProvider` spawns `llama-server` on an ephemeral localhost port, waits for `/health`, streams completions & tool calls, and cleanly shuts down the process on exit.
-
-## Using Cloud Models
-
-```bash
-# OpenAI / Anthropic / Gemini (auto-detected from env vars or explicit --provider)
-ANTHROPIC_API_KEY=... bun run src/cli.ts chat
-OPENAI_API_KEY=...    bun run src/cli.ts run "Summarize README.md"
-GEMINI_API_KEY=...    bun run src/cli.ts run "List all TypeScript files"
-```
-
-## SDK Usage
-
-```ts
-import {
-  AgentHarness,
-  LocalProviders,
-  PermissionPresets,
-  ToolRegistry,
-  createBuiltinTools,
-} from "./src/index.ts";
-
-const harness = new AgentHarness({
-  provider: LocalProviders.ollama({ defaultModel: "qwen2.5-coder:7b" }),
-  workspaceDir: process.cwd(),
-  tools: new ToolRegistry().registerAll(createBuiltinTools()),
-  permissions: PermissionPresets.readOnly(),
-});
-
-const result = await harness.run("Find any TODO comments in src/");
-console.log(result.output);
-```
-
-See [examples/custom-agent.ts](examples/custom-agent.ts), [examples/local-model.ts](examples/local-model.ts), and [examples/eval-suite.ts](examples/eval-suite.ts) for runnable examples.
+MIT © [LightCode4](https://github.com/lightcode4)

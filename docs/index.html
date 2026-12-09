@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LightCode⁴ — Local-First AI Coding Harness &amp; Security Workbench</title>
+  <meta name="description" content="Local-first AI coding agent, unified cloud & offline GGUF model hub, 8x parallel resumable downloader, Plan Canvas, and built-in security workbench for macOS, Windows, and Linux." />
+  <link rel="icon" type="image/png" href="./lightcode4-logo.png" />
+  <style>
+    :root {
+      --bg: #12100e;
+      --bg-2: #191613;
+      --surface: #1e1a16;
+      --surface-2: #26211c;
+      --border: #312b25;
+      --text: #f5efe7;
+      --text-2: #b9afa3;
+      --text-3: #847a6f;
+      --accent: #e09145;
+      --accent-soft: rgba(224, 145, 69, .14);
+      --green: #34d399;
+      --purple: #a78bfa;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background:
+        radial-gradient(900px 460px at 50% -10%, rgba(224, 145, 69, .14), transparent 65%),
+        radial-gradient(600px 380px at 85% 15%, rgba(167, 139, 250, .08), transparent 65%),
+        radial-gradient(600px 380px at 15% 20%, rgba(52, 211, 153, .06), transparent 65%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+
+    /* Nav */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(14px);
+      background: rgba(18, 16, 14, .78);
+      border-bottom: 1px solid rgba(255, 255, 255, .06);
+    }
+    .nav-in {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -.02em;
+    }
+    .brand img { width: 28px; height: 28px; border-radius: 7px; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 13.5px;
+      color: var(--text-2);
+    }
+    .nav-links a:hover { color: var(--text); }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform .14s ease, border-color .15s ease, background .15s ease, box-shadow .15s ease;
+    }
+    .btn:hover { border-color: rgba(224, 145, 69, .55); background: var(--surface-2); transform: translateY(-1px); }
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #16120e;
+      box-shadow: 0 6px 24px rgba(224, 145, 69, .28);
+    }
+    .btn.primary:hover { background: #eaa159; border-color: #eaa159; box-shadow: 0 8px 30px rgba(224, 145, 69, .38); }
+
+    /* Hero */
+    .hero {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 78px 24px 56px;
+      text-align: center;
+    }
+    .hero-logo {
+      width: 88px;
+      height: 88px;
+      border-radius: 22px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .08);
+      margin-bottom: 22px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 13px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(224, 145, 69, .35);
+      color: var(--accent);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 20px;
+    }
+    .pill-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px rgba(52, 211, 153, .7);
+    }
+    .hero h1 {
+      font-size: clamp(36px, 6vw, 60px);
+      font-weight: 800;
+      letter-spacing: -.035em;
+      line-height: 1.08;
+      margin-bottom: 18px;
+    }
+    .hero h1 span {
+      background: linear-gradient(120deg, #f5efe7 10%, #e09145 65%, #a78bfa 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero p {
+      max-width: 680px;
+      margin: 0 auto 30px;
+      font-size: clamp(15.5px, 2vw, 18.5px);
+      color: var(--text-2);
+    }
+    .hero-ctas {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 26px;
+    }
+    .hero-ctas .btn { padding: 12px 22px; font-size: 14.5px; }
+    .hero-meta {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-3);
+    }
+    .hero-meta span { display: inline-flex; align-items: center; gap: 6px; }
+    .dot-g { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 6px rgba(52, 211, 153, .6); }
+    .dot-p { width: 7px; height: 7px; border-radius: 50%; background: var(--purple); box-shadow: 0 0 6px rgba(167, 139, 250, .5); }
+
+    /* Sections */
+    .sec {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 54px 24px;
+    }
+    .sec-head {
+      text-align: center;
+      max-width: 660px;
+      margin: 0 auto 36px;
+    }
+    .sec-head h2 {
+      font-size: clamp(24px, 3.6vw, 34px);
+      font-weight: 750;
+      letter-spacing: -.025em;
+      margin-bottom: 10px;
+    }
+    .sec-head p { color: var(--text-2); font-size: 15px; }
+
+    /* Features Grid */
+    .feat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      transition: border-color .18s ease, transform .18s ease;
+    }
+    .card:hover { border-color: rgba(224, 145, 69, .45); transform: translateY(-2px); }
+    .card-ico {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      margin-bottom: 14px;
+      font-size: 18px;
+    }
+    .card-ico.g { background: rgba(52, 211, 153, .13); color: var(--green); }
+    .card-ico.p { background: rgba(167, 139, 250, .13); color: var(--purple); }
+    .card h3 { font-size: 16.5px; font-weight: 700; margin-bottom: 7px; letter-spacing: -.01em; }
+    .card p { font-size: 13.5px; color: var(--text-2); line-height: 1.58; }
+
+    /* Downloads */
+    .dl-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+    }
+    .dl-tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+    }
+    .dl-tab {
+      padding: 7px 15px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-2);
+      color: var(--text-2);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .14s ease;
+    }
+    .dl-tab:hover { color: var(--text); border-color: rgba(224, 145, 69, .5); }
+    .dl-tab.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    .dl-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 12px;
+    }
+    .dl-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      transition: border-color .15s ease;
+    }
+    .dl-item:hover { border-color: rgba(224, 145, 69, .5); }
+    .dl-item-name { font-weight: 650; font-size: 14px; }
+    .dl-item-meta { font-family: var(--mono); font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+
+    /* CLI Quickstart */
+    .code-box {
+      background: #0d0b09;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      font-family: var(--mono);
+      font-size: 13px;
+      color: #e7ded3;
+      overflow-x: auto;
+      line-height: 1.75;
+    }
+    .code-box .c { color: var(--text-3); }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 24px;
+      text-align: center;
+      color: var(--text-3);
+      font-size: 13px;
+    }
+    footer a { color: var(--text-2); }
+    footer a:hover { color: var(--accent); }
+    @media (max-width: 680px) {
+      .nav-links { display: none; }
+      .hero { padding-top: 52px; }
+    }
+  </style>
+</head>
+<body>
+  <nav class="nav">
+    <div class="nav-in">
+      <a href="#" class="brand">
+        <img src="./lightcode4-logo.png" alt="LightCode⁴" />
+        <span>LightCode⁴</span>
+      </a>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#download">Download</a>
+        <a href="#cli">CLI</a>
+        <a href="https://github.com/lightcode4/incredible-harness" target="_blank" rel="noopener">GitHub</a>
+      </div>
+      <a class="btn primary" id="navDlBtn" href="#download">Download</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <img class="hero-logo" src="./lightcode4-logo.png" alt="LightCode⁴ App Icon" />
+    <div>
+      <span class="pill">
+        <span class="pill-dot"></span>
+        <span id="releaseBadge">Loading latest release…</span>
+      </span>
+    </div>
+    <h1><span>Local-First AI Coding Harness</span> &amp; Security Workbench</h1>
+    <p>
+      Run every cloud API and offline GGUF model in one calm, standalone desktop app.
+      8× parallel resumable model downloads, visual Plan Canvas, universal file &amp; folder attachments,
+      and a full security analysis suite.
+    </p>
+    <div class="hero-ctas">
+      <a class="btn primary" id="heroPrimaryDl" href="https://github.com/lightcode4/incredible-harness/releases">
+        Download Latest
+      </a>
+      <a class="btn" href="https://github.com/lightcode4/incredible-harness" target="_blank" rel="noopener">
+        View on GitHub ↗
+      </a>
+    </div>
+    <div class="hero-meta">
+      <span><i class="dot-g"></i> Native Vision Indicators</span>
+      <span><i class="dot-p"></i> Text-Only Identification</span>
+      <span>macOS · Windows · All Linux Distros</span>
+      <span>MIT License</span>
+    </div>
+  </header>
+
+  <section class="sec" id="features">
+    <div class="sec-head">
+      <h2>Built like a precision instrument</h2>
+      <p>Zero vendor lock-in, zero browser clutter, full offline capability when you need it.</p>
+    </div>
+    <div class="feat-grid">
+      <div class="card">
+        <div class="card-ico g">👁</div>
+        <h3>Unified Cloud + Offline Model Hub</h3>
+        <p>Connect Claude, OpenAI, Gemini, DeepSeek, OpenRouter, Groq, xAI, and Mistral alongside local GGUF, llama.cpp, Ollama, LM Studio, and MLX — with instant Green (Vision) &amp; Purple (Text-only) indicators.</p>
+      </div>
+      <div class="card">
+        <div class="card-ico">↓</div>
+        <h3>8× Parallel Resumable Downloader</h3>
+        <p>Download multiple Hugging Face GGUF models simultaneously with 8× parallel HTTP Range streams, byte-exact Pause &amp; Resume that survives restarts, custom save folders, and a top-bar Orbital Progress Ring.</p>
+      </div>
+      <div class="card">
+        <div class="card-ico p">✦</div>
+        <h3>Autonomous Agent &amp; Plan Canvas</h3>
+        <p>Multi-step coding loop with auto-checkpoints &amp; undo, parallel tools, git worktrees, Multi-Agent Swarm, compact scrollable message queue with Send all, and visual point-and-annotate Plan Canvas.</p>
+      </div>
+      <div class="card">
+        <div class="card-ico">📎</div>
+        <h3>Universal Files &amp; Whole Folders</h3>
+        <p>Drag-and-drop, paste, or pick any file extension (.py, code, PDFs, Office, archives, audio/video, binaries, images) or entire directory trees directly into chat with inline zoomable image previews.</p>
+      </div>
+      <div class="card">
+        <div class="card-ico g">🛡</div>
+        <h3>Cyber Security &amp; BugHunter Suite</h3>
+        <p>Fail-closed Scope Gate, 7-Question Triage Gate, $0 Workspace Review Map, 24-class OWASP/CWE taxonomy, live REST Security Scan API, 23-module Python security framework, JWT analyzer, and Local REA.</p>
+      </div>
+      <div class="card">
+        <div class="card-ico p">🎨</div>
+        <h3>Built-In Media &amp; Zero-Key Images</h3>
+        <p>Bundled ffmpeg/ffprobe, Playwright browser automation, interactive HTML/SVG/Mermaid/KaTeX/OpenUI artifacts, and out-of-the-box image generation (OpenAI, Gemini, HF FLUX, or free zero-key Pollinations).</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="download">
+    <div class="sec-head">
+      <h2>Download LightCode⁴</h2>
+      <p>Standalone native installers with bundled engine — no Node or Bun required.</p>
+    </div>
+    <div class="dl-box">
+      <div class="dl-tabs" id="dlTabs">
+        <button class="dl-tab active" data-os="all">All Platforms</button>
+        <button class="dl-tab" data-os="mac">macOS</button>
+        <button class="dl-tab" data-os="win">Windows</button>
+        <button class="dl-tab" data-os="linux">Linux (All Distros)</button>
+      </div>
+      <div class="dl-list" id="dlList"></div>
+    </div>
+  </section>
+
+  <section class="sec" id="cli">
+    <div class="sec-head">
+      <h2>Or run from source / CLI</h2>
+      <p>Dual-runtime TypeScript engine running natively on Bun 1.1+ and Node.js 22+.</p>
+    </div>
+    <pre class="code-box"><span class="c"># Clone &amp; install</span>
+git clone https://github.com/lightcode4/incredible-harness.git
+cd incredible-harness &amp;&amp; bun install
+
+<span class="c"># Launch Mission Control UI</span>
+bun run ui
+
+<span class="c"># Or interactive terminal chat</span>
+bun run chat</pre>
+  </section>
+
+  <footer>
+    Built by <a href="https://github.com/lightcode4" target="_blank" rel="noopener">LightCode4</a> ·
+    <a href="https://github.com/lightcode4/incredible-harness" target="_blank" rel="noopener">Source</a> ·
+    <a href="https://github.com/lightcode4/incredible-harness/releases" target="_blank" rel="noopener">Releases</a> ·
+    MIT License
+  </footer>
+
+  <script>
+    const REPO = "lightcode4/incredible-harness";
+    const FALLBACK_URL = `https://github.com/${REPO}/releases`;
+    let allAssets = [];
+    let currentFilter = "all";
+
+    function detectOS() {
+      const ua = navigator.userAgent.toLowerCase();
+      if (ua.includes("mac")) return "mac";
+      if (ua.includes("win")) return "win";
+      if (ua.includes("linux")) return "linux";
+      return "all";
+    }
+
+    function classifyAsset(a) {
+      const n = a.name.toLowerCase();
+      if (n.endsWith(".dmg")) return { os: "mac", label: "macOS (Apple Silicon)", sub: ".dmg · arm64" };
+      if (n.endsWith(".exe")) return { os: "win", label: "Windows 10 / 11", sub: ".exe · x64 NSIS Installer" };
+      if (n.endsWith(".appimage")) return { os: "linux", label: "Linux Universal", sub: ".AppImage · x86_64" };
+      if (n.endsWith(".deb")) return { os: "linux", label: "Debian / Ubuntu / Kali / Mint", sub: ".deb · amd64" };
+      if (n.endsWith(".rpm")) return { os: "linux", label: "Fedora / RHEL / Rocky / openSUSE", sub: ".rpm · x86_64" };
+      if (n.endsWith(".pacman")) return { os: "linux", label: "Arch / Manjaro / EndeavourOS", sub: ".pacman · x64" };
+      if (n.endsWith(".tar.gz")) return { os: "linux", label: "Linux Portable (Gentoo / NixOS / Alpine)", sub: ".tar.gz · x64" };
+      return null;
+    }
+
+    function fmtMB(bytes) {
+      return bytes ? (bytes / (1024 * 1024)).toFixed(0) + " MB" : "";
+    }
+
+    function renderDownloads() {
+      const el = document.getElementById("dlList");
+      const list = allAssets.filter(x => currentFilter === "all" || x.meta.os === currentFilter);
+      if (!list.length) {
+        el.innerHTML = `<div class="dl-item"><div><div class="dl-item-name">GitHub Releases</div><div class="dl-item-meta">View all installers on GitHub</div></div><a class="btn primary" href="${FALLBACK_URL}">Open ↗</a></div>`;
+        return;
+      }
+      el.innerHTML = list.map(x => `
+        <div class="dl-item">
+          <div style="min-width:0">
+            <div class="dl-item-name">${x.meta.label}</div>
+            <div class="dl-item-meta">${x.meta.sub}${x.size ? " · " + fmtMB(x.size) : ""}</div>
+          </div>
+          <a class="btn primary" href="${x.url}" style="padding:7px 13px;font-size:12.5px;flex-shrink:0">Download</a>
+        </div>
+      `).join("");
+    }
+
+    document.querySelectorAll("#dlTabs .dl-tab").forEach(btn => {
+      btn.onclick = () => {
+        currentFilter = btn.dataset.os;
+        document.querySelectorAll("#dlTabs .dl-tab").forEach(b => b.classList.toggle("active", b === btn));
+        renderDownloads();
+      };
+    });
+
+    (async () => {
+      try {
+        const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=5`);
+        const releases = await res.json();
+        const rel = Array.isArray(releases) ? releases[0] : null;
+        if (!rel) throw new Error("No release");
+        document.getElementById("releaseBadge").textContent = `${rel.tag_name} · Latest Release`;
+        allAssets = (rel.assets || [])
+          .map(a => ({ name: a.name, size: a.size, url: a.browser_download_url, meta: classifyAsset(a) }))
+          .filter(x => x.meta);
+
+        const userOS = detectOS();
+        const match = allAssets.find(x => x.meta.os === userOS);
+        const heroBtn = document.getElementById("heroPrimaryDl");
+        const navBtn = document.getElementById("navDlBtn");
+        if (match) {
+          heroBtn.href = match.url;
+          heroBtn.textContent = `Download for ${match.meta.label} (${rel.tag_name})`;
+          navBtn.href = match.url;
+        } else {
+          heroBtn.href = rel.html_url || FALLBACK_URL;
+          heroBtn.textContent = `Download ${rel.tag_name}`;
+        }
+        renderDownloads();
+      } catch {
+        document.getElementById("releaseBadge").textContent = "Open Source · Cross-Platform";
+        renderDownloads();
+      }
+    })();
+  </script>
+</body>
+</html>
