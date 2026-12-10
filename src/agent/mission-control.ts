@@ -4,7 +4,8 @@ import path from "node:path";
 import { loadHarnessConfig, resolveRuntimeProfile } from "./config.ts";
 import { buildEnrichedSystemPrompt } from "./customization.ts";
 import { AgentHarness, buildLightCodeIdentityPrompt } from "./harness.ts";
-import { PermissionEngine, type PermissionRule } from "./permissions.ts";
+import { PermissionEngine } from "./permissions.ts";
+import type { PermissionRule } from "./types.ts";
 import { ToolRegistry } from "./tools/registry.ts";
 import type { LLMProvider, ToolDefinition } from "./types.ts";
 
@@ -569,7 +570,7 @@ export class MissionControlManager {
         }
       }
 
-      if (record.status === "running" || record.status === "paused") {
+      if (record.status === "running" || (record.status as string) === "paused") {
         record.status = handle.controller.signal.aborted ? "stopped" : "completed";
         record.finishedAt = Date.now();
       }

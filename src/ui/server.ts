@@ -5,6 +5,26 @@ import { mkdir, readdir, readFile, realpath, rm, stat, unlink, writeFile } from 
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
+import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
+import { loadLocalModelPaths, saveLocalModelPaths } from "../agent/local-model-paths.ts";
+import type { VectorCheckKind } from "../agent/attack-vectors.ts";
+import type { ApiProviderProtocol } from "../agent/providers/registry.ts";
+import { ReplayRecorder } from "../agent/replay.ts";
+import { Tracer, formatTraceTree } from "../agent/tracing.ts";
+import {
+  ShareStore,
+  artifactCitation,
+  digestOf,
+  parseArtifactCitation,
+  renderSharePage,
+  shareUrlFor,
+} from "../agent/artifact-sharing.ts";
+import { evaluateRequestGuard } from "./request-guard.ts";
+import { checkRouteAccess } from "./rbac.ts";
+import { conflictPayload, etagFor, normalizeEtag, tryThreeWayMerge } from "./conflicts.ts";
+import type { TeamRole } from "../agent/team.ts";
+import { getManagedAgentRegistry } from "../agent/agent-registry.ts";
 import {
   AgentHarness,
   AnthropicProvider,
@@ -187,6 +207,13 @@ import {
   discoverLocalModelFiles,
   findBundledDefaultModel,
   discoverSkillIndex,
+  getProviderCircuitBreaker,
+  resolveCapabilities,
+  listManifest,
+  invalidateSkillIndexCache,
+  recordSkillIntegrity,
+  resolveSkillIntegrityPolicy,
+  verifySkillIntegrityReport,
   discoverSlashCommands,
   dismissImportPath,
   detectEcosystemIntegrations,
@@ -249,7 +276,6 @@ import {
   runWorkspaceCommand,
   searchHuggingFaceGguf,
   type ApiProviderId,
-  type ApiProviderProtocol,
   type AutonomyPolicy,
   type AutomationJob,
   type BrowserVerifyStep,
@@ -511,6 +537,7 @@ interface ActivityEntry {
     | "terminal"
     | "git"
     | "session"
+    | "automation"
     | "error";
   title: string;
   detail?: string;
@@ -559,6 +586,9 @@ interface CustomEvalSpec {
 }
 
 const SKIP_DIRS = new Set([".git", "node_modules", ".harness", "dist", ".next"]);
+/** Editor/OS droppings that are never source. Hidden *dirs* still walk (e.g. .github),
+ *  and files like .env stay listed — only known junk is dropped. */
+const SKIP_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini", ".Spotlight-V100", ".Trashes"]);
 
 async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
   const chunks: Buffer[] = [];
@@ -573,6 +603,10 @@ function sendJson(res: ServerResponse, status: number, data: unknown): void {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
+    // A JSON API never needs to be framed or to leak the URL it was fetched from.
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
   });
   res.end(JSON.stringify(data));
 }
@@ -587,6 +621,7 @@ async function listWorkspaceFiles(workspaceDir: string, maxDepth = 4): Promise<s
     );
     for (const entry of entries) {
       if (SKIP_DIRS.has(entry.name)) continue;
+      if (!entry.isDirectory() && SKIP_FILES.has(entry.name)) continue;
       const full = path.join(dir, entry.name);
       const rel = path.relative(workspaceDir, full);
       if (entry.isDirectory()) await walk(full, depth + 1);
@@ -745,9 +780,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     }
     mcpPool.clear();
   };
-  const loadConnectedMcpTools = async (
-    servers: Array<{ name: string; command: string; args?: string[]; env?: Record<string, string> }> | undefined,
-  ): Promise<ToolDefinition[]> => {
+  const loadConnectedMcpTools = async (servers: McpServerConfig[] | undefined): Promise<ToolDefinition[]> => {
     const list = servers ?? [];
     const activeNames = new Set(list.map((s) => s.name));
     for (const [name, entry] of mcpPool.entries()) {
@@ -758,7 +791,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     }
     const allTools: ToolDefinition[] = [];
     for (const srv of list) {
-      const sig = JSON.stringify({ c: srv.command, a: srv.args ?? [], e: srv.env ?? {} });
+      if (srv.enabled === false) continue;
+      const sig = JSON.stringify({ c: srv.command, a: srv.args ?? [], e: srv.env ?? {}, u: srv.url ?? "" });
       const cached = mcpPool.get(srv.name);
       if (cached && cached.sig === sig) {
         allTools.push(...cached.tools);
@@ -870,6 +904,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const sessionChangedFiles = new Map<string, Set<string>>();
   let artifactStore = new ArtifactStore(workspaceDir);
   await artifactStore.load();
+  let shareStore = new ShareStore(workspaceDir);
+  void shareStore.prune().catch(() => {});
+  let rbacCache: { at: number; require: boolean } | null = null;
   let reminderStore = new ReminderStore(workspaceDir, (rem) => {
     pushActivity({
       kind: "automation",
@@ -1261,6 +1298,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     await automations.load();
     artifactStore = new ArtifactStore(workspaceDir);
     await artifactStore.load();
+    shareStore = new ShareStore(workspaceDir);
+    rbacCache = null;
     reminderStore.stopAll();
     reminderStore = new ReminderStore(workspaceDir, (rem) => {
       pushActivity({
@@ -1370,7 +1409,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       const perf = await loadLocalPerfSettings();
       const base = (body.baseUrl || perf.basaltUrl || "http://127.0.0.1:8080").replace(/\/+$/, "");
       return wrap(
-        new OpenAICompatibleProvider({
+        new OpenAIProvider({
           name: "basalt",
           baseUrl: base.endsWith("/v1") ? base : `${base}/v1`,
           apiKey: "basalt-local",
@@ -1530,10 +1569,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
       if (prov === "gguf") {
         const files = await discoverLocalModelFiles(options.modelsDirs).catch(() => []);
-        if (files.length) return files.map((f) => f.path);
+        if (files.length) {
+          return files.map((f) => f.path).filter((p): p is string => typeof p === "string" && p.length > 0);
+        }
       }
       const preset = await providerKeys.resolvePreset(prov).catch(() => null);
-      if (preset?.models?.length) return preset.models;
+      if (preset?.suggestedModels?.length) return preset.suggestedModels;
       return [`${prov}/default`];
     },
   });
@@ -1594,12 +1635,71 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     createTools: (_ws, autonomy) => {
       const base = createBuiltinTools();
       const filtered = autonomy === "ask" ? base.filter((t) => t.readOnly) : base;
-      return [...filtered, ...createBrowserTools(browser), codeReviewTool, createCodeSearchTool(codeIndex)];
+      const extra: ToolDefinition<Record<string, unknown>>[] = [
+        ...(createBrowserTools(browser) as ToolDefinition<Record<string, unknown>>[]),
+        codeReviewTool as unknown as ToolDefinition<Record<string, unknown>>,
+        createCodeSearchTool(codeIndex) as unknown as ToolDefinition<Record<string, unknown>>,
+      ];
+      return [...filtered, ...extra];
     },
   });
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${host}:${port}`);
+
+    // Host / Origin / token / offensive-lab gate (fail-closed).
+    const guardBlock = await evaluateRequestGuard({
+      method: req.method ?? "GET",
+      pathname: url.pathname,
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      boundHost: host,
+      port,
+      workspaceDir,
+      apiToken: process.env.LIGHTCODE_API_TOKEN || undefined,
+    }).catch(() => null);
+    if (guardBlock) {
+      res.writeHead(guardBlock.status, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify(guardBlock.body));
+      return;
+    }
+
+    // Route-level RBAC. Single-user installs keep full access (loopback + no identity);
+    // a request that names a team member — or any request once teamRbac is on — is held
+    // to that member's role.
+    {
+      const memberHeader = req.headers["x-lightcode-member"];
+      const remote = req.socket.remoteAddress ?? "";
+      const fromLoopback = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
+      const requireIdentity = await (async () => {
+        if (memberHeader) return true;
+        const cached = rbacCache;
+        if (cached && Date.now() - cached.at < 5000) return cached.require;
+        const { config: rbacCfg } = await loadHarnessConfig(workspaceDir).catch(
+          () => ({ config: {} as Partial<HarnessConfig> }),
+        );
+        rbacCache = { at: Date.now(), require: Boolean(rbacCfg.teamRbac) };
+        return rbacCache.require;
+      })();
+      if (memberHeader || requireIdentity) {
+        const teamState = await teamStore.load().catch(() => null);
+        const memberRoles = new Map<string, TeamRole>(
+          (teamState?.members ?? []).map((m) => [m.id, m.role] as [string, TeamRole]),
+        );
+        const access = checkRouteAccess({
+          method: req.method ?? "GET",
+          pathname: url.pathname,
+          headers: req.headers as Record<string, string | string[] | undefined>,
+          memberRoles,
+          requireIdentity,
+          fromLoopback,
+        });
+        if (!access.ok) {
+          res.writeHead(access.status, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify(access.body));
+          return;
+        }
+      }
+    }
 
     const execDir = path.dirname(process.execPath);
     const isCompiledBunfs =
@@ -1850,6 +1950,67 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Portable delivery links: token-scoped immutable snapshots.
+         /s/<token> is public by construction (the token is the capability), but the page
+         is served with a CSP sandbox so it cannot reach the local API. */
+      if (req.method === "GET" && url.pathname.startsWith("/s/")) {
+        const token = decodeURIComponent(url.pathname.slice("/s/".length)).split("/")[0] ?? "";
+        const resolved = await shareStore.resolve(token);
+        if (!resolved.ok) {
+          res.writeHead(resolved.status, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end(`${resolved.reason}\n`);
+          return;
+        }
+        const { record, content } = resolved;
+        const asDownload = url.searchParams.get("download") === "1";
+        const headers: Record<string, string> = {
+          "Content-Type": asDownload ? "application/octet-stream" : record.mimeType.startsWith("text/html") || record.mimeType.startsWith("image/") || record.mimeType === "application/pdf" ? record.mimeType : "text/html; charset=utf-8",
+          "Content-Disposition": `${asDownload ? "attachment" : "inline"}; filename="${record.filename}"`,
+          "Content-Security-Policy":
+            "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https:; font-src data: https:; connect-src 'none'",
+          "X-Content-Type-Options": "nosniff",
+          "X-Share-Digest": `sha256:${record.digest}`,
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+        };
+        res.writeHead(200, headers);
+        if (asDownload || record.mimeType.startsWith("image/") || record.mimeType === "application/pdf") {
+          res.end(content);
+        } else {
+          res.end(renderSharePage(record, content));
+        }
+        return;
+      }
+
+      /* Human-facing citation permalink: /a/<artifactId>[?v=N].
+         Mints (or reuses) a snapshot share and redirects, so a cited link keeps
+         pointing at the exact version that was cited. */
+      if (req.method === "GET" && url.pathname.startsWith("/a/")) {
+        const id = decodeURIComponent(url.pathname.slice("/a/".length)).split("/")[0] ?? "";
+        const art = artifactStore.get(id);
+        if (!art) {
+          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("Artifact not found.\n");
+          return;
+        }
+        const wantV = Number.parseInt(url.searchParams.get("v") ?? "", 10);
+        const version = Number.isFinite(wantV) && wantV > 0 ? wantV : art.version;
+        const existing = (await shareStore.list()).find((sh) => sh.artifactId === id && sh.version === version);
+        let token = existing?.token;
+        if (!token) {
+          const created = await shareStore.createArtifactShare(artifactStore, id, { version, createdBy: "permalink" });
+          if (!created.ok) {
+            res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+            res.end(`${created.error}\n`);
+            return;
+          }
+          token = created.record.token;
+        }
+        res.writeHead(302, { Location: `/s/${token}` });
+        res.end();
+        return;
+      }
+
       /* Persistent Shareable Artifacts (/shared/:id + /api/artifacts/*) */
       if (req.method === "GET" && url.pathname.startsWith("/shared/")) {
         const id = decodeURIComponent(url.pathname.slice("/shared/".length));
@@ -1880,7 +2041,24 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           folder?: string;
           pinned?: boolean;
           note?: string;
+          /** Version the client edited from; a mismatch is a conflict, not a silent overwrite. */
+          ifVersion?: number;
         }>(req);
+        if (body.id && typeof body.ifVersion === "number") {
+          const existing = artifactStore.get(body.id);
+          if (existing && existing.version !== body.ifVersion) {
+            sendJson(res, 409, {
+              error: "Artifact changed since you loaded it. Reload and reapply your edit.",
+              code: "VERSION_CONFLICT",
+              conflict: true,
+              expectedVersion: body.ifVersion,
+              currentVersion: existing.version,
+              current: existing.content,
+              attempted: body.content ?? "",
+            });
+            return;
+          }
+        }
         const item = await artifactStore.create({
           id: body.id,
           title: body.title || "Untitled Artifact",
@@ -2045,6 +2223,112 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Share links + citations (portable delivery) */
+      {
+        const livePort = (server.address() as { port?: number } | null)?.port ?? port;
+        const baseUrl = `http://${host}:${livePort}`;
+
+        if (req.method === "GET" && url.pathname === "/api/shares") {
+          sendJson(res, 200, { baseUrl, shares: (await shareStore.list()).map((sh) => ({ ...sh, url: shareUrlFor(baseUrl, sh.token) })) });
+          return;
+        }
+
+        const artShareMatch = /^\/api\/artifacts\/([^/]+)\/share$/.exec(url.pathname);
+        if (req.method === "POST" && artShareMatch) {
+          const id = decodeURIComponent(artShareMatch[1]!);
+          const body = await readJsonBody<{
+            version?: number;
+            expiresInMs?: number;
+            maxViews?: number;
+            followLatest?: boolean;
+            createdBy?: string;
+          }>(req);
+          const created = await shareStore.createArtifactShare(artifactStore, id, body);
+          if (!created.ok) {
+            sendJson(res, 404, { error: created.error });
+            return;
+          }
+          const art = artifactStore.get(id);
+          sendJson(res, 200, {
+            ok: true,
+            token: created.record.token,
+            url: shareUrlFor(baseUrl, created.record.token),
+            digest: `sha256:${created.record.digest}`,
+            version: created.record.version,
+            citation: artifactCitation(id, created.record.version ?? 1),
+            permalink: `${baseUrl}/a/${encodeURIComponent(id)}${created.record.version ? `?v=${created.record.version}` : ""}`,
+            title: art?.title,
+          });
+          return;
+        }
+
+        const shareTokenMatch = /^\/api\/shares\/([0-9a-f]{16,64})$/.exec(url.pathname);
+        if (req.method === "DELETE" && shareTokenMatch) {
+          const revoked = await shareStore.revoke(shareTokenMatch[1]!);
+          sendJson(res, revoked ? 200 : 404, revoked ? { ok: true } : { error: "Share link not found or already revoked." });
+          return;
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/files/share") {
+          const body = await readJsonBody<{
+            path?: string;
+            expiresInMs?: number;
+            maxViews?: number;
+            title?: string;
+            createdBy?: string;
+          }>(req);
+          if (!body.path?.trim()) {
+            sendJson(res, 400, { error: "path is required" });
+            return;
+          }
+          const created = await shareStore.createFileShare(workspaceDir, body.path, body);
+          if (!created.ok) {
+            sendJson(res, 404, { error: created.error });
+            return;
+          }
+          sendJson(res, 200, {
+            ok: true,
+            token: created.record.token,
+            url: shareUrlFor(baseUrl, created.record.token),
+            downloadUrl: `${shareUrlFor(baseUrl, created.record.token)}?download=1`,
+            digest: `sha256:${created.record.digest}`,
+            sizeBytes: created.record.sizeBytes,
+          });
+          return;
+        }
+
+        const citeMatch = /^\/api\/artifacts\/([^/]+)\/citation$/.exec(url.pathname);
+        if (req.method === "GET" && citeMatch) {
+          const raw = decodeURIComponent(citeMatch[1]!);
+          const parsed = parseArtifactCitation(raw.startsWith("artifact://") ? raw : `artifact://${raw}`);
+          const id = parsed?.id;
+          const art = id ? artifactStore.get(id) : undefined;
+          if (!art) {
+            sendJson(res, 404, { error: "Artifact not found." });
+            return;
+          }
+          const vParam = url.searchParams.get("v");
+          const version = vParam ? Number.parseInt(vParam, 10) : art.version;
+          const snap = art.versions.find((v) => v.version === version);
+          if (!snap) {
+            sendJson(res, 404, { error: `Artifact has no version ${version}.` });
+            return;
+          }
+          sendJson(res, 200, {
+            ok: true,
+            ref: artifactCitation(art.id, version),
+            url: `${baseUrl}/a/${encodeURIComponent(art.id)}?v=${version}`,
+            version,
+            title: snap.title,
+            // Same byte digest a share of this version would carry, so a citation and a
+            // delivery link can be cross-checked.
+            digest: `sha256:${digestOf(snap.content)}`,
+            latestVersion: art.version,
+          });
+          return;
+        }
+      }
+
       /* Chrome Browser Extension Bridge (/api/ext/*) */
       if (req.method === "GET" && url.pathname === "/api/ext/poll") {
         extLastSeenAt = Date.now();
@@ -2097,6 +2381,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/marketplace/install") {
         const plugin = await readJsonBody<MarketplacePlugin>(req);
         sendJson(res, 200, await installMarketplacePlugin(workspaceDir, plugin));
+        return;
+      }
+
+      /* Managed Agent Registry — extracted to src/ui/routes/managed-agents.ts */
+      if (
+        await handleManagedAgentRoutes(req, res, url, {
+          workspaceDir,
+          sendJson,
+          readJsonBody,
+        })
+      ) {
         return;
       }
 
@@ -2215,6 +2510,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         teamClients.add(res);
         res.write(`data: ${JSON.stringify({ type: "presence", online: getOnlineMembers() })}\n\n`);
         req.on("close", () => teamClients.delete(res));
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/team/encryption") {
+        sendJson(res, 200, { ok: true, ...(await teamStore.encryptionInfo()) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/team/encryption/migrate") {
+        // Rewrites legacy plaintext history in place; ids, authors and timestamps kept.
+        const migrated = await teamStore.migrateToEncrypted();
+        sendJson(res, 200, { ok: true, ...migrated });
         return;
       }
 
@@ -2436,7 +2743,21 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           assigneeId?: string;
           status?: "todo" | "in_progress" | "done";
           projectId?: string;
+          /** Lets two people editing the same task detect they overlapped. */
+          ifUpdatedAt?: number;
         }>(req);
+        if (typeof body.ifUpdatedAt === "number") {
+          const current = (await teamStore.load()).tasks.find((t) => t.id === id);
+          if (current && current.updatedAt !== body.ifUpdatedAt) {
+            sendJson(res, 409, {
+              error: "Task changed since you loaded it.",
+              code: "VERSION_CONFLICT",
+              conflict: true,
+              current,
+            });
+            return;
+          }
+        }
         const task = await teamStore.updateTask(id, body);
         broadcastTeam({ type: "team_updated" });
         sendJson(res, 200, { ok: Boolean(task), task, ...(await teamStore.load()) });
@@ -2539,7 +2860,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             recommended: false,
             tags: ["Custom"],
             description: s.description || "Custom workspace skill",
-            instructions: s.content,
+            instructions: s.body,
             installed: true,
             custom: true,
           }));
@@ -2755,8 +3076,54 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       /* Progressive Disclosure Skill Index (Level 1) & On-Demand Expander (Level 2/3) */
       if (req.method === "GET" && url.pathname === "/api/skills/index") {
-        const summary = await discoverSkillIndex(workspaceDir, { includeGlobal: true });
+        const { config: skillCfg } = await loadHarnessConfig(workspaceDir);
+        const summary = await discoverSkillIndex(workspaceDir, {
+          includeGlobal: true,
+          integrityPolicy: resolveSkillIntegrityPolicy(skillCfg.skillIntegrity),
+        });
         sendJson(res, 200, summary);
+        return;
+      }
+
+      /* Skill supply chain: digest lockfile verification + trusted re-record */
+      if (req.method === "GET" && url.pathname === "/api/skills/integrity") {
+        const { config: integrityCfg } = await loadHarnessConfig(workspaceDir);
+        const policy = resolveSkillIntegrityPolicy(integrityCfg.skillIntegrity);
+        const index = await discoverSkillIndex(workspaceDir, { includeGlobal: true, integrityPolicy: policy });
+        const live = index.skills
+          .filter((e) => e.scope !== "builtin")
+          .map((e) => ({ id: e.slug, dir: e.skillDir, scope: e.scope }));
+        const report = await verifySkillIntegrityReport(workspaceDir, live, policy, { includeUnrecorded: false });
+        sendJson(res, 200, { ...report, ok: report.ok });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/skills/integrity/trust") {
+        const body = await readJsonBody<{ skill_name?: string; name?: string }>(req);
+        const wanted = (body.skill_name ?? body.name ?? "").trim();
+        if (!wanted) {
+          sendJson(res, 400, { ok: false, error: "skill_name is required." });
+          return;
+        }
+        const index = await discoverSkillIndex(workspaceDir, { includeGlobal: true, integrityPolicy: "off" });
+        const target = index.skills.find(
+          (e) => e.scope !== "builtin" && (e.slug === wanted.toLowerCase() || e.name.toLowerCase() === wanted.toLowerCase()),
+        );
+        if (!target) {
+          sendJson(res, 404, { ok: false, error: `Skill "${wanted}" not found.` });
+          return;
+        }
+        const entry = await recordSkillIntegrity(workspaceDir, target.slug, {
+          skillDir: target.skillDir,
+          source: "ui:trust",
+        });
+        invalidateSkillIndexCache();
+        sendJson(res, 200, {
+          ok: true,
+          skill: target.slug,
+          digest: entry.digest,
+          files: Object.keys(entry.files).length,
+        });
         return;
       }
 
@@ -2887,7 +3254,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           if (body.relinkFrom?.trim()) {
             await dismissImportPath(body.relinkFrom.trim()).catch(() => {});
           }
-          void codeIndex.rebuild().catch(() => {});
+          void codeIndex.indexWorkspace().catch(() => {});
           pushActivity({
             kind: "session",
             title: `Imported & hydrated ${report.projectName}`,
@@ -4520,21 +4887,84 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson(res, 413, { error: "File too large to preview (>512 KB)" });
           return;
         }
-        sendJson(res, 200, { path: relPath, content: await readFile(abs, "utf8"), size: info.size });
+        const content = await readFile(abs, "utf8");
+        const etag = etagFor(content);
+        const ifNoneMatch = normalizeEtag(req.headers["if-none-match"] as string | undefined);
+        if (ifNoneMatch && (ifNoneMatch === "*" || ifNoneMatch === etag)) {
+          res.writeHead(304, { ETag: etag });
+          res.end();
+          return;
+        }
+        res.setHeader("ETag", etag);
+        sendJson(res, 200, { path: relPath, content, size: info.size, etag });
         return;
       }
 
       if (req.method === "POST" && url.pathname === "/api/file") {
-        const body = await readJsonBody<{ path: string; content: string }>(req);
+        const body = await readJsonBody<{
+          path: string;
+          content: string;
+          /** ETag the client last saw; omit to write unconditionally. */
+          ifMatch?: string;
+          /** Explicitly accept losing a concurrent edit. */
+          force?: boolean;
+          /** Line-based merge attempt when the file moved under the writer. */
+          merge?: boolean;
+          /** The snapshot the client edited; required for a safe three-way merge. */
+          baseContent?: string;
+        }>(req);
         if (!body.path) {
           sendJson(res, 400, { error: "path is required" });
           return;
         }
         const abs = resolveSafePath(workspaceDir, body.path);
+        const expected = normalizeEtag(body.ifMatch ?? (req.headers["if-match"] as string | undefined));
+        if (expected && expected !== "*" && !body.force) {
+          let current: string | undefined;
+          try {
+            current = await readFile(abs, "utf8");
+          } catch {
+            current = undefined;
+          }
+          const currentEtag = current === undefined ? etagFor("") : etagFor(current);
+          if (current === undefined || currentEtag !== expected) {
+            if (body.merge && current !== undefined && typeof body.baseContent === "string") {
+              // base = what the client edited, ours = what landed meanwhile,
+              // theirs = the client's new content.
+              const merged = tryThreeWayMerge(body.baseContent, current, body.content ?? "");
+              if (merged && merged.conflicts === 0) {
+                const cp = await checkpoints.create(`merged edit: ${body.path}`);
+                await writeFile(abs, merged.merged, "utf8");
+                sendJson(res, 200, {
+                  ok: true,
+                  path: body.path,
+                  checkpointId: cp.id,
+                  etag: etagFor(merged.merged),
+                  merged: true,
+                  conflicts: 0,
+                });
+                return;
+              }
+            }
+            sendJson(res, 409, conflictPayload({
+              path: body.path,
+              expectedEtag: expected,
+              currentEtag,
+              current: current ?? "",
+              attempted: body.content ?? "",
+              hint: !body.merge
+                ? "resend with merge:true and baseContent for a three-way line merge"
+                : typeof body.baseContent === "string"
+                  ? "both sides rewrote the same lines; merge by hand or resend with force:true"
+                  : "send baseContent to enable a three-way line merge",
+            }));
+            return;
+          }
+        }
         const cp = await checkpoints.create(`manual edit: ${body.path}`);
         await mkdir(path.dirname(abs), { recursive: true });
         await writeFile(abs, body.content ?? "", "utf8");
-        sendJson(res, 200, { ok: true, path: body.path, checkpointId: cp.id });
+        sendJson(res, 200, { ok: true, path: body.path, checkpointId: cp.id, etag: etagFor(body.content ?? "") });
         return;
       }
 
@@ -4554,6 +4984,64 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       /* Major Cloud API Model Providers (Auto Base URL, Save Key Once, Live Test & Fetch Models) */
       if (req.method === "GET" && url.pathname === "/api/providers") {
         sendJson(res, 200, { providers: await providerKeys.listPublic() });
+        return;
+      }
+
+      /* Provider health: persisted circuit breakers + capability/cost manifests */
+      if (req.method === "GET" && url.pathname === "/api/providers/health") {
+        const breaker = getProviderCircuitBreaker(workspaceDir);
+        const [breakers, policy] = await Promise.all([breaker.list(), breaker.policySnapshot()]);
+        const now = Date.now();
+        sendJson(res, 200, {
+          ok: true,
+          policy,
+          breakers: breakers.map((b) => ({
+            ...b,
+            coolingDown: b.state === "open" && (b.openUntil ?? 0) > now,
+            retryAfterMs: Math.max(0, (b.openUntil ?? 0) - now),
+          })),
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/providers/health/reset") {
+        const body = await readJsonBody<{ provider?: string; model?: string }>(req).catch(
+          () => ({}) as { provider?: string; model?: string },
+        );
+        const breaker = getProviderCircuitBreaker(workspaceDir);
+        const cleared = await breaker.reset(body.provider, body.model);
+        sendJson(res, 200, { ok: true, cleared, breakers: await breaker.list() });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/providers/capabilities") {
+        const capsCfgLoaded = await loadHarnessConfig(workspaceDir);
+        const provider = url.searchParams.get("provider") ?? capsCfgLoaded.config.provider ?? "auto";
+        const model = url.searchParams.get("model") ?? undefined;
+        const caps = resolveCapabilities(provider, model, { pricing: capsCfgLoaded.config.modelPricing });
+        sendJson(res, 200, { ok: true, capabilities: caps, manifest: listManifest() });
+        return;
+      }
+
+      /* Traces: local span JSONL (observability) */
+      if (req.method === "GET" && url.pathname === "/api/traces") {
+        const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit") ?? 50), 500));
+        const traces = await Tracer.listTraces(workspaceDir);
+        sendJson(res, 200, { ok: true, count: traces.length, traces: traces.slice(0, limit) });
+        return;
+      }
+      if (req.method === "GET" && url.pathname.startsWith("/api/traces/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/traces/".length)).split("?")[0] ?? "";
+        if (!/^[0-9a-f]{32}$/.test(id)) {
+          sendJson(res, 400, { error: "Trace id must be 32 hex characters." });
+          return;
+        }
+        try {
+          const spans = await Tracer.readTrace(workspaceDir, id);
+          sendJson(res, 200, { ok: true, traceId: id, spans, tree: formatTraceTree(spans) });
+        } catch {
+          sendJson(res, 404, { error: "Trace not found." });
+        }
         return;
       }
 
@@ -4619,24 +5107,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* Local Hard-Drive Model Paths Persistence (~/.harness/local-models.json) */
-      const localPathsFile = path.join(os.homedir(), ".harness", "local-models.json");
-      const loadLocalModelPaths = async (): Promise<{ folders: string[]; files: string[] }> => {
-        try {
-          const raw = await readFile(localPathsFile, "utf8");
-          const parsed = JSON.parse(raw) as { folders?: string[]; files?: string[] };
-          return {
-            folders: Array.isArray(parsed.folders) ? parsed.folders.filter((x) => typeof x === "string") : [],
-            files: Array.isArray(parsed.files) ? parsed.files.filter((x) => typeof x === "string") : [],
-          };
-        } catch {
-          return { folders: [], files: [] };
-        }
-      };
-      const saveLocalModelPaths = async (data: { folders: string[]; files: string[] }): Promise<void> => {
-        await mkdir(path.dirname(localPathsFile), { recursive: true });
-        await writeFile(localPathsFile, JSON.stringify(data, null, 2), "utf8");
-      };
+      /* Local hard-drive model paths: see src/agent/local-model-paths.ts */
       if (req.method === "GET" && url.pathname === "/api/models") {
         const saved = await loadLocalModelPaths();
         const extraDirs = [...(options.modelsDirs ?? []), ...saved.folders];
@@ -4647,7 +5118,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
         const byPath = new Map<string, { id: string; source: string; path: string; sizeBytes?: number; pinned?: boolean }>();
         for (const f of discovered) {
-          byPath.set(path.resolve(f.path), { ...f });
+          if (!f.path) continue;
+          byPath.set(path.resolve(f.path), { ...f, path: f.path });
         }
 
         // Fast non-recursive check of ~/Downloads for directly downloaded .gguf files
@@ -5160,8 +5632,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           name: "ping_tool",
           description: "Returns pong for the given token. Always call this tool when asked to ping.",
           parameters: {
-            type: "object",
-            properties: { token: { type: "string", description: "Short token to echo" } },
+            type: "object" as const,
+            properties: { token: { type: "string" as const, description: "Short token to echo" } },
             required: ["token"],
           },
         };
@@ -5677,6 +6149,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               .filter((f) => f.path && f.path.toLowerCase().endsWith(".gguf") && !seen.has(path.resolve(f.path)))
               .slice(0, 12 - items.length);
             for (const g of ggufs) {
+              if (!g.path) continue;
               const abs = path.resolve(g.path);
               seen.add(abs);
               let mtimeIso = "";
@@ -6149,6 +6622,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           Connection: "keep-alive",
         });
         const send = (ev: unknown) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
+        // Closing the tab cancels the run instead of leaving orphan workers burning tokens.
+        const swarmAbort = new AbortController();
+        res.on("close", () => swarmAbort.abort());
 
         try {
           const isMock = !body.modelPath && (!body.provider || body.provider === "mock");
@@ -6190,7 +6666,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             },
           });
 
-          await coordinator.run(body.goal || "Review architecture and suggest next improvements");
+          await coordinator.run(body.goal || "Review architecture and suggest next improvements", undefined, {
+            signal: swarmAbort.signal,
+          });
         } catch (err) {
           send({ type: "error", error: err instanceof Error ? err.message : String(err) });
         } finally {
@@ -6329,9 +6807,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         }
         const cases = specs.map(customSpecToEvalCase);
         const isMock = !body.modelPath && (!body.provider || body.provider === "mock");
-        const sharedProvider = isMock ? null : resolveChatProvider(body);
+        const sharedProvider = isMock ? null : await resolveChatProvider(body);
 
-        const { config: evalCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} }));
+        const { config: evalCfg } = await loadHarnessConfig(workspaceDir).catch(
+          () => ({ config: {} as Partial<HarnessConfig> }),
+        );
         const evalRt = resolveRuntimeProfile(evalCfg);
         const runner = new EvalRunner();
         const report = await runner.run({
@@ -6350,6 +6830,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               workspaceDir: trialDir,
               permissions: PermissionPresets.allowAll(),
               maxTurns: evalRt.evalMaxTurns,
+              providerHealth: evalCfg.providerHealth,
             }),
         });
         sendJson(res, 200, report);
@@ -6469,859 +6950,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      // ── Cyber Labs API ────────────────────────────────────
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/run") {
-        const body = await readJsonBody<{ target: string; modules: CyberModule[] }>(req);
-        if (!body?.target || !body?.modules?.length) {
-          sendJson(res, 400, { error: "Missing 'target' or 'modules' array" });
-          return;
-        }
-        const report = await runCyberLab(body.target, body.modules);
-        sendJson(res, 200, report);
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/api/cyber/modules") {
-        const modules: CyberModule[] = ["recon","scan","exploit","wifi","jailbreak","spam","bruter","post","report","encode"];
-        const descs: Record<CyberModule, string> = {
-          recon:"Passive intel (DNS, subs, tech, certs, ports, whois, dorks)",
-          scan:"Active vuln scanning (CORS, XSS, SQLi, SSTI, CMDi, traversal, cookies, CSRF, SSRF)",
-          exploit:"Payload/PoC generation (reverse shells, webshells, SQLi, XSS, SSTI, CMDi, spray)",
-          wifi:"WiFi audit (monitor, handshake, WPA crack, deauth, evil twin, WPS, WPA3)",
-          jailbreak:"LLM prompt injection / jailbreak testing suite",
-          spam:"Phishing/simulation (email spoof, SMS, BEC, cred harvest)",
-          bruter:"Wordlists (subdomains, paths, passwords, usernames)",
-          post:"Post-exploitation (persistence, pivoting, exfil, log clear)",
-          report:"Generate structured pentest/bug-bounty report",
-          encode:"Encode payloads (base64, URL, hex, rot13, xor)",
-        };
-        const extended = [
-          { id:"dirfuzz", description:"Directory & file fuzzing (gobuster/dirbuster-style)" },
-          { id:"sslscanner", description:"SSL/TLS cipher & certificate analysis" },
-          { id:"subtake", description:"Subdomain takeover detection (dangling DNS + cloud)" },
-          { id:"wafdetect", description:"WAF detection & fingerprinting (Cloudflare, AWS, Sucuri)" },
-          { id:"cmsfinger", description:"CMS fingerprinting (WP, Joomla, Drupal, Magento, Shopify)" },
-          { id:"sast", description:"SAST secret scanner — regex credential leak detection" },
-          { id:"cloudenum", description:"Cloud bucket enumeration (AWS/Azure/GCP)" },
-          { id:"cloudstorage", description:"Exposed S3/Azure/GCP bucket finder" },
-          { id:"osint", description:"Email/username/social OSINT reconnaissance" },
-          { id:"breachcheck", description:"Data breach lookup (HIBP-style)" },
-          { id:"dns", description:"DNS record scanner & zone transfer check" },
-          { id:"payloadgen", description:"Multi-type payload generation (rev shells, webshells)" },
-          { id:"socialeng", description:"Social engineering template renderer" },
-          { id:"llmredteam", description:"LLM red teaming prompt injection suite" },
-          { id:"netanalyser", description:"Network banner grab & service detection" },
-          { id:"vulnscan", description:"Vulnerability scanner (CVE/CVSS lookup)" },
-          { id:"postexploit", description:"Post-exploitation method generator" },
-          { id:"wireless", description:"Wireless AP scanner & audit" },
-          { id:"iotscanner", description:"IoT/OT service probe & CVE detection" },
-          { id:"apifuzz", description:"API fuzzing (methods, injection payloads)" },
-          { id:"mobileanalyze", description:"APK static analysis (permissions, API keys, vulns)" },
-          { id:"snmp", description:"SNMP community string scanner" },
-          { id:"smb", description:"SMB share scanner & MS17-010 check" },
-          { id:"listener", description:"TCP reverse shell listener" },
-          { id:"pcap", description:"PCAP network traffic analyzer" },
-          { id:"mitm", description:"MITM proxy traffic recorder" },
-          { id:"depscheck", description:"Dependency vulnerability checker" },
-        ];
-        sendJson(res, 200, {
-          modules: modules.map(m => ({ id: m, description: descs[m] })),
-          extended,
-        });
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/target") {
-        const body = await readJsonBody<{ target: string }>(req);
-        if (!body?.target) { sendJson(res, 400, { error: "Missing 'target'" }); return; }
-        sendJson(res, 200, parseTarget(body.target));
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/api/cyber/wifi") {
-        sendJson(res, 200, getWifiTools());
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/api/cyber/jailbreak") {
-        sendJson(res, 200, getJailbreakPrompts());
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/api/cyber/spam") {
-        const target = url.searchParams.get("target") ?? "example.com";
-        const parsed = parseTarget(target);
-        sendJson(res, 200, getSpamSimulations(parsed));
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/api/cyber/bruter") {
-        sendJson(res, 200, getBruteForceWordlists());
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/api/cyber/post") {
-        sendJson(res, 200, getPostExploitationMethods());
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/encode") {
-        const body = await readJsonBody<{ input: string; method: "base64"|"url"|"hex"|"rot13"|"xor" }>(req);
-        if (!body?.input) { sendJson(res, 400, { error: "Missing 'input'" }); return; }
-        sendJson(res, 200, { input: body.input, method: body.method ?? "base64", output: encodePayload(body.input, body.method ?? "base64") });
-        return;
-      }
-
-      // ── Cyber Python Bridge (27 extended modules) ──────────────
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/dirfuzz") {
-        const body = await readJsonBody<{ url: string; wordlist?: string[]; extensions?: string[]; threads?: number; timeout?: number; statusFilter?: number[] }>(req);
-        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
-        sendJson(res, 200, await dirFuzz(body.url, body.wordlist, body.extensions, body.threads, body.timeout, body.statusFilter));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/dirfuzz/recursive") {
-        const body = await readJsonBody<{ url: string; depth?: number }>(req);
-        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
-        sendJson(res, 200, await dirFuzzRecursive(body.url, body.depth));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/dirfuzz/git-exposure") {
-        const body = await readJsonBody<{ url: string }>(req);
-        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
-        sendJson(res, 200, await checkGitExposure(body.url));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/dirfuzz/env-exposure") {
-        const body = await readJsonBody<{ url: string }>(req);
-        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
-        sendJson(res, 200, await checkEnvExposure(body.url));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/ssl") {
-        const body = await readJsonBody<{ host: string; port?: number; timeout?: number }>(req);
-        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
-        sendJson(res, 200, await sslFullScan(body.host, body.port, body.timeout));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/ssl/cert") {
-        const body = await readJsonBody<{ host: string; port?: number; timeout?: number }>(req);
-        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
-        sendJson(res, 200, await sslCertInfo(body.host, body.port, body.timeout));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/ssl/grade") {
-        const body = await readJsonBody<{ host: string; port?: number; timeout?: number }>(req);
-        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
-        sendJson(res, 200, await sslGrade(body.host, body.port, body.timeout));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/subtake") {
-        const body = await readJsonBody<{ host: string; timeout?: number }>(req);
-        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
-        sendJson(res, 200, await subtakeCheck(body.host, body.timeout));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/subtake/scan") {
-        const body = await readJsonBody<{ domains: string[]; timeout?: number }>(req);
-        if (!body?.domains?.length) { sendJson(res, 400, { error: "Missing 'domains' array" }); return; }
-        sendJson(res, 200, await subtakeScan(body.domains, body.timeout));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/waf") {
-        const body = await readJsonBody<{ url: string; timeout?: number }>(req);
-        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
-        sendJson(res, 200, await wafDetect(body.url, body.timeout));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/cms") {
-        const body = await readJsonBody<{ url: string; timeout?: number }>(req);
-        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
-        sendJson(res, 200, await cmsDetect(body.url, body.timeout));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/sast") {
-        const body = await readJsonBody<{ dir: string; exclude?: string[] }>(req);
-        if (!body?.dir) { sendJson(res, 400, { error: "Missing 'dir'" }); return; }
-        sendJson(res, 200, await sastScanDir(body.dir, body.exclude));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/sast/file") {
-        const body = await readJsonBody<{ file: string }>(req);
-        if (!body?.file) { sendJson(res, 400, { error: "Missing 'file'" }); return; }
-        sendJson(res, 200, await sastScanFile(body.file));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/cloud-enum") {
-        const body = await readJsonBody<{ bucket?: string; container?: string; domain?: string }>(req);
-        if (body?.bucket) { sendJson(res, 200, await cloudEnumAws(body.bucket)); return; }
-        if (body?.container) { sendJson(res, 200, await cloudEnumAzure(body.container)); return; }
-        if (body?.domain) { sendJson(res, 200, await cloudEnumDiscover(body.domain)); return; }
-        sendJson(res, 400, { error: "Missing 'bucket', 'container', or 'domain'" });
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/cloud-storage") {
-        const body = await readJsonBody<{ url?: string; domain?: string; knownUrls?: string[] }>(req);
-        if (body?.url) { sendJson(res, 200, await cloudStorageCheck(body.url)); return; }
-        if (body?.domain) { sendJson(res, 200, await cloudStorageScan(body.domain, body.knownUrls)); return; }
-        sendJson(res, 400, { error: "Missing 'url' or 'domain'" });
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/osint") {
-        const body = await readJsonBody<{ email?: string; username?: string; domain?: string }>(req);
-        if (body?.email) { sendJson(res, 200, await osintEmail(body.email)); return; }
-        if (body?.username) { sendJson(res, 200, await osintUsername(body.username)); return; }
-        if (body?.domain) { sendJson(res, 200, await osintDomain(body.domain)); return; }
-        sendJson(res, 400, { error: "Missing 'email', 'username', or 'domain'" });
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/breach-check") {
-        const body = await readJsonBody<{ email?: string; password?: string }>(req);
-        if (body?.email) { sendJson(res, 200, await breachCheckEmail(body.email)); return; }
-        if (body?.password) { sendJson(res, 200, await breachCheckPassword(body.password)); return; }
-        sendJson(res, 400, { error: "Missing 'email' or 'password'" });
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/dns") {
-        const body = await readJsonBody<{ domain: string; recordTypes?: string[] }>(req);
-        if (!body?.domain) { sendJson(res, 400, { error: "Missing 'domain'" }); return; }
-        sendJson(res, 200, await dnsScan(body.domain, body.recordTypes));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/dns/zonetransfer") {
-        const body = await readJsonBody<{ domain: string }>(req);
-        if (!body?.domain) { sendJson(res, 400, { error: "Missing 'domain'" }); return; }
-        sendJson(res, 200, await dnsZoneTransfer(body.domain));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/payload") {
-        const body = await readJsonBody<{ type: string; lhost: string; lport: number }>(req);
-        if (!body?.type || !body?.lhost) { sendJson(res, 400, { error: "Missing 'type' or 'lhost'" }); return; }
-        sendJson(res, 200, await payloadGenerate(body.type, body.lhost, body.lport));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/vuln-scan") {
-        const body = await readJsonBody<{ host: string; port?: number }>(req);
-        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
-        sendJson(res, 200, await vulnScan(body.host, body.port));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/wireless-scan") {
-        const body = await readJsonBody<{ interface_: string; timeout?: number }>(req);
-        if (!body?.interface_) { sendJson(res, 400, { error: "Missing 'interface_'" }); return; }
-        sendJson(res, 200, await wirelessScan(body.interface_, body.timeout));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/iot-scan") {
-        const body = await readJsonBody<{ host: string; ports?: number[] }>(req);
-        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
-        sendJson(res, 200, await iotScan(body.host, body.ports));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/api-fuzz") {
-        const body = await readJsonBody<{ url: string; methods?: string[]; payloads?: string[] }>(req);
-        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
-        sendJson(res, 200, await apiFuzz(body.url, body.methods, body.payloads));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/mobile-analyze") {
-        const body = await readJsonBody<{ path: string }>(req);
-        if (!body?.path) { sendJson(res, 400, { error: "Missing 'path'" }); return; }
-        sendJson(res, 200, await mobileAnalyze(body.path));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/snmp-scan") {
-        const body = await readJsonBody<{ host: string; communityStrings?: string[] }>(req);
-        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
-        sendJson(res, 200, await snmpScan(body.host, body.communityStrings));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/smb-scan") {
-        const body = await readJsonBody<{ host: string }>(req);
-        if (!body?.host) { sendJson(res, 400, { error: "Missing 'host'" }); return; }
-        sendJson(res, 200, await smbScan(body.host));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/listener") {
-        const body = await readJsonBody<{ port: number; protocol?: string; action?: string }>(req);
-        if (!body?.port) { sendJson(res, 400, { error: "Missing 'port'" }); return; }
-        if (body.action === "stop") { sendJson(res, 200, await listenerStop(body.port)); return; }
-        sendJson(res, 200, await listenerStart(body.port, body.protocol));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/pcap-analyze") {
-        const body = await readJsonBody<{ path: string }>(req);
-        if (!body?.path) { sendJson(res, 400, { error: "Missing 'path'" }); return; }
-        sendJson(res, 200, await pcapAnalyze(body.path));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/deps-check") {
-        const body = await readJsonBody<{ packageManager: string; dir?: string }>(req);
-        if (!body?.packageManager) { sendJson(res, 400, { error: "Missing 'packageManager'" }); return; }
-        sendJson(res, 200, await depsCheck(body.packageManager, body.dir));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/docker-sec") {
-        const body = await readJsonBody<{ action?: string; path?: string }>(req);
-        const action = body?.action || "list-rules";
-        if (action === "check-dockerfile") { sendJson(res, 200, await dockerSecDockerfile(body?.path || "Dockerfile")); return; }
-        if (action === "check-compose") { sendJson(res, 200, await dockerSecCompose(body?.path || "docker-compose.yml")); return; }
-        if (action === "list-rules") { sendJson(res, 200, await dockerSecRules()); return; }
-        sendJson(res, 400, { error: "Unknown action: " + action });
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/log-parse") {
-        const body = await readJsonBody<{ action?: string; path?: string; limit?: number; patterns?: string[] }>(req);
-        const action = body?.action || "";
-        if (!body?.path) { sendJson(res, 400, { error: "Missing 'path'" }); return; }
-        if (action === "parse-apache") { sendJson(res, 200, await logParseApache(body.path, body.limit)); return; }
-        if (action === "parse-auth") { sendJson(res, 200, await logParseAuth(body.path, body.limit)); return; }
-        if (action === "analyze-custom") { sendJson(res, 200, await logAnalyzeCustom(body.path, body.patterns, body.limit)); return; }
-        sendJson(res, 400, { error: "Unknown action: " + action });
-        return;
-      }
-
-      // JWT Security Analyzer. decode/analyze are read-only; crack is an
-      // offensive (weak-secret brute) action and is gated behind offensive mode.
-      if (req.method === "POST" && url.pathname === "/api/cyber/jwt") {
-        const body = await readJsonBody<{ action?: string; token?: string; secrets?: string[]; wordlist?: string }>(req);
-        const action = body?.action || "analyze";
-        if (!body?.token) { sendJson(res, 400, { error: "Missing 'token'" }); return; }
-        if (action === "decode") { sendJson(res, 200, await jwtDecode(body.token)); return; }
-        if (action === "analyze") { sendJson(res, 200, await jwtAnalyze(body.token)); return; }
-        if (action === "crack") {
-          const gate = await new SecurityScopeStore(workspaceDir).assertOffensiveAllowed("jwt-crack");
-          if (!gate.allowed) { sendJson(res, 403, { error: gate.reason, decision: gate.decision }); return; }
-          sendJson(res, 200, await jwtCrack(body.token, { secrets: body.secrets, wordlist: body.wordlist }));
-          return;
-        }
-        sendJson(res, 400, { error: "Unknown action: " + action });
-        return;
-      }
-
-      // ── Cyber Lab: Python-Assisted Tools (webscan, exploitdb, msf, hashcracker, nmap) ──
-      if (req.method === "POST" && url.pathname.startsWith("/api/cyber/lab/python/webscan/")) {
-        const kind = url.pathname.slice("/api/cyber/lab/python/webscan/".length);
-        const body = await readJsonBody<{ url: string; params?: Record<string, string>[] }>(req);
-        if (!body?.url) { sendJson(res, 400, { error: "Missing 'url'" }); return; }
-        const map: Record<string, () => Promise<unknown>> = {
-          full: () => webScanFull(body.url!),
-          sqli: () => webScanSqli(body.url!, body.params),
-          xss: () => webScanXss(body.url!, body.params),
-          lfi: () => webScanLfi(body.url!, body.params),
-          "open-redirect": () => webScanOpenRedirect(body.url!, body.params),
-          ssti: () => webScanSsti(body.url!, body.params),
-          "extract-params": () => webExtractParams(body.url!),
-        };
-        const fn = map[kind as string];
-        if (!fn) { sendJson(res, 404, { error: "Unknown webscan action: " + kind }); return; }
-        const r = await fn();
-        sendJson(res, 200, r);
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/api/cyber/lab/python/exploitdb/stats") {
-        sendJson(res, 200, await exploitDbGetStats());
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/python/exploitdb/search") {
-        const body = await readJsonBody<{ query: string }>(req);
-        if (!body?.query) { sendJson(res, 400, { error: "Missing 'query'" }); return; }
-        sendJson(res, 200, await exploitDbSearch(body.query));
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/python/exploitdb/cve") {
-        const body = await readJsonBody<{ cve: string }>(req);
-        if (!body?.cve) { sendJson(res, 400, { error: "Missing 'cve'" }); return; }
-        sendJson(res, 200, await exploitDbSearchCve(body.cve));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/python/msf/test") {
-        const body = await readJsonBody<{ host?: string; port?: number; user?: string; pass?: string }>(req);
-        sendJson(res, 200, await msfTestConnection(body.host, body.port, body.user, body.pass));
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/python/msf/modules") {
-        const body = await readJsonBody<{ moduleType?: string; search?: string; host?: string; port?: number }>(req);
-        sendJson(res, 200, await msfListModules(body.moduleType, body.search, body.host, body.port));
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/api/cyber/lab/python/hashcracker/stats") {
-        sendJson(res, 200, await hashcrackerStats());
-        return;
-      }
-      if (req.method === "POST" && url.pathname.startsWith("/api/cyber/lab/python/hashcracker/")) {
-        const kind = url.pathname.slice("/api/cyber/lab/python/hashcracker/".length);
-        const body = await readJsonBody<{ hash: string }>(req);
-        if (!body?.hash) { sendJson(res, 400, { error: "Missing 'hash'" }); return; }
-        if (kind === "identify") { sendJson(res, 200, await hashcrackerIdentify(body.hash)); return; }
-        if (kind === "analyze") { sendJson(res, 200, await hashcrackerAnalyze(body.hash)); return; }
-        sendJson(res, 404, { error: "Unknown hashcracker action: " + kind });
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/api/cyber/lab/python/nmap/version") {
-        sendJson(res, 200, await nmapCheckVersion());
-        return;
-      }
-      if (req.method === "POST" && url.pathname.startsWith("/api/cyber/lab/python/nmap/")) {
-        const kind = url.pathname.slice("/api/cyber/lab/python/nmap/".length);
-        const body = await readJsonBody<{ target: string }>(req);
-        if (!body?.target) { sendJson(res, 400, { error: "Missing 'target'" }); return; }
-        if (kind === "quick") { sendJson(res, 200, await nmapQuickScan(body.target)); return; }
-        if (kind === "ping") { sendJson(res, 200, await nmapPingSweep(body.target)); return; }
-        if (kind === "full") { sendJson(res, 200, await nmapFullScan(body.target)); return; }
-        sendJson(res, 404, { error: "Unknown nmap action: " + kind });
-        return;
-      }
-
-      // ── Cyber Lab: ops routes (snapshot, stack, recon, jailbreak, c2, android, network, leaktest, mailplan, journal, kill) ──
-      if (req.method === "GET" && url.pathname === "/api/cyber/lab/snapshot") {
-        sendJson(res, 200, await labSnapshot(workspaceDir));
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/stack") {
-        const body = await readJsonBody<{ action: StackAction }>(req);
-        const action: StackAction = body?.action ?? "ps";
-        sendJson(res, 200, await stackAction(workspaceDir, action));
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/recon") {
-        const body = await readJsonBody<{ domain: string; portScan?: boolean; nuclei?: boolean; maxHosts?: number }>(req);
-        if (!body?.domain) { sendJson(res, 400, { error: "Missing 'domain'" }); return; }
-        sendJson(res, 200, await runReconPipeline(body.domain, { workspaceDir, maxHosts: body.maxHosts, portScan: body.portScan, nuclei: body.nuclei }));
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/jailbreak") {
-        const body = await readJsonBody<{ model: string; limit?: number }>(req);
-        if (!body?.model) { sendJson(res, 400, { error: "Missing 'model'" }); return; }
-        sendJson(res, 200, await runJailbreakSuite(body.model, { workspaceDir, limit: body.limit }));
-        return;
-      }
-      if (req.method === "GET" && url.pathname === "/api/cyber/lab/c2") {
-        sendJson(res, 200, await c2Status());
-        return;
-      }
-      if (req.method === "GET" && url.pathname === "/api/cyber/lab/android") {
-        sendJson(res, 200, await androidStatus());
-        return;
-      }
-      if (req.method === "GET" && url.pathname === "/api/cyber/lab/network") {
-        sendJson(res, 200, { vlans: VLAN_PLAN, rules: firewallRules(), markdown: renderPfsensePlan() });
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/leaktest") {
-        sendJson(res, 200, await vpnLeakTest());
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/mailplan") {
-        const body = await readJsonBody<{ domain: string; mode?: "sink" | "live" }>(req);
-        if (!body?.domain) { sendJson(res, 400, { error: "Missing 'domain'" }); return; }
-        sendJson(res, 200, mailInfraPlan(body.domain, body.mode ?? "sink"));
-        return;
-      }
-      if (req.method === "GET" && url.pathname === "/api/cyber/lab/journal") {
-        const limit = Number(url.searchParams.get("limit") ?? "40") || 40;
-        sendJson(res, 200, await readJournal(workspaceDir, limit));
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/kill") {
-        sendJson(res, 200, await killSwitch(workspaceDir));
-        return;
-      }
-
-      // ── Cyber Lab: bug bounty assistant ──
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/parse-scope") {
-        const body = await readJsonBody<{ text: string }>(req);
-        if (!body?.text) { sendJson(res, 400, { error: "Missing 'text'" }); return; }
-        const r = await bugBountyParseScope(body.text);
-        sendJson(res, 200, r);
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/cvss") {
-        const body = await readJsonBody<Record<string, string>>(req);
-        sendJson(res, 200, await bugBountyCalculateCvss(body ?? {}));
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/dedup") {
-        const body = await readJsonBody<{ findings: BugBountyFinding[]; threshold?: number }>(req);
-        if (!body?.findings) { sendJson(res, 400, { error: "Missing 'findings'" }); return; }
-        sendJson(res, 200, await bugBountyDedup(body.findings, body.threshold ?? 0.7));
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/report") {
-        const body = await readJsonBody<{ program: string; researcher?: string; findings: BugBountyFinding[] }>(req);
-        if (!body?.program || !body?.findings) { sendJson(res, 400, { error: "Missing 'program' or 'findings'" }); return; }
-        sendJson(res, 200, await bugBountyGenerateReport(body.program, body.researcher ?? "Anonymous", body.findings));
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/stats") {
-        const body = await readJsonBody<{ findings: BugBountyFinding[] }>(req);
-        if (!body?.findings) { sendJson(res, 400, { error: "Missing 'findings'" }); return; }
-        sendJson(res, 200, await bugBountyStats(body.findings));
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/tools/check") {
-        const body = await readJsonBody<{ tool: string }>(req);
-        if (!body?.tool) { sendJson(res, 400, { error: "Missing 'tool'" }); return; }
-        const toolPath = await labWhich(body.tool);
-        sendJson(res, 200, { tool: body.tool, found: Boolean(toolPath), path: toolPath ?? "" });
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/lab/bugbounty/tools/run") {
-        const body = await readJsonBody<{ tool: string; target: string }>(req);
-        if (!body?.tool || !body?.target) { sendJson(res, 400, { error: "Missing 'tool' or 'target'" }); return; }
-        const toolPath = await labWhich(body.tool);
-        if (!toolPath) { sendJson(res, 200, { ok: false, error: body.tool + " not found on PATH" }); return; }
-        const r = await labRun(toolPath, [body.target], { timeoutMs: 60_000 });
-        sendJson(res, 200, { ok: r.ok, output: r.ok ? (r.stdout || r.stderr) : (r.stderr || r.stdout), error: r.ok ? undefined : (r.stderr || "tool failed") });
-        return;
-      }
-
-      // ── BugHunter Defensive Engine (Fail-Closed Scope · 7-Question Triage · Workspace Review Map · 24-Class OWASP/CWE Taxonomy) ──
-      if (req.method === "GET" && url.pathname === "/api/bughunter/state") {
-        const bh = new BugHunterStore(workspaceDir);
-        const st = await bh.load();
-        sendJson(res, 200, { ok: true, state: st, taxonomy: DEFENSIVE_REVIEW_TAXONOMY });
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/bughunter/scope/import") {
-        const body = await readJsonBody<{ text?: string; name?: string }>(req);
-        if (!body?.text?.trim()) {
-          sendJson(res, 400, { ok: false, error: "scope text is required" });
-          return;
-        }
-        const bh = new BugHunterStore(workspaceDir);
-        const parsed = parseScopeText(body.text, body.name?.trim() || "default-engagement");
-        const state = await bh.setScope(parsed);
-        sendJson(res, 200, { ok: true, state });
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/bughunter/scope/check") {
-        const body = await readJsonBody<{ target?: string }>(req);
-        if (!body?.target?.trim()) {
-          sendJson(res, 400, { ok: false, error: "target is required" });
-          return;
-        }
-        const bh = new BugHunterStore(workspaceDir);
-        const st = await bh.load();
-        const result = evaluateScope(body.target, st.scope);
-        sendJson(res, 200, { ok: true, result });
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/bughunter/review-map") {
-        const body = await readJsonBody<{ maxFiles?: number }>(req);
-        const map = await mapWorkspaceDefensiveSurface(workspaceDir, body?.maxFiles ?? 300);
-        const bh = new BugHunterStore(workspaceDir);
-        const { state, mapPath } = await bh.saveSurfaceMap(map);
-        sendJson(res, 200, { ok: true, map, mapPath, state });
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/bughunter/triage") {
-        const body = await readJsonBody<TriageGateInput>(req);
-        if (!body?.title?.trim()) {
-          sendJson(res, 400, { ok: false, error: "title is required" });
-          return;
-        }
-        const bh = new BugHunterStore(workspaceDir);
-        const out = await bh.recordTriagedFinding(body);
-        sendJson(res, 200, { ok: true, ...out });
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/bughunter/report") {
-        const body = await readJsonBody<{ researcher?: string }>(req);
-        const bh = new BugHunterStore(workspaceDir);
-        const out = await bh.generateReport(body?.researcher);
-        sendJson(res, 200, { ok: true, ...out });
-        return;
-      }
-      if (req.method === "GET" && url.pathname === "/api/bughunter/report.md") {
-        const bh = new BugHunterStore(workspaceDir);
-        const { markdown } = await bh.generateReport();
-        res.writeHead(200, {
-          "Content-Type": "text/markdown; charset=utf-8",
-          "Content-Disposition": 'attachment; filename="lightcode4-bughunter-report.md"',
-        });
-        res.end(markdown);
-        return;
-      }
-
-      // ── Plan Canvas ("Review plans by pointing, not retyping") ──
-      if (req.method === "GET" && url.pathname === "/api/plan-canvas/list") {
-        const pc = new PlanCanvasStore(workspaceDir);
-        sendJson(res, 200, { ok: true, plans: await pc.list() });
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/plan-canvas/create") {
-        const body = await readJsonBody<{ title?: string; markdown?: string; id?: string }>(req);
-        if (!body?.markdown?.trim()) {
-          sendJson(res, 400, { ok: false, error: "markdown is required" });
-          return;
-        }
-        const pc = new PlanCanvasStore(workspaceDir);
-        const plan = await pc.create({ title: body.title, markdown: body.markdown, id: body.id });
-        sendJson(res, 200, { ok: true, plan });
-        return;
-      }
-      const pcAnnDelMatch = req.method === "DELETE" ? url.pathname.match(/^\/api\/plan-canvas\/([^/]+)\/annotate\/([^/]+)$/) : null;
-      if (pcAnnDelMatch) {
-        const pc = new PlanCanvasStore(workspaceDir);
-        const plan = await pc.removeAnnotation(decodeURIComponent(pcAnnDelMatch[1]!), decodeURIComponent(pcAnnDelMatch[2]!));
-        sendJson(res, 200, { ok: true, plan });
-        return;
-      }
-      const pcAnnMatch = req.method === "POST" ? url.pathname.match(/^\/api\/plan-canvas\/([^/]+)\/annotate$/) : null;
-      if (pcAnnMatch) {
-        const body = await readJsonBody<{ blockId?: string; kind?: PlanAnnotationKind; comment?: string }>(req);
-        if (!body?.blockId || !body?.comment?.trim()) {
-          sendJson(res, 400, { ok: false, error: "blockId and comment are required" });
-          return;
-        }
-        const pc = new PlanCanvasStore(workspaceDir);
-        try {
-          const plan = await pc.addAnnotation(decodeURIComponent(pcAnnMatch[1]!), {
-            blockId: body.blockId,
-            kind: body.kind ?? "change",
-            comment: body.comment,
-          });
-          sendJson(res, 200, { ok: true, plan });
-        } catch (err) {
-          sendJson(res, 404, { ok: false, error: err instanceof Error ? err.message : String(err) });
-        }
-        return;
-      }
-      const pcSubMatch = req.method === "POST" ? url.pathname.match(/^\/api\/plan-canvas\/([^/]+)\/submit$/) : null;
-      if (pcSubMatch) {
-        const body = await readJsonBody<{ verdict?: PlanVerdictStatus; summary?: string }>(req);
-        const pc = new PlanCanvasStore(workspaceDir);
-        try {
-          const out = await pc.submitVerdict(decodeURIComponent(pcSubMatch[1]!), {
-            verdict: body?.verdict ?? "request_changes",
-            summary: body?.summary,
-          });
-          sendJson(res, 200, { ok: true, plan: out.record, verdict: out.verdict });
-        } catch (err) {
-          sendJson(res, 404, { ok: false, error: err instanceof Error ? err.message : String(err) });
-        }
-        return;
-      }
-      const pcGetMatch = req.method === "GET" ? url.pathname.match(/^\/api\/plan-canvas\/([^/]+)$/) : null;
-      if (pcGetMatch) {
-        const pc = new PlanCanvasStore(workspaceDir);
-        const plan = await pc.get(decodeURIComponent(pcGetMatch[1]!));
-        if (!plan) {
-          sendJson(res, 404, { ok: false, error: "Plan not found" });
-          return;
-        }
-        sendJson(res, 200, { ok: true, plan });
-        return;
-      }
-
-      // ── QA Farm (Appium bundle generator) ──
-      if (req.method === "GET" && url.pathname === "/api/cyber/qa-farm/env") {
-        sendJson(res, 200, await probeQaEnv());
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/api/cyber/qa-farm/generate") {
-        const body = await readJsonBody<{ profilesJson?: string; profiles?: Record<string, string>[]; appPath?: string; appPackage?: string; emulatorPorts?: number[] }>(req);
-        let profiles: Record<string, string>[] = body?.profiles ?? [];
-        if (!profiles.length && body?.profilesJson) {
-          try { profiles = JSON.parse(body.profilesJson) as Record<string, string>[]; } catch { profiles = []; }
-        }
-        if (!profiles.length) { sendJson(res, 400, { error: "No profiles provided" }); return; }
-        const result = await runQaFarm(workspaceDir, profiles as never, {
-          appPath: body?.appPath ?? "build/app-debug.apk",
-          appPackage: body?.appPackage ?? "com.example",
-          emulatorPorts: body?.emulatorPorts,
-        });
-        sendJson(res, 200, result);
-        return;
-      }
-
-      // ── Port scanner (parallel TCP sweep) ──
-      if (req.method === "POST" && url.pathname === "/api/cyber/port-scan") {
-        const body = await readJsonBody<{ targets: string[]; concurrency?: number; timeoutMs?: number }>(req);
-        if (!body?.targets?.length) { sendJson(res, 400, { error: "Missing 'targets' array" }); return; }
-        try {
-          const parsed: ScanTarget[] = body.targets.map((t) => parseScanTarget(t));
-          const results = await runParallelScanMany(parsed, { concurrency: body.concurrency, timeoutMs: body.timeoutMs });
-          sendJson(res, 200, { results });
-        } catch (err) {
-          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
-        }
-        return;
-      }
-
-      // ── Wireless Attack Suite (real aircrack-ng / hostapd / dnsmasq) ──
-      if (req.method === "GET" && url.pathname === "/api/cyber/wireless/status") {
-        try {
-          const status = await getWirelessStatus();
-          sendJson(res, 200, status);
-        } catch (err) {
-          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
-        }
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/wireless/monitor") {
-        const body = await readJsonBody<{ iface: string; enable: boolean }>(req);
-        if (!body?.iface) { sendJson(res, 400, { error: "Missing 'iface'" }); return; }
-        try {
-          const result = body.enable
-            ? await enableMonitorMode(body.iface)
-            : await disableMonitorMode(body.iface);
-          sendJson(res, 200, result);
-        } catch (err) {
-          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
-        }
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/wireless/deauth") {
-        const body = await readJsonBody<{ iface: string; bssid: string; clientMac?: string; count?: number }>(req);
-        if (!body?.iface || !body?.bssid) { sendJson(res, 400, { error: "Missing 'iface' and 'bssid'" }); return; }
-        {
-          const gate = await new SecurityScopeStore(workspaceDir).assertOffensiveAllowed("wireless-deauth");
-          if (!gate.allowed) { sendJson(res, 403, { error: gate.reason, decision: gate.decision }); return; }
-        }
-        try {
-          const result = await startDeauth({
-            iface: body.iface,
-            bssid: body.bssid,
-            clientMac: body.clientMac,
-            count: body.count ?? 5,
-          });
-          sendJson(res, 200, result);
-        } catch (err) {
-          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
-        }
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/wireless/evil-twin") {
-        const body = await readJsonBody<{ ssid: string; iface?: string; channel?: number }>(req);
-        if (!body?.ssid) { sendJson(res, 400, { error: "Missing 'ssid'" }); return; }
-        {
-          const gate = await new SecurityScopeStore(workspaceDir).assertOffensiveAllowed("wireless-evil-twin");
-          if (!gate.allowed) { sendJson(res, 403, { error: gate.reason, decision: gate.decision }); return; }
-        }
-        try {
-          const result = await startEvilTwin({
-            ssid: body.ssid,
-            iface: body.iface ?? "wlan0",
-            channel: body.channel ?? 6,
-          });
-          sendJson(res, 200, result);
-        } catch (err) {
-          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
-        }
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/wireless/kill") {
-        try {
-          const result = await killWireless();
-          sendJson(res, 200, result);
-        } catch (err) {
-          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
-        }
-        return;
-      }
-
-      // ── Environment plane (local + remote GPU/wireless hosts) ──
-      if (req.method === "GET" && url.pathname === "/api/cyber/env/list") {
-        const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as any }));
-        const specs: EnvironmentSpec[] = config.environments?.length ? config.environments : [{ id: "local", label: "Local (this machine)", kind: "local" }];
-        const registry = new EnvironmentRegistry(specs);
-        sendJson(res, 200, { environments: registry.list() });
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/api/cyber/env/probe") {
-        const id = url.searchParams.get("id") || "local";
-        try {
-          const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as any }));
-          const specs: EnvironmentSpec[] = config.environments?.length ? config.environments : [{ id: "local", label: "Local (this machine)", kind: "local" }];
-          const registry = new EnvironmentRegistry(specs);
-          const result = id === "all" ? await registry.probeAll() : await registry.probe(id);
-          sendJson(res, 200, result);
-        } catch (err) {
-          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
-        }
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/env/exec") {
-        const body = await readJsonBody<{ id: string; cmd: string; args?: string[]; timeoutMs?: number }>(req);
-        if (!body?.id || !body?.cmd) { sendJson(res, 400, { error: "Missing 'id' and 'cmd'" }); return; }
-        {
-          const gate = await new SecurityScopeStore(workspaceDir).assertOffensiveAllowed(`env-exec:${body.cmd}`);
-          if (!gate.allowed) { sendJson(res, 403, { error: gate.reason, decision: gate.decision }); return; }
-        }
-        try {
-          const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as any }));
-          const specs: EnvironmentSpec[] = config.environments?.length ? config.environments : [{ id: "local", label: "Local (this machine)", kind: "local" }];
-          const registry = new EnvironmentRegistry(specs);
-          const result = await registry.exec(body.id, body.cmd, body.args ?? [], body.timeoutMs ?? 30_000);
-          sendJson(res, 200, result);
-        } catch (err) {
-          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
-        }
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/cyber/env/hashcrack") {
-        const body = await readJsonBody<{ hashFile: string; wordlist: string; extraArgs?: string[]; envId?: string }>(req);
-        if (!body?.hashFile || !body?.wordlist) { sendJson(res, 400, { error: "Missing 'hashFile' and 'wordlist'" }); return; }
-        {
-          const gate = await new SecurityScopeStore(workspaceDir).assertOffensiveAllowed("hashcrack");
-          if (!gate.allowed) { sendJson(res, 403, { error: gate.reason, decision: gate.decision }); return; }
-        }
-        try {
-          const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as any }));
-          const specs: EnvironmentSpec[] = config.environments?.length ? config.environments : [{ id: "local", label: "Local (this machine)", kind: "local" }];
-          const registry = new EnvironmentRegistry(specs);
-          const result = await registry.gpuHashcat(body.hashFile, body.wordlist, body.extraArgs ?? [], body.envId);
-          sendJson(res, 200, result);
-        } catch (err) {
-          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
-        }
-        return;
-      }
+      /* Cyber / bughunter / plan-canvas routes — extracted to src/ui/routes/attack-surface.ts */
+      if (await handleAttackSurfaceRoutes(req, res, url, { workspaceDir, sendJson, readJsonBody })) return;
 
       if (req.method === "GET" && url.pathname === "/api/security/offensive-mode") {
         const scopeStore = new SecurityScopeStore(workspaceDir);
@@ -7615,7 +7245,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         };
         try {
           const isReadWrite = body.accessMode === "readwrite";
-          const { config: secCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} }));
+          const { config: secCfg } = await loadHarnessConfig(workspaceDir).catch(
+            () => ({ config: {} as Partial<HarnessConfig> }),
+          );
           const secRt = resolveRuntimeProfile(secCfg);
           const provider = await resolveChatProvider(body);
           const secIdentity = await resolveRuntimeIdentity(body, provider);
@@ -7655,6 +7287,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             permissions: isReadWrite ? PermissionPresets.allowAll() : PermissionPresets.readOnly(),
             maxTurns: isReadWrite ? secRt.securityReadWriteTurns : secRt.securityReadOnlyTurns,
             systemPrompt: secEnriched.systemPrompt,
+            providerHealth: secCfg.providerHealth,
           });
           const histText = (body.history ?? [])
             .slice(-6)
@@ -8148,10 +7781,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         sendJson(res, 200, {
           stats,
           localAvailable,
-          localProvider: onlineServer ? onlineServer.provider : ggufs.length > 0 ? "gguf" : "",
+          localProvider: onlineServer ? (onlineServer.provider ?? onlineServer.name) : ggufs.length > 0 ? "gguf" : "",
           localModel: onlineServer
-            ? onlineServer.models[0]?.id || "llama3.2"
-            : ggufs[0]?.name || "",
+            ? onlineServer.models[0] || "llama3.2"
+            : path.basename(ggufs[0]?.path ?? ""),
         });
         return;
       }
@@ -8296,7 +7929,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson(res, 404, { error: "Artifact not found." });
           return;
         }
-        const history = art.history || [];
+        const history = art.versions ?? [];
         const toV = body.toVersion ?? art.version;
         const fromV = body.fromVersion ?? Math.max(1, toV - 1);
         const oldText =
@@ -8463,9 +8096,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const checks: Array<{ id: string; group: string; name: string; status: "ok" | "warn" | "error"; detail: string }> = [];
         for (const s of localServers) {
           checks.push({
-            id: `local-${s.provider}`,
+            id: `local-${s.provider ?? s.name}`,
             group: "Local Models",
-            name: s.provider,
+            name: s.provider ?? s.name,
             status: s.online ? "ok" : "warn",
             detail: s.online ? `${s.models.length} model(s) ready at ${s.baseUrl}` : `Not running (${s.baseUrl})`,
           });
@@ -8493,7 +8126,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             group: "MCP Connectors",
             name: mcp.name,
             status: mcp.enabled === false ? "warn" : "ok",
-            detail: `${mcp.command} ${(mcp.args || []).join(" ")}`.trim(),
+            detail: (mcp.url ? `http ${mcp.url}` : `${mcp.command ?? ""} ${(mcp.args || []).join(" ")}`).trim(),
           });
         }
         if (!(config.mcpServers || []).length) {
@@ -9000,11 +8633,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           .join("\n\n---\n\n");
 
         if (body.target === "team") {
-          const teamData = await teamStore.getState();
+          const teamData = await teamStore.load();
           const author = teamData.members[0]?.id || "owner";
           await teamStore.postMessage({
-            authorId: author,
-            body: `Forwarded ${ids.length} session(s):\n\n${combinedBody.slice(0, 3500)}`,
+            memberId: author,
+            kind: "handoff",
+            text: `Forwarded ${ids.length} session(s):\n\n${combinedBody.slice(0, 3500)}`,
           });
           sendJson(res, 200, { ok: true, target: "team", count: ids.length });
           return;
@@ -10240,6 +9874,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               workspaceDir: sessionWorkspaceDir,
               allowedDirs: config.connectedFolders,
               visionBridge: config.visionBridge,
+              providerHealth: config.providerHealth,
+              tracing: config.tracing,
+              otelEndpoint: config.otelEndpoint,
+              replayRecorder: config.replayRecord ? new ReplayRecorder(sessionWorkspaceDir, sessionId) : undefined,
               tools,
               sessionStore,
               sessionId,

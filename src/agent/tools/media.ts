@@ -273,7 +273,7 @@ export const createChartTool: ToolDefinition<{
     const height = Math.max(200, Math.min(args.height ?? 360, 720));
     const optionJson = JSON.stringify(args.option, null, 2);
     const html = `<!doctype html><html><head><meta charset="utf-8"><script src="/vendor/echarts.min.js"></script><style>html,body{margin:0;height:100%;background:#121212;color:#ececec;font-family:system-ui}#c{width:100%;height:100vh;min-height:${height}px}</style></head><body><div id="c"></div><script>const chart=echarts.init(document.getElementById('c'),'dark');const opt=${optionJson};opt.backgroundColor=opt.backgroundColor||'transparent';chart.setOption(opt);window.addEventListener('resize',()=>chart.resize());</script></body></html>`;
-    ctx.emit({
+    ctx.emit?.({
       type: "artifact_created",
       artifact: {
         id: `chart_${Date.now()}`,
@@ -376,7 +376,7 @@ export const mapPlacesTool: ToolDefinition<{
     const bbox = `${lon - delta},${lat - delta},${lon + delta},${lat + delta}`;
     const mapHtml = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#121212;color:#ececec;font-family:system-ui;display:flex;flex-direction:column;height:100vh}iframe{flex:1;border:none;width:100%}.bar{padding:10px 14px;background:#1c1c1c;border-top:1px solid #2c2c2c;max-height:36%;overflow:auto;font-size:12.5px}.pt{padding:4px 0;border-bottom:1px solid #262626}</style></head><body><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat},${lon}"></iframe><div class="bar"><strong>${top.display_name.replace(/</g, "&lt;")}</strong> (${lat.toFixed(5)}, ${lon.toFixed(5)})${markers.slice(1).map((m) => `<div class="pt">• <strong>${m.name.replace(/</g, "&lt;")}</strong> — ${m.desc ?? ""} (${m.lat.toFixed(4)}, ${m.lon.toFixed(4)})</div>`).join("")}</div></body></html>`;
 
-    ctx.emit({
+    ctx.emit?.({
       type: "artifact_created",
       artifact: {
         id: `map_${Date.now()}`,
@@ -634,8 +634,8 @@ export const generateImageTool: ToolDefinition<{
       sizeBytes: imgBuffer.byteLength,
       mtimeMs,
     };
-    ctx.emit({ type: "media_output", item: mediaItem });
-    ctx.emit({
+    ctx.emit?.({ type: "media_output", item: mediaItem });
+    ctx.emit?.({
       type: "artifact_created",
       artifact: {
         id: mediaItem.id,
@@ -887,7 +887,7 @@ export const analyzeMediaTool: ToolDefinition<{
           const cards = frameDataUris
             .map((uri, idx) => `<figure style="margin:0"><img src="${uri}" style="width:100%;border-radius:8px;display:block"/><figcaption style="font-size:11px;color:#9ca3af;margin-top:4px">Frame ${idx + 1}</figcaption></figure>`)
             .join("");
-          ctx.emit({
+          ctx.emit?.({
             type: "artifact_created",
             artifact: {
               id: `vid_${Date.now()}`,
@@ -946,13 +946,13 @@ export const showMediaTool: ToolDefinition<{
         isError: true,
       };
     }
-    ctx.emit({ type: "media_output", item });
+    ctx.emit?.({ type: "media_output", item });
     const shouldOpenPanel = args.openInPanel ?? (item.kind === "html" || item.kind === "video");
     if (shouldOpenPanel) {
       if (item.kind === "html") {
         const abs = resolveSafePath(ctx.workspaceDir, item.path, ctx.allowedDirs);
         const htmlContent = await readFile(abs, "utf8").catch(() => "");
-        ctx.emit({
+        ctx.emit?.({
           type: "artifact_created",
           artifact: {
             id: item.id,
@@ -964,7 +964,7 @@ export const showMediaTool: ToolDefinition<{
           },
         });
       } else {
-        ctx.emit({
+        ctx.emit?.({
           type: "artifact_created",
           artifact: {
             id: item.id,

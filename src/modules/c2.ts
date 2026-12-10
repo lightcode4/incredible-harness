@@ -132,7 +132,7 @@ function buildServerExec(config: SliverConfig): SliverCLI {
     binary,
     args: [
       "--daemon",
-      "--lhost", address.split(":")[0],
+      "--lhost", address.split(":")[0] ?? "0.0.0.0",
       "--lport", address.split(":")[1] ?? "31337",
       "--data", dataDir,
     ],
@@ -204,7 +204,7 @@ export async function startSliverServer(
 
   try {
     await mkdir(dataDir, { recursive: true });
-    const exec = buildServerExec(config);
+    const exec = buildServerExec(config ?? {});
     const proc = spawn(exec.binary, exec.args, {
       cwd: exec.cwd ?? process.cwd(),
       stdio: ["ignore", "pipe", "pipe"],
@@ -304,10 +304,12 @@ export async function listSliverSessions(
       // Sliver output format: ID  Name  Hostname  OS  Transport  RemoteAddress  LastCheckin
       const parts = line.trim().split(/\s{2,}/);
       if (parts.length >= 6 && parts[0] !== "ID") {
+        const id = parts[0];
+        if (!id) continue;
         sessions.push({
-          id: parts[0],
+          id,
           name: parts[1] ?? "",
-          uuid: parts[0],
+          uuid: id,
           hostname: parts[2] ?? "",
           username: "",
           uid: "",

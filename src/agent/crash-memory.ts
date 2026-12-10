@@ -3,6 +3,9 @@ import { mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { TaskItem } from "./tasks.ts";
 
+/** Bun-only module, resolved at runtime so Node builds and typechecks stay clean. */
+const BUN_SQLITE_MODULE = "bun:sqlite";
+
 /* ── Layer 1 & 3 Primitives: Fsync Append & Atomic Rename ── */
 
 /**
@@ -225,7 +228,7 @@ async function openDualRuntimeSqlite(dbPath: string): Promise<SqliteAdapter> {
   const isBun = typeof (globalThis as { Bun?: unknown }).Bun !== "undefined";
 
   if (isBun) {
-    const mod = (await import("bun:sqlite")) as {
+    const mod = (await import(BUN_SQLITE_MODULE)) as {
       Database: new (p: string) => {
         exec(sql: string): void;
         query(sql: string): {

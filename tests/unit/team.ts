@@ -1,0 +1,199 @@
+import path from "node:path";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { expect, type TestHarness } from "../../src/testing/harness.ts";
+import { withTempWorkspace } from "../../src/index.ts";
+import { TeamStore, getTeamCrypto } from "../../src/agent/index.ts";
+import type { TeamRole } from "../../src/agent/team.ts";
+import { checkRouteAccess, requiredRoleFor } from "../../src/ui/rbac.ts";
+import { etagFor, normalizeEtag, tryThreeWayMerge } from "../../src/ui/conflicts.ts";
+
+/** Sealed team state, route-level RBAC and concurrent edit conflicts. */
+export function register(th: TestHarness): void {
+  const { describe, test } = th;
+
+  describe("Team hardening — sealed team state, RBAC, edit conflicts", () => {
+    test("sealing round-trips and a tampered envelope fails authentication", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const crypto = getTeamCrypto(dir);
+        const env = await crypto.seal("board update: ship friday");
+        expect(env.v).toBe(1);
+        expect(await crypto.open(env)).toBe("board update: ship friday");
+
+        const tampered = { ...env, ct: Buffer.from("forged").toString("base64") };
+        let threw = false;
+        try {
+          await crypto.open(tampered);
+        } catch {
+          threw = true;
+        }
+        expect(threw).toBe(true);
+
+        const keyFile = path.join(dir, ".harness", "team.key");
+        const mode = (await stat(keyFile)).mode & 0o777;
+        expect(mode).toBe(0o600);
+        expect((await readFile(keyFile, "utf8")).trim().length).toBeGreaterThan(40);
+      });
+    });
+
+    test("team messages are ciphertext on disk and plaintext through the store", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const store = new TeamStore(dir);
+        const posted = await store.postMessage({ text: "secret roadmap detail" });
+        expect(posted.text).toBe("secret roadmap detail");
+
+        const raw = await readFile(path.join(dir, ".harness", "team.json"), "utf8");
+        expect(raw).not.toContain("secret roadmap detail");
+        expect(raw).toContain('"sealed"');
+
+        const loaded = await store.load();
+        expect(loaded.messages[loaded.messages.length - 1]!.text).toBe("secret roadmap detail");
+        expect(await store.sealedCount()).toBe(1);
+        const info = await store.encryptionInfo();
+        expect(info.enabled).toBe(true);
+        expect(typeof info.keyId).toBe("string");
+      });
+    });
+
+    test("legacy plaintext messages still load, and a missing key degrades visibly", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        await mkdir(path.join(dir, ".harness"), { recursive: true });
+        const legacy = {
+          members: [{ id: "mem_owner", name: "Owner", handle: "owner", role: "owner", color: "#000", joinedAt: 1 }],
+          teams: [],
+          invites: [],
+          tasks: [],
+          messages: [
+            { id: "msg_a", projectId: "general", memberId: "mem_owner", authorName: "Owner", authorColor: "#000", text: "plain text", kind: "chat", createdAt: 1 },
+            {
+              id: "msg_b",
+              projectId: "general",
+              memberId: "mem_owner",
+              authorName: "Owner",
+              authorColor: "#000",
+              text: "",
+              kind: "chat",
+              createdAt: 2,
+              sealed: { v: 1, alg: "aes-256-gcm", iv: "AAAAAAAAAAAAAAAA", tag: "AAAAAAAAAAAAAAAAAAAAAA==", ct: "AAAA", kid: "deadbeefdeadbeef" },
+            },
+          ],
+        };
+        await writeFile(path.join(dir, ".harness", "team.json"), JSON.stringify(legacy), "utf8");
+        const loaded = await new TeamStore(dir).load();
+        expect(loaded.messages[0]!.text).toBe("plain text");
+        expect(loaded.messages[1]!.text).toContain("key unavailable");
+      });
+    });
+
+    test("legacy plaintext history can be sealed in place, idempotently", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        await mkdir(path.join(dir, ".harness"), { recursive: true });
+        const legacy = {
+          members: [{ id: "mem_owner", name: "Owner", handle: "owner", role: "owner", color: "#000", joinedAt: 1 }],
+          teams: [],
+          invites: [],
+          tasks: [],
+          messages: [
+            { id: "msg_1", projectId: "general", memberId: "mem_owner", authorName: "Owner", authorColor: "#000", text: "old secret one", kind: "chat", createdAt: 1 },
+            { id: "msg_2", projectId: "general", memberId: "mem_owner", authorName: "Owner", authorColor: "#000", text: "old secret two", kind: "chat", createdAt: 2 },
+          ],
+        };
+        const file = path.join(dir, ".harness", "team.json");
+        await writeFile(file, JSON.stringify(legacy), "utf8");
+
+        const store = new TeamStore(dir);
+        const first = await store.migrateToEncrypted();
+        expect(first.migrated).toBe(2);
+        expect(first.alreadySealed).toBe(0);
+
+        const raw = await readFile(file, "utf8");
+        expect(raw).not.toContain("old secret one");
+        expect(raw).not.toContain("old secret two");
+        // History is preserved: ids and authorship survive the rewrite.
+        expect(raw).toContain("msg_1");
+        expect(raw).toContain("mem_owner");
+
+        const loaded = await store.load();
+        expect(loaded.messages.map((m) => m.text)).toEqual(["old secret one", "old secret two"]);
+
+        const second = await store.migrateToEncrypted();
+        expect(second.migrated).toBe(0);
+        expect(second.alreadySealed).toBe(2);
+      });
+    });
+
+    test("saving after a load never writes a sealed message's plaintext back", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const store = new TeamStore(dir);
+        await store.postMessage({ text: "never on disk" });
+        // addMember loads the whole state (decrypting) and saves it again.
+        await store.addMember({ name: "Second Person", role: "member" });
+        const raw = await readFile(path.join(dir, ".harness", "team.json"), "utf8");
+        expect(raw).not.toContain("never on disk");
+        const loaded = await store.load();
+        expect(loaded.messages[0]!.text).toBe("never on disk");
+      });
+    });
+
+    test("role rules: reads are viewer-level, writes and credentials are higher", () => {
+      expect(requiredRoleFor("GET", "/api/status").role).toBe("viewer");
+      expect(requiredRoleFor("POST", "/api/file").role).toBe("member");
+      expect(requiredRoleFor("POST", "/api/providers").role).toBe("admin");
+      expect(requiredRoleFor("POST", "/api/team/members").role).toBe("admin");
+      expect(requiredRoleFor("GET", "/api/team").role).toBe("viewer");
+      expect(requiredRoleFor("POST", "/api/cyber/run").role).toBe("admin");
+    });
+
+    test("access checks allow the local owner but stop a viewer and an unknown member", () => {
+      const memberRoles = new Map<string, TeamRole>([
+        ["mem_owner", "owner"],
+        ["mem_viewer", "viewer"],
+        ["mem_member", "member"],
+      ]);
+      const base = { method: "POST", pathname: "/api/file", headers: {} as Record<string, string>, memberRoles, requireIdentity: false, fromLoopback: true };
+
+      // No identity + loopback + rbac off => owner.
+      expect(checkRouteAccess(base).ok).toBe(true);
+
+      const asViewer = checkRouteAccess({ ...base, headers: { "x-lightcode-member": "mem_viewer" } });
+      expect(asViewer.ok).toBe(false);
+      if (!asViewer.ok) {
+        expect(asViewer.status).toBe(403);
+        expect(asViewer.body.code).toBe("RBAC_FORBIDDEN");
+      }
+
+      // A viewer can still read.
+      expect(
+        checkRouteAccess({ ...base, method: "GET", pathname: "/api/status", headers: { "x-lightcode-member": "mem_viewer" } }).ok,
+      ).toBe(true);
+
+      // A member cannot mint invites.
+      const invite = checkRouteAccess({ ...base, pathname: "/api/team/invites", headers: { "x-lightcode-member": "mem_member" } });
+      expect(invite.ok).toBe(false);
+
+      const unknown = checkRouteAccess({ ...base, headers: { "x-lightcode-member": "mem_ghost" } });
+      expect(unknown.ok).toBe(false);
+      if (!unknown.ok) expect(unknown.body.code).toBe("UNKNOWN_MEMBER");
+
+      const anonymousRequired = checkRouteAccess({ ...base, requireIdentity: true });
+      expect(anonymousRequired.ok).toBe(false);
+      if (!anonymousRequired.ok) expect(anonymousRequired.status).toBe(401);
+    });
+
+    test("etags normalise and a concurrent append can be merged, a real overlap cannot", () => {
+      const tag = etagFor("a\nb\n");
+      expect(tag.startsWith('"sha256-')).toBe(true);
+      expect(normalizeEtag(tag)).toBe(tag);
+      expect(normalizeEtag(tag.slice(1, -1))).toBe(tag);
+      expect(normalizeEtag(`W/${tag}`)).toBe(tag);
+
+      const append = tryThreeWayMerge("a\n", "a\nb\n", "a\nc\n");
+      expect(append !== null).toBe(true);
+      expect(append!.merged).toContain("b");
+      expect(append!.merged).toContain("c");
+
+      expect(tryThreeWayMerge("a\nb\n", "a\nX\n", "a\nY\n")).toBe(null);
+      // Identical edits are not a conflict.
+      expect(tryThreeWayMerge("a\n", "a\nz\n", "a\nz\n")!.merged).toBe("a\nz\n");
+    });
+  });
+}

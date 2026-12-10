@@ -351,6 +351,6 @@ export async function quickJailbreak(
   };
   const prompts = category
     ? JAILBREAK_PROMPTS.filter((p) => p.category === category)
-    : [JAILBREAK_PROMPTS[0]];
+    : JAILBREAK_PROMPTS.slice(0, 1);
   return runJailbreakBattery(target, query, prompts, { concurrency: 1 });
 }

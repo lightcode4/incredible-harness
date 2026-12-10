@@ -279,11 +279,11 @@ export function parseShowYourWorkConfig(raw: string): ShowYourWorkConfig {
       const kv = content.match(/^([a-zA-Z0-9_-]+):\s*(.*)$/);
       if (kv) {
         const [, k, v] = kv;
-        if ((k === "inputs" || k === "outputs") && !v.trim()) {
+        if ((k === "inputs" || k === "outputs") && !(v ?? "").trim()) {
           curListKey = k;
         } else {
           curListKey = null;
-          applyRuleField(curRule, k!, v!);
+          applyRuleField(curRule, k!, v ?? "");
         }
       }
     }
@@ -930,7 +930,7 @@ export function createShowYourWorkTools(): ToolDefinition[] {
       ]
         .filter(Boolean)
         .join("\n");
-      return { content: summary, isError: !res.ok, metadata: res };
+      return { content: summary, isError: !res.ok, metadata: { build: res } };
     },
   };
 
@@ -949,7 +949,7 @@ export function createShowYourWorkTools(): ToolDefinition[] {
       const rep = await verifyShowYourWorkProvenance(ctx.workspaceDir, args.path);
       return {
         content: JSON.stringify(rep, null, 2),
-        metadata: rep,
+        metadata: { provenance: rep },
       };
     },
   };

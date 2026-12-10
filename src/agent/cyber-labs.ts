@@ -171,13 +171,14 @@ export function parseTarget(input: string): CyberTarget {
     } catch { /* fall through */ }
   }
   if (raw.match(/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?:\/\d{1,2})?$/)) {
-    const [ip, cidr] = raw.split("/");
+    const [ipPart, cidr] = raw.split("/");
+    const ip = ipPart ?? raw;
     return { raw, type: cidr ? "cidr" : "ip", baseUrl: `http://${ip}`, host: ip, port: 80, protocol: "http" };
   }
   // Simple email detection: local@domain
   if (raw.match(/^[^@\s]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/)) {
     const parts = raw.split("@");
-    const domain = parts[1];
+    const domain = parts[1] ?? raw;
     return { raw, type: "email", baseUrl: `https://${domain}`, host: domain, port: 443, protocol: "https" };
   }
   return { raw, type: "domain", baseUrl: `https://${raw}`, host: raw, port: 443, protocol: "https" };
@@ -1085,7 +1086,12 @@ export function encodePayload(input: string, method: "base64"|"url"|"hex"|"rot13
     case "url": return encodeURIComponent(input);
     case "hex": return buf.toString("hex");
     case "rot13": return input.replace(/[a-zA-Z]/g, c => { const b = c >= "a" ? 97 : 65; return String.fromCharCode(((c.charCodeAt(0) - b + 13) % 26) + b); });
-    case "xor": return Buffer.from(input, "utf-8").map(b => b ^ 0x41).toString("hex");
+    case "xor": {
+      const bytes = Buffer.from(input, "utf-8");
+      const out = Buffer.allocUnsafe(bytes.length);
+      for (let i = 0; i < bytes.length; i++) out[i] = (bytes[i] ?? 0) ^ 0x41;
+      return out.toString("hex");
+    }
     default: return input;
   }
 }

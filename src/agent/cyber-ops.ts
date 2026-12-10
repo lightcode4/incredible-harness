@@ -25,7 +25,7 @@
  * can be reconstructed after the fact.
  */
 
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import * as fs from "node:fs/promises";
 import { constants as fsConstants, existsSync } from "node:fs";
@@ -456,7 +456,15 @@ export function renderComposeFile(cfg: LabStackConfig = DEFAULT_STACK_CONFIG): s
     }
     lines.push("");
   }
-  const named = [...new Set(cfg.services.flatMap((s) => (s.volumes ?? []).map((v) => v.split(":")[0]).filter((n) => !n.startsWith("/"))))];
+  const named = [
+    ...new Set(
+      cfg.services.flatMap((s) =>
+        (s.volumes ?? [])
+          .map((v) => v.split(":")[0] ?? "")
+          .filter((n) => n.length > 0 && !n.startsWith("/")),
+      ),
+    ),
+  ];
   if (named.length) {
     lines.push("volumes:");
     for (const v of named) lines.push(`  ${v}: {}`);
@@ -1731,13 +1739,15 @@ export async function androidBootFarm(
   }
 
   const boots = ports.map((port, i) => {
-    const avd = avds[i % avds.length] as string;
+    const avd = avds[i % avds.length] ?? avds[0] ?? "";
+    if (!avd) return { port, avd: "", started: false, error: "no AVD available" };
     try {
       // Detached: the emulator outlives this process, which is the point of a farm.
-      const child = execFile(emu, ["-avd", avd, "-port", String(port), "-no-snapshot-load", "-no-boot-anim"], {
+      const child = spawn(emu, ["-avd", avd, "-port", String(port), "-no-snapshot-load", "-no-boot-anim"], {
         detached: true,
         stdio: "ignore",
       });
+      child.on("error", () => {});
       child.unref();
       return { port, avd, started: true };
     } catch (err) {
@@ -2356,5 +2366,5 @@ export function createCyberOpsTools(workspaceDir: string): ToolDefinition[] {
     },
   };
 
-  return [tool];
+  return [tool as unknown as ToolDefinition<Record<string, unknown>>];
 }

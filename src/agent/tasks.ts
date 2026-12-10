@@ -9,6 +9,72 @@ export interface TaskItem {
   id: string;
   title: string;
   status: TaskStatus;
+  /** Parent task for hierarchical plans (durable in the per-session JSON). */
+  parentId?: string;
+  /** Task IDs that must complete before this one can start. */
+  blockedBy?: string[];
+  /** Role or agent id responsible, when tasks are delegated. */
+  owner?: string;
+}
+
+/** True when any dependency is still not completed. */
+export function isTaskBlocked(items: TaskItem[], id: string): boolean {
+  const task = items.find((t) => t.id === id);
+  if (!task?.blockedBy?.length) return false;
+  return task.blockedBy.some((dep) => {
+    const depTask = items.find((t) => t.id === dep);
+    return !depTask || depTask.status !== "completed";
+  });
+}
+
+/** Pending tasks whose dependencies are all satisfied — safe to start now. */
+export function readyTasks(items: TaskItem[]): TaskItem[] {
+  return items.filter((t) => t.status === "pending" && !isTaskBlocked(items, t.id));
+}
+
+/** Tasks that are pending but still waiting on a dependency. */
+export function blockedTasks(items: TaskItem[]): TaskItem[] {
+  return items.filter((t) => t.status === "pending" && isTaskBlocked(items, t.id));
+}
+
+/** Stable execution order: parents before children, dependencies respected. */
+export function topologicalTaskOrder(items: TaskItem[]): TaskItem[] {
+  const byId = new Map(items.map((t) => [t.id, t]));
+  const visited = new Set<string>();
+  const out: TaskItem[] = [];
+  const visit = (task: TaskItem, stack: Set<string>) => {
+    if (visited.has(task.id) || stack.has(task.id)) return;
+    stack.add(task.id);
+    for (const dep of task.blockedBy ?? []) {
+      const d = byId.get(dep);
+      if (d) visit(d, stack);
+    }
+    if (task.parentId) {
+      const p = byId.get(task.parentId);
+      if (p) visit(p, stack);
+    }
+    stack.delete(task.id);
+    visited.add(task.id);
+    out.push(task);
+  };
+  for (const t of items) visit(t, new Set());
+  return out;
+}
+
+/** All descendant task ids of a given task. */
+export function taskDescendants(items: TaskItem[], id: string): string[] {
+  const out: string[] = [];
+  const stack = [id];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    for (const t of items) {
+      if (t.parentId === cur) {
+        out.push(t.id);
+        stack.push(t.id);
+      }
+    }
+  }
+  return out;
 }
 
 function safeTaskSessionFilename(sessionId: string): string {
@@ -16,7 +82,7 @@ function safeTaskSessionFilename(sessionId: string): string {
   return `${clean || "default"}.json`;
 }
 
-export function normalizeTaskItems(items: Array<{ id?: string; title?: string; status?: string }>): TaskItem[] {
+export function normalizeTaskItems(items: Array<{ id?: string; title?: string; status?: string; parentId?: string; blockedBy?: string[]; owner?: string }>): TaskItem[] {
   const out: TaskItem[] = [];
   for (let i = 0; i < items.length; i++) {
     const raw = items[i];
@@ -27,6 +93,11 @@ export function normalizeTaskItems(items: Array<{ id?: string; title?: string; s
       id: String(raw?.id || `t${i + 1}`),
       title,
       status: st,
+      ...(raw?.parentId ? { parentId: String(raw.parentId) } : {}),
+      ...(Array.isArray(raw?.blockedBy) && raw.blockedBy.length
+        ? { blockedBy: raw.blockedBy.map(String) }
+        : {}),
+      ...(raw?.owner ? { owner: String(raw.owner) } : {}),
     });
   }
   return out;
@@ -85,11 +156,7 @@ export class TaskTracker {
   }
 
   set(items: TaskItem[]): TaskItem[] {
-    this.items = items.map((t, idx) => ({
-      id: t.id || `task_${idx + 1}`,
-      title: t.title,
-      status: t.status ?? "pending",
-    }));
+    this.items = normalizeTaskItems(items);
     return this.list();
   }
 
@@ -101,12 +168,12 @@ export class TaskTracker {
 export function createTaskTool(
   tracker: TaskTracker,
 ): ToolDefinition<{
-  tasks: Array<{ id?: string; title: string; status: TaskStatus }>;
+  tasks: Array<{ id?: string; title: string; status: TaskStatus; parentId?: string; blockedBy?: string[]; owner?: string }>;
 }> {
   return {
     name: "task_write",
     description:
-      "Create or update the live Session Tasks checklist. For multi-step jobs: create the list first, mark the current step `in_progress` BEFORE starting it, and mark each step `completed` IMMEDIATELY after finishing it so the user sees real-time progress without delay.",
+      "Create or update the live Session Tasks checklist (a dependency-aware plan graph). For multi-step jobs: create the list first, mark the current step `in_progress` BEFORE starting it, and mark each step `completed` IMMEDIATELY after finishing it. Use parentId for subtasks and blockedBy for prerequisites; a task stays blocked until every dependency is completed.",
     readOnly: true,
     parameters: {
       type: "object",
@@ -123,6 +190,13 @@ export function createTaskTool(
                 type: "string",
                 enum: ["pending", "in_progress", "completed"],
               },
+              parentId: { type: "string", description: "Optional parent task id for subtasks." },
+              blockedBy: {
+                type: "array",
+                items: { type: "string" },
+                description: "Task ids that must be completed before this one starts.",
+              },
+              owner: { type: "string", description: "Optional role or agent id responsible." },
             },
             required: ["title", "status"],
           },
@@ -136,6 +210,9 @@ export function createTaskTool(
           id: t.id ?? `t${idx + 1}`,
           title: t.title,
           status: t.status,
+          parentId: t.parentId,
+          blockedBy: t.blockedBy,
+          owner: t.owner,
         })),
       );
       if (ctx.workspaceDir) {
@@ -145,15 +222,18 @@ export function createTaskTool(
           // non-fatal if workspace is read-only
         }
       }
-      ctx.emit({ type: "tasks_updated", tasks: updated });
+      ctx.emit?.({ type: "tasks_updated", tasks: updated });
       const done = updated.filter((t) => t.status === "completed").length;
+      const ready = readyTasks(updated);
+      const lines = updated.map((t) => {
+        const box = t.status === "completed" ? "x" : t.status === "in_progress" ? "/" : " ";
+        const dep = isTaskBlocked(updated, t.id) ? ` (blocked by ${(t.blockedBy ?? []).join(", ")})` : "";
+        return `- [${box}] ${t.title}${dep}`;
+      });
       return {
-        content: `Updated task list (${done}/${updated.length} completed):\n${updated
-          .map(
-            (t) =>
-              `- [${t.status === "completed" ? "x" : t.status === "in_progress" ? "/" : " "}] ${t.title}`,
-          )
-          .join("\n")}`,
+        content:
+          `Updated task list (${done}/${updated.length} completed).\n${lines.join("\n")}` +
+          (ready.length ? `\n\nReady now: ${ready.map((t) => t.id).join(", ")}` : ""),
       };
     },
   };

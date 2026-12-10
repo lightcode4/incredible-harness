@@ -391,7 +391,7 @@ export async function buildEnrichedSystemPrompt(
   if (scopedIndexSkills.length > 0) {
     sections.push("\n" + buildSkillSystemPromptBlock());
     if (depth >= 2) {
-      const fullSection = await buildFullLevelSkillsPromptSection(workspaceDir, scopedIndexSkills, depth, {
+      const fullSection = await buildFullLevelSkillsPromptSection(workspaceDir, scopedIndexSkills, depth as 2 | 3, {
         includeGlobal,
         includeBuiltins,
         preloadScope,

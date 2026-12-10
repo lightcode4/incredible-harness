@@ -73,6 +73,41 @@ export {
   type MentionResolverHooks,
 } from "./command-context.ts";
 export {
+  ProviderCircuitBreaker,
+  getProviderCircuitBreaker,
+  breakerKey,
+  isBreakerWorthy,
+  DEFAULT_BREAKER_POLICY,
+  type BreakerRecord,
+  type BreakerState,
+  type BreakerPolicy,
+} from "./providers/circuit-breaker.ts";
+export {
+  resolveCapabilities,
+  resolveWorkspaceCapabilities,
+  costFromCapabilities,
+  isLocalProvider,
+  listManifest,
+  type ProviderCapabilities,
+  type ModelPricing,
+} from "./providers/capabilities.ts";
+export {
+  resolveSkillIntegrityPolicy,
+  recordSkillIntegrity,
+  verifySkillIntegrityReport,
+  computeSkillDigest,
+  loadSkillLock,
+  pruneSkillLock,
+  skillLockPath,
+  type SkillIntegrityPolicy,
+  type SkillIntegrityStatus,
+  type SkillIntegrityVerdict,
+  type SkillIntegrityReport,
+  type SkillLockEntry,
+  type SkillLockFile,
+} from "./skill-integrity.ts";
+export {
+  invalidateSkillIndexCache,
   discoverSkillIndex,
   expandSkill,
   readSkillReferenceFile,
@@ -262,6 +297,7 @@ export {
   type GitWorktreeEntry,
   type ShellRunResult,
 } from "./git.ts";
+export { TeamCrypto, getTeamCrypto, isSealedEnvelope, type SealedEnvelope } from "./team-crypto.ts";
 export {
   TeamStore,
   getLocalLanAddresses,
@@ -314,6 +350,36 @@ export {
   type ExtractedOpenUiBlock,
 } from "./openui.ts";
 export {
+  ShareStore,
+  artifactCitation,
+  parseArtifactCitation,
+  digestOf,
+  mimeForPath,
+  renderSharePage,
+  shareUrlFor,
+  type ShareRecord,
+  type ShareKind,
+} from "./artifact-sharing.ts";
+export { shareArtifactTool } from "./tools/sharing.ts";
+export {
+  Tracer,
+  formatTraceTree,
+  toOtlpResourceSpans,
+  type SpanRecord,
+  type TraceSummary,
+} from "./tracing.ts";
+export {
+  ReplayProvider,
+  RecordingProvider,
+  ReplayRecorder,
+  ReplayDivergenceError,
+  hashRequest,
+  loadReplay,
+  listReplays,
+  type ReplayFile,
+  type ReplayStep,
+} from "./replay.ts";
+export {
   ArtifactStore,
   type ArtifactKind,
   type ArtifactVersion,
@@ -364,6 +430,24 @@ export {
 } from "./tools/web.ts";
 export { McpStdioClient, type McpServerConfig } from "./mcp.ts";
 export { ToolRegistry, validateArgs } from "./tools/registry.ts";
+export { estimateTextTokens, estimateJsonTokens, trimTextToTokens } from "./tokenizer.ts";
+export { fitPromptSections, type PromptSection } from "./prompt-budget.ts";
+export { installToolSearch, createToolSearchTool, DEFAULT_DEFERRED_TOOLS } from "./tools/tool-search.ts";
+export { createAgentControlTool } from "./tools/agent-control.ts";
+export {
+  ManagedAgentRegistry,
+  getManagedAgentRegistry,
+  type ManagedAgentRecord,
+  type ManagedAgentStatus,
+  type SubagentReport,
+} from "./agent-registry.ts";
+export {
+  isTaskBlocked,
+  readyTasks,
+  blockedTasks,
+  topologicalTaskOrder,
+  taskDescendants,
+} from "./tasks.ts";
 export {
   createBuiltinTools,
   readFileTool,

@@ -38,6 +38,7 @@ export interface GallerySkillItem {
   name: string;
   category: SkillMarketplaceCategory;
   recommended?: boolean;
+  featured?: boolean;
   tags?: string[];
   description: string;
   instructions: string;
@@ -620,7 +621,7 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
   {
     id: "planning-with-files",
     name: "Planning With Files",
-    category: "work",
+    category: "work-teams",
     tags: ["Planning", "Markdown", "Memory"],
     description: "Persistent file-based task planning (task_plan.md, notes.md, deliverable.md) from OthmanAdi/planning-with-files.",
     instructions:
@@ -802,7 +803,7 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
   {
     id: "humanizer-anti-slop",
     name: "Humanizer & Anti-Slop Writing",
-    category: "work",
+    category: "work-teams",
     tags: ["Writing", "Clarity", "Editing"],
     featured: true,
     description: "Removes robotic AI phrasing and clichés using blader/humanizer, KKKKhazix/human-writing, miqdadbadjuber/anti-slop & epoko77-ai/im-not-ai.",
@@ -812,7 +813,7 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
   {
     id: "adhd-focus-serenity",
     name: "ADHD Focus & Serenity Coach",
-    category: "travel",
+    category: "travel-lifestyle",
     tags: ["Focus", "ADHD", "Productivity"],
     description: "Low-friction task breakdown, momentum nudges & calm focus workflows from ayghri/i-have-adhd & muxuuu/serenity-skill.",
     instructions:
@@ -830,7 +831,7 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
   {
     id: "pm-career-brag-skills",
     name: "PM, Career Ops & Brag Doc Skills",
-    category: "work",
+    category: "work-teams",
     tags: ["PM", "Career", "Docs"],
     description: "Product specs, career ops, brag docs & knowledge distillation from phuryn/pm-skills, career-ops-hq/career-ops, latent-spaces/brag, titanwings/distilly, book-to-skill & obsidian-wiki.",
     instructions:
@@ -839,7 +840,7 @@ export const GALLERY_SKILLS: GallerySkillItem[] = [
   {
     id: "marketing-ads-social-skills",
     name: "Marketing, Ads & LinkedIn Skills",
-    category: "ecom",
+    category: "ecom-marketing",
     tags: ["Marketing", "Ads", "LinkedIn"],
     featured: true,
     description: "Growth marketing, ad copy, LinkedIn content & social research from coreyhaines31/marketingskills, AgriciDaniel/claude-ads, sergebulaev/linkedin-skills & ScrapeCreators.",

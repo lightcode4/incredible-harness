@@ -140,7 +140,8 @@ export function median(values: number[]): number {
   if (!values.length) return 0;
   const s = [...values].sort((x, y) => x - y);
   const mid = Math.floor(s.length / 2);
-  return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
+  if (s.length % 2) return s[mid] ?? 0;
+  return Math.round(((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2);
 }
 
 export function emptyResponse(error: string): ResponseRecord {

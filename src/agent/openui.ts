@@ -1,4 +1,10 @@
-import { mergeStatements, parse, type ParamMap } from "@openuidev/lang-core";
+import { mergeStatements, parse } from "@openuidev/lang-core";
+
+/**
+ * `@openuidev/lang-core` declares this type but does not export it, so derive it
+ * from `parse()`'s own parameter instead of importing a private symbol.
+ */
+type ParamMap = Parameters<typeof parse>[1];
 import type { ToolDefinition } from "./types.ts";
 
 /**
@@ -358,7 +364,7 @@ export const renderOpenUiTool: ToolDefinition<{
     }
 
     const artifactId = args.id?.trim() || `openui_${Date.now()}`;
-    ctx.emit({
+    ctx.emit?.({
       type: "artifact_created",
       artifact: {
         id: artifactId,

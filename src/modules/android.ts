@@ -9,11 +9,44 @@
  * FarmResult payloads rather than thrown.
  */
 
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { access, mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+/** Run a command and collect its output (Node runtime; no Bun required). */
+function runCapture(
+  cmd: string,
+  args: string[],
+  timeoutMs = 15_000,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const finish = (code: number) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr });
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      stderr += `\n[timeout after ${timeoutMs}ms]`;
+      finish(-1);
+    }, timeoutMs);
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (c: string) => { stdout += c; });
+    child.stderr?.on("data", (c: string) => { stderr += c; });
+    child.on("error", (err) => { stderr += String(err); finish(-1); });
+    child.on("close", (code) => finish(code ?? -1));
+  });
+}
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -77,8 +110,10 @@ const EMAIL_DOMAINS = [
   "icloud.com", "aol.com", "mail.com",
 ];
 
-function pick<T>(list: T[]): T {
-  return list[Math.floor(Math.random() * list.length)];
+function pick<T>(list: readonly T[]): T {
+  const value = list[Math.floor(Math.random() * list.length)];
+  if (value === undefined) throw new Error("pick() called with an empty list");
+  return value;
 }
 
 export function generateFakeIdentity(): FarmIdentity {
@@ -159,14 +194,8 @@ async function adb(
   args: string[],
   timeoutMs = 15_000,
 ): Promise<{ ok: boolean; stdout: string; stderr: string; code: number }> {
-  const proc = Bun.spawn([adbPath(), "-s", udid, ...args], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const exited = await proc.exited;
-  const out = await new Response(proc.stdout).text();
-  const err = await new Response(proc.stderr).text();
-  return { ok: exited === 0, stdout: out, stderr: err, code: exited };
+  const res = await runCapture(adbPath(), ["-s", udid, ...args], timeoutMs);
+  return { ok: res.code === 0, stdout: res.stdout, stderr: res.stderr, code: res.code };
 }
 
 // ── Emulator lifecycle ───────────────────────────────────────────
@@ -178,8 +207,7 @@ export async function startEmulator(
 ): Promise<{ ok: boolean; avd: string; error?: string }> {
   const avd = avdName ?? `Emulator_${port}`;
   try {
-    const proc = Bun.spawn([
-      emulatorPath(),
+    const child = spawn(emulatorPath(), [
       "-avd", avd,
       "-port", String(port),
       "-no-snapshot-load",
@@ -187,10 +215,11 @@ export async function startEmulator(
       "-no-window",
       "-gpu", "swiftshader_indirect",
     ], {
-      stdout: "ignore",
-      stderr: "ignore",
+      stdio: "ignore",
+      detached: true,
     });
-    proc.unref();
+    child.on("error", () => {});
+    child.unref();
 
     // Wait for boot
     const udid = `emulator-${port}`;
@@ -200,7 +229,7 @@ export async function startEmulator(
       if (boot.ok && boot.stdout.trim() === "1") {
         return { ok: true, avd };
       }
-      await Bun.sleep(5_000);
+      await sleep(5_000);
     }
     return { ok: false, avd, error: `Timed out after ${waitMs}ms waiting for boot` };
   } catch (err) {
@@ -291,7 +320,7 @@ export async function runAppiumAutomation(
       return "error";
     }
     const createData = (await createRes.json()) as { value?: { sessionId?: string } };
-    sessionId = createData?.value?.sessionId;
+    sessionId = createData?.value?.sessionId ?? null;
     if (!sessionId) return "error";
   } catch (err) {
     console.error(`[appium] session error: ${err}`);
@@ -354,7 +383,7 @@ export async function runAppiumAutomation(
     }
 
     // 4. Small wait for registration to process
-    await Bun.sleep(3_000);
+    await sleep(3_000);
   } catch (err) {
     console.error(`[appium] automation error: ${err}`);
   } finally {
@@ -416,6 +445,7 @@ export async function deployFarm(
   // Use the existing androidStatus from cyber-ops if available, else boot manually
   for (let i = 0; i < specs.length; i++) {
     const spec = specs[i];
+    if (!spec) continue;
     const identity = identities[i] ?? generateFakeIdentity();
 
     const bootResult = await startEmulator(spec.port, spec.avd, waitMs);

@@ -26,8 +26,18 @@
     "build": "bun build --compile --external playwright-core src/cli.ts --outfile dist/harness",
     "build:installer": "bun run scripts/build-installer.ts",
     "build:windows": "bun run scripts/build-windows.ts",
-    "test": "bun run tests/run.ts",
-    "test:node": "node tests/run.ts"
+    "test": "node --experimental-strip-types tests/run.ts",
+    "ui:audit": "node scripts/ui-audit.mjs",
+    "test:node": "node tests/run.ts",
+    "test:golden": "node --experimental-strip-types tests/golden.ts",
+    "gate": "node scripts/eval-gate.mjs",
+    "trace": "node --experimental-strip-types src/cli.ts trace",
+    "replay": "node --experimental-strip-types src/cli.ts replay",
+    "test:unit": "node --experimental-strip-types tests/run.ts",
+    "test:http": "node --experimental-strip-types tests/http/contract.ts",
+    "coverage": "node scripts/coverage.mjs",
+    "team-migrate": "node --experimental-strip-types src/cli.ts team-migrate",
+    "ui:shots": "node --experimental-strip-types scripts/ui-shots.mjs"
   },
   "engines": {
     "node": ">=22.18.0",

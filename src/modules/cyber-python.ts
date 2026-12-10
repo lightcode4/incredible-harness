@@ -11,7 +11,7 @@
  * Cross-runtime: works on both Bun and Node 22+ via `node:child_process`.
  */
 
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
 import { existsSync } from "node:fs";
@@ -38,7 +38,6 @@ let _pythonCmd: string | null = null;
 function resolvePython(): string {
   if (_pythonCmd) return _pythonCmd;
   // Prefer python3 (Unix), fall back to python (Windows), cache result
-  const { spawnSync } = require("node:child_process");
   const check = (cmd: string) => {
     const r = spawnSync(cmd, ["--version"], { timeout: 3000 });
     return r.status === 0 ? cmd : null;
@@ -47,17 +46,31 @@ function resolvePython(): string {
   return _pythonCmd;
 }
 
+/** Locate a cyber helper script independent of the process cwd. */
+function resolveCyberScript(script: string): string | undefined {
+  const packageRoot = path.resolve(import.meta.dirname, "..", "..");
+  const candidates = [
+    path.join(packageRoot, "scripts", "cyber", `${script}.py`),
+    path.join(getWorkspaceDir(), "scripts", "cyber", `${script}.py`),
+  ];
+  return candidates.find((p) => existsSync(p));
+}
+
 async function runPython<T = any>(
   script: string,
   input: Record<string, any>,
   _timeoutMs = 120_000,
 ): Promise<PythonBridgeResult<T>> {
   const start = Date.now();
-  const scriptsDir = path.join(getWorkspaceDir(), "scripts", "cyber");
-  const scriptPath = path.join(scriptsDir, `${script}.py`);
+  const scriptPath = resolveCyberScript(script);
 
-  if (!existsSync(scriptPath)) {
-    return { ok: false, error: `Python script not found: ${scriptPath}`, durationMs: 0, data: null as any };
+  if (!scriptPath) {
+    return {
+      ok: false,
+      error: `Python script not found: ${script}.py (searched package scripts/cyber and <workspace>/scripts/cyber)`,
+      durationMs: 0,
+      data: null as any,
+    };
   }
 
   return new Promise((resolve) => {
@@ -952,11 +965,18 @@ async function runPythonArgv<T = any>(
   _timeoutMs = 120_000,
 ): Promise<PythonBridgeResult<T>> {
   const start = Date.now();
-  const scriptsDir = path.join(getWorkspaceDir(), "scripts", "cyber");
-  const scriptPath = path.join(scriptsDir, `${script}.py`);
+  // Resolve helpers from the package root first, then the active workspace.
+  // Using cwd alone broke every caller (tests, MCP, other workspaces) whenever
+  // the process was not launched from the repo root.
+  const scriptPath = resolveCyberScript(script);
 
-  if (!existsSync(scriptPath)) {
-    return { ok: false, error: `Python script not found: ${scriptPath}`, durationMs: 0, data: null as any };
+  if (!scriptPath) {
+    return {
+      ok: false,
+      error: `Python script not found: ${script}.py (searched package scripts/cyber and <workspace>/scripts/cyber)`,
+      durationMs: 0,
+      data: null as any,
+    };
   }
 
   return new Promise((resolve) => {

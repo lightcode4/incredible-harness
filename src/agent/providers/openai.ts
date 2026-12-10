@@ -8,6 +8,8 @@ import type {
 } from "../types.ts";
 
 export interface OpenAIProviderOptions {
+  /** Provider identity, used in logs/budgets (defaults to "openai"). */
+  name?: string;
   apiKey?: string;
   baseUrl?: string;
   defaultModel?: string;
@@ -159,13 +161,14 @@ function parseJsonSafe(raw: string): Record<string, unknown> {
  * Works with OpenAI, OpenRouter, Ollama, vLLM, Groq, LM Studio, and Gemini OpenAI endpoints.
  */
 export class OpenAIProvider implements LLMProvider {
-  readonly name = "openai";
+  readonly name: string;
   readonly defaultModel: string;
   private readonly apiKey: string;
   private readonly baseUrl: string;
   private readonly extraHeaders: Record<string, string>;
 
   constructor(options: OpenAIProviderOptions = {}) {
+    this.name = options.name ?? "openai";
     this.apiKey = options.apiKey ?? process.env.OPENAI_API_KEY ?? "";
     this.baseUrl = (options.baseUrl ?? process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(
       /\/+$/,

@@ -4,6 +4,7 @@ import { gitCreateWorktree, gitRemoveWorktree } from "./git.ts";
 import { loadHarnessConfig, resolveRuntimeProfile } from "./config.ts";
 import { buildEnrichedSystemPrompt } from "./customization.ts";
 import { AgentHarness } from "./harness.ts";
+import { getManagedAgentRegistry } from "./agent-registry.ts";
 import { PermissionPresets } from "./permissions.ts";
 import { ToolRegistry } from "./tools/registry.ts";
 import type { LLMProvider, Message, ToolDefinition } from "./types.ts";
@@ -23,6 +24,8 @@ export interface SubagentToolOptions {
   maxDepth?: number;
   /** Max turns per subagent run (default: 15). */
   maxTurns?: number;
+  /** Max concurrent live children per parent agent (default: 8). Guards runaway fan-out. */
+  maxChildren?: number;
 }
 
 const BUILTIN_SUBAGENT_PROMPTS: Record<BuiltinSubagentType, { systemPrompt: string; defaultReadOnly: boolean }> = {
@@ -177,6 +180,43 @@ export function createSubagentTool(
         skillPreloadScope: rtProfile.skillPreloadScope,
       }).catch(() => ({ systemPrompt: baseSubPrompt }));
 
+      const registry = getManagedAgentRegistry(ctx.workspaceDir);
+      await registry.load();
+
+      // Fan-out guard: a single parent must not be able to spawn unbounded helpers.
+      const maxChildren = options.maxChildren ?? 8;
+      const parentId = ctx.agentId ?? null;
+      const liveChildren = registry
+        .list({ parentId })
+        .filter((r) => r.status === "running" || r.status === "queued");
+      if (liveChildren.length >= maxChildren) {
+        return {
+          content: `Cannot spawn subagent: this agent already has ${liveChildren.length} live children (limit ${maxChildren}). Cancel one with agent_control (action "cancel") or wait for it to finish.`,
+          isError: true,
+          metadata: { code: "MAX_CHILDREN", live: liveChildren.map((r) => r.id), limit: maxChildren },
+        };
+      }
+
+      const parentRecord = ctx.agentId ? registry.get(ctx.agentId) : undefined;
+      const record = await registry.create({
+        parentId: ctx.agentId ?? null,
+        rootId: parentRecord?.rootId,
+        role: args.role,
+        agentType: resolvedType ?? matched?.name ?? null,
+        task: args.task,
+        workspaceDir: runDir,
+        branch: createdWorktree?.branch,
+      });
+
+      const controller = new AbortController();
+      registry.attachController(record.id, controller);
+      const signal = ctx.signal
+        ? AbortSignal.any([ctx.signal, controller.signal])
+        : controller.signal;
+
+      let toolCalls = 0;
+      let turns = 0;
+
       try {
         const child = new AgentHarness({
           provider: options.createProvider(args.role),
@@ -187,18 +227,56 @@ export function createSubagentTool(
           workspaceDir: runDir,
           tools: childTools,
           initialMessages,
+          agentId: record.id,
           permissions: isReadOnly ? PermissionPresets.readOnly() : PermissionPresets.allowAll(),
           maxTurns: options.maxTurns ?? rtProfile.subagentMaxTurns,
           depth: ctx.depth + 1,
+          hooks: {
+            beforeTurn: async (state) => {
+              turns = state.turn;
+              // Deliver any instructions queued while the agent was running.
+              for (const text of registry.drainMessages(record.id)) {
+                await child.injectMessage(text);
+              }
+              await registry.update(record.id, { turns });
+            },
+            afterTool: () => {
+              toolCalls++;
+            },
+            afterTurn: async () => {
+              await registry.update(record.id, { turns, toolCalls });
+            },
+          },
         });
 
-        const result = await child.run(args.task, { signal: ctx.signal });
+        await registry.update(record.id, { status: "running", startedAt: Date.now() });
+        const result = await child.run(args.task, { signal });
+
+        const status =
+          result.stopReason === "aborted"
+            ? "cancelled"
+            : result.stopReason === "error"
+              ? "error"
+              : "completed";
+        await registry.finish(record.id, {
+          status,
+          output: result.output,
+          error: result.error,
+          turns: result.turns,
+          toolCalls: result.toolRecords.length,
+          usage: result.usage,
+          records: result.toolRecords,
+        });
+
+        const report = registry.report(record.id, result.toolRecords, result.durationMs);
         const wtLabel = createdWorktree ? ` | worktree=${createdWorktree.branch} (${createdWorktree.path})` : "";
         const typeLabel = resolvedType ? ` | type=${resolvedType}` : "";
         return {
-          content: `[Subagent: ${args.role}${typeLabel}${wtLabel} | turns=${result.turns} | status=${result.stopReason}]\n${result.output}`,
-          isError: result.stopReason === "error",
+          content: `[Subagent: ${args.role}${typeLabel}${wtLabel} | agentId=${record.id}]\n${JSON.stringify(report ?? { agentId: record.id, status, summary: result.output }, null, 2)}`,
+          isError: status === "error",
           metadata: {
+            agentId: record.id,
+            report,
             subagentSessionId: result.sessionId,
             agentType: resolvedType,
             readOnly: isReadOnly,
@@ -209,7 +287,16 @@ export function createSubagentTool(
             usage: result.usage,
           },
         };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        await registry.finish(record.id, { status: "error", error: message, turns, toolCalls }).catch(() => {});
+        return {
+          content: `Subagent ${record.id} (${args.role}) failed: ${message}`,
+          isError: true,
+          metadata: { agentId: record.id },
+        };
       } finally {
+        registry.detachController(record.id);
         if (createdWorktree && args.cleanupWorktree) {
           await gitRemoveWorktree(ctx.workspaceDir, createdWorktree.path).catch(() => {});
         }

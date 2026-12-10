@@ -10,10 +10,12 @@
  * All functions are async, error-safe, and return structured results.
  */
 
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { writeFile, unlink, mkdir } from "node:fs/promises";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -82,31 +84,44 @@ async function run(
   args: string[],
   timeoutMs = 10_000,
 ): Promise<{ ok: boolean; stdout: string; stderr: string; code: number }> {
-  try {
-    const proc = Bun.spawn([cmd, ...args], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const exited = await proc.exited;
-    const out = await new Response(proc.stdout).text();
-    const err = await new Response(proc.stderr).text();
-    return { ok: exited === 0, stdout: out, stderr: err, code: exited };
-  } catch (e) {
-    return { ok: false, stdout: "", stderr: String(e), code: -1 };
-  }
+  return new Promise((resolve) => {
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const finish = (code: number) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ok: code === 0, stdout, stderr, code });
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      stderr += `\n[timeout after ${timeoutMs}ms]`;
+      finish(-1);
+    }, timeoutMs);
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (c: string) => { stdout += c; });
+    child.stderr?.on("data", (c: string) => { stderr += c; });
+    child.on("error", (e) => { stderr += String(e); finish(-1); });
+    child.on("close", (code) => finish(code ?? -1));
+  });
 }
 
 async function runBg(
   cmd: string,
   args: string[],
-): Promise<Bun.Subprocess> {
-  const proc = Bun.spawn([cmd, ...args], {
-    stdout: "pipe",
-    stderr: "pipe",
-    onExit: () => {},
+): Promise<ChildProcess> {
+  const child = spawn(cmd, args, {
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
   });
-  proc.unref();
-  return proc;
+  child.stdout?.resume();
+  child.stderr?.resume();
+  child.on("error", () => {});
+  child.unref();
+  return child;
 }
 
 // ── Status check ─────────────────────────────────────────────────
@@ -136,7 +151,8 @@ export async function getWirelessStatus(): Promise<WirelessStatus> {
       // Monitor interfaces show "type monitor"
       if (/\btype\s+monitor\b/i.test(line)) {
         const match = line.match(/Interface\s+(\S+)/i);
-        if (match) monitorIfaces.push(match[1]);
+        const iface = match?.[1];
+        if (iface) monitorIfaces.push(iface);
       }
     }
   }
@@ -303,7 +319,7 @@ export async function startEvilTwin(options: EvilTwinOptions): Promise<WirelessR
       "-B",                           // background
     ]);
     // Small delay to let hostapd settle
-    await Bun.sleep(1_000);
+    await sleep(1_000);
   } catch (err) {
     return { ok: false, error: `hostapd failed: ${err}` };
   }

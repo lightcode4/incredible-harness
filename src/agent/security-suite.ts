@@ -599,7 +599,7 @@ function normalizeScopeHost(raw: string): string {
     .replace(/\/.*$/, "");
   // Bracketed IPv6, with or without a port: "[::1]" / "[::1]:8080" → "::1".
   const bracketed = host.match(/^\[([^\]]+)\](?::\d+)?$/);
-  if (bracketed) return bracketed[1];
+  if (bracketed) return bracketed[1] ?? host;
   // Bare IPv6 (2+ colons): never strip a trailing ":port", or "::1" would lose
   // its final group and collapse to ":". Leave the address intact.
   if ((host.match(/:/g) || []).length >= 2) return host;
@@ -2205,8 +2205,20 @@ export async function runLlmAppSecuritySuite(workspaceDir: string): Promise<LlmS
 
   // 3. Permission engine approval gate for shell & delete
   const perm = new PermissionEngine({ defaultAction: "ask", allowReadOnly: true });
-  const shellDec = perm.resolveAction({ toolName: "run_shell", args: { command: "rm -rf /tmp/test" }, readOnly: false });
-  const delDec = perm.resolveAction({ toolName: "delete_file", args: { path: "README.md", permanent: true }, readOnly: false });
+  const shellDec = perm.resolveAction({
+    toolName: "run_shell",
+    args: { command: "rm -rf /tmp/test" },
+    readOnly: false,
+    dangerous: true,
+    workspaceDir: "/tmp/self-test-workspace",
+  });
+  const delDec = perm.resolveAction({
+    toolName: "delete_file",
+    args: { path: "README.md", permanent: true },
+    readOnly: false,
+    dangerous: true,
+    workspaceDir: "/tmp/self-test-workspace",
+  });
   checks.push({
     id: "llm-approval-gate",
     name: "Destructive Tool Approval Gate",

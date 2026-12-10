@@ -508,10 +508,23 @@ export class ModelRelayManager {
             provider: guest.provider,
             model: requestedModel,
           });
+          if (!provider) {
+            sendJson(res, 503, {
+              error: { message: "No provider available for this guest token.", type: "provider_unavailable" },
+            });
+            return;
+          }
           const modelId = requestedModel === "default" ? provider.defaultModel : requestedModel;
           const isLocal = ["ollama", "gguf", "lmstudio", "vllm", "mlx", "mock"].includes(guest.provider);
           const completionId = `chatcmpl-lc4-${randomBytes(8).toString("hex")}`;
           const created = Math.floor(Date.now() / 1000);
+
+          const streamFn = provider.stream?.bind(provider);
+          if (body.stream && !streamFn) {
+            // Provider cannot stream: fall through to the non-streaming path below
+            // instead of dereferencing a missing method.
+            body.stream = false;
+          }
 
           if (body.stream) {
             res.writeHead(200, {
@@ -522,10 +535,12 @@ export class ModelRelayManager {
             });
             let inTok = 0;
             let outTok = 0;
-            for await (const chunk of provider.stream({
+            if (!streamFn) throw new Error("stream unavailable");
+            for await (const chunk of streamFn({
               model: modelId,
               systemPrompt: sysMsg,
               messages: chatMsgs,
+              tools: [],
               temperature: body.temperature,
               maxTokens: body.max_tokens,
             })) {
@@ -568,6 +583,7 @@ export class ModelRelayManager {
             model: modelId,
             systemPrompt: sysMsg,
             messages: chatMsgs,
+            tools: [],
             temperature: body.temperature,
             maxTokens: body.max_tokens,
           });

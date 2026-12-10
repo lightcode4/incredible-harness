@@ -36,6 +36,8 @@ export interface LocalModelEntry {
 
 export interface LocalServerStatus {
   name: string;
+  /** Human-facing engine label ("ollama", "lmstudio", …). */
+  provider?: string;
   baseUrl: string;
   online: boolean;
   models: string[];

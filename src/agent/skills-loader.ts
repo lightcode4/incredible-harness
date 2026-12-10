@@ -3,6 +3,13 @@ import { open, readdir, readFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { ALL_HARNESS_SKILLS, BUILTIN_SKILLS, getBuiltinSkill } from "./builtin-skills.ts";
+import {
+  recordSkillIntegrity,
+  resolveSkillIntegrityPolicy,
+  verifySkillIntegrityReport,
+  type SkillIntegrityPolicy,
+  type SkillIntegrityStatus,
+} from "./skill-integrity.ts";
 import type { ToolDefinition } from "./types.ts";
 
 export interface SkillIndexEntry {
@@ -20,6 +27,11 @@ export interface SkillIndexEntry {
   estimatedBodyChars: number;
   lineCount?: number;
   warnings: string[];
+  /**
+   * Supply-chain state against `.harness/skills/skill.lock.json`. Absent when the
+   * policy is "off" or for builtins (they ship with the binary).
+   */
+  integrity?: SkillIntegrityStatus;
 }
 
 export interface ExpandedSkillResult {
@@ -46,6 +58,11 @@ const MAX_HEADER_BYTES = 2400;
 const LEAN_SKILL_MAX_LINES = 500;
 const MAX_PROMPT_SKILLS = 50;
 const SKILL_INDEX_CACHE_TTL_MS = 10 * 60_000;
+/**
+ * Integrity verdicts are a security signal, so they may not be served stale for ten
+ * minutes after a skill directory changes on disk.
+ */
+const SKILL_INDEX_INTEGRITY_TTL_MS = 60_000;
 
 const skillIndexCache = new Map<string, { expiresAt: number; summary: SkillIndexSummary }>();
 const skillIndexInFlight = new Map<string, Promise<SkillIndexSummary>>();
@@ -148,13 +165,20 @@ async function listSubdirFiles(dirPath: string): Promise<Array<{ name: string; b
  */
 export async function discoverSkillIndex(
   workspaceDir: string,
-  options?: { includeGlobal?: boolean; includeBuiltins?: boolean; homeDir?: string; bypassCache?: boolean },
+  options?: {
+    includeGlobal?: boolean;
+    includeBuiltins?: boolean;
+    homeDir?: string;
+    bypassCache?: boolean;
+    integrityPolicy?: SkillIntegrityPolicy;
+  },
 ): Promise<SkillIndexSummary> {
   const ws = path.resolve(workspaceDir);
   const home = path.resolve(options?.homeDir ?? os.homedir());
   const includeGlobal = options?.includeGlobal ?? true;
   const includeBuiltins = options?.includeBuiltins ?? includeGlobal;
-  const cacheKey = `${ws}|${home}|${includeGlobal ? "1" : "0"}|${includeBuiltins ? "1" : "0"}`;
+  const policy = resolveSkillIntegrityPolicy(options?.integrityPolicy);
+  const cacheKey = `${ws}|${home}|${includeGlobal ? "1" : "0"}|${includeBuiltins ? "1" : "0"}|${policy}`;
   if (!options?.bypassCache) {
     const cached = skillIndexCache.get(cacheKey);
     if (cached) {
@@ -262,6 +286,28 @@ export async function discoverSkillIndex(
     }
   }
 
+  // Supply-chain check: hash only skills that have a lock entry, then annotate —
+  // or, under "enforce", withhold a skill whose content changed after install.
+  let quarantined: SkillIndexEntry[] = [];
+  if (policy !== "off" && byKey.size > 0) {
+    const live = [...byKey.values()]
+      .filter((e) => e.scope !== "builtin")
+      .map((e) => ({ id: e.slug, dir: e.skillDir }));
+    const report = await verifySkillIntegrityReport(workspaceDir, live, policy).catch(() => null);
+    if (report) {
+      const statusById = new Map(report.skills.map((v) => [v.id, v]));
+      for (const entry of byKey.values()) {
+        const verdict = statusById.get(entry.slug);
+        if (!verdict) continue;
+        entry.integrity = verdict.status;
+        if (policy === "enforce" && verdict.status === "modified") {
+          quarantined.push(entry);
+        }
+      }
+      for (const entry of quarantined) byKey.delete(entry.name.toLowerCase());
+    }
+  }
+
   if (includeBuiltins) {
     rootsScanned.push("builtin:lightcode4");
     for (const b of ALL_HARNESS_SKILLS) {
@@ -314,7 +360,8 @@ export async function discoverSkillIndex(
     estimatedFullTokens,
     tokenSavingsPercent,
   };
-  skillIndexCache.set(cacheKey, { expiresAt: Date.now() + SKILL_INDEX_CACHE_TTL_MS, summary });
+  const ttl = policy === "off" ? SKILL_INDEX_CACHE_TTL_MS : SKILL_INDEX_INTEGRITY_TTL_MS;
+  skillIndexCache.set(cacheKey, { expiresAt: Date.now() + ttl, summary });
   return summary;
 }
 
@@ -876,11 +923,71 @@ export function createSkillTools(
     },
   };
 
+
+  const integrityTool: ToolDefinition<{ action: "status" | "trust"; skill_name?: string }> = {
+    name: "skill_integrity",
+    description:
+      "Skill supply chain check: `status` reports which installed skills still match the digest recorded in .harness/skills/skill.lock.json (and which files changed), `trust` re-records the current content of one skill after you have reviewed the change.",
+    readOnly: false,
+    parameters: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["status", "trust"],
+          description: "status: verify all locked skills. trust: accept the current content of skill_name.",
+        },
+        skill_name: { type: "string", description: "Skill name or slug (required for action=trust)." },
+      },
+      required: ["action"],
+    },
+    async execute(args, ctx) {
+      const idx = await discoverSkillIndex(ctx.workspaceDir, options);
+      if (args.action === "status") {
+        const live = idx.skills
+          .filter((e) => e.scope !== "builtin")
+          .map((e) => ({ id: e.slug, dir: e.skillDir }));
+        const report = await verifySkillIntegrityReport(ctx.workspaceDir, live, "warn", { includeUnrecorded: false });
+        const lines = [
+          `Skill integrity: ${report.ok ? "OK" : "ATTENTION"} (policy ${report.policy}, lock ${report.lockPath})`,
+          `verified=${report.counts.verified} modified=${report.counts.modified} missing=${report.counts.missing} unrecorded=${report.unrecordedTotal}`,
+        ];
+        for (const v of report.skills) {
+          if (v.status === "verified") continue;
+          const detail =
+            v.status === "modified"
+              ? ` — changed: ${v.changedFiles.slice(0, 5).join(", ")}${v.changedFiles.length > 5 ? " …" : ""}`
+              : v.status === "missing"
+                ? ` — recorded at ${v.recordedDir} but the directory is gone`
+                : " — no lock entry (never installed through the marketplace)";
+          lines.push(`- ${v.id}: ${v.status}${detail}`);
+        }
+        return { content: lines.join("\n") };
+      }
+
+      const target = idx.skills.find(
+        (e) => e.scope !== "builtin" && (e.slug === args.skill_name || e.name.toLowerCase() === (args.skill_name ?? "").toLowerCase()),
+      );
+      if (!target) {
+        return { content: `Skill "${args.skill_name ?? ""}" not found in the index.`, isError: true };
+      }
+      const entry = await recordSkillIntegrity(ctx.workspaceDir, target.slug, {
+        skillDir: target.skillDir,
+        source: "agent:trust",
+      });
+      invalidateSkillIndexCache();
+      return {
+        content: `Re-recorded "${target.name}" at ${entry.digest.slice(0, 12)} (${Object.keys(entry.files).length} files). Future edits will be reported as modified.`,
+      };
+    },
+  };
+
   return [
     searchTool as ToolDefinition,
     expandTool as ToolDefinition,
     activateTool as ToolDefinition,
     readRefTool as ToolDefinition,
     runScriptTool as ToolDefinition,
+    integrityTool as ToolDefinition,
   ];
 }

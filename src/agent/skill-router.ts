@@ -789,7 +789,7 @@ export function resolveDeclaredToolSchemas(
         registered: true,
         description: def.description,
         readOnly: def.readOnly,
-        parameters: def.parameters as Record<string, unknown>,
+        parameters: def.parameters as unknown as Record<string, unknown>,
         declaredParams: decl.params,
       };
     }

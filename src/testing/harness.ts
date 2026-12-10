@@ -26,6 +26,8 @@ interface RegisteredTest {
   name: string;
   fn: () => Promise<void> | void;
   skip: boolean;
+  /** Per-test timeout override in ms (falls back to the runner-wide limit). */
+  timeoutMs?: number;
   beforeEach: Array<() => Promise<void> | void>;
   afterEach: Array<() => Promise<void> | void>;
 }
@@ -78,12 +80,13 @@ export class TestHarness {
     this.suiteAfterEach.push(fn);
   };
 
-  test = (name: string, fn: () => Promise<void> | void): void => {
+  test = (name: string, fn: () => Promise<void> | void, timeoutMs?: number): void => {
     this.tests.push({
       suite: this.currentSuite,
       name,
       fn,
       skip: false,
+      timeoutMs,
       beforeEach: [...this.suiteBeforeEach],
       afterEach: [...this.suiteAfterEach],
     });
@@ -95,6 +98,7 @@ export class TestHarness {
       name,
       fn,
       skip: true,
+      timeoutMs: undefined,
       beforeEach: [],
       afterEach: [],
     });
@@ -124,7 +128,8 @@ export class TestHarness {
       try {
         for (const hook of t.beforeEach) await hook();
         try {
-          await runWithTimeout(t.fn, this.timeoutMs);
+          const limit = t.timeoutMs ?? this.timeoutMs;
+          await runWithTimeout(t.fn, limit);
         } finally {
           for (const hook of [...t.afterEach].reverse()) await hook();
         }

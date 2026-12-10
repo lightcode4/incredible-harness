@@ -861,7 +861,7 @@ export function createBrowserTools(browser: BrowserController): ToolDefinition[]
         const snap = await browser.navigate(args.url);
         return wrapSnap(snap, `Navigated to ${snap.url} ("${snap.title}"). Screenshot saved to ${snap.screenshotPath}.`);
       },
-    } as ToolDefinition,
+    } as unknown as ToolDefinition,
     {
       name: "browser_click",
       description: "Click a CSS selector in the Playwright browser and capture a screenshot.",
@@ -875,7 +875,7 @@ export function createBrowserTools(browser: BrowserController): ToolDefinition[]
         const snap = await browser.click(args.selector);
         return wrapSnap(snap, `Clicked "${args.selector}" on ${snap.url}.`);
       },
-    } as ToolDefinition,
+    } as unknown as ToolDefinition,
     {
       name: "browser_type",
       description: "Fill/type text into an element in the Playwright browser.",
@@ -893,7 +893,7 @@ export function createBrowserTools(browser: BrowserController): ToolDefinition[]
         const snap = await browser.type(args.selector, args.text, args.submit);
         return wrapSnap(snap, `Typed into "${args.selector}" on ${snap.url}.`);
       },
-    } as ToolDefinition,
+    } as unknown as ToolDefinition,
     {
       name: "browser_screenshot",
       description: "Capture a fresh PNG screenshot of the Playwright browser for visual verification.",
@@ -903,7 +903,7 @@ export function createBrowserTools(browser: BrowserController): ToolDefinition[]
         const snap = await browser.screenshot("agent_screenshot");
         return wrapSnap(snap, `Captured screenshot of ${snap.url} ("${snap.title}") -> ${snap.screenshotPath}`);
       },
-    } as ToolDefinition,
+    } as unknown as ToolDefinition,
     {
       name: "browser_inspect",
       description: "Inspect visible page text and interactive element selectors in the Playwright browser.",
@@ -917,7 +917,7 @@ export function createBrowserTools(browser: BrowserController): ToolDefinition[]
             info.interactive.map((e) => `- <${e.tag}> ${e.selector}${e.text ? `: "${e.text}"` : ""}`).join("\n"),
         };
       },
-    } as ToolDefinition,
+    } as unknown as ToolDefinition,
     {
       name: "browser_console",
       description: "Inspect live browser console errors, uncaught JS page errors, and failed HTTP 4xx/5xx requests.",
@@ -937,7 +937,7 @@ export function createBrowserTools(browser: BrowserController): ToolDefinition[]
         if (d.failedRequests.length) parts.push("Failed HTTP:\n" + d.failedRequests.map((e) => `- ${e.method} ${e.url} (${e.status})`).join("\n"));
         return { content: parts.join("\n\n") };
       },
-    } as ToolDefinition,
+    } as unknown as ToolDefinition,
     {
       name: "browser_record",
       description: "Start or stop recording browser interactions into a playable MP4 video and visual storyboard.",
@@ -961,7 +961,7 @@ export function createBrowserTools(browser: BrowserController): ToolDefinition[]
           content: `Stopped recording ${res.id}: ${res.frameCount} frame(s) in ${(res.durationMs / 1000).toFixed(1)}s.${res.videoPath ? ` Saved MP4: ${res.videoPath}` : ""}`,
         };
       },
-    } as ToolDefinition,
+    } as unknown as ToolDefinition,
     {
       name: "browser_verify",
       description:
@@ -1015,6 +1015,6 @@ export function createBrowserTools(browser: BrowserController): ToolDefinition[]
           },
         };
       },
-    } as ToolDefinition,
+    } as unknown as ToolDefinition,
   ];
 }

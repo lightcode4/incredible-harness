@@ -1,0 +1,259 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { TestHarness, expect } from "../../src/testing/harness.ts";
+import { startTestServer } from "../lib/support.ts";
+
+/**
+ * HTTP contract tests: these boot the real dashboard server and speak to it over
+ * loopback sockets, so a route that is refactored but whose response shape drifts
+ * (status codes, error `code` fields, headers, redirects) fails here even when the
+ * unit-level function it calls still looks fine.
+ */
+const th = new TestHarness();
+const { describe, test } = th;
+
+describe("HTTP contract — file versioning, artifacts, shares, team, observability", () => {
+  test("GET /api/status reports a healthy, versioned server", async () => {
+    const srv = await startTestServer();
+    try {
+      const res = await srv.call("GET", "/api/status");
+      expect(res.status).toBe(200);
+      expect(typeof res.json?.version).toBe("string");
+      // Any JSON response must be uncacheable and same-origin locked.
+      expect(res.headers.get("x-frame-options") ?? res.headers.get("content-security-policy")).toBeTruthy();
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("file reads carry an ETag, conditional reads 304, stale writes 409 with both bodies", async () => {
+    const srv = await startTestServer({ files: { "notes.md": "alpha\n" } });
+    try {
+      const first = await srv.call("GET", "/api/file?path=notes.md");
+      expect(first.status).toBe(200);
+      const etag = first.json?.etag as string;
+      expect(etag.startsWith('"sha256-')).toBe(true);
+      expect(first.headers.get("etag")).toBe(etag);
+
+      const conditional = await srv.call("GET", "/api/file?path=notes.md", undefined, { "If-None-Match": etag });
+      expect(conditional.status).toBe(304);
+
+      const ok = await srv.call("POST", "/api/file", { path: "notes.md", content: "alpha\nbeta\n", ifMatch: etag });
+      expect(ok.status).toBe(200);
+      expect(ok.json?.etag).not.toBe(etag);
+
+      const stale = await srv.call("POST", "/api/file", { path: "notes.md", content: "rewrite\n", ifMatch: etag });
+      expect(stale.status).toBe(409);
+      expect(stale.json?.code).toBe("VERSION_CONFLICT");
+      expect(stale.json?.current).toBe("alpha\nbeta\n");
+      expect(stale.json?.attempted).toBe("rewrite\n");
+
+      // A reader that lost the race can recover by sending its snapshot for a merge.
+      const merged = await srv.call("POST", "/api/file", {
+        path: "notes.md",
+        content: "alpha\nfrom-client\n",
+        ifMatch: etag,
+        merge: true,
+        baseContent: "alpha\n",
+      });
+      expect(merged.status).toBe(200);
+      const onDisk = await readFile(path.join(srv.dir, "notes.md"), "utf8");
+      expect(onDisk).toContain("beta");
+      expect(onDisk).toContain("from-client");
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("artifact saves reject stale ifVersion and expose version history", async () => {
+    const srv = await startTestServer();
+    try {
+      const created = await srv.call("POST", "/api/artifacts", {
+        title: "Plan",
+        kind: "markdown",
+        content: "# v1\n",
+      });
+      expect(created.status).toBe(200);
+      const id = created.json?.artifact?.id as string;
+      const version = created.json?.artifact?.version as number;
+      expect(typeof id).toBe("string");
+
+      const second = await srv.call("POST", "/api/artifacts", {
+        id,
+        title: "Plan",
+        kind: "markdown",
+        content: "# v2\n",
+        ifVersion: version,
+      });
+      expect(second.status).toBe(200);
+
+      const conflict = await srv.call("POST", "/api/artifacts", {
+        id,
+        title: "Plan",
+        kind: "markdown",
+        content: "# stale\n",
+        ifVersion: version,
+      });
+      expect(conflict.status).toBe(409);
+      expect(conflict.json?.code).toBe("VERSION_CONFLICT");
+      expect(typeof conflict.json?.currentVersion).toBe("number");
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("share links serve frozen bytes with a digest, no-sniff headers, and revoke to 410", async () => {
+    const srv = await startTestServer();
+    try {
+      const created = await srv.call("POST", "/api/artifacts", {
+        title: "Release notes",
+        kind: "markdown",
+        content: "**bold** but escaped\n",
+      });
+      const id = created.json?.artifact?.id as string;
+      const share = await srv.call("POST", `/api/artifacts/${id}/share`, { expiresInMs: 60_000 });
+      expect(share.status).toBe(200);
+      const url = share.json?.url as string;
+      expect(url.includes("/s/")).toBe(true);
+
+      const page = await srv.raw(new URL(url).pathname);
+      expect(page.status).toBe(200);
+      expect(page.headers.get("x-share-digest")).toBe(share.json?.digest);
+      const html = await page.text();
+      // Markdown must not be rendered as live HTML.
+      expect(html.includes("<strong>")).toBe(false);
+
+      // Editing the artifact afterwards must not mutate the frozen snapshot.
+      await srv.call("POST", "/api/artifacts", { id, title: "Release notes", kind: "markdown", content: "changed\n" });
+      const again = await srv.raw(new URL(url).pathname);
+      expect((await again.text()).includes("escaped")).toBe(true);
+
+      const citation = await srv.call("GET", `/api/artifacts/${id}/citation`);
+      expect(String(citation.json?.ref).startsWith("artifact://")).toBe(true);
+
+      const token = new URL(url).pathname.split("/").pop();
+      const revoked = await srv.call("DELETE", `/api/shares/${token}`);
+      expect(revoked.status).toBe(200);
+      const gone = await srv.raw(new URL(url).pathname);
+      expect(gone.status).toBe(410);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("team messages are encrypted at rest, readable through the API, and RBAC gates writes", async () => {
+    const srv = await startTestServer();
+    try {
+      const member = await srv.call("POST", "/api/team/members", { name: "Read Only", role: "viewer" });
+      expect(member.status).toBe(200);
+      const viewerId = (member.json?.members as Array<{ id: string; name: string }>).find(
+        (m) => m.name === "Read Only",
+      )!.id;
+
+      const posted = await srv.call("POST", "/api/team/messages", { text: "burn rate is 4200" });
+      expect(posted.status).toBe(200);
+      const raw = await readFile(path.join(srv.dir, ".harness", "team.json"), "utf8");
+      expect(raw.includes("burn rate is 4200")).toBe(false);
+
+      const team = await srv.call("GET", "/api/team");
+      const messages = team.json?.messages as Array<{ text: string }>;
+      expect(messages[messages.length - 1]!.text).toBe("burn rate is 4200");
+
+      const encryption = await srv.call("GET", "/api/team/encryption");
+      expect(encryption.json?.enabled).toBe(true);
+      expect(encryption.json?.sealedMessages).toBe(1);
+
+      const viewerWrite = await srv.call("POST", "/api/team/messages", { text: "nope" }, { "X-LightCode-Member": viewerId });
+      expect(viewerWrite.status).toBe(403);
+      expect(viewerWrite.json?.code).toBe("RBAC_FORBIDDEN");
+
+      const viewerRead = await srv.call("GET", "/api/status", undefined, { "X-LightCode-Member": viewerId });
+      expect(viewerRead.status).toBe(200);
+
+      const ghost = await srv.call("GET", "/api/team", undefined, { "X-LightCode-Member": "mem_does_not_exist" });
+      expect(ghost.status).toBe(403);
+      expect(ghost.json?.code).toBe("UNKNOWN_MEMBER");
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("legacy plaintext history is sealed by POST /api/team/encryption/migrate", async () => {
+    const srv = await startTestServer();
+    try {
+      // Write a pre-encryption team.json the way an older build left it behind.
+      await writeFile(
+        path.join(srv.dir, ".harness", "team.json"),
+        JSON.stringify({
+          members: [{ id: "mem_owner", name: "Owner", handle: "owner", role: "owner", color: "#000", joinedAt: 1 }],
+          teams: [],
+          invites: [],
+          tasks: [],
+          messages: [
+            { id: "msg_legacy", projectId: "general", memberId: "mem_owner", authorName: "Owner", authorColor: "#000", text: "pre-upgrade secret", kind: "chat", createdAt: 1 },
+          ],
+        }),
+        "utf8",
+      );
+      const before = await srv.call("GET", "/api/team/encryption");
+      expect(before.json?.sealedMessages).toBe(0);
+
+      const migrated = await srv.call("POST", "/api/team/encryption/migrate");
+      expect(migrated.status).toBe(200);
+      expect(migrated.json?.migrated).toBe(1);
+      expect(
+        (await readFile(path.join(srv.dir, ".harness", "team.json"), "utf8")).includes("pre-upgrade secret"),
+      ).toBe(false);
+
+      const team = await srv.call("GET", "/api/team");
+      expect((team.json?.messages as Array<{ id: string; text: string }>).find((m) => m.id === "msg_legacy")!.text).toBe(
+        "pre-upgrade secret",
+      );
+
+      const again = await srv.call("POST", "/api/team/encryption/migrate");
+      expect(again.json?.migrated).toBe(0);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("requests from a foreign origin are rejected before any handler runs", async () => {
+    const srv = await startTestServer();
+    try {
+      const res = await fetch(`${srv.url}/api/status`, { headers: { Origin: "https://evil.example" } });
+      expect(res.status).toBeGreaterThan(399);
+      expect(res.status < 500).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("unknown API routes return a JSON 404 rather than an HTML page", async () => {
+    const srv = await startTestServer();
+    try {
+      const res = await srv.call("GET", "/api/definitely-not-a-route");
+      expect(res.status).toBe(404);
+      expect(typeof res.json?.error).toBe("string");
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("trace listing returns an array and rejects malformed trace ids", async () => {
+    const srv = await startTestServer();
+    try {
+      const list = await srv.call("GET", "/api/traces");
+      expect(list.status).toBe(200);
+      expect(Array.isArray(list.json?.traces)).toBe(true);
+
+      const bad = await srv.call("GET", "/api/traces/not-a-trace-id");
+      expect(bad.status).toBe(400);
+    } finally {
+      await srv.close();
+    }
+  });
+});
+
+const filter = process.argv[2];
+const summary = await th.run({ filter });
+process.exit(summary.failed > 0 ? 1 : 0);

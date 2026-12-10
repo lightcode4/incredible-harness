@@ -851,7 +851,7 @@ export const agentReachTool: ToolDefinition<{
     if (args.action === "read") {
       return fetchUrlTool.execute({ url: args.target.trim() }, ctx);
     }
-    return webSearchTool.execute({ query: args.target.trim(), limit: args.limit ?? 5 }, ctx);
+    return webSearchTool.execute({ query: args.target.trim(), maxResults: args.limit ?? 5 }, ctx);
   },
 };
 

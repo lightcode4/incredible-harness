@@ -1,4 +1,5 @@
 import type { Message } from "./types.ts";
+import { estimateTextTokens, estimateJsonTokens } from "./tokenizer.ts";
 
 export interface ContextManagerOptions {
   /** Approximate token budget before compaction triggers. */
@@ -12,22 +13,27 @@ export interface ContextManagerOptions {
 }
 
 /**
- * Fast, model-agnostic token estimator (~4 chars per token + framing overhead).
+ * Model-aware token estimate. Delegates to the CJK/code-aware estimator instead
+ * of `chars / 4`; image attachments are charged a capped implicit cost (a real
+ * vision token charge, not their base64 length, which would be wildly inflated).
  */
 export function estimateTokens(messages: Message[]): number {
-  let chars = 0;
+  let tokens = 0;
   for (const m of messages) {
-    chars += (m.content?.length ?? 0) + 16;
+    tokens += estimateTextTokens(m.content ?? "") + 4;
     if (m.toolCalls) {
-      chars += JSON.stringify(m.toolCalls).length;
+      tokens += estimateJsonTokens(m.toolCalls);
     }
     if (m.attachments?.length) {
       for (const att of m.attachments) {
-        chars += Math.min(att.dataBase64?.length ?? 0, 200_000);
+        const b64 = att.dataBase64?.length ?? 0;
+        // Vision models charge ~1–1.6k tokens per image; cap to avoid a single
+        // screenshot forcing emergency compaction.
+        tokens += b64 > 0 ? Math.min(1_600, Math.max(400, Math.ceil(b64 / 4_000))) : 200;
       }
     }
   }
-  return Math.ceil(chars / 4);
+  return Math.ceil(tokens);
 }
 
 /**

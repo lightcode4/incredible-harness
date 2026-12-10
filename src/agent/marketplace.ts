@@ -3,6 +3,7 @@ import path from "node:path";
 import { loadHarnessConfig } from "./config.ts";
 import { GALLERY_CONNECTORS, GALLERY_SKILLS } from "./gallery.ts";
 import type { McpServerConfig } from "./mcp.ts";
+import { recordSkillIntegrity } from "./skill-integrity.ts";
 
 export interface MarketplacePlugin {
   id: string;
@@ -133,10 +134,17 @@ export async function installMarketplacePlugin(
       `---\nname: ${slug}\ndescription: ${plugin.description}\n---\n\n# ${plugin.name}\n\n${plugin.skillInstructions || plugin.description}\n`,
       "utf8",
     );
+    // Record the trusted digest now, so a later edit is detectable instead of silent.
+    const lockEntry = await recordSkillIntegrity(root, slug, {
+      skillDir: dir,
+      source: `marketplace:${plugin.id}`,
+    }).catch(() => null);
     return {
       ok: true,
       installedPath: path.relative(root, file).replaceAll("\\", "/"),
-      message: `Installed skill "${plugin.name}"`,
+      message: lockEntry
+        ? `Installed skill "${plugin.name}" (locked ${lockEntry.digest.slice(0, 12)})`
+        : `Installed skill "${plugin.name}"`,
     };
   }
 

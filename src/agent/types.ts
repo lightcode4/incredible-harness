@@ -76,14 +76,19 @@ export interface ToolContext {
   /** Additional user-approved connected folders the agent may read/write inside. */
   allowedDirs?: string[];
   sessionId: string;
+  /** Managed registry id of the calling agent (absent at the root session). */
+  agentId?: string;
   depth: number;
   signal?: AbortSignal;
-  emit: (event: AgentEvent) => void;
+  /** Optional: callers that do not stream events (CLI helpers, tests) may omit it. */
+  emit?: (event: AgentEvent) => void;
 }
 
-export interface ToolDefinition<TArgs extends Record<string, unknown> = Record<string, unknown>> {
+export interface ToolDefinition<TArgs extends object = Record<string, unknown>> {
   name: string;
   description: string;
+  /** Coarse grouping shown in the tool picker / used by tool_search ranking. */
+  category?: string;
   parameters: JsonSchema;
   /** Hint for permission engine: read-only tools can be auto-allowed more safely. */
   readOnly?: boolean;
@@ -237,4 +242,6 @@ export interface AgentRunResult {
   durationMs: number;
   stopReason: StopReason;
   error?: string;
+  /** Trace id for this run when tracing is enabled (see `harness trace <id>`). */
+  traceId?: string;
 }

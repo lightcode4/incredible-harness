@@ -132,7 +132,10 @@ export function parseProfiles(input: string): QaProfile[] {
 export function distributeProfiles(profiles: QaProfile[], workers: number): QaProfile[][] {
   const n = Math.max(1, Math.floor(workers));
   const buckets: QaProfile[][] = Array.from({ length: n }, () => []);
-  profiles.forEach((p, i) => buckets[i % n].push(p));
+  profiles.forEach((p, i) => {
+    const bucket = buckets[i % n];
+    if (bucket) bucket.push(p);
+  });
   return buckets;
 }
 

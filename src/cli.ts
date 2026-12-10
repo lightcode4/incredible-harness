@@ -54,6 +54,11 @@ import {
   resolveRuntimeProfile,
   loadWorkspaceRules,
   wireFfmpegIntoProcessEnv,
+  Tracer,
+  formatTraceTree,
+  ReplayProvider,
+  loadReplay,
+  listReplays,
   loadWorkspaceSkills,
   preprocessPromptWithCommandsAndMentions,
   probeLocalServers,
@@ -62,6 +67,7 @@ import {
   writeDefaultConfig,
   type HarnessConfig,
   type LLMProvider,
+  TeamStore,
 } from "./agent/index.ts";
 import {
   BenchmarkRunner,
@@ -599,8 +605,6 @@ async function runChat(flags: CliFlags): Promise<void> {
     sessionId: flags.session,
     checkpoints,
     crashMemory,
-    parallelTools: config.parallelTools ?? true,
-    maxTurns: config.maxTurns,
     maxTokenBudget: config.maxTokenBudget,
   });
 
@@ -781,6 +785,136 @@ async function runChat(flags: CliFlags): Promise<void> {
     rl.close();
     cleanup();
   }
+}
+
+
+async function runTraceCmd(traceId: string | undefined, flags: CliFlags): Promise<void> {
+  if (!traceId) {
+    const traces = await Tracer.listTraces(flags.workspace);
+    if (traces.length === 0) {
+      console.log("No traces yet. They are written to .harness/traces/ when the agent runs.");
+      return;
+    }
+    console.log(ansi.bold("Recent traces") + "  (id · started · duration · spans · errors · session)");
+    for (const t of traces.slice(0, 50)) {
+      const when = new Date(t.startedAt).toISOString().replace("T", " ").slice(0, 19);
+      const err = t.errors > 0 ? ansi.red(`${t.errors} err`) : "ok";
+      console.log(
+        `  ${ansi.cyan(t.traceId)}  ${when}  ${String(t.durationMs).padStart(6)}ms  ${String(t.spanCount).padStart(3)} spans  ${err}  ${t.sessionId ?? "-"}`,
+      );
+    }
+    return;
+  }
+  const spans = await Tracer.readTrace(flags.workspace, traceId);
+  if (flags.json) {
+    console.log(JSON.stringify({ traceId, spans }, null, 2));
+    return;
+  }
+  console.log(ansi.bold(`Trace ${traceId}`));
+  console.log(formatTraceTree(spans));
+}
+
+async function runTeamMigrateCmd(flags: CliFlags): Promise<void> {
+  const store = new TeamStore(flags.workspace);
+  const info = await store.encryptionInfo();
+  if (!info.enabled) {
+    console.log("Team encryption is disabled in this build; nothing to migrate.");
+    return;
+  }
+  const res = await store.migrateToEncrypted();
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+  console.log(
+    `${ansi.bold("Team history migration")}\n` +
+      `  migrated       ${res.migrated}\n` +
+      `  already sealed ${res.alreadySealed}\n` +
+      `  empty skipped  ${res.skippedEmpty}\n` +
+      `  key            ${res.keyId ?? "(none)"}`,
+  );
+  if (res.migrated === 0) console.log(ansi.dim("  Nothing left in the clear."));
+}
+
+async function runReplayCmd(sessionArg: string | undefined, flags: CliFlags): Promise<void> {
+  if (!sessionArg) {
+    const list = await listReplays(flags.workspace);
+    if (list.length === 0) {
+      console.log("No recordings. Set \"replayRecord\": true in harness.config.json, run the agent, then replay.");
+      return;
+    }
+    console.log(ansi.bold("Recorded sessions") + "  (session · steps · started · prompt)");
+    for (const r of list) {
+      console.log(
+        `  ${ansi.cyan(r.sessionId)}  ${String(r.steps).padStart(3)} steps  ${new Date(r.startedAt).toISOString().slice(0, 19)}  ${r.prompt.slice(0, 60)}`,
+      );
+    }
+    return;
+  }
+
+  const replay = await loadReplay(flags.workspace, sessionArg);
+  const { config } = await loadHarnessConfig(flags.workspace);
+  const rtProfile = resolveRuntimeProfile(config);
+  const notes: string[] = [];
+  const provider = new ReplayProvider(replay, {
+    onDivergence: flags.json ? "warn" : "throw",
+    onDivergenceNote: (n: string) => notes.push(n),
+  });
+  const tools = new ToolRegistry().registerAll(createBuiltinTools());
+  const harness = new AgentHarness({
+    provider,
+    model: replay.model,
+    workspaceDir: flags.workspace,
+    tools,
+    permissions: PermissionPresets.allowAll(),
+    maxTurns: rtProfile.maxTurns,
+    parallelTools: rtProfile.parallelTools,
+    tracing: false,
+    providerHealth: false,
+  });
+
+  const events: Array<{ type: string; text?: string }> = [];
+  let result;
+  try {
+    for await (const event of harness.stream(replay.prompt)) {
+      events.push({ type: event.type, text: event.type === "text_delta" ? event.text : undefined });
+      if (event.type === "text_delta" && !flags.json) process.stdout.write(event.text);
+      else if (event.type === "tool_start" && !flags.json) {
+        console.error(`\n[tool] ${event.call.name} ${JSON.stringify(event.call.arguments)}`);
+      } else if (event.type === "run_end") {
+        result = event.result;
+      }
+    }
+  } catch (err) {
+    console.error(ansi.red(`\nReplay failed: ${err instanceof Error ? err.message : String(err)}`));
+    process.exitCode = 1;
+    return;
+  }
+
+  const expected = replay.steps[replay.steps.length - 1]?.response.content ?? "";
+  const actual = result?.output ?? "";
+  const matched = expected.trim() === actual.trim();
+  if (flags.json) {
+    console.log(
+      JSON.stringify(
+        { sessionId: replay.sessionId, turns: result?.turns, output: actual, expected, matched, divergences: notes },
+        null,
+        2,
+      ),
+    );
+  } else {
+    console.log("");
+    console.log(
+      matched
+        ? ansi.green(`replay matched the recording (${result?.turns ?? 0} turns, ${replay.steps.length} recorded steps)`)
+        : ansi.yellow("replay completed but the final answer differs from the recording"),
+    );
+    if (notes.length) for (const n of notes) console.error(ansi.yellow(`  ! ${n}`));
+    if (provider.exhausted === false) {
+      console.error(ansi.yellow(`  ! recording had ${replay.steps.length} steps, replay stopped at ${replay.steps.length}`));
+    }
+  }
+  if (!matched) process.exitCode = 1;
 }
 
 async function runEval(suiteArg: string | undefined, flags: CliFlags): Promise<void> {
@@ -1192,7 +1326,7 @@ async function cyberPythonCmd(positional: string[], flags: CliFlags): Promise<vo
     // ── Jailbreak ──
     case "jailbreak": {
       const prompt = getOpt("prompt") || remaining.join(" ").trim();
-      const targetUrl = getOpt("url", "http://127.0.0.1:11434");
+      const targetUrl = getOpt("url") ?? "http://127.0.0.1:11434";
       const model = getOpt("model", "llama3.2");
       if (!prompt) {
         console.error("Usage: harness cyber jailbreak --prompt=\"<query>\" [--url=...] [--model=...] [--count=N]");
@@ -1440,6 +1574,12 @@ async function main(): Promise<void> {
       const { provider, cleanup } = resolveProvider(flags, config);
       try {
         console.log(ansi.bold(ansi.cyan(`=== Multi-Agent Swarm: ${goal} ===\n`)));
+        const abortController = new AbortController();
+        const onSigint = () => {
+          console.log(ansi.yellow("\n[cancel] aborting swarm workers..."));
+          abortController.abort();
+        };
+        process.once("SIGINT", onSigint);
         const coordinator = new SwarmCoordinator({
           workspaceDir: flags.workspace,
           model: flags.model ?? config.model,
@@ -1457,7 +1597,8 @@ async function main(): Promise<void> {
             }
           },
         });
-        await coordinator.run(goal);
+        await coordinator.run(goal, undefined, { signal: abortController.signal });
+        process.off("SIGINT", onSigint);
       } finally {
         cleanup();
       }
@@ -1485,6 +1626,15 @@ async function main(): Promise<void> {
     }
     case "eval":
       await runEval(positional[0], flags);
+      break;
+    case "trace":
+      await runTraceCmd(positional[0], flags);
+      break;
+    case "replay":
+      await runReplayCmd(positional[0], flags);
+      break;
+    case "team-migrate":
+      await runTeamMigrateCmd(flags);
       break;
     case "benchmark":
       await runBenchmark(positional[0], flags);

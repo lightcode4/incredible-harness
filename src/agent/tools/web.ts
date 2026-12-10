@@ -1,5 +1,6 @@
 import { loadHarnessConfig } from "../config.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
+import { shareArtifactTool } from "./sharing.ts";
 import { extractPdfPages } from "./pdf.ts";
 
 function stripHtml(html: string): string {
@@ -231,7 +232,7 @@ export const createArtifactTool: ToolDefinition<{
     required: ["title", "kind", "content"],
   },
   execute(args, ctx) {
-    ctx.emit({
+    ctx.emit?.({
       type: "artifact_created",
       artifact: {
         id: `art_${Date.now()}`,
@@ -289,7 +290,7 @@ export async function runDeepResearch(
     opts?.searchRunner ??
     (async (q: string, lim: number) => {
       const res = await webSearchTool.execute(
-        { query: q, limit: lim },
+        { query: q, maxResults: lim },
         {
           workspaceDir: opts?.workspaceDir ?? process.cwd(),
           sessionId: "deep-research",
@@ -298,7 +299,8 @@ export async function runDeepResearch(
           emit: () => {},
         },
       );
-      const rawResults = (res.metadata?.results as Array<{ title?: string; url?: string; snippet?: string }>) ?? [];
+      const out = typeof res === "string" ? { content: res, metadata: undefined } : res;
+      const rawResults = (out.metadata?.results as Array<{ title?: string; url?: string; snippet?: string }>) ?? [];
       if (rawResults.length > 0) {
         return rawResults.map((r) => ({
           title: String(r.title ?? q),
@@ -308,7 +310,7 @@ export async function runDeepResearch(
       }
       // Fallback: parse numbered markdown lines from tool content
       const hits: Array<{ title: string; url: string; snippet: string }> = [];
-      for (const m of res.content.matchAll(/\d+\.\s+\*\*(.+?)\*\*\s*(?:—|-)\s*(https?:\/\/\S+)\s*\n\s*(.+)/g)) {
+      for (const m of out.content.matchAll(/\d+\.\s+\*\*(.+?)\*\*\s*(?:—|-)\s*(https?:\/\/\S+)\s*\n\s*(.+)/g)) {
         hits.push({ title: m[1]!, url: m[2]!, snippet: m[3]! });
       }
       return hits;
@@ -411,5 +413,6 @@ export function createClaudeAppTools(): ToolDefinition[] {
     webSearchTool as ToolDefinition,
     deepResearchTool as ToolDefinition,
     createArtifactTool as ToolDefinition,
+    shareArtifactTool as ToolDefinition,
   ];
 }

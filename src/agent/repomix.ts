@@ -450,7 +450,7 @@ export async function packRepo(options: PackRepoOptions): Promise<PackRepoResult
         summary: {
           fileCount: files.length,
           skippedCount,
-          compressed,
+          compressed: compress,
           totalTokensEst,
           rawTokensEst,
           compressionRatioPct,

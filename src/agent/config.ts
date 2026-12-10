@@ -72,6 +72,44 @@ export interface HarnessConfig {
   connectedFolders?: string[];
   /** When true, enforces defensive secure-coding posture across all harness sessions. */
   securityGuard?: boolean;
+  /**
+   * Explicit opt-in for the offensive/lab security surface (`/api/cyber/*`).
+   * Fail-closed: when false or absent, offensive routes return 403 even if a
+   * scope attestation exists. Defense-only scanners are unaffected.
+   */
+  labEnabled?: boolean;
+  /**
+   * Skill supply-chain policy for the lockfile in `.harness/skills/skill.lock.json`.
+   * "off" skips hashing, "warn" annotates the index, "enforce" withholds skills
+   * whose content no longer matches what was recorded at install time.
+   */
+  skillIntegrity?: "off" | "warn" | "enforce";
+  /**
+   * Persisted per-(provider,model) circuit breakers in `.harness/provider-health.json`.
+   * When true (default), a provider that keeps failing is skipped for a cooldown
+   * instead of costing a full timeout on every turn.
+   */
+  providerHealth?: boolean;
+  /**
+   * Local span tracing in `.harness/traces/<traceId>.jsonl` (default true).
+   * One small file per run; set false to opt out entirely.
+   */
+  tracing?: boolean;
+  /**
+   * Require a team identity (`X-LightCode-Member`) on every API request and enforce
+   * role rules. When false (default) unidentified loopback requests act as owner, while
+   * any request that *does* carry an identity is still held to its role.
+   */
+  teamRbac?: boolean;
+  /** OTLP/HTTP collector base URL (e.g. http://127.0.0.1:4318). When set, spans are also exported there. */
+  otelEndpoint?: string;
+  /**
+   * Record every provider response to `.harness/replay/<sessionId>.jsonl` so the run can
+   * be re-executed offline with `lightcode replay <sessionId>`.
+   */
+  replayRecord?: boolean;
+  /** Per-model price overrides (USD per 1M tokens), keyed by model, `provider/model`, or manifest id. */
+  modelPricing?: Record<string, { input?: number; output?: number; cacheRead?: number; cacheWrite?: number }>;
   thinkingEffort?: "low" | "medium" | "high" | "extra" | "max";
   marketplaceUrls?: string[];
   /** Web search service: duckduckgo (free default), tavily, brave, exa, or searxng (free self-hosted). */
@@ -282,6 +320,13 @@ export function createDefaultConfig(): HarnessConfig {
     provider: "auto",
     model: undefined,
     promptToolCalling: false,
+    securityGuard: true,
+    labEnabled: false,
+    skillIntegrity: "warn",
+    providerHealth: true,
+    tracing: true,
+    replayRecord: false,
+    teamRbac: false,
     maxTurns: 20,
     parallelTools: true,
     checkpoints: true,

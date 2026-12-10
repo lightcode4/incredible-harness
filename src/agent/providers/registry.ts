@@ -596,10 +596,13 @@ export class ProviderKeyStore {
     patch: {
       name?: string;
       protocol?: ApiProviderProtocol;
+      /** Alias for `protocol` (older UI callers wrote `kind`). */
+      kind?: ApiProviderProtocol;
       apiKey?: string;
       baseUrl?: string;
       clearKey?: boolean;
       models?: string[];
+      defaultModel?: string;
       lastStatus?: "connected" | "error";
       lastTestedAt?: number;
       lastError?: string;

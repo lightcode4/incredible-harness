@@ -280,7 +280,8 @@ async function httpProbe(
 
     // Extract title
     const titleMatch = body.match(/<title[^>]*>([^<]+)<\/title>/i);
-    const title = titleMatch ? titleMatch[1].trim() : undefined;
+    const titleRaw = titleMatch?.[1];
+    const title = titleRaw ? titleRaw.trim() : undefined;
 
     return {
       url,
@@ -445,8 +446,9 @@ export async function fullRecon(options: FullReconOptions): Promise<ReconResult>
             const detectedTech = fingerprintTech(probeResult.headers, probeResult.bodySnippet);
             for (const t of detectedTech) {
               const existing = result.techStack.findIndex((e) => e.name === t.name);
-              if (existing >= 0) {
-                result.techStack[existing].confidence = Math.max(result.techStack[existing].confidence, t.confidence);
+              const current = existing >= 0 ? result.techStack[existing] : undefined;
+              if (current) {
+                current.confidence = Math.max(current.confidence, t.confidence);
               } else {
                 result.techStack.push(t);
               }

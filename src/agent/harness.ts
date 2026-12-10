@@ -7,12 +7,30 @@ import type { CheckpointManager } from "./checkpoint.ts";
 import { ContextManager } from "./context.ts";
 import { CRASH_RESILIENT_SYSTEM_PROTOCOL, type CrashResilientMemory } from "./crash-memory.ts";
 import { PermissionEngine, PermissionPresets } from "./permissions.ts";
+import { fitPromptSections, type PromptSection } from "./prompt-budget.ts";
+import { getProviderCircuitBreaker } from "./providers/circuit-breaker.ts";
+import { ReplayDivergenceError, type ReplayRecorder } from "./replay.ts";
+import { Tracer, type SpanHandle } from "./tracing.ts";
+import {
+  costFromCapabilities,
+  resolveCapabilities,
+  type CapabilityOverrides,
+} from "./providers/capabilities.ts";
+import {
+  estimateJsonTokens,
+  estimateTextTokens,
+  estimateTextTokensUncalibrated,
+  trimTextToTokens,
+} from "./tokenizer.ts";
+import { getTokenCalibrationStore, type TokenCalibrationStore } from "./token-calibration.ts";
 import { modelSupportsVision } from "./providers/openai.ts";
 import { SessionStore } from "./session.ts";
 import { routeUserPrompt } from "./skill-router.ts";
 import { loadSessionTasks } from "./tasks.ts";
 import { createBuiltinTools } from "./tools/builtins.ts";
 import { ToolRegistry } from "./tools/registry.ts";
+import { installToolSearch } from "./tools/tool-search.ts";
+import { createAgentControlTool } from "./tools/agent-control.ts";
 import {
   bridgeImageAttachments,
   isImageAttachment,
@@ -27,6 +45,7 @@ import type {
   ImageAttachment,
   LLMProvider,
   Message,
+  PermissionResult,
   ProviderResponse,
   StopReason,
   TokenUsage,
@@ -37,6 +56,16 @@ import type {
 export interface AgentHarnessOptions {
   provider: LLMProvider;
   model?: string;
+  /** Persisted circuit breaker for this provider/model (default: true). */
+  providerHealth?: boolean;
+  /** Existing tracer to attach this run to (subagents share the root trace). */
+  tracer?: Tracer;
+  /** Create a local tracer for this run when no tracer is passed (default: true). */
+  tracing?: boolean;
+  /** OTLP/HTTP collector base URL; when set, spans are exported there as well. */
+  otelEndpoint?: string;
+  /** Record every provider response so the run can be replayed deterministically. */
+  replayRecorder?: ReplayRecorder;
   systemPrompt?: string;
   workspaceDir?: string;
   /** Extra user-approved connected folders the agent may access alongside workspaceDir. */
@@ -48,6 +77,8 @@ export interface AgentHarnessOptions {
   context?: ContextManager;
   sessionStore?: SessionStore;
   sessionId?: string;
+  /** Identity of this agent inside the managed agent registry (for nested delegation trees). */
+  agentId?: string;
   checkpoints?: CheckpointManager;
   /** Optional 4-layer crash-resilient memory coordinator (STATE.md atomic micro-checkpoints, fsync JSONL, SQLite WAL). */
   crashMemory?: CrashResilientMemory;
@@ -200,37 +231,24 @@ export function buildLightCodeIdentityPrompt(opts: {
   ].join("\n");
 }
 
-/** Estimates USD cost for a TokenUsage block (returns $0 for local/mock providers). */
+/**
+ * USD cost for a TokenUsage block.
+ *
+ * Delegates to the provider capability manifest: rates come from the model family
+ * (input / output / cache read / cache write), local runtimes cost nothing, and a
+ * `modelPricing` override in harness.config.json wins when present. Unknown models
+ * fall back to the conservative default rather than being treated as free.
+ */
 export function estimateUsageCostUsd(
   usage: TokenUsage,
   providerName: string,
   model?: string,
+  overrides?: CapabilityOverrides,
 ): number {
   const p = providerName.toLowerCase();
-  if (
-    p.includes("mock") ||
-    p.includes("ollama") ||
-    p.includes("local") ||
-    p.includes("gguf")
-  ) {
-    return 0;
-  }
-  const m = (model ?? "").toLowerCase();
-  // Approximate per-1M token rates (USD): [input, output, cacheRead]
-  let rates: [number, number, number] = [3, 15, 0.3];
-  if (m.includes("haiku") || m.includes("mini") || m.includes("flash")) {
-    rates = [0.25, 1.25, 0.03];
-  } else if (m.includes("opus")) {
-    rates = [15, 75, 1.5];
-  }
-  const cacheRead = usage.cacheReadTokens ?? 0;
-  const freshInput = Math.max(0, usage.inputTokens - cacheRead);
-  return (
-    (freshInput * rates[0] +
-      usage.outputTokens * rates[1] +
-      cacheRead * rates[2]) /
-    1_000_000
-  );
+  if (p.includes("mock") || p.includes("stub") || p.includes("fake") || p.includes("test")) return 0;
+  const caps = resolveCapabilities(providerName, model, overrides);
+  return costFromCapabilities(caps, usage);
 }
 
 /**
@@ -249,6 +267,8 @@ export class AgentHarness {
   readonly sessionStore?: SessionStore;
   readonly checkpoints?: CheckpointManager;
   readonly depth: number;
+  /** Registry id of this agent when it was delegated (undefined for a root session). */
+  readonly agentId?: string;
 
   private model?: string;
   private readonly systemPrompt: string;
@@ -269,10 +289,19 @@ export class AgentHarness {
   private readonly toolOutputCompression: ToolCompressionMode;
   private readonly visionBridgeInput?: VisionBridgeConfigInput;
   private visionBridgeResolved?: VisionBridgeConfig;
+  /** Skip a provider that is cooling down instead of paying a timeout per turn. */
+  private readonly providerHealth: boolean;
+  /** Corrects the static token estimate against provider-reported usage. */
+  private readonly tokenCalibration: TokenCalibrationStore;
+  private calibrationLoaded = false;
+  /** Local span tracer (one per run when tracing is on). */
+  readonly tracer?: Tracer;
+  private readonly replayRecorder?: ReplayRecorder;
 
   constructor(options: AgentHarnessOptions) {
     this.provider = options.provider;
     this.model = options.model;
+    this.providerHealth = options.providerHealth ?? true;
     this.crashMemory = options.crashMemory;
     this.enableSkillRouting = options.enableSkillRouting;
     this.skillRoutingThreshold = options.skillRoutingThreshold;
@@ -281,6 +310,7 @@ export class AgentHarness {
       ? `${baseSys}\n\n${CRASH_RESILIENT_SYSTEM_PROTOCOL}`
       : baseSys;
     this.workspaceDir = options.workspaceDir ?? process.cwd();
+    this.tokenCalibration = getTokenCalibrationStore(this.workspaceDir);
     this.allowedDirs = (options.allowedDirs ?? []).map((d) => path.resolve(d));
     this.sessionId = options.sessionId ?? `sess_${randomUUID().slice(0, 8)}`;
     this.permissions = options.permissions ?? PermissionPresets.allowAll();
@@ -299,6 +329,13 @@ export class AgentHarness {
     this.toolOutputCompression = options.toolOutputCompression ?? "auto";
     this.visionBridgeInput = options.visionBridge;
     this.depth = options.depth ?? 0;
+    this.agentId = options.agentId;
+    this.replayRecorder = options.replayRecorder;
+    this.tracer =
+      options.tracer ??
+      ((options.tracing ?? true)
+        ? new Tracer(this.workspaceDir, { sessionId: this.sessionId, otlpEndpoint: options.otelEndpoint })
+        : undefined);
     if (options.initialMessages?.length) {
       this.context.setMessages(options.initialMessages.map((m) => ({ ...m })));
     }
@@ -312,6 +349,13 @@ export class AgentHarness {
       if (options.includeBuiltins ?? true) {
         this.tools.registerAll(createBuiltinTools());
       }
+    }
+
+    // Defer rare tools and expose tool_search on every harness (main, subagent,
+    // mission control, CLI, server) so schema overhead doesn't scale with catalog size.
+    installToolSearch(this.tools);
+    if (!this.tools.get("agent_control")) {
+      this.tools.register(createAgentControlTool());
     }
   }
 
@@ -382,12 +426,26 @@ export class AgentHarness {
     return this.context.getMessages().map((m) => ({ ...m }));
   }
 
+  /**
+   * Inject an out-of-band instruction into a live run (parent → child or
+   * user → running agent). It lands in context before the next provider call
+   * and is persisted to the session log so it survives a restart.
+   */
+  async injectMessage(content: string, role: "user" | "system" = "user"): Promise<void> {
+    const msg: Message = { role, content, timestamp: Date.now() };
+    this.context.add(msg);
+    if (this.sessionStore) {
+      await this.sessionStore.appendMessage(this.sessionId, msg).catch(() => {});
+    }
+  }
+
   /** Load prior messages from SessionStore into ContextManager to resume a session. */
   async resume(): Promise<number> {
     if (!this.sessionStore) return 0;
     const loaded = await this.sessionStore.loadMessages(this.sessionId);
     this.context.setMessages(loaded);
-    const meta = (await this.sessionStore.readAllMeta().catch(() => ({})))[this.sessionId];
+    const allMeta = await this.sessionStore.readAllMeta().catch(() => ({}) as Record<string, never>);
+    const meta = (allMeta as Record<string, { planPending?: boolean } | undefined>)[this.sessionId];
     if (meta?.planPending) this.pendingPlan = true;
     return loaded.length;
   }
@@ -413,7 +471,34 @@ export class AgentHarness {
     options?: { signal?: AbortSignal; attachments?: ImageAttachment[] },
   ): AsyncGenerator<AgentEvent, AgentRunResult, void> {
     const startedAt = Date.now();
+    if (!this.calibrationLoaded) {
+      // Load the persisted correction before any budget decision is made.
+      await this.tokenCalibration.load().catch(() => undefined);
+      this.calibrationLoaded = true;
+    }
     const signal = options?.signal;
+    const tracer = this.tracer;
+    const runSpan: SpanHandle | undefined = tracer?.startSpan("agent.run", {
+      kind: "server",
+      attributes: {
+        sessionId: this.sessionId,
+        "gen_ai.provider.name": this.provider.name,
+        "gen_ai.request.model": this.getModel(),
+        "agent.depth": this.depth,
+        "agent.id": this.agentId,
+      },
+    });
+    if (this.replayRecorder) {
+      // Recorder header is independent of tracing: a run can be recorded with spans off.
+      await this.replayRecorder
+        .begin({
+          sessionId: this.sessionId,
+          provider: this.provider.name,
+          model: this.getModel(),
+          prompt,
+        })
+        .catch(() => undefined);
+    }
     const toolRecords: ToolExecutionRecord[] = [];
     const totalUsage: TokenUsage = {
       inputTokens: 0,
@@ -494,8 +579,21 @@ export class AgentHarness {
     }
 
     // Minimal Skill Matching Loop (index -> score -> lazy tool schema load or un-skillified candidate log)
-    let effectiveSystemPrompt =
-      (planActive ? this.systemPrompt + PLAN_MODE_ADDENDUM : this.systemPrompt) + approvalDirective;
+    // Compose the system prompt as addressable, prioritized sections so budget
+    // pressure evicts decorative addenda instead of slicing off hard rules.
+    const MAX_SYSTEM_TOKENS = 24_000;
+    const systemSections: PromptSection[] = [
+      { id: "core", priority: 100, text: this.systemPrompt },
+    ];
+    if (planActive) {
+      systemSections.push({ id: "plan-mode", priority: 95, text: PLAN_MODE_ADDENDUM, optional: true });
+    }
+    if (approvalDirective) {
+      systemSections.push({ id: "approval", priority: 98, text: approvalDirective, optional: true });
+    }
+    const composeSystemPrompt = (): string =>
+      fitPromptSections(systemSections, MAX_SYSTEM_TOKENS).text;
+    let effectiveSystemPrompt = composeSystemPrompt();
     const shouldRouteSkills =
       this.enableSkillRouting === true ||
       (this.enableSkillRouting !== false &&
@@ -507,7 +605,8 @@ export class AgentHarness {
         recordCandidate: true,
       }).catch(() => null);
       if (route) {
-        effectiveSystemPrompt = `${effectiveSystemPrompt}\n\n${route.promptDirective}`;
+        systemSections.push({ id: "skill-directive", priority: 60, text: route.promptDirective, optional: true });
+        effectiveSystemPrompt = composeSystemPrompt();
         yield emitEvent({
           type: "skill_routed",
           matched: route.matched,
@@ -551,16 +650,12 @@ export class AgentHarness {
       yield emitEvent({ type: "turn_start", turn: turns });
 
       // Pre-flight Total Request Budget Guard (systemPrompt + tools JSON + message history)
-      const MAX_SYS_CHARS = 96_000;
-      if (effectiveSystemPrompt.length > MAX_SYS_CHARS) {
-        effectiveSystemPrompt =
-          effectiveSystemPrompt.slice(0, MAX_SYS_CHARS) +
-          `\n... [trimmed ${effectiveSystemPrompt.length - MAX_SYS_CHARS} chars of system context to fit model window]`;
+      if (estimateTextTokens(effectiveSystemPrompt) > MAX_SYSTEM_TOKENS) {
+        effectiveSystemPrompt = trimTextToTokens(effectiveSystemPrompt, MAX_SYSTEM_TOKENS);
       }
       const providerToolSpecs = this.tools.toProviderSpecs();
-      const overheadTokens = Math.ceil(
-        (effectiveSystemPrompt.length + JSON.stringify(providerToolSpecs).length) / 4,
-      );
+      const overheadTokens =
+        estimateTextTokens(effectiveSystemPrompt) + estimateJsonTokens(providerToolSpecs) + 24;
       const historyBudget = Math.max(12_000, this.context.getMaxTokens() - overheadTokens);
       if (this.context.needsCompaction() || this.context.estimatedTokens() > historyBudget) {
         const compacted = await this.context.compact(true, historyBudget);
@@ -591,7 +686,36 @@ export class AgentHarness {
 
       let response: ProviderResponse | undefined;
       const maxRetries = 4;
+      const breaker = this.providerHealth ? getProviderCircuitBreaker(this.workspaceDir) : null;
+      const modelForHealth = this.getModel();
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        if (breaker) {
+          const gate = await breaker.shouldSkip(this.provider.name, modelForHealth);
+          if (gate.skip) {
+            // Do not spend a timeout on an endpoint we already know is down; report
+            // it as a normal error so the caller can surface retry-after.
+            errorMessage = gate.reason ?? "provider unavailable";
+            stopReason = "error";
+            yield emitEvent({
+              type: "error",
+              turn: turns,
+              error: errorMessage,
+              metadata: { code: "PROVIDER_COOLDOWN", retryAfterMs: gate.retryAfterMs },
+            } as AgentEvent);
+            break;
+          }
+        }
+        const llmSpan = tracer?.startSpan("llm.request", {
+          kind: "client",
+          parentId: runSpan?.spanId,
+          attributes: {
+            "gen_ai.provider.name": this.provider.name,
+            "gen_ai.request.model": this.getModel(),
+            "gen_ai.request.attempt": attempt,
+            "gen_ai.request.message_count": this.context.getMessages().length,
+            "gen_ai.request.tool_count": this.tools.toProviderSpecs().length,
+          },
+        });
         try {
           const req = {
             model: this.model,
@@ -624,9 +748,35 @@ export class AgentHarness {
               yield emitEvent({ type: "text_delta", turn: turns, text: response.content });
             }
           }
+          if (breaker) await breaker.record(this.provider.name, modelForHealth, { ok: true });
+          if (llmSpan) {
+            const costUsd = estimateUsageCostUsd(
+              response.usage,
+              this.provider.name,
+              this.getModel(),
+              undefined,
+            );
+            llmSpan.setAttribute("gen_ai.usage.input_tokens", response.usage.inputTokens);
+            llmSpan.setAttribute("gen_ai.usage.output_tokens", response.usage.outputTokens);
+            llmSpan.setAttribute("gen_ai.usage.cache_read_tokens", response.usage.cacheReadTokens ?? 0);
+            llmSpan.setAttribute("gen_ai.usage.cost_usd", Number(costUsd.toFixed(6)));
+            llmSpan.setAttribute("gen_ai.response.tool_calls", response.toolCalls.length);
+            llmSpan.end("ok");
+          }
+          if (this.replayRecorder) await this.replayRecorder.record(req, response).catch(() => undefined);
           break;
         } catch (err) {
+          // A replay divergence is a harness bug, not a provider outage: retrying or
+          // swallowing it would hide exactly what the replay exists to detect.
+          if (err instanceof ReplayDivergenceError) {
+            llmSpan?.end("error", err.message);
+            runSpan?.end("error", err.message);
+            await this.tracer?.flush().catch(() => undefined);
+            throw err;
+          }
           const msg = err instanceof Error ? err.message : String(err);
+          llmSpan?.end("error", msg);
+          if (breaker) await breaker.record(this.provider.name, modelForHealth, { ok: false, error: msg });
           if (signal?.aborted) {
             errorMessage = msg;
             stopReason = "aborted";
@@ -647,20 +797,45 @@ export class AgentHarness {
                 : attempt === 1
                   ? 40_000
                   : 12_000;
-            const maxSysForRetry =
+            const maxSysTokensForRetry =
               reportedLimit > 2_000
-                ? Math.max(4_000, Math.floor(reportedLimit * (scale * 0.6)) * 4)
+                ? Math.max(1_000, Math.floor(reportedLimit * (scale * 0.6)))
                 : attempt === 1
-                  ? 32_000
-                  : 10_000;
+                  ? 8_000
+                  : 2_500;
             let trimmedSys = false;
-            if (effectiveSystemPrompt.length > maxSysForRetry) {
-              effectiveSystemPrompt =
-                effectiveSystemPrompt.slice(0, maxSysForRetry) +
-                "\n... [system prompt trimmed after provider context-length limit]";
+            // Uncalibrated on purpose: recovery must not be skipped because the
+            // learned factor currently makes the prompt look small.
+            if (estimateTextTokensUncalibrated(effectiveSystemPrompt) > maxSysTokensForRetry) {
+              effectiveSystemPrompt = trimTextToTokens(
+                effectiveSystemPrompt,
+                maxSysTokensForRetry,
+                "\n... [system prompt trimmed after provider context-length limit]",
+              );
+              // Hard character ceiling as well: the token estimate carries a learned
+              // calibration factor, so a temporarily optimistic factor must not let a
+              // retry carry a system prompt that is still too large.
+              const hardCharCap = Math.max(2_000, maxSysTokensForRetry * 4);
+              if (effectiveSystemPrompt.length > hardCharCap) {
+                effectiveSystemPrompt =
+                  effectiveSystemPrompt.slice(0, hardCharCap) +
+                  "\n... [system prompt trimmed after provider context-length limit]";
+              }
               trimmedSys = true;
             }
             const compacted = await this.context.compact(true, emergencyBudget);
+            if (!compacted.compacted && !trimmedSys) {
+              // Last resort: the provider says the request is too large, but the
+              // context has nothing evictable and the system prompt already fits our
+              // own estimate. Force a hard trim anyway instead of giving up — our
+              // estimate is the thing that was wrong, not the provider.
+              effectiveSystemPrompt = trimTextToTokens(
+                effectiveSystemPrompt,
+                Math.max(500, Math.floor(maxSysTokensForRetry / 2)),
+                "\n... [system prompt trimmed after provider context-length limit]",
+              );
+              trimmedSys = true;
+            }
             if (compacted.compacted || trimmedSys) {
               if (this.sessionStore) {
                 await this.sessionStore.saveMessages(this.sessionId, this.context.getMessages()).catch(() => {});
@@ -718,6 +893,19 @@ export class AgentHarness {
       totalUsage.cacheCreationTokens =
         (totalUsage.cacheCreationTokens ?? 0) + (response.usage.cacheCreationTokens ?? 0);
 
+      // Compare what we predicted against what the provider actually billed.
+      // Only uncached input is predictable, so subtract cache reads. Test doubles
+      // report synthetic usage, so never let them reshape real budgets.
+      const providerName = this.provider.name ?? "";
+      const predictedInput = overheadTokens + this.context.estimatedTokens();
+      const cachedInput = response.usage.cacheReadTokens ?? 0;
+      const billedInput = Math.max(0, response.usage.inputTokens - cachedInput);
+      const calibrationTrustworthy =
+        billedInput > 0 && !/mock|stub|fake|test/i.test(providerName);
+      // Awaited (not fire-and-forget): a late write would race workspace teardown
+      // and leave a half-created `.harness` directory behind.
+      if (calibrationTrustworthy) await this.tokenCalibration.record(predictedInput, billedInput);
+
       const assistantMsg: Message = {
         role: "assistant",
         content: response.content,
@@ -747,7 +935,11 @@ export class AgentHarness {
       }
 
       // Prepare calls, check permissions, and auto-checkpoint before mutations
-      const preparedCalls = [];
+      const preparedCalls: Array<{
+        call: { id: string; name: string; arguments: Record<string, unknown> };
+        readOnly: boolean;
+        permResult: PermissionResult;
+      }> = [];
       for (const rawCall of response.toolCalls) {
         const modifiedCall = (await this.hooks.beforeTool?.(rawCall)) ?? rawCall;
         const toolDef = this.tools.get(modifiedCall.name);
@@ -811,10 +1003,16 @@ export class AgentHarness {
             isError: true,
           };
         } else {
+          const toolSpan = tracer?.startSpan(`tool.${item.call.name}`, {
+            kind: "internal",
+            parentId: runSpan?.spanId,
+            attributes: { "tool.name": item.call.name, "tool.read_only": item.readOnly, "agent.turn": turns },
+          });
           output = await this.tools.execute(item.call.name, item.call.arguments, {
             workspaceDir: this.workspaceDir,
             allowedDirs: this.allowedDirs.length ? this.allowedDirs : undefined,
             sessionId: this.sessionId,
+            agentId: this.agentId,
             depth: this.depth,
             signal,
             emit: (ev) => {
@@ -822,6 +1020,16 @@ export class AgentHarness {
               this.hooks.onEvent?.(ev);
             },
           });
+          if (toolSpan) {
+            toolSpan.setAttribute("tool.is_error", Boolean(output.isError));
+            toolSpan.setAttribute("tool.duration_ms", Date.now() - toolStart);
+            // Errors are first-class in a trace: an agent that silently retries a broken
+            // tool looks healthy in logs and terrible in practice.
+            if (output.isError) {
+              toolSpan.setAttribute("tool.error", String(output.content ?? "").slice(0, 400));
+            }
+            toolSpan.end(output.isError ? "error" : "ok");
+          }
         }
         if (this.crashMemory) {
           await this.crashMemory
@@ -938,6 +1146,18 @@ export class AgentHarness {
       stopReason,
       error: errorMessage,
     };
+
+    if (runSpan) {
+      runSpan.setAttribute("agent.turns", turns);
+      runSpan.setAttribute("agent.stop_reason", stopReason);
+      runSpan.setAttribute("agent.tool_calls", toolRecords.length);
+      runSpan.setAttribute("gen_ai.usage.total_tokens", totalUsage.totalTokens);
+      runSpan.end(stopReason === "error" ? "error" : "ok", errorMessage);
+    }
+    // Trace flush is awaited: a fire-and-forget write races workspace teardown in tests
+    // and leaves an empty trace file behind.
+    await this.tracer?.flush().catch(() => undefined);
+    if (runSpan) result.traceId = runSpan.traceId;
 
     yield emitEvent({ type: "run_end", result });
     return result;

@@ -4,6 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { writeFileAtomic } from "./crash-memory.ts";
 
+/** Bun-only module, resolved at runtime so Node builds and typechecks stay clean. */
+const BUN_SQLITE_MODULE = "bun:sqlite";
+
 export type DiscoverySource =
   | "claude"
   | "codex"
@@ -327,7 +330,7 @@ async function scanCodexRegistry(homeDir: string): Promise<Array<{ dir: string; 
       const dbPath = path.join(codexDir, dbFile);
       try {
         if (isBun) {
-          const mod = (await import("bun:sqlite")) as {
+          const mod = (await import(BUN_SQLITE_MODULE)) as {
             Database: new (p: string, opts?: { readonly?: boolean }) => {
               query(sql: string): { all(): Array<{ cwd?: string; u?: number; root_path?: string }> };
               close(): void;

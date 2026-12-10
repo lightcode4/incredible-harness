@@ -12,9 +12,14 @@ interface JsonRpcResponse {
 
 export interface McpServerConfig {
   name: string;
-  command: string;
+  /** Command for stdio transport; omitted for HTTP servers. */
+  command?: string;
   args?: string[];
   env?: Record<string, string>;
+  /** HTTP/SSE endpoint. When set, the server is reached over the network instead of stdio. */
+  url?: string;
+  /** Explicitly disabled servers are listed in the UI but never connected. */
+  enabled?: boolean;
 }
 
 /**
@@ -37,6 +42,14 @@ export class McpStdioClient {
   }
 
   async connect(): Promise<void> {
+    if (this.config.url) {
+      throw new Error(
+        `MCP server "${this.config.name}" is HTTP-based (${this.config.url}); this stdio client cannot connect to it.`,
+      );
+    }
+    if (!this.config.command) {
+      throw new Error(`MCP server "${this.config.name}" has no command to run.`);
+    }
     const basePath = (this.config.env?.PATH ?? process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
     const enrichedPath = Array.from(
       new Set([

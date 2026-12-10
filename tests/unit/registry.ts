@@ -1,0 +1,18 @@
+import { register as registerSharing } from "./sharing.ts";
+import { register as registerObservability } from "./observability.ts";
+import { register as registerTeamHardening } from "./team.ts";
+import type { TestHarness } from "../../src/testing/harness.ts";
+
+/**
+ * Unit suites that have been carved out of the legacy `tests/run.ts` monolith.
+ *
+ * Each module exports `register(th)` and owns its imports, so a new suite is a new
+ * file plus one line here — no edits to a 7k-line file, no merge conflicts.
+ * `tests/run.ts` still holds the pre-2024 body of tests; migrate a `describe` block
+ * out of it whenever you touch that area.
+ */
+export function registerUnitSuites(th: TestHarness): void {
+  registerSharing(th);
+  registerObservability(th);
+  registerTeamHardening(th);
+}

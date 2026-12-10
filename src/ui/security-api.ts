@@ -119,7 +119,7 @@ export async function handleSecurityScan(
           rule: f.ruleId || f.category || "sast",
           file: f.file || "",
           line: f.line || "",
-          message: f.message || f.title || "",
+          message: f.title || f.remediation || "",
         });
       }
 

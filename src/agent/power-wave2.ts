@@ -3,7 +3,7 @@ import path from "node:path";
 import { computeUnifiedDiff } from "./checkpoint.ts";
 import { estimateUsageCostUsd } from "./harness.ts";
 import { decideHybridRoute } from "./intelligence-stores.ts";
-import { estimateTokens } from "./context.ts";
+import { estimateTextTokens } from "./tokenizer.ts";
 import type { UsageTracker } from "./usage.ts";
 import type { LLMProvider } from "./types.ts";
 
@@ -71,10 +71,11 @@ export async function runSideBySideAb(
         model: spec.model,
         systemPrompt: spec.systemPrompt,
         messages: [{ role: "user", content: prompt }],
+        tools: [],
       });
       const latencyMs = Date.now() - started;
-      const inTok = resp.usage?.inputTokens ?? estimateTokens(spec.systemPrompt + prompt);
-      const outTok = resp.usage?.outputTokens ?? estimateTokens(resp.content || "");
+      const inTok = resp.usage?.inputTokens ?? estimateTextTokens((spec.systemPrompt ?? "") + prompt);
+      const outTok = resp.usage?.outputTokens ?? estimateTextTokens(resp.content || "");
       const costUsd = estimateUsageCostUsd(
         { inputTokens: inTok, outputTokens: outTok, totalTokens: inTok + outTok },
         spec.providerName,
@@ -903,7 +904,7 @@ export function estimateTurnPreview(input: {
   localProvider?: string;
   localModel?: string;
 }): TurnPreviewEstimate {
-  const promptTok = estimateTokens(input.prompt || "");
+  const promptTok = estimateTextTokens(input.prompt || "");
   const attTok = Math.ceil((input.attachmentChars || 0) / 4);
   const inputTokens = promptTok + attTok + (input.historyTokens || 0) + 450;
   const expectedOutputTokens = Math.min(2400, Math.max(180, Math.round(promptTok * 2.4 + 240)));

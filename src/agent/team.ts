@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { getTeamCrypto, isSealedEnvelope, type SealedEnvelope } from "./team-crypto.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -45,9 +46,12 @@ export interface TeamMessage {
   memberId: string;
   authorName: string;
   authorColor: string;
+  /** Empty when the message is sealed at rest (see `sealed`). Decrypted on read. */
   text: string;
   kind: "chat" | "handoff" | "system";
   createdAt: number;
+  /** AES-256-GCM envelope stored in team.json when encryption is on. */
+  sealed?: SealedEnvelope;
 }
 
 export interface TeamTask {
@@ -100,9 +104,14 @@ function toHandle(name: string): string {
  */
 export class TeamStore {
   private readonly filePath: string;
+  private readonly workspaceDir: string;
+  /** Seal message bodies at rest (default true; team.json is meant to be shared/committed). */
+  private readonly encrypt: boolean;
 
-  constructor(workspaceDir: string) {
-    this.filePath = path.join(path.resolve(workspaceDir), ".harness", "team.json");
+  constructor(workspaceDir: string, options: { encrypt?: boolean } = {}) {
+    this.workspaceDir = path.resolve(workspaceDir);
+    this.filePath = path.join(this.workspaceDir, ".harness", "team.json");
+    this.encrypt = options.encrypt ?? true;
   }
 
   private defaultOwner(): TeamMember {
@@ -132,6 +141,11 @@ export class TeamStore {
         messages: Array.isArray(parsed.messages) ? parsed.messages : [],
         tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
       };
+      // Decrypt on the way out so every caller (UI, SSE broadcast, CLI) sees plaintext,
+      // while the file on disk keeps ciphertext.
+      if (data.messages.some((m) => isSealedEnvelope(m.sealed))) {
+        data.messages = await Promise.all(data.messages.map((m) => this.unseal(m)));
+      }
       return data;
     } catch {
       return {
@@ -144,9 +158,83 @@ export class TeamStore {
     }
   }
 
+  /** Decrypt one message if it carries an envelope; leave legacy plaintext untouched. */
+  private async unseal(msg: TeamMessage): Promise<TeamMessage> {
+    if (!isSealedEnvelope(msg.sealed)) return msg;
+    try {
+      const text = await getTeamCrypto(this.workspaceDir).open(msg.sealed);
+      return { ...msg, text };
+    } catch {
+      // A key rotation or a clone without the key: keep the record, mark it unreadable
+      // rather than pretending the message was empty.
+      return { ...msg, text: "[sealed — key unavailable]" };
+    }
+  }
+
+  /** Number of messages stored as ciphertext (observability for the settings panel). */
+  async sealedCount(): Promise<number> {
+    try {
+      const raw = JSON.parse(await readFile(this.filePath, "utf8")) as Partial<TeamStateData>;
+      return (raw.messages ?? []).filter((m) => isSealedEnvelope(m.sealed)).length;
+    } catch {
+      return 0;
+    }
+  }
+
+  async encryptionInfo(): Promise<{ enabled: boolean; keyId?: string; sealedMessages: number }> {
+    const sealedMessages = await this.sealedCount();
+    if (!this.encrypt) return { enabled: false, sealedMessages };
+    const keyId = await getTeamCrypto(this.workspaceDir).keyId().catch(() => undefined);
+    return { enabled: true, keyId, sealedMessages };
+  }
+
   private async save(data: TeamStateData): Promise<void> {
     await mkdir(path.dirname(this.filePath), { recursive: true });
-    await writeFile(this.filePath, JSON.stringify(data, null, 2) + "\n", "utf8");
+    // load() hands out plaintext for sealed messages, so writing that object straight
+    // back would leak the very text the envelope protects. Any message that has an
+    // envelope is written with an empty `text` field no matter what the caller holds.
+    const onDisk: TeamStateData = {
+      ...data,
+      messages: data.messages.map((m) => (isSealedEnvelope(m.sealed) ? { ...m, text: "" } : m)),
+    };
+    await writeFile(this.filePath, JSON.stringify(onDisk, null, 2) + "\n", "utf8");
+  }
+
+  /**
+   * One-shot migration: seal every legacy plaintext message in place.
+   *
+   * Encryption-on-by-default only protects messages written *after* the upgrade; an
+   * existing team.json keeps its history in the clear. Running this rewrites that
+   * history as ciphertext, keeping ids, authorship and timestamps. Idempotent.
+   */
+  async migrateToEncrypted(): Promise<{
+    migrated: number;
+    alreadySealed: number;
+    skippedEmpty: number;
+    keyId?: string;
+  }> {
+    const data = await this.load();
+    const result = { migrated: 0, alreadySealed: 0, skippedEmpty: 0, keyId: undefined as string | undefined };
+    if (!this.encrypt) return result;
+    const crypto = getTeamCrypto(this.workspaceDir);
+    result.keyId = await crypto.keyId().catch(() => undefined);
+
+    for (const msg of data.messages) {
+      if (isSealedEnvelope(msg.sealed)) {
+        result.alreadySealed += 1;
+        continue;
+      }
+      if (!msg.text) {
+        result.skippedEmpty += 1;
+        continue;
+      }
+      msg.sealed = await crypto.seal(msg.text);
+      msg.text = "";
+      result.migrated += 1;
+    }
+
+    if (result.migrated > 0) await this.save(data);
+    return result;
   }
 
   async addMember(input: {
@@ -355,20 +443,26 @@ export class TeamStore {
     const data = await this.load();
     const author =
       data.members.find((m) => m.id === input.memberId) ?? data.members[0] ?? this.defaultOwner();
+    const plainText = input.text.trim();
+    const sealed = this.encrypt ? await getTeamCrypto(this.workspaceDir).seal(plainText).catch(() => undefined) : undefined;
     const msg: TeamMessage = {
       id: `msg_${randomUUID().slice(0, 8)}`,
       projectId: input.projectId?.trim() || "general",
       memberId: author.id,
       authorName: author.name,
       authorColor: author.color,
-      text: input.text.trim(),
+      // With sealing on, the plaintext never reaches disk.
+      text: sealed ? "" : plainText,
       kind: input.kind ?? "chat",
       createdAt: Date.now(),
+      ...(sealed ? { sealed } : {}),
     };
     data.messages.push(msg);
     if (data.messages.length > 300) data.messages = data.messages.slice(-300);
     await this.save(data);
-    return msg;
+    // Callers (SSE broadcast, HTTP response) must see the plaintext even though the
+    // file now holds only ciphertext.
+    return { ...msg, text: plainText };
   }
 
   async addTask(input: {

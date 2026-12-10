@@ -108,6 +108,7 @@ export async function runParallelScan(
       const idx = cursor++;
       if (idx >= ports.length) break;
       const port = ports[idx];
+      if (port === undefined) break;
       if (await probePort(host, port, timeoutMs)) openPorts.push(port);
     }
   };
@@ -156,8 +157,13 @@ export function parseScanTarget(spec: string): ScanTarget {
   const range = trimmed.slice(colon + 1);
   if (!host) throw new Error(`invalid target: ${spec}`);
   if (range.includes("-")) {
-    const [a, b] = range.split("-").map((s) => parseInt(s.trim(), 10));
-    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b > 65535 || a > b) {
+    const parts = range.split("-").map((s) => parseInt(s.trim(), 10));
+    const a = parts[0];
+    const b = parts[1];
+    if (
+      a === undefined || b === undefined ||
+      !Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b > 65535 || a > b
+    ) {
       throw new Error(`invalid port range: ${range}`);
     }
     return { host, start: a, end: b };

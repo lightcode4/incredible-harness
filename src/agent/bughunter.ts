@@ -1349,7 +1349,7 @@ export function createBugHunterTools(): ToolDefinition[] {
   return [
     scopeTool as ToolDefinition,
     reviewMapTool as ToolDefinition,
-    triageTool as ToolDefinition,
+    triageTool as unknown as ToolDefinition,
     checklistTool as ToolDefinition,
     reportTool as ToolDefinition,
   ];
