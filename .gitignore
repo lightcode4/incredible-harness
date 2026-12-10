@@ -50,6 +50,14 @@ __pycache__/
 .harness/security-scope-audit.jsonl
 .harness/skills/
 .harness/tasks/
+.harness/agents/
+.harness/token-calibration.json
+.harness/swarm/
+.harness/provider-health.json
+.harness/missions.json
+.harness/payloads/
+.harness/uploads/
+.harness/qa-farm/
 .harness/tmp/
 .harness/test_cyber_*.ts
 
@@ -62,3 +70,20 @@ kovak-photo.jpg
 
 # Downloaded CI build artifacts (installers)
 dist-downloads/
+
+.harness/shares.json
+.harness/shares/
+.harness/traces/
+.harness/replay/
+.harness/team.key
+
+# Root-level ad-hoc probe scripts (use scripts/ for anything worth keeping)
+/.probe-*.mjs
+/.scratch-*.mjs
+/.five.mjs
+/.shots.mjs
+
+# Generated eval / coverage output (reproducible: npm run gate, npm run coverage)
+/coverage.json
+/eval-gate.json
+/.harness/branch-graph.json
