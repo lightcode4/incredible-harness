@@ -171,6 +171,14 @@ const INSTRUCTION_CANDIDATES = [
   "README.md",
 ];
 
+// A recorded `cwd` is absolute if it is POSIX-absolute ("/...") OR
+// Windows-absolute ("C:\\..." / "C:/..."). Agent registries written on Windows
+// store native drive paths, so a POSIX-only check would silently drop every
+// real workspace there.
+function isAbsoluteCwd(p: string): boolean {
+  return p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p);
+}
+
 export function isNoisyWorkspacePath(rawPath: string, homeDir = os.homedir()): boolean {
   const norm = path.resolve(rawPath);
   const home = path.resolve(homeDir);
@@ -261,7 +269,7 @@ export async function decodeClaudeProjectDir(
           for (const line of raw.split("\n").slice(0, 20)) {
             if (!line.includes('"cwd"')) continue;
             const parsed = JSON.parse(line) as { cwd?: string };
-            if (typeof parsed.cwd === "string" && parsed.cwd.startsWith("/")) {
+            if (typeof parsed.cwd === "string" && isAbsoluteCwd(parsed.cwd)) {
               return path.resolve(parsed.cwd);
             }
           }
@@ -403,7 +411,7 @@ async function scanCodexRegistry(homeDir: string): Promise<Array<{ dir: string; 
             if (firstLine.includes('"cwd"')) {
               const parsed = JSON.parse(firstLine) as { payload?: { cwd?: string }; cwd?: string };
               const cwd = parsed.payload?.cwd || parsed.cwd;
-              if (typeof cwd === "string" && cwd.startsWith("/")) {
+              if (typeof cwd === "string" && isAbsoluteCwd(cwd)) {
                 const st = await stat(full).catch(() => null);
                 out.push({ dir: path.resolve(cwd), ts: st?.mtimeMs ?? Date.now() });
               }

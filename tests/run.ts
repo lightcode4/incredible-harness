@@ -1431,9 +1431,15 @@ export async function runAllTests(filter?: string): Promise<number> {
         // shell InteractiveTerminal spawns on Windows). "cd" then "ls" is valid
         // in POSIX shells and PowerShell alike.
         term.writeCommand("cd sub");
-        await new Promise((r) => setTimeout(r, 150));
         term.writeCommand("ls");
-        await new Promise((r) => setTimeout(r, 300));
+        // Poll instead of a fixed sleep: zsh (macOS/Linux, Bun PTY) streams the
+        // listing almost immediately, but powershell.exe cold-starts slowly on a
+        // Windows CI runner and may not read stdin for over a second. Exit as
+        // soon as the output arrives; cap the wait so a real hang still fails.
+        const deadline = Date.now() + 10_000;
+        while (!received.includes("marker.txt") && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 100));
+        }
         expect(received).toContain("marker.txt");
 
         unsub();
