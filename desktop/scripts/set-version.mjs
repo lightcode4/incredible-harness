@@ -20,6 +20,22 @@ if (!raw) {
 }
 const version = raw.replace(/^v/, "");
 
+/* The runtime's own version (src/agent/version.ts) is what the update checker
+   compares against GitHub, so it has to move with the tag too — otherwise a
+   tagged build would consider itself up to date forever. */
+{
+  const file = path.join(ROOT, "src/agent/version.ts");
+  const text = readFileSync(file, "utf8");
+  const pattern = /(export const APP_VERSION = ")[^"]*(")/;
+  const next = text.replace(pattern, `$1${version}$2`);
+  if (!pattern.test(text)) {
+    console.warn(`[set-version] warning: APP_VERSION not found in ${path.relative(ROOT, file)}`);
+  } else {
+    writeFileSync(file, next);
+    console.log(`[set-version] ${path.relative(ROOT, file)}: APP_VERSION -> ${version}`);
+  }
+}
+
 for (const file of [path.join(ROOT, "package.json"), path.join(DESKTOP, "package.json")]) {
   const text = readFileSync(file, "utf8");
   const pkg = JSON.parse(text);
