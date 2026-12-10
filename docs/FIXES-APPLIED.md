@@ -1,0 +1,487 @@
+# Fixes applied — token budgeting, tool governance, request hardening
+
+This change set implements the P0 items from `docs/FEATURE-GAP-REVIEW.md` that can live in code. Each item lists the file(s) touched and how to verify it.
+
+## 1. Secure defaults
+
+- `harness.config.json`: `securityGuard` → `true`, `remotePermission` → `"default"`, added `"labEnabled": false`.
+- `src/agent/config.ts`: `createDefaultConfig()` now emits `securityGuard: true` and `labEnabled: false`; `HarnessConfig` gained `labEnabled?: boolean`.
+
+**Why:** the previous defaults shipped the guard off while allowing turbo remote permission — the exact combination that turns a prompt-injected page into a shell.
+
+## 2. CJK/code-aware token budgeting
+
+New `src/agent/tokenizer.ts`:
+
+- `estimateTextTokens` charges CJK ≈ 1 token/char (not 1 token per 4 chars) and Latin ≈ 1/3.8.
+- `estimateJsonTokens` adds structural overhead for tool schemas/args.
+- `trimTextToTokens` cuts at paragraph → line → sentence boundaries and appends a marker, instead of `slice(0, N)` slicing mid-instruction.
+
+New `src/agent/prompt-budget.ts`:
+
+- `fitPromptSections` composes the system prompt from prioritized sections; optional/low-priority sections are evicted first, core/safety sections are never dropped.
+
+Wired:
+
+- `src/agent/context.ts` — `estimateTokens` delegates to the new estimator; image attachments are charged a capped vision cost instead of their base64 length.
+- `src/agent/harness.ts` — system prompt is composed through `fitPromptSections` (core / plan-mode / approval / skill-directive), overhead math uses the tokenizer, and the retry path trims by tokens, not chars.
+
+## 3. Deferred tool schemas + `tool_search`
+
+- `src/agent/tools/registry.ts` — `markDeferred`, `activate`, `isDeferred`, `listDeferred`, `searchTools`; `toProviderSpecs()` omits deferred tools until activated; `clone()` preserves deferred/activated state.
+- `src/agent/tools/tool-search.ts` — `tool_search` builtin + `DEFAULT_DEFERRED_TOOLS` (swarm, automation, plugin, deep_research, map_places, create_chart, upload_cloud_file, read_archive, analyze_media, notebook_*).
+- `src/agent/harness.ts` — `installToolSearch(this.tools)` runs in every harness constructor (main, subagent, mission control, CLI, server), so prompt overhead no longer grows with catalog size.
+
+**Behavior:** rare tools remain executable; they are just hidden from the model until it calls `tool_search` ("draw a chart" → schema for `create_chart` appears next turn).
+
+## 4. Tool output governance + error contract
+
+- `ToolRegistry` now takes `{ maxOutputTokens?, spillDir? }` (default 5,000 tokens).
+- Results above the budget keep a 70% head / 22% tail preview, are written verbatim to `<workspace>/.harness/tool-output/<ts>-<tool>.txt`, and return `metadata.spillPath`. The agent can re-read selectively with `read_file`.
+- Errors now carry `metadata.code` (`INVALID_ARGS` / `TIMEOUT` / `TOOL_ERROR`) and `retryable` / `hint`.
+
+## 5. HTTP request hardening
+
+New `src/ui/request-guard.ts`, invoked at the top of the server handler in `src/ui/server.ts`:
+
+1. **Host allowlist** when bound to loopback — blocks DNS rebinding (`Host: evil.com`).
+2. **Origin allowlist** on mutating requests — blocks cross-site form/fetch CSRF; requires a loopback origin on the same port.
+3. **Optional API token** — set `LIGHTCODE_API_TOKEN` to require `X-LightCode-Token` on every mutating call.
+4. **Offensive-lab gate** — `/api/cyber/*` offense routes (c2, bruter, dirfuzz, payload, wifi/wireless, lab, osint, cloud-enum, port/smb/snmp-scan, env exec/hashcrack) return 403 unless:
+   - `labEnabled: true` in `harness.config.json`, **and**
+   - `.harness/security-scope.json` has non-expired entries **and** `"attested": true`.
+
+   Defense-only scanners (`/api/cyber/sast`, `deps-check`, `secrets`, …) are unaffected.
+
+## 6. Test fixes
+
+- `tests/run.ts` now quotes `process.execPath` in shell commands (workspace paths with spaces broke `bg_monitor` and the edit/run_shell loop).
+- Added group **“Token Budget, Deferred Tools & Request Guard”** (6 tests) covering the estimator, trimming, section eviction, deferred activation, output spill, and guard decisions.
+
+## 7. Python bridge bug (was the last failing test)
+
+`src/modules/cyber-python.ts`:
+
+- `resolvePython()` used `require("node:child_process")` inside an ESM module — undefined under Node ESM and under the test runner. Replaced with a static `spawnSync` import.
+- Helper scripts are now resolved from the package root (`scripts/cyber/*.py`) with the workspace as fallback, instead of `cwd` only. Previously every Python-backed tool failed whenever the process ran outside the repo root.
+
+This is what made the JWT analyzer test (and every `*_assist.py` route) unreliable.
+
+## 8. Durable agent tree + dependency-aware task graph (P1)
+
+**`src/agent/agent-registry.ts` (new)**
+
+- Every delegated agent gets an id (`sa_xxxxxxxx`) and a record under `.harness/agents/<id>.json`, indexed by `.harness/agents/index.json` (atomic writes).
+- Records persist: parent, root, role, type, task, status (`queued/running/completed/error/cancelled`), turns, tool counts, files touched, usage, output, error, and queued messages.
+- **Crash reconciliation:** on load, any `running`/`queued` record is marked `error` with `interrupted by process restart` — no zombie agents.
+- **Cancel cascade:** `cancel(id)` aborts the agent's `AbortController` and every descendant's, marking them `cancelled`.
+- **Mid-run instructions:** `postMessage` queues text; the child drains it in `beforeTurn` and injects it via `session.injectMessage`.
+- One registry per workspace (shared by the tool and HTTP routes).
+
+**`src/agent/subagent.ts`**
+
+- `spawn_subagent` now registers the agent before it runs, passes its id into the child (`agentId`), reports progress per turn/tool, maps stop reasons to status, and returns a **structured `SubagentReport`** (`JSON`) instead of a prose blob.
+- Cancelling the child through the registry aborts the run; worktree cleanup still happens in `finally`.
+
+**`src/agent/tools/agent-control.ts` (new, always registered)**
+
+- `agent_control` actions: `list` (filter by parent/status), `get`, `message`, `wait`, `cancel` (cascade default). This is what makes a running helper addressable instead of spawn-only.
+
+**`src/agent/tasks.ts`**
+
+- `TaskItem` now supports `parentId`, `blockedBy`, `owner`; helpers `isTaskBlocked`, `readyTasks`, `blockedTasks`, `topologicalTaskOrder`, `taskDescendants`.
+- `task_write` accepts the graph fields and reports blocked tasks and what is ready now.
+
+**`src/agent/harness.ts`**
+
+- `agentId` option (propagated into tool contexts), `injectMessage()` for out-of-band instructions, and `agent_control` registered alongside `tool_search`.
+
+**HTTP routes (`src/ui/server.ts`)**
+
+- `GET /api/agents/managed?parentId=&status=` — list the tree
+- `GET /api/agents/managed/:id` — record + report
+- `POST /api/agents/managed/:id/message` — 409 unless the agent is running/queued
+- `POST /api/agents/managed/:id/cancel` — cascade cancel
+
+Naming note: these live under `/api/agents/managed` to avoid clashing with the existing `/api/agents` (custom `.claude/agents/*.md` definitions).
+
+## Verification
+
+```bash
+node --experimental-strip-types tests/run.ts "Token Budget"    # 6/6
+node --experimental-strip-types tests/run.ts "Durable Agent"   # 5/5
+node --experimental-strip-types tests/run.ts                   # 190 passed, 0 failed
+node_modules/.bin/tsc --noEmit -p tsconfig.json                # changed files: 0 errors
+```
+
+Live boot check (server on :4399): `/` → 200, `/api/status` → 200, `Host: evil.com` → 403 `BAD_HOST`, `POST /api/cyber/c2` → 403 `LAB_DISABLED`.
+Managed-agent routes checked live on :4401: list → record, message → queued, get → record+report, cancel → `{cancelled:[id]}`.
+
+## Intentionally not done here
+
+- **Code signing / notarization** — needs an Apple Developer ID and Windows cert; add `afterSign` + `notarize` in `desktop/package.json` with real credentials.
+- **Finishing the `server.ts` split** — started (see P2 below), not finished.
+- **Removing scratch files** (`_cyber_patch2.ts`, `_test_recon_tmp.ts`, `_to_delete/`) — left untouched since they may be the user's active work.
+
+## 9. Swarm on the same registry, fan-out caps, route extraction (P2)
+
+**`src/agent/swarm.ts`**
+
+- A swarm run is now a durable agent too: one `swarm` coordinator record plus one `swarm-worker` child per spec, all created before the run so queued work is visible.
+- Workers inherit `rootId = coordinator`, so `agent_control list --rootId …` or `GET /api/agents/managed?parentId=…` shows the whole wave tree.
+- Orchestration is cancellable: `run(goal, workers, { signal })`. Cancelling the coordinator through the registry aborts every worker (cascade), and workers that never started are finalized as `cancelled before start` instead of being dropped.
+- Board + per-worker outcomes persist to `.harness/swarm/<coordinatorId>.json`, so a run stays inspectable after the process exits.
+- Workers now honour mid-run steering: `beforeTurn` drains `registry.drainMessages()` into the worker context, same as delegated subagents.
+- `swarm_start` / `swarm_done` events carry `coordinatorId` and each worker's `agentId`.
+
+Call sites: `lc4 swarm` installs a `SIGINT` handler that aborts the run (Ctrl-C cancels cleanly instead of orphaning workers); `POST /api/swarm` aborts when the SSE client disconnects.
+
+**`src/agent/subagent.ts`**
+
+- Fan-out guard: `maxChildren` (default 8) live children per parent. Exceeding it returns an error with `metadata.code = MAX_CHILDREN` and a pointer to `agent_control` cancel, instead of silently spawning an unbounded tree.
+
+**`src/ui/routes/managed-agents.ts` (new) — first extracted domain module**
+
+- All `/api/agents/managed*` handling moved out of `server.ts` into a handler that returns `true` when it owns the request; `server.ts` dispatches with one `await`. This is the template for trimming the remaining monolith rather than a rewrite.
+
+**Housekeeping**
+
+- `.gitignore` now covers `.harness/agents/` and `.harness/swarm/` (runtime records, not source).
+
+### Verification (P2)
+
+```bash
+node --experimental-strip-types tests/run.ts "Swarm on the registry"  # 3/3
+node --experimental-strip-types tests/run.ts "SwarmCoordinator"       # 1/1 (pre-existing test still green)
+node --experimental-strip-types tests/run.ts "subagent"               # 8/8
+node --experimental-strip-types tests/run.ts                          # 193 passed, 0 failed
+node_modules/.bin/tsc --noEmit -p tsconfig.json                       # swarm/subagent/registry/tasks/routes: 0 errors
+```
+
+Note on type checking: the repo is not type-clean today — `tsc` reports pre-existing errors in `browser.ts`, `gallery.ts`, `tests/run.ts` and others, and TypeScript 7 (the version npm now resolves by default) cannot see `@types/node` at all. Use `typescript@5.9` locally (`npm i --no-save typescript@5.9.2 @types/node@22`) and compare only the files you touched.
+
+## 10. Attack-surface routes extracted, token estimates self-calibrating (P3)
+
+**`src/ui/routes/attack-surface.ts` (new) — 95 handlers, ~940 lines**
+
+- Every `/api/cyber/*` route (86), plus the `/api/bughunter/*` and `/api/plan-canvas/*` routes that sat inside the same span of `server.ts`, moved into one module; `server.ts` dispatches with a single `await handleAttackSurfaceRoutes(...)`.
+- `server.ts`: **10,932 → 10,036 lines**; its type errors dropped **57 → 33** (the rest are unrelated).
+- Keeping the attack surface in one file also puts every `SecurityScopeStore.assertOffensiveAllowed(...)` call in a single reviewable place.
+- Caught during verification: the first cut silently swallowed `bughunter`/`plan-canvas` because they live inside the cyber span, and those routes started 404ing. The handler now declares exactly the three path prefixes it owns, and both suites were re-run against the real dashboard server.
+
+**A real bug the extraction exposed**
+
+- The `/api/cyber/lab/python/*` routes (webscan, exploitdb, msf, hashcracker, nmap, bug-bounty) referenced 24 helpers that were **never imported** — `webScanXss`, `nmapQuickScan`, `exploitDbSearch`, `hashcrackerAnalyze`, `labRun`, … Every one of those requests threw `ReferenceError: webScanXss is not defined` at runtime. This was hidden for months precisely because it lived in a 10k-line file that nobody type-checked end to end.
+- Fixed by importing them: `webScan*`/`exploitDb*`/`bugBounty*`/`msf*`/`hashcracker*`/`nmap*` from `modules/cyber-python.ts`, `run as labRun` / `which as labWhich` from `agent/cyber-ops.ts`, `SecurityScopeStore` from `agent/security-suite.ts`.
+
+**`src/agent/token-calibration.ts` (new) + `tokenizer.ts`**
+
+- The estimator is now self-correcting: after each turn the harness compares `predictedInput` (system prompt + tool schemas + context estimate) with the provider's billed `usage.inputTokens` (cache reads subtracted) and nudges one multiplier with an EMA.
+- The multiplier lives in `tokenizer.ts` (`setTokenCalibrationFactor` / `getTokenCalibrationFactor`, clamped to `[0.25, 4]`) so context compaction, prompt fitting and retry trimming all see the same corrected number.
+- Persisted per workspace at `.harness/token-calibration.json` (`{ factor, samples, updatedAt, lastErrorRatio }`), loaded before the first budget decision.
+- **Guards against poisoning itself:** observations under 200 predicted tokens are ignored (tiny prompts are dominated by framing), a single observation is clamped to `[0.4, 2.5]`, mock/stub/test providers are never learned from, and the factor is only applied globally after 3 samples.
+- The write is awaited, not fire-and-forget: a late write raced workspace teardown and left half-created `.harness` directories (two eval tests failed on `ENOTEMPTY` until this was fixed).
+- `lastErrorRatio` is kept so `cat .harness/token-calibration.json` shows how far off the static heuristic is for your model.
+
+### Verification (P3)
+
+```bash
+node --experimental-strip-types tests/run.ts "Cyber routes module"      # 2/2
+node --experimental-strip-types tests/run.ts "Token calibration"        # 2/2
+node --experimental-strip-types tests/run.ts                           # 197 passed, 0 failed
+node_modules/.bin/tsc --noEmit -p tsconfig.json                        # routes/*, token-calibration: 0 errors
+```
+
+Live check on a real dashboard (:4403): `/api/cyber/modules` → 200 (10 core + 27 extended), `/api/bughunter/state` → 200 `{ok:true}`, `/api/plan-canvas/list` → 200 `{ok:true}`, `/api/status` → 200; `POST /api/cyber/lab/python/webscan/bogus` → 403 (the lab gate now answers before the handler, so the previously-broken `ReferenceError` path is unreachable), `POST /api/cyber/c2` → 403 `LAB_DISABLED`.
+
+## 11. Paying down `server.ts` type debt — and the bugs underneath it (P4)
+
+`tsc` on `server.ts` started this round at **33 errors**. Ten are left; every one of the 23 fixed was a real defect, not a cosmetic annotation:
+
+| Symptom in types | What it actually meant |
+| --- | --- |
+| `Cannot find name 'loadLocalModelPaths' / 'saveLocalModelPaths'` | Helpers were declared *inside one handler*, so the model-download path called them from another scope inside a `catch {}` — downloaded model folders were **never registered**. Moved to `src/agent/local-model-paths.ts`. |
+| `Cannot find name 'OpenAICompatibleProvider'` | The `basalt` provider branch threw `ReferenceError` on every call. It now uses `OpenAIProvider`, which gained an optional `name` so the identity stays `"basalt"`. |
+| `Cannot find name 'VectorCheckKind'`, `ApiProviderProtocol` not exported | Broken re-exports; now imported from `attack-vectors.ts` / `providers/registry.ts`. |
+| `Property 'content' does not exist on 'SkillEntry'` | Custom workspace skills listed with `instructions: undefined` — the field is `body`. |
+| `Property 'rebuild' does not exist on 'CodebaseIndex'` | Workspace import never reindexed the new repo. The method is `indexWorkspace()`. |
+| `Property 'getState' does not exist on 'TeamStore'`, `authorId`/`body` | "Forward session to team" threw on every use; now `load()` + `postMessage({ memberId, kind: "handoff", text })`. |
+| `Property 'history' does not exist on 'StoredArtifact'` | Artifact version diff read a non-existent array; the data is `versions`. |
+| `Property 'enabled' / 'url' does not exist on 'McpServerConfig'` | The UI already wrote `enabled` and `url`, but the loader type ignored them — disabled servers were still launched and HTTP servers were mis-typed. `McpServerConfig` now models both, and disabled servers are skipped when the tool pool connects. |
+| `Type '"automation"' is not assignable to activity kind` | Automations could not post activity entries; `"automation"` added to the union. |
+| `preset.models` | Renamed field drift; now `suggestedModels`. |
+
+Net: `server.ts` type errors **33 → 10**, plus `McpServerConfig`, `LocalServerStatus` and `SkillEntry` realities now reflected in their types.
+
+The last 10 were closed in P5 (below), so `server.ts` is now clean.
+
+### Verification (P4)
+
+```bash
+node_modules/.bin/tsc --noEmit -p tsconfig.json | grep -c "src/ui/server.ts"   # 10 (was 33)
+node --experimental-strip-types tests/run.ts                                  # 197 passed, 0 failed
+```
+
+## 12. `server.ts` reaches zero type errors (P5)
+
+The remaining 10 were the ones that looked cosmetic and were not:
+
+| Symptom in types | What it actually meant |
+| --- | --- |
+| `pingTool` tool schema rejected by `ProviderRequest` | `parameters.type` / nested `token.type` were widened to `string`, so the connectivity probe's schema was not a valid JSON Schema. Literal types restored. |
+| `discoverLocalModelFiles` → `(string \| undefined)[]` | Scanned candidates could carry an empty `path`; those entries were returned and later used as file paths. Now filtered before returning, and the gguf loop skips empty paths. |
+| `saveProvider` missing `kind` / `defaultModel` | The UI posts a protocol alias and a default-model label; the registry dropped both, so a saved provider lost its default model on reload. Both accepted and persisted. |
+| `resolveChatProvider` used synchronously | It returns a promise; the two chat routes were reading fields off a `Promise`. Now awaited. |
+| `localProvider` / `localModel` / diagnostic ids read `provider` on a union | Local servers expose either `provider` or `name`, and models may be objects or gguf paths. Reads normalised (`provider ?? name`, `models[0]` or `path.basename(...)`). |
+| `createTools` return union could not be narrowed | Browser/code-review/code-search tools had incompatible arg shapes; the array is now typed once at the boundary instead of per element. |
+
+## 13. The rest of the tree: 101 more type errors, almost all real bugs (P6)
+
+With `server.ts` clean the project still failed `tsc` on 200 errors elsewhere. Working through the 101 in `src/` turned up defects that a type-clean build would have prevented:
+
+| Module | Real defect behind the type error |
+| --- | --- |
+| `modules/android.ts`, `modules/wireless.ts` | Both called `Bun.spawn` / `Bun.sleep` in a Node-only project: **every adb, emulator, aireplay, hostapd call threw `ReferenceError`** and the farm/wireless suites could never run. Ported to `node:child_process` + `timers/promises`, with real timeouts and `SIGKILL` on expiry. |
+| `agent/crash-memory.ts`, `agent/folder-import.ts` | Static `import("bun:sqlite")` broke the Node build; now resolved through a runtime module constant, so the guarded Bun branch still works where Bun exists. |
+| `agent/repomix.ts` | JSON output read a variable named `compressed` that no longer existed (`compress`) — the `format: "json"` path threw. |
+| `cli.ts` | `HarnessOptions` literal had duplicate `parallelTools` / `maxTurns` keys, so the resolved runtime profile was silently overwritten by config defaults. Also `--url` default was ignored when the flag was absent. |
+| `agent/model-relay.ts` | `provider.stream()` was called unguarded although `LLMProvider.stream` is optional (crash for non-streaming providers), and `complete()` was called without `tools`, violating `ProviderRequest`. Now falls back to non-streaming and always passes a tool list. |
+| `agent/power-wave2.ts` | Token estimates for A/B runs passed **strings** into `estimateTokens(messages: Message[])` — every cost estimate was `NaN`. Switched to `estimateTextTokens`. |
+| `agent/integrations.ts`, `agent/tools/web.ts` | Deep-research called the web search tool with `limit` instead of `maxResults`, so the argument was dropped; and treated a `string \| ToolOutput` result as an object (crash on the string branch). |
+| `agent/gallery.ts` | Curated skills used category slugs (`work`, `travel`, `ecom`) that are not in `SkillMarketplaceCategory`, plus a `featured` flag missing from the type — those skills **never appeared under any marketplace tab**. Slugs canonicalised, `featured` modelled. |
+| `agent/harness.ts` | `preparedCalls` was an implicit `any[]`; `resume()` indexed `readAllMeta()` with an untyped key. Both typed. |
+| `agent/mission-control.ts` | `PermissionRule` imported from a module that never exported it; and a `status === "paused"` branch was provably unreachable, meaning a paused-then-aborted mission was recorded as `completed`. |
+| `agent/security-suite.ts` | The self-test built `PermissionRequest` objects without `dangerous` / `workspaceDir`, and an IPv6 parser could return `undefined`. |
+| `modules/c2.ts`, `modules/recon.ts`, `modules/qa-farm.ts` | Index/`split()` results used without checking (`address.split(":")[0]`, `buckets[i % n]`, session table columns), which produced `undefined` ids and `NaN` fields at runtime. |
+| `agent/cyber-labs.ts` | XOR encoder used `Buffer.map()` typed as `string`; IP/CIDR and email parsing could yield `undefined` hosts. |
+| `agent/cyber-ops.ts` | `execFile` with `detached`/`stdio: "ignore"` has no matching overload (the emulator launch threw); now uses `spawn`, with a guard for a missing AVD. |
+| `agent/showyourwork.ts`, `agent/openui.ts`, `agent/skill-router.ts`, `ui/security-api.ts` | Tool metadata returned non-record objects; a private `ParamMap` type was imported from `@openuidev/lang-core`; `JsonSchema` was cast straight to `Record`; and the security dashboard read `message` off `SecurityFinding` (the field is `title`). |
+
+Two API-level consequences worth calling out:
+
+- **`ToolDefinition` gained `category?`** and its args generic is now `object` instead of `Record<string, unknown>` — five tools (`cyber_ops`, `plan_canvas`, `sentry_*`) were passing a `category` that the type silently dropped, which is why they showed up uncategorised in the tool picker.
+- **`ToolContext.emit` is optional** (tokens that never stream, e.g. CLI helpers and tests, may omit it); all in-tree call sites use `ctx.emit?.(…)`.
+- **`TestHarness.test()` accepts a per-test timeout** — two slow scan tests were passing a third argument that was silently ignored, so they ran under the global 120 s limit instead of their intended 30 s.
+
+### Test-file type debt
+
+`tests/run.ts` carried the last 99 errors. They were annotation-level (mocks missing `stopReason`, `string | ToolOutput` results asserted on directly, `[0]` access under `noUncheckedIndexedAccess`), so the fixes are mechanical: a single `asOut()` normaliser, explicit index assertions, `cacheReadTokens`/`attachedSkills`/`inFlight` fields on fixtures, and real `ToolContext` arguments for tool calls that previously relied on the second parameter being absent.
+
+### Verification (P5 + P6)
+
+```bash
+node_modules/.bin/tsc --noEmit -p tsconfig.json          # 0 errors (was 200; src/ alone was 101, server.ts 10)
+node --experimental-strip-types tests/run.ts             # 197 passed, 0 failed
+node --experimental-strip-types src/cli.ts ui --port 4405 # /api/status 200, /api/skills/registry 200, /api/team 200, /api/agents/managed 200
+```
+
+One regression was caught and fixed during this pass: the persisted token-calibration factor is process-global, so context-overflow recovery trimmed the retry system prompt by *tokens only* and could still send a 30.8 k-char prompt. Recovery now also enforces a hard character ceiling, which makes the behaviour independent of the learned factor.
+
+## 14. Skill supply chain: digest lockfile, quarantine, and a trust flow (P7)
+
+Skills are the least-guarded executable surface in the harness: `SKILL.md` steers the model, `scripts/*` runs on the machine, `references/*` is injected into the prompt. Installing one wrote bytes to disk and never looked at them again. Gap-review item P1.11, now implemented in `src/agent/skill-integrity.ts`:
+
+- **Digest** — `computeSkillDigest()` hashes the whole skill directory (depth 5, dotfiles and the lock itself excluded, 400 files / 4 MB caps) into a per-file manifest, then hashes the sorted `relPath\0hash` lines. Renaming a file changes the digest even with identical bytes, and because per-file hashes are kept, a change can be attributed to the exact file.
+- **Lockfile** — `.harness/skills/skill.lock.json` records `{dir, digest, files, installedAt, source}` per skill. It lives in the workspace so it can be reviewed and committed, not in a global DB. `pruneSkillLock()` drops entries whose directory disappeared.
+- **Install-time recording** — `installMarketplacePlugin()` records the digest as part of the install and reports the short hash in its message.
+- **Policy** — `config.skillIntegrity`: `off` (no hashing), `warn` (default: annotate the index, never block), `enforce` (a skill whose content no longer matches its lock entry is withheld from the index entirely, so it cannot be expanded or run).
+- **Unrecorded is not the enemy** — a hand-written or pre-existing global skill has no lock entry and is never blocked; only a broken promise blocks. On this machine that distinction matters: 5,987 global skills are unrecorded, so the report counts them (`unrecordedTotal`) instead of listing them.
+- **Surfaces** — `skill_integrity` tool (`status` / `trust`), `GET /api/skills/integrity`, `POST /api/skills/integrity/trust`, and an `integrity` field on every index entry. The index cache TTL drops from 10 min to 60 s whenever integrity is on, so a tamper does not sit behind a stale cache.
+
+Live check on a scratch workspace (`:4407`):
+
+```
+POST tamper SKILL.md        -> {"ok":false,"counts":{"modified":1}}  changedFiles: ["SKILL.md"]
+POST /api/skills/integrity/trust -> {"ok":true,"digest":"4db18b81cddd…","files":1}
+GET  /api/skills/integrity  -> {"ok":true,"counts":{"verified":1}}
+```
+
+### One more runtime hardening found by this work
+
+The token-calibration factor is process-global, and context-overflow recovery was gated on `estimate(...) > maxSysTokens`, i.e. on a number the learned factor could push below the threshold. With a factor of 0.25, a 60 k-char system prompt looked like 3.9 k tokens, the trim was skipped, `compact()` had nothing to evict, and **the harness gave up instead of retrying** — `calls === 1` where the test expects 2. Recovery now:
+
+1. measures with `estimateTextTokensUncalibrated()`, so the decision cannot move with the learned factor;
+2. if neither compaction nor trimming would change anything, still forces a hard trim before retrying, because the provider's "too large" verdict outranks our estimate.
+
+Verified across `factor ∈ {0.25, 1, 2.5, 4}` with the same passing result.
+
+### Verification (P7)
+
+```bash
+node --experimental-strip-types tests/run.ts "Skill supply chain"   # 6/6
+node --experimental-strip-types tests/run.ts                        # 203 passed, 0 failed
+node_modules/.bin/tsc --noEmit -p tsconfig.json                     # 0 errors
+```
+
+## 15. Provider capability manifests, real cost table, persisted circuit breakers (P8)
+
+Gap-review P2.15. Three separate problems shared one root cause: the harness knew almost nothing about the provider it was talking to.
+
+**Cost was a substring guess.** `estimateUsageCostUsd()` had three hard-coded tiers picked by matching `haiku|mini|flash` and `opus` in the model name. Everything else — gpt-5, o-series, gemini, deepseek, grok — was billed at Claude Sonnet rates, and cache reads were assumed to be 10% of input everywhere. `src/agent/providers/capabilities.ts` replaces it with a manifest ordered most-specific-first:
+
+| | context | output | input $/1M | output $/1M | cache read |
+| --- | --- | --- | --- | --- | --- |
+| `gpt-5` | 400k | 128k | 1.25 | 10 | 0.125 |
+| `gpt-5-mini` | 400k | 64k | 0.25 | 2 | 0.025 |
+| `claude-opus-4` | 200k | 32k | 15 | 75 | 1.5 |
+| `claude-haiku` | 200k | 16k | 1 | 5 | 0.1 |
+| `gemini-2.5-flash` | 1M | 65k | 0.3 | 2.5 | 0.075 |
+| `deepseek` | 128k | 8k | 0.28 | 0.42 | 0.028 |
+
+Each entry also carries `tools / streaming / vision / jsonMode / promptCaching`, so a caller can stop guessing whether a model can take an image or a tool schema. Local runtimes (`ollama`, `llamacpp`, `*.gguf`, …) resolve to zero cost with `local: true`. Unknown models fall back to a conservative default instead of being treated as free, and `harness.config.json → modelPricing` overrides any key (model, `provider/model`, or manifest id).
+
+**A dead provider cost a timeout on every turn.** `src/agent/providers/circuit-breaker.ts` keeps per-`(provider, model)` state in `.harness/provider-health.json`: three consecutive *dependency-level* failures open the breaker for 60 s, doubling per reopen up to 15 min; after the cooldown one probe is allowed (half-open) and a success closes it. Deliberately scoped: `401/403/400`, invalid-key and context-length errors are **not** breaker-worthy — a malformed request is not evidence the dependency is down, and a context overflow must still reach the compaction path. The harness checks the breaker *before* spending a call and reports `metadata.code = PROVIDER_COOLDOWN` with `retryAfterMs`.
+
+Two bugs surfaced while testing it:
+
+1. `persist()` swallowed `ENOENT` when `.harness/` did not exist yet, so in a brand-new workspace **no breaker state was ever written** — the "persisted" guarantee was silently false. Now it creates the directory first.
+2. A long-lived process kept its in-memory copy forever, so state written by another process (or a crashed predecessor) was invisible. Each access now stats the file and reloads on mtime change, de-duplicated across concurrent callers.
+
+**Surfaces:** `GET /api/providers/health` (breakers + policy, with `coolingDown` / `retryAfterMs`), `POST /api/providers/health/reset`, `GET /api/providers/capabilities?provider=&model=` (manifest entry + full manifest list), `config.providerHealth` (default true).
+
+`config.providerHealth` is threaded through every `new AgentHarness({...})` site in `server.ts` (chat, custom-eval runner, defensive review), so setting it to `false` actually disables the breaker instead of only changing a constructor default.
+
+### Verification (P8)
+
+```bash
+node --experimental-strip-types tests/run.ts "Provider capability manifests"   # 6/6
+node --experimental-strip-types tests/run.ts                                   # 209 passed, 0 failed
+node_modules/.bin/tsc --noEmit -p tsconfig.json                                # 0 errors
+```
+
+Live on a scratch workspace (`:4409`): capabilities for `anthropic/claude-opus-4` return `id: claude-opus-4, promptCaching: true, cacheWrite: 18.75`; an externally written breaker record appears on the next `GET /api/providers/health` as `coolingDown: true` with `retryAfterMs`, and `POST /api/providers/health/reset` clears it.
+
+### 16. P9 — portable delivery links (frozen snapshots, digests, expiry, revocation)
+
+**The old `/shared/<id>` URL was not a delivery artifact.** It re-read the artifact on every request: an edit silently changed what a recipient already had, revocation was impossible, and there was no version, size or digest to prove two people saw the same bytes. `POST /api/artifacts/publish` made it worse by returning a *mutable* `http://host:port/shared/id`.
+
+`src/agent/artifact-sharing.ts` replaces the concept:
+
+- `ShareStore` owns `.harness/shares.json` (index) and `.harness/shares/<token>/<filename>` (frozen bytes). A share is created from a chosen version — or the current one — and never changes afterwards.
+- `createArtifactShare({ artifactId, version?, expiresInMs?, maxViews?, followLatest? })` freezes a snapshot with a 32-hex random token and a `sha256` digest. `createFileShare()` copies bytes for any workspace-relative file (rejecting `..` traversal, 64 MB cap).
+- `resolve()` distinguishes the failure modes instead of collapsing them into one 404: missing token (`404 NO_SUCH_SHARE`), revoked (`410 SHARE_REVOKED`), expired (`410 SHARE_EXPIRED`), view budget exhausted (`410 SHARE_VIEW_LIMIT`), blob deleted (`410 SHARE_BLOB_MISSING`).
+- `revoke(token)` / `revokeAllForArtifact(id)` / `prune()`; the store is rebuilt and pruned on workspace switch, so links do not leak across projects.
+- `artifactCitation(id, version)` → `artifact://<id>@v<n>`, with `parseArtifactCitation` for the reverse direction. The citation's digest is computed over the same bytes a share of that version would serve, so a citation and a permalink can be cross-checked by hand.
+
+**Serving fix:** the old handler served *everything* as `text/html`. Now only `kind === "html"` is served as HTML (under a restrictive CSP); markdown/docs go out as `text/markdown`, everything else as `text/plain`, all escaped into a `<pre>`. A shared markdown document that contained `<strong>` renders as literal text — verified on `:4411`.
+
+**Surfaces:** `GET /s/<token>` (with `X-Share-Digest`, `Cache-Control: no-store`, `?download=1`, sandbox CSP), `GET /a/<id>?v=N` (302 to a frozen snapshot), `POST /api/artifacts/:id/share`, `GET /api/shares`, `DELETE /api/shares/:token`, `POST /api/files/share`, `GET /api/artifacts/:id/citation`. The agent gets a `share_artifact` tool (`create | list | revoke`) accepting an artifact id, an `artifact://` reference, or a workspace path.
+
+### 17. P10 — tracing, deterministic replay, CI eval gate
+
+**Tracing.** `src/agent/tracing.ts` — `Tracer` mints a 32-hex `traceId` and 16-hex span ids, writes one JSONL file per trace to `.harness/traces/<traceId>.jsonl`, and optionally exports OTLP/HTTP JSON to `${otelEndpoint}/v1/traces` (3 s timeout, `fetch` injectable for tests). `toOtlpResourceSpans()` emits the proto3-JSON shape (`kind` 1/2/3, `status` 0/1/2) rather than a private format. The harness wraps the run in a root span, each provider attempt in `llm.request` (with `gen_ai.usage.*` and `cost_usd`), and each tool call in `tool.<name>` (`tool.is_error`, `tool.error`). `AgentRunResult.traceId` makes the trace reachable from any result.
+
+**Replay.** `src/agent/replay.ts` — `ReplayRecorder` writes `.harness/replay/<sessionId>.jsonl` (header + one line per step); `hashRequest` digests model + sorted tool names + messages. The system prompt is deliberately *excluded* from the hash: retries legitimately re-trim it, and hashing it would flag every compaction as divergence. `ReplayProvider` returns recorded responses in order and throws `ReplayDivergenceError` the moment the hash stops matching. The harness **rethrows** that error instead of retrying — it signals a harness bug, and retrying would mask exactly what replay exists to detect.
+
+**CLI:** `trace` (list / tree / `--json`) and `replay <session>` (re-list, replay, compare the final answer to the recording, exit 1 on divergence). `tests/golden.ts` holds three offline golden cases (answer a question from a file, write a file, fail a bad tool call); each records, resets the workspace, replays, compares the answer *and* the resulting files, then asserts that a different prompt is rejected. `resetWorkspace()` keeps `.harness` but clears other files and checkpoints — without that, the second `write_file` legitimately reports "overwrote" and the hash diverges.
+
+**Gate.** `scripts/eval-gate.mjs` + `eval-gate.json` fail the build on: unit suite unparsable, any unit failure, test count below floor, golden unparsable, golden pass rate below 1.0, golden case count below 3. Verified both ways — passes at 227 tests, fails when `--min-tests 100000`.
+
+### 18. P11 — team hardening: sealed state, route-level RBAC, edit conflicts
+
+**Team state was plaintext on disk.** Anyone with read access to `.harness/team.json` — a backup, a synced folder, another local account — read the whole team conversation. `src/agent/team-crypto.ts` adds `TeamCrypto`: a 32-byte key at `.harness/team.key` (written `0600`, `chmod`ed after write because umask is not a guarantee) and AES-256-GCM envelopes `{v:1, alg, iv, tag, ct, kid}`. `TeamStore` now seals message bodies on write — the plaintext never touches the file (`text: ""` plus a `sealed` envelope) — and unseals on load. A message that cannot be unsealed degrades to `"[sealed — key unavailable]"` rather than pretending to be empty, and legacy plaintext messages keep working, so an existing workspace does not become unreadable. `sealedCount()` / `encryptionInfo()` back `GET /api/team/encryption`.
+
+**Any local process could do anything.** `src/ui/rbac.ts` maps routes to roles with longest-prefix matching: reads are `viewer`, ordinary writes `member`, and credential/config/offensive/invite routes `admin` (`/api/providers`, `/api/config`, `/api/skills/integrity/trust`, `/api/cyber/*`, `/api/team/members|invites`). `checkRouteAccess()` returns `401 RBAC_IDENTITY_REQUIRED`, `403 UNKNOWN_MEMBER` (an `X-LightCode-Member` that is not in the team is not a downgrade to anonymous — it is a rejected identity), or `403 RBAC_FORBIDDEN` with `requiredRole`. With no identity, loopback and RBAC off, the local user stays owner: the default is unchanged, `config.teamRbac` opts into strictness.
+
+**Last write won, silently.** `src/ui/conflicts.ts` adds `etagFor()` (`"sha256-<16hex>"`) and `normalizeEtag()` (`W/` and unquoted forms). `GET /api/file` now sends `ETag` and honours `If-None-Match` with `304`. `POST /api/file` accepts `ifMatch`, `force`, or `merge` + `baseContent`; a mismatch returns `409 VERSION_CONFLICT` carrying `current` *and* `attempted`, so the client can show both sides. `tryThreeWayMerge` is a real line-level three-way merge (LCS hunks per side): disjoint edits merge, pure insertions at the same point concatenate in a deterministic order, and genuinely overlapping rewrites return `null` → 409. `POST /api/artifacts` honours `ifVersion` the same way (`currentVersion` in the payload), and `PATCH /api/team/tasks/:id` accepts `ifUpdatedAt`.
+
+**Also fixed here:** the merge path originally called `tryThreeWayMerge(current, current, incoming)`, i.e. it reported success while silently overwriting the concurrent edit — a worse bug than no merge at all. It now requires the client's `baseContent`, and the 409 `hint` distinguishes "you didn't send a base" from "your changes really do overlap".
+
+**Response hardening:** every JSON response now carries `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, and the origin allowlist applies to reads as well as writes (a foreign page issuing a simple GET at localhost is refused outright; clients that send no `Origin`, and `<img>`/link loads, are unaffected).
+
+**Verification (P11):** live on `:4412` / `:4413` — read returns `etag "sha256-…"`, stale write → `409 VERSION_CONFLICT` with the current body preserved, merge with `baseContent` → 200 with both edits on disk; `team.json` contains no message text while `GET /api/team` returns it and `GET /api/team/encryption` reports `sealedMessages: 1`; a `viewer` member gets `403 RBAC_FORBIDDEN` on a write and 200 on a read; an unknown member gets `403 UNKNOWN_MEMBER`.
+
+### 19. P12 — test architecture, HTTP contract suite, coverage gate
+
+**One 7.8k-line `tests/run.ts` meant every change conflicted and nobody could find anything.** Test suites now live in `tests/unit/*.ts`, each exporting `register(th)` and owning its own imports; `tests/unit/registry.ts` lists them and `tests/run.ts` calls `registerUnitSuites(th)` before its legacy body. The three newest suites (sharing, observability, team hardening — 18 tests) moved out as the first slice; the rest migrates opportunistically, without a big-bang rewrite that would have to be re-verified in one go.
+
+**Nothing tested the HTTP layer.** `tests/http/contract.ts` boots the *real* server in-process (`tests/lib/support.ts` → `startDashboardServer` on port 0 against a temp workspace) and asserts 8 contracts over real sockets: `/api/status` shape and security headers, ETag/304/409-then-merge, artifact `ifVersion` conflicts, share snapshot immutability + digest header + 410 after revoke, team encryption at rest with RBAC gating, foreign-origin rejection, JSON 404s, and trace-id validation. In-process rather than spawning the CLI so `NODE_V8_COVERAGE` actually sees the route handlers.
+
+Writing those tests surfaced two real defects: JSON responses had **no** `X-Frame-Options`/`nosniff` (clickjacking on a local control panel), and the origin allowlist skipped GETs entirely.
+
+**Coverage with no new dependency.** `scripts/coverage.mjs` runs both suites under `NODE_V8_COVERAGE`, then converts V8's byte ranges into line/function coverage itself. The subtle part: the module wrapper's range spans the whole file with `count > 0`, so any "is this line inside a covered range" test scores 100% — the script scores each line by its **innermost** range instead. Real numbers: **53.9% lines, 65.5% functions across 105 files**, with the floor at 50% / 60% (`coverage.json`), and the gate exits 1 when the floor is raised past reality (verified with `--min-lines 95`).
+
+`scripts/eval-gate.mjs` now runs four gates — unit suite, golden evals, HTTP contract, coverage — parsed from each suite's own summary line, so `npm run gate` is the single command CI needs.
+
+```bash
+node scripts/eval-gate.mjs
+# GATE PASSED in 254.6s (227 unit tests, 3 golden evals, 8 HTTP assertions, 53.9% lines)
+```
+
+### 20. P11 follow-up — sealing pre-existing team history
+
+Encryption-on-by-default only protects messages written *after* the upgrade; an existing `team.json` keeps its history in the clear, so "messages are encrypted at rest" was true for new workspaces and false for every upgraded one.
+
+`TeamStore.migrateToEncrypted()` rewrites that history in place: every message without an envelope is sealed, `text` is emptied, and ids/authorship/timestamps/ordering are untouched. It reports `{ migrated, alreadySealed, skippedEmpty, keyId }` and is idempotent — a second run migrates 0.
+
+**A leak found while writing it, which matters more than the migration itself:** `load()` returns decrypted text, and `save()` wrote whatever object it was given. So *any* write path that loads the state first — `addMember`, `updateMember`, `removeMember`, task updates — wrote the plaintext of already-sealed messages back into `team.json`, leaving the envelope in place. Encryption looked intact and leaked everything. `save()` now normalizes: a message carrying an envelope is always written with `text: ""`, whatever the caller holds.
+
+**Surfaces:** `POST /api/team/encryption/migrate` (admin-only per `rbac.ts` — it rewrites stored history), plus `cli team-migrate` / `npm run team-migrate`.
+
+**Verification:** unit — 2 legacy messages migrate (`migrated: 2`), file contains neither plaintext nor loses ids, `load()` still returns both texts, second run reports `migrated: 0, alreadySealed: 2`; a post-load save leaves ciphertext intact. HTTP — legacy `team.json` planted in a temp workspace → `GET /api/team/encryption` says `sealedMessages: 0` → migrate → `migrated: 1`, no plaintext on disk, `GET /api/team` still returns the message, re-run returns 0. Manual on `/tmp/lc4-legacy-ws`: `text=''`, `sealed=True`, id preserved, `grep` count 0.
+
+### 21. UI pass — the dashboard, driven in a real browser
+
+Everything above this point was verified by unit tests, HTTP contracts and evals; none of them rendered a pixel. `scripts/ui-audit.mjs` closes that hole: it boots the real dashboard in-process on port 0 against a throwaway workspace, drives it with Brave through `playwright-core`, and reports on ten nav views plus the chat loop, the coding loop (`+ New` → edit → `⌘S` → read back through `/api/file`), the contextual panels, five control probes, keyboard entry points (`?`, `⌘K`, `⌘T`, `⌘,`), the streaming stop state, 390 px responsive, `prefers-reduced-motion`, both themes and WCAG contrast.
+
+Eight defects were real; the four structural ones are worth naming:
+
+- **The drawer was 0×0 on every non-chat view.** `#rightDrawer` is a flex child of `#view-chat`, so opening Files/Terminal/Activity from Git, Models or Security animated a panel inside a `display:none` subtree. `syncDrawerHost()` now measures the active view and promotes the drawer to a fixed overlay (`body` child, `.drawer-global`) off-chat, re-docking it on return. Above 1280px the active view reserves the drawer's width so it docks rather than covers (below that it overlays, and it always starts under the tab strip so the strip stays clickable). Its seven pane tabs became a hidden-scrollbar strip after the last two collided with the close button at 400px. Verified by `DRAWER_INVISIBLE_OFF_CHAT`, `DRAWER_NOT_REDOCKED`, `DRAWER_COVERS_CONTENT`, `DRAWER_CLOSE_CLIPPED`.
+- **Mobile was unusable.** At 390 px the 280 px sidebar kept its space and left the composer 54 px wide. The sidebar is now an off-canvas drawer under 760 px with a scrim, closing on navigation, Escape and viewport widening.
+- **`⌘T` was advertised and unwired** — in the tab tooltip and the palette, but no listener. Bound, and the audit now asserts the tab count grows.
+- **The shortcut overlay documented 6 of 21 bindings**; it is now grouped (Navigation / Panels / Sessions / Editor) and filterable.
+
+The rest: light-theme `--text-3` sat at 2.91–3.51:1 (now 4.74), `prefers-reduced-motion` covered a single rule (now global), the transcript had no live region (now `role="log"` with `aria-busy` synced to streaming), and one `<img>` had no alt.
+
+The audit itself needed three rounds of de-flattering: its first `NO_*` findings were probe bugs, not product bugs — wrong selectors (`.turn`, `#composerActionBtn`, `.file-row`), then the reverse (it read `#utilSettings` without expanding `#utilMenu`). A check that fails for the wrong reason is worse than no check.
+
+```bash
+npm run ui:audit                             # 0 errors, 0 warnings
+node scripts/eval-gate.mjs                    # GATE PASSED (229 unit, 3 golden, 9 HTTP, 53.9% lines)
+```
+
+Full write-up, including what was deliberately left alone (native `prompt()`/`confirm()`, the Skills-in-Studio nav slot, unvirtualised 6k-card grid, dotfile listing), is in `docs/UI-GAP-REVIEW.md`.
+
+### 22. UI follow-up — the five deferred items
+
+The review left five things alone as "design decisions"; they are all closed now.
+
+`studio` became `skills` end to end (markup, `switchView`, `⌘⇧S`, palette, audit) with `switchView("studio")` kept as an alias, because the slot always opened **Skills · Connectors** and the mismatch is what made people guess wrong.
+
+Native `prompt()`/`confirm()` are gone from the file drawer and session delete. A single promise-based dialog (`window.lcPrompt` / `window.lcConfirm`) renders in the product's own modal shell, submits on Enter, cancels on Escape or backdrop, and the audit fails the build if a native dialog ever reappears (`NATIVE_PROMPT`).
+
+The skills grid renders 120 cards at a time instead of all ~6 000, with a *Show N more* footer that reports progress (`120 / 6076`) and resets on filter changes. Page size is tunable through `window.GALLERY_PAGE_SIZE`, which is also what the audit uses to prove the windowing works at 8 cards (`GALLERY_UNWINDOWED`, `GALLERY_MORE_DEAD`).
+
+`listWorkspaceFiles` gained a `SKIP_FILES` denylist for OS droppings (`.DS_Store`, `Thumbs.db`, `desktop.ini`, …) — deliberately narrow: hidden directories still walk and `.env`-style files still list, since those are real workspace content.
+
+Modals now manage focus: opening any `.modal-bg` moves focus to its first control, Tab/Shift+Tab wrap inside, `role="dialog"`/`aria-modal` are set, and closing restores focus to whatever opened it (`MODAL_NO_FOCUS`, `MODAL_FOCUS_ESCAPE`, `MODAL_FOCUS_NOT_RESTORED`).
+
+Verification: `npm run ui:audit` 0 errors / 0 warnings (41 s), `tsc` clean, `node scripts/eval-gate.mjs` still green.
+
+### 23. Session isolation and composer ownership
+
+The composer, its attachments and the follow-up queue were process-wide singletons; sessions are now the owners of all three.
+
+`makeNewTab` carries `draft`, `attachments` and `queue`. `captureComposer(tab)` / `restoreComposer(tab)` run on every tab transition (click, close, new tab, worktree tab, history row), so a half-written message stays with the session it was written in and attachments stop crossing sessions. `sendPrompt` takes `sendOpts.tab`, keys every read/write off that tab, and only touches the shared `<textarea>` when that tab is the visible one — which is what lets a queued prompt drain into the session that queued it after the user has moved on to another tab.
+
+The queue itself moved from `state.messageQueue` to `tab.queue` (`tabQueue()`), and the stream-end drain sends with an explicit `tab`. Before this, a follow-up queued in session A could be submitted into session B purely because B was on screen when A finished.
+
+Two streaming-display bugs went with it. A re-render during a live run used to leave the run writing into a detached node (reply froze) or, after the adoption path, painting the same text twice. Turns now carry `data-live`, and `ensureTurnEl` adopts the rendered element when it is still in the container, recreating it when it is not. Closing a tab mid-run aborts the stream and notifies the server instead of leaving an invisible run burning tokens.
+
+Smaller rail fixes: collapse persists (`lightcode4-sidebar-collapsed`), the session list pages at 40 with a *Show N more* footer instead of silently truncating, and the composer autosizes up to 180px.
+
+`scripts/ui-audit.mjs` gained a `sessions` section covering all of the above, including a two-delta stub SSE that switches tabs mid-stream.
+
+### 24. Calm pass — stop control and the working mascot
+
+Two leftovers were cosmetic rather than broken, but they were the last things pulling against the warm palette: the stop button was near-black (`#303030` / `#18181b`) wearing a cool blue halo, and the mascot's "working" state hopped 9–11px every 0.68 s, which reads as anxious rather than busy.
+
+Stop is now the product's own ink — `#2a2018` in dark, `#6d4f28` in light, warm `rgba(139,108,53,…)` halo breathing on a 2.4 s cycle — still the loudest control in the composer, just not a different design language. The mascot breathes: `mascotWorkBreathe` over 3.4 s (`translateY(-1.5px) scaleY(1.018)`), and `mascotWorkHop` is gone. Both respect `prefers-reduced-motion`, where the halo holds at reduced opacity and the mascot holds still.
+
+The colours are literal hex on purpose. A `color-mix(in srgb, var(--accent) …)` version computed to `oklab(…)`, which made the audit's colour check meaningless; literals keep the computed style a plain `rgb()` that anything downstream can read.
+
+Two audit lessons are now baked into `scripts/ui-audit.mjs`: the calm probe waits ~360 ms before reading, because `backgroundColor` during the state cross-fade is still the outgoing colour, and it ignores non-`rgb()` values instead of scraping digits out of `oklab(...)` (which had produced a phantom `STOP_COLD_HUE`). New codes: `STOP_NOT_THEMED`, `STOP_COLD_HUE`, `MASCOT_TOO_BUSY`, `MASCOT_NO_MOTION`.
+
+Verification: `npm run ui:audit` 0 errors / 0 warnings / 2 info (62.6 s, 14 shots), `tsc` clean, `node scripts/eval-gate.mjs` green (229 unit / 3 golden / 9 HTTP / 53.9% lines).
+
+Two more things fell out of looking at the shots rather than the DOM. The empty state drew **two** mascots — the ambient scene's own copy floating above the hero and the interactive one perched on the folder name — so the scene copy is hidden inside `.chat-col.is-empty`, leaving one mascot and one place to click. And the mic/send disc in light theme was the cool `#e5e7eb` grey; it is warm stone now (`#ece2cf`, hover `#e0d2b9`, ink `#3a2c18`), which was the last grey left on the cream sheet.

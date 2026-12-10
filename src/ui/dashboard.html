@@ -26,8 +26,10 @@
     --border: rgba(139, 108, 53, 0.16);
     --border-strong: rgba(139, 108, 53, 0.30);
     --text: #362a16;
-    --text-2: #6f5a35;
-    --text-3: #998258;
+    --text-2: #57452a;
+    /* #998258 measured 2.9–3.5:1 against these surfaces — below WCAG AA for body text.
+       #75603c keeps the third (quietest) tier while clearing 4.5:1 on every surface. */
+    --text-3: #75603c;
     --accent: #8b6c35;
     --accent-sun: #dfbd69;
     --accent-soft: rgba(223, 189, 105, 0.24);
@@ -56,7 +58,8 @@
     --border-strong: rgba(223, 189, 105, 0.26);
     --text: #f5efdf;
     --text-2: #b9a786;
-    --text-3: #7d6d52;
+    /* Was 3.4–3.8:1 on the dark surfaces; 4.96:1 at worst now. */
+    --text-3: #9a8968;
     --accent: #dfbd69;
     --accent-sun: #dfbd69;
     --accent-soft: rgba(223, 189, 105, 0.15);
@@ -453,6 +456,39 @@
   }
   #utilMenu .check { margin-left: auto; color: var(--accent); font-size: 12px; font-style: normal; visibility: hidden; }
   #utilMenu button.on .check { visibility: visible; }
+
+  /* ── Narrow screens: the 280px rail cannot share a phone viewport with the
+        thread (it left 110px for chat). It becomes an off-canvas drawer instead,
+        opened by the existing toggle and dismissed by the scrim or Escape. ── */
+  @media (max-width: 760px) {
+    .sidebar {
+      position: fixed;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      z-index: 70;
+      transform: translateX(-100%);
+      transition: transform 0.22s var(--ease);
+      box-shadow: none;
+    }
+    .sidebar.collapsed { margin-left: 0; transform: translateX(-100%); }
+    .sidebar.mobile-open {
+      transform: none;
+      box-shadow: 16px 0 40px rgba(0, 0, 0, 0.35);
+    }
+    .main-col { width: 100%; }
+    .mobile-nav-scrim {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 65;
+      background: rgba(0, 0, 0, 0.45);
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+    }
+  }
+  .mobile-nav-scrim { display: none; }
 
   @media (max-width: 760px) {
     .tabbar { padding: 5px 10px 0 !important; gap: 4px !important; }
@@ -910,6 +946,9 @@
     transition: opacity .35s var(--ease);
   }
   .chat-col.is-empty .hero-scene-layer.active { opacity: 1; }
+  /* One mascot per empty state. The ambient scene draws its own copy and the
+     hero perches an interactive one; together they read as a duplicate. */
+  .chat-col.is-empty .scene-sun-masc { display: none; }
   .chat-col > *:not(.hero-scene-layer) { position: relative; z-index: 1; }
   .scene-glow {
     position: absolute;
@@ -1256,10 +1295,11 @@
   .m-code-2 { animation: mascotCodeLine 1.1s steps(2) 0.35s infinite; }
   .m-spark { transform-origin: center; transform-box: fill-box; animation: mascotSpark 2.1s ease-out infinite; }
 
-  /* Energetic Hopping State while Agent is Working */
+  /* Working state: a slow settle, not a 0.68s hop loop. Long runs should read
+     as "alive", not as something vibrating at the edge of the screen. */
   .is-working .lc-mascot-svg {
     transform-origin: 50% 92%;
-    animation: mascotWorkHop 0.68s cubic-bezier(.28,.84,.42,1) infinite;
+    animation: mascotWorkBreathe 3.4s ease-in-out infinite;
   }
   .is-working .m-hand-l { animation-duration: 0.22s; }
   .is-working .m-hand-r { animation-duration: 0.22s; }
@@ -1294,11 +1334,9 @@
   @keyframes mascotCodeLine { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
   @keyframes mascotSpark { 0% { opacity: 0; transform: translate(0, 4px) scale(0.6); } 35% { opacity: 0.95; transform: translate(3px, -3px) scale(1); } 100% { opacity: 0; transform: translate(6px, -11px) scale(0.5); } }
   @keyframes mascotHop { 0%, 100% { transform: translateX(-50%) translateY(0); } 45% { transform: translateX(-50%) translateY(-11px) scale(1.06); } }
-  @keyframes mascotWorkHop {
-    0%, 100% { transform: translateY(0) scale(1, 1); }
-    16% { transform: translateY(1px) scale(1.07, 0.92); }
-    48% { transform: translateY(-9px) scale(0.95, 1.06); }
-    78% { transform: translateY(0.5px) scale(1.04, 0.96); }
+  @keyframes mascotWorkBreathe {
+    0%, 100% { transform: translateY(0) scaleY(1); }
+    50%      { transform: translateY(-1.5px) scaleY(1.018); }
   }
 
   /* Sidebar Bottom Account / GitHub Profile Row */
@@ -2518,11 +2556,13 @@
     transition: background 180ms ease, transform 140ms ease, box-shadow 180ms ease;
   }
   [data-theme="light"] .composer-act-btn {
-    background: #e5e7eb;
-    color: #18181b;
+    /* Warm stone, not the cool #e5e7eb: a grey disc on a cream sheet is the one
+       spot in the composer that still looked borrowed from another product. */
+    background: #ece2cf;
+    color: #3a2c18;
   }
   .composer-act-btn:hover { background: #3b3b3b; }
-  [data-theme="light"] .composer-act-btn:hover { background: #d4d4d8; }
+  [data-theme="light"] .composer-act-btn:hover { background: #e0d2b9; }
   .composer-act-btn[data-state="send"] {
     background: var(--accent);
     color: #fcf9f1;
@@ -2533,27 +2573,40 @@
     0%, 100% { opacity: 0.35; transform: scale(1); }
     50%      { opacity: 0.9;  transform: scale(1.07); }
   }
+  /* Stop stays the loudest control, but in the product's own warm ink rather
+     than near-black with a cool blue halo. Literal values, not color-mix: the
+     computed style has to be a plain rgb() that tests can read. */
   .composer-act-btn[data-state="stop"] {
-    background: #303030;
-    color: #f5f6f7;
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+    background: #2a2018;
+    color: #fbf7ee;
+    box-shadow: 0 1px 2px rgba(34, 26, 16, 0.2);
   }
+  .composer-act-btn[data-state="stop"]:hover { background: #362a1f; }
   .composer-act-btn[data-state="stop"]::before {
     content: "";
     position: absolute;
-    inset: -5px;
+    inset: -4px;
     border-radius: 999px;
-    border: 1px solid rgba(134, 161, 211, 0.42);
-    box-shadow: 0 0 16px rgba(134, 161, 211, 0.28);
+    border: 1px solid rgba(139, 108, 53, 0.36);
+    box-shadow: 0 0 12px rgba(139, 108, 53, 0.2);
     pointer-events: none;
-    animation: waitBreathe 1.6s ease-in-out infinite;
+    animation: waitBreathe 2.4s ease-in-out infinite;
   }
   [data-theme="light"] .composer-act-btn[data-state="stop"] {
-    background: #18181b;
-    color: #fafafa;
+    background: #6d4f28;
+    color: #fffaf2;
   }
+  [data-theme="light"] .composer-act-btn[data-state="stop"]:hover { background: #5c4220; }
   @media (prefers-reduced-motion: reduce) {
     .composer-act-btn[data-state="stop"]::before { animation: none; opacity: 0.55; }
+    /* Ambient motion (mascot hops, glyph rain, pulse rings, streamed caret) is
+       decorative: honour the OS preference for every remaining animation. */
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
   @keyframes voicePulse {
     0%, 100% { box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.45); }
@@ -3516,6 +3569,31 @@
     transition: width 0.22s var(--ease);
   }
   .drawer.open { width: 400px; border-left-width: 1px; }
+  /* Other views hide #view-chat, which would give the docked drawer a 0x0 box.
+     While a non-chat view is on screen the drawer is promoted to a fixed
+     overlay so Files / Activity / Artifacts / Terminal keep working. */
+  .drawer.drawer-global {
+    position: fixed;
+    top: var(--drawer-top, 0px);
+    right: 0;
+    bottom: 0;
+    height: calc(100vh - var(--drawer-top, 0px));
+    z-index: 70;
+    background: var(--sidebar);
+    box-shadow: -22px 0 60px rgba(0, 0, 0, 0.18);
+  }
+  /* Wide viewports have room to dock: reserve the drawer's width instead of
+     covering the page. Narrow viewports keep the overlay. */
+  @media (min-width: 1280px) {
+    body.drawer-overlay-open .view.active { padding-right: var(--drawer-w, 420px); }
+  }
+  .view { transition: padding-right 0.22s var(--ease); }
+  .drawer.drawer-global.open { width: 420px; }
+  .drawer.drawer-global.wide.open { width: min(52%, 760px); min-width: 440px; }
+  @media (max-width: 760px) {
+    .drawer.drawer-global.open,
+    .drawer.drawer-global.wide.open { width: 100vw; min-width: 0; }
+  }
   .drawer.wide.open { width: 48%; min-width: 440px; }
   .drawer-top {
     height: 44px;
@@ -3524,8 +3602,20 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     flex-shrink: 0;
   }
+  /* Seven pane tabs do not fit a 400-460px drawer; scroll them instead of
+     letting the last tab and the close button collide. */
+  .drawer-top .seg {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .drawer-top .seg::-webkit-scrollbar { display: none; }
+  .drawer-top .seg button { flex-shrink: 0; white-space: nowrap; }
   .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
   .seg button { border: none; background: transparent; color: var(--text-2); font-size: 11px; font-weight: 500; padding: 4px 9px; border-radius: 6px; cursor: pointer; }
   .seg button.active { background: var(--hover); color: var(--text); }
@@ -5869,6 +5959,22 @@
   .st-nav-title, .st-save-pill { display: none; }
   .st-layout-grid, .st-wn-grid { grid-template-columns: 1fr; }
 }
+/* Phones: the composer toolbar carries more controls than the viewport is wide,
+   and the base rules pin both groups to nowrap. Stack them so nothing clips. */
+@media (max-width: 760px) {
+  .composer-actions { gap: 6px; }
+  .composer-actions .comp-left,
+  .composer-actions .comp-right { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+  .composer-actions .ghost-select { font-size: 12px; padding: 4px 6px; }
+}
+@media (max-width: 520px) {
+  /* The perched mascot collides with the hero headline once the column is this
+     narrow; the composer keeps its own status mascot, so drop this one. */
+  .hero-block .lc-mascot-inline { display: none; }
+  .composer-actions { flex-direction: column; align-items: stretch; }
+  .composer-actions .comp-left,
+  .composer-actions .comp-right { width: 100%; justify-content: flex-start; flex-shrink: 1; }
+}
 </style>
 <style>
 .cyber-spinner { display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:cyberSpin .6s linear infinite }
@@ -5963,7 +6069,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         </span>
         <span class="tag green" id="sbSecGuardTag" style="display:none;font-size:9.5px;padding:1px 6px">Guard</span>
       </button>
-      <button class="sb-btn" data-view="studio" style="justify-content:space-between">
+      <button class="sb-btn" data-view="skills" style="justify-content:space-between">
         <span style="display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden">
           <svg class="ic" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Skills · Connectors</span>
@@ -6242,7 +6348,9 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
 
             <div class="chat-scroll" id="chatScroll">
-              <div class="chat-inner" id="chatInner">
+              <!-- role=log + aria-live tells assistive tech when a turn is appended;
+                   aria-busy is flipped while a run streams. -->
+              <div class="chat-inner" id="chatInner" role="log" aria-live="polite" aria-relevant="additions text" aria-busy="false">
                 <div class="hero-block" id="heroBlock">
                   <h1>What should we build in <span class="hero-folder-wrap"><span class="hero-folder" id="heroFolderName" title="Click to switch project folder">LightCode⁴</span></span></h1>
                 </div>
@@ -6784,7 +6892,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
               <!-- Playwright Interactive Viewport (click, type & scroll directly!) -->
               <div id="browserCdpWrap" style="flex:1;overflow:auto;background:#0a0a0a;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px">
-                <img id="browserShotImg" tabindex="0" style="display:none;max-width:100%;height:auto;border:1px solid var(--border);border-radius:8px;cursor:crosshair" title="Click to focus & interact, type on your keyboard, or scroll wheel" />
+                <img id="browserShotImg" alt="Live browser screenshot for Click-to-interact" tabindex="0" style="display:none;max-width:100%;height:auto;border:1px solid var(--border);border-radius:8px;cursor:crosshair" title="Click to focus & interact, type on your keyboard, or scroll wheel" />
                 <div id="browserEmptyHint" style="text-align:center;color:var(--text-3);font-size:12.5px;max-width:300px;line-height:1.5">
                   Enter a URL above or ask the agent to call <code>browser_navigate</code>. You can click, scroll, and type directly on the live Playwright view.
                 </div>
@@ -8573,7 +8681,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           </div>
         </div></div>
       </section>
-      <section id="view-studio" class="view">
+      <section id="view-skills" class="view">
         <div class="page"><div class="page-wrap">
           <div class="page-head">
             <div>
@@ -10448,24 +10556,64 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
     </div>
   </div></div>
 
-  <div class="modal-bg" id="helpBg" style="top:42px"><div class="modal" style="padding:16px 18px">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+  <div class="modal-bg" id="helpBg" style="top:42px"><div class="modal" style="padding:16px 18px;max-height:78vh;overflow:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px">
       <strong style="font-size:15px">Keyboard Shortcuts &amp; Slash Commands</strong>
-      <button class="ic-btn" onclick="document.getElementById('helpBg').classList.remove('open')">×</button>
+      <div style="display:flex;align-items:center;gap:8px">
+        <input id="helpFilter" placeholder="Filter shortcuts…" aria-label="Filter shortcuts"
+          style="width:150px;font-size:12px;padding:4px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text)"
+          oninput="const q=this.value.toLowerCase();this.closest('.modal').querySelectorAll('.help-row').forEach(r=>{r.style.display=r.textContent.toLowerCase().includes(q)?'':'none'});this.closest('.modal').querySelectorAll('.help-sec').forEach(h=>{let p=h.nextElementSibling,any=false;while(p&&p.classList.contains('help-row')){if(p.style.display!=='none')any=true;p=p.nextElementSibling}h.style.display=any?'':'none'})">
+        <button class="ic-btn" aria-label="Close shortcuts" onclick="document.getElementById('helpBg').classList.remove('open')">×</button>
+      </div>
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
-      <div class="pal-row"><span>Command Palette</span><span class="kbd">⌘K</span></div>
-      <div class="pal-row"><span>New Thread Tab</span><span class="kbd">⌘T</span></div>
-      <div class="pal-row"><span>Toggle Activity Panel</span><span class="kbd">⌘⇧A</span></div>
-      <div class="pal-row"><span>Toggle Terminal Panel</span><span class="kbd">⌘J</span></div>
-      <div class="pal-row"><span>Keyboard Cheat Sheet</span><span class="kbd">?</span></div>
-      <div class="pal-row"><span>Close Modal</span><span class="kbd">Esc</span></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 18px;font-size:12px">
+      <div>
+        <div class="sec-lbl help-sec">Navigation</div>
+        <div class="pal-row help-row"><span>Command Palette</span><span class="kbd">⌘K</span></div>
+        <div class="pal-row help-row"><span>Settings</span><span class="kbd">⌘,</span></div>
+        <div class="pal-row help-row"><span>Collapse / expand sidebar</span><span class="kbd">⌘B</span></div>
+        <div class="pal-row help-row"><span>New thread tab</span><span class="kbd">⌘T</span></div>
+        <div class="pal-row help-row"><span>Find in conversation</span><span class="kbd">⌘F</span></div>
+        <div class="pal-row help-row"><span>Cross-session search</span><span class="kbd">⌘⇧F</span></div>
+        <div class="pal-row help-row"><span>Open Studio gallery</span><span class="kbd">⌘⇧S</span></div>
+        <div class="sec-lbl help-sec" style="margin-top:10px">Panels</div>
+        <div class="pal-row help-row"><span>Terminal panel</span><span class="kbd">⌘J</span></div>
+        <div class="pal-row help-row"><span>Activity panel</span><span class="kbd">⌘⇧A</span></div>
+        <div class="pal-row help-row"><span>Keyboard cheat sheet</span><span class="kbd">?</span></div>
+      </div>
+      <div>
+        <div class="sec-lbl help-sec">Sessions</div>
+        <div class="pal-row help-row"><span>Pin / unpin session</span><span class="kbd">⌘⇧P</span></div>
+        <div class="pal-row help-row"><span>Rename session</span><span class="kbd">⌘⇧R</span></div>
+        <div class="pal-row help-row"><span>Delete session</span><span class="kbd">⌘D</span></div>
+        <div class="pal-row help-row"><span>Stop reply / close overlay</span><span class="kbd">Esc</span></div>
+        <div class="sec-lbl help-sec" style="margin-top:10px">Editor</div>
+        <div class="pal-row help-row"><span>Save active file</span><span class="kbd">⌘S</span></div>
+        <div class="pal-row help-row"><span>Send message</span><span class="kbd">Enter</span></div>
+        <div class="pal-row help-row"><span>New line</span><span class="kbd">⇧Enter</span></div>
+        <div class="pal-row help-row"><span>Slash commands</span><span class="kbd">/</span></div>
+        <div class="pal-row help-row"><span>Attach files</span><span class="kbd">@</span></div>
+      </div>
     </div>
     <div class="sec-lbl" style="margin-top:12px">Composer Slash Commands</div>
     <div style="font-family:var(--mono);font-size:11.5px;color:var(--text-2);line-height:1.7">
       <code>/clear</code> · <code>/plan</code> · <code>/compact</code> · <code>/cost</code> · <code>/model &lt;id&gt;</code> · <code>/review</code> · <code>/init</code> · <code>/export</code> · <code>/help</code>
     </div>
   </div></div>
+
+  <!-- Reusable in-app prompt / confirm (replaces native prompt() and confirm()) -->
+  <div class="modal-bg" id="lcDialogBg" role="dialog" aria-modal="true" aria-labelledby="lcDialogTitle" aria-describedby="lcDialogMsg">
+    <div class="modal" style="width:420px;max-width:92vw;padding:18px 20px">
+      <div id="lcDialogTitle" style="font-weight:600;font-size:14px"></div>
+      <div id="lcDialogMsg" style="font-size:12.5px;color:var(--text-2);margin-top:6px;line-height:1.5"></div>
+      <input id="lcDialogInput" autocomplete="off" spellcheck="false"
+        style="display:none;margin-top:12px;width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:12.5px;font-family:var(--mono)">
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+        <button type="button" class="btn" id="lcDialogCancel">Cancel</button>
+        <button type="button" class="btn primary" id="lcDialogOk">OK</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Session Context Menu (Right-click / ⋯) -->
   <div id="sessionCtxMenu" class="session-ctx-menu" hidden role="menu" aria-label="Session options"></div>
@@ -10574,6 +10722,11 @@ function makeNewTab(id, title = "New thread", opts = {}) {
     cacheReadTokens: 0,
     lastTps: 0,
     streaming: false,
+    // Session-owned composer state: a draft, its attachments and the follow-up
+    // queue all belong to the tab they were typed in, never to "the window".
+    draft: "",
+    attachments: [],
+    queue: [],
   };
 }
 
@@ -10585,7 +10738,6 @@ const state = {
   activeProjectId: "",
   sessionStates: {}, // sessionId -> "waiting" | "running" | "done_away"
   pendingApprovals: 0,
-  messageQueue: [],
   attachedSkills: new Set(),
   autoReadoutSessions: new Set(),
   savedSessionsCache: [],
@@ -10607,6 +10759,30 @@ const state = {
 };
 state.activeTabId = state.tabs[0].id;
 const activeTab = () => state.tabs.find(t => t.id === state.activeTabId) || state.tabs[0];
+/** The follow-up queue of one tab. Queued prompts must never cross sessions. */
+function tabQueue(tab = activeTab()) {
+  if (!tab) return [];
+  if (!Array.isArray(tab.queue)) tab.queue = [];
+  return tab.queue;
+}
+/** Hand the composer's current text/attachments to the tab that was on screen. */
+function captureComposer(tab = activeTab()) {
+  if (!tab) return;
+  const inp = document.getElementById("promptInput");
+  tab.draft = inp ? inp.value : (tab.draft || "");
+  tab.attachments = Array.isArray(state.attachments) ? state.attachments.slice() : [];
+}
+/** Put a tab's own draft/attachments back into the single shared composer. */
+function restoreComposer(tab = activeTab()) {
+  const inp = document.getElementById("promptInput");
+  if (!inp || !tab) return;
+  inp.value = tab.draft || "";
+  if (typeof autoGrowComposer === "function") autoGrowComposer();
+  state.attachments = Array.isArray(tab.attachments) ? tab.attachments.slice() : [];
+  if (typeof renderAttachments === "function") renderAttachments();
+  if (typeof window.syncComposerActionBtn === "function") window.syncComposerActionBtn();
+  inp.dispatchEvent(new Event("input"));
+}
 const openuiFrames = new Map();
 const openuiTimers = new Map();
 let openuiFrameSeq = 0;
@@ -10831,33 +11007,51 @@ function renderTabs() {
 }
 
 window.selectTab = id => {
+  if (id === state.activeTabId) { switchView("chat"); return; }
+  captureComposer(activeTab());
   state.activeTabId = id;
   switchView("chat");
   renderTabs();
   renderActiveThread();
+  restoreComposer(activeTab());
+  renderQueueBar();
 };
 
 window.closeTab = id => {
   if (state.tabs.length <= 1) return;
   const idx = state.tabs.findIndex(t => t.id === id);
+  if (idx < 0) return;
+  const closing = state.tabs[idx];
+  // A closed tab takes its run with it: otherwise the server keeps streaming
+  // into a thread nobody can see and still bills tokens.
+  if (closing.streaming) stopActiveStream(closing, { notifyServer: true });
+  const wasActive = state.activeTabId === id;
   state.tabs.splice(idx, 1);
-  if (state.activeTabId === id) {
+  if (wasActive) {
     state.activeTabId = state.tabs[Math.max(0, idx - 1)].id;
+    renderTabs();
+    renderActiveThread();
+    restoreComposer(activeTab());
+    renderQueueBar();
+  } else {
+    renderTabs();
   }
-  renderTabs();
-  renderActiveThread();
 };
 
 function openNewThreadTab() {
+  captureComposer(activeTab());
   const t = makeNewTab(null, "New thread");
   state.tabs.push(t);
   state.activeTabId = t.id;
   switchView("chat");
   renderTabs();
   renderActiveThread();
+  restoreComposer(t);
+  renderQueueBar();
   document.getElementById("promptInput").focus();
 }
 window.openWorktreeAgentTab = (wtPath, branch) => {
+  captureComposer(activeTab());
   const existing = state.tabs.find(t => t.worktreeDir && t.worktreeDir === wtPath);
   if (existing) {
     state.activeTabId = existing.id;
@@ -10870,6 +11064,8 @@ window.openWorktreeAgentTab = (wtPath, branch) => {
   switchView("chat");
   renderTabs();
   renderActiveThread();
+  restoreComposer(activeTab());
+  renderQueueBar();
   loadRunOverview();
   document.getElementById("promptInput").focus();
 };
@@ -10908,11 +11104,56 @@ function scheduleCloseSidebarPeek() {
     sidebarEl?.classList.remove("peek");
   }, 160);
 }
+const NARROW_QUERY = "(max-width: 760px)";
+const isNarrowScreen = () => typeof window !== "undefined" && window.matchMedia?.(NARROW_QUERY).matches;
+
+/** On phones the rail is an off-canvas drawer (see the <=760px CSS), not a margin shift. */
+function closeMobileNav() {
+  if (!sidebarEl) return;
+  sidebarEl.classList.remove("mobile-open");
+  document.getElementById("mobileNavScrim")?.remove();
+}
+
+function openMobileNav() {
+  if (!sidebarEl) return;
+  sidebarEl.classList.add("mobile-open");
+  if (!document.getElementById("mobileNavScrim")) {
+    const scrim = document.createElement("button");
+    scrim.id = "mobileNavScrim";
+    scrim.className = "mobile-nav-scrim";
+    scrim.type = "button";
+    scrim.setAttribute("aria-label", "Close navigation");
+    scrim.onclick = () => closeMobileNav();
+    document.body.appendChild(scrim);
+  }
+}
+
 function toggleSidebarCollapsed() {
   if (!sidebarEl) return;
   closeSidebarPeek();
+  if (isNarrowScreen()) {
+    if (sidebarEl.classList.contains("mobile-open")) closeMobileNav();
+    else openMobileNav();
+    return;
+  }
   const nowCollapsed = sidebarEl.classList.toggle("collapsed");
+  try { localStorage.setItem("lightcode4-sidebar-collapsed", nowCollapsed ? "1" : "0"); } catch {}
   if (nowCollapsed) sbSuppressPeekUntilLeave = true;
+}
+
+/** Picking a destination on a phone should get out of the way. */
+if (typeof document !== "undefined") {
+  document.addEventListener("click", (e) => {
+    if (!isNarrowScreen() || !sidebarEl?.classList.contains("mobile-open")) return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest(".sb-btn[data-view]")) closeMobileNav();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && sidebarEl?.classList.contains("mobile-open")) closeMobileNav();
+  });
+  window.matchMedia?.(NARROW_QUERY).addEventListener?.("change", (ev) => {
+    if (!ev.matches) closeMobileNav();
+  });
 }
 
 if (toggleSidebarBtn) {
@@ -10947,7 +11188,15 @@ document.getElementById("sbPinBtn")?.addEventListener("click", (e) => {
   e.stopPropagation();
   closeSidebarPeek();
   sidebarEl?.classList.remove("collapsed");
+  try { localStorage.setItem("lightcode4-sidebar-collapsed", "0"); } catch {}
 });
+/* Restore the rail width you left it at (phones always start expanded). */
+try {
+  if (localStorage.getItem("lightcode4-sidebar-collapsed") === "1" && sidebarEl && !isNarrowScreen()) {
+    sidebarEl.classList.add("collapsed");
+    sbSuppressPeekUntilLeave = true;
+  }
+} catch {}
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeSidebarPeek();
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
@@ -10959,7 +11208,52 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+const DRAWER_EL = document.getElementById("rightDrawer");
+const drawerHomeParent = DRAWER_EL ? DRAWER_EL.parentElement : null;
+const drawerHomeNext = DRAWER_EL ? DRAWER_EL.nextElementSibling : null;
+function activeViewName() {
+  const v = document.querySelector(".view.active");
+  return v ? v.id.replace(/^view-/, "") : "chat";
+}
+/* Dock the drawer beside the transcript while chat is visible; float it as a
+   fixed overlay for every other view so it never collapses to 0x0. */
+function syncDrawerHost() {
+  const d = document.getElementById("rightDrawer");
+  if (!d || !drawerHomeParent) return;
+  const asOverlay = activeViewName() !== "chat";
+  if (asOverlay && d.parentElement !== document.body) {
+    d.classList.add("drawer-global");
+    document.body.appendChild(d);
+  } else if (!asOverlay && d.parentElement === document.body) {
+    d.classList.remove("drawer-global");
+    const next = drawerHomeNext && drawerHomeNext.parentElement === drawerHomeParent ? drawerHomeNext : null;
+    drawerHomeParent.insertBefore(d, next);
+  }
+  sizeOverlayDrawer();
+}
+/* Shared with the mobile-sidebar logic: on >=1280px the page reserves the
+   drawer's width, below that the drawer overlays, and it always starts under
+   the tab strip so the strip stays clickable. */
+function sizeOverlayDrawer() {
+  const d = document.getElementById("rightDrawer");
+  const tabbar = document.querySelector(".tabbar");
+  const asOverlay = !!d && d.classList.contains("drawer-global");
+  document.body.style.setProperty("--drawer-top", asOverlay && tabbar ? Math.round(tabbar.getBoundingClientRect().height) + "px" : "0px");
+  if (!asOverlay) {
+    document.body.classList.remove("drawer-overlay-open");
+    document.body.style.removeProperty("--drawer-w");
+    return;
+  }
+  const wide = d.classList.contains("wide");
+  const w = wide ? Math.max(440, Math.min(Math.round(window.innerWidth * 0.52), 760)) : 420;
+  document.body.style.setProperty("--drawer-w", w + "px");
+  document.body.classList.toggle("drawer-overlay-open", d.classList.contains("open"));
+}
+window.addEventListener("resize", () => sizeOverlayDrawer());
+window.syncDrawerHost = syncDrawerHost;
+
 function switchView(name) {
+  if (name === "studio") name = "skills"; // legacy alias
   closeSidebarPeek();
   document.querySelectorAll(".sb-btn[data-view]").forEach(b => b.classList.toggle("active", b.dataset.view === name));
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + name));
@@ -10971,7 +11265,8 @@ function switchView(name) {
   if (name === "git") loadGit();
   if (name === "auto") loadAuto();
   if (name === "security") loadSecurityAudit();
-  if (name === "studio") loadStudio();
+  if (name === "skills") loadStudio();
+  syncDrawerHost();
 }
 document.querySelectorAll(".sb-btn[data-view]").forEach(b => b.onclick = () => switchView(b.dataset.view));
 
@@ -10980,6 +11275,7 @@ let activeDrawerPane = null;
 let drawerOpenedAt = 0;
 function openDrawer(pane) {
   if (pane === "inspector") { expandOverview(); return; }
+  syncDrawerHost();
   drawerOpenedAt = Date.now();
   activeDrawerPane = pane;
   const d = document.getElementById("rightDrawer");
@@ -11000,13 +11296,16 @@ function openDrawer(pane) {
   if (pane === "terminal") { connectLiveTerminal(); loadBgJobs(); setTimeout(() => { fitXterm(); xtermInst?.focus(); }, 160); }
   if (pane === "preview") connectBrowserStream();
   if (pane === "target") loadTargetAuditState();
+  sizeOverlayDrawer();
 }
 function closeDrawer() {
+  syncDrawerHost();
   activeDrawerPane = null;
   document.getElementById("rightDrawer").classList.remove("open", "wide");
   ["openFilesBtn","openActivityBtn","openArtifactBtn","openTerminalBtn","openPreviewBtn","openTargetAuditBtn"].forEach(id =>
     document.getElementById(id)?.classList.remove("active"),
   );
+  sizeOverlayDrawer();
 }
 function toggleDrawer(pane) {
   const d = document.getElementById("rightDrawer");
@@ -11022,6 +11321,108 @@ document.getElementById("openArtifactBtn").onclick = () => toggleDrawer("artifac
 document.getElementById("openTerminalBtn").onclick = () => toggleDrawer("terminal");
 document.getElementById("openPreviewBtn").onclick = () => toggleDrawer("preview");
 document.getElementById("openTargetAuditBtn")?.addEventListener("click", () => toggleDrawer("target"));
+/* Native prompt()/confirm() block the renderer, can't be themed, and are
+   invisible to assistive tech and automation. One promise-based dialog serves
+   both shapes. */
+let lcDialogResolve = null;
+function closeLcDialog(result) {
+  document.getElementById("lcDialogBg").classList.remove("open");
+  const r = lcDialogResolve;
+  lcDialogResolve = null;
+  if (r) r(result);
+}
+function openLcDialog({ title, message = "", value = null, placeholder = "", okLabel = "OK", danger = false }) {
+  const bg = document.getElementById("lcDialogBg");
+  const input = document.getElementById("lcDialogInput");
+  const ok = document.getElementById("lcDialogOk");
+  document.getElementById("lcDialogTitle").textContent = title;
+  document.getElementById("lcDialogMsg").textContent = message;
+  document.getElementById("lcDialogMsg").style.display = message ? "" : "none";
+  ok.textContent = okLabel;
+  ok.classList.toggle("danger", !!danger);
+  const askText = value !== null;
+  input.style.display = askText ? "" : "none";
+  input.value = askText ? value : "";
+  input.placeholder = placeholder;
+  bg.classList.add("open");
+  setTimeout(() => { if (askText) { input.focus(); input.select(); } else { ok.focus(); } }, 20);
+  return new Promise((resolve) => { lcDialogResolve = resolve; });
+}
+window.lcPrompt = (opts) => openLcDialog({ ...opts, value: opts.value ?? "", okLabel: opts.okLabel || "Create" })
+  .then((v) => (v === true ? document.getElementById("lcDialogInput").value : null));
+window.lcConfirm = (opts) => openLcDialog({ ...opts, value: null, okLabel: opts.okLabel || "Confirm" }).then((v) => v === true);
+document.getElementById("lcDialogCancel").onclick = () => closeLcDialog(false);
+document.getElementById("lcDialogOk").onclick = () => closeLcDialog(true);
+document.getElementById("lcDialogBg").addEventListener("click", (e) => { if (e.target.id === "lcDialogBg") closeLcDialog(false); });
+document.getElementById("lcDialogInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); closeLcDialog(true); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && document.getElementById("lcDialogBg").classList.contains("open")) {
+    e.stopPropagation();
+    closeLcDialog(false);
+  }
+}, true);
+
+/* Modal focus management: move focus in, keep Tab inside, and hand focus back
+   to whatever opened it. Without this, Tab escapes into the background page and
+   keyboard users lose their place after closing a dialog. */
+(function modalFocusManager() {
+  const FOCUSABLE =
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  let activeModal = null;
+  let returnFocusTo = null;
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== "hidden";
+  };
+  const focusables = (root) => [...root.querySelectorAll(FOCUSABLE)].filter(visible);
+  function activate(bg) {
+    if (bg === activeModal) return;
+    activeModal = bg;
+    returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!bg.getAttribute("role")) bg.setAttribute("role", "dialog");
+    bg.setAttribute("aria-modal", "true");
+    const target = focusables(bg)[0];
+    target?.focus();
+  }
+  function deactivate() {
+    if (!activeModal) return;
+    const back = returnFocusTo;
+    activeModal = null;
+    returnFocusTo = null;
+    if (back && document.contains(back) && back !== document.body) back.focus?.();
+  }
+  function sync() {
+    const open = [...document.querySelectorAll(".modal-bg.open")].pop();
+    if (open) activate(open);
+    else deactivate();
+  }
+  new MutationObserver(sync).observe(document.body, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["class"],
+  });
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Tab" || !activeModal) return;
+      const items = focusables(activeModal);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !activeModal.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !activeModal.contains(document.activeElement))) {
+        e.preventDefault();
+        first.focus();
+      }
+    },
+    true,
+  );
+})();
+
 document.getElementById("helpBg").onclick = e => {
   if (e.target.id === "helpBg") e.target.classList.remove("open");
 };
@@ -11352,6 +11753,12 @@ let editingProjectId = null;
 async function loadProjects() {
   const d = await fetch("/api/projects").then(r => r.json());
   state.projects = d.projects || [];
+  // A project can disappear underneath us (deleted in another window, or by a
+  // teammate). Keeping it active would filter every session out of the rail.
+  if (state.activeProjectId && !state.projects.some(p => p.id === state.activeProjectId)) {
+    state.activeProjectId = "";
+    if (typeof updateActiveProjectPill === "function") updateActiveProjectPill();
+  }
   const el = document.getElementById("projectsList");
   el.innerHTML = state.projects.map(p =>
     '<div class="sb-thread ' + (p.id === state.activeProjectId ? "active" : "") + '" onclick="selectProject(' + jarg(p.id) + ')">' +
@@ -11743,6 +12150,11 @@ document.getElementById("sessionForwardConfirmBtn")?.addEventListener("click", a
   }
 });
 
+/* The rail lists sessions in pages of 40; older ones stay reachable instead of
+   silently disappearing off the end of the list. */
+const SESSION_PAGE = 40;
+let sessionListLimit = SESSION_PAGE;
+
 async function loadSavedHistory() {
   const q = (document.getElementById("sessionSearchInput")?.value || "").trim();
   const list = document.getElementById("savedChatsList");
@@ -11781,7 +12193,7 @@ async function loadSavedHistory() {
     arcFilterBtn.textContent = sessionShowArchived ? "Active" : ("Archived (" + archivedCount + ")");
   }
   const sessions = modeMatching.filter(s => Boolean(s.archived) === sessionShowArchived);
-  const shown = sessions.slice(0, 40);
+  const shown = sessions.slice(0, sessionListLimit);
   visibleSessionIds = shown.map(s => s.sessionId);
   updateSessionBulkBar();
 
@@ -11802,6 +12214,18 @@ async function loadSavedHistory() {
       '</button>' +
     '</div>';
   }).join("") || '<div style="padding:6px 10px;font-size:11.5px;color:var(--text-3)">No ' + (sessionShowArchived ? "archived " : "") + (state.workspaceMode === "chat" ? "chats" : "sessions") + ' yet</div>';
+  if (sessions.length > shown.length) {
+    list.innerHTML += '<button type="button" class="sb-more-row" id="sessionMoreBtn" style="margin:2px 6px;padding:5px 8px;border:none;background:transparent;color:var(--text-3);font:inherit;font-size:11px;text-align:left;cursor:pointer;border-radius:6px">Show ' +
+      Math.min(SESSION_PAGE, sessions.length - shown.length) + ' more · ' + shown.length + ' / ' + sessions.length + '</button>';
+    const moreBtn = document.getElementById("sessionMoreBtn");
+    if (moreBtn) moreBtn.onclick = (e) => {
+      e.stopPropagation();
+      sessionListLimit += SESSION_PAGE;
+      loadSavedHistory();
+    };
+  } else if (sessionListLimit > SESSION_PAGE) {
+    sessionListLimit = SESSION_PAGE;
+  }
 
   await loadAllProjectsHistory();
 }
@@ -12007,7 +12431,13 @@ document.addEventListener("keydown", (e) => {
 });
 
 window.deleteSession = async (id, title) => {
-  if (!confirm('Delete "' + (title || id) + '"? This cannot be undone.')) return;
+  const ok = await window.lcConfirm({
+    title: "Delete session",
+    message: 'Delete "' + (title || id) + '"? This cannot be undone.',
+    okLabel: "Delete",
+    danger: true,
+  });
+  if (!ok) return;
   await fetch("/api/sessions/" + encodeURIComponent(id), { method: "DELETE" });
   delete state.sessionStates[id];
   const openIdx = state.tabs.findIndex(t => t.id === id);
@@ -12058,6 +12488,7 @@ document.getElementById("refreshHistoryBtn").onclick = loadSavedHistory;
 window.openSavedInTab = async id => {
   const existing = state.tabs.find(t => t.id === id);
   if (existing) { window.selectTab(id); return; }
+  captureComposer(activeTab());
   const d = await fetch("/api/sessions/" + encodeURIComponent(id)).then(r => r.json());
   const firstUser = (d.messages || []).find(m => m.role === "user")?.content || id;
   const tab = makeNewTab(id, firstUser.slice(0, 26));
@@ -12083,6 +12514,8 @@ window.openSavedInTab = async id => {
   switchView("chat");
   renderTabs();
   renderActiveThread();
+  restoreComposer(tab);
+  renderQueueBar();
   loadSavedHistory();
   if (typeof updateChatOnlyGuardrail === "function") updateChatOnlyGuardrail();
 };
@@ -14351,6 +14784,9 @@ function renderActiveThread() {
         inner.appendChild(d);
       } else if (m.role === "assistant") {
         const d = document.createElement("div"); d.className = "turn agent";
+        // A re-render while this turn is still streaming hands the element to the
+        // live run (see ensureTurnEl) instead of letting it append a duplicate.
+        if (tab.streaming && idx === tab.messages.length - 1) d.dataset.live = "1";
         const p = document.createElement("div"); p.className = "prose"; p.innerHTML = renderMd(m.content, { thinkSeconds: m.thinkSeconds });
         d.appendChild(p);
         if (Array.isArray(m.media) && m.media.length > 0) {
@@ -15779,8 +16215,9 @@ function renderQueueBar() {
   const hdr = document.getElementById("queueBubblesHdr");
   const list = document.getElementById("queueBubblesList");
   if (!wrap || !list) return;
-  state.messageQueue = state.messageQueue.map(normalizeQueueItem);
-  const items = state.messageQueue;
+  const q = tabQueue();
+  for (let i = 0; i < q.length; i++) q[i] = normalizeQueueItem(q[i]);
+  const items = q;
   if (!items.length) {
     wrap.classList.remove("visible");
     list.innerHTML = "";
@@ -15831,27 +16268,29 @@ document.addEventListener("click", () => {
   document.querySelectorAll(".qb-more-menu.open").forEach(m => m.classList.remove("open"));
 });
 window.moveQueuedMessageTop = (idx) => {
-  if (idx <= 0 || idx >= state.messageQueue.length) return;
-  const [item] = state.messageQueue.splice(idx, 1);
-  if (item) state.messageQueue.unshift(item);
+  const q = tabQueue();
+  if (idx <= 0 || idx >= q.length) return;
+  const [item] = q.splice(idx, 1);
+  if (item) q.unshift(item);
   renderQueueBar();
 };
 window.clearAllQueuedMessages = () => {
-  state.messageQueue = [];
+  tabQueue().length = 0;
   renderQueueBar();
 };
 window.sendAllQueuedMessages = () => {
-  if (!state.messageQueue.length) return;
-  const texts = state.messageQueue
+  const q = tabQueue();
+  if (!q.length) return;
+  const texts = q
     .map(item => (typeof item === "string" ? item : item.text || "").trim())
     .filter(Boolean);
   if (!texts.length) {
-    state.messageQueue = [];
+    q.length = 0;
     renderQueueBar();
     return;
   }
   const combined = texts.length === 1 ? texts[0] : texts.join("\n\n");
-  state.messageQueue = [];
+  q.length = 0;
   renderQueueBar();
   const tab = activeTab();
   if (tab && tab.streaming) {
@@ -15882,11 +16321,11 @@ function stopActiveStream(targetTab = activeTab(), opts = {}) {
 window.stopActiveStream = stopActiveStream;
 
 window.sendQueuedMessageNow = (idx) => {
-  const item = state.messageQueue[idx];
+  const item = tabQueue()[idx];
   if (!item) return;
   const text = typeof item === "string" ? item : item.text;
   // Remove from queue immediately so it never stays stuck above the composer while sending
-  state.messageQueue.splice(idx, 1);
+  tabQueue().splice(idx, 1);
   renderQueueBar();
   const tab = activeTab();
   if (tab && tab.streaming) {
@@ -15897,10 +16336,10 @@ window.sendQueuedMessageNow = (idx) => {
   sendPrompt(text, undefined, undefined, { skipSecretScan: true });
 };
 window.editQueuedMessage = (idx) => {
-  const item = state.messageQueue[idx];
+  const item = tabQueue()[idx];
   if (!item) return;
   const text = typeof item === "string" ? item : item.text;
-  state.messageQueue.splice(idx, 1);
+  tabQueue().splice(idx, 1);
   renderQueueBar();
   const inp = document.getElementById("promptInput");
   if (inp) {
@@ -15910,17 +16349,21 @@ window.editQueuedMessage = (idx) => {
   }
 };
 window.removeQueuedMessage = (idx) => {
-  state.messageQueue.splice(idx, 1);
+  tabQueue().splice(idx, 1);
   renderQueueBar();
 };
 document.getElementById("clearQueueBtn")?.addEventListener("click", () => {
-  state.messageQueue = [];
+  tabQueue().length = 0;
   renderQueueBar();
 });
 
 /* Streaming Send, Message Queue, Effort Switch, Notifications & Stop Button */
 async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = {}) {
-  const tab = activeTab();
+  // A queued prompt drains into the tab that queued it, which may not be the
+  // tab on screen any more. Everything below therefore keys off `tab`, and only
+  // touches the shared composer DOM when that tab is the visible one.
+  const tab = sendOpts.tab || activeTab();
+  const isVisibleTab = () => state.activeTabId === tab.id;
   const inp = document.getElementById("promptInput");
   let prompt = (overridePrompt ?? inp.value).trim();
   const hasAttachments = Boolean(state.attachments && state.attachments.length);
@@ -15977,9 +16420,13 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     }
   }
 
-  inp.value = "";
-  const prevEl = document.getElementById("costPreviewHint");
-  if (prevEl) prevEl.textContent = "";
+  tab.draft = "";
+  if (isVisibleTab()) {
+    inp.value = "";
+    if (typeof autoGrowComposer === "function") autoGrowComposer();
+    const prevEl = document.getElementById("costPreviewHint");
+    if (prevEl) prevEl.textContent = "";
+  }
   fetch("/api/autosave/" + encodeURIComponent(tab.id), { method: "DELETE" }).catch(() => {});
   slashMenuEl.classList.remove("open");
 
@@ -15988,7 +16435,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
       // Interrupt active stream immediately and send this prompt right away (no lingering queue bubble)
       stopActiveStream(tab, { notifyServer: false });
     } else {
-      state.messageQueue.push(makeQueueItem(prompt, "queued"));
+      tabQueue(tab).push(makeQueueItem(prompt, "queued"));
       renderQueueBar();
       return;
     }
@@ -16003,9 +16450,11 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     tab.title = prompt.slice(0, 28);
     renderTabs();
   }
-  const atts = state.attachments.slice();
-  state.attachments = [];
-  renderAttachments();
+  const queueItem = queueItemId ? tabQueue(tab).find(x => x.id === queueItemId) : null;
+  if (queueItem) queueItem.status = "running";
+  const atts = isVisibleTab() ? state.attachments.slice() : (Array.isArray(tab.attachments) ? tab.attachments.slice() : []);
+  if (isVisibleTab()) { state.attachments = []; renderAttachments(); }
+  tab.attachments = [];
   const myStreamToken = Symbol("stream");
   const streamCtrl = new AbortController();
   tab._streamToken = myStreamToken;
@@ -16019,8 +16468,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
   tab.streaming = true;
   state.sessionStates[tab.id] = "running";
   loadSavedHistory();
-  renderActiveThread();
-  syncComposerActionBtn();
+  if (isVisibleTab()) { renderActiveThread(); syncComposerActionBtn(); }
   syncOverviewRealtime();
 
   const prov = document.getElementById("provider").value;
@@ -16054,9 +16502,25 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
   };
 
   const ensureTurnEl = () => {
-    if (turnEl && proseEl) return;
+    // Still attached to the container we are writing into? Then keep using it.
+    if (turnEl && proseEl && turnEl.isConnected && turnEl.parentElement === inner) return;
+    // Coming back to a tab mid-run: renderActiveThread() already drew the partial
+    // reply. Adopt that element so the next delta rewrites it in place rather
+    // than appending a second copy of the same text.
+    const adopted = inner.querySelector('.turn.agent[data-live="1"]');
+    if (adopted) {
+      turnEl = adopted;
+      proseEl = adopted.querySelector(".prose") || null;
+      if (!proseEl) {
+        proseEl = document.createElement("div");
+        proseEl.className = "prose";
+        adopted.appendChild(proseEl);
+      }
+      return;
+    }
     turnEl = document.createElement("div");
     turnEl.className = "turn agent";
+    turnEl.dataset.live = "1";
     inner.appendChild(turnEl);
     proseEl = document.createElement("div");
     proseEl.className = "prose";
@@ -16415,12 +16879,15 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     loadSavedHistory();
     syncComposerActionBtn();
     // Dequeue and immediately remove the next waiting message from the tray before sending it
-    const nextIdx = state.messageQueue.findIndex(x => x && (typeof x === "string" || x.status === "queued"));
+    const q = tabQueue(tab);
+    const nextIdx = q.findIndex(x => x && (typeof x === "string" || x.status === "queued"));
     if (nextIdx >= 0) {
-      const [dequeued] = state.messageQueue.splice(nextIdx, 1);
+      const [dequeued] = q.splice(nextIdx, 1);
       const qObj = normalizeQueueItem(dequeued);
       renderQueueBar();
-      setTimeout(() => sendPrompt(qObj.text, undefined, undefined, { skipSecretScan: true }), 40);
+      // Send into the tab that queued it — never into whichever tab happens to
+      // be on screen when the previous run finishes.
+      setTimeout(() => sendPrompt(qObj.text, undefined, undefined, { skipSecretScan: true, tab }), 40);
     }
   }
 }
@@ -16495,6 +16962,9 @@ function syncComposerActionBtn() {
   btn.title = label;
   btn.setAttribute("aria-label", label);
   btn.setAttribute("aria-busy", String(busy));
+  // Keep the live region honest: assistive tech should not queue every token, but it
+  // should know a turn is in flight and when it settles.
+  document.getElementById("chatInner")?.setAttribute("aria-busy", String(busy));
 }
 window.syncComposerActionBtn = syncComposerActionBtn;
 
@@ -17534,14 +18004,26 @@ document.getElementById("fileEditor").addEventListener("keydown", e => {
 });
 document.getElementById("saveBtn").onclick = saveActiveFile;
 document.getElementById("newFileBtn").onclick = async () => {
-  const rel = prompt("New file relative path (e.g. src/notes.ts):");
+  const rel = await window.lcPrompt({
+    title: "New file",
+    message: "Path relative to the workspace root.",
+    placeholder: "src/notes.ts",
+    okLabel: "Create",
+  });
   if (!rel || !rel.trim()) return;
   await fetch("/api/file", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: rel.trim(), content: "" }) });
   await loadFiles();
   window.openFile(rel.trim());
 };
 document.getElementById("delFileBtn").onclick = async () => {
-  if (!state.activeFile || !confirm("Delete " + state.activeFile + "? (Auto-checkpointed first)")) return;
+  if (!state.activeFile) return;
+  const okDel = await window.lcConfirm({
+    title: "Delete file",
+    message: `Delete ${state.activeFile}? A checkpoint is taken first, so this is recoverable.`,
+    okLabel: "Delete",
+    danger: true,
+  });
+  if (!okDel) return;
   await fetch("/api/file?path=" + encodeURIComponent(state.activeFile), { method: "DELETE" });
   state.activeFile = "";
   document.getElementById("fileEditWrap").style.display = "none";
@@ -21678,6 +22160,9 @@ window.fillMcp = (n, c, a) => { document.getElementById("mcpName").value = n; do
 let cachedSettingsConfig = {};
 let galleryData = { skills: [], connectors: [], marketplace: [], categories: [] };
 let galleryTab = "skills";
+const GALLERY_PAGE = 120;
+const galleryPageSize = () => Math.max(1, Number(window.GALLERY_PAGE_SIZE) || GALLERY_PAGE);
+let galleryRenderLimit = galleryPageSize();
 let activeSkillCat = "recommended";
 let skillManageMode = false;
 
@@ -21846,7 +22331,12 @@ function renderGallery() {
     );
   }
 
-  document.getElementById("galleryGrid").innerHTML = list.map(item => {
+  // 6k skills in one innerHTML is a multi-second stall; render a window and let
+  // the user pull the rest in.
+  const PAGE = galleryPageSize();
+  const shown = list.slice(0, galleryRenderLimit);
+  const more = list.length - shown.length;
+  document.getElementById("galleryGrid").innerHTML = (shown.map(item => {
     const catLabel = SK_CAT_LABELS[item.category] || item.category;
     const tagsHtml = (item.tags || []).slice(0, 3).map(t => '<span class="sk-tag">' + esc(t) + '</span>').join("");
     const actionBtn = item.installed
@@ -21864,7 +22354,14 @@ function renderGallery() {
         actionBtn +
       '</div>' +
     '</div>';
-  }).join("") || '<div class="sk-card" style="color:var(--text-3)">' + (skillManageMode ? "No skills installed yet. Browse categories to install skills or click + Add to create your own." : "No matching skills in this category.") + '</div>';
+  }).join("") || '<div class="sk-card" style="color:var(--text-3)">' + (skillManageMode ? "No skills installed yet. Browse categories to install skills or click + Add to create your own." : "No matching skills in this category.") + '</div>')
+    + (more > 0
+      ? '<div style="grid-column:1/-1;display:flex;justify-content:center;padding:10px 0 4px"><button class="btn" type="button" id="galleryMoreBtn">Show ' + Math.min(more, GALLERY_PAGE) + ' more <span style="opacity:.65;margin-left:6px">' + shown.length + ' / ' + list.length + '</span></button></div>'
+      : "");
+  document.getElementById("galleryMoreBtn")?.addEventListener("click", () => {
+    galleryRenderLimit += PAGE;
+    renderGallery();
+  });
 }
 
 document.getElementById("skManageBtn").onclick = () => {
@@ -22003,7 +22500,7 @@ document.querySelectorAll("[data-gal]").forEach(btn => {
     renderGallery();
   };
 });
-document.getElementById("galleryFilterInput").oninput = renderGallery;
+document.getElementById("galleryFilterInput").oninput = () => { galleryRenderLimit = galleryPageSize(); renderGallery(); };
 
 async function loadProgressiveSkillIndex() {
   const statsEl = document.getElementById("pdIndexStats");
@@ -22522,6 +23019,7 @@ window.addEventListener("keydown", e => {
   if (e.altKey && e.code === "Space") { e.preventDefault(); openQuickChat(); }
   else if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); window.openAppSettings && window.openAppSettings(); }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); }
+  else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "t") { e.preventDefault(); openNewThreadTab(); }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
     e.preventDefault();
     document.getElementById("chatFindBar").classList.add("open");
@@ -22529,7 +23027,7 @@ window.addEventListener("keydown", e => {
   }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { e.preventDefault(); toggleDrawer("terminal"); }
   else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "a") { e.preventDefault(); toggleDrawer("activity"); }
-  else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); switchView("studio"); setTimeout(() => document.getElementById("galleryFilterInput")?.focus(), 40); }
+  else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); switchView("skills"); setTimeout(() => document.getElementById("galleryFilterInput")?.focus(), 40); }
   else if (!inInput && e.key === "?") {
     e.preventDefault();
     const isOpen = document.getElementById("helpBg").classList.toggle("open");
@@ -27249,10 +27747,23 @@ document.getElementById("artDiffBtn")?.addEventListener("click", async () => {
   }
 });
 
+/* Composer autosize: the box grows with the draft, then scrolls at 180px. */
+const COMPOSER_MAX_H = 180;
+function autoGrowComposer() {
+  const el = document.getElementById("promptInput");
+  if (!el) return;
+  el.style.height = "auto";
+  const h = Math.min(el.scrollHeight || 0, COMPOSER_MAX_H);
+  el.style.height = Math.max(h, 46) + "px";
+  el.style.overflowY = (el.scrollHeight || 0) > COMPOSER_MAX_H ? "auto" : "hidden";
+}
+window.autoGrowComposer = autoGrowComposer;
+
 /* Live Cost/Latency Preview + Crash-Proof Draft Autosave */
 let costPrevDeb = null;
 let autosaveDeb = null;
 document.getElementById("promptInput")?.addEventListener("input", (e) => {
+  autoGrowComposer();
   const text = e.target.value || "";
   clearTimeout(costPrevDeb);
   clearTimeout(autosaveDeb);
