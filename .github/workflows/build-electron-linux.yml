@@ -53,8 +53,11 @@ jobs:
       # electron-builder's rpm target shells out to rpmbuild; ubuntu-latest no
       # longer ships it reliably, so install it explicitly — otherwise the whole
       # dist:linux run aborts on the rpm target and no distro assets are produced.
-      - name: Install Linux packaging tools (rpm)
-        run: sudo apt-get update && sudo apt-get install -y rpm
+      - name: Install Linux packaging tools (rpm + bsdtar for pacman)
+        # rpm: rpmbuild for the .rpm target. libarchive-tools: provides `bsdtar`,
+        # which electron-builder's fpm uses to assemble the .pacman archive
+        # (its absence fails the pacman target with exit 127).
+        run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools
 
       - name: Build Electron Linux installers
         working-directory: desktop
