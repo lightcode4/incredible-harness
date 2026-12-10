@@ -5,7 +5,7 @@
 // bundler surface for one string. Instead tests/unit/version.ts asserts the two
 // agree, so a bump that forgets one fails the gate rather than shipping a
 // self-referential "you're up to date" forever.
-export const APP_VERSION = "1.0.0-alpha.10";
+export const APP_VERSION = "1.0.0-alpha.11";
 
 export const APP_NAME = "LightCode⁴";
 

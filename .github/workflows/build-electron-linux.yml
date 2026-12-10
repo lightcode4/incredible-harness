@@ -85,6 +85,7 @@ jobs:
           RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
         run: |
           shopt -s nullglob
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --prerelease --title "$RELEASE_TAG" --notes "Automated build for $RELEASE_TAG" --target "$GITHUB_SHA" || true
           for f in desktop/dist/*.AppImage desktop/dist/*.deb desktop/dist/*.rpm desktop/dist/*.pacman desktop/dist/*.tar.gz; do
             [ -f "$f" ] && gh release upload "$RELEASE_TAG" "$f" --clobber
           done
