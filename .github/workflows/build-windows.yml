@@ -25,6 +25,12 @@ jobs:
         timeout-minutes: 10
         run: bun run tests/run.ts
 
+      - name: Install NSIS (standalone installer toolchain)
+        # windows-latest no longer ships NSIS; the build needs makensis to
+        # produce the standalone Setup .exe. Chocolatey installs it to
+        # C:\Program Files (x86)\NSIS, which findMakensis() already probes.
+        run: choco install nsis -y --no-progress
+
       - name: Build Windows x64 Desktop App & CLI
         run: bun run build:windows
 
