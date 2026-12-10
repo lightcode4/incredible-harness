@@ -14,6 +14,7 @@ import {
   isOfficeDocumentPath,
 } from "./documents.ts";
 import { extractPdfPages } from "./pdf.ts";
+import { codeInterpreterTool } from "./code-interpreter.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
 
 /**
@@ -613,5 +614,6 @@ export function createBuiltinTools(): ToolDefinition[] {
     listFilesTool as ToolDefinition,
     grepTool as ToolDefinition,
     shellTool as ToolDefinition,
+    codeInterpreterTool as ToolDefinition,
   ];
 }

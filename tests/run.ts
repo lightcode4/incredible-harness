@@ -424,6 +424,47 @@ export async function runAllTests(filter?: string): Promise<number> {
       });
     });
 
+    test("code_interpreter runs a JS snippet in an ephemeral sandbox and reports artifacts", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const reg = new ToolRegistry().registerAll(createBuiltinTools());
+        const ctx = { workspaceDir: dir, sessionId: "ci1", depth: 0, emit: () => {} };
+
+        const res = await reg.execute(
+          "code_interpreter",
+          {
+            language: "javascript",
+            code:
+              "const fs = require('node:fs');\n" +
+              "console.log('sum', 2 + 3);\n" +
+              "fs.writeFileSync('out.txt', 'hello');\n",
+          },
+          ctx,
+        );
+        expect(res.isError).toBeFalsy();
+        expect(res.content).toContain("sum 5");
+        expect(res.content).toContain("out.txt");
+        expect((res.metadata as any)?.exitCode).toBe(0);
+
+        // The sandbox is ephemeral: nothing leaks into the workspace.
+        const leaked = await reg.execute("list_files", {}, ctx);
+        expect(leaked.content).not.toContain("out.txt");
+      });
+    });
+
+    test("code_interpreter rejects an unsupported language", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const reg = new ToolRegistry().registerAll(createBuiltinTools());
+        const ctx = { workspaceDir: dir, sessionId: "ci2", depth: 0, emit: () => {} };
+        const res = await reg.execute(
+          "code_interpreter",
+          { language: "ruby", code: "puts 1" },
+          ctx,
+        );
+        expect(res.isError).toBeTruthy();
+        expect(/Unsupported language|Invalid arguments/.test(res.content)).toBe(true);
+      });
+    });
+
     test("enforces tool execution timeout", async () => {
       const reg = new ToolRegistry().register({
         name: "slow_tool",

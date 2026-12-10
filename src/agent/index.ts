@@ -472,6 +472,12 @@ export {
   type DiffHunkInfo,
 } from "./tools/builtins.ts";
 export {
+  codeInterpreterTool,
+  findExecutable,
+  buildRunCommand,
+  type InterpreterLanguage,
+} from "./tools/code-interpreter.ts";
+export {
   readPdfTool,
   extractPdfPages,
   parsePageRange,
