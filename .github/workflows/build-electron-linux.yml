@@ -5,6 +5,11 @@ on:
     branches: [main, dev]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing release tag to attach built installers to (e.g. v1.0.0-alpha.9)"
+        required: false
+        default: ""
 
 jobs:
   build-electron-linux:
@@ -42,6 +47,12 @@ jobs:
       # prepare-engine (--platform=linux) cross-compiles the Bun engine to a
       # linux-x64 binary and stages resources, then electron-builder --linux
       # packages the AppImage natively on the Ubuntu runner.
+      # electron-builder's rpm target shells out to rpmbuild; ubuntu-latest no
+      # longer ships it reliably, so install it explicitly — otherwise the whole
+      # dist:linux run aborts on the rpm target and no distro assets are produced.
+      - name: Install Linux packaging tools (rpm)
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
       - name: Build Electron Linux installers
         working-directory: desktop
         run: npm run dist:linux
@@ -52,12 +63,18 @@ jobs:
           name: LightCode4-electron-linux-x64
           path: |
             desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/*.rpm
+            desktop/dist/*.pacman
+            desktop/dist/*.tar.gz
 
-      - name: Attach Electron Linux installers to GitHub Release (on tag)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Attach Electron Linux installers to GitHub Release (on tag or manual)
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_tag != '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
         run: |
-          for f in desktop/dist/*.AppImage; do
-            [ -f "$f" ] && gh release upload "${{ github.ref_name }}" "$f" --clobber
+          shopt -s nullglob
+          for f in desktop/dist/*.AppImage desktop/dist/*.deb desktop/dist/*.rpm desktop/dist/*.pacman desktop/dist/*.tar.gz; do
+            [ -f "$f" ] && gh release upload "$RELEASE_TAG" "$f" --clobber
           done
