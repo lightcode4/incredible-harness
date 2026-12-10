@@ -23,7 +23,7 @@
     "demo": "bun run src/cli.ts demo",
     "eval": "bun run src/cli.ts eval",
     "benchmark": "bun run src/cli.ts benchmark",
-    "build": "bun build --compile --external playwright-core src/cli.ts --outfile dist/harness",
+    "build": "node scripts/embed-ui.mjs && bun build --compile --external playwright-core src/cli.ts --outfile dist/harness",
     "build:installer": "bun run scripts/build-installer.ts",
     "build:windows": "bun run scripts/build-windows.ts",
     "test": "node --experimental-strip-types tests/run.ts",

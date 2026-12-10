@@ -65,6 +65,10 @@ async function main(): Promise<void> {
   const bunBin = process.execPath.includes("bun") ? process.execPath : "bun";
   const engineOut = path.join(MACOS_DIR, "lightcode-engine");
   console.log("  [1/6] Compiling standalone native engine...");
+  // The engine carries a copy of the dashboard so it also works as a lone binary;
+  // Resources/ui is still shipped next to it, and disk wins at runtime.
+  const embed = await run(process.execPath, ["scripts/embed-ui.mjs"]);
+  if (embed.stdout.trim()) console.log(embed.stdout.trim());
   await run(bunBin, [
     "build",
     "--compile",

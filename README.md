@@ -69,6 +69,25 @@ bun run chat
 bun run test
 ```
 
+## Building Installers
+
+Installer builds need **bun** (the engine is compiled with `bun build --compile`); the test suite runs on either bun or Node 22+.
+
+```bash
+# macOS: .app + .pkg + .dmg into release/
+bun run scripts/build-installer.ts
+
+# Windows: portable folder + NSIS installer into release/
+bun run scripts/build-windows.ts
+
+# Just the standalone engine (one self-contained file)
+npm run build          # dist/harness
+```
+
+Every build path first runs `scripts/embed-ui.mjs`, which compiles `src/ui/dashboard.html` into the binary. That is why `dist/harness ui` works from any directory with no resources next to it; on disk still wins when present, so editing the dashboard stays a browser refresh rather than a rebuild. The generated `src/ui/dashboard.embed.ts` is gitignored.
+
+The single binary carries the dashboard but not the optional vendor bundles (xterm, KaTeX, Mermaid, ECharts). Those requests answer 404 there, and the page degrades — terminal panes, math rendering and charts need the `.app`/installer build, which ships them under `Resources/`.
+
 ## Architecture
 
 - `src/agent/` — Core agent loop, tools, checkpoints, Plan Canvas, BugHunter, swarm coordinator, and cloud/local providers (`downloader.ts`, `openai.ts`, `anthropic.ts`, `local.ts`, `llama-runtime.ts`).

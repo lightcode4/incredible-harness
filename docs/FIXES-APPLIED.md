@@ -485,3 +485,13 @@ Two audit lessons are now baked into `scripts/ui-audit.mjs`: the calm probe wait
 Verification: `npm run ui:audit` 0 errors / 0 warnings / 2 info (62.6 s, 14 shots), `tsc` clean, `node scripts/eval-gate.mjs` green (229 unit / 3 golden / 9 HTTP / 53.9% lines).
 
 Two more things fell out of looking at the shots rather than the DOM. The empty state drew **two** mascots — the ambient scene's own copy floating above the hero and the interactive one perched on the folder name — so the scene copy is hidden inside `.chat-col.is-empty`, leaving one mascot and one place to click. And the mic/send disc in light theme was the cool `#e5e7eb` grey; it is warm stone now (`#ece2cf`, hover `#e0d2b9`, ink `#3a2c18`), which was the last grey left on the cream sheet.
+
+### 25. The compiled binary now carries the dashboard
+
+`harness ui` from a directory other than the repo answered **500 `{"error":"Not found"}`** on `/` — the server resolves the dashboard from disk (`Resources/ui`, `src/ui`, beside the module), and a lone compiled binary has none of those. The `.app` bundle worked only because the installer copies the HTML into `Resources/`.
+
+`scripts/embed-ui.mjs` now compiles `src/ui/dashboard.html` into `src/ui/dashboard.embed.ts` (gitignored, ~1.5 MB), and `server.ts` falls back to that copy when disk lookup fails. Disk still wins, so editing the dashboard stays a refresh rather than a rebuild. All three build paths run the embed first — `npm run build`, `scripts/build-installer.ts`, `scripts/build-windows.ts` — and the embed step refuses to run if the HTML does not contain "LightCode", so a wrong path cannot silently produce an empty dashboard.
+
+`/vendor/*` had the same failure mode with a worse symptom: a missing optional asset threw and became a 500 per request. Missing vendor files now answer 404 with `X-Lightcode-Asset: missing`, so the page renders without KaTeX/Mermaid/ECharts instead of failing. The installer builds still ship the full vendor tree.
+
+Verified end to end: `dist/harness ui` from an empty `/tmp` directory with `LIGHTCODE_RESOURCES_DIR` unset → **200, 1 538 482 bytes**, containing `ece2cf` (proving it is today's UI, not a stale copy); `/vendor/katex.min.css` → 404 rather than 500. Installers rebuilt from the same source; the `.app` engine answers 200 both with its bundled `Resources` and without the env var.

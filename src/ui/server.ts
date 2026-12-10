@@ -672,6 +672,10 @@ function customSpecToEvalCase(spec: CustomEvalSpec): EvalCase {
  * - Visual MCP Server Manager & Custom Eval Builder
  * - Skills, Rules & Persistent Memory explorer
  */
+/* Cached copy of the dashboard compiled into the binary (see scripts/embed-ui.mjs).
+   null = not looked up yet, "" = looked up and absent. */
+let embeddedDashboardCache: string | null = null;
+
 export async function startDashboardServer(options: DashboardServerOptions): Promise<{
   url: string;
   server: http.Server;
@@ -1731,6 +1735,23 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       throw lastErr instanceof Error ? lastErr : new Error("Resource not found");
     };
 
+    /* The compiled single-file binary carries no Resources/ next to it, so the
+       dashboard is also compiled in (scripts/embed-ui.mjs). Disk wins when it is
+       there — editing dashboard.html stays a refresh, not a rebuild. */
+    const readEmbeddedDashboard = async (): Promise<string> => {
+      if (embeddedDashboardCache !== null) return embeddedDashboardCache;
+      let html = "";
+      try {
+        // @ts-ignore generated at build time; a plain checkout has no such module
+        const mod = await import("./dashboard.embed.ts");
+        if (typeof mod.EMBEDDED_DASHBOARD_HTML === "string") html = mod.EMBEDDED_DASHBOARD_HTML;
+      } catch {
+        html = "";
+      }
+      embeddedDashboardCache = html;
+      return html;
+    };
+
     try {
       if (req.method === "GET" && url.pathname === "/companion") {
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -1760,11 +1781,29 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
 
       if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/popout")) {
-        const htmlBuf = await readFirstExisting([
-          path.join(resourcesRoot, "ui", "dashboard.html"),
-          path.join(resourcesRoot, "src", "ui", "dashboard.html"),
-          path.join(import.meta.dirname, "dashboard.html"),
-        ]);
+        let htmlBuf: Buffer;
+        try {
+          htmlBuf = await readFirstExisting([
+            path.join(resourcesRoot, "ui", "dashboard.html"),
+            path.join(resourcesRoot, "src", "ui", "dashboard.html"),
+            path.join(import.meta.dirname, "dashboard.html"),
+          ]);
+        } catch {
+          const embedded = await readEmbeddedDashboard();
+          if (!embedded) {
+            res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+            res.end(
+              JSON.stringify({
+                error: "dashboard.html not found",
+                detail:
+                  "No dashboard.html on disk and no embedded copy in this build. Run `npm run build` (which embeds the UI), or set LIGHTCODE_RESOURCES_DIR to a directory containing ui/dashboard.html.",
+                lookedIn: resourcesRoot,
+              }),
+            );
+            return;
+          }
+          htmlBuf = Buffer.from(embedded, "utf8");
+        }
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
@@ -1782,7 +1821,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const buf = await readFirstExisting([
             path.join(bundledVendor, "fonts", fname),
             path.join(pkgRoot, "katex", "dist", "fonts", fname),
-          ]);
+          ]).catch(() => null);
+          if (!buf) {
+            /* A lone compiled binary has no vendor tree. That is a missing
+               optional asset, not a server fault: 404 lets the page render
+               without KaTeX fonts instead of failing the request. */
+            res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+            res.end("vendor asset not bundled");
+            return;
+          }
           const mime = fname.endsWith(".woff2")
             ? "font/woff2"
             : fname.endsWith(".woff")
@@ -1859,9 +1906,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         };
         const entry = vendorMap[url.pathname];
         if (entry) {
-          const buf = await readFirstExisting(entry.files);
-          res.writeHead(200, { "Content-Type": entry.type, "Cache-Control": "public, max-age=3600" });
-          res.end(buf);
+          const buf = await readFirstExisting(entry.files).catch(() => null);
+          if (buf) {
+            res.writeHead(200, { "Content-Type": entry.type, "Cache-Control": "public, max-age=3600" });
+            res.end(buf);
+            return;
+          }
+          res.writeHead(404, {
+            "Content-Type": "text/plain; charset=utf-8",
+            "X-Lightcode-Asset": "missing",
+          });
+          res.end("vendor asset not bundled");
           return;
         }
       }

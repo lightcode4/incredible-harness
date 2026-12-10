@@ -406,6 +406,8 @@ async function main(): Promise<void> {
       ]
     : [];
 
+  const embedUi = await run(process.execPath, ["scripts/embed-ui.mjs"]);
+  if (embedUi.stdout.trim()) console.log(embedUi.stdout.trim());
   console.log("  [2/6] Compiling Windows Desktop App (LightCode4.exe, x64)...");
   await run(bunBin, [
     "build",
