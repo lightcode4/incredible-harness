@@ -13,7 +13,10 @@ on:
 
 jobs:
   build-electron-linux:
-    runs-on: ubuntu-latest
+    # Pinned to 22.04: ubuntu-latest rotated to 24.04 (rpm 4.19), whose rpmbuild
+    # rejects the spec electron-builder's fpm generates, aborting the rpm target
+    # (and with it all Linux distro assets). 22.04's rpm 4.17 packages cleanly.
+    runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
