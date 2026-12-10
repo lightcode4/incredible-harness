@@ -514,3 +514,19 @@ The interesting bug was the endpoint. `/releases/latest` deliberately **excludes
 The landing page (`docs/index.html`) already fetched releases to build its download list; it now also says, in one line, that installed apps pick new releases up by themselves. It renders correctly with releases present (`v1.0.0-alpha.9 · Latest Release`, three macOS assets) and falls back to an "Open GitHub Releases" row when the API returns nothing.
 
 Verification: `tests/unit/updates.ts` (13 cases: version identity, semver ordering, asset picking per platform, cache/force, 404 and 403 handling, prerelease channel, digest mismatch, binary swap, `downloaded-only` for archives) — 13/13 pass. A Playwright probe stubs `/api/update*` and proves the three UI states: real (`You're on the latest version (1.0.0-alpha.9).`), available (`Version v1.1.0 is available … · LightCode4-1.1.0-arm64.dmg`, pill visible, install button shown), and failure (`Update failed — checksum mismatch`). `scripts/ui-audit.mjs` gained an `updates` section (`UPDATE_API_DEAD`, `UPDATE_VERSION_DRIFT`, `UPDATE_NO_STATUS`, `UPDATE_TIMESTAMP_STALE`, `UPDATE_PILL_MISMATCH`, `UPDATE_INSTALL_OFFERED`); the full run is clean across all 14 views.
+
+### 27. Calm pass on the tab bar
+
+The chrome above the canvas was the busiest surface in the product: a 200 px black slab for an active tab, inactive tabs rendered as bare floating text, seven 34 px icons with uneven rhythm, a duplicate gear (the "More" menu wore the same icon as Settings, so the bar showed two), a `⎇` branch glyph that most fonts draw as a stray slash, and a downloads orb drawn as a gold ring with a gold badge — the loudest thing on screen even when nothing was downloading.
+
+Now:
+
+- Tabs are 32 px, 104–190 px wide, idle ones a hairline chip (`--tab-idle` + 1 px inner line) instead of floating text, the active one joining the canvas with a single 1 px top line and 10 px fillets instead of a black slab with 12 px scallops. The strip no longer stretches: tabs keep their width and `+` sits right beside the last one.
+- One icon size (30 px box, 16 px glyph) at `--text-3`, lifting to `--text` on hover. "More" is three dots now; Settings is the only gear.
+- The branch chip is an inline branch SVG plus the branch name in mono, replacing U+2387.
+- The downloads orb is a plain arrow at rest. The progress ring only appears while a transfer is actually running (or just finished), and its badge is an 11 px count chip rather than a gold disc. Paused = dashed hairline, not an amber halo.
+- Presence avatars are 22 px, desaturated (`.72`) and no longer lift on hover.
+
+`scripts/ui-audit.mjs` gained a `tabbar` section so this cannot silently regress: `TABBAR_TAB_TOO_TALL` (>34 px), `TABBAR_TOO_TALL` (>48 px bar), `TABBAR_ICON_MIXED` (icon buttons of different sizes), `BRANCH_GLYPH_TEXT` (branch rendered as text instead of icon + label), `TAB_TOKEN_MISSING` (idle tabs with no surface token), plus an info-level `TABBAR_DENSITY` count.
+
+Verified: full audit clean across 14 views (0 errors, 0 warnings), `tsc` clean, both themes screenshotted with four tabs (`docs/ui-shots/topbar-dark.png`, `topbar-light.png`).

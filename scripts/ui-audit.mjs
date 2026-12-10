@@ -262,6 +262,45 @@ async function main() {
   }
 
   // ---- Sessions: tabs, drafts, queues, projects, composer -------------------
+  /* Tab bar geometry: the chrome is the one surface every view shares, so its
+     calm has to be enforced rather than eyeballed. Tall tabs, mixed icon sizes,
+     or a fallback glyph instead of a real branch icon all read as noise. */
+  if (!only || only === "tabbar") {
+    const tb = await page.evaluate(() => {
+      const tab = document.querySelector(".thread-tab");
+      const icons = [...document.querySelectorAll(".tabbar-right .tb-iconbtn")];
+      const rects = icons.map((el) => el.getBoundingClientRect());
+      const branch = document.getElementById("headerBranchTag");
+      return {
+        tabHeight: tab ? Math.round(tab.getBoundingClientRect().height) : null,
+        iconSizes: [...new Set(rects.map((r) => `${Math.round(r.width)}x${Math.round(r.height)}`))],
+        iconCount: icons.length,
+        branchHtml: branch ? branch.innerHTML.slice(0, 40) : "",
+        branchText: branch ? branch.textContent : "",
+        tabIdle: getComputedStyle(document.documentElement).getPropertyValue("--tab-idle").trim(),
+        barHeight: Math.round(document.querySelector(".tabbar")?.getBoundingClientRect().height || 0),
+      };
+    });
+    if (tb.tabHeight && tb.tabHeight > 34) {
+      record("tabbar", "warn", "TABBAR_TAB_TOO_TALL", `tabs are ${tb.tabHeight}px tall; the bar should stay under 34`);
+    }
+    if (tb.iconSizes.length > 1) {
+      record("tabbar", "warn", "TABBAR_ICON_MIXED", `icon buttons use ${tb.iconSizes.join(" / ")} instead of one size`);
+    }
+    if (tb.iconCount >= 6) {
+      record("tabbar", "info", "TABBAR_DENSITY", `${tb.iconCount} icon buttons on the right of the tab bar`);
+    }
+    if (tb.branchText && !tb.branchHtml.includes("<svg")) {
+      record("tabbar", "warn", "BRANCH_GLYPH_TEXT", `branch tag renders as text "${tb.branchText}" instead of an icon + label`);
+    }
+    if (!tb.tabIdle) {
+      record("tabbar", "warn", "TAB_TOKEN_MISSING", "idle tabs have no surface token, so they read as floating text");
+    }
+    if (tb.barHeight > 48) {
+      record("tabbar", "warn", "TABBAR_TOO_TALL", `the tab bar is ${tb.barHeight}px; 44px is the ceiling`);
+    }
+  }
+
   /* Updates: the panel must speak from the API, not from static markup. The
      interesting failure is silent drift — a version label that says 1.0.0
      forever, or a pill that appears for a release that does not exist. */
