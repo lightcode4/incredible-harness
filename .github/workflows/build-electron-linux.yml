@@ -11,6 +11,10 @@ on:
         required: false
         default: ""
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-electron-linux:
     # Pinned to 22.04: ubuntu-latest rotated to 24.04 (rpm 4.19), whose rpmbuild
