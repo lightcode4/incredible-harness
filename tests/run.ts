@@ -1426,8 +1426,14 @@ export async function runAllTests(filter?: string): Promise<number> {
           received += chunk;
         });
 
-        term.writeCommand("cd sub && ls");
-        await new Promise((r) => setTimeout(r, 250));
+        // Two sequential commands rather than "cd sub && ls": the stateful cd is
+        // the point, and "&&" is a syntax error in Windows PowerShell 5.1 (the
+        // shell InteractiveTerminal spawns on Windows). "cd" then "ls" is valid
+        // in POSIX shells and PowerShell alike.
+        term.writeCommand("cd sub");
+        await new Promise((r) => setTimeout(r, 150));
+        term.writeCommand("ls");
+        await new Promise((r) => setTimeout(r, 300));
         expect(received).toContain("marker.txt");
 
         unsub();

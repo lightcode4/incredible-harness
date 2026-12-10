@@ -181,6 +181,10 @@ export function isNoisyWorkspacePath(rawPath: string, homeDir = os.homedir()): b
   // noisy even when evaluated on Windows (where path.resolve would rewrite it
   // to a bogus drive-rooted "C:\private\var\...").
   const posixRaw = rawPath.replaceAll("\\", "/");
+  // A POSIX registry entry (e.g. "/private/var/...") read on Windows gets
+  // path.resolve()'d to a bogus drive-rooted "C:/private/var/..."; strip the
+  // leading drive letter so the POSIX prefixes below still match.
+  const driveStripped = posixRaw.replace(/^[A-Za-z]:/, "");
   const isPosixSystemPath = (p: string): boolean =>
     p.startsWith("/tmp") ||
     p.startsWith("/private/tmp") ||
@@ -193,7 +197,7 @@ export function isNoisyWorkspacePath(rawPath: string, homeDir = os.homedir()): b
     p.startsWith("/opt") ||
     p.startsWith("/proc") ||
     p.startsWith("/sys");
-  if (!insideHome && (isPosixSystemPath(norm) || isPosixSystemPath(posixRaw))) {
+  if (!insideHome && (isPosixSystemPath(norm) || isPosixSystemPath(posixRaw) || isPosixSystemPath(driveStripped))) {
     return true;
   }
   if (
