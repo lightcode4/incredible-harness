@@ -107,9 +107,10 @@ function execShellQuick(
   args: string[],
   cwd: string,
   timeoutMs = 180_000,
+  windowsVerbatimArguments = false,
 ): Promise<{ ok: boolean; stdout: string; stderr: string; code: number }> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env: process.env }, (err, stdout, stderr) => {
+    execFile(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env: process.env, windowsVerbatimArguments }, (err, stdout, stderr) => {
       const code = err && typeof (err as NodeJS.ErrnoException).code === "number" ? Number((err as NodeJS.ErrnoException).code) : err ? 1 : 0;
       resolve({
         ok: !err,
@@ -123,7 +124,10 @@ function execShellQuick(
 
 function runCommandString(command: string, cwd: string, timeoutMs = 180_000) {
   if (process.platform === "win32") {
-    return execShellQuick("cmd.exe", ["/d", "/s", "/c", command], cwd, timeoutMs);
+    // windowsVerbatimArguments: pass the "/c <command>" line to cmd.exe verbatim.
+    // Without it, Node re-quotes the command string and cmd.exe mis-parses the
+    // inner quotes in e.g. `node "src/scripts/build.mjs"`, so the step fails.
+    return execShellQuick("cmd.exe", ["/d", "/s", "/c", command], cwd, timeoutMs, true);
   }
   return execShellQuick("/bin/sh", ["-lc", command], cwd, timeoutMs);
 }

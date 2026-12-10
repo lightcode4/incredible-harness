@@ -29,8 +29,12 @@ export function register(th: TestHarness): void {
         expect(threw).toBe(true);
 
         const keyFile = path.join(dir, ".harness", "team.key");
-        const mode = (await stat(keyFile)).mode & 0o777;
-        expect(mode).toBe(0o600);
+        // POSIX file modes aren't expressible on Windows (stat reports 0o666),
+        // so only assert the 0o600 restriction where the OS honours it.
+        if (process.platform !== "win32") {
+          const mode = (await stat(keyFile)).mode & 0o777;
+          expect(mode).toBe(0o600);
+        }
         expect((await readFile(keyFile, "utf8")).trim().length).toBeGreaterThan(40);
       });
     });

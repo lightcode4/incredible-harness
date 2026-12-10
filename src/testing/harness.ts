@@ -386,10 +386,13 @@ export async function withTempWorkspace<T>(
     }
     return await fn(dir);
   } finally {
-    // maxRetries/retryDelay let Node retry EBUSY/EPERM/ENOTEMPTY — on Windows a
-    // just-closed child process or file handle can briefly keep the temp dir
-    // locked, which otherwise throws EBUSY and fails the test during teardown.
-    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    // Best-effort teardown. maxRetries/retryDelay let Node retry
+    // EBUSY/EPERM/ENOTEMPTY — on Windows a child process or file watcher spawned
+    // by the test can keep the temp dir locked briefly after the body returns.
+    // Cleanup runs only after the test's assertions have already passed, so a
+    // still-locked temp dir must not turn a green test red: swallow the error
+    // (the OS reclaims the temp dir later) rather than failing teardown.
+    await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 }).catch(() => {});
   }
 }
 

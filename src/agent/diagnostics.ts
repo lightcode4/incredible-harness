@@ -150,7 +150,7 @@ export async function findSymbolLocations(
         await walk(full);
       } else if (/\.(ts|tsx|js|jsx|mjs|py|go|rs)$/i.test(entry.name)) {
         const content = await readFile(full, "utf8").catch(() => "");
-        const rel = path.relative(root, full);
+        const rel = path.relative(root, full).replaceAll("\\", "/");
         const lines = content.split("\n");
         for (let i = 0; i < lines.length && hits.length < 60; i++) {
           const line = lines[i]!;

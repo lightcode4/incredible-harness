@@ -1047,7 +1047,7 @@ export class CorrectionDetectorStore {
     item.status = "accepted";
     item.updatedAt = Date.now();
     await writeJson(this.filePath, all);
-    return { ok: true, path: path.relative(this.workspaceDir, rulePath) };
+    return { ok: true, path: path.relative(this.workspaceDir, rulePath).replaceAll("\\", "/") };
   }
 
   async dismiss(id: string): Promise<boolean> {

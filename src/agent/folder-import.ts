@@ -176,20 +176,24 @@ export function isNoisyWorkspacePath(rawPath: string, homeDir = os.homedir()): b
   const home = path.resolve(homeDir);
   if (norm === "/" || norm === home) return true;
   const insideHome = norm.startsWith(home + path.sep);
-  if (
-    !insideHome &&
-    (norm.startsWith("/tmp") ||
-      norm.startsWith("/private/tmp") ||
-      norm.startsWith("/private/var/") ||
-      norm.startsWith("/var/") ||
-      norm.startsWith("/System") ||
-      norm.startsWith("/Library") ||
-      norm.startsWith("/Applications") ||
-      norm.startsWith("/usr") ||
-      norm.startsWith("/opt") ||
-      norm.startsWith("/proc") ||
-      norm.startsWith("/sys"))
-  ) {
+  // Match POSIX system/temp prefixes against the raw path with separators
+  // normalized to "/", so a literal "/private/var/..." is still recognised as
+  // noisy even when evaluated on Windows (where path.resolve would rewrite it
+  // to a bogus drive-rooted "C:\private\var\...").
+  const posixRaw = rawPath.replaceAll("\\", "/");
+  const isPosixSystemPath = (p: string): boolean =>
+    p.startsWith("/tmp") ||
+    p.startsWith("/private/tmp") ||
+    p.startsWith("/private/var/") ||
+    p.startsWith("/var/") ||
+    p.startsWith("/System") ||
+    p.startsWith("/Library") ||
+    p.startsWith("/Applications") ||
+    p.startsWith("/usr") ||
+    p.startsWith("/opt") ||
+    p.startsWith("/proc") ||
+    p.startsWith("/sys");
+  if (!insideHome && (isPosixSystemPath(norm) || isPosixSystemPath(posixRaw))) {
     return true;
   }
   if (

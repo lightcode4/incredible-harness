@@ -1,4 +1,5 @@
 import path from "node:path";
+import os from "node:os";
 import { mkdtemp } from "node:fs/promises";
 import { expect, type TestHarness } from "../../src/testing/harness.ts";
 import { AgentHarness, withTempWorkspace } from "../../src/index.ts";
@@ -84,7 +85,7 @@ export function register(th: TestHarness): void {
     });
 
     test("OTLP export emits one well-formed request with hex ids", async () => {
-      const dir = path.join(await mkdtemp(path.join(process.env.TMPDIR ?? "/tmp", "lc4-otlp-")));
+      const dir = path.join(await mkdtemp(path.join(os.tmpdir(), "lc4-otlp-")));
       const calls: Array<{ url: string; body: any }> = [];
       const fakeFetch = (async (url: string, init: RequestInit) => {
         calls.push({ url: String(url), body: JSON.parse(String(init.body)) });
