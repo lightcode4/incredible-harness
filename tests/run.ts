@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import type { LLMProvider, ProviderRequest } from "../src/agent/types.ts";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
-import { McpStdioClient } from "../src/agent/mcp.ts";
+import { McpStdioClient, McpHttpClient, createMcpClient } from "../src/agent/mcp.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
 import { fitPromptSections } from "../src/agent/prompt-budget.ts";
@@ -2224,6 +2224,125 @@ export async function runAllTests(filter?: string): Promise<number> {
           client.close();
         }
       });
+    });
+
+    test("McpHttpClient connects to a remote (Streamable HTTP) MCP server, echoes the session id, and runs tools via the factory", async () => {
+      const http = await import("node:http");
+      const SESSION = "sess-abc-123";
+      let sawSessionOnCall = false;
+      const server = http.createServer((req, res) => {
+        let body = "";
+        req.on("data", (c) => (body += c));
+        req.on("end", () => {
+          const msg = body.trim() ? JSON.parse(body) : {};
+          const sid = req.headers["mcp-session-id"];
+          if (msg.method === "initialize") {
+            res.setHeader("Mcp-Session-Id", SESSION);
+            res.setHeader("Content-Type", "application/json");
+            res.end(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: msg.id,
+                result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "http-demo", version: "1.0.0" } },
+              }),
+            );
+          } else if (msg.method === "notifications/initialized") {
+            res.statusCode = 202;
+            res.end();
+          } else if (msg.method === "tools/list") {
+            res.setHeader("Content-Type", "application/json");
+            res.end(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: msg.id,
+                result: { tools: [{ name: "echo", description: "Echo text", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } }] },
+              }),
+            );
+          } else if (msg.method === "tools/call") {
+            if (sid === SESSION) sawSessionOnCall = true;
+            res.setHeader("Content-Type", "application/json");
+            res.end(
+              JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: "echo:" + msg.params.arguments.text }] } }),
+            );
+          } else {
+            res.statusCode = 404;
+            res.end();
+          }
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+      const addr = server.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      // Go through the factory to prove it routes url-configs to the HTTP transport.
+      const client = createMcpClient({ name: "httpdemo", url: `http://127.0.0.1:${port}/mcp` });
+      expect(client instanceof McpHttpClient).toBe(true);
+      try {
+        await client.connect();
+        const tools = await client.loadTools();
+        expect(tools.some((t) => t.name === "httpdemo__echo")).toBe(true);
+        const reg = new ToolRegistry().registerAll(tools);
+        const res = await reg.execute(
+          "httpdemo__echo",
+          { text: "hi" },
+          { workspaceDir: ".", sessionId: "http1", depth: 0, emit: () => {} },
+        );
+        expect(res.isError).toBeFalsy();
+        expect(res.content).toContain("echo:hi");
+        // The Mcp-Session-Id returned on initialize must be echoed on later calls.
+        expect(sawSessionOnCall).toBe(true);
+      } finally {
+        client.close();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
+    test("McpHttpClient parses an SSE (text/event-stream) tool response", async () => {
+      const http = await import("node:http");
+      const server = http.createServer((req, res) => {
+        let body = "";
+        req.on("data", (c) => (body += c));
+        req.on("end", () => {
+          const msg = body.trim() ? JSON.parse(body) : {};
+          if (msg.method === "initialize") {
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2024-11-05", capabilities: {} } }));
+          } else if (msg.method === "notifications/initialized") {
+            res.statusCode = 202;
+            res.end();
+          } else if (msg.method === "tools/list") {
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: [{ name: "echo", inputSchema: { type: "object", properties: { text: { type: "string" } } } }] } }));
+          } else if (msg.method === "tools/call") {
+            // Answer as a server-sent event stream rather than a single JSON body.
+            res.setHeader("Content-Type", "text/event-stream");
+            const payload = JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: "sse:" + msg.params.arguments.text }] } });
+            res.write(": keep-alive\n\n");
+            res.write("event: message\ndata: " + payload + "\n\n");
+            res.end();
+          } else {
+            res.statusCode = 404;
+            res.end();
+          }
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+      const addr = server.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      const client = new McpHttpClient({ name: "sse", url: `http://127.0.0.1:${port}/mcp` });
+      try {
+        await client.connect();
+        const tools = await client.loadTools();
+        const reg = new ToolRegistry().registerAll(tools);
+        const res = await reg.execute(
+          "sse__echo",
+          { text: "stream" },
+          { workspaceDir: ".", sessionId: "sse1", depth: 0, emit: () => {} },
+        );
+        expect(res.content).toContain("sse:stream");
+      } finally {
+        client.close();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
     });
 
     test("AgentHarness multi-step coding loop auto-checkpoints before edit_file and restores cleanly on undo", async () => {

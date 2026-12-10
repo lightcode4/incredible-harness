@@ -18,8 +18,62 @@ export interface McpServerConfig {
   env?: Record<string, string>;
   /** HTTP/SSE endpoint. When set, the server is reached over the network instead of stdio. */
   url?: string;
+  /** Extra HTTP headers for remote servers, e.g. { Authorization: "Bearer …" }. */
+  headers?: Record<string, string>;
   /** Explicitly disabled servers are listed in the UI but never connected. */
   enabled?: boolean;
+}
+
+/**
+ * Transport-agnostic MCP client contract. Both the stdio and the remote
+ * (Streamable HTTP / SSE) clients implement this, so the rest of the harness
+ * never has to care how a given server is reached.
+ */
+export interface McpClient {
+  connect(): Promise<void>;
+  request<T = unknown>(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<T>;
+  loadTools(): Promise<ToolDefinition[]>;
+  close(): void;
+}
+
+/**
+ * Discover a connected server's tools via `tools/list` and adapt each into a
+ * harness ToolDefinition whose `execute` proxies `tools/call`. Shared by every
+ * transport so tool semantics stay identical regardless of how the server runs.
+ */
+export async function loadMcpTools(
+  serverName: string,
+  client: Pick<McpClient, "request">,
+): Promise<ToolDefinition[]> {
+  const res = await client.request<{
+    tools: Array<{ name: string; description?: string; inputSchema?: JsonSchema }>;
+  }>("tools/list");
+
+  return (res.tools ?? []).map((mcpTool) => ({
+    name: `${serverName}__${mcpTool.name}`,
+    description: mcpTool.description ?? `MCP tool ${mcpTool.name} from ${serverName}`,
+    parameters: mcpTool.inputSchema ?? { type: "object", properties: {} },
+    execute: async (args) => {
+      const result = await client.request<{
+        content?: Array<{ type: string; text?: string }>;
+        isError?: boolean;
+      }>("tools/call", { name: mcpTool.name, arguments: args });
+
+      const text = (result.content ?? [])
+        .map((c) => (c.type === "text" ? c.text ?? "" : JSON.stringify(c)))
+        .join("\n");
+
+      return {
+        content: text || "(empty MCP tool output)",
+        isError: result.isError ?? false,
+      };
+    },
+  }));
+}
+
+/** Pick the right transport for a server config: remote when `url` is set, else stdio. */
+export function createMcpClient(config: McpServerConfig): McpClient {
+  return config.url ? new McpHttpClient(config) : new McpStdioClient(config);
 }
 
 /**
@@ -27,7 +81,7 @@ export interface McpServerConfig {
  * Connects to any stdio MCP server, discovers tools via `tools/list`, and adapts
  * them into native `ToolDefinition`s for the harness `ToolRegistry`.
  */
-export class McpStdioClient {
+export class McpStdioClient implements McpClient {
   private readonly config: McpServerConfig;
   private proc?: ChildProcessWithoutNullStreams;
   private nextId = 1;
@@ -161,34 +215,172 @@ export class McpStdioClient {
 
   /** Discover all tools exposed by the MCP server and return them as harness ToolDefinitions. */
   async loadTools(): Promise<ToolDefinition[]> {
-    const res = await this.request<{
-      tools: Array<{ name: string; description?: string; inputSchema?: JsonSchema }>;
-    }>("tools/list");
-
-    return (res.tools ?? []).map((mcpTool) => ({
-      name: `${this.config.name}__${mcpTool.name}`,
-      description: mcpTool.description ?? `MCP tool ${mcpTool.name} from ${this.config.name}`,
-      parameters: mcpTool.inputSchema ?? { type: "object", properties: {} },
-      execute: async (args) => {
-        const result = await this.request<{
-          content?: Array<{ type: string; text?: string }>;
-          isError?: boolean;
-        }>("tools/call", { name: mcpTool.name, arguments: args });
-
-        const text = (result.content ?? [])
-          .map((c) => (c.type === "text" ? c.text ?? "" : JSON.stringify(c)))
-          .join("\n");
-
-        return {
-          content: text || "(empty MCP tool output)",
-          isError: result.isError ?? false,
-        };
-      },
-    }));
+    return loadMcpTools(this.config.name, this);
   }
 
   close(): void {
     this.proc?.kill();
     this.proc = undefined;
+  }
+}
+
+/**
+ * Zero-dependency MCP client for remote servers over the Streamable HTTP
+ * transport (MCP 2025-03-26+), with a fallback for legacy SSE responses.
+ * Requests are JSON-RPC POSTs; the server may answer with a single JSON body
+ * or an `text/event-stream`. A `Mcp-Session-Id` returned on `initialize` is
+ * echoed on every later request. This is how the harness reaches the remote
+ * connectors that Claude and ChatGPT expose (GitHub, Notion, Linear, …).
+ */
+export class McpHttpClient implements McpClient {
+  private readonly config: McpServerConfig;
+  private readonly url: string;
+  private nextId = 1;
+  private sessionId?: string;
+
+  constructor(config: McpServerConfig) {
+    if (!config.url) throw new Error(`MCP server "${config.name}" has no url for the HTTP transport.`);
+    this.config = config;
+    this.url = config.url;
+  }
+
+  private buildHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      ...(this.config.headers ?? {}),
+    };
+    if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
+    return headers;
+  }
+
+  async connect(): Promise<void> {
+    await this.request("initialize", {
+      protocolVersion: "2024-11-05",
+      capabilities: {},
+      clientInfo: { name: "my-harness", version: "0.1.0" },
+    });
+    // Best-effort initialized notification; servers that 202/empty it are fine.
+    await this.notify("notifications/initialized", {});
+  }
+
+  private async notify(method: string, params: Record<string, unknown>): Promise<void> {
+    try {
+      await fetch(this.url, {
+        method: "POST",
+        headers: this.buildHeaders(),
+        body: JSON.stringify({ jsonrpc: "2.0", method, params }),
+      });
+    } catch {
+      // notifications are fire-and-forget
+    }
+  }
+
+  async request<T = unknown>(
+    method: string,
+    params: Record<string, unknown> = {},
+    timeoutMs = 15000,
+  ): Promise<T> {
+    const id = this.nextId++;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let res: Response;
+    try {
+      res = await fetch(this.url, {
+        method: "POST",
+        headers: this.buildHeaders(),
+        body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      clearTimeout(timer);
+      const reason = err instanceof Error && err.name === "AbortError"
+        ? `timed out after ${timeoutMs}ms`
+        : err instanceof Error
+          ? err.message
+          : String(err);
+      throw new Error(`MCP request "${method}" on "${this.config.name}" failed: ${reason}`);
+    }
+
+    const sid = res.headers.get("mcp-session-id");
+    if (sid) this.sessionId = sid;
+
+    try {
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        throw new Error(
+          `MCP server "${this.config.name}" returned HTTP ${res.status} for "${method}"${body ? `: ${body.slice(0, 200)}` : ""}`,
+        );
+      }
+      const contentType = res.headers.get("content-type") ?? "";
+      if (contentType.includes("text/event-stream")) {
+        return (await this.readEventStream(res, id, method)) as T;
+      }
+      const text = await res.text();
+      if (!text.trim()) return undefined as T;
+      const parsed = JSON.parse(text) as JsonRpcResponse | JsonRpcResponse[];
+      const messages = Array.isArray(parsed) ? parsed : [parsed];
+      const match = messages.find((m) => m.id === id) ?? messages[0];
+      if (match?.error) throw new Error(`MCP error (${match.error.code}): ${match.error.message}`);
+      return match?.result as T;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Read an SSE response until the JSON-RPC message with our request id arrives. */
+  private async readEventStream(res: Response, id: number, method: string): Promise<unknown> {
+    const reader = res.body?.getReader();
+    if (!reader) throw new Error(`MCP server "${this.config.name}" returned an empty stream for "${method}"`);
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let sep: number;
+        while ((sep = buffer.indexOf("\n\n")) !== -1) {
+          const rawEvent = buffer.slice(0, sep);
+          buffer = buffer.slice(sep + 2);
+          const data = rawEvent
+            .split("\n")
+            .filter((l) => l.startsWith("data:"))
+            .map((l) => l.slice(5).trim())
+            .join("\n");
+          if (!data || data === "[DONE]") continue;
+          let msg: JsonRpcResponse;
+          try {
+            msg = JSON.parse(data) as JsonRpcResponse;
+          } catch {
+            continue; // non-JSON keep-alive or comment
+          }
+          if (msg.id === id) {
+            if (msg.error) throw new Error(`MCP error (${msg.error.code}): ${msg.error.message}`);
+            return msg.result;
+          }
+        }
+      }
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+        // already released
+      }
+    }
+    throw new Error(`MCP server "${this.config.name}" closed the stream without answering "${method}"`);
+  }
+
+  async loadTools(): Promise<ToolDefinition[]> {
+    return loadMcpTools(this.config.name, this);
+  }
+
+  close(): void {
+    if (this.sessionId) {
+      // Streamable HTTP: a DELETE ends the server session. Best-effort.
+      const headers = this.buildHeaders();
+      fetch(this.url, { method: "DELETE", headers }).catch(() => {});
+      this.sessionId = undefined;
+    }
   }
 }

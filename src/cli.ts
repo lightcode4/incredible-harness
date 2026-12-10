@@ -16,7 +16,8 @@ import {
   LocalGgufProvider,
   getBundledModelsDir,
   LocalProviders,
-  McpStdioClient,
+  createMcpClient,
+  type McpClient,
   MemoryStore,
   MockProvider,
   OpenAIProvider,
@@ -272,11 +273,12 @@ function resolveProvider(
 async function attachMcpServers(
   tools: ToolRegistry,
   config: HarnessConfig,
-): Promise<McpStdioClient[]> {
-  const clients: McpStdioClient[] = [];
+): Promise<McpClient[]> {
+  const clients: McpClient[] = [];
   for (const srv of config.mcpServers ?? []) {
+    if (srv.enabled === false) continue;
     try {
-      const client = new McpStdioClient(srv);
+      const client = createMcpClient(srv);
       await client.connect();
       const mcpTools = await client.loadTools();
       tools.registerAll(mcpTools);

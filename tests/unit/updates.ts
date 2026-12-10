@@ -264,8 +264,11 @@ export function register(th: TestHarness): void {
       const result = await replaceBinary(downloaded, target);
       expect(await readFile(target, "utf8")).toBe("new-binary");
       expect(await readFile(result.backup, "utf8")).toBe("old-binary");
-      const mode = (await stat(target)).mode & 0o777;
-      expect(mode & 0o100).toBeTruthy();
+      // Windows has no POSIX execute bit; only assert it where it means something.
+      if (process.platform !== "win32") {
+        const mode = (await stat(target)).mode & 0o777;
+        expect(mode & 0o100).toBeTruthy();
+      }
       await rm(dir, { recursive: true, force: true });
     });
 

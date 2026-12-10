@@ -428,7 +428,14 @@ export {
   type DeepResearchHit,
   type DeepResearchReport,
 } from "./tools/web.ts";
-export { McpStdioClient, type McpServerConfig } from "./mcp.ts";
+export {
+  McpStdioClient,
+  McpHttpClient,
+  createMcpClient,
+  loadMcpTools,
+  type McpClient,
+  type McpServerConfig,
+} from "./mcp.ts";
 export { ToolRegistry, validateArgs } from "./tools/registry.ts";
 export { estimateTextTokens, estimateJsonTokens, trimTextToTokens } from "./tokenizer.ts";
 export { fitPromptSections, type PromptSection } from "./prompt-budget.ts";
