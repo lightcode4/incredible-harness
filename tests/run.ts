@@ -1815,7 +1815,7 @@ export async function runAllTests(filter?: string): Promise<number> {
     test("Gallery skills/connectors install, LSP diagnostics run, and offline ECharts tool emits artifact", async () => {
       await withTempWorkspace({ "bad.json": "{ invalid" }, async (dir) => {
         expect(GALLERY_SKILLS.length).toBeGreaterThan(13);
-        expect(GALLERY_CONNECTORS.length).toBeGreaterThan(11);
+        expect(GALLERY_CONNECTORS.length).toBeGreaterThan(30);
 
         const sk = await installGallerySkill(dir, "research");
         expect(sk.ok).toBe(true);
@@ -1826,6 +1826,15 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(mc.ok).toBe(true);
         const { config } = await loadHarnessConfig(dir);
         expect(config.mcpServers?.some((s) => s.name === "github")).toBe(true);
+
+        // A remote (hosted, HTTP-transport) connector installs and persists its url,
+        // so createMcpClient() will route it to McpHttpClient at connect time.
+        const remote = await installGalleryConnector(dir, "sentry");
+        expect(remote.ok).toBe(true);
+        const { config: cfgRemote } = await loadHarnessConfig(dir);
+        expect(
+          cfgRemote.mcpServers?.some((s) => s.name === "sentry" && s.url === "https://mcp.sentry.dev/mcp"),
+        ).toBe(true);
 
         const lsp = new LspManager(dir);
         const diag = await lsp.diagnostics("bad.json", "{ invalid");
