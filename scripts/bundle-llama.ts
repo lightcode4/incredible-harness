@@ -87,8 +87,11 @@ export async function bundleLlamaRuntime(
     try {
       const archive = path.join(tmp, found.asset.name);
       await download(found.asset.browser_download_url, archive, found.asset.name);
-      if (/\.zip$/i.test(archive)) await run("unzip", ["-oq", archive, "-d", extract]);
-      else await run("tar", ["-xzf", archive, "-C", extract]);
+      if (/\.zip$/i.test(archive)) {
+        // Windows runners have no `unzip`; bsdtar (`tar`) extracts .zip there.
+        if (process.platform === "win32") await run("tar", ["-xf", archive, "-C", extract]);
+        else await run("unzip", ["-oq", archive, "-d", extract]);
+      } else await run("tar", ["-xzf", archive, "-C", extract]);
       const files = await collectRuntimeFiles(extract, exe);
       if (!files.some((f) => path.basename(f) === exe)) throw new Error(`${found.asset.name} has no ${exe}`);
       await rm(cacheDir, { recursive: true, force: true });
