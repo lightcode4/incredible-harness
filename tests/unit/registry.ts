@@ -1,6 +1,7 @@
 import { register as registerSharing } from "./sharing.ts";
 import { register as registerObservability } from "./observability.ts";
 import { register as registerTeamHardening } from "./team.ts";
+import { register as registerUpdates } from "./updates.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -15,4 +16,5 @@ export function registerUnitSuites(th: TestHarness): void {
   registerSharing(th);
   registerObservability(th);
   registerTeamHardening(th);
+  registerUpdates(th);
 }

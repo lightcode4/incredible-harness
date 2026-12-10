@@ -88,6 +88,17 @@ Every build path first runs `scripts/embed-ui.mjs`, which compiles `src/ui/dashb
 
 The single binary carries the dashboard but not the optional vendor bundles (xterm, KaTeX, Mermaid, ECharts). Those requests answer 404 there, and the page degrades — terminal panes, math rendering and charts need the `.app`/installer build, which ships them under `Resources/`.
 
+## Updates
+
+Installed builds watch GitHub Releases for this repo (`lightcode4/incredible-harness`).
+
+- The app checks on launch (silently, cached for 6 h) and shows an **Update ready** pill in the sidebar; the About tab has the full state, *Check now*, and *Install update*.
+- `harness version` prints the build version and target. `harness update --check` reports without touching anything; `harness update -y` downloads, verifies the asset's sha256, and installs — `.dmg`/`.pkg`/`.msi`/`.exe` open the system installer, a compiled `harness` binary is swapped in place (previous build kept as `.old`).
+- Prereleases are included when the running build is itself a prerelease, or when **Receive beta updates** is on (`LIGHTCODE_BETA=1` for the CLI).
+- Point it at a fork with `LIGHTCODE_REPO=owner/name`.
+
+Release assets are matched by platform and arch: macOS `.dmg` > `.pkg`, Windows `setup.exe` > `.msi`/`.exe`/`.zip`, Linux `.AppImage` > `.deb` > `.rpm` > `.tar.gz`. A release with no matching asset still links to the release page rather than failing silently.
+
 ## Architecture
 
 - `src/agent/` — Core agent loop, tools, checkpoints, Plan Canvas, BugHunter, swarm coordinator, and cloud/local providers (`downloader.ts`, `openai.ts`, `anthropic.ts`, `local.ts`, `llama-runtime.ts`).

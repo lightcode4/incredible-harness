@@ -8,6 +8,8 @@ import path from "node:path";
 import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
 import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
 import { loadLocalModelPaths, saveLocalModelPaths } from "../agent/local-model-paths.ts";
+import { APP_VERSION } from "../agent/version.ts";
+import { checkForUpdate, downloadAsset, installUpdate, isPackagedBinary } from "../agent/updater.ts";
 import type { VectorCheckKind } from "../agent/attack-vectors.ts";
 import type { ApiProviderProtocol } from "../agent/providers/registry.ts";
 import { ReplayRecorder } from "../agent/replay.ts";
@@ -1780,6 +1782,55 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (await handleSecurityModules(req, res, workspaceDir)) return;
 
 
+      /* Update check — reads the cached answer unless `force` is set, so the UI can
+         ask on every boot without spending the GitHub rate limit. */
+      if (req.method === "GET" && url.pathname === "/api/update") {
+        const force = url.searchParams.get("force") === "1";
+        // `beta=1` is the "Receive beta updates" switch, so the setting is real.
+        const allowPrerelease = url.searchParams.get("beta") === "1" || process.env.LIGHTCODE_BETA === "1";
+        const info = await checkForUpdate({ force, allowPrerelease });
+        sendJson(res, 200, { ...info, packaged: isPackagedBinary() });
+        return;
+      }
+
+      /* Update install — only on an explicit POST from the UI button. */
+      if (req.method === "POST" && url.pathname === "/api/update/install") {
+        const body = await readJsonBody(req).catch(() => ({}) as Record<string, unknown>);
+        const allowPrerelease =
+          Boolean(body && (body as { beta?: unknown }).beta) || process.env.LIGHTCODE_BETA === "1";
+        const info = await checkForUpdate({ force: true, allowPrerelease });
+        if (!info.ok) {
+          sendJson(res, 502, { ok: false, error: info.error || "update check failed" });
+          return;
+        }
+        if (!info.available) {
+          sendJson(res, 409, { ok: false, error: `already on ${APP_VERSION}` });
+          return;
+        }
+        if (!info.asset) {
+          sendJson(res, 409, {
+            ok: false,
+            error: "this release has no build for your platform",
+            releaseUrl: info.releaseUrl,
+          });
+          return;
+        }
+        try {
+          const downloaded = await downloadAsset(info.asset);
+          const result = await installUpdate(info.asset, downloaded);
+          sendJson(res, 200, {
+            ok: true,
+            action: result.action,
+            detail: result.detail,
+            latest: info.latest,
+            verified: downloaded.verified,
+          });
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
       if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/popout")) {
         let htmlBuf: Buffer;
         try {
@@ -3362,11 +3413,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (req.method === "GET" && url.pathname === "/api/about") {
-        let version = "1.0.0";
+        /* The version is the *app's*, not the workspace's. Reading package.json from
+           the open folder used to label every project "1.0.0" plus whatever commit
+           that folder happened to sit on — wrong twice, and it overwrote the update
+           panel's version text. */
+        const version = APP_VERSION;
+        let isOwnRepo = false;
         try {
-          const pkgRaw = await readFile(path.join(workspaceDir, "package.json"), "utf8");
-          const pkg = JSON.parse(pkgRaw) as { version?: string };
-          if (pkg.version) version = pkg.version;
+          const pkg = JSON.parse(await readFile(path.join(workspaceDir, "package.json"), "utf8")) as {
+            name?: string;
+          };
+          isOwnRepo = pkg.name === "my-harness";
         } catch {}
         const gitMeta = await new Promise<{ commit: string; branch: string; recentCommits: Array<{ hash: string; date: string; subject: string }> }>((resolve) => {
           execFile(
@@ -3392,14 +3449,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         sendJson(res, 200, {
           name: "LightCode⁴",
           version,
-          commit: gitMeta.commit,
-          branch: gitMeta.branch,
+          // A commit hash is only meaningful when the open folder *is* this project.
+          commit: isOwnRepo ? gitMeta.commit : "",
+          branch: isOwnRepo ? gitMeta.branch : "",
           repoUrl: "https://github.com/lightcode4/incredible-harness/tree/lightcode4",
           platform: `${process.platform} (${process.arch})`,
           runtime: (globalThis as { Bun?: { version: string } }).Bun
             ? `Bun ${(globalThis as unknown as { Bun: { version: string } }).Bun.version}`
             : `Node ${process.version}`,
-          recentCommits: gitMeta.recentCommits,
+          recentCommits: isOwnRepo ? gitMeta.recentCommits : [],
         });
         return;
       }

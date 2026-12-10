@@ -84,6 +84,8 @@ import { withTempWorkspace } from "./testing/index.ts";
 import { deployFarm } from "./modules/android.ts";
 import { startDeauth, startEvilTwin, getWirelessStatus } from "./modules/wireless.ts";
 import { SecurityScopeStore } from "./agent/security-suite.ts";
+import { APP_VERSION, APP_NAME } from "./agent/version.ts";
+import { checkForUpdate, describeUpdate, downloadAsset, installUpdate, isPackagedBinary } from "./agent/updater.ts";
 import { quickRecon, type ReconResult, type PortResult } from "./modules/recon.ts";
 import {
   quickJailbreak,
@@ -130,6 +132,8 @@ interface CliFlags {
   host?: string;
   session?: string;
   autoApprove: boolean;
+  checkOnly: boolean;
+  forceUpdate: boolean;
   plan: boolean;
   json: boolean;
   trials: number;
@@ -147,6 +151,8 @@ function parseArgs(argv: string[]): { command: string; positional: string[]; fla
     workspace: process.cwd(),
     workspaceExplicit: false,
     autoApprove: false,
+    checkOnly: false,
+    forceUpdate: false,
     plan: false,
     json: false,
     trials: 1,
@@ -169,6 +175,8 @@ function parseArgs(argv: string[]): { command: string; positional: string[]; fla
     else if (arg === "--session" && argv[i + 1]) flags.session = argv[++i]!;
     else if (arg === "--auto-approve" || arg === "-y") flags.autoApprove = true;
     else if (arg === "--plan") flags.plan = true;
+    else if (arg === "--check") flags.checkOnly = true;
+    else if (arg === "--force") flags.forceUpdate = true;
     else if (arg === "--json") flags.json = true;
     else if (arg === "--trials" && argv[i + 1]) flags.trials = Number(argv[++i]) || 1;
     else if (arg === "--port" && argv[i + 1]) flags.port = Number(argv[++i]) || 4310;
@@ -289,6 +297,55 @@ function formatBytes(bytes?: number): string {
   return ` (${(bytes / 1024 ** 2).toFixed(0)} MB)`;
 }
 
+/**
+ * `harness update` — report, then (only with consent) install.
+ * No silent upgrades: without -y this prints what it found and stops, because an
+ * update check should never be the reason a binary changes underneath you.
+ */
+async function runUpdateCommand(flags: CliFlags): Promise<void> {
+  const info = await checkForUpdate({ force: flags.forceUpdate });
+  console.log(ansi.bold(describeUpdate(info)));
+  if (info.latest && info.latest !== info.current) {
+    console.log(ansi.dim(`  release ${info.releaseUrl ?? "(no url)"}${info.publishedAt ? ` · ${info.publishedAt.slice(0, 10)}` : ""}`));
+  }
+  if (info.error) console.log(ansi.dim(`  note: ${info.error}`));
+
+  if (!info.available) return;
+  if (!info.asset) {
+    console.log(ansi.yellow("  No build for this platform in that release — open the release page to download manually."));
+    if (info.releaseUrl) console.log(`  ${info.releaseUrl}`);
+    return;
+  }
+  if (flags.checkOnly) {
+    console.log(ansi.dim(`  ${info.asset.name} (${Math.round(info.asset.size / 1024 / 1024)} MB) — run without --check to install`));
+    return;
+  }
+  if (!flags.autoApprove) {
+    console.log(`  Next: ${info.asset.name}. Re-run with -y to download and install it.`);
+    return;
+  }
+
+  console.log(ansi.dim(`  downloading ${info.asset.name}...`));
+  let lastShown = -1;
+  const dl = await downloadAsset(info.asset, {
+    onProgress: (received, total) => {
+      if (!total) return;
+      const pct = Math.min(100, Math.round((received / total) * 100));
+      if (pct >= lastShown + 25) {
+        lastShown = pct;
+        process.stdout.write(`  ${pct}%\r`);
+      }
+    },
+  });
+  process.stdout.write("      \r");
+  console.log(ansi.dim(`  got ${Math.round(dl.bytes / 1024 / 1024)} MB · ${dl.verified === "digest" ? "sha256 verified" : dl.verified === "size" ? "size verified" : "unverified asset"}`));
+  const result = await installUpdate(info.asset, dl);
+  console.log(ansi.cyan(`  ${result.detail}`));
+  if (result.action === "replaced-binary") {
+    console.log(ansi.dim("  restart the app to run the new build"));
+  }
+}
+
 async function runModelsDiscovery(flags: CliFlags): Promise<void> {
   const extraDirs = flags.modelsDir ? [flags.modelsDir] : [];
   const [servers, files] = await Promise.all([
@@ -339,6 +396,8 @@ Usage:
   harness eval [suite.ts] [flags]    Run an LLM evaluation suite & scorecard
   harness benchmark [--html out.html] Run the multi-model benchmark matrix
   harness test [filter]              Run the software test suite
+  harness version                    Print the version and exit
+  harness update [--check] [-y]      Check GitHub releases, then install the update
    harness recon <domain>             Run reconnaissance (subdomains, ports, fingerprints, DNS)
 
 Providers:
@@ -1627,6 +1686,19 @@ async function main(): Promise<void> {
     case "eval":
       await runEval(positional[0], flags);
       break;
+    case "version":
+    case "--version":
+    case "-v": {
+      console.log(`${APP_NAME} ${APP_VERSION}`);
+      console.log(`  platform ${process.platform}-${process.arch}`);
+      console.log(`  ${isPackagedBinary() ? "packaged binary" : "running from source"}`);
+      break;
+    }
+    case "update":
+    case "upgrade": {
+      await runUpdateCommand(flags);
+      break;
+    }
     case "trace":
       await runTraceCmd(positional[0], flags);
       break;

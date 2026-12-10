@@ -344,6 +344,11 @@
 
   .tabbar-right { display: flex; align-items: center; gap: 8px; padding-bottom: 5px; margin-left: 8px; }
   .tb-group { display: flex; align-items: center; gap: 2px; }
+  .st-upd-status.ok { color: var(--text-2); }
+  .st-upd-status.warn { color: var(--accent); }
+  .st-upd-status.err { color: var(--text-3); }
+  .st-upd-dot.warn { background: var(--accent); }
+  .st-upd-dot.err { background: var(--text-3); }
   .tb-divider {
     width: 1px;
     height: 16px;
@@ -9662,6 +9667,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 </div>
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
                   <button type="button" class="st-about-btn" id="stCheckUpdatesBtn">Check now</button>
+                  <button type="button" class="st-about-btn" id="stInstallUpdateBtn" style="display:none">Install update</button>
                   <a class="st-about-link" id="stUpdateReleaseLink" href="https://github.com/lightcode4/incredible-harness/tree/lightcode4" target="_blank" rel="noopener" style="display:none;font-size:12.5px">View update on GitHub ↗</a>
                 </div>
                 <div id="stLastCheckedText" style="font-size:11.5px;color:var(--text-3)">Last checked: Never</div>
@@ -26390,6 +26396,170 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
     document.getElementById("appSettingsBg")?.classList.remove("open");
   });
 
+  /* ── Updates (GitHub Releases) ───────────────────────────────────────────────
+     Checking is silent and cached server-side; the only passive surface is the
+     top-bar pill, which appears only when a newer release exists. Installing is
+     always a click here — nothing upgrades itself while you are working. */
+  let updateState = null;
+  let updateBusy = false;
+
+  function updateEls() {
+    return {
+      pill: document.getElementById("sbUpdatePill"),
+      pillTitle: document.getElementById("sbUpdateTitle"),
+      dot: document.getElementById("stUpdateDot"),
+      statusRow: document.getElementById("stUpdateStatusRow"),
+      status: document.getElementById("stUpdateStatusText"),
+      installBtn: document.getElementById("stInstallUpdateBtn"),
+      releaseLink: document.getElementById("stUpdateReleaseLink"),
+      lastChecked: document.getElementById("stLastCheckedText"),
+      versionText: document.getElementById("stAboutVersionText"),
+      checkBtn: document.getElementById("stCheckUpdatesBtn"),
+    };
+  }
+
+  function setUpdateStatus(kind, text) {
+    const el = updateEls();
+    const dotMap = { ok: "✓", warn: "↑", err: "!", busy: "…" };
+    if (el.dot) {
+      el.dot.textContent = dotMap[kind] || "✓";
+      el.dot.classList.toggle("warn", kind === "warn");
+      el.dot.classList.toggle("err", kind === "err");
+    }
+    if (el.status) el.status.textContent = text;
+    if (el.statusRow) {
+      el.statusRow.classList.toggle("ok", kind === "ok");
+      el.statusRow.classList.toggle("warn", kind === "warn");
+      el.statusRow.classList.toggle("err", kind === "err" || kind === "busy");
+    }
+  }
+
+  function fmtChecked(ts) {
+    if (!ts) return "Last checked: not yet";
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    return "Last checked: " + pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear() + ", " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+
+  function renderUpdate(info) {
+    updateState = info || null;
+    const el = updateEls();
+    if (!info) return;
+    if (el.versionText && info.current) el.versionText.textContent = "Version " + info.current;
+    if (el.lastChecked) el.lastChecked.textContent = fmtChecked(info.checkedAt);
+    const hasInstall = Boolean(info.ok && info.available && info.asset);
+    if (el.installBtn) el.installBtn.style.display = hasInstall ? "" : "none";
+    if (el.releaseLink) {
+      el.releaseLink.style.display = info.releaseUrl && info.available ? "" : "none";
+      if (info.releaseUrl) el.releaseLink.href = info.releaseUrl;
+    }
+    if (el.pill) {
+      const show = Boolean(info.ok && info.available);
+      if (show) {
+        const short = String(info.latest).replace(/^v/, "");
+        window.showUpdateReadyPill({
+          version: short,
+          url: info.releaseUrl || "https://github.com/lightcode4/incredible-harness/releases",
+        });
+        if (el.pillTitle) el.pillTitle.textContent = "Update ready · " + short;
+      } else {
+        el.pill.classList.remove("visible", "expanded");
+      }
+    }
+    if (!info.ok && !info.latest) {
+      setUpdateStatus("err", "Couldn't check for updates — " + (info.error || "network unavailable"));
+      return;
+    }
+    if (info.available) {
+      const asset = info.asset ? info.asset.name : "no build for this platform";
+      setUpdateStatus("warn", "Version " + info.latest + " is available (you're on " + info.current + ") · " + asset);
+      return;
+    }
+    setUpdateStatus("ok", info.latest
+      ? "You're on the latest version (" + info.current + ")."
+      : "No releases published yet — you're on " + info.current + ".");
+  }
+
+  async function refreshUpdate(force) {
+    if (updateBusy) return updateState;
+    updateBusy = true;
+    const el = updateEls();
+    if (el.checkBtn) { el.checkBtn.disabled = true; el.checkBtn.textContent = "Checking…"; }
+    if (force) setUpdateStatus("busy", "Checking GitHub releases…");
+    try {
+      const q = new URLSearchParams();
+      if (force) q.set("force", "1");
+      if (appSettings.betaUpdates) q.set("beta", "1");
+      const qs = q.toString();
+      const res = await fetch("/api/update" + (qs ? "?" + qs : ""), { cache: "no-store" });
+      const info = await res.json();
+      renderUpdate(info);
+      if (info && info.checkedAt) {
+        appSettings.lastUpdateCheckedAt = info.checkedAt;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appSettings)); } catch {}
+      }
+      return info;
+    } catch (err) {
+      setUpdateStatus("err", "Couldn't reach the update service — " + (err && err.message ? err.message : "network error"));
+      return null;
+    } finally {
+      updateBusy = false;
+      if (el.checkBtn) { el.checkBtn.disabled = false; el.checkBtn.textContent = "Check now"; }
+    }
+  }
+
+  async function installUpdateNow() {
+    if (updateBusy) return;
+    const info = updateState;
+    if (!info || !info.available) return;
+    if (!info.asset) {
+      if (info.releaseUrl) window.open(info.releaseUrl, "_blank", "noopener");
+      return;
+    }
+    updateBusy = true;
+    const el = updateEls();
+    if (el.installBtn) { el.installBtn.disabled = true; el.installBtn.textContent = "Installing…"; }
+    setUpdateStatus("busy", "Downloading " + info.asset.name + " (" + Math.max(1, Math.round(info.asset.size / 1024 / 1024)) + " MB)…");
+    try {
+      const res = await fetch("/api/update/install", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ beta: Boolean(appSettings.betaUpdates) }),
+      });
+      const out = await res.json();
+      if (!res.ok || !out.ok) {
+        setUpdateStatus("err", "Update failed — " + (out.error || ("HTTP " + res.status)));
+      } else if (out.action === "replaced-binary") {
+        setUpdateStatus("ok", "Installed " + out.latest + ". Restart LightCode⁴ to run it (previous build kept as .old).");
+      } else {
+        setUpdateStatus("ok", out.detail || "Update downloaded.");
+      }
+      await refreshUpdate(false);
+    } catch (err) {
+      setUpdateStatus("err", "Update failed — " + (err && err.message ? err.message : "network error"));
+    } finally {
+      updateBusy = false;
+      if (el.installBtn) { el.installBtn.disabled = false; el.installBtn.textContent = "Install update"; }
+    }
+  }
+
+  document.getElementById("sbUpdateInstallBtn")?.addEventListener("click", (ev) => {
+    // When this build can install itself, do it; otherwise let the link open the
+    // release page (the anchor already points there).
+    if (updateState && updateState.available && updateState.asset) {
+      ev.preventDefault();
+      installUpdateNow().then(() => window.openAppSettings("about"));
+    }
+  });
+
+  document.getElementById("stInstallUpdateBtn")?.addEventListener("click", () => installUpdateNow());
+
+  // Silent boot check: cached server-side, so this is one cheap call, not a
+  // GitHub request per launch. Respects the About-tab toggle.
+  setTimeout(() => {
+    if (appSettings.autoCheckUpdates !== false) refreshUpdate(false);
+  }, 2600);
+
   // General: Interface Layout
   document.querySelectorAll(".st-layout-card").forEach(card => {
     card.addEventListener("click", () => {
@@ -26681,44 +26851,12 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
     } catch {}
   }
 
+  /* `runUpdateCheck` used to diff the local git checkout against GitHub's branch and
+     report a commit hash — a state a user could not act on: no download, no version.
+     It is now an alias for the release-based check above, so there is one answer to
+     "is there a new version" and it always names something installable. */
   async function runUpdateCheck(silent = false) {
-    const btn = document.getElementById("stCheckUpdatesBtn");
-    const txt = document.getElementById("stUpdateStatusText");
-    const dot = document.getElementById("stUpdateDot");
-    const relLink = document.getElementById("stUpdateReleaseLink");
-    if (btn && !silent) { btn.disabled = true; btn.textContent = "Checking..."; }
-    try {
-      const r = await fetch("/api/updates/check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ beta: Boolean(appSettings.betaUpdates) }),
-      }).then(x => x.json());
-      appSettings.lastUpdateCheckedAt = r.checkedAt || Date.now();
-      if (r.upToDate) {
-        if (dot) { dot.classList.remove("is-amber"); dot.textContent = "✓"; }
-        if (txt) txt.textContent = r.offline
-          ? "You're on the latest installed version (offline)."
-          : "You're on the latest version.";
-        if (relLink) relLink.style.display = "none";
-      } else {
-        if (dot) { dot.classList.add("is-amber"); dot.textContent = "↑"; }
-        if (txt) txt.textContent = "Update available (" + (r.remoteCommit || "new") + "): " + (r.remoteMessage || "New changes on GitHub");
-        if (relLink) {
-          relLink.href = r.releaseUrl || "https://github.com/lightcode4/incredible-harness/tree/lightcode4";
-          relLink.style.display = "inline";
-        }
-        window.showUpdateReadyPill && window.showUpdateReadyPill({
-          version: r.remoteCommit || "",
-          url: r.releaseUrl || "https://github.com/lightcode4/incredible-harness/releases",
-        });
-      }
-      syncSettingsUi();
-      persistAppSettings();
-    } catch {
-      if (txt && !silent) txt.textContent = "Could not check for updates right now.";
-    } finally {
-      if (btn && !silent) { btn.disabled = false; btn.textContent = "Check now"; }
-    }
+    return refreshUpdate(Boolean(silent) ? false : true);
   }
 
   document.getElementById("stReviewIntroBtn")?.addEventListener("click", () => {
@@ -26740,6 +26878,8 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
     document.getElementById(elId)?.addEventListener("change", e => {
       appSettings[key] = e.target.checked;
       persistAppSettings();
+      // The beta switch changes which releases count, so re-ask right away.
+      if (key === "betaUpdates") refreshUpdate(true);
     });
   });
 

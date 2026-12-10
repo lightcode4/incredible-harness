@@ -495,3 +495,22 @@ Two more things fell out of looking at the shots rather than the DOM. The empty 
 `/vendor/*` had the same failure mode with a worse symptom: a missing optional asset threw and became a 500 per request. Missing vendor files now answer 404 with `X-Lightcode-Asset: missing`, so the page renders without KaTeX/Mermaid/ECharts instead of failing. The installer builds still ship the full vendor tree.
 
 Verified end to end: `dist/harness ui` from an empty `/tmp` directory with `LIGHTCODE_RESOURCES_DIR` unset → **200, 1 538 482 bytes**, containing `ece2cf` (proving it is today's UI, not a stale copy); `/vendor/katex.min.css` → 404 rather than 500. Installers rebuilt from the same source; the `.app` engine answers 200 both with its bundled `Resources` and without the env var.
+
+### 26. Updates that come from GitHub Releases
+
+The app had an "Updates" section that only *looked* finished: it compared local commits against `origin/main`, so a packed installer — no `.git` — could never report anything, and the sidebar pill it fed was fed by nothing. Settings had `Check for updates automatically` / `Receive beta updates` toggles that wrote to `localStorage` and did nothing else.
+
+There is now one update path, backed by GitHub Releases:
+
+- `src/agent/version.ts` holds the version (`APP_VERSION`, asserted equal to `package.json` by a unit test), semver parsing/ordering per spec §11, and release-asset classification — `darwin` prefers `.dmg` then `.pkg`, `win32` prefers `setup.exe` then `.msi`/`.exe`/`.zip`, `linux` prefers `.AppImage`/`.deb`/`.rpm`/`.tar.gz`; exact arch first, then `universal`/unlabelled.
+- `src/agent/updater.ts` checks, caches (`~/.lightcode4/update-check.json`, 6 h TTL, `force` bypasses), downloads with a content-length check **and** sha256 verification against the asset `digest`, then either hands `.dmg`/`.pkg`/`.msi`/`.exe` to the system installer or atomically swaps a compiled binary (`<exe>.new` → old `.old` → new in place, rollback on failure, `chmod 755`). A runtime named `node`/`bun` is never replaced — it would eat the user's interpreter.
+- Surfaces: `harness version`, `harness update [--check] [-y]`, `GET /api/update`, `POST /api/update/install`, the existing sidebar `#sbUpdatePill`, and the About tab (version, status, last-checked, release link, install button).
+- `betaUpdates` is now real: `/api/update?beta=1` and `LIGHTCODE_BETA=1` include prereleases, and toggling the setting re-checks immediately.
+
+The interesting bug was the endpoint. `/releases/latest` deliberately **excludes prereleases and answers 404 when every release is one** — exactly this project, which has shipped `v1.0.0-alpha.9` and nothing else. So "new release on GitHub" would have been invisible to the app forever. The check now lists `/releases?per_page=30`, drops drafts, sorts by semver rather than by API order, and includes prereleases when the running build is itself a prerelease (or the beta channel is on). `node src/cli.ts update --check` against the real repo now answers `Up to date: 1.0.0-alpha.9 (latest v1.0.0-alpha.9)`; before, it said `No releases published yet`.
+
+`/api/about` was also lying: it read `package.json` from the *opened workspace*, so the About panel showed `1.0.0 (local)` and overwrote the version the update panel had just written. It reports `APP_VERSION` now, and only attaches commit/branch data when the open workspace *is* this repo.
+
+The landing page (`docs/index.html`) already fetched releases to build its download list; it now also says, in one line, that installed apps pick new releases up by themselves. It renders correctly with releases present (`v1.0.0-alpha.9 · Latest Release`, three macOS assets) and falls back to an "Open GitHub Releases" row when the API returns nothing.
+
+Verification: `tests/unit/updates.ts` (13 cases: version identity, semver ordering, asset picking per platform, cache/force, 404 and 403 handling, prerelease channel, digest mismatch, binary swap, `downloaded-only` for archives) — 13/13 pass. A Playwright probe stubs `/api/update*` and proves the three UI states: real (`You're on the latest version (1.0.0-alpha.9).`), available (`Version v1.1.0 is available … · LightCode4-1.1.0-arm64.dmg`, pill visible, install button shown), and failure (`Update failed — checksum mismatch`). `scripts/ui-audit.mjs` gained an `updates` section (`UPDATE_API_DEAD`, `UPDATE_VERSION_DRIFT`, `UPDATE_NO_STATUS`, `UPDATE_TIMESTAMP_STALE`, `UPDATE_PILL_MISMATCH`, `UPDATE_INSTALL_OFFERED`); the full run is clean across all 14 views.

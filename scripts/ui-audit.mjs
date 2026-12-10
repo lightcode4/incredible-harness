@@ -262,6 +262,46 @@ async function main() {
   }
 
   // ---- Sessions: tabs, drafts, queues, projects, composer -------------------
+  /* Updates: the panel must speak from the API, not from static markup. The
+     interesting failure is silent drift — a version label that says 1.0.0
+     forever, or a pill that appears for a release that does not exist. */
+  if (!only || only === "updates") {
+    const upd = await page.evaluate(async () => {
+      const api = await fetch("/api/update").then((r) => r.json()).catch(() => null);
+      if (window.openAppSettings) window.openAppSettings("about");
+      await new Promise((r) => setTimeout(r, 1400));
+      const txt = (id) => (document.getElementById(id)?.textContent || "").trim();
+      return {
+        api,
+        version: txt("stAboutVersionText"),
+        status: txt("stUpdateStatusText"),
+        lastChecked: txt("stLastCheckedText"),
+        pillVisible: document.getElementById("sbUpdatePill")?.classList.contains("visible") ?? null,
+        installShown: document.getElementById("stInstallUpdateBtn")?.style.display !== "none",
+      };
+    });
+    if (!upd.api) {
+      record("updates", "error", "UPDATE_API_DEAD", "/api/update did not return JSON");
+    } else {
+      if (upd.version !== "Version " + upd.api.current) {
+        record("updates", "warn", "UPDATE_VERSION_DRIFT", `About shows "${upd.version}" but the build reports ${upd.api.current}`);
+      }
+      if (!upd.status) record("updates", "error", "UPDATE_NO_STATUS", "the About tab shows no update status at all");
+      if (/^Last checked: not yet/i.test(upd.lastChecked) && upd.api.checkedAt) {
+        record("updates", "warn", "UPDATE_TIMESTAMP_STALE", `API checked at ${upd.api.checkedAt} but the panel says "${upd.lastChecked}"`);
+      }
+      if (Boolean(upd.api.available) !== Boolean(upd.pillVisible)) {
+        record("updates", "warn", "UPDATE_PILL_MISMATCH", `available=${upd.api.available} but the sidebar pill visible=${upd.pillVisible}`);
+      }
+      if (upd.installShown && !(upd.api.available && upd.api.asset)) {
+        record("updates", "warn", "UPDATE_INSTALL_OFFERED", "Install button is offered with no downloadable asset");
+      }
+    }
+    await page.evaluate(() => document.getElementById("appBgClose")?.click?.());
+    await page.evaluate(() => document.querySelector("#appSettingsBg")?.classList.remove("open"));
+    await page.waitForTimeout(200);
+  }
+
   if (!only || only === "sessions") {
     currentView = "chat";
     await openView("chat");
