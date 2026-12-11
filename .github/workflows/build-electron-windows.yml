@@ -65,5 +65,6 @@ jobs:
         run: |
           $exe = Get-ChildItem desktop\dist\*.exe | Select-Object -First 1
           gh release view "${{ github.ref_name }}" 2>$null
-          if ($LASTEXITCODE -ne 0) { gh release create "${{ github.ref_name }}" --prerelease --title "${{ github.ref_name }}" --notes "Automated build for ${{ github.ref_name }}" --target $env:GITHUB_SHA }
+          if ($LASTEXITCODE -ne 0) { gh release create "${{ github.ref_name }}" --prerelease --title "${{ github.ref_name }}" --notes "Automated build for ${{ github.ref_name }}" }
+          gh release edit "${{ github.ref_name }}" --draft=false --prerelease 2>$null
           gh release upload "${{ github.ref_name }}" "$($exe.FullName)" --clobber

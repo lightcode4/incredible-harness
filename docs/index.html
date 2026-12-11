@@ -503,9 +503,17 @@ bun run chat</pre>
 
     (async () => {
       try {
-        const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=5`);
+        const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`);
         const releases = await res.json();
-        const rel = Array.isArray(releases) ? releases[0] : null;
+        // GitHub's /releases order is not by publish date, so pick the newest
+        // *published* release explicitly (skip drafts) instead of releases[0].
+        const rel = Array.isArray(releases)
+          ? releases
+              .filter(r => r && !r.draft)
+              .sort((a, b) =>
+                new Date(b.published_at || b.created_at) - new Date(a.published_at || a.created_at),
+              )[0]
+          : null;
         if (!rel) throw new Error("No release");
         document.getElementById("releaseBadge").textContent = `${rel.tag_name} · Latest Release`;
         allAssets = (rel.assets || [])

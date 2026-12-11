@@ -54,5 +54,6 @@ jobs:
           $exe = Get-ChildItem release\LightCode4-Setup-*-win-x64.exe | Select-Object -First 1
           $zip = Get-ChildItem release\LightCode4-*-win-x64.zip | Select-Object -First 1
           gh release view "${{ github.ref_name }}" 2>$null
-          if ($LASTEXITCODE -ne 0) { gh release create "${{ github.ref_name }}" --prerelease --title "${{ github.ref_name }}" --notes "Automated build for ${{ github.ref_name }}" --target $env:GITHUB_SHA }
+          if ($LASTEXITCODE -ne 0) { gh release create "${{ github.ref_name }}" --prerelease --title "${{ github.ref_name }}" --notes "Automated build for ${{ github.ref_name }}" }
+          gh release edit "${{ github.ref_name }}" --draft=false --prerelease 2>$null
           gh release upload "${{ github.ref_name }}" "$($exe.FullName)" "$($zip.FullName)" --clobber
