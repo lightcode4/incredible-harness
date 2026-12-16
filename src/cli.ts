@@ -39,6 +39,7 @@ import {
   createPlanCanvasTools,
   createRepomixTools,
   createRichMediaTools,
+  createVoiceTools,
   createShowYourWorkTools,
   createSkillTools,
   createSkillRouterTools,
@@ -629,6 +630,7 @@ async function runChat(flags: CliFlags): Promise<void> {
     .registerAll(createSkillTools())
     .registerAll(createClaudeAppTools())
     .registerAll(createRichMediaTools())
+    .registerAll(createVoiceTools())
     .registerAll(createRepomixTools())
     .registerAll(createFfmpegTools())
     .registerAll(createShowYourWorkTools())

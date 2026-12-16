@@ -3,6 +3,16 @@ import type { LLMProvider, ProviderRequest } from "../src/agent/types.ts";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { McpStdioClient, McpHttpClient, createMcpClient } from "../src/agent/mcp.ts";
+import {
+  createVoiceTools,
+  resolveTtsBackend,
+  resolveSttBackend,
+  sanitizeTtsText,
+  estimateSpeechDurationSec,
+  buildOpenAiSpeechBody,
+  buildOsTtsCommand,
+  ttsOutputExt,
+} from "../src/agent/voice.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
 import { fitPromptSections } from "../src/agent/prompt-budget.ts";
@@ -462,6 +472,70 @@ export async function runAllTests(filter?: string): Promise<number> {
         );
         expect(res.isError).toBeTruthy();
         expect(/Unsupported language|Invalid arguments/.test(res.content)).toBe(true);
+      });
+    });
+
+    test("voice backends resolve from keys and platform; TTS commands build per OS", () => {
+      // Provider wins when a key is present; otherwise the OS synthesizer is chosen.
+      expect(resolveTtsBackend({ openaiKey: "sk-x" })).toBe("openai");
+      expect(resolveTtsBackend({}, "darwin")).toBe("macos");
+      expect(resolveTtsBackend({}, "win32")).toBe("windows");
+      expect(resolveTtsBackend({}, "linux")).toBe("linux");
+      expect(resolveTtsBackend({}, "freebsd")).toBe("none");
+
+      expect(resolveSttBackend({ openaiKey: "k" })).toBe("openai");
+      expect(resolveSttBackend({ groqKey: "k" })).toBe("groq");
+      expect(resolveSttBackend({})).toBe("local");
+
+      expect(ttsOutputExt("openai")).toBe("mp3");
+      expect(ttsOutputExt("macos")).toBe("aiff");
+      expect(ttsOutputExt("linux")).toBe("wav");
+
+      expect(sanitizeTtsText("# Hi `code` **bold**\n```js\nx\n```")).not.toContain("```");
+      expect(estimateSpeechDurationSec("one two three four five", 175)).toBeGreaterThan(0);
+
+      const body = buildOpenAiSpeechBody("hello", { voice: "nova" });
+      expect(body.input).toBe("hello");
+      expect(body.voice).toBe("nova");
+      expect(body.model).toBe("tts-1");
+
+      const mac = buildOsTtsCommand("macos", { text: "hi", outPath: "/tmp/a.aiff", voice: "Samantha" });
+      expect(mac.bin).toBe("say");
+      expect(mac.argv).toContain("/tmp/a.aiff");
+      expect(mac.argv).toContain("hi");
+
+      const win = buildOsTtsCommand("windows", { text: "hi", outPath: "C:\\a.wav" });
+      expect(win.bin).toBe("powershell.exe");
+      expect(win.argv.join(" ")).toContain("SetOutputToWaveFile");
+
+      const lin = buildOsTtsCommand("linux", { text: "hi", outPath: "/tmp/a.wav" });
+      expect(lin.bin).toBe("espeak-ng");
+      expect(lin.argv).toContain("-w");
+    });
+
+    test("voice_status + text_to_speech degrade gracefully and synthesize when a backend exists", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const reg = new ToolRegistry().registerAll(createVoiceTools());
+        const ctx = { workspaceDir: dir, sessionId: "v1", depth: 0, emit: () => {} };
+
+        const status = await reg.execute("voice_status", {}, ctx);
+        expect(status.isError).toBeFalsy();
+        expect(status.content).toContain("TTS=");
+
+        const miss = await reg.execute("transcribe_speech", { path: "nope.wav" }, ctx);
+        expect(miss.isError).toBeTruthy();
+
+        // Synthesis either writes a non-empty file (macOS say / Windows SAPI) or,
+        // where no OS synthesizer is installed (bare Linux CI), fails cleanly — never throws.
+        const tts = await reg.execute("text_to_speech", { text: "Hello from the harness." }, ctx);
+        if (!tts.isError) {
+          expect((tts.metadata as any)?.bytes).toBeGreaterThan(0);
+          const rel = (tts.metadata as any)?.path as string;
+          const buf = await readFile(`${dir}/${rel}`);
+          expect(buf.byteLength).toBeGreaterThan(0);
+        } else {
+          expect(tts.content.toLowerCase()).toContain("speech");
+        }
       });
     });
 

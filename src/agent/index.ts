@@ -478,6 +478,23 @@ export {
   type InterpreterLanguage,
 } from "./tools/code-interpreter.ts";
 export {
+  createVoiceTools,
+  textToSpeechTool,
+  transcribeSpeechTool,
+  voiceStatusTool,
+  synthesizeSpeech,
+  resolveTtsBackend,
+  resolveSttBackend,
+  buildOsTtsCommand,
+  buildOpenAiSpeechBody,
+  sanitizeTtsText,
+  estimateSpeechDurationSec,
+  ttsOutputExt,
+  type TtsBackend,
+  type VoiceKeys,
+  type SynthesisResult,
+} from "./voice.ts";
+export {
   readPdfTool,
   extractPdfPages,
   parsePageRange,
