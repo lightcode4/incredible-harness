@@ -469,6 +469,16 @@ export {
   type LmStudioClientOptions,
   type CreateLmStudioToolsOptions,
 } from "./lmstudio.ts";
+export {
+  createLmStudioCliTools,
+  LmStudioCli,
+  type CliResult,
+  type CliRunner,
+  type LmStudioCliOptions,
+  type LmStudioCliLoadOptions,
+  type LmStudioServerStartOptions,
+  type CreateLmStudioCliToolsOptions,
+} from "./lmstudio-cli.ts";
 export { ToolRegistry, validateArgs } from "./tools/registry.ts";
 export { estimateTextTokens, estimateJsonTokens, trimTextToTokens } from "./tokenizer.ts";
 export { fitPromptSections, type PromptSection } from "./prompt-budget.ts";

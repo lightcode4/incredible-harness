@@ -45,6 +45,7 @@ import {
 } from "../src/agent/unattended-guardrail.ts";
 import { writePortableSessionBundle } from "../src/agent/platform-wave2.ts";
 import { LmStudioClient, createLmStudioTools } from "../src/agent/lmstudio.ts";
+import { LmStudioCli, createLmStudioCliTools } from "../src/agent/lmstudio-cli.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
 import { fitPromptSections } from "../src/agent/prompt-budget.ts";
@@ -1075,6 +1076,61 @@ export async function runAllTests(filter?: string): Promise<number> {
       const st = await reg.execute("lmstudio_download_status", { jobId: "job_abc123" }, ctx);
       expect(st.content).toContain("completed");
       expect(st.content).toContain("100.0%");
+    });
+
+    test("LM Studio CLI bridge: builds correct lms args, headless control, clean error when absent", async () => {
+      const calls: string[][] = [];
+      const runner = async (_bin: string, args: string[]) => {
+        calls.push(args);
+        if (args[0] === "version") return { code: 0, stdout: "0.0.47", stderr: "" };
+        if (args[0] === "server" && args[1] === "start") return { code: 0, stdout: "Server started", stderr: "" };
+        if (args[0] === "daemon") return { code: 0, stdout: '{"status":"running","pid":1}', stderr: "" };
+        return { code: 0, stdout: "ok", stderr: "" };
+      };
+      const cli = new LmStudioCli({ runner });
+      const reg = new ToolRegistry().registerAll(createLmStudioCliTools({ cli }));
+      const ctx = { workspaceDir: process.cwd(), sessionId: "lms-cli", depth: 0, emit: () => {} } as never;
+
+      // load passes the CLI-only knobs REST can't take.
+      const loadOut = await reg.execute(
+        "lmstudio_load_cli",
+        { model: "openai/gpt-oss-20b", gpu: "max", identifier: "mine", contextLength: 8192, ttl: 3600 },
+        ctx,
+      );
+      expect(loadOut.isError).toBeFalsy();
+      const loadArgs = calls.find((a) => a[0] === "load") as string[];
+      expect(loadArgs[1]).toBe("openai/gpt-oss-20b");
+      expect(loadArgs[loadArgs.indexOf("--gpu") + 1]).toBe("max");
+      expect(loadArgs.includes("--identifier")).toBe(true);
+      expect(loadArgs[loadArgs.indexOf("--ttl") + 1]).toBe("3600");
+      expect(loadArgs[loadArgs.indexOf("--context-length") + 1]).toBe("8192");
+
+      // unload --all (REST can't do this in one call).
+      const unloadOut = await reg.execute("lmstudio_unload_cli", { all: true }, ctx);
+      expect(unloadOut.isError).toBeFalsy();
+      expect((calls.find((a) => a[0] === "unload") as string[]).includes("--all")).toBe(true);
+
+      // server start with port/cors/bind.
+      const srvOut = await reg.execute(
+        "lmstudio_server",
+        { action: "start", port: 4567, cors: true, bind: "0.0.0.0" },
+        ctx,
+      );
+      expect(srvOut.isError).toBeFalsy();
+      const srvArgs = calls.find((a) => a[0] === "server" && a[1] === "start") as string[];
+      expect(srvArgs[srvArgs.indexOf("--port") + 1]).toBe("4567");
+      expect(srvArgs.includes("--cors")).toBe(true);
+      expect(srvArgs[srvArgs.indexOf("--bind") + 1]).toBe("0.0.0.0");
+
+      const dOut = await reg.execute("lmstudio_server", { action: "daemon-up" }, ctx);
+      expect(dOut.content).toContain("running");
+
+      // Absent binary (exit 127) → clean isError, never a throw.
+      const absent = new LmStudioCli({ runner: async () => ({ code: 127, stdout: "", stderr: "not found" }) });
+      const absentReg = new ToolRegistry().registerAll(createLmStudioCliTools({ cli: absent }));
+      const absentOut = await absentReg.execute("lmstudio_load_cli", { model: "x" }, ctx);
+      expect(absentOut.isError).toBe(true);
+      expect(absentOut.content).toContain("not available");
     });
 
     test("enforces tool execution timeout", async () => {
