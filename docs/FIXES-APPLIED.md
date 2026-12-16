@@ -584,3 +584,19 @@ Two defects surfaced while building it, both worth recording:
 - `SessionStore.init(sessionId, meta)` writes its meta into the jsonl header, but `list()` reads `_meta.json`. A title passed to `init` is therefore invisible to the rail. No production caller passes one (only `forwardedFrom`), so the header parameter is documented as non-authoritative rather than changed; the new test pins the behaviour instead of pretending otherwise.
 
 Verification: `tests/unit/session-meta.ts` — dismissal keeps the transcript and clears on restore, and dismissing one chat leaves its neighbours (`270 passed / 0 failed`). `scripts/ui-audit.mjs` gained a `rail` section (`PROJ_ROW_NO_TOOLTIP`, `PROJ_KID_NO_TOOLTIP`, `PROJ_KID_TALLER`, `PROJ_KID_TOO_SMALL`, `PROJ_INDENT_DEEP`, `PROJ_ROOT_UNMARKED`) and `seedWorkspace()` now writes two projects and four sessions, so the check runs against a tree that actually has the nesting. Full sweep: 10 views, 0 errors, 0 warnings, rail reports `2 project(s), 3 nested session row(s)`. Browser probe confirms nesting, tooltip line counts, expand/collapse, dismissal and restore; `tsc` clean.
+
+### 31. The landing page and the updater now pick the same file
+
+Two classifiers decided which download you get: `classifyAsset`/`pickAsset` in `src/agent/version.ts`, used by the in-app updater, and a private copy inside `docs/index.html`, used by the download cards and the hero button. A copy in a static page has no way to notice when the original changes, and it had already drifted:
+
+- Any `.dmg` was labelled "macOS (Apple Silicon)" regardless of the arch in its filename.
+- The hero button took `allAssets.find(x => x.meta.os === userOS)` — the *first* asset for your OS in GitHub's return order. For Linux that is usually the `.deb`, while the updater prefers the AppImage. Two different files, one "download" button.
+- `.pacman` and `-x64.tar.gz` were offered by the page but classified `unknown` by the updater, so they were downloadable but never installable through the app.
+
+`docs/release-pick.js` now holds the classification and the preference walk once, as a plain browser script (`window.LCReleasePick`) because the page has no build step. `docs/index.html` delegates to it, and the hero button calls `LCReleasePick.pick(...)` with the same order the updater uses: darwin `.dmg` > `.pkg`, win32 setup `.exe` > `.msi` > `.exe` > `.zip`, linux `.AppImage` > `.deb` > `.rpm` > `.pacman` > `.tar.gz` > `.zip`.
+
+The app side moved to meet it: `.pacman` is a Linux installer, and a `.tar.gz` whose only platform token is the arch (`…-x64.tar.gz`) is Linux, while `…-win-x64.zip` still classifies as Windows from its name token. Card copy is label-only now — extension and architecture are read off the filename by the same functions the updater uses, so a card cannot claim arm64 for an x64 build.
+
+Keeping them equal is a test, not a habit. `tests/unit/landing.ts` evaluates `docs/release-pick.js` for real (via `new Function("window", src)`), then requires platform, arch and kind to match `classifyAsset` for all thirteen names the release workflow can produce, requires `pick()` to return the same file as `pickAsset()` for five platform/arch combinations, and pins the specific regression — a Linux visitor must be offered the AppImage even when the `.deb` is listed first.
+
+Verification: `275 passed / 0 failed`, `tsc` clean. A browser probe stubs the GitHub API with a release whose assets are deliberately in the wrong order and loads the page as macOS, Linux and Windows user agents: each hero button points at the right file, the cards render, no console errors.

@@ -445,30 +445,36 @@ bun run chat</pre>
     MIT License
   </footer>
 
+  <script src="release-pick.js"></script>
   <script>
     const REPO = "lightcode4/incredible-harness";
     const FALLBACK_URL = `https://github.com/${REPO}/releases`;
     let allAssets = [];
     let currentFilter = "all";
 
+    const OS_TAB = { darwin: "mac", win32: "win", linux: "linux" };
+
     function detectOS() {
       const ua = navigator.userAgent.toLowerCase();
-      if (ua.includes("mac")) return "mac";
-      if (ua.includes("win")) return "win";
+      if (ua.includes("mac")) return "darwin";
+      if (ua.includes("win")) return "win32";
       if (ua.includes("linux")) return "linux";
-      return "all";
+      return "unknown";
     }
 
+    /* Delegates to release-pick.js, the mirror of src/agent/version.ts that the
+       updater uses — the same file, chosen the same way a test asserts. */
     function classifyAsset(a) {
-      const n = a.name.toLowerCase();
-      if (n.endsWith(".dmg")) return { os: "mac", label: "macOS (Apple Silicon)", sub: ".dmg · arm64" };
-      if (n.endsWith(".exe")) return { os: "win", label: "Windows 10 / 11", sub: ".exe · x64 NSIS Installer" };
-      if (n.endsWith(".appimage")) return { os: "linux", label: "Linux Universal", sub: ".AppImage · x86_64" };
-      if (n.endsWith(".deb")) return { os: "linux", label: "Debian / Ubuntu / Kali / Mint", sub: ".deb · amd64" };
-      if (n.endsWith(".rpm")) return { os: "linux", label: "Fedora / RHEL / Rocky / openSUSE", sub: ".rpm · x86_64" };
-      if (n.endsWith(".pacman")) return { os: "linux", label: "Arch / Manjaro / EndeavourOS", sub: ".pacman · x64" };
-      if (n.endsWith(".tar.gz")) return { os: "linux", label: "Linux Portable (Gentoo / NixOS / Alpine)", sub: ".tar.gz · x64" };
-      return null;
+      const platform = LCReleasePick.platformOf(a.name);
+      if (platform === "unknown") return null;
+      const copy = LCReleasePick.copyFor(a.name);
+      if (!copy) return null;
+      const arch = LCReleasePick.archOf(a.name);
+      return {
+        os: OS_TAB[platform],
+        label: copy.label,
+        sub: copy.ext + (arch === "unknown" ? "" : " · " + arch),
+      };
     }
 
     function fmtMB(bytes) {
@@ -521,7 +527,9 @@ bun run chat</pre>
           .filter(x => x.meta);
 
         const userOS = detectOS();
-        const match = allAssets.find(x => x.meta.os === userOS);
+        const arch = /arm64|aarch64/.test(navigator.userAgent.toLowerCase()) || /arm/i.test(navigator.platform || "") ? "arm64" : "x64";
+        const chosen = userOS === "unknown" ? null : LCReleasePick.pick((rel.assets || []).map(a => a.name), userOS, arch);
+        const match = chosen ? allAssets.find(x => x.name === chosen.name) : null;
         const heroBtn = document.getElementById("heroPrimaryDl");
         const navBtn = document.getElementById("navDlBtn");
         if (match) {

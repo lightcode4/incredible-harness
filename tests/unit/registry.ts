@@ -4,6 +4,7 @@ import { register as registerTeamHardening } from "./team.ts";
 import { register as registerUpdates } from "./updates.ts";
 import { register as registerProviderErrors } from "./provider-errors.ts";
 import { register as registerSessionMeta } from "./session-meta.ts";
+import { register as registerLanding } from "./landing.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -21,4 +22,5 @@ export function registerUnitSuites(th: TestHarness): void {
   registerUpdates(th);
   registerProviderErrors(th);
   registerSessionMeta(th);
+  registerLanding(th);
 }
