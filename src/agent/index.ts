@@ -436,6 +436,17 @@ export {
   type McpClient,
   type McpServerConfig,
 } from "./mcp.ts";
+export {
+  McpEventBus,
+  McpSubscriptionManager,
+  McpEventCenter,
+  createMcpSubscriptionTools,
+  isMcpNotification,
+  type McpNotification,
+  type McpNotificationHandler,
+  type McpEventRecord,
+  type SubscribableClient,
+} from "./mcp-events.ts";
 export { ToolRegistry, validateArgs } from "./tools/registry.ts";
 export { estimateTextTokens, estimateJsonTokens, trimTextToTokens } from "./tokenizer.ts";
 export { fitPromptSections, type PromptSection } from "./prompt-budget.ts";

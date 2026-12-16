@@ -18,6 +18,9 @@ import {
   LocalProviders,
   createMcpClient,
   type McpClient,
+  McpEventCenter,
+  McpSubscriptionManager,
+  createMcpSubscriptionTools,
   MemoryStore,
   MockProvider,
   OpenAIProvider,
@@ -278,6 +281,7 @@ async function attachMcpServers(
   config: HarnessConfig,
 ): Promise<McpClient[]> {
   const clients: McpClient[] = [];
+  const eventCenter = new McpEventCenter();
   for (const srv of config.mcpServers ?? []) {
     if (srv.enabled === false) continue;
     try {
@@ -285,12 +289,18 @@ async function attachMcpServers(
       await client.connect();
       const mcpTools = await client.loadTools();
       tools.registerAll(mcpTools);
+      // Route this server's pushed notifications (resource updates, tool-list
+      // changes, logs) into the shared event center so they are observable.
+      eventCenter.register(srv.name, new McpSubscriptionManager(client));
       clients.push(client);
     } catch (err) {
       console.error(
         `[mcp] Failed to connect "${srv.name}": ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+  if (eventCenter.servers().length > 0) {
+    tools.registerAll(createMcpSubscriptionTools(eventCenter));
   }
   return clients;
 }

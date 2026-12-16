@@ -28,6 +28,14 @@ import {
   normalizeTag,
   buildExploreIndex,
 } from "../src/agent/organize.ts";
+import {
+  McpEventBus,
+  McpSubscriptionManager,
+  McpEventCenter,
+  createMcpSubscriptionTools,
+  isMcpNotification,
+  type McpNotification,
+} from "../src/agent/mcp-events.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
 import { fitPromptSections } from "../src/agent/prompt-budget.ts";
@@ -676,6 +684,89 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(explore.isError).toBeFalsy();
         expect(explore.content).toContain("no shared artifacts");
       });
+    });
+
+    test("mcp-events: notification predicate + bus fan-out, wildcard, and error isolation", () => {
+      expect(isMcpNotification({ jsonrpc: "2.0", method: "notifications/message", params: {} })).toBe(true);
+      expect(isMcpNotification({ jsonrpc: "2.0", id: 1, method: "tools/call" })).toBe(false); // has id => response
+      expect(isMcpNotification({ jsonrpc: "2.0", id: 2, result: {} })).toBe(false);
+      expect(isMcpNotification(null)).toBe(false);
+
+      const bus = new McpEventBus();
+      const seen: string[] = [];
+      bus.on("notifications/resources/updated", () => seen.push("specific"));
+      bus.on("*", () => seen.push("wild"));
+      bus.on("notifications/resources/updated", () => {
+        throw new Error("bad subscriber");
+      });
+      const n: McpNotification = { jsonrpc: "2.0", method: "notifications/resources/updated", params: { uri: "file://x" } };
+      const invoked = bus.emit(n);
+      expect(invoked).toBe(2); // specific + wildcard counted; throwing one not counted but did not break others
+      expect(seen.sort()).toEqual(["specific", "wild"]);
+      expect(bus.lastSeen("notifications/resources/updated")?.params?.uri).toBe("file://x");
+    });
+
+    test("mcp-events: subscription manager tracks resources and bridges a client's feed", async () => {
+      const requests: Array<{ method: string; params: any }> = [];
+      let feed: ((n: McpNotification) => void) | undefined;
+      const fakeClient = {
+        request: async (method: string, params: any = {}) => {
+          requests.push({ method, params });
+          return {};
+        },
+        onNotification: (h: (n: McpNotification) => void) => {
+          feed = h;
+        },
+      };
+      const mgr = new McpSubscriptionManager(fakeClient);
+      const updated: string[] = [];
+      mgr.onResourceUpdated((uri) => updated.push(uri));
+
+      await mgr.subscribeResource("file://doc.md");
+      expect(mgr.subscribedResources()).toEqual(["file://doc.md"]);
+      expect(requests[0]).toEqual({ method: "resources/subscribe", params: { uri: "file://doc.md" } });
+
+      // Server pushes an update through the bridged feed.
+      feed?.({ jsonrpc: "2.0", method: "notifications/resources/updated", params: { uri: "file://doc.md" } });
+      expect(updated).toEqual(["file://doc.md"]);
+
+      await mgr.unsubscribeResource("file://doc.md");
+      expect(mgr.subscribedResources()).toEqual([]);
+    });
+
+    test("mcp-events: event center aggregates and powers inspection/subscribe tools", async () => {
+      let clock = 1000;
+      const center = new McpEventCenter(100, () => clock);
+      const requests: Array<{ method: string; params: any }> = [];
+      let feed: ((n: McpNotification) => void) | undefined;
+      const fakeClient = {
+        request: async (method: string, params: any = {}) => {
+          requests.push({ method, params });
+          return {};
+        },
+        onNotification: (h: (n: McpNotification) => void) => {
+          feed = h;
+        },
+      };
+      center.register("files", new McpSubscriptionManager(fakeClient));
+      expect(center.servers()).toEqual(["files"]);
+
+      clock = 2000;
+      feed?.({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+      expect(center.recent()[0]).toEqual({ server: "files", method: "notifications/tools/list_changed", params: undefined, at: 2000 });
+
+      const reg = new ToolRegistry().registerAll(createMcpSubscriptionTools(center));
+      const ctx = { workspaceDir: "/tmp", sessionId: "m1", depth: 0, emit: () => {} };
+
+      const sub = await reg.execute("mcp_subscribe", { server: "files", uri: "file://a" }, ctx);
+      expect(sub.isError).toBeFalsy();
+      expect(requests.some((r) => r.method === "resources/subscribe")).toBe(true);
+
+      const bad = await reg.execute("mcp_subscribe", { server: "nope", uri: "file://a" }, ctx);
+      expect(bad.isError).toBe(true); // unknown server rejected
+
+      const events = await reg.execute("mcp_events", {}, ctx);
+      expect((events.metadata as any)?.subscriptions.files).toContain("file://a");
     });
 
     test("enforces tool execution timeout", async () => {
