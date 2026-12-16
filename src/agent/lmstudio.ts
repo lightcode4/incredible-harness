@@ -54,11 +54,47 @@ export interface LmStudioLoadResult {
   loadConfig?: Record<string, unknown>;
 }
 
+/** A model-download job as reported by /api/v1/models/download[/status]. */
+export interface LmStudioDownloadJob {
+  jobId?: string;
+  status: "downloading" | "paused" | "completed" | "failed" | "already_downloaded" | string;
+  totalSizeBytes?: number;
+  downloadedBytes?: number;
+  bytesPerSecond?: number;
+  startedAt?: string;
+  completedAt?: string;
+  estimatedCompletion?: string;
+}
+
 export interface LmStudioClientOptions {
   baseUrl?: string;
   apiToken?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+}
+
+interface RawDownloadJob {
+  job_id?: string;
+  status?: string;
+  total_size_bytes?: number;
+  downloaded_bytes?: number;
+  bytes_per_second?: number;
+  started_at?: string;
+  completed_at?: string;
+  estimated_completion?: string;
+}
+
+function normalizeDownloadJob(r: RawDownloadJob): LmStudioDownloadJob {
+  return {
+    jobId: r.job_id,
+    status: r.status ?? "unknown",
+    totalSizeBytes: r.total_size_bytes,
+    downloadedBytes: r.downloaded_bytes,
+    bytesPerSecond: r.bytes_per_second,
+    startedAt: r.started_at,
+    completedAt: r.completed_at,
+    estimatedCompletion: r.estimated_completion,
+  };
 }
 
 /** Normalize any LM Studio URL (bare, /v1, /api/v1, trailing slash) to its origin. */
@@ -184,6 +220,35 @@ export class LmStudioClient {
     });
     return { instanceId: r.instance_id ?? instanceId };
   }
+
+  /** Start a model download. `model` is a catalog id or an exact Hugging Face URL. */
+  async downloadModel(model: string, quantization?: string): Promise<LmStudioDownloadJob> {
+    const body: Record<string, unknown> = { model };
+    if (quantization) body.quantization = quantization;
+    const r = await this.request<RawDownloadJob>("POST", "/api/v1/models/download", body);
+    return normalizeDownloadJob(r);
+  }
+
+  /** Poll a download job's progress by its id (path parameter). */
+  async downloadStatus(jobId: string): Promise<LmStudioDownloadJob> {
+    const r = await this.request<RawDownloadJob>(
+      "GET",
+      `/api/v1/models/download/status/${encodeURIComponent(jobId)}`,
+    );
+    return normalizeDownloadJob(r);
+  }
+}
+
+function formatBytes(n: number | undefined): string {
+  if (n === undefined) return "?";
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let v = n;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
 function unreachable(client: LmStudioClient, err: unknown): string {
@@ -309,5 +374,66 @@ export function createLmStudioTools(opts: CreateLmStudioToolsOptions = {}): Tool
     },
   };
 
-  return [modelsTool, loadTool, unloadTool] as ToolDefinition[];
+  const downloadTool: ToolDefinition<{ model: string; quantization?: string }> = {
+    name: "lmstudio_download",
+    description:
+      "Start downloading a model into the local LM Studio instance (POST /api/v1/models/download). `model` is a catalog id (e.g. ibm/granite-4-micro) or an exact Hugging Face URL. Returns a job id; poll it with lmstudio_download_status. `quantization` (e.g. Q4_K_M) applies only to Hugging Face URLs.",
+    category: "models",
+    dangerous: true,
+    parameters: {
+      type: "object",
+      properties: {
+        model: { type: "string", description: "Catalog id or exact Hugging Face model URL" },
+        quantization: { type: "string", description: "Quantization name (Hugging Face URLs only), e.g. Q4_K_M" },
+      },
+      required: ["model"],
+    },
+    async execute(args): Promise<ToolOutput> {
+      const client = getClient();
+      try {
+        const job = await client.downloadModel(args.model, args.quantization);
+        if (job.status === "already_downloaded") {
+          return { content: `${args.model} is already downloaded.`, metadata: { ...job } };
+        }
+        const size = job.totalSizeBytes !== undefined ? ` (${formatBytes(job.totalSizeBytes)})` : "";
+        const poll = job.jobId ? ` Poll lmstudio_download_status with jobId "${job.jobId}".` : "";
+        return {
+          content: `Started download of ${args.model}${size} — status: ${job.status}.${poll}`,
+          metadata: { ...job },
+        };
+      } catch (err) {
+        return { content: unreachable(client, err), isError: true };
+      }
+    },
+  };
+
+  const downloadStatusTool: ToolDefinition<{ jobId: string }> = {
+    name: "lmstudio_download_status",
+    description:
+      "Check the progress of an in-flight LM Studio model download by its job id (GET /api/v1/models/download/status/:jobId).",
+    category: "models",
+    readOnly: true,
+    parameters: {
+      type: "object",
+      properties: { jobId: { type: "string", description: "The download job id from lmstudio_download" } },
+      required: ["jobId"],
+    },
+    async execute(args): Promise<ToolOutput> {
+      const client = getClient();
+      try {
+        const job = await client.downloadStatus(args.jobId);
+        let progress = "";
+        if (job.downloadedBytes !== undefined && job.totalSizeBytes) {
+          const pct = ((job.downloadedBytes / job.totalSizeBytes) * 100).toFixed(1);
+          const rate = job.bytesPerSecond !== undefined ? ` @ ${formatBytes(job.bytesPerSecond)}/s` : "";
+          progress = ` — ${formatBytes(job.downloadedBytes)}/${formatBytes(job.totalSizeBytes)} (${pct}%)${rate}`;
+        }
+        return { content: `Download ${args.jobId}: ${job.status}${progress}.`, metadata: { ...job } };
+      } catch (err) {
+        return { content: unreachable(client, err), isError: true };
+      }
+    },
+  };
+
+  return [modelsTool, loadTool, unloadTool, downloadTool, downloadStatusTool] as ToolDefinition[];
 }

@@ -564,3 +564,23 @@ The concrete case: preset `free-models` carries a server-side tool that `chat-co
 Verification: `tsc` clean; full suite **266 passed / 0 failed**, including a new `Fallback chain` case asserting the retry/stop split (server tool, retired model, auth, quota, rate limit → retry; 5xx and malformed-body 400 → stop).
 
 Note this does not repair the remote preset. Removing `openrouter:shell` from `free-models` on openrouter.ai is still the user-side fix; the code now routes around it instead of stopping.
+
+### 30. The projects rail says which folder a chat belongs to
+
+The sidebar listed projects as flat rows with a session count, and listed sessions in a separate section filtered by whichever project was selected. Two lists, one relationship: nothing on screen said that `Code Fix` resolves its paths against `incredible-harness-lightcode4` and `Camera pipeline notes` against `gidicam-main`.
+
+Each project row now carries its own sessions on a hairline indent:
+
+- Up to two recent sessions sit under the folder, with `+N more` expanding the rest. They are the same rows the rail uses — opening one opens the tab.
+- The active project is marked `root` in mono type behind a 1.5px accent bar. That word is the contract: paths typed into the composer resolve against that folder.
+- The row's tooltip lists the sessions it contains, so a name truncated to `incredible-harness-lightco…` is still recoverable on hover. Nested rows carry the full title as a tooltip for the same reason.
+- `#projectsList` grew from a fixed 110px to `min(38vh, 240px)`; it now holds a tree, so its height has to follow the window.
+
+**Remove from recents.** The `×` on a nested row (and a matching context-menu item) sets `meta.dismissed`, a new flag on `SessionSummary` / `SessionMetaRecord`. Nothing is deleted: the transcript stays on disk, stays in full-text search, and the open tab keeps its title bar. Hidden sessions are counted in one muted line at the foot of the rail — `2 hidden from recents · Restore` — so the action is reversible without a settings panel. Opening a dismissed chat does not resurrect its row; the flag is explicit.
+
+Two defects surfaced while building it, both worth recording:
+
+- `.sb-thread span { flex: 1 }` outranks a bare `.proj-count` selector, so the session count and the `root` tag grew to fill the row and the project name collapsed to `incredibl…` with a kilometre of empty space after it. Qualified as `.proj-row .proj-count` / `.proj-row .proj-root-tag`.
+- `SessionStore.init(sessionId, meta)` writes its meta into the jsonl header, but `list()` reads `_meta.json`. A title passed to `init` is therefore invisible to the rail. No production caller passes one (only `forwardedFrom`), so the header parameter is documented as non-authoritative rather than changed; the new test pins the behaviour instead of pretending otherwise.
+
+Verification: `tests/unit/session-meta.ts` — dismissal keeps the transcript and clears on restore, and dismissing one chat leaves its neighbours (`270 passed / 0 failed`). `scripts/ui-audit.mjs` gained a `rail` section (`PROJ_ROW_NO_TOOLTIP`, `PROJ_KID_NO_TOOLTIP`, `PROJ_KID_TALLER`, `PROJ_KID_TOO_SMALL`, `PROJ_INDENT_DEEP`, `PROJ_ROOT_UNMARKED`) and `seedWorkspace()` now writes two projects and four sessions, so the check runs against a tree that actually has the nesting. Full sweep: 10 views, 0 errors, 0 warnings, rail reports `2 project(s), 3 nested session row(s)`. Browser probe confirms nesting, tooltip line counts, expand/collapse, dismissal and restore; `tsc` clean.

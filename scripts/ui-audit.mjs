@@ -65,6 +65,51 @@ async function seedWorkspace() {
     "utf8",
   );
   await writeFile(path.join(dir, "notes.txt"), "alpha\nbeta\n", "utf8");
+
+  /* A project with sessions under it, so the rail is audited on a shape that
+     actually has the nesting it claims to support rather than on an empty list. */
+  const harnessDir = path.join(dir, ".harness");
+  const sessDir = path.join(harnessDir, "sessions");
+  await mkdir(sessDir, { recursive: true });
+  const now = Date.now();
+  const projects = [
+    {
+      id: "proj_audit_core",
+      name: "incredible-harness-lightcode4-rail-audit",
+      description: "",
+      instructions: "",
+      referenceFiles: [],
+      sessionIds: ["audit-s1", "audit-s2", "audit-s3"],
+      createdAt: now - 3000,
+      updatedAt: now - 1000,
+    },
+    {
+      id: "proj_audit_other",
+      name: "KestremDM",
+      description: "",
+      instructions: "",
+      referenceFiles: [],
+      sessionIds: ["audit-s4"],
+      createdAt: now - 4000,
+      updatedAt: now - 2000,
+    },
+  ];
+  await writeFile(path.join(harnessDir, "projects.json"), JSON.stringify(projects, null, 2) + "\n", "utf8");
+  const meta = {};
+  const seedSession = async (id, title, projectId, age) => {
+    meta[id] = { title, projectId, mode: "code" };
+    const lines = [
+      { type: "meta", timestamp: now - age, sessionId: id, meta: { title, projectId, mode: "code" } },
+      { type: "message", timestamp: now - age, sessionId: id, message: { role: "user", content: title } },
+      { type: "message", timestamp: now - age, sessionId: id, message: { role: "assistant", content: "ok" } },
+    ];
+    await writeFile(path.join(sessDir, `${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n", "utf8");
+  };
+  await seedSession("audit-s1", "Stream timing repro", "proj_audit_core", 5000);
+  await seedSession("audit-s2", "Camera pipeline notes", "proj_audit_core", 4000);
+  await seedSession("audit-s3", "Internet Download Manager Differences and gaps", "proj_audit_core", 3000);
+  await seedSession("audit-s4", "How to use live features", "proj_audit_other", 2000);
+  await writeFile(path.join(sessDir, "_meta.json"), JSON.stringify(meta, null, 2) + "\n", "utf8");
   return dir;
 }
 
@@ -298,6 +343,63 @@ async function main() {
     }
     if (tb.barHeight > 48) {
       record("tabbar", "warn", "TABBAR_TOO_TALL", `the tab bar is ${tb.barHeight}px; 44px is the ceiling`);
+    }
+  }
+
+  /* Projects rail: each project row carries its recent sessions on an indent,
+     and the indent is a claim — these sessions resolve paths against that
+     folder. Cheap to render, easy to drift: a truncated name with no tooltip, a
+     nested row as tall as its parent, an indent that means nothing. */
+  if (!only || only === "rail") {
+    const rail = await page.evaluate(() => {
+      const row = document.querySelector("#projectsList .proj-row");
+      const kids = [...document.querySelectorAll("#projectsList .proj-kid")];
+      const kid = kids[0] || null;
+      const rootRow = document.querySelector("#projectsList .proj-row.is-root");
+      const counted = [...document.querySelectorAll("#projectsList .proj-count")]
+        .map((el) => el.textContent.trim());
+      return {
+        projects: document.querySelectorAll("#projectsList .proj-row").length,
+        kidsRows: kids.length,
+        rowTitle: row ? (row.getAttribute("title") || "").trim() : null,
+        kidTitle: kid ? (kid.getAttribute("title") || "").trim() : null,
+        kidHeight: kid ? Math.round(kid.getBoundingClientRect().height) : 0,
+        kidFont: kid ? parseFloat(getComputedStyle(kid).fontSize) : 0,
+        rowHeight: row ? Math.round(row.getBoundingClientRect().height) : 0,
+        indent: kid
+          ? Math.round(
+              parseFloat(getComputedStyle(kid.parentElement).marginLeft) +
+                parseFloat(getComputedStyle(kid.parentElement).paddingLeft),
+            )
+          : 0,
+        hasRootRow: Boolean(rootRow),
+        activeProjTag: Boolean(document.querySelector("#projectsList .proj-row.is-root .proj-root-tag")),
+        emptyCounts: counted.filter((c) => c === "0").length,
+      };
+    });
+    if (rail.projects && rail.kidsRows) {
+      if (!rail.rowTitle) {
+        record("rail", "warn", "PROJ_ROW_NO_TOOLTIP", "project rows truncate without a title, so the full name is unreachable");
+      }
+      if (!rail.kidTitle) {
+        record("rail", "warn", "PROJ_KID_NO_TOOLTIP", "nested session rows truncate without a title");
+      }
+      if (rail.kidHeight > rail.rowHeight) {
+        record("rail", "warn", "PROJ_KID_TALLER", `nested rows are ${rail.kidHeight}px against a ${rail.rowHeight}px parent`);
+      }
+      if (rail.kidFont && rail.kidFont < 11) {
+        record("rail", "warn", "PROJ_KID_TOO_SMALL", `nested rows are ${rail.kidFont}px; 11px is the floor`);
+      }
+      if (rail.indent > 26) {
+        record("rail", "warn", "PROJ_INDENT_DEEP", `sessions sit ${rail.indent}px in; the rail reads as a tree after 26px`);
+      }
+      if (rail.hasRootRow && !rail.activeProjTag) {
+        record("rail", "warn", "PROJ_ROOT_UNMARKED", "a project is active but nothing marks it as the current root");
+      }
+      if (rail.emptyCounts) {
+        record("rail", "info", "PROJ_COUNT_NOISE", `${rail.emptyCounts} project(s) still print a "0" session count`);
+      }
+      record("rail", "info", "RAIL_SHAPE", `${rail.projects} project(s), ${rail.kidsRows} nested session row(s)`);
     }
   }
 

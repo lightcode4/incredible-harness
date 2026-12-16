@@ -18,6 +18,8 @@ export interface SessionSummary {
   title?: string;
   pinned?: boolean;
   archived?: boolean;
+  /** Hidden from the sidebar rail; the transcript is untouched and searchable. */
+  dismissed?: boolean;
   mode?: "chat" | "code";
   projectId?: string;
 }
@@ -26,6 +28,8 @@ export interface SessionMetaRecord {
   title?: string;
   pinned?: boolean;
   archived?: boolean;
+  /** Hidden from the sidebar rail; the transcript is untouched and searchable. */
+  dismissed?: boolean;
   mode?: "chat" | "code";
   projectId?: string;
   /** Set when the last run proposed a plan in plan mode and is awaiting the user's approval. */
@@ -252,6 +256,7 @@ export class SessionStore {
           title: meta?.title || firstUserSnippet || sessionId,
           pinned: Boolean(meta?.pinned),
           archived: Boolean(meta?.archived),
+          dismissed: Boolean(meta?.dismissed),
           mode: meta?.mode ?? "code",
           projectId: meta?.projectId,
         });

@@ -3,6 +3,7 @@ import { register as registerObservability } from "./observability.ts";
 import { register as registerTeamHardening } from "./team.ts";
 import { register as registerUpdates } from "./updates.ts";
 import { register as registerProviderErrors } from "./provider-errors.ts";
+import { register as registerSessionMeta } from "./session-meta.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -19,4 +20,5 @@ export function registerUnitSuites(th: TestHarness): void {
   registerTeamHardening(th);
   registerUpdates(th);
   registerProviderErrors(th);
+  registerSessionMeta(th);
 }

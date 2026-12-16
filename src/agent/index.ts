@@ -465,6 +465,7 @@ export {
   type LmStudioModel,
   type LmStudioLoadOptions,
   type LmStudioLoadResult,
+  type LmStudioDownloadJob,
   type LmStudioClientOptions,
   type CreateLmStudioToolsOptions,
 } from "./lmstudio.ts";

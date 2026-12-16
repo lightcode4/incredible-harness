@@ -230,6 +230,57 @@
   .sb-thread button.sb-del:hover { color: var(--red); }
   .sb-thread button svg { width: 13px; height: 13px; display: block; }
 
+  /* Projects with their recent sessions nested underneath, on a hairline rail.
+     The indent is the whole message: these sessions resolve paths against that
+     folder. A root marker says which folder the current tab writes into. */
+  .proj-block { display: flex; flex-direction: column; gap: 1px; }
+  .proj-row { position: relative; }
+  .proj-row.is-root { color: var(--text); }
+  .proj-row.is-root::before {
+    content: "";
+    position: absolute; left: 1px; top: 7px; bottom: 7px; width: 1.5px;
+    border-radius: 2px; background: var(--accent); opacity: .7;
+  }
+  .proj-row .proj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proj-row .proj-root-tag {
+    flex: 0 0 auto; font-family: var(--mono); font-size: 8.5px; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--text-3); opacity: .85;
+  }
+  .proj-row .proj-count { flex: 0 0 auto; font-family: var(--mono); font-size: 10px; color: var(--text-3); }
+  .proj-kids {
+    display: flex; flex-direction: column; gap: 1px;
+    margin: 0 0 4px 15px; padding-left: 7px; border-left: 1px solid var(--border);
+  }
+  .proj-kid {
+    display: flex; align-items: center; gap: 6px;
+    padding: 3px 6px; border-radius: 6px;
+    font-size: 11.5px; color: var(--text-3); cursor: pointer; user-select: none;
+  }
+  .proj-kid:hover { background: var(--hover); color: var(--text-2); }
+  .proj-kid.is-open { color: var(--text); background: var(--hover); }
+  .proj-kid .pk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proj-kid .pk-x {
+    display: none; flex-shrink: 0; border: none; background: transparent; color: var(--text-3);
+    cursor: pointer; padding: 0 2px; border-radius: 4px; font-size: 12px; line-height: 1;
+  }
+  .proj-kid:hover .pk-x { display: block; }
+  .proj-kid .pk-x:hover { color: var(--text); background: var(--surface); }
+  .proj-more {
+    padding: 3px 6px; font-size: 10.5px; color: var(--text-3);
+    cursor: pointer; border: none; background: transparent; text-align: left; border-radius: 5px;
+  }
+  .proj-more:hover { color: var(--text-2); background: var(--hover); }
+  .rail-hidden-note {
+    display: flex; align-items: center; gap: 6px; justify-content: space-between;
+    margin: 4px 6px 0; padding: 4px 8px; border-radius: 6px;
+    font-size: 10.5px; color: var(--text-3); border: 1px dashed var(--border);
+  }
+  .rail-hidden-note button {
+    border: none; background: transparent; color: var(--text-3); cursor: pointer;
+    font: inherit; font-size: 10.5px; padding: 0; text-decoration: underline; text-underline-offset: 2px;
+  }
+  .rail-hidden-note button:hover { color: var(--text-2); }
+
   .sb-foot {
     border-top: 1px solid var(--border);
     padding-top: 8px;
@@ -6125,7 +6176,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         <button class="ic-btn" id="newProjectBtn" style="width:20px;height:20px" title="Create new Project with shared files & instructions">+</button>
       </div>
     </div>
-    <div id="projectsList" style="display:flex;flex-direction:column;gap:1px;max-height:110px;overflow-y:auto"></div>
+    <div id="projectsList" style="display:flex;flex-direction:column;gap:1px;max-height:min(38vh,240px);overflow-y:auto"></div>
 
     <div class="sb-sec">
       <span id="savedChatsHeading">Sessions</span>
@@ -10779,6 +10830,8 @@ const state = {
   workspaceMode: localStorage.getItem("harness-wmode") || "code",
   projects: [],
   activeProjectId: "",
+  /* Projects whose full session list is expanded in the rail. */
+  projExpanded: new Set(),
   sessionStates: {}, // sessionId -> "waiting" | "running" | "done_away"
   pendingApprovals: 0,
   attachedSkills: new Set(),
@@ -11807,16 +11860,99 @@ async function loadProjects() {
     state.activeProjectId = "";
     if (typeof updateActiveProjectPill === "function") updateActiveProjectPill();
   }
-  const el = document.getElementById("projectsList");
-  el.innerHTML = state.projects.map(p =>
-    '<div class="sb-thread ' + (p.id === state.activeProjectId ? "active" : "") + '" onclick="selectProject(' + jarg(p.id) + ')">' +
-      '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' +
-      '<span>' + esc(p.name) + ' (' + (p.sessionIds?.length || 0) + ')</span>' +
-      '<button title="Project settings" onclick="event.stopPropagation();openProjectModal(' + jarg(p.id) + ')">✎</button>' +
-    '</div>'
-  ).join("") || '<div style="padding:4px 10px;font-size:11px;color:var(--text-3)">No projects yet</div>';
+  renderProjectsList();
   updateActiveProjectPill();
 }
+
+/* Recent sessions of one project, newest first, in the current mode. Dismissed
+   sessions are hidden from the rail but keep their transcript on disk. */
+function projectRailSessions(p) {
+  const cache = state.savedSessionsCache || [];
+  return cache.filter(s =>
+    s.projectId === p.id &&
+    (s.mode || "code") === state.workspaceMode &&
+    !s.dismissed
+  );
+}
+
+const PROJECT_KID_IDLE = 2;
+
+function renderProjectsList() {
+  const el = document.getElementById("projectsList");
+  if (!el) return;
+  if (!state.projects.length) {
+    el.innerHTML = '<div style="padding:4px 10px;font-size:11px;color:var(--text-3)">No projects yet</div>';
+    return;
+  }
+  const rootId = state.projects.some(p => p.id === state.activeProjectId) ? state.activeProjectId : "";
+  el.innerHTML = state.projects.map(p => {
+    const isRoot = p.id === rootId;
+    const kids = projectRailSessions(p);
+    const expanded = state.projExpanded.has(p.id);
+    const shown = expanded ? kids : kids.slice(0, PROJECT_KID_IDLE);
+    const hidden = kids.length - shown.length;
+    const tip = p.name + (kids.length
+      ? "\n" + kids.slice(0, 12).map(k => "· " + (k.title || k.sessionId)).join("\n")
+      : "\nNo sessions yet");
+    const count = kids.length || (p.sessionIds?.length || 0);
+    const row =
+      '<div class="sb-thread proj-row' + (isRoot ? " is-root" : "") + '" data-pid="' + esc(p.id) + '" role="button" tabindex="0"' +
+        ' title="' + esc(tip) + '"' +
+        ' onclick="selectProject(' + jarg(p.id) + ')">' +
+        '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' +
+        '<span class="proj-name">' + esc(p.name) + '</span>' +
+        (isRoot ? '<span class="proj-root-tag" title="Paths in the current tab resolve against this folder">root</span>' : '') +
+        (count ? '<span class="proj-count">' + count + '</span>' : '') +
+        '<button title="Project settings" aria-label="Project settings" onclick="event.stopPropagation();openProjectModal(' + jarg(p.id) + ')">✎</button>' +
+      '</div>';
+    if (!kids.length) return '<div class="proj-block">' + row + '</div>';
+    const kidRows = shown.map(k =>
+      '<div class="proj-kid' + (k.sessionId === state.activeTabId ? " is-open" : "") + '" data-sid="' + esc(k.sessionId) + '"' +
+        ' title="' + esc(k.title || k.sessionId) + '"' +
+        ' onclick="event.stopPropagation();openSavedInTab(' + jarg(k.sessionId) + ')"' +
+        ' oncontextmenu="openSessionCtxMenu(event,' + jarg(k.sessionId) + ',this)">' +
+        '<span class="pk-name">' + esc(k.title || k.sessionId) + '</span>' +
+        '<button class="pk-x" title="Remove from recents (transcript is kept)" aria-label="Remove from recents"' +
+          ' onclick="event.stopPropagation();dismissSessionFromRecents(' + jarg(k.sessionId) + ')">×</button>' +
+      '</div>'
+    ).join("");
+    const moreLbl = hidden > 0 ? (expanded ? "Show fewer" : "+" + hidden + " more") : "Show fewer";
+    const more = (hidden > 0 || (expanded && kids.length > PROJECT_KID_IDLE))
+      ? '<button class="proj-more" type="button" onclick="event.stopPropagation();expandProjectRail(' + jarg(p.id) + ')">' + moreLbl + '</button>'
+      : "";
+    return '<div class="proj-block">' + row + '<div class="proj-kids">' + kidRows + more + '</div></div>';
+  }).join("");
+}
+
+window.expandProjectRail = id => {
+  if (state.projExpanded.has(id)) state.projExpanded.delete(id); else state.projExpanded.add(id);
+  renderProjectsList();
+};
+
+/* Hide a session from the rail. Nothing is deleted: the transcript stays on
+   disk, stays searchable, and is restorable from the note at the rail foot. */
+window.dismissSessionFromRecents = async (id) => {
+  await fetch("/api/sessions/" + encodeURIComponent(id) + "/meta", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dismissed: true }),
+  });
+  const hit = (state.savedSessionsCache || []).find(x => x.sessionId === id);
+  if (hit) hit.dismissed = true;
+  loadSavedHistory();
+};
+
+window.restoreDismissedSessions = async () => {
+  const hidden = (state.savedSessionsCache || []).filter(s => s.dismissed);
+  await Promise.all(hidden.map(s =>
+    fetch("/api/sessions/" + encodeURIComponent(s.sessionId) + "/meta", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dismissed: false }),
+    }).catch(() => null)
+  ));
+  loadSavedHistory();
+};
 
 function updateActiveProjectPill() {
   const pill = document.getElementById("activeProjPill");
@@ -12232,7 +12368,9 @@ async function loadSavedHistory() {
   const modeMatching = state.savedSessionsCache.filter(s => {
     const modeMatch = (s.mode || "code") === state.workspaceMode;
     const projMatch = !state.activeProjectId || s.projectId === state.activeProjectId;
-    return modeMatch && projMatch;
+    // Dismissed = gone from the rail. An open tab keeps its own title bar, so
+    // hiding it here is safe and makes the × behave the same everywhere.
+    return modeMatch && projMatch && !s.dismissed;
   });
   const archivedCount = modeMatching.filter(s => s.archived).length;
   const arcFilterBtn = document.getElementById("sessionArchivedFilterBtn");
@@ -12273,6 +12411,16 @@ async function loadSavedHistory() {
     };
   } else if (sessionListLimit > SESSION_PAGE) {
     sessionListLimit = SESSION_PAGE;
+  }
+
+  // Project rows nest their sessions, so they must re-render when the cache moves.
+  renderProjectsList();
+
+  const hiddenHere = (state.savedSessionsCache || []).filter(s => s.dismissed);
+  if (hiddenHere.length && list) {
+    list.insertAdjacentHTML("beforeend",
+      '<div class="rail-hidden-note"><span>' + hiddenHere.length + ' hidden from recents</span>' +
+      '<button type="button" onclick="restoreDismissedSessions()">Restore</button></div>');
   }
 
   await loadAllProjectsHistory();
@@ -12374,7 +12522,9 @@ window.openSessionInWorkspace = async (dir, id) => {
 };
 
 const ACT_ARCHIVE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>';
-const ACT_POPOUT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+
+/* Remove from recents: an eye with a slash, not a trash can — the transcript is kept. */
+const ACT_EYE_OFF_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';const ACT_POPOUT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
 
 function closeSessionCtxMenu() {
   const m = document.getElementById("sessionCtxMenu");
@@ -12415,6 +12565,7 @@ window.openSessionCtxMenu = (ev, id, anchorEl, dir) => {
     '<button type="button" class="sctx-item" data-sctx="pin" role="menuitem">' + (s.pinned ? ACT_STAR_FILL_SVG : ACT_STAR_SVG) + '<span class="sctx-lbl">' + (s.pinned ? "Unpin" : "Pin") + '</span><span class="sctx-kbd">⇧⌘P</span></button>' +
     '<button type="button" class="sctx-item" data-sctx="rename" role="menuitem">' + ACT_EDIT_SVG + '<span class="sctx-lbl">Rename</span><span class="sctx-kbd">⇧⌘R</span></button>' +
     '<button type="button" class="sctx-item" data-sctx="archive" role="menuitem">' + ACT_ARCHIVE_SVG + '<span class="sctx-lbl">' + (s.archived ? "Unarchive" : "Archive") + '</span></button>' +
+    '<button type="button" class="sctx-item" data-sctx="dismiss" role="menuitem">' + ACT_EYE_OFF_SVG + '<span class="sctx-lbl">' + (s.dismissed ? "Restore to recents" : "Remove from recents") + '</span></button>' +
     '<button type="button" class="sctx-item" data-sctx="fork" role="menuitem">' + ACT_FORK_SVG + '<span class="sctx-lbl">Fork branch</span></button>' +
     '<button type="button" class="sctx-item" data-sctx="playbook" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span class="sctx-lbl">Save as playbook</span></button>' +
     '<button type="button" class="sctx-item" data-sctx="bundle" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="sctx-lbl">Export portable bundle</span></button>' +
@@ -12446,6 +12597,14 @@ window.openSessionCtxMenu = (ev, id, anchorEl, dir) => {
   menu.querySelector('[data-sctx="pin"]').onclick = () => runOn(() => togglePinSession(id, !s.pinned));
   menu.querySelector('[data-sctx="rename"]').onclick = () => runOn(() => renameSession(id, s.title || id));
   menu.querySelector('[data-sctx="archive"]').onclick = () => runOn(() => toggleArchiveSession(id, !s.archived));
+  menu.querySelector('[data-sctx="dismiss"]').onclick = () => runOn(async () => {
+    await fetch("/api/sessions/" + encodeURIComponent(id) + "/meta", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dismissed: !s.dismissed }),
+    });
+    loadSavedHistory();
+  });
   menu.querySelector('[data-sctx="fork"]').onclick = () => runOn(() => forkSaved(id));
   menu.querySelector('[data-sctx="playbook"]').onclick = () => runOn(() => window.saveSessionAsPlaybook(id, s.title || id));
   menu.querySelector('[data-sctx="bundle"]').onclick = () => runOn(() => { window.open("/api/sessions/" + encodeURIComponent(id) + "/bundle", "_blank"); });

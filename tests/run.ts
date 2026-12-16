@@ -1019,6 +1019,64 @@ export async function runAllTests(filter?: string): Promise<number> {
       expect(downOut.content).toContain("Could not reach LM Studio");
     });
 
+    test("LM Studio: download starts a job and status reports progress", async () => {
+      const seen: Array<{ method: string; url: string; body?: any }> = [];
+      const mockFetch = (async (input: any, init: any) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        const body = init?.body ? JSON.parse(init.body) : undefined;
+        seen.push({ method, url, body });
+        if (url.endsWith("/api/v1/models/download") && method === "POST") {
+          return new Response(
+            JSON.stringify({
+              job_id: "job_abc123",
+              status: "downloading",
+              total_size_bytes: 2_000_000_000,
+              started_at: "2026-12-16T00:00:00.000Z",
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/api/v1/models/download/status/") && method === "GET") {
+          return new Response(
+            JSON.stringify({
+              job_id: "job_abc123",
+              status: "completed",
+              total_size_bytes: 2_000_000_000,
+              downloaded_bytes: 2_000_000_000,
+              completed_at: "2026-12-16T00:10:00.000Z",
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response("not found", { status: 404 });
+      }) as unknown as typeof fetch;
+
+      const client = new LmStudioClient({ fetchImpl: mockFetch });
+      const job = await client.downloadModel("ibm/granite-4-micro");
+      expect(job.jobId).toBe("job_abc123");
+      expect(job.status).toBe("downloading");
+      expect(seen[0]?.body.model).toBe("ibm/granite-4-micro");
+
+      const status = await client.downloadStatus("job_abc123");
+      expect(status.status).toBe("completed");
+      expect(status.downloadedBytes).toBe(2_000_000_000);
+      // jobId is a PATH parameter, not a query string.
+      expect(seen.some((s) => s.url.endsWith("/api/v1/models/download/status/job_abc123"))).toBe(true);
+
+      const reg = new ToolRegistry().registerAll(createLmStudioTools({ client }));
+      const ctx = { workspaceDir: process.cwd(), sessionId: "lms-dl", depth: 0, emit: () => {} } as never;
+
+      const dl = await reg.execute("lmstudio_download", { model: "ibm/granite-4-micro" }, ctx);
+      expect(dl.isError).toBeFalsy();
+      expect(dl.content).toContain("job_abc123");
+      expect((dl.metadata as any)?.status).toBe("downloading");
+
+      const st = await reg.execute("lmstudio_download_status", { jobId: "job_abc123" }, ctx);
+      expect(st.content).toContain("completed");
+      expect(st.content).toContain("100.0%");
+    });
+
     test("enforces tool execution timeout", async () => {
       const reg = new ToolRegistry().register({
         name: "slow_tool",
