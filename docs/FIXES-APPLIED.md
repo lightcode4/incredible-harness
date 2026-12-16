@@ -600,3 +600,17 @@ The app side moved to meet it: `.pacman` is a Linux installer, and a `.tar.gz` w
 Keeping them equal is a test, not a habit. `tests/unit/landing.ts` evaluates `docs/release-pick.js` for real (via `new Function("window", src)`), then requires platform, arch and kind to match `classifyAsset` for all thirteen names the release workflow can produce, requires `pick()` to return the same file as `pickAsset()` for five platform/arch combinations, and pins the specific regression — a Linux visitor must be offered the AppImage even when the `.deb` is listed first.
 
 Verification: `275 passed / 0 failed`, `tsc` clean. A browser probe stubs the GitHub API with a release whose assets are deliberately in the wrong order and loads the page as macOS, Linux and Windows user agents: each hero button points at the right file, the cards render, no console errors.
+
+### 32. One icon family in the rail
+
+The sidebar drew ten nav glyphs that had been picked one at a time: a bubble, a line chart, a chip with eight pins, three connected nodes, a bar chart, a git branch, a filled bolt, a shield, stacked layers. Every one was on the 24 box at 1.65 stroke, which is why they passed review — but two of them did not survive being 15 pixels wide. The Models chip packed eight tick marks into eleven pixels and rendered as a smudge, and Mission Control's node spacing was uneven enough to read as a scribble.
+
+- Models is now a rounded square holding a smaller rounded square: the same "core inside a shell" idea, at a weight the eye can resolve.
+- Mission Control keeps its three nodes, redrawn on even radii and evenly distributed.
+- Nested session rows gained a glyph — a rounded window with a title bar — at 11px on the same 1.65 stroke as the folder above them. A project row and the chats inside it now read as a matched pair, folder then window, instead of one icon followed by bare text.
+
+Keeping it that way is `ICON_FAMILY`: `scripts/ui-audit.mjs` reads computed styles, not markup, and records `ICON_STROKE_MIXED`, `ICON_SIZE_MIXED`, `ICON_CAP_MIXED`, `ICON_FILLED`, `RAIL_ICON_STROKE_MIXED` and `RAIL_ICON_TOO_BIG`. A single stray `stroke-width: 1.2` or a filled path now fails the sweep.
+
+Verification: full audit, 10 views, 0 errors, 0 warnings — `10 nav icon(s), 5 rail glyph(s), stroke 1.65`. Screenshots in `docs/ui-shots/rail-light.png` / `rail-dark.png`.
+
+Note on this pass: `src/agent/index.ts`, `rag.ts` and `cli.ts` were mid-edit in the working tree (`index.ts` imports a `createRagTools` that `rag.ts` does not yet export, so the app cannot boot from it). All verification for this change ran against a copy of the tree with those three files restored to `HEAD`; I did not touch them, and the commit contains only the dashboard, the audit script and this note.

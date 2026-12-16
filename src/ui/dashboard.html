@@ -256,6 +256,14 @@
     padding: 3px 6px; border-radius: 6px;
     font-size: 11.5px; color: var(--text-3); cursor: pointer; user-select: none;
   }
+  /* Same 1.65 stroke and round joins as the folder above it, one step smaller:
+     the pair reads as "folder, then the chats inside it" without a second hue. */
+  .proj-kid .pk-ic {
+    width: 11px; height: 11px; flex-shrink: 0;
+    fill: none; stroke: currentColor; stroke-width: 1.65;
+    stroke-linecap: round; stroke-linejoin: round; opacity: .8;
+  }
+  .proj-kid.is-open .pk-ic { opacity: 1; }
   .proj-kid:hover { background: var(--hover); color: var(--text-2); }
   .proj-kid.is-open { color: var(--text); background: var(--hover); }
   .proj-kid .pk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -6124,7 +6132,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         Usage Over Time
       </button>
       <button class="sb-btn" data-view="models">
-        <svg class="ic" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+        <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><rect x="8.5" y="8.5" width="7" height="7" rx="2"/></svg>
         Models
       </button>
       <button class="sb-btn" data-view="team" style="justify-content:space-between">
@@ -6136,7 +6144,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
       </button>
       <button class="sb-btn code-only-nav" data-view="swarm" style="justify-content:space-between">
         <span style="display:flex;align-items:center;gap:8px">
-          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M10.5 7.2 6.3 16.8M13.5 7.2l4.2 9.6M7.5 19h9"/></svg>
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2.2"/><circle cx="5" cy="19.5" r="2.2"/><circle cx="19" cy="19.5" r="2.2"/><path d="M10.6 6.6 6.4 17.4M13.4 6.6l4.2 10.8M7.2 19.5h9.6"/></svg>
           Mission Control
         </span>
         <span class="tag green" id="sbMissionBadge" style="display:none;font-size:9.5px;padding:1px 6px">0</span>
@@ -11877,6 +11885,12 @@ function projectRailSessions(p) {
 
 const PROJECT_KID_IDLE = 2;
 
+/* The rail's two glyphs. Both are drawn on the 24 box at 1.65 stroke so a
+   project and the chats inside it share one weight — a folder outline and a
+   rounded window outline, nothing filled, nothing at a heavier stroke. */
+const RAIL_FOLDER_SVG = '<svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></svg>';
+const RAIL_SESSION_SVG = '<svg class="pk-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M3 9h18"/></svg>';
+
 function renderProjectsList() {
   const el = document.getElementById("projectsList");
   if (!el) return;
@@ -11899,7 +11913,7 @@ function renderProjectsList() {
       '<div class="sb-thread proj-row' + (isRoot ? " is-root" : "") + '" data-pid="' + esc(p.id) + '" role="button" tabindex="0"' +
         ' title="' + esc(tip) + '"' +
         ' onclick="selectProject(' + jarg(p.id) + ')">' +
-        '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' +
+        RAIL_FOLDER_SVG +
         '<span class="proj-name">' + esc(p.name) + '</span>' +
         (isRoot ? '<span class="proj-root-tag" title="Paths in the current tab resolve against this folder">root</span>' : '') +
         (count ? '<span class="proj-count">' + count + '</span>' : '') +
@@ -11911,6 +11925,7 @@ function renderProjectsList() {
         ' title="' + esc(k.title || k.sessionId) + '"' +
         ' onclick="event.stopPropagation();openSavedInTab(' + jarg(k.sessionId) + ')"' +
         ' oncontextmenu="openSessionCtxMenu(event,' + jarg(k.sessionId) + ',this)">' +
+        RAIL_SESSION_SVG +
         '<span class="pk-name">' + esc(k.title || k.sessionId) + '</span>' +
         '<button class="pk-x" title="Remove from recents (transcript is kept)" aria-label="Remove from recents"' +
           ' onclick="event.stopPropagation();dismissSessionFromRecents(' + jarg(k.sessionId) + ')">×</button>' +

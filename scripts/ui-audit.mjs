@@ -346,6 +346,60 @@ async function main() {
     }
   }
 
+  /* Icon family: one rail, one weight. A stray 1.2px stroke or a 13px icon in a
+     15px row is invisible in review and obvious on screen, so the numbers are
+     read off computed styles rather than the source markup. */
+  if (!only || only === "icons") {
+    const icons = await page.evaluate(() => {
+      const read = (el) => {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return {
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          stroke: parseFloat(cs.strokeWidth),
+          cap: cs.strokeLinecap,
+          fill: cs.fill,
+        };
+      };
+      const nav = [...document.querySelectorAll(".sb-nav svg.ic")].map(read);
+      const rail = [
+        ...document.querySelectorAll("#projectsList .proj-row svg"),
+        ...document.querySelectorAll("#projectsList .proj-kid svg"),
+      ].map(read);
+      return {
+        navCount: nav.length,
+        navSizes: [...new Set(nav.map((i) => i.w + "x" + i.h))],
+        navStrokes: [...new Set(nav.map((i) => i.stroke))],
+        navCaps: [...new Set(nav.map((i) => i.cap))],
+        filled: [...document.querySelectorAll(".sb-nav svg.ic, #projectsList svg")]
+          .filter((el) => getComputedStyle(el).fill !== "none").length,
+        railCount: rail.length,
+        railStrokes: [...new Set(rail.map((i) => i.stroke))],
+        railSizesOver: rail.filter((i) => i.w > 15).length,
+      };
+    });
+    if (icons.navStrokes.length > 1) {
+      record("icons", "warn", "ICON_STROKE_MIXED", `sidebar icons use stroke widths ${icons.navStrokes.join(" / ")}`);
+    }
+    if (icons.navSizes.length > 1) {
+      record("icons", "warn", "ICON_SIZE_MIXED", `sidebar icons are sized ${icons.navSizes.join(" / ")}`);
+    }
+    if (icons.navCaps.length > 1) {
+      record("icons", "warn", "ICON_CAP_MIXED", `sidebar icons mix line caps ${icons.navCaps.join(" / ")}`);
+    }
+    if (icons.filled) {
+      record("icons", "warn", "ICON_FILLED", `${icons.filled} icon(s) are filled instead of outlined`);
+    }
+    if (icons.railStrokes.length > 1) {
+      record("icons", "warn", "RAIL_ICON_STROKE_MIXED", `project/session glyphs use strokes ${icons.railStrokes.join(" / ")}`);
+    }
+    if (icons.railSizesOver) {
+      record("icons", "warn", "RAIL_ICON_TOO_BIG", `${icons.railSizesOver} rail glyph(s) are wider than the 15px row grid`);
+    }
+    record("icons", "info", "ICON_FAMILY", `${icons.navCount} nav icon(s), ${icons.railCount} rail glyph(s), stroke ${icons.navStrokes.join("/") || "?"}`);
+  }
+
   /* Projects rail: each project row carries its recent sessions on an indent,
      and the indent is a claim — these sessions resolve paths against that
      folder. Cheap to render, easy to drift: a truncated name with no tooltip, a
