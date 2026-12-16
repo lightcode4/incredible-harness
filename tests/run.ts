@@ -44,6 +44,7 @@ import {
   createUnattendedGuardrailTools,
 } from "../src/agent/unattended-guardrail.ts";
 import { writePortableSessionBundle } from "../src/agent/platform-wave2.ts";
+import { LmStudioClient, createLmStudioTools } from "../src/agent/lmstudio.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
 import { fitPromptSections } from "../src/agent/prompt-budget.ts";
@@ -915,6 +916,104 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(res2.path.endsWith("custom.json")).toBe(true);
         expect((await stat(res2.path)).isFile()).toBe(true);
       });
+    });
+
+    test("LM Studio: native v1 client lists/loads/unloads; tools render and fail cleanly when unreachable", async () => {
+      const calls: Array<{ method: string; url: string; body?: any }> = [];
+      const mockFetch = (async (input: any, init: any) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        const body = init?.body ? JSON.parse(init.body) : undefined;
+        calls.push({ method, url, body });
+        if (url.endsWith("/api/v1/models") && method === "GET") {
+          return new Response(
+            JSON.stringify({
+              models: [
+                {
+                  type: "llm",
+                  key: "openai/gpt-oss-20b",
+                  display_name: "GPT OSS 20B",
+                  format: "gguf",
+                  size_bytes: 123,
+                  max_context_length: 16384,
+                  quantization: { name: "Q4_K_M", bits_per_weight: 4 },
+                  loaded_instances: [{ id: "openai/gpt-oss-20b" }],
+                  capabilities: { vision: false, trained_for_tool_use: true },
+                },
+                { type: "embedding", key: "nomic/embed", format: "gguf", loaded_instances: [] },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/api/v1/models/load") && method === "POST") {
+          return new Response(
+            JSON.stringify({
+              type: "llm",
+              instance_id: body.model,
+              status: "loaded",
+              load_time_seconds: 1.5,
+              load_config: { context_length: body.context_length },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/api/v1/models/unload") && method === "POST") {
+          return new Response(JSON.stringify({ instance_id: body.instance_id }), { status: 200 });
+        }
+        return new Response("not found", { status: 404 });
+      }) as unknown as typeof fetch;
+
+      // A /v1 base URL is normalized down to the origin.
+      const client = new LmStudioClient({ baseUrl: "http://127.0.0.1:1234/v1", fetchImpl: mockFetch });
+      expect(client.base).toBe("http://127.0.0.1:1234");
+
+      const models = await client.listModels();
+      expect(models.length).toBe(2);
+      expect(models[0]?.key).toBe("openai/gpt-oss-20b");
+      expect(models[0]?.loaded).toBe(true);
+      expect(models[0]?.loadedInstanceIds[0]).toBe("openai/gpt-oss-20b");
+      expect(models[0]?.capabilities?.toolUse).toBe(true);
+      expect(models[1]?.loaded).toBe(false);
+
+      const loaded = await client.loadModel("openai/gpt-oss-20b", { contextLength: 16384, echoLoadConfig: true });
+      expect(loaded.instanceId).toBe("openai/gpt-oss-20b");
+      expect(loaded.status).toBe("loaded");
+      const loadCall = calls.find((c) => c.url.endsWith("/api/v1/models/load"));
+      expect(loadCall?.body.context_length).toBe(16384);
+      expect(loadCall?.body.echo_load_config).toBe(true);
+
+      const un = await client.unloadModel("openai/gpt-oss-20b");
+      expect(un.instanceId).toBe("openai/gpt-oss-20b");
+
+      // Tools go through the injected client.
+      const reg = new ToolRegistry().registerAll(createLmStudioTools({ client }));
+      const ctx = { workspaceDir: process.cwd(), sessionId: "lms", depth: 0, emit: () => {} } as never;
+
+      const listOut = await reg.execute("lmstudio_models", { loadedOnly: true }, ctx);
+      expect(listOut.content).toContain("openai/gpt-oss-20b");
+      // loadedOnly drops the unloaded embedding model (only the resident llm remains)
+      expect((listOut.metadata as any)?.models.length).toBe(1);
+      expect((listOut.metadata as any)?.models[0].key).toBe("openai/gpt-oss-20b");
+
+      const listAll = await reg.execute("lmstudio_models", {}, ctx);
+      expect((listAll.metadata as any)?.models.length).toBe(2);
+
+      const loadOut = await reg.execute("lmstudio_load", { model: "openai/gpt-oss-20b", contextLength: 8192 }, ctx);
+      expect(loadOut.content).toContain("Loaded");
+      expect(loadOut.isError).toBeFalsy();
+
+      // Unreachable server → clean isError, never a throw.
+      const downClient = new LmStudioClient({
+        baseUrl: "http://127.0.0.1:1234",
+        fetchImpl: (async () => {
+          throw new Error("ECONNREFUSED");
+        }) as unknown as typeof fetch,
+      });
+      const downReg = new ToolRegistry().registerAll(createLmStudioTools({ client: downClient }));
+      const downOut = await downReg.execute("lmstudio_models", {}, ctx);
+      expect(downOut.isError).toBe(true);
+      expect(downOut.content).toContain("Could not reach LM Studio");
     });
 
     test("enforces tool execution timeout", async () => {

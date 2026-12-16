@@ -458,6 +458,16 @@ export {
   type GuardrailPolicy,
   type GuardrailDecision,
 } from "./unattended-guardrail.ts";
+export {
+  createLmStudioTools,
+  LmStudioClient,
+  resolveLmStudioBase,
+  type LmStudioModel,
+  type LmStudioLoadOptions,
+  type LmStudioLoadResult,
+  type LmStudioClientOptions,
+  type CreateLmStudioToolsOptions,
+} from "./lmstudio.ts";
 export { ToolRegistry, validateArgs } from "./tools/registry.ts";
 export { estimateTextTokens, estimateJsonTokens, trimTextToTokens } from "./tokenizer.ts";
 export { fitPromptSections, type PromptSection } from "./prompt-budget.ts";
