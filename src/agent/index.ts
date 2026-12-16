@@ -495,6 +495,19 @@ export {
   type SynthesisResult,
 } from "./voice.ts";
 export {
+  createDesignTools,
+  createSlideDeckTool,
+  createDesignTool,
+  renderSlideDeckHtml,
+  renderDesignHtml,
+  escapeHtml,
+  type SlideDeckSpec,
+  type SlideSpec,
+  type DesignSpec,
+  type DeckTheme,
+  type DesignLayout,
+} from "./tools/design.ts";
+export {
   readPdfTool,
   extractPdfPages,
   parsePageRange,

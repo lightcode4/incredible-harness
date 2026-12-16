@@ -13,6 +13,12 @@ import {
   buildOsTtsCommand,
   ttsOutputExt,
 } from "../src/agent/voice.ts";
+import {
+  createDesignTools,
+  renderSlideDeckHtml,
+  renderDesignHtml,
+  escapeHtml as escapeDesignHtml,
+} from "../src/agent/tools/design.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
 import { fitPromptSections } from "../src/agent/prompt-budget.ts";
@@ -537,6 +543,48 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(tts.content.toLowerCase()).toContain("speech");
         }
       });
+    });
+
+    test("design: slide deck + poster render self-contained HTML and escape content", async () => {
+      const deck = renderSlideDeckHtml({
+        title: "Launch Plan",
+        theme: "midnight",
+        slides: [
+          { title: "Goals", bullets: ["Ship v1", "<script>evil</script>"], notes: "say this" },
+          { title: "Timeline" },
+        ],
+      });
+      expect(deck).toContain("<title>Launch Plan</title>");
+      expect(deck).toContain("Ship v1");
+      expect(deck).toContain("ArrowRight"); // keyboard nav present
+      expect(deck).toContain("&lt;script&gt;evil"); // user content escaped
+      expect(deck).not.toContain("<script>evil</script>");
+
+      const design = renderDesignHtml({ headline: "Big Idea", subhead: "small", layout: "hero", accent: "#123456" });
+      expect(design).toContain("Big Idea");
+      expect(design).toContain("#123456");
+      expect(design).toContain("hero");
+
+      expect(escapeDesignHtml('a<b>&"')).toBe("a&lt;b&gt;&amp;&quot;");
+    });
+
+    test("design tools emit artifacts and report counts", async () => {
+      const reg = new ToolRegistry().registerAll(createDesignTools());
+      const events: any[] = [];
+      const ctx = { workspaceDir: "/tmp", sessionId: "d1", depth: 0, emit: (e: any) => events.push(e) };
+
+      const deck = await reg.execute(
+        "create_slide_deck",
+        { title: "Q1 Review", slides: [{ title: "A" }, { title: "B" }] },
+        ctx,
+      );
+      expect(deck.isError).toBeFalsy();
+      expect((deck.metadata as any)?.slideCount).toBe(3); // title slide + 2
+      expect(events.some((e) => e.type === "artifact_created" && e.artifact.kind === "html")).toBe(true);
+
+      const design = await reg.execute("create_design", { headline: "Hello", layout: "card" }, ctx);
+      expect(design.isError).toBeFalsy();
+      expect((design.metadata as any)?.layout).toBe("card");
     });
 
     test("enforces tool execution timeout", async () => {
