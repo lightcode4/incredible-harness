@@ -19,6 +19,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Install dependencies
+        run: bun install
+
       - name: Run software test harness (Bun)
         timeout-minutes: 10
         run: bun run tests/run.ts

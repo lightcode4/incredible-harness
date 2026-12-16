@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { watch, type FSWatcher } from "node:fs";
+import { existsSync, watch, type FSWatcher } from "node:fs";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { SessionStore } from "./session.ts";
@@ -278,8 +278,21 @@ export class MacroStore {
       const started = Date.now();
       if (step.kind === "shell" && step.command) {
         const isWin = process.platform === "win32";
-        const shellCmd = isWin ? process.env.ComSpec || "cmd.exe" : "/bin/zsh";
-        const shellArgs = isWin ? ["/d", "/s", "/c", step.command!] : ["-lc", step.command!];
+        // /bin/zsh isn't present on many Linux hosts (CI runners included);
+        // prefer the user's shell or bash, falling back to POSIX sh so macros
+        // run anywhere. Only login-capable shells (bash/zsh) get `-l`.
+        const nixShell =
+          process.env.SHELL && existsSync(process.env.SHELL)
+            ? process.env.SHELL
+            : existsSync("/bin/bash")
+              ? "/bin/bash"
+              : "/bin/sh";
+        const shellCmd = isWin ? process.env.ComSpec || "cmd.exe" : nixShell;
+        const shellArgs = isWin
+          ? ["/d", "/s", "/c", step.command!]
+          : /\/(ba|z)sh$/.test(nixShell)
+            ? ["-lc", step.command!]
+            : ["-c", step.command!];
         const res = await new Promise<{ ok: boolean; out: string }>((resolve) => {
           execFile(
             shellCmd,
