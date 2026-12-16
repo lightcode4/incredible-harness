@@ -480,6 +480,22 @@ export {
   type LmStudioServerStartOptions,
   type CreateLmStudioCliToolsOptions,
 } from "./lmstudio-cli.ts";
+export {
+  createRagTools,
+  RagIndex,
+  RagStore,
+  LmStudioEmbedder,
+  cosineSimilarity,
+  chunkText,
+  DEFAULT_EMBED_MODEL,
+  type Embedder,
+  type RagRecord,
+  type RagHit,
+  type RagSearchResult,
+  type RagAddOptions,
+  type RagDocSummary,
+  type CreateRagToolsOptions,
+} from "./rag.ts";
 export { ToolRegistry, validateArgs } from "./tools/registry.ts";
 export { estimateTextTokens, estimateJsonTokens, trimTextToTokens } from "./tokenizer.ts";
 export { fitPromptSections, type PromptSection } from "./prompt-budget.ts";

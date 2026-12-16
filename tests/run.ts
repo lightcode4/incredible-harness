@@ -47,6 +47,7 @@ import { writePortableSessionBundle } from "../src/agent/platform-wave2.ts";
 import { LmStudioClient, createLmStudioTools } from "../src/agent/lmstudio.ts";
 import { LmStudioCli, createLmStudioCliTools } from "../src/agent/lmstudio-cli.ts";
 import { normalizeLmStudioNativeToV0 } from "../src/agent/local-inventory.ts";
+import { createRagTools, RagStore, chunkText, cosineSimilarity, type Embedder } from "../src/agent/rag.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
 import { fitPromptSections } from "../src/agent/prompt-budget.ts";
@@ -1194,6 +1195,68 @@ export async function runAllTests(filter?: string): Promise<number> {
       expect(vectors[0][0]).toBe(0.1); // index 0 first after sort
       expect(vectors[1][0]).toBe(0.3);
       expect((out.metadata as { dimensions: number }).dimensions).toBe(2);
+    });
+
+    test("RAG: chunking and cosine helpers behave", () => {
+      expect(cosineSimilarity([1, 0, 0], [1, 0, 0])).toBe(1);
+      expect(cosineSimilarity([1, 0, 0], [0, 1, 0])).toBe(0);
+      expect(cosineSimilarity([0, 0, 0], [1, 1, 1])).toBe(0); // zero vector guarded
+      const long = "word ".repeat(400).trim(); // ~2000 chars
+      const chunks = chunkText(long, 500, 100);
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(chunks.every((c) => c.length <= 500)).toBe(true);
+      expect(chunkText("", 500, 100).length).toBe(0);
+    });
+
+    test("RAG: add, search ranks by similarity, list/remove/clear round-trip", async () => {
+      // A tiny deterministic embedder over a 3-word vocabulary (counts occurrences).
+      const makeEmbedder = (id: string): Embedder => ({
+        id,
+        async embed(texts) {
+          const vocab = ["cat", "dog", "fish"];
+          return texts.map((t) => {
+            const low = t.toLowerCase();
+            return vocab.map((w) => low.split(w).length - 1);
+          });
+        },
+      });
+      const dir = await mkdtemp(path.join(tmpdir(), "rag-"));
+      const store = new RagStore(path.join(dir, "rag-index.json"));
+      const reg = new ToolRegistry().registerAll(createRagTools({ store, embedder: makeEmbedder("fake:v1") }));
+      const ctx = { workspaceDir: dir, sessionId: "rag", depth: 0, emit: () => {} } as never;
+
+      await reg.execute("rag_add", { text: "cats are wonderful pets, a cat purrs", docId: "cats" }, ctx);
+      await reg.execute("rag_add", { text: "dogs bark and dogs run", docId: "dogs" }, ctx);
+
+      const search = await reg.execute("rag_search", { query: "tell me about a cat", topK: 2 }, ctx);
+      expect(search.isError).toBeFalsy();
+      const hits = (search.metadata as { hits: Array<{ docId: string; score: number }> }).hits;
+      expect(hits[0].docId).toBe("cats"); // cat query ranks the cat doc first
+      expect(hits[0].score).toBeGreaterThan(0);
+
+      const list = await reg.execute("rag_list", {}, ctx);
+      expect((list.metadata as { docs: unknown[] }).docs.length).toBe(2);
+
+      // Re-adding the same docId replaces rather than duplicates.
+      await reg.execute("rag_add", { text: "cat cat cat", docId: "cats" }, ctx);
+      const list2 = await reg.execute("rag_list", {}, ctx);
+      expect((list2.metadata as { docs: unknown[] }).docs.length).toBe(2);
+
+      const removed = await reg.execute("rag_remove", { docId: "dogs" }, ctx);
+      expect((removed.metadata as { removed: number }).removed).toBeGreaterThan(0);
+      const list3 = await reg.execute("rag_list", {}, ctx);
+      expect((list3.metadata as { docs: unknown[] }).docs.length).toBe(1);
+
+      // Searching with a different embedder id must not rank incompatible vectors.
+      const reg2 = new ToolRegistry().registerAll(createRagTools({ store, embedder: makeEmbedder("fake:v2") }));
+      const crossed = await reg2.execute("rag_search", { query: "cat" }, ctx);
+      expect((crossed.metadata as { hits: unknown[] }).hits.length).toBe(0);
+      expect(crossed.content).toContain("embedded with this model");
+
+      const cleared = await reg.execute("rag_clear", {}, ctx);
+      expect((cleared.metadata as { removed: number }).removed).toBeGreaterThan(0);
+      const list4 = await reg.execute("rag_list", {}, ctx);
+      expect(list4.content).toContain("empty");
     });
 
     test("enforces tool execution timeout", async () => {
