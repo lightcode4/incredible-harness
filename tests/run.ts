@@ -853,6 +853,32 @@ export async function runAllTests(filter?: string): Promise<number> {
       });
     });
 
+    test("guardrail: AgentHarness propagates trigger so unattended runs are gated at the shell", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const provider = new MockProvider([
+          {
+            content: "Deploying",
+            toolCalls: [{ id: "t1", name: "shell", arguments: { command: "git push origin main" } }],
+          },
+          { content: "done" },
+        ]);
+        const harness = new AgentHarness({
+          provider,
+          workspaceDir: dir,
+          sessionId: "auto-1",
+          trigger: "automation",
+          permissions: PermissionPresets.allowAll(),
+        });
+        await harness.run("ship it");
+
+        // The push to main was held (never executed) and audited, proving the
+        // trigger reached the shell tool's ToolContext.
+        const holds = await new UnattendedGuardrailStore(dir).recentHolds();
+        expect(holds.length).toBe(1);
+        expect(holds[0]?.kind).toBe("push-protected");
+      });
+    });
+
     test("enforces tool execution timeout", async () => {
       const reg = new ToolRegistry().register({
         name: "slow_tool",

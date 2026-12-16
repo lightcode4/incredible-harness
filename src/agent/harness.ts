@@ -51,6 +51,7 @@ import type {
   TokenUsage,
   ToolDefinition,
   ToolExecutionRecord,
+  TurnTrigger,
 } from "./types.ts";
 
 export interface AgentHarnessOptions {
@@ -109,6 +110,12 @@ export interface AgentHarnessOptions {
   initialMessages?: Message[];
   /** Nesting depth for subagents (0 = root agent). */
   depth?: number;
+  /**
+   * How this run was triggered. Set to "cron"/"webhook"/"automation" for
+   * unattended runs so the unattended-turn guardrail gates irreversible actions.
+   * Absent (or "user") means attended. Subagents inherit the root run's value.
+   */
+  trigger?: TurnTrigger;
   /**
    * Native vision bridge: when the active model is text-only and a turn has image
    * attachments, transcribe them to text (via a configurable OpenAI-compatible
@@ -269,6 +276,8 @@ export class AgentHarness {
   readonly depth: number;
   /** Registry id of this agent when it was delegated (undefined for a root session). */
   readonly agentId?: string;
+  /** Turn provenance; drives the unattended-turn guardrail. */
+  readonly trigger?: TurnTrigger;
 
   private model?: string;
   private readonly systemPrompt: string;
@@ -313,6 +322,7 @@ export class AgentHarness {
     this.tokenCalibration = getTokenCalibrationStore(this.workspaceDir);
     this.allowedDirs = (options.allowedDirs ?? []).map((d) => path.resolve(d));
     this.sessionId = options.sessionId ?? `sess_${randomUUID().slice(0, 8)}`;
+    this.trigger = options.trigger;
     this.permissions = options.permissions ?? PermissionPresets.allowAll();
     this.context = options.context ?? new ContextManager();
     this.sessionStore = options.sessionStore;
@@ -1014,6 +1024,7 @@ export class AgentHarness {
             sessionId: this.sessionId,
             agentId: this.agentId,
             depth: this.depth,
+            trigger: this.trigger,
             signal,
             emit: (ev) => {
               toolEmittedEvents.push(ev);
