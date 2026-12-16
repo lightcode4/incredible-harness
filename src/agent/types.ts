@@ -71,11 +71,20 @@ export interface ToolOutput {
   metadata?: Record<string, unknown>;
 }
 
+/**
+ * How the current turn was started. Turns begun by a human are "attended";
+ * cron/webhook/automation turns run with nobody watching and are gated by the
+ * unattended-turn guardrail. Absent means attended (treated as "user").
+ */
+export type TurnTrigger = "user" | "cron" | "webhook" | "automation" | "subagent";
+
 export interface ToolContext {
   workspaceDir: string;
   /** Additional user-approved connected folders the agent may read/write inside. */
   allowedDirs?: string[];
   sessionId: string;
+  /** Provenance of this turn; drives the unattended-turn guardrail. Absent = attended. */
+  trigger?: TurnTrigger;
   /** Managed registry id of the calling agent (absent at the root session). */
   agentId?: string;
   depth: number;

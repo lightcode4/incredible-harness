@@ -45,6 +45,7 @@ import {
   createVoiceTools,
   createDesignTools,
   createOrganizeTools,
+  createUnattendedGuardrailTools,
   createShowYourWorkTools,
   createSkillTools,
   createSkillRouterTools,
@@ -644,6 +645,7 @@ async function runChat(flags: CliFlags): Promise<void> {
     .registerAll(createRichMediaTools())
     .registerAll(createVoiceTools())
     .registerAll(createDesignTools())
+    .registerAll(createUnattendedGuardrailTools(flags.workspace))
     .registerAll(
       createOrganizeTools({
         sessionDir: path.join(flags.workspace, ".harness", "sessions"),

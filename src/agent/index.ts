@@ -447,6 +447,17 @@ export {
   type McpEventRecord,
   type SubscribableClient,
 } from "./mcp-events.ts";
+export {
+  createUnattendedGuardrailTools,
+  UnattendedGuardrailStore,
+  evaluateGuardrail,
+  classifyAction,
+  isUnattended,
+  type RiskKind,
+  type ActionRisk,
+  type GuardrailPolicy,
+  type GuardrailDecision,
+} from "./unattended-guardrail.ts";
 export { ToolRegistry, validateArgs } from "./tools/registry.ts";
 export { estimateTextTokens, estimateJsonTokens, trimTextToTokens } from "./tokenizer.ts";
 export { fitPromptSections, type PromptSection } from "./prompt-budget.ts";

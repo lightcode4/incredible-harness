@@ -36,6 +36,13 @@ import {
   isMcpNotification,
   type McpNotification,
 } from "../src/agent/mcp-events.ts";
+import {
+  classifyAction,
+  evaluateGuardrail,
+  isUnattended,
+  UnattendedGuardrailStore,
+  createUnattendedGuardrailTools,
+} from "../src/agent/unattended-guardrail.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
 import { fitPromptSections } from "../src/agent/prompt-budget.ts";
@@ -767,6 +774,83 @@ export async function runAllTests(filter?: string): Promise<number> {
 
       const events = await reg.execute("mcp_events", {}, ctx);
       expect((events.metadata as any)?.subscriptions.files).toContain("file://a");
+    });
+
+    test("guardrail: classifyAction flags irreversible/outward commands, spares safe ones", () => {
+      expect(classifyAction("git push --force origin feature").kind).toBe("force-push");
+      expect(classifyAction("git push origin main").kind).toBe("push-protected");
+      expect(classifyAction("gh pr merge 12 --squash").kind).toBe("merge");
+      expect(classifyAction("gh release create v1.2.3").kind).toBe("release");
+      expect(classifyAction("gh repo delete acme/thing --yes").kind).toBe("github-destructive");
+      expect(classifyAction("git push origin --delete old").kind).toBe("github-destructive");
+      expect(classifyAction("rm -rf build").kind).toBe("mass-delete");
+      // Safe: feature-branch push, read-only, ordinary edits
+      expect(classifyAction("git push origin my-feature").risky).toBe(false);
+      expect(classifyAction("git status && npm test").risky).toBe(false);
+    });
+
+    test("guardrail: pure policy holds risky actions only on unattended turns", () => {
+      const on = { enabled: true, allow: [] as string[] };
+      // Attended user turn: allowed even for a push to main
+      expect(evaluateGuardrail({ trigger: "user", action: "git push origin main" }, on).allowed).toBe(true);
+      // Cron turn: held
+      const held = evaluateGuardrail({ trigger: "cron", action: "git push origin main" }, on);
+      expect(held.allowed).toBe(false);
+      expect(held.held).toBe(true);
+      expect(held.kind).toBe("push-protected");
+      // Allowlisted kind on a cron turn: allowed
+      expect(evaluateGuardrail({ trigger: "cron", action: "gh release create v1" }, { enabled: true, allow: ["release"] }).allowed).toBe(true);
+      // Switch OFF: everything allowed
+      expect(evaluateGuardrail({ trigger: "webhook", action: "git push --force origin main" }, { enabled: false, allow: [] }).allowed).toBe(true);
+      expect(isUnattended("automation")).toBe(true);
+      expect(isUnattended("user")).toBe(false);
+      expect(isUnattended(undefined)).toBe(false);
+    });
+
+    test("guardrail: store switch persists, allowlist works, holds are audited", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const store = new UnattendedGuardrailStore(dir);
+        expect((await store.getPolicy()).enabled).toBe(true); // default ON
+
+        // A cron push to main is held and audited.
+        const d1 = await store.evaluate({ trigger: "cron", action: "git push origin main" });
+        expect(d1.allowed).toBe(false);
+        expect((await store.recentHolds()).length).toBe(1);
+
+        // Allowlist the kind → now allowed.
+        await store.allow("push-protected");
+        expect((await store.evaluate({ trigger: "cron", action: "git push origin main" })).allowed).toBe(true);
+
+        // Flip the switch off → persists across a fresh instance; everything allowed.
+        await store.setEnabled(false, { reason: "test" });
+        const fresh = new UnattendedGuardrailStore(dir);
+        expect((await fresh.getPolicy()).enabled).toBe(false);
+        expect((await fresh.evaluate({ trigger: "cron", action: "git push --force origin main" })).allowed).toBe(true);
+      });
+    });
+
+    test("guardrail tools: status/set/allow drive the switch; shell tool blocks held commands on cron turns", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const reg = new ToolRegistry()
+          .registerAll(createUnattendedGuardrailTools(dir))
+          .registerAll(createBuiltinTools());
+        const base = { workspaceDir: dir, sessionId: "g1", depth: 0, emit: () => {} };
+
+        // Cron shell turn: a push to main is refused before running.
+        const blocked = await reg.execute("shell", { command: "git push origin main" }, { ...base, trigger: "cron" });
+        expect(blocked.isError).toBe(true);
+        expect(blocked.content).toContain("unattended");
+
+        // A harmless cron command still runs.
+        const ok = await reg.execute("shell", { command: "echo hello" }, { ...base, trigger: "cron" });
+        expect(ok.isError).toBeFalsy();
+        expect(ok.content).toContain("hello");
+
+        // Turn the switch OFF via the tool, then the same push is allowed through the gate.
+        await reg.execute("guardrail_set", { enabled: false }, base);
+        const status = await reg.execute("guardrail_status", {}, base);
+        expect((status.metadata as any)?.enabled).toBe(false);
+      });
     });
 
     test("enforces tool execution timeout", async () => {
