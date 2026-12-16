@@ -844,6 +844,7 @@ export {
   loadWorkspaceExtensions,
   scaffoldSampleExtension,
   exportPortableSessionBundle,
+  writePortableSessionBundle,
   importPortableSessionBundle,
   renderCompanionHtml,
   type EventTriggerKind,

@@ -43,6 +43,7 @@ import {
   UnattendedGuardrailStore,
   createUnattendedGuardrailTools,
 } from "../src/agent/unattended-guardrail.ts";
+import { writePortableSessionBundle } from "../src/agent/platform-wave2.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
 import { fitPromptSections } from "../src/agent/prompt-budget.ts";
@@ -876,6 +877,43 @@ export async function runAllTests(filter?: string): Promise<number> {
         const holds = await new UnattendedGuardrailStore(dir).recentHolds();
         expect(holds.length).toBe(1);
         expect(holds[0]?.kind).toBe("push-protected");
+      });
+    });
+
+    test("session export: writePortableSessionBundle writes a valid JSON bundle to disk", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const sessions = new SessionStore(path.join(dir, ".harness", "sessions"));
+        await sessions.saveMessages("sx1", [
+          { role: "user", content: "hello" },
+          { role: "assistant", content: "hi there" },
+        ] as never[]);
+
+        const res = await writePortableSessionBundle({
+          workspaceDir: dir,
+          sessionId: "sx1",
+          sessionStore: sessions,
+          changeJournal: new ChangeJournalStore(dir),
+          adrStore: new AdrStore(dir),
+        });
+        expect(res.messageCount).toBe(2);
+        expect(res.path.endsWith("lightcode4-session-sx1.json")).toBe(true);
+
+        const parsed = JSON.parse(await readFile(res.path, "utf8"));
+        expect(parsed.format).toBe("lightcode4-session-bundle-v1");
+        expect(parsed.sessionId).toBe("sx1");
+        expect(parsed.messages.length).toBe(2);
+
+        // Custom output path is honored.
+        const res2 = await writePortableSessionBundle({
+          workspaceDir: dir,
+          sessionId: "sx1",
+          sessionStore: sessions,
+          changeJournal: new ChangeJournalStore(dir),
+          adrStore: new AdrStore(dir),
+          outPath: path.join(dir, "custom.json"),
+        });
+        expect(res2.path.endsWith("custom.json")).toBe(true);
+        expect((await stat(res2.path)).isFile()).toBe(true);
       });
     });
 

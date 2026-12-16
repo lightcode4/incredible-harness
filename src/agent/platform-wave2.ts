@@ -571,6 +571,28 @@ export async function exportPortableSessionBundle(input: {
   };
 }
 
+/**
+ * CLI/file wrapper around {@link exportPortableSessionBundle}: builds the JSON
+ * bundle and writes it to disk. Defaults to `lightcode4-session-<id>.json` in
+ * the workspace; pass `outPath` to choose the destination.
+ */
+export async function writePortableSessionBundle(input: {
+  workspaceDir: string;
+  sessionId: string;
+  sessionStore: SessionStore;
+  changeJournal: ChangeJournalStore;
+  adrStore: AdrStore;
+  outPath?: string;
+}): Promise<{ path: string; messageCount: number; bundle: PortableSessionBundle }> {
+  const bundle = await exportPortableSessionBundle(input);
+  const safeId = input.sessionId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const outPath = input.outPath
+    ? path.resolve(input.outPath)
+    : path.resolve(input.workspaceDir, `lightcode4-session-${safeId}.json`);
+  await writeFile(outPath, JSON.stringify(bundle, null, 2), "utf8");
+  return { path: outPath, messageCount: bundle.messages.length, bundle };
+}
+
 export async function importPortableSessionBundle(
   bundle: PortableSessionBundle,
   sessionStore: SessionStore,

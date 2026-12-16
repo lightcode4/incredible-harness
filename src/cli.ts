@@ -30,6 +30,9 @@ import {
   SessionStore,
   SwarmCoordinator,
   ToolRegistry,
+  AdrStore,
+  ChangeJournalStore,
+  writePortableSessionBundle,
   buildEnrichedSystemPrompt,
   configRulesToPermissionRules,
   createBuiltinTools,
@@ -1592,6 +1595,28 @@ async function main(): Promise<void> {
     case "chat":
       await runChat(flags);
       break;
+    case "session": {
+      const sub = positional[0];
+      if (sub === "export") {
+        const sid = positional[1];
+        if (!sid) {
+          console.log("Usage: harness session export <sessionId> [outFile]");
+          break;
+        }
+        const res = await writePortableSessionBundle({
+          workspaceDir: flags.workspace,
+          sessionId: sid,
+          sessionStore: new SessionStore(path.join(flags.workspace, ".harness", "sessions")),
+          changeJournal: new ChangeJournalStore(flags.workspace),
+          adrStore: new AdrStore(flags.workspace),
+          outPath: positional[2] ? path.resolve(positional[2]) : undefined,
+        });
+        console.log(`${ansi.green("Exported")} ${res.messageCount} messages → ${res.path}`);
+      } else {
+        console.log("Usage: harness session export <sessionId> [outFile]");
+      }
+      break;
+    }
     case "ui": {
       const { config } = await loadHarnessConfig(flags.workspace);
       const srv = await startDashboardServer({
