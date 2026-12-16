@@ -614,3 +614,26 @@ Keeping it that way is `ICON_FAMILY`: `scripts/ui-audit.mjs` reads computed styl
 Verification: full audit, 10 views, 0 errors, 0 warnings — `10 nav icon(s), 5 rail glyph(s), stroke 1.65`. Screenshots in `docs/ui-shots/rail-light.png` / `rail-dark.png`.
 
 Note on this pass: `src/agent/index.ts`, `rag.ts` and `cli.ts` were mid-edit in the working tree (`index.ts` imports a `createRagTools` that `rag.ts` does not yet export, so the app cannot boot from it). All verification for this change ran against a copy of the tree with those three files restored to `HEAD`; I did not touch them, and the commit contains only the dashboard, the audit script and this note.
+
+## 33. Nav iconography adopted from the reference set
+
+The first pass (`84b112c`) only normalised weight and redrew two glyphs that went
+mushy at 15px; it did not actually use the shapes from the reference rail. This
+pass replaces all ten nav glyphs with that family:
+
+| view | glyph |
+| --- | --- |
+| chat | speech bubble |
+| usage | clock |
+| models | rounded square + four-point star |
+| team | two people (the set has no team mark) |
+| swarm | three stacked layers |
+| evals | two overlapping squares |
+| git | branch |
+| auto | bolt, now outline instead of filled |
+| security | shield with a check |
+| skills | four dots + sparkle |
+
+Rule: one outline on the 24 box, 1.65 stroke, round caps and joins, no fills.
+`ICON_FAMILY` in `scripts/ui-audit.mjs` enforces it on computed styles, so a
+stray stroke width or a filled path fails the sweep rather than passing review.
