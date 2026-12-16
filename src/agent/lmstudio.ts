@@ -66,6 +66,13 @@ export interface LmStudioDownloadJob {
   estimatedCompletion?: string;
 }
 
+export interface LmStudioEmbedResult {
+  model: string;
+  vectors: number[][];
+  dimensions: number;
+  usage?: { promptTokens?: number; totalTokens?: number };
+}
+
 export interface LmStudioClientOptions {
   baseUrl?: string;
   apiToken?: string;
@@ -236,6 +243,26 @@ export class LmStudioClient {
       `/api/v1/models/download/status/${encodeURIComponent(jobId)}`,
     );
     return normalizeDownloadJob(r);
+  }
+
+  /**
+   * Compute embeddings via the OpenAI-compatible endpoint (POST /v1/embeddings).
+   * Requires a loaded embedding model. Returns vectors ordered by input index.
+   */
+  async embed(model: string, input: string | string[]): Promise<LmStudioEmbedResult> {
+    const r = await this.request<{
+      data?: Array<{ embedding?: number[]; index?: number }>;
+      model?: string;
+      usage?: { prompt_tokens?: number; total_tokens?: number };
+    }>("POST", "/v1/embeddings", { model, input });
+    const sorted = (r.data ?? []).slice().sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+    const vectors = sorted.map((d) => d.embedding ?? []);
+    return {
+      model: r.model ?? model,
+      vectors,
+      dimensions: vectors[0]?.length ?? 0,
+      usage: r.usage ? { promptTokens: r.usage.prompt_tokens, totalTokens: r.usage.total_tokens } : undefined,
+    };
   }
 }
 
@@ -435,5 +462,44 @@ export function createLmStudioTools(opts: CreateLmStudioToolsOptions = {}): Tool
     },
   };
 
-  return [modelsTool, loadTool, unloadTool, downloadTool, downloadStatusTool] as ToolDefinition[];
+  const embedTool: ToolDefinition<{ model: string; input: string[] }> = {
+    name: "lmstudio_embed",
+    description:
+      "Compute embedding vectors for text with a loaded LM Studio embedding model (POST /v1/embeddings). Reports the vector count and dimensions; the raw vectors are returned in metadata.vectors.",
+    category: "models",
+    readOnly: true,
+    parameters: {
+      type: "object",
+      properties: {
+        model: { type: "string", description: "Embedding model key, e.g. text-embedding-nomic-embed-text-v1.5" },
+        input: {
+          type: "array",
+          items: { type: "string" },
+          description: "One or more texts to embed",
+        },
+      },
+      required: ["model", "input"],
+    },
+    async execute(args): Promise<ToolOutput> {
+      const client = getClient();
+      try {
+        const res = await client.embed(args.model, args.input);
+        const usage = res.usage?.totalTokens !== undefined ? ` (${res.usage.totalTokens} tokens)` : "";
+        return {
+          content: `Embedded ${res.vectors.length} input(s) with ${res.model} → ${res.dimensions}-dim vectors${usage}.`,
+          metadata: {
+            model: res.model,
+            count: res.vectors.length,
+            dimensions: res.dimensions,
+            vectors: res.vectors,
+            usage: res.usage,
+          },
+        };
+      } catch (err) {
+        return { content: unreachable(client, err), isError: true };
+      }
+    },
+  };
+
+  return [modelsTool, loadTool, unloadTool, downloadTool, downloadStatusTool, embedTool] as ToolDefinition[];
 }

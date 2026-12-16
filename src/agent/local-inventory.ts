@@ -753,6 +753,44 @@ function formatGiB(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 }
 
+/** An entry from LM Studio's native /api/v1/models response. */
+export interface LmStudioNativeModel {
+  key?: string;
+  type?: string;
+  format?: string | null;
+  max_context_length?: number | null;
+  quantization?: { name?: string | null } | null;
+  loaded_instances?: Array<{ id?: string }>;
+  architecture?: string | null;
+}
+
+/** The legacy /api/v0 item shape the LM Studio inventory builder consumes. */
+export interface LmStudioV0Item {
+  id: string;
+  state?: string;
+  quantization?: string;
+  arch?: string;
+  max_context_length?: number;
+  loaded_context_length?: number;
+}
+
+/**
+ * Normalize native v1 model entries into the v0 item shape the inventory
+ * builder already understands. Loaded state comes from loaded_instances
+ * (native v1 has no boolean `loaded` / string `state` field).
+ */
+export function normalizeLmStudioNativeToV0(models: LmStudioNativeModel[]): LmStudioV0Item[] {
+  return models
+    .filter((m): m is LmStudioNativeModel & { key: string } => typeof m.key === "string" && m.key.length > 0)
+    .map((m) => ({
+      id: m.key,
+      state: (m.loaded_instances?.length ?? 0) > 0 ? "loaded" : "not-loaded",
+      quantization: m.quantization?.name ?? undefined,
+      arch: m.architecture ?? undefined,
+      max_context_length: m.max_context_length ?? undefined,
+    }));
+}
+
 export async function collectLocalInventory(
   opts: CollectLocalInventoryOptions = {},
 ): Promise<LocalInventorySnapshot> {
@@ -782,6 +820,7 @@ export async function collectLocalInventory(
   const [
     ollamaTagsRes,
     ollamaPsRes,
+    lmV1NativeRes,
     lmV0Res,
     lmV1Res,
     llamaCppRes,
@@ -794,6 +833,11 @@ export async function collectLocalInventory(
   ] = await Promise.all([
     fetchJsonWithTimeout<{ models?: OllamaTagModel[] }>(fetchImpl, `${ollamaBase}/api/tags`, timeoutMs),
     fetchJsonWithTimeout<{ models?: OllamaPsModel[] }>(fetchImpl, `${ollamaBase}/api/ps`, timeoutMs),
+    fetchJsonWithTimeout<{ models?: LmStudioNativeModel[] }>(
+      fetchImpl,
+      `${lmStudioBase}/api/v1/models`,
+      timeoutMs,
+    ),
     fetchJsonWithTimeout<{
       data?: Array<{
         id: string;
@@ -941,9 +985,16 @@ export async function collectLocalInventory(
     );
   }
 
-  // 2. LM Studio (/api/v0/models preferred, fallback to /v1/models)
-  const lmReachable = lmV0Res.ok || lmV1Res.ok;
-  const lmV0List = lmV0Res.ok ? (lmV0Res.data.data ?? []) : [];
+  // 2. LM Studio — native /api/v1/models preferred (richest: loaded_instances,
+  //    format, context), then legacy /api/v0/models, then OpenAI-compat /v1.
+  const lmNative = lmV1NativeRes.ok ? (lmV1NativeRes.data.models ?? []) : [];
+  const lmReachable = lmV1NativeRes.ok || lmV0Res.ok || lmV1Res.ok;
+  const lmV0List =
+    lmNative.length > 0
+      ? normalizeLmStudioNativeToV0(lmNative)
+      : lmV0Res.ok
+        ? (lmV0Res.data.data ?? [])
+        : [];
   const lmV1List = lmV1Res.ok ? (lmV1Res.data.data ?? []) : [];
   const lmLoadedCount = lmV0List.filter((m) => m.state === "loaded").length;
   health.push({
@@ -952,7 +1003,7 @@ export async function collectLocalInventory(
     label: "LM Studio",
     base: lmStudioBase,
     reachable: lmReachable,
-    latencyMs: lmV0Res.ok ? lmV0Res.latencyMs : lmV1Res.latencyMs,
+    latencyMs: lmV1NativeRes.ok ? lmV1NativeRes.latencyMs : lmV0Res.ok ? lmV0Res.latencyMs : lmV1Res.latencyMs,
     modelsCount: lmV0List.length || lmV1List.length,
     loadedCount: lmLoadedCount,
     startHint: "Open LM Studio → Developer → Start Local Server (port 1234)",

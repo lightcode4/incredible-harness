@@ -46,6 +46,7 @@ import {
 import { writePortableSessionBundle } from "../src/agent/platform-wave2.ts";
 import { LmStudioClient, createLmStudioTools } from "../src/agent/lmstudio.ts";
 import { LmStudioCli, createLmStudioCliTools } from "../src/agent/lmstudio-cli.ts";
+import { normalizeLmStudioNativeToV0 } from "../src/agent/local-inventory.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
 import { fitPromptSections } from "../src/agent/prompt-budget.ts";
@@ -1131,6 +1132,68 @@ export async function runAllTests(filter?: string): Promise<number> {
       const absentOut = await absentReg.execute("lmstudio_load_cli", { model: "x" }, ctx);
       expect(absentOut.isError).toBe(true);
       expect(absentOut.content).toContain("not available");
+    });
+
+    test("LM Studio native v1 inventory normalizes loaded state from loaded_instances", () => {
+      const rows = normalizeLmStudioNativeToV0([
+        {
+          key: "openai/gpt-oss-20b",
+          architecture: "gptoss",
+          max_context_length: 131072,
+          quantization: { name: "MXFP4" },
+          loaded_instances: [{ id: "inst-1" }],
+        },
+        {
+          key: "text-embedding-nomic-embed-text-v1.5",
+          quantization: { name: "Q4_K_M" },
+          loaded_instances: [],
+        },
+        { type: "llm" }, // no key → dropped
+      ]);
+      expect(rows.length).toBe(2);
+      expect(rows[0].id).toBe("openai/gpt-oss-20b");
+      expect(rows[0].state).toBe("loaded");
+      expect(rows[0].arch).toBe("gptoss");
+      expect(rows[0].max_context_length).toBe(131072);
+      expect(rows[0].quantization).toBe("MXFP4");
+      // Not loaded when loaded_instances is empty.
+      expect(rows[1].state).toBe("not-loaded");
+      expect(rows.filter((r) => r.state === "loaded").length).toBe(1);
+    });
+
+    test("LM Studio: embeddings return vectors ordered by index with dimensions", async () => {
+      const client = new LmStudioClient({
+        baseUrl: "http://127.0.0.1:1234",
+        fetchImpl: (async (url: string, init?: { method?: string; body?: string }) => {
+          if (url.endsWith("/v1/embeddings") && init?.method === "POST") {
+            const body = JSON.parse(String(init?.body ?? "{}"));
+            expect(body.model).toBe("nomic-embed");
+            return new Response(
+              JSON.stringify({
+                model: "nomic-embed",
+                // Deliberately out of order to prove sorting by index.
+                data: [
+                  { index: 1, embedding: [0.3, 0.4] },
+                  { index: 0, embedding: [0.1, 0.2] },
+                ],
+                usage: { prompt_tokens: 5, total_tokens: 5 },
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            );
+          }
+          return new Response("not found", { status: 404 });
+        }) as unknown as typeof fetch,
+      });
+      const reg = new ToolRegistry().registerAll(createLmStudioTools({ client }));
+      const ctx = { workspaceDir: process.cwd(), sessionId: "lms-embed", depth: 0, emit: () => {} } as never;
+      const out = await reg.execute("lmstudio_embed", { model: "nomic-embed", input: ["a", "b"] }, ctx);
+      expect(out.isError).toBeFalsy();
+      expect(out.content).toContain("2 input(s)");
+      expect(out.content).toContain("2-dim");
+      const vectors = (out.metadata as { vectors: number[][] }).vectors;
+      expect(vectors[0][0]).toBe(0.1); // index 0 first after sort
+      expect(vectors[1][0]).toBe(0.3);
+      expect((out.metadata as { dimensions: number }).dimensions).toBe(2);
     });
 
     test("enforces tool execution timeout", async () => {
