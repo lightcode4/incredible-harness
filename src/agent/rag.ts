@@ -318,10 +318,13 @@ export interface Embedder {
 }
 
 export class LmStudioEmbedder implements Embedder {
-  constructor(
-    private readonly client: LmStudioClient,
-    readonly model: string,
-  ) {}
+  private readonly client: LmStudioClient;
+  readonly model: string;
+
+  constructor(client: LmStudioClient, model: string) {
+    this.client = client;
+    this.model = model;
+  }
 
   get id(): string {
     return `lmstudio:${this.model}`;
@@ -463,10 +466,13 @@ export interface RagDocSummary {
 }
 
 export class RagIndex {
-  constructor(
-    private readonly embedder: Embedder,
-    private readonly store: RagStore,
-  ) {}
+  private readonly embedder: Embedder;
+  private readonly store: RagStore;
+
+  constructor(embedder: Embedder, store: RagStore) {
+    this.embedder = embedder;
+    this.store = store;
+  }
 
   /** Chunk, embed and store a document. Re-indexes in place when docId repeats. */
   async add(text: string, opts: RagAddOptions = {}): Promise<{ docId: string; chunks: number }> {
