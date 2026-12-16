@@ -224,5 +224,5 @@ export const createDesignTool: ToolDefinition<DesignSpec> = {
 };
 
 export function createDesignTools(): ToolDefinition[] {
-  return [createSlideDeckTool as ToolDefinition, createDesignTool as ToolDefinition];
+  return [createSlideDeckTool as unknown as ToolDefinition, createDesignTool as unknown as ToolDefinition];
 }

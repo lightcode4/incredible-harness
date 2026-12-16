@@ -718,9 +718,9 @@ export async function runAllTests(filter?: string): Promise<number> {
       const requests: Array<{ method: string; params: any }> = [];
       let feed: ((n: McpNotification) => void) | undefined;
       const fakeClient = {
-        request: async (method: string, params: any = {}) => {
+        request: async <T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> => {
           requests.push({ method, params });
-          return {};
+          return {} as T;
         },
         onNotification: (h: (n: McpNotification) => void) => {
           feed = h;
@@ -748,9 +748,9 @@ export async function runAllTests(filter?: string): Promise<number> {
       const requests: Array<{ method: string; params: any }> = [];
       let feed: ((n: McpNotification) => void) | undefined;
       const fakeClient = {
-        request: async (method: string, params: any = {}) => {
+        request: async <T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> => {
           requests.push({ method, params });
-          return {};
+          return {} as T;
         },
         onNotification: (h: (n: McpNotification) => void) => {
           feed = h;
@@ -7454,6 +7454,10 @@ export async function runAllTests(filter?: string): Promise<number> {
   describe("Token calibration against provider usage", () => {
     test("calibration factor scales estimates and is bounded", async () => {
       const text = "const value = compute(alpha, beta);\n";
+      // The factor is process-global, so a preceding test that calibrated it
+      // would otherwise make `base` already scaled and this assertion order-
+      // dependent (it failed only when run after the manifest suites).
+      setTokenCalibrationFactor(1);
       const base = estimateTextTokens(text);
       setTokenCalibrationFactor(2);
       expect(estimateTextTokens(text)).toBe(base * 2);

@@ -1,3 +1,4 @@
+import { ProviderApiError } from "../provider-errors.ts";
 import type {
   LLMProvider,
   Message,
@@ -247,10 +248,10 @@ export class OpenAIProvider implements LLMProvider {
         });
         if (!res.ok) {
           const retryErr = await res.text();
-          throw new Error(`OpenAI API error (${res.status}): ${retryErr}`);
+          throw new ProviderApiError(res.status, retryErr, "OpenAI API");
         }
       } else {
-        throw new Error(`OpenAI API error (${res.status}): ${errText}`);
+        throw new ProviderApiError(res.status, errText, "OpenAI API");
       }
     }
 
@@ -322,10 +323,10 @@ export class OpenAIProvider implements LLMProvider {
         });
         if (!res.ok || !res.body) {
           const retryErr = await res.text();
-          throw new Error(`OpenAI stream error (${res.status}): ${retryErr}`);
+          throw new ProviderApiError(res.status, retryErr, "OpenAI stream");
         }
       } else {
-        throw new Error(`OpenAI stream error (${res.status}): ${errText}`);
+        throw new ProviderApiError(res.status, errText, "OpenAI stream");
       }
     }
 

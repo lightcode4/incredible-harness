@@ -530,3 +530,21 @@ Now:
 `scripts/ui-audit.mjs` gained a `tabbar` section so this cannot silently regress: `TABBAR_TAB_TOO_TALL` (>34 px), `TABBAR_TOO_TALL` (>48 px bar), `TABBAR_ICON_MIXED` (icon buttons of different sizes), `BRANCH_GLYPH_TEXT` (branch rendered as text instead of icon + label), `TAB_TOKEN_MISSING` (idle tabs with no surface token), plus an info-level `TABBAR_DENSITY` count.
 
 Verified: full audit clean across 14 views (0 errors, 0 warnings), `tsc` clean, both themes screenshotted with four tabs (`docs/ui-shots/topbar-dark.png`, `topbar-light.png`).
+
+### 28. Fallback that fails now says so, in one sentence
+
+A local GGUF runtime that never came up used to produce two contradictory lines: `⚡ Local runtime unreachable (…) — seamlessly fell back to cloud: @preset/free-models`, immediately followed by a raw provider dump — `OpenAI API error (400): {"error":{"message":"Tool 'openrouter:shell' is not available…` — and no answer at all.
+
+Both halves were wrong.
+
+**The note was optimistic.** `fallback_used` was emitted the moment the fallback was *chosen*, before the cloud model had produced a token. It is now deferred: held until the first `text_delta` arrives (or until the turn ends, for tool-only turns), so the note only appears for a fallback that actually worked. If the fallback itself throws, it is replaced by a `fallback_failed` event, which the dashboard renders in red with the one sentence that matters: local unavailable *and* the cloud fallback also failed, plus the reason. Both fallback entry points — provider construction and mid-stream failure (`resolveChatProvider` and `tryCloudFallback`) — share one `flushFallbackNote()`.
+
+**The error was a JSON dump.** `src/agent/provider-errors.ts` parses provider bodies into `{ status, summary, tool?, hint?, raw }`. The case that started this — a server-side tool called over `chat-completions` — now reads:
+
+> `OpenAI API error (400): “openrouter:shell” is a server-side tool, so it only works over responses or anthropic-messages — not chat-completions. — Remove “openrouter:shell” from the preset on the provider's site, or point this fallback at a preset that only uses function tools.`
+
+Context-length, image-input, auth, quota, rate-limit, unknown-model and 5xx bodies get the same treatment; anything unrecognised falls back to the provider's first sentence, capped at 240 characters, with the raw body kept on `err.detail.raw` for logs. `ProviderApiError` is thrown from all four request sites in `providers/openai.ts` (stream and non-stream), so the CLI and the transcript show the same sentence. The note in the transcript also carries the raw reason in its `title`, on hover.
+
+Two pre-existing type errors surfaced while checking this (`tools/design.ts` narrowing, the MCP `fakeClient` stubs in `tests/run.ts`), and one order-dependent test: `Token calibration` measured its baseline with whatever global factor an earlier suite had left behind, so it failed only when run after the manifest tests. All three are fixed (`setTokenCalibrationFactor(1)` before measuring).
+
+Verification: `tests/unit/provider-errors.ts` (3 cases — server-tool rejection, the common status families, plain-text/empty/oversized bodies), full suite **265 passed / 0 failed**, `tsc` clean, UI audit clean across 14 views. A probe posting the verbatim OpenRouter body to a stub server confirms both the stream and non-stream messages above.

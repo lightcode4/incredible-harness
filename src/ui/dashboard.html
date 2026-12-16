@@ -16650,7 +16650,17 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
           const fbNote = document.createElement("div");
           fbNote.className = "chat-sys-note";
           fbNote.style.color = "var(--amber)";
-          fbNote.textContent = "⚡ Local runtime unreachable (" + (ev.fromModel || ev.fromProvider) + ") — seamlessly fell back to cloud: " + ev.toModel;
+          // This event now only arrives once the cloud model has produced a token,
+          // so "running on" is true by the time it is shown.
+          fbNote.textContent = "⚡ Local runtime unavailable (" + (ev.fromModel || ev.fromProvider) + ") — running on " + (ev.toModel || ev.toProvider) + " for this turn.";
+          inner.appendChild(fbNote);
+        } else if (ev.type === "fallback_failed") {
+          agentMsg.fallbackInfo = ev;
+          const fbNote = document.createElement("div");
+          fbNote.className = "chat-sys-note";
+          fbNote.style.color = "var(--red)";
+          fbNote.title = (ev.reason || "") + (ev.error ? "\n" + ev.error : "");
+          fbNote.textContent = "⚡ Local runtime unavailable (" + (ev.fromModel || ev.fromProvider) + ") and the cloud fallback (" + (ev.toModel || ev.toProvider) + ") also failed: " + (ev.error || "no reason given");
           inner.appendChild(fbNote);
         } else if (ev.type === "route_decision" && ev.decision) {
           agentMsg.routeDecision = ev.decision;

@@ -9611,6 +9611,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             offlineLock: false,
           }));
 
+          /* A fallback note may only be shown once the cloud turn has actually
+             produced something. Both entry points below defer through this. */
+          let pendingFallbackNote: Record<string, unknown> | null = null;
+          const flushFallbackNote = (): void => {
+            if (!pendingFallbackNote) return;
+            sendEvent(pendingFallbackNote);
+            pendingFallbackNote = null;
+          };
           const isLocalProvId = (p?: string): boolean => {
             const low = (p || "").toLowerCase();
             return (
@@ -9727,14 +9735,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             activeProviderId = fbSpec.provider;
             activeModelLabel = fbSpec.model || provider.defaultModel;
             usedFallback = true;
-            sendEvent({
+            pendingFallbackNote = {
               type: "fallback_used",
               fromProvider: fromProv,
               fromModel: fromMod,
               toProvider: activeProviderId,
               toModel: activeModelLabel,
               reason: primaryErr instanceof Error ? primaryErr.message : String(primaryErr),
-            });
+            };
           }
 
           if (!activeModelLabel) activeModelLabel = provider.defaultModel || "default";
@@ -10171,6 +10179,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             turnHarness: AgentHarness,
             turnProvider: LLMProvider,
             allowCloudFallback: boolean,
+            onFirstText?: () => void,
           ): Promise<void> => {
             const turnStartedAt = Date.now();
             let firstDeltaAt: number | undefined;
@@ -10192,14 +10201,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               activeProviderId = fbSpec.provider;
               activeModelLabel = fbSpec.model || fbProvider.defaultModel || "default";
               usedFallback = true;
-              sendEvent({
+              /* Deferred on purpose: aims to be emitted on the first token. */
+              pendingFallbackNote = {
                 type: "fallback_used",
                 fromProvider: fromProv,
                 fromModel: fromMod,
                 toProvider: activeProviderId,
                 toModel: activeModelLabel,
                 reason,
-              });
+              };
               sendEvent({
                 type: "model_used",
                 provider: activeProviderId,
@@ -10210,7 +10220,25 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               const fbHarness = buildTurnHarness(fbProvider, fbSpec.model || undefined);
               activeHarness = fbHarness;
               if (body.sessionId) await fbHarness.resume();
-              await runTurnStream(fbHarness, fbProvider, false);
+              try {
+                await runTurnStream(fbHarness, fbProvider, false, flushFallbackNote);
+              } catch (fbErr) {
+                // The fallback itself died before answering: say so in one sentence
+                // rather than letting the deferred note imply it worked.
+                pendingFallbackNote = null;
+                sendEvent({
+                  type: "fallback_failed",
+                  fromProvider: fromProv,
+                  fromModel: fromMod,
+                  toProvider: activeProviderId,
+                  toModel: activeModelLabel,
+                  reason: reason.slice(0, 400),
+                  error: fbErr instanceof Error ? fbErr.message : String(fbErr),
+                });
+                throw fbErr;
+              }
+              // A tool-only turn never emits text; the switch still happened.
+              flushFallbackNote();
               return true;
             };
 
@@ -10255,6 +10283,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 if (ev.type === "text_delta" && ev.text) {
                   if (firstDeltaAt === undefined) firstDeltaAt = Date.now();
                   emittedText = true;
+                  onFirstText?.();
                 }
                 if (ev.type === "checkpoint_created") {
                   turnCheckpointIdForJournal = ev.checkpointId;
