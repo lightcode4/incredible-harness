@@ -479,6 +479,9 @@ export async function runAllTests(filter?: string): Promise<number> {
               "const fs = require('node:fs');\n" +
               "console.log('sum', 2 + 3);\n" +
               "fs.writeFileSync('out.txt', 'hello');\n",
+            // Generous ceiling: a cold Node spawn on the CI Windows runner can
+            // exceed the 15s default. The assertions below still gate behavior.
+            timeoutMs: 45_000,
           },
           ctx,
         );
