@@ -41,6 +41,7 @@ import {
   createRichMediaTools,
   createVoiceTools,
   createDesignTools,
+  createOrganizeTools,
   createShowYourWorkTools,
   createSkillTools,
   createSkillRouterTools,
@@ -633,6 +634,13 @@ async function runChat(flags: CliFlags): Promise<void> {
     .registerAll(createRichMediaTools())
     .registerAll(createVoiceTools())
     .registerAll(createDesignTools())
+    .registerAll(
+      createOrganizeTools({
+        sessionDir: path.join(flags.workspace, ".harness", "sessions"),
+        profilesPath: path.join(flags.workspace, ".harness", "profiles.json"),
+        shareWorkspaceDir: flags.workspace,
+      }),
+    )
     .registerAll(createRepomixTools())
     .registerAll(createFfmpegTools())
     .registerAll(createShowYourWorkTools())

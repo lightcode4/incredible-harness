@@ -30,6 +30,10 @@ export interface SessionMetaRecord {
   projectId?: string;
   /** Set when the last run proposed a plan in plan mode and is awaiting the user's approval. */
   planPending?: boolean;
+  /** Free-form labels for organizing chats. */
+  tags?: string[];
+  /** Optional cost code / billing tag for this chat. */
+  costCode?: string;
 }
 
 export interface SessionSearchHit {

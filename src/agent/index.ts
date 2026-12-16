@@ -508,6 +508,18 @@ export {
   type DesignLayout,
 } from "./tools/design.ts";
 export {
+  createOrganizeTools,
+  ProfileStore,
+  DEFAULT_PROFILES,
+  applyChatTags,
+  filterSessionsByTag,
+  normalizeTag,
+  buildExploreIndex,
+  type AssistantProfile,
+  type ExploreEntry,
+  type OrganizeToolDeps,
+} from "./organize.ts";
+export {
   readPdfTool,
   extractPdfPages,
   parsePageRange,

@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import type { LLMProvider, ProviderRequest } from "../src/agent/types.ts";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
@@ -19,6 +20,14 @@ import {
   renderDesignHtml,
   escapeHtml as escapeDesignHtml,
 } from "../src/agent/tools/design.ts";
+import {
+  createOrganizeTools,
+  ProfileStore,
+  applyChatTags,
+  filterSessionsByTag,
+  normalizeTag,
+  buildExploreIndex,
+} from "../src/agent/organize.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
 import { fitPromptSections } from "../src/agent/prompt-budget.ts";
@@ -585,6 +594,88 @@ export async function runAllTests(filter?: string): Promise<number> {
       const design = await reg.execute("create_design", { headline: "Hello", layout: "card" }, ctx);
       expect(design.isError).toBeFalsy();
       expect((design.metadata as any)?.layout).toBe("card");
+    });
+
+    test("organize: chat tags normalize/dedupe, cost codes, and filtering are pure", () => {
+      expect(normalizeTag("Hello World!")).toBe("hello-world");
+      const tagged = applyChatTags({}, { add: ["Foo Bar", "foo-bar", "Q1"], costCode: "ENG-1" });
+      expect(tagged.tags).toEqual(["foo-bar", "q1"]);
+      expect(tagged.costCode).toBe("ENG-1");
+      const untagged = applyChatTags(tagged, { remove: ["q1"], costCode: null });
+      expect(untagged.tags).toEqual(["foo-bar"]);
+      expect(untagged.costCode).toBe(undefined);
+
+      const ids = filterSessionsByTag(
+        { a: { tags: ["x"] }, b: { tags: ["y"], costCode: "C1" }, c: { tags: ["x", "y"] } },
+        { tag: "x" },
+      );
+      expect(ids.sort()).toEqual(["a", "c"]);
+      expect(filterSessionsByTag({ b: { tags: ["y"], costCode: "C1" } }, { costCode: "C1" })).toEqual(["b"]);
+    });
+
+    test("organize: ProfileStore has built-ins, protects them, and persists custom profiles", async () => {
+      const dir = await mkdtemp(`${tmpdir()}/lc4-prof-`);
+      const file = `${dir}/profiles.json`;
+      const store = new ProfileStore(file);
+      const all = await store.list();
+      expect(all.map((p) => p.id).sort()).toEqual(["architect", "concise", "default"]);
+      expect((await store.getActive()).id).toBe("default");
+
+      await store.setActive("concise");
+      await store.upsert({ id: "mine", name: "Mine", systemPrompt: "be terse" });
+      let threw = false;
+      try {
+        await store.upsert({ id: "default", name: "hijack" });
+      } catch {
+        threw = true;
+      }
+      expect(threw).toBe(true); // cannot modify built-in
+
+      // Persists across a fresh instance.
+      const store2 = new ProfileStore(file);
+      expect((await store2.getActive()).id).toBe("concise");
+      expect((await store2.list()).some((p) => p.id === "mine")).toBe(true);
+    });
+
+    test("organize: buildExploreIndex filters revoked/expired and searches", () => {
+      const now = 1_000_000;
+      const recs: any[] = [
+        { token: "a", kind: "artifact", title: "Launch deck", filename: "deck.html", mimeType: "text/html", sizeBytes: 10, createdAt: 3, views: 2 },
+        { token: "b", kind: "file", title: "Budget", filename: "b.csv", mimeType: "text/csv", sizeBytes: 5, createdAt: 9, views: 0 },
+        { token: "c", kind: "artifact", title: "Revoked", filename: "r.html", mimeType: "text/html", sizeBytes: 1, createdAt: 99, views: 0, revokedAt: 5 },
+        { token: "d", kind: "artifact", title: "Expired", filename: "e.html", mimeType: "text/html", sizeBytes: 1, createdAt: 99, views: 0, expiresAt: 10 },
+      ];
+      const all = buildExploreIndex(recs, { now });
+      expect(all.map((e) => e.token)).toEqual(["b", "a"]); // revoked+expired dropped, newest first
+      expect(buildExploreIndex(recs, { now, kind: "file" }).map((e) => e.token)).toEqual(["b"]);
+      expect(buildExploreIndex(recs, { now, query: "launch" }).map((e) => e.token)).toEqual(["a"]);
+    });
+
+    test("organize tools: tag a chat then list it, switch profile, explore empty", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const reg = new ToolRegistry().registerAll(
+          createOrganizeTools({
+            sessionDir: `${dir}/.harness/sessions`,
+            profilesPath: `${dir}/.harness/profiles.json`,
+            shareWorkspaceDir: dir,
+          }),
+        );
+        const ctx = { workspaceDir: dir, sessionId: "o1", depth: 0, emit: () => {} };
+
+        const tag = await reg.execute("tag_chat", { sessionId: "sess-7", add: ["Billing"], costCode: "ACME-9" }, ctx);
+        expect(tag.isError).toBeFalsy();
+        expect((tag.metadata as any)?.tags).toContain("billing");
+
+        const listed = await reg.execute("list_tagged_chats", { tag: "billing" }, ctx);
+        expect(listed.content).toContain("sess-7");
+
+        const sw = await reg.execute("set_profile", { id: "architect" }, ctx);
+        expect((sw.metadata as any)?.activeId).toBe("architect");
+
+        const explore = await reg.execute("explore_shared", {}, ctx);
+        expect(explore.isError).toBeFalsy();
+        expect(explore.content).toContain("no shared artifacts");
+      });
     });
 
     test("enforces tool execution timeout", async () => {
