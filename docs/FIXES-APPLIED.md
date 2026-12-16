@@ -548,3 +548,19 @@ Context-length, image-input, auth, quota, rate-limit, unknown-model and 5xx bodi
 Two pre-existing type errors surfaced while checking this (`tools/design.ts` narrowing, the MCP `fakeClient` stubs in `tests/run.ts`), and one order-dependent test: `Token calibration` measured its baseline with whatever global factor an earlier suite had left behind, so it failed only when run after the manifest tests. All three are fixed (`setTokenCalibrationFactor(1)` before measuring).
 
 Verification: `tests/unit/provider-errors.ts` (3 cases — server-tool rejection, the common status families, plain-text/empty/oversized bodies), full suite **265 passed / 0 failed**, `tsc` clean, UI audit clean across 14 views. A probe posting the verbatim OpenRouter body to a stub server confirms both the stream and non-stream messages above.
+
+### 29. Fallback is a chain, not a single bet
+
+§28 made the second half of a double failure legible. It left the shape of the failure alone: the harness picked one cloud target, and if *that* target was misconfigured, the turn died there even when another provider with a key was ready.
+
+The concrete case: preset `free-models` carries a server-side tool that `chat-completions` cannot express. That is a property of *that target*, not of the run. `tryCloudFallback` now walks a candidate list instead of one spec.
+
+- `pickFallbackCloudSpecs()` returns the configured fallback first, then every other provider with a saved key, de-duplicated, minus anything in `learnedBadFallbacks`. `pickFallbackCloudSpec()` remains as a single-target wrapper for the provider-construction path.
+- A candidate that fails **before answering** with a configuration-class error is recorded (`provider::model`) and skipped. A candidate that fails for a transport reason (5xx, timeout) stops the walk — retrying five providers against a broken network only fails five times more slowly. The distinction is `shouldTryNextFallback(status, body)`, already in `provider-errors.ts` since §28 and until now unused.
+- After a skip, `activeProviderId` / `activeModelLabel` / `activeHarness` are restored to their pre-fallback values, so the next candidate starts from a clean slate and `fromProvider` in later notes still names the machine that was asked first.
+- Exhausting the chain emits one `fallback_failed` note naming the targets tried and the last reason, and returns as a handled turn. The user gets the actionable line — fix the preset — instead of the first provider's raw body.
+- `learnedBadFallbacks` is module scope, not request scope, so the next turn skips a target already known to be wrong instead of paying the same round trip. It dies on restart, which is exactly when someone has probably fixed the preset.
+
+Verification: `tsc` clean; full suite **266 passed / 0 failed**, including a new `Fallback chain` case asserting the retry/stop split (server tool, retired model, auth, quota, rate limit → retry; 5xx and malformed-body 400 → stop).
+
+Note this does not repair the remote preset. Removing `openrouter:shell` from `free-models` on openrouter.ai is still the user-side fix; the code now routes around it instead of stopping.

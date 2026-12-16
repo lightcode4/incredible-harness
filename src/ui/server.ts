@@ -9,6 +9,14 @@ import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
 import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
 import { loadLocalModelPaths, saveLocalModelPaths } from "../agent/local-model-paths.ts";
 import { APP_VERSION } from "../agent/version.ts";
+import { ProviderApiError, shouldTryNextFallback } from "../agent/provider-errors.ts";
+
+/* Per-process memory of cloud targets that refused for a configuration reason
+   (server tool on the wrong API, retired model, dead key, empty account). Kept
+   out of the request closure so the next turn skips them instead of paying the
+   same round trip. Cleared on restart, which is when the user is most likely to
+   have fixed the preset. */
+const learnedBadFallbacks = new Set<string>();
 import { checkForUpdate, downloadAsset, installUpdate, isPackagedBinary } from "../agent/updater.ts";
 import type { VectorCheckKind } from "../agent/attack-vectors.ts";
 import type { ApiProviderProtocol } from "../agent/providers/registry.ts";
@@ -9698,24 +9706,26 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             : effectiveBody.model || "";
           let usedFallback = false;
 
-          const pickFallbackCloudSpec = async (): Promise<{ provider: string; model: string } | null> => {
-            if (!savedRouting.fallbackEnabled || body.offline || savedRouting.offlineLock) return null;
+          /* Fallback is a chain, not a single bet. A preset can be configured for
+             an API this client does not speak (`openrouter:shell` over
+             chat-completions), a model slug can be retired, a key can be dead —
+             none of that means the turn is lost if another cloud is ready. */
+          const pickFallbackCloudSpecs = async (): Promise<Array<{ provider: string; model: string }>> => {
+            if (!savedRouting.fallbackEnabled || body.offline || savedRouting.offlineLock) return [];
+            const specs: Array<{ provider: string; model: string }> = [];
             if (savedRouting.fallbackProvider && !isLocalProvId(savedRouting.fallbackProvider)) {
-              return {
-                provider: savedRouting.fallbackProvider,
-                model: savedRouting.fallbackModel || "",
-              };
+              specs.push({ provider: savedRouting.fallbackProvider, model: savedRouting.fallbackModel || "" });
             }
             const pub = await providerKeys.listPublic().catch(() => []);
-            const readyCloud = pub.find((p) => p.hasKey && !isLocalProvId(p.id));
-            if (readyCloud) {
-              return {
-                provider: readyCloud.id,
-                model: readyCloud.models[0] || "",
-              };
+            for (const p of pub) {
+              if (!p.hasKey || isLocalProvId(p.id)) continue;
+              if (specs.some((s) => s.provider === p.id)) continue;
+              specs.push({ provider: p.id, model: p.models[0] || "" });
             }
-            return null;
+            return specs.filter((s) => !learnedBadFallbacks.has(`${s.provider}::${s.model || "*"}`));
           };
+          const pickFallbackCloudSpec = async (): Promise<{ provider: string; model: string } | null> =>
+            (await pickFallbackCloudSpecs())[0] ?? null;
 
           let provider: LLMProvider;
           try {
@@ -10188,57 +10198,98 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
             const tryCloudFallback = async (reason: string): Promise<boolean> => {
               if (!allowCloudFallback || emittedText || !isLocalProvId(activeProviderId)) return false;
-              const fbSpec = await pickFallbackCloudSpec();
-              if (!fbSpec) return false;
-              const fromProv = activeProviderId;
-              const fromMod = activeModelLabel;
-              const fbProvider = await resolveChatProvider({
-                ...effectiveBody,
-                provider: fbSpec.provider,
-                model: fbSpec.model,
-                modelPath: undefined,
-              });
-              activeProviderId = fbSpec.provider;
-              activeModelLabel = fbSpec.model || fbProvider.defaultModel || "default";
-              usedFallback = true;
-              /* Deferred on purpose: aims to be emitted on the first token. */
-              pendingFallbackNote = {
-                type: "fallback_used",
-                fromProvider: fromProv,
-                fromModel: fromMod,
-                toProvider: activeProviderId,
-                toModel: activeModelLabel,
-                reason,
-              };
-              sendEvent({
-                type: "model_used",
-                provider: activeProviderId,
-                model: activeModelLabel,
-                isLocal: false,
-                fallback: true,
-              });
-              const fbHarness = buildTurnHarness(fbProvider, fbSpec.model || undefined);
-              activeHarness = fbHarness;
-              if (body.sessionId) await fbHarness.resume();
-              try {
-                await runTurnStream(fbHarness, fbProvider, false, flushFallbackNote);
-              } catch (fbErr) {
-                // The fallback itself died before answering: say so in one sentence
-                // rather than letting the deferred note imply it worked.
-                pendingFallbackNote = null;
-                sendEvent({
-                  type: "fallback_failed",
+              const specs = await pickFallbackCloudSpecs();
+              if (specs.length === 0) return false;
+              const originProvider = activeProviderId;
+              const originModel = activeModelLabel;
+              let lastError = "";
+
+              for (const fbSpec of specs) {
+                const fromProv = originProvider;
+                const fromMod = originModel;
+                let fbProvider: LLMProvider;
+                try {
+                  fbProvider = await resolveChatProvider({
+                    ...effectiveBody,
+                    provider: fbSpec.provider,
+                    model: fbSpec.model,
+                    modelPath: undefined,
+                  });
+                } catch (buildErr) {
+                  // Can't even construct this provider — a different one may work.
+                  lastError = buildErr instanceof Error ? buildErr.message : String(buildErr);
+                  continue;
+                }
+
+                activeProviderId = fbSpec.provider;
+                activeModelLabel = fbSpec.model || fbProvider.defaultModel || "default";
+                const toProvider = activeProviderId;
+                const toModel = activeModelLabel;
+                // Deferred on purpose: aims to be emitted on the first token.
+                pendingFallbackNote = {
+                  type: "fallback_used",
                   fromProvider: fromProv,
                   fromModel: fromMod,
-                  toProvider: activeProviderId,
-                  toModel: activeModelLabel,
-                  reason: reason.slice(0, 400),
-                  error: fbErr instanceof Error ? fbErr.message : String(fbErr),
+                  toProvider,
+                  toModel,
+                  reason,
+                };
+                sendEvent({
+                  type: "model_used",
+                  provider: toProvider,
+                  model: toModel,
+                  isLocal: false,
+                  fallback: true,
                 });
-                throw fbErr;
+                const fbHarness = buildTurnHarness(fbProvider, fbSpec.model || undefined);
+                activeHarness = fbHarness;
+                if (body.sessionId) await fbHarness.resume();
+
+                try {
+                  await runTurnStream(fbHarness, fbProvider, false, flushFallbackNote);
+                  usedFallback = true;
+                  // A tool-only turn never emits text; the switch still happened.
+                  flushFallbackNote();
+                  return true;
+                } catch (fbErr) {
+                  pendingFallbackNote = null;
+                  lastError = fbErr instanceof Error ? fbErr.message : String(fbErr);
+                  const detail = fbErr instanceof ProviderApiError ? fbErr.detail : null;
+                  // "Wrong target" (server tool on the wrong API, retired slug, dead
+                  // key, empty account) is worth one more hop; a timeout is not.
+                  if (!emittedText && detail && shouldTryNextFallback(detail.status, detail.raw)) {
+                    learnedBadFallbacks.add(`${fbSpec.provider}::${fbSpec.model || "*"}`);
+                    activeProviderId = originProvider;
+                    activeModelLabel = originModel;
+                    activeHarness = turnHarness;
+                    continue;
+                  }
+                  usedFallback = true;
+                  sendEvent({
+                    type: "fallback_failed",
+                    fromProvider: fromProv,
+                    fromModel: fromMod,
+                    toProvider,
+                    toModel,
+                    reason: reason.slice(0, 400),
+                    error: lastError,
+                  });
+                  throw fbErr;
+                }
               }
-              // A tool-only turn never emits text; the switch still happened.
-              flushFallbackNote();
+
+              // Every candidate refused for a fixable reason. One note that says so
+              // beats a raw first-provider error the user can't act on.
+              usedFallback = true;
+              sendEvent({
+                type: "fallback_failed",
+                fromProvider: originProvider,
+                fromModel: originModel,
+                toProvider: specs.map((s) => s.provider).join(", "),
+                toModel: specs.map((s) => s.model || "default").join(", "),
+                reason: reason.slice(0, 400),
+                error: lastError || "no cloud provider could take the turn",
+              });
               return true;
             };
 

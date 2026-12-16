@@ -156,3 +156,19 @@ export class ProviderApiError extends Error {
     this.detail = detail;
   }
 }
+
+/**
+ * Whether a failed cloud call is worth retrying on a *different* provider.
+ *
+ * A preset carrying a server tool, a retired model slug, a dead key or an empty
+ * account are all "this target is the wrong target" — the next candidate may
+ * well work. Timeouts and 5xx are different: the next provider would probably
+ * fail the same way, so the turn should stop instead of walking the chain.
+ */
+export function shouldTryNextFallback(status: number, body: string): boolean {
+  if (isServerToolRejection(status, body)) return true;
+  const message = providerMessage(body);
+  if (status === 401 || status === 402 || status === 403 || status === 404 || status === 429) return true;
+  if (MODEL_RE.test(message) || CREDIT_RE.test(message) || KEY_RE.test(message)) return true;
+  return false;
+}

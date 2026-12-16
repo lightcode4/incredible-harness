@@ -3,6 +3,7 @@ import {
   ProviderApiError,
   describeApiError,
   isServerToolRejection,
+  shouldTryNextFallback,
 } from "../../src/agent/provider-errors.ts";
 
 export function register(th: TestHarness): void {
@@ -76,5 +77,22 @@ export function register(th: TestHarness): void {
     const long = describeApiError(400, "x".repeat(900));
     expect(long.summary.length <= 240).toBe(true);
     expect(long.summary.endsWith("…")).toBe(true);
+  });
+
+  th.test("Fallback chain — retries a wrong target, not a broken network", async () => {
+    const serverTool = JSON.stringify({
+      error: { message: "Tool 'openrouter:shell' is not available for the 'chat-completions' API." },
+    });
+    // Configuration problems: the next cloud provider may well answer.
+    expect(shouldTryNextFallback(400, serverTool)).toBe(true);
+    expect(shouldTryNextFallback(404, JSON.stringify({ error: { message: "The model `x` does not exist" } }))).toBe(true);
+    expect(shouldTryNextFallback(401, JSON.stringify({ error: "Incorrect API key" }))).toBe(true);
+    expect(shouldTryNextFallback(402, JSON.stringify({ error: { message: "Insufficient credits" } }))).toBe(true);
+    expect(shouldTryNextFallback(429, JSON.stringify({ error: { message: "Rate limit reached" } }))).toBe(true);
+
+    // Transport problems: walking the chain would just fail several times slower.
+    expect(shouldTryNextFallback(500, "internal error")).toBe(false);
+    expect(shouldTryNextFallback(503, "bad gateway")).toBe(false);
+    expect(shouldTryNextFallback(400, JSON.stringify({ error: { message: "malformed request body" } }))).toBe(false);
   });
 }
