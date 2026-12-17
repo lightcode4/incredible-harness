@@ -647,6 +647,35 @@ async function main() {
     await openView("usage");
   }
 
+  /* Automations and Mission Control: blank panels must explain themselves, and a
+     zero KPI must not shout in a status colour. */
+  if (!only || only === "auto" || only === "swarm") {
+    currentView = "auto";
+    await openView("auto");
+    const auto = await page.evaluate(() => ({
+      grid: (document.getElementById("autoGrid")?.textContent || "").trim(),
+      runs: (document.getElementById("autoHistory")?.textContent || "").trim(),
+      remLabel: (document.getElementById("addRemBtn")?.textContent || "").trim(),
+    }));
+    if (!/automation|job/i.test(auto.grid)) record("auto", "warn", "AUTO_EMPTY_HINT", "the empty automations panel says nothing about how to add a job");
+    if (!/run/i.test(auto.runs)) record("auto", "warn", "AUTO_RUNS_HINT", "the Recent runs area is blank instead of saying what will appear there");
+    if (/\(s\)/.test(auto.remLabel)) record("auto", "warn", "AUTO_UNIT_IN_LABEL", "the reminder button hides its unit in the label");
+    record("auto", "info", "AUTO_EMPTY", `${auto.grid.slice(0, 40)}…`);
+
+    currentView = "swarm";
+    await openView("swarm");
+    const kpi = await page.evaluate(() => {
+      const ids = ["mcKpiRunning", "mcKpiPaused", "mcKpiDone"];
+      return ids.map((id) => {
+        const el = document.getElementById(id);
+        return el ? { id, n: el.textContent.trim(), muted: /text-3/.test(el.style.color) } : null;
+      }).filter(Boolean);
+    });
+    const loud = kpi.filter((k) => k.n === "0" && !k.muted).map((k) => k.id);
+    if (loud.length) record("swarm", "warn", "KPI_ZERO_LOUD", `${loud.join(", ")} show a coloured zero`);
+    record("swarm", "info", "KPI_ZEROS", kpi.map((k) => `${k.id}=${k.n}${k.muted ? "(quiet)" : ""}`).join(" "));
+  }
+
   /* Updates: the panel must speak from the API, not from static markup. The
      interesting failure is silent drift — a version label that says 1.0.0
      forever, or a pill that appears for a release that does not exist. */

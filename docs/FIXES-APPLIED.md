@@ -804,3 +804,24 @@ Guarded by:
 - screenshots in `docs/ui-shots/` — `rail-other-folders-dark`, `usage-empty-dark`,
   `evals-empty-dark`, `security-tabs-dark`
 - full sweep: 281 unit passed, `ui-audit` 0 error / 0 warning across 11 views
+
+### §39 Automations reads as a form, Mission Control stops shouting zeros
+
+1. **Automations was four unlabelled inputs and a dead panel.** Every field now
+   carries an `aria-label` and a tooltip saying what it wants, and one quiet line
+   below explains the two triggers (watch a folder on save vs. run on a clock).
+   The empty state says what to do and where the output will appear instead of
+   the two-word "No jobs yet."; Recent runs explains itself too.
+2. **The reminder button hid its unit in the label** ("Set Reminder (s)"). The
+   unit moved next to the field as "seconds" and the button reads "Set reminder".
+3. **A KPI reading zero was painted in a status colour.** Running-green 0,
+   Paused-amber 0 and Completed-gold 0 all competed for attention on an empty
+   dashboard. `paintKpi` now mutes zeros to `--text-3` and reserves the hue for
+   non-zero counts.
+
+Guarded by:
+- `scripts/ui-audit.mjs` — `AUTO_EMPTY_HINT`, `AUTO_RUNS_HINT`,
+  `AUTO_UNIT_IN_LABEL`, `KPI_ZERO_LOUD` (+ `AUTO_EMPTY` / `KPI_ZEROS` notes)
+- screenshots `docs/ui-shots/automations-empty-dark.png`,
+  `docs/ui-shots/mission-zero-dark.png`
+- full sweep: 281 unit passed, `ui-audit` 0 error / 0 warning

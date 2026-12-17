@@ -8217,20 +8217,24 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <div class="page-head"><div><h1>Automations</h1><p>Auto-run tests or checks on file save or recurring intervals.</p></div><button class="btn" id="refreshAutoBtn">Refresh</button></div>
           <div class="card" style="margin-bottom:12px">
             <div style="display:grid;grid-template-columns:1.1fr 0.9fr 0.8fr 1.6fr auto;gap:8px">
-              <input class="inp" id="autoName" placeholder="Job name" />
-              <select class="inp" id="autoType"><option value="watch">Watch folder</option><option value="interval">Every N sec</option></select>
-              <input class="inp mono" id="autoTarget" value="src" />
-              <input class="inp mono" id="autoCmd" placeholder="bun run tests/run.ts" />
+              <input class="inp" id="autoName" placeholder="Job name" aria-label="Job name" title="A name you will recognise in Recent runs" />
+              <select class="inp" id="autoType" aria-label="Trigger" title="Watch a folder for saves, or run on a timer"><option value="watch">Watch folder</option><option value="interval">Every N sec</option></select>
+              <input class="inp mono" id="autoTarget" value="src" aria-label="Folder or interval" title="Folder to watch, or the number of seconds for an interval job" />
+              <input class="inp mono" id="autoCmd" placeholder="bun run tests/run.ts" aria-label="Command to run" title="Command run from the workspace root" />
               <button class="btn primary" id="addAutoBtn">Add</button>
             </div>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
           </div>
           <div class="grid" id="autoGrid"></div>
           <div class="sec-lbl">In-Chat Reminders</div>
           <div class="card" style="margin-bottom:12px">
             <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
               <input class="inp" id="remMsgIn" placeholder="Remind me to check tests / PR / deploy..." style="flex:1;min-width:220px" />
-              <input class="inp mono" id="remDelayIn" type="number" value="60" min="5" style="width:95px" title="Delay in seconds" />
-              <button class="btn primary" id="addRemBtn" type="button">Set Reminder (s)</button>
+              <span style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0">
+                <input class="inp mono" id="remDelayIn" type="number" value="60" min="5" style="width:78px" title="Delay in seconds" aria-label="Delay in seconds" />
+                <span style="font-size:11.5px;color:var(--text-3)">seconds</span>
+              </span>
+              <button class="btn primary" id="addRemBtn" type="button">Set reminder</button>
             </div>
             <div id="remList" style="display:flex;flex-direction:column;gap:5px;font-size:12px"></div>
           </div>
@@ -22233,10 +22237,18 @@ function renderMcMissions() {
   const paused = mcMissionsCache.filter(m => m.status === "paused").length;
   const done = mcMissionsCache.filter(m => m.status === "completed").length;
   const wsSet = new Set(mcMissionsCache.map(m => m.workspaceDir).filter(Boolean));
-  const kpiR = document.getElementById("mcKpiRunning"); if (kpiR) kpiR.textContent = String(running);
-  const kpiP = document.getElementById("mcKpiPaused"); if (kpiP) kpiP.textContent = String(paused);
-  const kpiD = document.getElementById("mcKpiDone"); if (kpiD) kpiD.textContent = String(done);
-  const kpiW = document.getElementById("mcKpiWorkspaces"); if (kpiW) kpiW.textContent = String(Math.max(1, wsSet.size));
+  /* A coloured zero is noise: the hue only carries information once a mission
+     is actually in that state. */
+  const paintKpi = (id, n, hue) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = String(n);
+    el.style.color = n === 0 && hue !== "--text" ? "var(--text-3)" : "var(" + hue + ")";
+  };
+  paintKpi("mcKpiRunning", running, "--green");
+  paintKpi("mcKpiPaused", paused, "--amber");
+  paintKpi("mcKpiDone", done, "--accent");
+  paintKpi("mcKpiWorkspaces", Math.max(1, wsSet.size), "--text");
   const badge = document.getElementById("sbMissionBadge");
   if (badge) {
     const activeCount = running + paused;
@@ -22665,8 +22677,9 @@ async function loadAuto() {
     '<div class="card"><div style="display:flex;justify-content:space-between"><strong>' + esc(j.name) + '</strong><span class="tag ' + (j.enabled ? "green" : "") + '">' + (j.enabled ? "active" : "paused") + '</span></div>' +
     '<div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin:8px 0">' + esc(j.action.command || j.action.prompt) + '</div>' +
     '<div style="display:flex;gap:6px"><button class="btn primary" onclick="runAuto(' + jarg(j.id) + ')">Run</button><button class="btn" onclick="togAuto(' + jarg(j.id) + ')">Toggle</button><button class="btn danger" onclick="delAuto(' + jarg(j.id) + ')">Delete</button></div></div>'
-  ).join("") || '<div class="card">No jobs yet.</div>';
-  document.getElementById("autoHistory").innerHTML = (d.history || []).map(h => '<div class="card"><strong>' + esc(h.jobName) + '</strong> (' + h.durationMs + 'ms)<pre class="diff-box" style="margin-top:6px;max-height:90px">' + esc(h.output) + '</pre></div>').join("");
+  ).join("") || '<div class="card" style="grid-column:1/-1;color:var(--text-3);font-size:12.5px">No automations yet. Name a job, choose what it watches and the command to run, then Add — its runs show up under Recent runs.</div>';
+  document.getElementById("autoHistory").innerHTML = (d.history || []).map(h => '<div class="card"><strong>' + esc(h.jobName) + '</strong> (' + h.durationMs + 'ms)<pre class="diff-box" style="margin-top:6px;max-height:90px">' + esc(h.output) + '</pre></div>').join("")
+    || '<div style="font-size:12px;color:var(--text-3)">No runs yet — each time an automation fires, its output lands here.</div>';
   loadReminders();
 }
 async function loadReminders() {
