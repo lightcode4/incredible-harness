@@ -1054,3 +1054,45 @@ Pointer**, which lists the live themes with their real art, saves the choice thr
   (dyld cannot resolve `Electron Framework.framework` after path rewriting), so the
   visual layer is covered by the pure tests and by `node --check` on the three
   desktop files
+
+---
+
+## §45 — Real brand marks everywhere, and one motion language for the whole shell
+
+**The problem.** Every provider was a hand-drawn approximation — OpenAI was a
+hexagon, Gemini was a generic sparkle — and skill/connector cards had no mark at
+all. A card was a paragraph with a title, which is slow to scan, and the shell had
+no shared motion: some hover states jumped, most had none.
+
+**Real marks, inlined.** 85 official glyphs now ship inside the dashboard from
+simple-icons: OpenAI, Anthropic, Gemini, DeepSeek, Mistral, NVIDIA, HuggingFace,
+Perplexity, Ollama, LM Studio, vLLM, OpenRouter, xAI, Moonshot, Qwen, plus the
+workflow brands the cards actually name — GitHub, Slack, Figma, Notion, Postgres,
+Redis, Mongo, Docker, AWS, Azure, Cloudflare, Jira, Stripe, and the Microsoft
+Office / language marks. They are monochromed and tinted with each brand's own
+hex on a 13% wash of the same colour, so one tile system fits the calm Daybreak
+palette while every mark stays recognisable. Nothing is fetched at runtime: the
+app renders identically offline, which matters for a local-first harness.
+
+**Honest fallbacks rather than invented logos.** Ten providers have no official
+public mark (Groq, Cerebras, Cohere, Together, Fireworks, SambaNova, SiliconFlow,
+Zhipu, Requesty, Pollinations, LLM7). Those get a monogram tile in their own brand
+colour, blended toward the theme ink so it still reads at night, instead of a
+made-up glyph. Skills and connectors with no brand get the *shape of their work*
+instead — a code bracket, a database cylinder, a globe, a chat bubble, a sparkle,
+a document — because a two-letter monogram on a generic skill identifies nothing.
+
+**One motion language.** `--ease-spring` and `--ease-soft` are now the only two
+curves: views fade up 6px in 220ms, cards lift 2px with a soft shadow, brand
+tiles lift 1px, buttons press 1px, and every hover has a resting equivalent. All
+of it is switched off under `prefers-reduced-motion`. Scrollbars went quiet (thin,
+theme-tinted, invisible until hovered).
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes (unchanged baseline)
+- `tests/run.ts` — 307 passed / 0 failed
+- live probe: 49 provider tiles rendered with 0 empty, 21/21 skill cards and
+  36/36 connector cards carry a tile, 0 page errors
+- dark pass checked separately: near-black marks (OpenAI, Notion, GitHub) fall
+  back to the theme ink instead of disappearing
