@@ -49,7 +49,7 @@ export interface CursorOverlayState {
 }
 
 export function cursorSocketPath(): string {
-  if (process.platform === "win32") return "\\\\.\\pipe\\lightcode4-cursor";
+  if (process.platform === "win32") return "\\\\.\\pipe\\lc4-cursor-pipe";
   const uid = typeof process.getuid === "function" ? process.getuid() : "user";
   return path.join(os.tmpdir(), `lc4-cursor-${uid}.sock`);
 }

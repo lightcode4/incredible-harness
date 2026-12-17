@@ -24,7 +24,7 @@ const IS_WIN = process.platform === "win32";
 // app from booting.
 // ---------------------------------------------------------------------------
 const CURSOR_SOCKET = IS_WIN
-  ? "\\\\.\\pipe\\lightcode4-cursor"
+  ? "\\\\.\\pipe\\lc4-cursor-pipe"
   : path.join(os.tmpdir(), `lc4-cursor-${process.getuid ? process.getuid() : "user"}.sock`);
 
 let cursorHandle = null;
