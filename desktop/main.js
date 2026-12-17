@@ -13,6 +13,85 @@ const fs = require("node:fs");
 const os = require("node:os");
 
 const IS_WIN = process.platform === "win32";
+
+// ---------------------------------------------------------------------------
+// Agent cursor bridge
+//
+// The engine (a separate process) draws a themed cursor while computer_control
+// drives the machine. Only the Electron main process can float a window above
+// other apps, so the engine talks to us over a unix socket / named pipe and we
+// own the window. Everything here is best-effort: a failure must never stop the
+// app from booting.
+// ---------------------------------------------------------------------------
+const CURSOR_SOCKET = IS_WIN
+  ? "\\\\.\\pipe\\lightcode4-cursor"
+  : path.join(os.tmpdir(), `lc4-cursor-${process.getuid ? process.getuid() : "user"}.sock`);
+
+let cursorHandle = null;
+let cursorServer = null;
+
+function cursorShow(dataUrl, box) {
+  try {
+    const { openCursorWindow } = require("./cursor-window.js");
+    if (cursorHandle) {
+      cursorHandle.close();
+      cursorHandle = null;
+    }
+    cursorHandle = openCursorWindow(dataUrl, { box });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function startCursorBridge() {
+  try {
+    if (!IS_WIN && fs.existsSync(CURSOR_SOCKET)) fs.unlinkSync(CURSOR_SOCKET);
+    cursorServer = net.createServer((socket) => {
+      let buffer = "";
+      socket.setEncoding("utf8");
+      socket.on("data", (chunk) => {
+        buffer += chunk;
+        let idx;
+        while ((idx = buffer.indexOf("\n")) !== -1) {
+          const line = buffer.slice(0, idx).trim();
+          buffer = buffer.slice(idx + 1);
+          if (!line) continue;
+          let msg;
+          try {
+            msg = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (msg.type === "show" && msg.dataUrl) cursorShow(msg.dataUrl, msg.box);
+          else if (msg.type === "pulse" && cursorHandle) {
+            cursorHandle.send({ pulse: { color: msg.color ?? null, button: msg.button ?? "left" } });
+          } else if (msg.type === "press" && cursorHandle) {
+            cursorHandle.send({ press: Boolean(msg.down) });
+          } else if (msg.type === "hide") {
+            if (cursorHandle) cursorHandle.close();
+            cursorHandle = null;
+          }
+        }
+      });
+    });
+    cursorServer.on("error", () => {});
+    cursorServer.listen(CURSOR_SOCKET);
+  } catch {
+    /* no bridge: the engine falls back to a standalone overlay */
+  }
+}
+
+function stopCursorBridge() {
+  try {
+    if (cursorHandle) cursorHandle.close();
+  } catch {}
+  cursorHandle = null;
+  try {
+    cursorServer?.close();
+    if (!IS_WIN && fs.existsSync(CURSOR_SOCKET)) fs.unlinkSync(CURSOR_SOCKET);
+  } catch {}
+}
 const ENGINE_NAME = IS_WIN ? "lightcode.exe" : "lightcode-engine";
 
 // The engine binary is shipped as an electron-builder extraResource under
@@ -201,7 +280,10 @@ function stopEngine() {
   }
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  startCursorBridge();
+  createWindow();
+});
 
 app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -212,6 +294,9 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-app.on("before-quit", stopEngine);
+app.on("before-quit", () => {
+  stopCursorBridge();
+  stopEngine();
+});
 app.on("will-quit", stopEngine);
 process.on("exit", stopEngine);

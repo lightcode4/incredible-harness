@@ -129,6 +129,12 @@ export interface HarnessConfig {
   maxTurns?: number;
   maxTokenBudget?: number;
   parallelTools?: boolean;
+  /**
+   * Visible agent cursor drawn over other apps while computer_control drives the
+   * machine. `theme` is one of the ids from `listCursorThemes()` (default
+   * "glow-arrow"); set `enabled: false` to keep the pointer invisible.
+   */
+  cursorOverlay?: { enabled?: boolean; theme?: string };
   checkpoints?: boolean;
   permissions?: {
     defaultAction?: PermissionAction;

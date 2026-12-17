@@ -1001,3 +1001,56 @@ appearing to work.
 - `tests/unit/computer-use.ts` — 6 tests, `tests/unit/deepseek-v4.ts` — 7 tests
 - `tests/run.ts` — 295 passed / 0 failed; HTTP contract 11 passed
 - full `ui-audit` 0 error / 0 warning
+
+---
+
+## §44 — A pointer you can see: mascot cursors at true size, chosen from Settings
+
+**The problem.** Computer use drove the machine invisibly. A click landed, the
+screen changed, and nothing on screen said where the agent was or when it pressed
+a button — unusable for supervising an agent, and impossible to demo.
+
+**A cursor of our own, at real pointer size.** `src/agent/cursor-themes.ts` defines
+nine cursor themes. Eight are mascot pointers built from the same palettes as the
+dashboard mascot catalog — Lux `#dfbd69`, Sunny `#e8c46a`, Lumen `#f4d06f`, Nova
+`#f5cd5b`, Byte `#34d399`, Luna `#c4d6ff`, Comet `#fde68a` — alongside a neutral
+Glow arrow and a Minimal dot, so the pointer and the mascot read as one character.
+Every theme is 24–32 CSS px (the macOS arrow is 28), keeps its arrow tip on the
+hotspot so clicks land where they look, and carries its emblem — sun, bulb, star,
+CRT LED, crescent, speed lines — so the choice is visible at a glance. Glow is a
+real SVG `feGaussianBlur`+`feFlood` filter rather than a box-shadow, so it survives
+Retina scaling, and the click ring scales with the cursor (300 ms left, 420 ms and
+a wider ring for right).
+
+**Two transports, one controller.** `src/agent/cursor-overlay.ts` owns the window
+decision: inside the packaged app it talks to a socket owned by `desktop/main.js`
+(that bridge is new: `startCursorBridge`/`cursorShow` on `app.whenReady`, closed on
+`before-quit`), and from the CLI it spawns `desktop/cursor-overlay.js` under
+Electron. Both consume the same NDJSON protocol — `show` carries the page and box,
+then `press`/`pulse`/`quit`. `desktop/cursor-window.js` is the shared window: borderless,
+transparent, click-through with `setIgnoreMouseEvents(true, { forward: true })`,
+pinned above full-screen apps, and following the pointer with a 16 ms
+`screen.getCursorScreenPoint()` poll. A missing Electron or a wrong explicit path
+returns a readable `reason` instead of throwing.
+
+**Where it plugs in.** `computer_control` now awaits `ensure()` before any
+type/key/pointer action, presses on, pulses the button it used, and releases after.
+Choosing a pointer works three ways: `lightcode4 cursor list|set|preview`, the
+`cursorOverlay` block in `harness.config.json`, and Settings → Appearance → **Agent
+Pointer**, which lists the live themes with their real art, saves the choice through
+`GET|POST /api/cursor`, and previews it with two taps.
+
+**Verification**
+
+- `tests/unit/cursor-overlay.ts` — 8 tests: sizes 24–32 with a real glow filter,
+  mascot palette parity, hotspot bounds, ring scaling, unknown-id fallback, the
+  generated overlay page, soft failure with a bogus Electron, theme switch + data
+  URL round trip, and the full socket protocol against a real `net` server
+- `tests/run.ts` — 307 passed / 0 failed
+- `ui-audit` — 11 views, 0 error / 0 warning
+- live probe: `/api/cursor` returned 9 themes, clicking Luna in Settings wrote
+  `{"theme":"mascot-luna"}` to `harness.config.json`, zero page errors
+- not verified here: the Electron window itself cannot launch in this sandbox
+  (dyld cannot resolve `Electron Framework.framework` after path rewriting), so the
+  visual layer is covered by the pure tests and by `node --check` on the three
+  desktop files

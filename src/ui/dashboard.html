@@ -902,6 +902,16 @@
     animation: mascotBob 2.6s ease-in-out infinite;
   }
 
+  /* Agent Pointer cards — the pointer art is drawn at true size, so the card is
+     a calm frame rather than a zoomed thumbnail. */
+  .pointer-picker-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pointer-card-art { width: 34px; height: 34px; display: grid; place-items: center; }
+  .pointer-card-art svg { width: 30px; height: 30px; filter: drop-shadow(0 0 4px rgba(0,0,0,.14)); }
+  .pointer-card.active .pointer-card-art { transform: translateY(-1px); }
+  .st-row-actions { display: flex; align-items: center; gap: 10px; border-bottom: none !important; padding: 10px 14px 12px; }
+  .st-hint { font-size: 11px; color: var(--text-3); }
+  .st-row-title-col { flex: 1; min-width: 0; }
+
   /* Mascot Picker Grid (Settings -> Appearance) & Quick-Switch Popover */
   .mascot-picker-grid {
     display: grid;
@@ -9725,6 +9735,25 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 </div>
               </div>
               <div class="mascot-picker-grid" id="stMascotGrid" role="radiogroup" aria-label="Mascot picker"></div>
+            </div>
+
+            <div class="st-sec-title">Agent Pointer</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-title-col">
+                  <div class="st-row-title">On-screen cursor</div>
+                  <div class="st-row-desc">The pointer drawn while the agent drives your desktop. Real pointer size, with a glow and a click ring so every click is visible.</div>
+                </div>
+                <div class="st-seg" id="stCursorToggle" role="radiogroup" aria-label="On-screen cursor">
+                  <button type="button" data-val="on">On</button>
+                  <button type="button" data-val="off">Off</button>
+                </div>
+              </div>
+              <div class="mascot-picker-grid pointer-picker-grid" id="stCursorGrid" role="radiogroup" aria-label="Pointer theme"></div>
+              <div class="st-row st-row-actions">
+                <button type="button" class="btn" id="stCursorPreviewBtn">Preview pointer</button>
+                <span class="st-hint" id="stCursorHint"></span>
+              </div>
             </div>
 
             <div class="st-sec-title">Ambient Scene</div>
@@ -30402,6 +30431,84 @@ window.pcSubmitVerdict = async (verdict) => {
 document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   if (e.target.id === "planCanvasBg") closePlanCanvas();
 });
+
+
+/* ── Agent Pointer picker (computer-use cursor overlay) ── */
+(function initAgentPointerPicker() {
+  const grid = document.getElementById("stCursorGrid");
+  const toggle = document.getElementById("stCursorToggle");
+  const previewBtn = document.getElementById("stCursorPreviewBtn");
+  const hint = document.getElementById("stCursorHint");
+  if (!grid) return;
+
+  let themes = [];
+  let active = { theme: "", enabled: true };
+
+  function render() {
+    grid.innerHTML = themes.map(t =>
+      '<button type="button" class="mascot-card pointer-card' + (t.id === active.theme ? " active" : "") +
+        '" data-pointer="' + esc(t.id) + '" role="radio" aria-checked="' + String(t.id === active.theme) +
+        '" title="' + esc(t.label) + ' · ' + t.size + 'px">' +
+        '<span class="mascot-card-art pointer-card-art">' + t.svg + '</span>' +
+        '<span class="mascot-card-name">' + esc(t.label.replace(/ pointer$/, "")) + '</span>' +
+        '<span class="mascot-card-sub">' + t.size + 'px</span>' +
+      '</button>'
+    ).join("");
+    grid.querySelectorAll("[data-pointer]").forEach(btn => {
+      btn.onclick = () => save({ theme: btn.getAttribute("data-pointer") });
+    });
+    toggle?.querySelectorAll("button").forEach(b => {
+      b.classList.toggle("active", b.dataset.val === (active.enabled ? "on" : "off"));
+    });
+  }
+
+  async function load() {
+    try {
+      const d = await fetch("/api/cursor").then(r => r.json());
+      if (!d?.ok) return;
+      themes = d.themes || [];
+      active = d.active || active;
+      render();
+    } catch {}
+  }
+
+  async function save(patch) {
+    try {
+      const d = await fetch("/api/cursor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      }).then(r => r.json());
+      if (d?.ok && d.active) {
+        active = d.active;
+        render();
+      }
+      if (hint) hint.textContent = d?.ok ? "Saved" : "Could not save the pointer";
+    } catch {
+      if (hint) hint.textContent = "Could not save the pointer";
+    }
+  }
+
+  toggle?.querySelectorAll("button").forEach(b => {
+    b.onclick = () => save({ enabled: b.dataset.val === "on" });
+  });
+  if (previewBtn) {
+    previewBtn.onclick = (e) => {
+      e.preventDefault();
+      if (hint) hint.textContent = "Previewing…";
+      save({ preview: true }).then(() => {
+        if (hint) hint.textContent = "";
+      });
+    };
+  }
+
+  const origOpen = window.openAppSettings;
+  window.openAppSettings = (t) => {
+    try { origOpen && origOpen(t); } catch {}
+    load();
+  };
+  load();
+})();
 
 </script>
 </body>

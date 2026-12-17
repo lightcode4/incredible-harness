@@ -3,6 +3,22 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { ImageAttachment, ToolContext, ToolDefinition } from "../types.ts";
+import { loadHarnessConfig } from "../config.ts";
+import { getCursorOverlay, type CursorOverlay } from "../cursor-overlay.ts";
+
+/** Resolved once per process: the theme rarely changes mid-session. */
+let cursorCfg: { enabled?: boolean; theme?: string } | undefined;
+async function overlayFor(ctx: ToolContext): Promise<CursorOverlay> {
+  if (!cursorCfg) {
+    try {
+      const { config } = await loadHarnessConfig(ctx.workspaceDir);
+      cursorCfg = config.cursorOverlay ?? {};
+    } catch {
+      cursorCfg = {};
+    }
+  }
+  return getCursorOverlay({ theme: cursorCfg.theme, enabled: cursorCfg.enabled });
+}
 
 /**
  * Computer use: look at the screen, then drive it.
@@ -381,6 +397,11 @@ export function createComputerControlTool(): ToolDefinition<ComputerControlArgs>
 
       if (action === "type") {
         if (!args.text) return { content: "text is required for action=type", isError: true };
+        {
+          const ov = await overlayFor(ctx);
+          await ov.ensure();
+          ov.wake();
+        }
         if (platform === "macos") {
           const res = await run(
             "osascript",
@@ -409,6 +430,11 @@ export function createComputerControlTool(): ToolDefinition<ComputerControlArgs>
 
       if (action === "key") {
         if (!args.chord) return { content: "chord is required for action=key", isError: true };
+        {
+          const ov = await overlayFor(ctx);
+          await ov.ensure();
+          ov.click("left");
+        }
         const chord = parseKeyChord(args.chord);
         if (!chord.key) return { content: `Could not parse chord "${args.chord}"`, isError: true };
         if (platform === "macos") {
@@ -439,6 +465,11 @@ export function createComputerControlTool(): ToolDefinition<ComputerControlArgs>
           ? clampPoint(args.toX, args.toY, unbounded)
           : from;
       const button = args.button === "right" || action === "right_click" ? 1 : 0;
+      const overlay = await overlayFor(ctx);
+      await overlay.ensure();
+      overlay.press(true);
+      if (action !== "move") overlay.pulse(args.button === "right" || action === "right_click" ? "right" : "left");
+
       const plan = planMouseAction(action as MouseAction, from, to, {
         button,
         scrollY: args.scrollY,
@@ -447,6 +478,7 @@ export function createComputerControlTool(): ToolDefinition<ComputerControlArgs>
 
       if (platform === "macos") {
         const res = await run("osascript", ["-l", "JavaScript", "-e", buildMacMouseScript(plan)], 20_000);
+        setTimeout(() => overlay.press(false), 90);
         if (!res.ok) return { content: `Pointer action failed: ${res.err}. ${macPermissionHint()}`, isError: true };
         return { content: `Performed ${action} at (${to.x}, ${to.y}).`, metadata: { plan } };
       }
@@ -462,6 +494,7 @@ export function createComputerControlTool(): ToolDefinition<ComputerControlArgs>
           const res = await run("xdotool", step, 20_000);
           if (!res.ok) return { content: `Pointer action failed: ${res.err}. Install xdotool and retry.`, isError: true };
         }
+        setTimeout(() => overlay.press(false), 90);
         return { content: `Performed ${action} at (${to.x}, ${to.y}).`, metadata: { plan } };
       }
       return {

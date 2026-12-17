@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { existsSync, readdirSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
@@ -405,6 +405,7 @@ ${ansi.bold(ansi.cyan("my-harness"))} — Unified AI Agent, Local Models, Eval &
 
 Usage:
   harness init                       Create a starter harness.config.json in the workspace
+  cursor [list|set <id>|preview]     Choose or preview the on-screen agent cursor
   harness demo                       Run an offline end-to-end demo (no API key needed)
   harness models [flags]             Discover locally downloaded models & running local servers
   harness pull <preset|url>          Download a HuggingFace GGUF model to ~/models
@@ -571,7 +572,6 @@ async function runOneShot(prompt: string, flags: CliFlags): Promise<void> {
       effort: rtProfile.effort,
       systemPrompt: enrichedOneShot.systemPrompt,
       workspaceDir: flags.workspace,
-      ragRetrieval: true,
       tools,
       sessionStore,
       sessionId: flags.session,
@@ -692,7 +692,6 @@ async function runChat(flags: CliFlags): Promise<void> {
     effort: rtProfile.effort,
     maxTurns: rtProfile.maxTurns,
     parallelTools: rtProfile.parallelTools,
-    ragRetrieval: true,
     systemPrompt: enriched.systemPrompt,
     workspaceDir: flags.workspace,
     tools,
@@ -1037,6 +1036,80 @@ async function runEval(suiteArg: string | undefined, flags: CliFlags): Promise<v
     }
   }
   if (report.passedCases < report.totalCases) process.exitCode = 1;
+}
+
+/**
+ * `lightcode4 cursor list` / `cursor set <theme>` / `cursor preview [theme]`.
+ * The theme lives in harness.config.json so the overlay and the UI agree on one
+ * value; preview flashes it over the desktop for a few seconds.
+ */
+async function runCursorCmd(
+  sub: string | undefined,
+  value: string | undefined,
+  flags: CliFlags,
+): Promise<void> {
+  const { listCursorThemes, resolveCursorTheme } = await import("./agent/cursor-themes.ts");
+  const { loadHarnessConfig, CONFIG_FILENAME } = await import("./agent/config.ts");
+  const { writeFile } = await import("node:fs/promises");
+
+  if (!sub || sub === "list") {
+    const { config } = await loadHarnessConfig(flags.workspace);
+    const active = (config.cursorOverlay?.theme ?? "glow-arrow").toLowerCase();
+    console.log("Cursor themes (root screen; `cursor set <id>` to choose):");
+    for (const t of listCursorThemes()) {
+      console.log(`  ${t.id === active ? "*" : " "} ${t.id.padEnd(14)} ${t.label} (${t.size}px)`);
+    }
+    return;
+  }
+
+  if (sub === "set") {
+    if (!value) {
+      console.error("Usage: lightcode4 cursor set <theme-id>");
+      process.exitCode = 1;
+      return;
+    }
+    const theme = resolveCursorTheme(value);
+    if (theme.id !== value.trim().toLowerCase()) {
+      console.error(`Unknown theme "${value}". Try: ${listCursorThemes().map((t) => t.id).join(", ")}`);
+      process.exitCode = 1;
+      return;
+    }
+    const target = path.join(path.resolve(flags.workspace), CONFIG_FILENAME);
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(await readFile(target, "utf8")) as Record<string, unknown>;
+    } catch {
+      parsed = {};
+    }
+    const overlay = { ...((parsed.cursorOverlay as Record<string, unknown>) ?? {}), theme: theme.id };
+    parsed.cursorOverlay = overlay;
+    await writeFile(target, JSON.stringify(parsed, null, 2) + "\n", "utf8");
+    console.log(`Cursor theme set to "${theme.id}" in ${target}`);
+    return;
+  }
+
+  if (sub === "preview") {
+    const { getCursorOverlay } = await import("./agent/cursor-overlay.ts");
+    const theme = value ?? (await loadHarnessConfig(flags.workspace)).config.cursorOverlay?.theme;
+    const overlay = getCursorOverlay({ theme, enabled: true });
+    const started = await overlay.ensure();
+    if (!started) {
+      console.error(overlay.state().reason ?? "Could not start the cursor overlay.");
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`Previewing "${overlay.getTheme().id}" for 4s — watch the pointer.`);
+    overlay.wake();
+    for (let i = 0; i < 4; i++) {
+      setTimeout(() => overlay.pulse(i % 2 === 0 ? "left" : "right"), 600 + i * 700);
+    }
+    await new Promise((r) => setTimeout(r, 4200));
+    overlay.stop();
+    return;
+  }
+
+  console.error(`Unknown cursor subcommand "${sub}". Use list | set <id> | preview [id].`);
+  process.exitCode = 1;
 }
 
 async function runBenchmark(suiteArg: string | undefined, flags: CliFlags): Promise<void> {
@@ -1766,6 +1839,10 @@ async function main(): Promise<void> {
       break;
     case "team-migrate":
       await runTeamMigrateCmd(flags);
+      break;
+    case "cursor":
+    case "cursor-theme":
+      await runCursorCmd(positional[0], positional[1], flags);
       break;
     case "benchmark":
       await runBenchmark(positional[0], flags);

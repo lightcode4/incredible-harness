@@ -18,6 +18,9 @@ import { ProviderApiError, shouldTryNextFallback } from "../agent/provider-error
    have fixed the preset. */
 const learnedBadFallbacks = new Set<string>();
 import { checkForUpdate, downloadAsset, installUpdate, isPackagedBinary } from "../agent/updater.ts";
+import { CURSOR_THEMES, resolveCursorTheme } from "../agent/cursor-themes.ts";
+import { getCursorOverlay } from "../agent/cursor-overlay.ts";
+import { CONFIG_FILENAME } from "../agent/config.ts";
 import type { VectorCheckKind } from "../agent/attack-vectors.ts";
 import type { ApiProviderProtocol } from "../agent/providers/registry.ts";
 import { ReplayRecorder } from "../agent/replay.ts";
@@ -1783,6 +1786,69 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         });
         return;
       }
+      /* Agent pointer — the on-screen cursor the computer-use tools drive. The
+         choice lives in harness.config.json so the CLI sees the same theme. */
+      if (url.pathname === "/api/cursor" && (req.method === "GET" || req.method === "POST")) {
+        const cfgPath = path.join(path.resolve(workspaceDir), CONFIG_FILENAME);
+        const readCfg = async (): Promise<Record<string, any>> => {
+          try {
+            return JSON.parse(await readFile(cfgPath, "utf8")) as Record<string, any>;
+          } catch {
+            return {};
+          }
+        };
+        const cfg = await readCfg();
+        const co: Record<string, unknown> = { ...(cfg.cursorOverlay ?? {}) };
+
+        if (req.method === "GET") {
+          sendJson(res, 200, {
+            ok: true,
+            themes: CURSOR_THEMES.map((t) => ({
+              id: t.id,
+              label: t.label,
+              size: t.size,
+              glow: t.glow,
+              svg: t.svg,
+            })),
+            active: {
+              theme: resolveCursorTheme(co.theme as string | undefined).id,
+              enabled: co.enabled !== false,
+            },
+          });
+          return;
+        }
+
+        const body = (await readJsonBody(req).catch(() => ({}))) as Record<string, unknown>;
+        if (typeof body.theme === "string") co.theme = resolveCursorTheme(body.theme).id;
+        if (typeof body.enabled === "boolean") co.enabled = body.enabled;
+        cfg.cursorOverlay = co;
+        await mkdir(path.dirname(cfgPath), { recursive: true }).catch(() => {});
+        await writeFile(cfgPath, JSON.stringify(cfg, null, 2) + "\n", "utf8");
+
+        const overlay = getCursorOverlay({
+          theme: (co.theme as string | undefined) ?? undefined,
+          enabled: co.enabled !== false,
+        });
+        if (typeof body.theme === "string") overlay.setTheme(String(co.theme));
+        if (co.enabled === false) overlay.stop();
+        if (body.preview === true && co.enabled !== false) {
+          // Two taps so the pointer and its click ring are both visible.
+          void overlay.ensure().then((started) => {
+            if (!started) return;
+            overlay.pulse("left");
+            setTimeout(() => overlay.pulse("right"), 260);
+          });
+        }
+        sendJson(res, 200, {
+          ok: true,
+          active: {
+            theme: resolveCursorTheme(co.theme as string | undefined).id,
+            enabled: co.enabled !== false,
+          },
+        });
+        return;
+      }
+
       /* Security Scan API — invoke Python lightcode4 engine */
       if (await handleSecurityScan(req, res, workspaceDir)) return;
 
