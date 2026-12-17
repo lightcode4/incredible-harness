@@ -6099,7 +6099,8 @@ export async function runAllTests(filter?: string): Promise<number> {
             const dsProv = new OpenAIProvider({
               apiKey: "test-key",
               baseUrl: `http://127.0.0.1:${addr.port}`,
-              defaultModel: "deepseek/deepseek-v4-flash",
+              // V4-Pro is the text-only DeepSeek model; Flash is multimodal now.
+              defaultModel: "deepseek/deepseek-v4-pro",
             });
             let dsStreamed = "";
             for await (const ch of dsProv.stream({
@@ -6668,7 +6669,7 @@ export async function runAllTests(filter?: string): Promise<number> {
       const c = resolveVisionBridgeConfig({}, {});
       expect(c.enabled).toBe(false);
       expect(c.baseURL).toBe("https://api.deepseek.com/v1");
-      expect(c.model).toBe("deepseek-v4-flash-vision-exp");
+      expect(c.model).toBe("deepseek-flash");
       expect(c.failureMode).toBe("placeholder");
     });
 

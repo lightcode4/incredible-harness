@@ -202,8 +202,10 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     keyPlaceholder: "sk-...",
     docsUrl: "https://platform.deepseek.com/api_keys",
     tierHint: "API key",
-    aliases: ["deepseek", "r1", "v3"],
-    suggestedModels: ["deepseek-chat", "deepseek-reasoner"],
+    aliases: ["deepseek", "v4", "flash", "r1", "v3"],
+    // V4 naming since 2026: `deepseek-chat`/`deepseek-reasoner` were retired and
+    // now alias V4-Flash, so they are offered last as compatibility names.
+    suggestedModels: ["deepseek-v4-pro", "deepseek-flash", "deepseek-chat"],
   },
   {
     id: "xai",

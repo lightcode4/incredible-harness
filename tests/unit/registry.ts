@@ -6,6 +6,7 @@ import { register as registerProviderErrors } from "./provider-errors.ts";
 import { register as registerSessionMeta } from "./session-meta.ts";
 import { register as registerLanding } from "./landing.ts";
 import { register as registerCrossChat } from "./cross-chat.ts";
+import { register as registerDeepseekV4 } from "./deepseek-v4.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -25,4 +26,5 @@ export function registerUnitSuites(th: TestHarness): void {
   registerSessionMeta(th);
   registerLanding(th);
   registerCrossChat(th);
+  registerDeepseekV4(th);
 }

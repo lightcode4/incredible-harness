@@ -904,3 +904,52 @@ Before/after: `docs/ui-shots/rail-header-dark.png`.
   `_STALE_FILTER`, `RAIL_OTHER_FOLDERS_BACK` (fails if the section returns)
 - screenshots `docs/ui-shots/rail-header-{dark,light}.png` (at rest) and
   `docs/ui-shots/rail-search-{dark,light}.png` (field open)
+
+## §42 — DeepSeek moved to V4: 1M context, 384k output, real effort levels
+
+The provider row was still describing the 2025 shape of DeepSeek (128k context,
+8k output, `deepseek-chat` / `deepseek-reasoner`). Both names were retired in
+July 2026 and now alias V4-Flash, so a fresh install was advertising models that
+only exist as forwarding aliases.
+
+**Capability manifests** (`src/agent/providers/capabilities.ts`)
+
+| id | matches | context | output | vision | input (peak / off-peak) |
+|---|---|---|---|---|---|
+| `deepseek-v4-pro` | `deepseek-v4-pro(-0813)` | 1M | 384k | no | 1.32 / 0.66 |
+| `deepseek-flash` | `deepseek-flash`, `deepseek-v4-flash`, `deepseek-v4.1`, `deepseek-v4-flash-vision-exp` | 1M | 384k | **yes** | 0.30 / 0.15 |
+| `deepseek-legacy` | `deepseek-chat`, `deepseek-reasoner`, `deepseek-r1`, `deepseek-v3`, `deepseek-coder` | 1M | 384k | no | 0.30 / 0.15 |
+| `deepseek` | anything else carrying the name | 1M | 384k | no | 0.30 / 0.15 |
+
+Output rates: 3.96 / 1.98 (Pro), 1.20 / 0.60 (Flash). Cache-hit rates 0.044/0.022
+and 0.006/0.003. Rates come from the vendor's own sheet; peak is what the ledger
+charges by default because guessing high is safe.
+
+**Time-of-day pricing actually applies.** `offPeakPricing` is a new optional
+field on manifests, and `costFromCapabilities(caps, usage, { now })` bills the
+off-peak table outside DeepSeek's peak windows (01:00–04:00 and 06:00–10:00 UTC,
+Mon–Fri). `deepSeekPeakActive(now)` is exported and pure. Chinese public holidays
+are off-peak for DeepSeek and we do not carry that calendar, so a holiday is
+charged at peak — deliberately conservative.
+
+**Thinking effort.** `reasoning_effort` used to be sent only for `o1/o3/o4/gpt-5`.
+DeepSeek V4 accepts `low | high | max`; `medium` has no equivalent and now rounds
+**up** to `high` rather than being dropped or rejected server-side.
+
+**Vision.** `isKnownTextOnlyModel` stripped images from every model matching
+`deepseek`, including the multimodal ones. V4.1-Flash now keeps its images
+(native), while V4-Pro and the legacy chat/reasoner/R1 aliases stay text-only and
+still go through the transcription bridge. The bridge's default model moved from
+the retired `deepseek-v4-flash-vision-exp` name to `deepseek-flash`.
+
+**Provider list.** `deepseek-v4-pro` → `deepseek-flash` → `deepseek-chat`, with
+`v4` and `flash` added as aliases.
+
+**Verification**
+
+- new suite `tests/unit/deepseek-v4.ts` (7 tests): manifest resolution, legacy
+  alias routing, peak-window boundaries, effort mapping including the `medium`
+  round-up, off-peak ledger pricing, and the image-stripping regression
+- `tests/run.ts` — 288 passed / 0 failed (2 stale assertions updated: the
+  text-only path now uses V4-Pro, and the bridge default is `deepseek-flash`)
+- `tests/http/contract.ts` 11 passed, full `ui-audit` 0 error / 0 warning
