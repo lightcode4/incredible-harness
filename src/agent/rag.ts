@@ -522,6 +522,11 @@ export class RagIndex {
     return this.store.clear();
   }
 
+  /** Number of chunks in the store (cheap check before embedding a query). */
+  async count(): Promise<number> {
+    return (await this.store.all()).length;
+  }
+
   async list(): Promise<{ totalChunks: number; docs: RagDocSummary[] }> {
     const all = await this.store.all();
     const byDoc = new Map<string, RagDocSummary>();
@@ -545,6 +550,35 @@ export interface CreateRagToolsOptions {
   /** Used to build the default LM Studio embedder when `embedder` is absent. */
   client?: LmStudioClient;
   defaultModel?: string;
+}
+
+/**
+ * Configuration for automatic RAG retrieval in the agent loop: before each
+ * user prompt the harness embeds the prompt, searches the index, and injects
+ * the best chunks into the system prompt. Retrieval is skipped silently when
+ * the index is empty or the embedder is unreachable.
+ */
+export interface RagRetrievalConfig {
+  /** Explicit index; otherwise a default LM Studio-backed index over the on-disk store. */
+  index?: RagIndex;
+  /** Embedding model for the default index (default: LMSTUDIO_EMBED_MODEL or nomic-embed). */
+  embedModel?: string;
+  /** Store path override for the default index. */
+  storePath?: string;
+  /** Max chunks to inject (default 4). */
+  topK?: number;
+  /** Only inject chunks scoring at least this (default 0.25). */
+  minScore?: number;
+}
+
+/** Build the default LM Studio-backed index, or return the one provided. */
+export function resolveRagIndex(config: RagRetrievalConfig): RagIndex {
+  if (config.index) return config.index;
+  const embedder = new LmStudioEmbedder(
+    new LmStudioClient(),
+    config.embedModel ?? process.env.LMSTUDIO_EMBED_MODEL ?? DEFAULT_EMBED_MODEL,
+  );
+  return new RagIndex(embedder, new RagStore(config.storePath));
 }
 
 function embedFailure(err: unknown): string {

@@ -26,6 +26,7 @@ import { getTokenCalibrationStore, type TokenCalibrationStore } from "./token-ca
 import { modelSupportsVision } from "./providers/openai.ts";
 import { SessionStore } from "./session.ts";
 import { routeUserPrompt } from "./skill-router.ts";
+import { resolveRagIndex, type RagIndex, type RagRetrievalConfig } from "./rag.ts";
 import { loadSessionTasks } from "./tasks.ts";
 import { createBuiltinTools } from "./tools/builtins.ts";
 import { ToolRegistry } from "./tools/registry.ts";
@@ -87,6 +88,14 @@ export interface AgentHarnessOptions {
   enableSkillRouting?: boolean;
   /** Minimum score threshold for automatic skill routing (default: 2.4). */
   skillRoutingThreshold?: number;
+  /**
+   * Automatically retrieve relevant chunks from the embeddings RAG index
+   * before each user prompt and inject them into the system prompt. `true`
+   * uses defaults; pass a config to tune topK / minScore / model. Skipped
+   * silently when the index is empty or the embedder is unreachable.
+   * Default: off.
+   */
+  ragRetrieval?: boolean | RagRetrievalConfig;
   /** Execute multiple read-only tool calls in a single turn concurrently (default: true). */
   parallelTools?: boolean;
   /**
@@ -284,6 +293,8 @@ export class AgentHarness {
   private readonly crashMemory?: CrashResilientMemory;
   private readonly enableSkillRouting?: boolean;
   private readonly skillRoutingThreshold?: number;
+  private readonly ragConfig?: RagRetrievalConfig;
+  private ragIndexCache?: RagIndex;
   private readonly hooks: AgentHooks;
   private readonly maxTurns: number;
   private readonly maxTokenBudget?: number;
@@ -314,6 +325,11 @@ export class AgentHarness {
     this.crashMemory = options.crashMemory;
     this.enableSkillRouting = options.enableSkillRouting;
     this.skillRoutingThreshold = options.skillRoutingThreshold;
+    this.ragConfig = options.ragRetrieval
+      ? options.ragRetrieval === true
+        ? {}
+        : options.ragRetrieval
+      : undefined;
     const baseSys = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
     this.systemPrompt = this.crashMemory
       ? `${baseSys}\n\n${CRASH_RESILIENT_SYSTEM_PROTOCOL}`
@@ -627,6 +643,36 @@ export class AgentHarness {
           declaredTools: route.loadedToolSchemas?.map((t) => t.id),
           candidateId: route.candidateRecorded?.id,
         });
+      }
+    }
+
+    // RAG auto-retrieval: embed the prompt, pull the closest chunks from the
+    // embeddings index, and inject them as an optional system section. Skipped
+    // silently when the index is empty or the embedder (LM Studio) is down, so
+    // it never slows down or breaks a run that has no knowledge base.
+    if (this.ragConfig) {
+      try {
+        if (!this.ragIndexCache) this.ragIndexCache = resolveRagIndex(this.ragConfig);
+        const index = this.ragIndexCache;
+        if ((await index.count()) > 0) {
+          const res = await index.search(prompt, this.ragConfig.topK ?? 4);
+          const minScore = this.ragConfig.minScore ?? 0.25;
+          const good = res.hits.filter((h) => h.score >= minScore);
+          if (good.length > 0) {
+            const body = good
+              .map((h, i) => `[${i + 1}]${h.source ? ` (${h.source})` : ""} ${h.text}`)
+              .join("\n\n");
+            systemSections.push({
+              id: "rag-context",
+              priority: 55,
+              optional: true,
+              text: `Relevant context retrieved from the knowledge base — use it if helpful and cite the source when you do:\n${body}`,
+            });
+            effectiveSystemPrompt = composeSystemPrompt();
+          }
+        }
+      } catch {
+        // Embedder unreachable or index unreadable: skip retrieval, never fail the run.
       }
     }
 

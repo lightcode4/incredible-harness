@@ -47,7 +47,7 @@ import { writePortableSessionBundle } from "../src/agent/platform-wave2.ts";
 import { LmStudioClient, createLmStudioTools } from "../src/agent/lmstudio.ts";
 import { LmStudioCli, createLmStudioCliTools } from "../src/agent/lmstudio-cli.ts";
 import { normalizeLmStudioNativeToV0 } from "../src/agent/local-inventory.ts";
-import { createRagTools, RagStore, chunkText, cosineSimilarity, type Embedder } from "../src/agent/rag.ts";
+import { createRagTools, RagStore, RagIndex, chunkText, cosineSimilarity, type Embedder } from "../src/agent/rag.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
 import { fitPromptSections } from "../src/agent/prompt-budget.ts";
@@ -1257,6 +1257,68 @@ export async function runAllTests(filter?: string): Promise<number> {
       expect((cleared.metadata as { removed: number }).removed).toBeGreaterThan(0);
       const list4 = await reg.execute("rag_list", {}, ctx);
       expect(list4.content).toContain("empty");
+    });
+
+    test("RAG retrieval wires matched context into the agent's system prompt", async () => {
+      const makeEmbedder = (id: string): Embedder => ({
+        id,
+        async embed(texts) {
+          const vocab = ["cat", "dog", "fish"];
+          return texts.map((t) => {
+            const low = t.toLowerCase();
+            return vocab.map((w) => low.split(w).length - 1);
+          });
+        },
+      });
+      const dir = await mkdtemp(path.join(tmpdir(), "rag-wire-"));
+      const index = new RagIndex(makeEmbedder("fake:v1"), new RagStore(path.join(dir, "rag-index.json")));
+      await index.add("A cat is a small domesticated feline. Cats purr when happy.", {
+        docId: "felines",
+        source: "notes.md",
+      });
+
+      const capture = () => {
+        let system = "";
+        const provider = {
+          name: "capture-mock",
+          defaultModel: "mock",
+          async complete(req: { systemPrompt?: string }) {
+            system = req.systemPrompt ?? "";
+            return {
+              content: "ok",
+              toolCalls: [],
+              stopReason: "stop" as const,
+              usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+            };
+          },
+        };
+        return { provider, get: () => system };
+      };
+
+      // A matching query injects the retrieved chunk + its source.
+      const hit = capture();
+      const h1 = new AgentHarness({
+        provider: hit.provider,
+        systemPrompt: "You are a test agent.",
+        workspaceDir: dir,
+        ragRetrieval: { index, minScore: 0.1, topK: 3 },
+      });
+      const res = await h1.run("tell me about a cat");
+      expect(res.stopReason).toBe("completed");
+      expect(hit.get()).toContain("knowledge base");
+      expect(hit.get()).toContain("feline");
+      expect(hit.get()).toContain("notes.md");
+
+      // A non-matching query injects nothing (score below threshold → no section).
+      const miss = capture();
+      const h2 = new AgentHarness({
+        provider: miss.provider,
+        systemPrompt: "You are a test agent.",
+        workspaceDir: dir,
+        ragRetrieval: { index, minScore: 0.9 },
+      });
+      await h2.run("quantum chromodynamics");
+      expect(miss.get()).not.toContain("knowledge base");
     });
 
     test("enforces tool execution timeout", async () => {
