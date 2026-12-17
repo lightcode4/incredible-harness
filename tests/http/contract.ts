@@ -239,6 +239,45 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
     }
   });
 
+  test("POST /api/memory/rules-md saves .harness/rules/<slug>.md and never clobbers without consent", async () => {
+    const srv = await startTestServer();
+    const ruleFile = path.join(srv.dir, ".harness", "rules", "coding-style.md");
+    try {
+      const first = await srv.call("POST", "/api/memory/rules-md", { name: "Coding Style.txt", content: "prefer small diffs" });
+      expect(first.status).toBe(200);
+      expect(first.json?.ok).toBe(true);
+      // Extension is stripped and the name is slugged, so "x.txt" cannot become "x.txt.md".
+      expect(first.json?.path).toBe(".harness/rules/coding-style.md");
+      expect(first.json?.replaced).toBe(false);
+      const written = await readFile(ruleFile, "utf8");
+      expect(written.trim()).toBe("prefer small diffs");
+      expect(written.endsWith("\n")).toBe(true);
+
+      // A second save of the same name is refused, and the existing rules survive.
+      const again = await srv.call("POST", "/api/memory/rules-md", { name: "coding-style", content: "other" });
+      expect(again.status).toBe(409);
+      expect(again.json?.code).toBe("EXISTS");
+      expect((await readFile(ruleFile, "utf8")).includes("prefer small diffs")).toBe(true);
+
+      const forced = await srv.call("POST", "/api/memory/rules-md", { name: "coding-style", content: "other", overwrite: true });
+      expect(forced.status).toBe(200);
+      expect(forced.json?.replaced).toBe(true);
+      expect((await readFile(ruleFile, "utf8")).trim()).toBe("other");
+
+      // Traversal in the name is slugged into a plain file inside the rules dir.
+      const sneaky = await srv.call("POST", "/api/memory/rules-md", { name: "../../escape", content: "nope" });
+      expect(sneaky.status).toBe(200);
+      expect(String(sneaky.json?.path).startsWith(".harness/rules/")).toBe(true);
+      const escaped = await readFile(path.join(srv.dir, "..", "escape.md"), "utf8").then(() => true).catch(() => false);
+      expect(escaped).toBe(false);
+
+      expect((await srv.call("POST", "/api/memory/rules-md", { name: "   ", content: "x" })).status).toBe(400);
+      expect((await srv.call("POST", "/api/memory/rules-md", { name: "fine", content: "  \n " })).status).toBe(400);
+    } finally {
+      await srv.close();
+    }
+  });
+
   test("GET /api/library lists artifacts and files as an index, never as content", async () => {
     const srv = await startTestServer({ files: { "notes.md": "alpha\n", "src/app.ts": "export const a = 1;\n" } });
     try {

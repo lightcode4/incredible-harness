@@ -674,3 +674,38 @@ Guarded by:
   `LIBRARY_OVERFLOW_X`, `LIBRARY_FILTER_DEAD`, `LIBRARY_TAB_LEAK`,
   `LIBRARY_TRUNC_NO_TOOLTIP`. The audit seeds an artifact through the API first,
   so the write -> index path is exercised rather than whatever the tree contained.
+
+## 35. "Save as .md" in Settings → Memory never worked
+
+The panel at Settings → Memory ("Notes → AGENTS.md") has shipped for a while:
+name field, Load .txt input, a textarea, and a Save as .md button. The button
+posts to `/api/memory/rules-md` — **a route that did not exist**. Every save
+returned `404 {"error":"Not found"}`, and the status line printed
+`Error: HTTP 404`. Loading a .txt worked, which is why the feature looked alive
+right up to the moment you pressed save.
+
+`POST /api/memory/rules-md` now exists:
+
+- writes `.harness/rules/<slug>.md` — the directory `loadWorkspaceRules()` already
+  scans on every turn, so a saved note is actually read by the agent
+- slugs the name: `Coding Style.txt` → `coding-style.md`, so a `.txt` selection
+  cannot produce `notes.txt.md` and `../escape` cannot leave the rules folder
+- appends a trailing newline; reports `bytes` and `replaced`
+- refuses to clobber: an existing file is `409 {code:"EXISTS", path}`, and only
+  `overwrite:true` replaces it, so a paste cannot silently overwrite rules the
+  agent is already following
+- `400 NAME_REQUIRED` / `CONTENT_EMPTY` / `NAME_INVALID`, `PATH_OUTSIDE` if the
+  resolved path escapes the workspace
+
+The client now finishes the flow: disables the button while saving, shows
+`Saved → <path> · <size>`, offers a Replace/Cancel dialog on 409 and says
+`left untouched` when cancelled. The section heading changed from
+"Notes → AGENTS.md" to "Notes → rules file", because it was naming a file it
+never wrote.
+
+Verified end to end with a browser against a real server: load .txt → name and
+text populate → save → file on disk with the exact text → save again → 409 →
+Replace → `· replaced`; Cancel → `left untouched` and the file is unchanged;
+empty textarea → refused before any request. `tests/http/contract.ts` locks the
+slugging, the 409, the overwrite path, and that `../../escape` lands inside
+`.harness/rules/` and never outside it.

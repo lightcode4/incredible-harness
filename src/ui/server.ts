@@ -6940,6 +6940,68 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Notes -> .harness/rules/<slug>.md. The panel that posts here shipped
+         before the route existed, so every save 404'd. Names are slugged rather
+         than trusted: one file per name, no traversal, no ".md.md". An existing
+         file is a 409 unless the caller opts in, so a paste never silently
+         replaces instructions the agent is already following. */
+      if (req.method === "POST" && url.pathname === "/api/memory/rules-md") {
+        const body = await readJsonBody<{ name?: string; content?: string; overwrite?: boolean }>(req);
+        const rawName = String(body.name ?? "").trim();
+        const content = String(body.content ?? "");
+        if (!rawName) {
+          sendJson(res, 400, { error: "A file name is required.", code: "NAME_REQUIRED" });
+          return;
+        }
+        if (!content.trim()) {
+          sendJson(res, 400, { error: "Nothing to save — the text area is empty.", code: "CONTENT_EMPTY" });
+          return;
+        }
+        const slug = rawName
+          .replace(/\.(md|markdown|txt|text)$/i, "")
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]+/g, "-")
+          .replace(/-{2,}/g, "-")
+          .replace(/^[-.]+|[-.]+$/g, "");
+        if (!slug || slug.includes("..")) {
+          sendJson(res, 400, {
+            error: "That name needs at least one letter or digit. Use letters, digits, - or _.",
+            code: "NAME_INVALID",
+          });
+          return;
+        }
+        const rel = `.harness/rules/${slug}.md`;
+        let abs: string;
+        try {
+          abs = resolveSafePath(workspaceDir, rel);
+        } catch {
+          sendJson(res, 400, { error: "That path is outside the workspace.", code: "PATH_OUTSIDE" });
+          return;
+        }
+        const exists = await stat(abs).then(() => true).catch(() => false);
+        if (exists && body.overwrite !== true) {
+          sendJson(res, 409, {
+            error: `${rel} already exists. Confirm to replace it.`,
+            code: "EXISTS",
+            path: rel,
+            overwrite: false,
+          });
+          return;
+        }
+        await mkdir(path.dirname(abs), { recursive: true });
+        const text = content.endsWith("\n") ? content : content + "\n";
+        await writeFile(abs, text, "utf8");
+        sendJson(res, 200, {
+          ok: true,
+          path: rel,
+          slug,
+          bytes: Buffer.byteLength(text, "utf8"),
+          replaced: exists,
+        });
+        return;
+      }
+
       /* Custom Eval Builder */
       if (req.method === "GET" && url.pathname === "/api/custom-evals") {
         sendJson(res, 200, { evals: await loadCustomEvals(workspaceDir) });

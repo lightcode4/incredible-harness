@@ -9518,7 +9518,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <h2 class="st-h1">Memory Ledger</h2>
             <p class="st-sub">Inspect, edit, star, or forget every stored claim. Facts auto-extract at turn end and link back to their source chat.</p>
 
-            <div class="st-sec-title">Notes &rarr; AGENTS.md</div>
+            <div class="st-sec-title">Notes &rarr; rules file</div>
             <div class="st-group" style="padding:10px 12px;display:flex;flex-direction:column;gap:7px">
               <div style="font-size:11px;color:var(--text-3)">Paste notes or load a .txt file, give it a name, and save it as a rule/instruction file under <code>.harness/rules/</code>.</div>
               <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
@@ -27889,21 +27889,47 @@ document.getElementById("agentMdFile")?.addEventListener("change", (e) => {
   e.target.value = "";
 });
 document.getElementById("agentMdSaveBtn")?.addEventListener("click", async () => {
+  const btn = document.getElementById("agentMdSaveBtn");
   const name = (document.getElementById("agentMdName")?.value || "").trim();
   const content = document.getElementById("agentMdText")?.value || "";
   if (!name) { window.agentMdStatus("Enter a file name.", "err"); return; }
   if (!content.trim()) { window.agentMdStatus("Paste or load some text first.", "err"); return; }
+  const post = (overwrite) => fetch("/api/memory/rules-md", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, content, overwrite }),
+  });
+  if (btn) btn.disabled = true;
   window.agentMdStatus("Saving…");
   try {
-    const r = await fetch("/api/memory/rules-md", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, content }),
-    });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok || !d.ok) { window.agentMdStatus("Error: " + (d.error || ("HTTP " + r.status)), "err"); return; }
-    window.agentMdStatus("Saved → " + d.path, "ok");
-  } catch (e) { window.agentMdStatus("Save failed: " + ((e && e.message) || e), "err"); }
+    let r = await post(false);
+    let d = await r.json().catch(() => ({}));
+    // An existing file is never replaced on the first click — rules are read by
+    // the agent on every turn, so overwriting one is a decision, not a side effect.
+    if (r.status === 409 && d.code === "EXISTS") {
+      const replace = await window.lcConfirm({
+        title: "Replace rule file",
+        message: (d.path || name) + " already exists. Replace it with this text?",
+        okLabel: "Replace",
+        danger: true,
+      });
+      if (!replace) { window.agentMdStatus("Not saved — " + (d.path || name) + " left untouched."); return; }
+      r = await post(true);
+      d = await r.json().catch(() => ({}));
+    }
+    if (!r.ok || !d.ok) {
+      window.agentMdStatus("Error: " + (d.error || ("HTTP " + r.status)), "err");
+      return;
+    }
+    const size = d.bytes >= 1024 ? (d.bytes / 1024).toFixed(1) + " KB" : d.bytes + " B";
+    window.agentMdStatus("Saved → " + d.path + " · " + size + (d.replaced ? " · replaced" : ""), "ok");
+    const nameIn = document.getElementById("agentMdName");
+    if (nameIn) nameIn.value = d.slug || name;
+  } catch (e) {
+    window.agentMdStatus("Save failed: " + ((e && e.message) || e), "err");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 });
 
 /* 2. Per-Turn Change Journal with Side-by-Side Diff & Surgical Single-File Restore */
