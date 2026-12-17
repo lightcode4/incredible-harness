@@ -766,3 +766,41 @@ Guarded by:
   (it had been pinned to the old wording, which is why the mismatch slipped past
   a "0 warning" run in the first place)
 - `docs/ui-shots/library-chats-{light,dark}.png` regenerated from the fixed build
+
+### §38 Walking every view in both themes — rail, empty states, tab strips
+
+Screenshotted all eleven views in light and dark instead of trusting a text audit,
+then fixed what the pictures showed.
+
+1. **The rail cut a chat in half.** `#projectsList` is a fixed-height scroller, so
+   the last nested session was chopped mid-glyph by the section below it. The
+   container now fades its final 20px only while there is more to scroll
+   (`syncRailFade`, re-checked on scroll and after every render), the cap went up
+   to `min(46vh, 340px)`, and the scrollbar is thin. Same treatment on the
+   session list.
+2. **"Other projects" was a second, worse component.** Rows from other folders
+   were bare text with no indent, no icon and no hover affordance — they read as
+   stray lines, not chats. They now reuse the project block's shape (folder row →
+   hairline → nested `proj-kid` rows with the session glyph), the section is
+   labelled **Other folders** because it is keyed by directory, counts say
+   `N chats`, and the group whose directory is open gets a `current` tag.
+   A `.sb-thread span { flex: 1 }` rule was also silently stretching the new
+   caret to 100px and shoving the folder name onto a second line; the caret is
+   scoped as `.proj-row .op-caret` now.
+3. **Empty charts drew bare axes and a stray line at y = 0.** Usage now shows
+   "No usage in this range yet" in each panel when there is nothing to plot, and
+   the series use the theme accent instead of the old terracotta/green.
+4. **The custom-eval list was just blank** when no cases existed. It now says
+   where cases land (`.harness/evals.json`) and how to add one.
+5. **The Cyber Security tab strip wrapped onto two ragged lines.** It is a single
+   scrolling line now, with a right-edge fade that appears only while tabs are
+   still off-screen (`syncSegFade`, driven by scroll and a ResizeObserver).
+
+Guarded by:
+- `scripts/ui-audit.mjs` — `RAIL_CLIP`, `RAIL_FADE_STUCK`, `RAIL_MISSING`,
+  `RAIL_OTHER_SHAPE` / `RAIL_OTHER_FOLDERS`, `USAGE_EMPTY_CHART`,
+  `EVAL_EMPTY_HINT`, `SEC_TABS_MISSING`, `TAB_STRIP_WRAP`,
+  `TAB_STRIP_MULTILINE`, `TAB_STRIP_NO_FADE`
+- screenshots in `docs/ui-shots/` — `rail-other-folders-dark`, `usage-empty-dark`,
+  `evals-empty-dark`, `security-tabs-dark`
+- full sweep: 281 unit passed, `ui-audit` 0 error / 0 warning across 11 views

@@ -207,7 +207,30 @@
     justify-content: space-between;
     align-items: center;
   }
-  .sb-threads { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+  .sb-threads { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; scrollbar-width: thin; }
+  /* A scroll container that ends mid-row looks broken. Fade the last sliver
+     instead of cutting a title in half; the class is only present while there
+     is more to scroll to. */
+  .rail-fade {
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 20px), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 20px), transparent 100%);
+  }
+  /* .sb-thread span sets flex:1, so an unqualified .op-caret would stretch to
+     fill the row and shove the folder name into a second visual line. */
+  .proj-row .op-caret { flex: 0 0 auto; width: 9px; text-align: center; font-size: 9px; color: var(--text-3); }
+  /* Long tab strips stay on one line and scroll sideways instead of wrapping
+     into a ragged second row. */
+  .seg.seg-scroll { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .seg.seg-scroll.seg-more {
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 24px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 24px), transparent 100%);
+  }
+  .seg.seg-scroll::-webkit-scrollbar { display: none; }
+  .seg.seg-scroll > button { flex: 0 0 auto; white-space: nowrap; }
+  .chart-empty {
+    height: 100%; display: flex; align-items: center; justify-content: center;
+    font-size: 12px; color: var(--text-3); letter-spacing: .01em;
+  }
   .sb-thread {
     display: flex;
     align-items: center;
@@ -6224,7 +6247,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         <button class="ic-btn" id="newProjectBtn" style="width:20px;height:20px" title="Create new Project with shared files & instructions">+</button>
       </div>
     </div>
-    <div id="projectsList" style="display:flex;flex-direction:column;gap:1px;max-height:min(38vh,240px);overflow-y:auto"></div>
+    <div id="projectsList" class="rail-scroll" style="display:flex;flex-direction:column;gap:1px;max-height:min(46vh,340px);overflow-y:auto"></div>
 
     <div class="sb-sec">
       <span id="savedChatsHeading">Sessions</span>
@@ -6268,7 +6291,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
     <div class="sb-threads" id="savedChatsList"></div>
     <div id="allProjectsWrap" style="margin-top:8px;display:none">
       <div style="padding:2px 10px 4px;display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <span style="font-size:10.5px;font-weight:600;color:var(--text-3);letter-spacing:.04em;text-transform:uppercase">Other projects</span>
+        <span style="font-size:10.5px;font-weight:600;color:var(--text-3);letter-spacing:.04em;text-transform:uppercase">Other folders</span>
         <span id="allProjectsCount" style="font-size:10.5px;color:var(--text-3)"></span>
       </div>
       <div class="sb-threads" id="allProjectsList"></div>
@@ -8238,7 +8261,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           </div>
 
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
-            <div class="seg" id="secTabs" style="flex-wrap:wrap">
+            <div class="seg seg-scroll" id="secTabs">
               <button class="active" data-stab="audit">Audit &amp; Findings</button>
               <button data-stab="deep-secrets">Deep Secrets</button>
               <button data-stab="sca">SCA &amp; Licenses</button>
@@ -11433,8 +11456,14 @@ function switchView(name) {
   if (name === "auto") loadAuto();
   if (name === "security") loadSecurityAudit();
   if (name === "skills") loadStudio();
+  [...document.querySelectorAll(".seg.seg-scroll")].forEach(syncSegFade);
   syncDrawerHost();
 }
+
+document.querySelectorAll(".seg.seg-scroll").forEach(el => {
+  el.addEventListener("scroll", () => syncSegFade(el), { passive: true });
+  new ResizeObserver(() => syncSegFade(el)).observe(el);
+});
 document.querySelectorAll(".sb-btn[data-view]").forEach(b => b.onclick = () => switchView(b.dataset.view));
 
 /* Right Contextual Drawer (Files | Activity | Artifacts | Terminal | Browser) */
@@ -11954,6 +11983,26 @@ const PROJECT_KID_IDLE = 2;
 const RAIL_FOLDER_SVG = '<svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></svg>';
 const RAIL_SESSION_SVG = '<svg class="pk-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M3 9h18"/></svg>';
 
+/* Toggle the bottom fade so a rail only fades while it still has rows below. */
+function syncRailFade(el) {
+  if (!el) return;
+  const more = el.scrollHeight - el.clientHeight - el.scrollTop > 6;
+  el.classList.toggle("rail-fade", more && el.scrollHeight > el.clientHeight + 2);
+}
+window.syncRailFade = syncRailFade;
+
+/* Tab strips that scroll sideways earn a right-edge fade only while there is
+   more to reveal, so a cut-off final tab reads as "scrollable", not "broken". */
+function syncSegFade(el) {
+  if (!el) return;
+  el.classList.toggle("seg-more", el.scrollWidth - el.clientWidth - el.scrollLeft > 6);
+}
+window.syncSegFade = syncSegFade;
+["projectsList", "savedChatsList", "allProjectsList"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("scroll", () => syncRailFade(el), { passive: true });
+});
+
 function renderProjectsList() {
   const el = document.getElementById("projectsList");
   if (!el) return;
@@ -12000,6 +12049,7 @@ function renderProjectsList() {
       : "";
     return '<div class="proj-block">' + row + '<div class="proj-kids">' + kidRows + more + '</div></div>';
   }).join("");
+  syncRailFade(el);
 }
 
 window.expandProjectRail = id => {
@@ -12501,6 +12551,8 @@ async function loadSavedHistory() {
       '<button type="button" onclick="restoreDismissedSessions()">Restore</button></div>');
   }
 
+  syncRailFade(list);
+
   await loadAllProjectsHistory();
 }
 
@@ -12537,39 +12589,46 @@ async function loadAllProjectsHistory() {
   wrap.style.display = "block";
   const total = groups.reduce((n, g) => n + g.sessions.length, 0);
   const cnt = document.getElementById("allProjectsCount");
-  if (cnt) cnt.textContent = total + (total === 1 ? " thread" : " threads");
+  if (cnt) cnt.textContent = total + (total === 1 ? " chat" : " chats");
 
+  /* Same shape as the PROJECTS section above — folder row, hairline, nested
+     chats — so the two lists read as one rail rather than two components. */
   list.innerHTML = groups.map(g => {
     const collapsed = state.collapsedGroups.has(g.workspaceDir);
+    const isCurrent = g.workspaceDir === state.workspaceDir;
     const head =
-      '<div style="padding:5px 10px 2px;display:flex;gap:6px;align-items:center;cursor:pointer;user-select:none" onclick="toggleGroupCollapse(' + jarg(g.workspaceDir) + ')">' +
-        '<span style="font-size:9px;color:var(--text-3);width:10px;flex-shrink:0">' + (collapsed ? "▸" : "▾") + '</span>' +
-        '<span style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--text-3)" title="' + esc(g.workspaceDir) + '">' + esc(g.folderName) + '</span>' +
-        (g.active ? '<span style="font-size:10px;color:var(--accent)">· current</span>' : '') +
-        '<span style="margin-left:auto;font-size:10px;color:var(--text-3)">' + g.sessions.length + '</span>' +
+      '<div class="sb-thread proj-row" role="button" tabindex="0" title="' + esc(g.workspaceDir) + '"' +
+        ' onclick="toggleGroupCollapse(' + jarg(g.workspaceDir) + ')">' +
+        '<span class="op-caret">' + (collapsed ? "▸" : "▾") + '</span>' +
+        RAIL_FOLDER_SVG +
+        '<span class="proj-name">' + esc(g.folderName) + '</span>' +
+        (isCurrent ? '<span class="proj-root-tag">current</span>' : '') +
+        '<span class="proj-count">' + g.sessions.length + '</span>' +
       '</div>';
-    const rows = collapsed ? "" : g.sessions.map(s => {
+    const rows = collapsed ? "" : '<div class="proj-kids">' + g.sessions.map(s => {
       const checked = selectedSessionIds.has(s.sessionId);
       const title = esc(s.title || s.sessionId);
+      const open = isCurrent && s.sessionId === state.activeTabId;
       if (sessionMultiMode) {
-        return '<div class="sb-thread ' + (checked ? "is-selected" : "") + '" data-sid="' + esc(s.sessionId) +
+        return '<div class="proj-kid' + (checked ? " is-open" : "") + '" data-sid="' + esc(s.sessionId) +
           '" onclick="onSessionRowClick(event,' + jarg(s.sessionId) + ',' + jarg(g.workspaceDir) + ')">' +
           '<input type="checkbox" ' + (checked ? "checked" : "") +
           ' style="accent-color:var(--accent);flex-shrink:0;pointer-events:none" />' +
-          '<span style="font-weight:500;color:var(--text);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + title + '</span>' +
+          '<span class="pk-name">' + title + '</span>' +
         '</div>';
       }
-      return '<div class="sb-thread ' + (g.active && s.sessionId === state.activeTabId ? "active" : "") + '" style="flex-direction:column;align-items:flex-start;gap:2px"' +
+      return '<div class="proj-kid' + (open ? " is-open" : "") + '" data-sid="' + esc(s.sessionId) + '" title="' + title + '"' +
         ' onpointerdown="onSessionPointerDown(event,' + jarg(s.sessionId) + ',this,' + jarg(g.workspaceDir) + ')" onpointerup="cancelSessionHold(this)" onpointerleave="cancelSessionHold(this)" onpointercancel="cancelSessionHold(this)"' +
         ' oncontextmenu="openSessionCtxMenu(event,' + jarg(s.sessionId) + ',this,' + jarg(g.workspaceDir) + ')"' +
         ' onclick="onSessionRowClick(event,' + jarg(s.sessionId) + ',' + jarg(g.workspaceDir) + ')">' +
-        '<div style="display:flex;gap:5px;align-items:center;width:100%">' +
-          (s.pinned ? '<span class="pin-ic" title="Pinned">★</span>' : '') +
-          '<span style="font-weight:500;color:var(--text);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + title + '</span>' +
-        '</div></div>';
-    }).join("");
+        RAIL_SESSION_SVG +
+        '<span class="pk-name">' + title + '</span>' +
+        (s.pinned ? '<span class="pin-ic" title="Pinned">★</span>' : '') +
+      '</div>';
+    }).join("") + '</div>';
     return head + rows;
   }).join("");
+  syncRailFade(list);
 }
 
 window.toggleGroupCollapse = (dir) => {
@@ -18526,19 +18585,30 @@ async function loadUsage() {
     '<tr><td><code>' + esc(m.key) + '</code></td><td>' + m.runs + '</td><td>' + m.inputTokens.toLocaleString() + '</td><td>' + m.outputTokens.toLocaleString() + '</td><td>' + m.cacheReadTokens.toLocaleString() + '</td><td><strong>$' + m.costUsd.toFixed(4) + '</strong></td></tr>'
   ).join("") || '<tr><td colspan="6" style="color:var(--text-3)">No runs recorded yet. Send a chat message to start tracking usage.</td></tr>';
 
-  if (window.echarts) {
+  /* Empty charts were drawing bare axes and a stray line at y=0. Say what is
+     missing instead, and keep both charts on the app's one accent hue. */
+  const dayData = u.byDay || [];
+  const wkData = u.byWeek || [];
+  const dayEmpty = !dayData.some(d => Number(d.totalTokens) > 0);
+  const wkEmpty = !wkData.some(w => Number(w.costUsd) > 0);
+  const emptyNote = '<div class="chart-empty">No usage in this range yet</div>';
+  const dayEl = document.getElementById("usageDayChart");
+  const wkEl = document.getElementById("usageWeekChart");
+  if (dayEl && dayEmpty) dayEl.innerHTML = emptyNote;
+  if (wkEl && wkEmpty) wkEl.innerHTML = emptyNote;
+
+  if (window.echarts && !dayEmpty && !wkEmpty) {
     const theme = document.documentElement.dataset.theme === "light" ? undefined : "dark";
-    const dayEl = document.getElementById("usageDayChart");
-    const wkEl = document.getElementById("usageWeekChart");
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#dfbd69";
     if (dayEl) {
       const c1 = window.echarts.getInstanceByDom(dayEl) || window.echarts.init(dayEl, theme);
       c1.setOption({
         backgroundColor: "transparent",
         tooltip: { trigger: "axis" },
         grid: { left: 48, right: 14, top: 14, bottom: 28 },
-        xAxis: { type: "category", data: (u.byDay || []).map(d => d.key.slice(5)) },
+        xAxis: { type: "category", data: dayData.map(d => d.key.slice(5)) },
         yAxis: { type: "value" },
-        series: [{ name: "Tokens", type: "bar", itemStyle: { color: "#e07a5f", borderRadius: [4,4,0,0] }, data: (u.byDay || []).map(d => d.totalTokens) }],
+        series: [{ name: "Tokens", type: "bar", itemStyle: { color: accent, opacity: 0.75, borderRadius: [4,4,0,0] }, data: dayData.map(d => d.totalTokens) }],
       });
     }
     if (wkEl) {
@@ -18547,9 +18617,9 @@ async function loadUsage() {
         backgroundColor: "transparent",
         tooltip: { trigger: "axis" },
         grid: { left: 48, right: 14, top: 14, bottom: 28 },
-        xAxis: { type: "category", data: (u.byWeek || []).map(w => w.key.slice(5)) },
+        xAxis: { type: "category", data: wkData.map(w => w.key.slice(5)) },
         yAxis: { type: "value" },
-        series: [{ name: "Cost ($)", type: "line", smooth: true, itemStyle: { color: "#4ade80" }, areaStyle: { opacity: 0.16 }, data: (u.byWeek || []).map(w => Number(w.costUsd.toFixed(4))) }],
+        series: [{ name: "Cost ($)", type: "line", smooth: true, itemStyle: { color: accent }, areaStyle: { opacity: 0.12 }, data: wkData.map(w => Number(w.costUsd.toFixed(4))) }],
       });
     }
   }
@@ -22420,7 +22490,12 @@ document.getElementById("runBenchBtn").onclick = async () => {
 };
 async function loadCustomEvals() {
   const d = await fetch("/api/custom-evals").then(r => r.json());
-  document.getElementById("ceGrid").innerHTML = (d.evals || []).map(e => '<div class="card"><div style="display:flex;justify-content:space-between"><strong style="font-family:var(--mono)">' + esc(e.id) + '</strong><button class="btn danger" style="padding:2px 7px" onclick="delCe(' + jarg(e.id) + ')">Delete</button></div><p style="font-size:12px;color:var(--text-2);margin:6px 0 0">' + esc(e.prompt) + '</p></div>').join("");
+  const ceList = d.evals || [];
+  if (!ceList.length) {
+    document.getElementById("ceGrid").innerHTML = '<div class="card" style="grid-column:1/-1;color:var(--text-3);font-size:12.5px">No custom cases yet. Fill in a case id and prompt above, then Save — it lands in <code>.harness/evals.json</code> and runs with the suite.</div>';
+    return;
+  }
+  document.getElementById("ceGrid").innerHTML = ceList.map(e => '<div class="card"><div style="display:flex;justify-content:space-between"><strong style="font-family:var(--mono)">' + esc(e.id) + '</strong><button class="btn danger" style="padding:2px 7px" onclick="delCe(' + jarg(e.id) + ')">Delete</button></div><p style="font-size:12px;color:var(--text-2);margin:6px 0 0">' + esc(e.prompt) + '</p></div>').join("");
 }
 document.getElementById("saveCeBtn").onclick = async () => {
   const id = document.getElementById("ceId").value.trim(), prompt = document.getElementById("cePrompt").value.trim(); if (!id || !prompt) return;

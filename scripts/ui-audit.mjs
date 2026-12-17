@@ -568,6 +568,85 @@ async function main() {
     record("library", "info", "LIBRARY_CHATS", `${chats.hits.length} chat hit(s) for a seeded title, ${chats.count}`);
   }
 
+  /* Rails and empty states: a scroll container must not cut a row in half, and
+     a chart with nothing in it must say so instead of drawing bare axes. */
+  if (!only || only === "evals" || only === "usage" || only === "rail") {
+    currentView = "rail";
+    await openView("chat");
+    const rail = await page.evaluate(() => {
+      const box = document.getElementById("projectsList");
+      if (!box) return { missing: true };
+      const br = box.getBoundingClientRect();
+      const kids = [...box.querySelectorAll(".proj-kid")];
+      const cut = kids.filter((k) => {
+        const r = k.getBoundingClientRect();
+        const visible = Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top);
+        return r.bottom > br.bottom + 1 && visible > 0 && visible < r.height * 0.55;
+      }).length;
+      const overflow = box.scrollHeight > box.clientHeight + 2;
+      return { cut, overflow, faded: box.classList.contains("rail-fade") };
+    });
+    if (!rail.missing) {
+      if (rail.cut) record("rail", "warn", "RAIL_CLIP", `${rail.cut} project chat row(s) cut through by the rail's scroll edge`);
+      if (rail.faded && !rail.overflow) record("rail", "warn", "RAIL_FADE_STUCK", "the rail keeps its bottom fade with nothing left to scroll");
+    } else {
+      record("rail", "error", "RAIL_MISSING", "#projectsList is gone");
+    }
+    const otherRows = await page.evaluate(() => {
+      const list = document.getElementById("allProjectsList");
+      if (!list) return { n: 0, bad: 0 };
+      const rows = [...list.querySelectorAll("[data-sid]")];
+      return { n: rows.length, bad: rows.filter((r) => !r.classList.contains("proj-kid") || !r.querySelector(".pk-ic")).length };
+    });
+    if (otherRows.bad) record("rail", "warn", "RAIL_OTHER_SHAPE", `${otherRows.bad}/${otherRows.n} chat(s) in "Other folders" do not use the nested-chat row shape`);
+    else if (otherRows.n) record("rail", "info", "RAIL_OTHER_FOLDERS", `${otherRows.n} chat(s) in "Other folders" use the nested row shape`);
+
+    currentView = "usage";
+    await openView("usage");
+    const charts = await page.evaluate(() => ({
+      empty: [...document.querySelectorAll("#usageDayChart .chart-empty, #usageWeekChart .chart-empty")].length,
+      zeroRuns: (document.getElementById("usageModelRows")?.innerText || "").includes("No runs recorded"),
+    }));
+    if (charts.zeroRuns && charts.empty < 2) record("usage", "warn", "USAGE_EMPTY_CHART", "charts draw axes with no data instead of an empty-state note");
+    record("usage", "info", "USAGE_CHARTS", `${charts.empty} empty-state note(s)`);
+
+    currentView = "evals";
+    await openView("evals");
+    const ceHint = await page.evaluate(() => ({
+      cases: document.querySelectorAll("#ceGrid .card").length,
+      hint: /No custom cases yet/.test(document.getElementById("ceGrid")?.textContent || ""),
+    }));
+    if (ceHint.cases === 0 && !ceHint.hint) record("evals", "warn", "EVAL_EMPTY_HINT", "the custom-eval list is blank with no hint about where cases live");
+  }
+
+  /* A long tab strip must scroll, not wrap: a second ragged line of tabs reads
+     as a layout bug, and a clipped last tab needs the edge fade to look scrollable. */
+  if (!only || only === "security") {
+    currentView = "security";
+    await openView("security");
+    const seg = await page.evaluate(() => {
+      const el = document.getElementById("secTabs");
+      if (!el) return null;
+      const tops = new Set([...el.querySelectorAll("button")].map((b) => Math.round(b.getBoundingClientRect().top)));
+      return {
+        wrap: getComputedStyle(el).flexWrap,
+        lines: tops.size,
+        more: el.classList.contains("seg-more"),
+        hidden: el.scrollWidth - el.clientWidth,
+      };
+    });
+    if (!seg) record("security", "error", "SEC_TABS_MISSING", "#secTabs is gone");
+    else {
+      if (seg.wrap !== "nowrap") record("security", "warn", "TAB_STRIP_WRAP", `#secTabs still wraps (${seg.wrap})`);
+      if (seg.lines > 1) record("security", "warn", "TAB_STRIP_MULTILINE", `${seg.lines} rows of tabs — the strip should scroll on one line`);
+      if (seg.hidden > 6 && !seg.more) record("security", "warn", "TAB_STRIP_NO_FADE", `${seg.hidden}px of tabs are clipped with no edge fade`);
+      record("security", "info", "SEC_TABS", `${seg.lines} row(s), ${Math.max(0, seg.hidden)}px off-screen, fade=${seg.more}`);
+    }
+
+    currentView = "usage";
+    await openView("usage");
+  }
+
   /* Updates: the panel must speak from the API, not from static markup. The
      interesting failure is silent drift — a version label that says 1.0.0
      forever, or a pill that appears for a release that does not exist. */
