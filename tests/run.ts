@@ -1321,6 +1321,46 @@ export async function runAllTests(filter?: string): Promise<number> {
       expect(miss.get()).not.toContain("knowledge base");
     });
 
+    test("RAG: rag_index_docs walks a tree, skips vendor dirs, indexes only docs", async () => {
+      const makeEmbedder = (id: string): Embedder => ({
+        id,
+        async embed(texts) {
+          const vocab = ["cat", "dog", "fish"];
+          return texts.map((t) => {
+            const low = t.toLowerCase();
+            return vocab.map((w) => low.split(w).length - 1);
+          });
+        },
+      });
+      const dir = await mkdtemp(path.join(tmpdir(), "rag-docs-"));
+      await writeFile(path.join(dir, "README.md"), "# Project\nThe cat module handles feline logic.", "utf8");
+      await mkdir(path.join(dir, "docs"), { recursive: true });
+      await writeFile(path.join(dir, "docs", "guide.md"), "Dogs are configured in the kennel section.", "utf8");
+      await writeFile(path.join(dir, "notes.txt"), "Fish notes here.", "utf8");
+      await writeFile(path.join(dir, "code.ts"), "export const x = 1; // not a doc", "utf8");
+      await mkdir(path.join(dir, "node_modules", "pkg"), { recursive: true });
+      await writeFile(path.join(dir, "node_modules", "pkg", "VENDOR.md"), "cat cat cat vendor noise", "utf8");
+
+      const store = new RagStore(path.join(dir, ".rag.json"));
+      const reg = new ToolRegistry().registerAll(createRagTools({ store, embedder: makeEmbedder("fake:v1") }));
+      const ctx = { workspaceDir: dir, sessionId: "rag-docs", depth: 0, emit: () => {} } as never;
+
+      const out = await reg.execute("rag_index_docs", {}, ctx);
+      expect(out.isError).toBeFalsy();
+      const meta = out.metadata as { files: number; indexed: Array<{ path: string }> };
+      // README.md, docs/guide.md, notes.txt — but NOT code.ts or node_modules/**
+      expect(meta.files).toBe(3);
+      const paths = meta.indexed.map((d) => d.path);
+      expect(paths.some((p) => p.includes("node_modules"))).toBe(false);
+      expect(paths.some((p) => p.endsWith("code.ts"))).toBe(false);
+      expect(paths).toContain("README.md");
+
+      // Indexed docs are searchable; the dog doc wins a dog query.
+      const search = await reg.execute("rag_search", { query: "dog kennel" }, ctx);
+      const hits = (search.metadata as { hits: Array<{ source?: string }> }).hits;
+      expect(hits[0].source).toContain("guide.md");
+    });
+
     test("enforces tool execution timeout", async () => {
       const reg = new ToolRegistry().register({
         name: "slow_tool",

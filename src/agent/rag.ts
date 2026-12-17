@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ToolDefinition, ToolOutput } from "./types.ts";
+import type { ToolDefinition, ToolOutput, ToolContext } from "./types.ts";
 import { LmStudioClient } from "./lmstudio.ts";
 
 export interface CodeChunk {
@@ -539,6 +539,91 @@ export class RagIndex {
   }
 }
 
+// ----- doc auto-indexing -----
+
+export const DEFAULT_DOC_EXTENSIONS = [".md", ".mdx", ".markdown", ".txt", ".rst"];
+
+export interface IndexDocsOptions {
+  /** Root directory to scan (default: process.cwd()). */
+  dir?: string;
+  /** File extensions to include (default: DEFAULT_DOC_EXTENSIONS). */
+  extensions?: string[];
+  /** Skip files larger than this many bytes (default: 256 KB). */
+  maxFileBytes?: number;
+  chunkSize?: number;
+  overlap?: number;
+}
+
+export interface IndexDocsResult {
+  files: number;
+  chunks: number;
+  indexed: Array<{ path: string; chunks: number }>;
+  skipped: number;
+}
+
+/** Recursively collect indexable doc files under a root, honoring SKIP_DIRS and a size cap. */
+async function walkDocFiles(
+  root: string,
+  exts: string[],
+  maxBytes: number,
+): Promise<string[]> {
+  const out: string[] = [];
+  const walk = async (dir: string): Promise<void> => {
+    let entries: Awaited<ReturnType<typeof readdir>>;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name)) continue;
+        await walk(full);
+      } else if (entry.isFile()) {
+        if (!exts.includes(path.extname(entry.name).toLowerCase())) continue;
+        try {
+          if ((await stat(full)).size > maxBytes) continue;
+        } catch {
+          continue;
+        }
+        out.push(full);
+      }
+    }
+  };
+  await walk(root);
+  return out;
+}
+
+/**
+ * Scan a directory for documentation files and add each to the RAG index,
+ * keyed by its path relative to the root (so re-indexing replaces in place).
+ */
+export async function indexDocs(index: RagIndex, opts: IndexDocsOptions = {}): Promise<IndexDocsResult> {
+  const dir = opts.dir ?? process.cwd();
+  const exts = (opts.extensions ?? DEFAULT_DOC_EXTENSIONS).map((e) => e.toLowerCase());
+  const maxBytes = opts.maxFileBytes ?? MAX_FILE_BYTES;
+  const files = await walkDocFiles(dir, exts, maxBytes);
+  const indexed: Array<{ path: string; chunks: number }> = [];
+  let chunks = 0;
+  for (const abs of files.sort()) {
+    const text = await readFile(abs, "utf8").catch(() => "");
+    if (!text.trim()) continue;
+    const rel = path.relative(dir, abs) || path.basename(abs);
+    const res = await index.add(text, {
+      docId: rel,
+      source: rel,
+      chunkSize: opts.chunkSize,
+      overlap: opts.overlap,
+    });
+    if (res.chunks > 0) {
+      chunks += res.chunks;
+      indexed.push({ path: rel, chunks: res.chunks });
+    }
+  }
+  return { files: indexed.length, chunks, indexed, skipped: files.length - indexed.length };
+}
+
 // ----- tools -----
 
 export const DEFAULT_EMBED_MODEL = "text-embedding-nomic-embed-text-v1.5";
@@ -745,5 +830,52 @@ export function createRagTools(opts: CreateRagToolsOptions = {}): ToolDefinition
     },
   };
 
-  return [addTool, searchTool, removeTool, listTool, clearTool] as ToolDefinition[];
+  const indexDocsTool: ToolDefinition<{
+    dir?: string;
+    extensions?: string[];
+    model?: string;
+    chunkSize?: number;
+    overlap?: number;
+  }> = {
+    name: "rag_index_docs",
+    description:
+      "Scan a directory (default the workspace) for documentation files (.md, .mdx, .markdown, .txt, .rst by default) and add each to the embeddings RAG index, keyed by relative path. Skips .git/node_modules/build output and files over 256 KB. Re-running re-indexes changed files in place.",
+    category: "rag",
+    parameters: {
+      type: "object",
+      properties: {
+        dir: { type: "string", description: "Root directory to scan (default: workspace)" },
+        extensions: {
+          type: "array",
+          items: { type: "string" },
+          description: "File extensions to include (default: .md/.mdx/.markdown/.txt/.rst)",
+        },
+        model: { type: "string", description: "Embedding model key (default: LMSTUDIO_EMBED_MODEL or nomic-embed)" },
+        chunkSize: { type: "integer", description: "Max characters per chunk (default 1000)" },
+        overlap: { type: "integer", description: "Characters of overlap between chunks (default 200)" },
+      },
+    },
+    async execute(args, ctx): Promise<ToolOutput> {
+      try {
+        const dir = args.dir ?? ctx?.workspaceDir ?? process.cwd();
+        const res = await indexDocs(getIndex(args.model), {
+          dir,
+          extensions: args.extensions,
+          chunkSize: args.chunkSize,
+          overlap: args.overlap,
+        });
+        if (res.files === 0) {
+          return { content: `No documentation files found under ${dir}.`, metadata: res };
+        }
+        return {
+          content: `Indexed ${res.files} file(s), ${res.chunks} chunk(s) from ${dir}.`,
+          metadata: res,
+        };
+      } catch (err) {
+        return { content: embedFailure(err), isError: true };
+      }
+    },
+  };
+
+  return [addTool, searchTool, removeTool, listTool, clearTool, indexDocsTool] as ToolDefinition[];
 }
