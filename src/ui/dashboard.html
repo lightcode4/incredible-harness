@@ -976,6 +976,19 @@
     .sb-btn:hover .ic { transform: none; }
   }
 
+  /* A message you just sent settles into place once; a whole reloaded thread
+     never re-animates, so opening a long session stays instant. */
+  @keyframes msgIn { from { opacity: 0; transform: translateY(6px) scale(.992); } to { opacity: 1; transform: none; } }
+  .turn.user.msg-in { animation: msgIn .24s var(--ease-spring) both; }
+
+  .thread-tab:active { transform: translateY(.5px); }
+  .tab-close, .tab-add { transition: opacity .12s var(--ease-soft), background-color .12s var(--ease-soft), color .12s var(--ease-soft); }
+  .ic-btn:active { transform: translateY(.5px); }
+  @media (prefers-reduced-motion: reduce) {
+    .turn.user.msg-in { animation: none; }
+    .thread-tab:active, .ic-btn:active { transform: none; }
+  }
+
   .sk-card:hover { border-color: var(--border-strong); box-shadow: 0 10px 26px rgba(0,0,0,.055); }
   [data-theme="dark"] .sk-card:hover { box-shadow: 0 10px 26px rgba(0,0,0,.35); }
 
@@ -15169,10 +15182,15 @@ function renderActiveThread() {
     syncMascotWorkingState();
     if (window.syncComposerActionBtn) window.syncComposerActionBtn();
   } else {
+    // Animate a turn only when exactly one new message arrived since the last
+    // paint (a send). Reloading a thread leaves every turn still.
+    const prevCount = typeof tab._paintedCount === "number" ? tab._paintedCount : -1;
+    const freshIdx = tab.messages.length - prevCount === 1 ? tab.messages.length - 1 : -1;
     inner.innerHTML = "";
     tab.messages.forEach((m, idx) => {
       if (m.role === "user") {
         const d = document.createElement("div"); d.className = "turn user";
+        if (idx === freshIdx) { d.classList.add("msg-in"); setTimeout(() => d.classList.remove("msg-in"), 320); }
         if (Array.isArray(m.attachments) && m.attachments.length) {
           const strip = document.createElement("div");
           strip.className = "user-att-strip";
@@ -15296,6 +15314,7 @@ function renderActiveThread() {
   }
   renderTasks(tab.tasks);
   updateCostAndContext();
+  tab._paintedCount = tab.messages.length;
   const sc = document.getElementById("chatScroll");
   sc.scrollTop = sc.scrollHeight;
   updateJumpBottomBtn();

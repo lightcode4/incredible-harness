@@ -1132,3 +1132,34 @@ turn into a halo.
   active session "hi" carries the edge, 0 page errors in light, dark, and mobile
 - shots: `docs/ui-shots/rail-motion.png`, `chat-shell-light.png`,
   `chat-shell-dark.png`
+
+## §47 — A sent message settles, and the chrome presses
+
+The composer was the last place where the shell still snapped: you hit send and
+the new bubble existed, instantly, mid-list, with nothing marking its arrival.
+Animating every turn on every paint is worse — the chat re-renders on each
+streaming flush, so a blanket `animation` would make the whole thread twitch
+once per token.
+
+**Animate the arrival, not the paint.** `renderActiveThread` now remembers how
+many messages it last painted (`tab._paintedCount`). A turn only gets the
+`msg-in` class when exactly one new message appeared since that paint — i.e. when
+you actually sent something. It lifts 6px and fades in over 240ms on
+`--ease-spring`, then the class is stripped after 320ms so nothing can replay it.
+Opening a session, switching tabs, or streaming a reply leaves every turn
+perfectly still.
+
+**Press feedback on the chrome.** Thread tabs and top-bar icon buttons now take a
+0.5px downward press on `:active`, and tab close / new-tab buttons transition
+colour instead of snapping between idle and hover. At that size the eye cannot
+measure half a pixel, but the click stops feeling like it landed on a picture.
+
+Everything added here is inside `prefers-reduced-motion`: no entrance, no press.
+
+**Verification**
+
+- probe (1440×960, real sessions): send → exactly **1** element with
+  `animationName: msgIn`; forced repaint of the same thread → **0**
+- 0 page errors
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
