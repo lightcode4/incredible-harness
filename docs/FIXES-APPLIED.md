@@ -1194,3 +1194,31 @@ it falls off before it reaches the text.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
 - shot: `docs/ui-shots/hero-empty.png`
+
+## §49 — Views compose instead of pasting, and the KPI tiles get a glyph
+
+**View lifts.** `switchView` now calls `animateViewIn`, which adds `view-in` to the
+incoming view for 460ms: its direct children rise 7px and fade over 280ms with a
+26ms cascade (capped at 104ms). Before this, the only motion was the canvas's
+220ms fade, so Team, Swarm, Evals, Git, Usage and Security all appeared as a flat
+image — the canvas dissolved, the content was simply there. The class and the
+inline delays are cleared after 460ms so a later repaint starts from rest, and
+`prefers-reduced-motion` removes it entirely.
+
+**KPI tiles now say what they count.** Mission Control's four numbers were plain
+text on a card. Each label now carries a 13px stroked glyph in the same family as
+the nav icons — a pulse for Running, pause bars for Paused, a check for Completed,
+a folder for Workspaces — dimmed to 80% so the number stays the only loud element.
+The tiles also take a 1px lift with a soft shadow on hover, matching cards
+elsewhere; zeroes still grey out via `paintKpi`, so a quiet board looks quiet
+rather than empty-but-loud.
+
+**Verification**
+
+- probe: `switchView` across swarm / evals / git / usage / team / security /
+  models / library — every view reports `animationName: viewLift`, and after
+  settling each is back to `view active` with no inline delays left behind
+- 0 page errors
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
+- shot: `docs/ui-shots/kpi-tiles.png`

@@ -1003,6 +1003,22 @@
   .sk-grid.grid-in > .sk-card { animation: cardIn .28s var(--ease-spring) both; }
   @media (prefers-reduced-motion: reduce) { .sk-grid.grid-in > .sk-card { animation: none; } }
 
+  /* Switching views lifts the content in behind the canvas fade, so a tab feels
+     like it was composed rather than pasted. Direct children only, five max. */
+  @keyframes viewLift { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+  .view.view-in > * { animation: viewLift .28s var(--ease-spring) both; }
+  @media (prefers-reduced-motion: reduce) { .view.view-in > * { animation: none; } }
+
+  /* KPI tiles carry the same weight as the rest of the shell: a small semantic
+     glyph next to the label, the number as the only loud element. */
+  .card.kpi { padding: 12px 13px; transition: border-color .16s var(--ease-soft), box-shadow .2s var(--ease-soft), transform .16s var(--ease-spring); }
+  .card.kpi:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0,0,0,.05); }
+  .kpi-label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-3); letter-spacing: .01em; }
+  .kpi-label svg { width: 13px; height: 13px; opacity: .8; flex-shrink: 0; }
+  .kpi-num { font-size: 22px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  [data-theme="dark"] .card.kpi:hover { box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  @media (prefers-reduced-motion: reduce) { .card.kpi:hover { transform: none; } }
+
   .sk-card:hover { border-color: var(--border-strong); box-shadow: 0 10px 26px rgba(0,0,0,.055); }
   [data-theme="dark"] .sk-card:hover { box-shadow: 0 10px 26px rgba(0,0,0,.35); }
 
@@ -8167,10 +8183,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <!-- Sub-pane 1: Async Multi-Agent & Multi-Workspace Manager -->
           <div id="mcPane-manager">
             <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px">
-              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Running</div><div id="mcKpiRunning" style="font-size:22px;font-weight:700;color:var(--green);margin-top:2px">0</div></div>
-              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Paused</div><div id="mcKpiPaused" style="font-size:22px;font-weight:700;color:var(--amber);margin-top:2px">0</div></div>
-              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Completed</div><div id="mcKpiDone" style="font-size:22px;font-weight:700;color:var(--accent);margin-top:2px">0</div></div>
-              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Workspaces</div><div id="mcKpiWorkspaces" style="font-size:22px;font-weight:700;color:var(--text);margin-top:2px">1</div></div>
+              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h3l2.5-6 4 12 2.5-6h4"/></svg>Running</div><div id="mcKpiRunning" class="kpi-num" style="color:var(--green)">0</div></div>
+              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 5v14M15 5v14"/></svg>Paused</div><div id="mcKpiPaused" class="kpi-num" style="color:var(--amber)">0</div></div>
+              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9 17.5 20 6.5"/></svg>Completed</div><div id="mcKpiDone" class="kpi-num" style="color:var(--accent)">0</div></div>
+              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2.5h8.5A1.5 1.5 0 0 1 21 10v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z"/></svg>Workspaces</div><div id="mcKpiWorkspaces" class="kpi-num" style="color:var(--text)">1</div></div>
             </div>
 
             <div class="card" style="padding:14px;margin-bottom:14px;display:flex;flex-direction:column;gap:10px">
@@ -11627,6 +11643,16 @@ function sizeOverlayDrawer() {
 window.addEventListener("resize", () => sizeOverlayDrawer());
 window.syncDrawerHost = syncDrawerHost;
 
+function animateViewIn(view) {
+  if (!view) return;
+  view.classList.add("view-in");
+  [...view.children].slice(0, 5).forEach((c, i) => { c.style.animationDelay = Math.min(i * 26, 104) + "ms"; });
+  setTimeout(() => {
+    view.classList.remove("view-in");
+    [...view.children].forEach(c => { c.style.animationDelay = ""; });
+  }, 460);
+}
+
 function switchView(name) {
   if (name === "studio") name = "skills"; // legacy alias
   closeSidebarPeek();
@@ -11644,6 +11670,7 @@ function switchView(name) {
   if (name === "skills") loadStudio();
   [...document.querySelectorAll(".seg.seg-scroll")].forEach(syncSegFade);
   syncDrawerHost();
+  animateViewIn(document.getElementById("view-" + name));
 }
 
 document.querySelectorAll(".seg.seg-scroll").forEach(el => {
