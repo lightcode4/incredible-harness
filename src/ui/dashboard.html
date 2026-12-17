@@ -6081,6 +6081,7 @@
   .lib-toolbar { display:flex; align-items:center; gap:9px; flex-wrap:wrap; margin-bottom:10px; }
   .lib-toolbar .inp { flex:1; min-width:200px; max-width:400px; padding:7px 11px; font-size:12.5px; }
   .lib-count { font-family:var(--mono); font-size:11px; color:var(--text-3); margin-left:auto; }
+  #libDays { flex:0 0 auto; width:132px; }
   .lib-group { font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--text-3); padding:14px 10px 6px; }
   .lib-group:first-child { padding-top:2px; }
   .lib-row { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:9px; cursor:pointer; border-bottom:1px solid transparent; }
@@ -6095,6 +6096,17 @@
   .lib-meta { flex-shrink:0; font-family:var(--mono); font-size:10.5px; color:var(--text-3); font-variant-numeric:tabular-nums; }
   .lib-empty { padding:22px 12px; font-size:12.5px; color:var(--text-3); text-align:center; }
   .lib-foot { margin:12px 2px 0; font-size:11px; color:var(--text-3); }
+  .lib-hit { display:block; padding:9px 10px; border-radius:9px; cursor:pointer; }
+  .lib-hit + .lib-hit { border-top:1px solid var(--border-faint, rgba(139,108,53,.10)); }
+  .lib-hit:hover { background:var(--hover, rgba(139,108,53,.07)); }
+  .lib-hit:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .lib-hit-t { display:flex; justify-content:space-between; gap:10px; font-size:12.5px; color:var(--text); }
+  .lib-hit-t span:last-child { flex-shrink:0; font-family:var(--mono); font-size:10.5px; color:var(--text-3); }
+  .lib-hit-s { margin-top:3px; font-size:11.5px; color:var(--text-2); line-height:1.45; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .lib-decisions { padding:10px 12px; border-radius:11px; border:1px solid var(--border); background:var(--surface); margin-bottom:12px; }
+  .lib-dec-head { display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:11.5px; font-weight:600; color:var(--text); }
+  .lib-dec-row { display:flex; gap:7px; font-size:11.5px; color:var(--text-2); line-height:1.45; padding-top:6px; }
+  .lib-dec-row strong { color:var(--text); flex-shrink:0; }
 </style>
 <style>
 .cyber-spinner { display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:cyberSpin .6s linear infinite }
@@ -6251,7 +6263,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
     </div>
     <div style="padding:0 4px 4px;display:flex;gap:4px;align-items:center">
       <input class="inp" id="sessionSearchInput" placeholder="Search chats..." style="flex:1;min-width:0;padding:5px 8px;font-size:11.5px" />
-      <button type="button" class="sb-sec-link" id="openCrossSearchBtn" title="Cross-chat search &amp; knowledge rollup (⌘⇧F)" style="flex-shrink:0;padding:4px 6px">Rollup</button>
+      <button type="button" class="sb-sec-link" id="openCrossSearchBtn" title="Search every chat, grouped by project (⌘⇧F)" style="flex-shrink:0;padding:4px 6px">Chats</button>
     </div>
     <div class="sb-threads" id="savedChatsList"></div>
     <div id="allProjectsWrap" style="margin-top:8px;display:none">
@@ -7196,8 +7208,22 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <button type="button" class="active" data-ltab="all">All</button>
               <button type="button" data-ltab="artifacts">Artifacts</button>
               <button type="button" data-ltab="files">Files</button>
+              <button type="button" data-ltab="chats">Chats</button>
             </div>
+            <select class="inp" id="libDays" title="How far back to search chats" style="display:none;padding:6px 8px;font-size:12px;width:auto">
+              <option value="0">Any time</option>
+              <option value="7">Last 7 days</option>
+              <option value="30">Last 30 days</option>
+            </select>
             <span id="libCount" class="lib-count"></span>
+          </div>
+
+          <div class="lib-decisions" id="libDecisions" hidden>
+            <div class="lib-dec-head">
+              <span id="libDecSummary">Candidate takeaways</span>
+              <button type="button" class="btn accent" id="libDecSaveBtn" style="padding:3px 9px;font-size:11px">Save to Ledger</button>
+            </div>
+            <div id="libDecList"></div>
           </div>
 
           <div class="pv-list" id="libList"><div class="lib-empty">Reading the workspace…</div></div>
@@ -10841,33 +10867,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
   </div></div>
 
   <!-- #6 Cross-Chat Search & Knowledge Rollup Modal -->
-  <div class="modal-bg" id="crossSearchBg"><div class="modal" style="padding:18px 20px;width:720px;max-width:95vw;max-height:84vh;display:flex;flex-direction:column;gap:10px">
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <div>
-        <strong>Cross-Chat Search &amp; Knowledge Rollup</strong>
-        <div style="font-size:11.5px;color:var(--text-3)">Search decisions across every session grouped by project, then roll takeaways into your Memory Ledger.</div>
-      </div>
-      <button type="button" class="ic-btn" onclick="document.getElementById('crossSearchBg').classList.remove('open')">×</button>
-    </div>
-    <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
-      <input class="inp" id="xsQueryIn" placeholder="e.g., What did we decide about auth tokens last week?" style="flex:1;min-width:220px;padding:7px 10px;font-size:12.5px" />
-      <select class="inp" id="xsDaysSel" style="padding:7px 8px;font-size:12px">
-        <option value="0">Any time</option>
-        <option value="7">Last 7 days</option>
-        <option value="30">Last 30 days</option>
-      </select>
-      <button type="button" class="btn primary" id="xsRunBtn" style="padding:7px 13px;font-size:12px">Search</button>
-    </div>
-    <div id="xsRollupBox" style="display:none;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb, var(--accent) 40%, var(--border));background:var(--bg-soft);flex-direction:column;gap:7px">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-        <span style="font-size:11.5px;font-weight:600;color:var(--text)">Synthesized Decisions</span>
-        <button type="button" class="btn accent" id="xsPromoteBtn" style="padding:4px 10px;font-size:11.5px">Save to Memory Ledger</button>
-      </div>
-      <div id="xsDecisionsList" style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-2)"></div>
-    </div>
-    <div id="xsResultsWrap" style="flex:1;overflow-y:auto;min-height:140px"></div>
-  </div></div>
-
 <script>
 const esc = s => String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 const jarg = v => esc(JSON.stringify(v));
@@ -18379,6 +18378,7 @@ async function loadLibrary() {
 function renderLibrary() {
   const box = document.getElementById("libList");
   if (!box || !libCache) return;
+  if (libTab === "chats") { syncLibraryChrome(); renderLibraryChats(); return; }
   const q = libQuery.trim().toLowerCase();
   const hit = (hay) => !q || String(hay).toLowerCase().includes(q);
   const arts = (libCache.artifacts || []).filter(a => hit(a.title + " " + a.kind + " " + a.folder));
@@ -18446,9 +18446,15 @@ function activateLibraryRow(row) {
 (function wireLibrary() {
   const box = document.getElementById("libList");
   if (!box) return;
-  box.addEventListener("click", e => activateLibraryRow(e.target.closest(".lib-row")));
+  box.addEventListener("click", e => {
+    const hit = e.target.closest(".lib-hit");
+    if (hit) { window.openSavedInTab && window.openSavedInTab(hit.dataset.session); return; }
+    activateLibraryRow(e.target.closest(".lib-row"));
+  });
   box.addEventListener("keydown", e => {
     if (e.key !== "Enter" && e.key !== " ") return;
+    const hit = e.target.closest(".lib-hit");
+    if (hit) { e.preventDefault(); window.openSavedInTab && window.openSavedInTab(hit.dataset.session); return; }
     const row = e.target.closest(".lib-row");
     if (!row) return;
     e.preventDefault();
@@ -18458,11 +18464,41 @@ function activateLibraryRow(row) {
     b.onclick = () => {
       libTab = b.dataset.ltab || "all";
       document.querySelectorAll("#libTabs button").forEach(x => x.classList.toggle("active", x === b));
-      renderLibrary();
+      syncLibraryChrome();
+      if (libTab === "chats") {
+        const foot = document.getElementById("libFoot");
+        if (foot) foot.textContent = "";
+        if (libChats.q.trim().length >= 2) runLibraryChats();
+        else renderLibraryChats();
+      } else {
+        loadLibrary();
+      }
     };
   });
   const search = document.getElementById("libSearch");
-  if (search) search.oninput = () => { libQuery = search.value || ""; renderLibrary(); };
+  if (search) {
+    search.oninput = () => {
+      if (libTab === "chats") {
+        libChats.q = search.value || "";
+        clearTimeout(libChats.timer);
+        libChats.timer = setTimeout(runLibraryChats, 450);
+        return;
+      }
+      libQuery = search.value || "";
+      renderLibrary();
+    };
+    search.addEventListener("keydown", e => {
+      if (libTab !== "chats" || e.key !== "Enter") return;
+      e.preventDefault();
+      clearTimeout(libChats.timer);
+      runLibraryChats();
+    });
+  }
+  const days = document.getElementById("libDays");
+  if (days) days.onchange = () => {
+    libChats.days = Number(days.value || 0);
+    if (libTab === "chats") runLibraryChats();
+  };
   const refresh = document.getElementById("libRefreshBtn");
   if (refresh) refresh.onclick = () => loadLibrary();
   const reindex = document.getElementById("libIndexBtn");
@@ -28219,87 +28255,133 @@ try {
   if (hrChk && savedHr === "1") hrChk.checked = true;
 } catch {}
 
-/* 6. Cross-Chat Search + Knowledge Rollup */
-let lastCrossSearchResult = null;
-function openCrossSearchModal() {
-  const bg = document.getElementById("crossSearchBg");
-  if (!bg) return;
-  bg.classList.add("open");
-  const inp = document.getElementById("xsQueryIn");
-  const curQ = (document.getElementById("sessionSearchInput")?.value || "").trim();
-  if (inp && curQ && !inp.value) inp.value = curQ;
-  setTimeout(() => inp?.focus(), 20);
+/* Chat search — the Library's fourth tab. This used to be a separate modal
+   ("Cross-Chat Search & Knowledge Rollup"); it duplicated a surface and left the
+   rail with a stray text link, so the data now lives where the rest of the
+   workspace's material lives and ⌘⇧F opens that tab. */
+let libChats = { q: "", days: 0, result: null, timer: null, promoted: 0 };
+
+function openLibraryChats() {
+  libTab = "chats";
+  document.querySelectorAll("#libTabs button").forEach(b => b.classList.toggle("active", b.dataset.ltab === "chats"));
+  switchView("library");
+  const search = document.getElementById("libSearch");
+  if (search) {
+    search.placeholder = "Search every chat — e.g. what did we decide about auth tokens?";
+    search.value = libChats.q || (document.getElementById("sessionSearchInput")?.value || "").trim();
+    libChats.q = search.value;
+    setTimeout(() => search?.focus(), 30);
+  }
+  syncLibraryChrome();
+  if (libChats.q.trim().length >= 2) runLibraryChats();
+  else renderLibrary();
 }
-async function runCrossChatSearch() {
-  const q = (document.getElementById("xsQueryIn")?.value || "").trim();
-  const days = Number(document.getElementById("xsDaysSel")?.value || 0);
-  const wrap = document.getElementById("xsResultsWrap");
-  const rollupBox = document.getElementById("xsRollupBox");
-  const decList = document.getElementById("xsDecisionsList");
-  if (!wrap) return;
-  if (!q) {
-    wrap.innerHTML = '<div style="padding:14px;font-size:12px;color:var(--text-3);text-align:center">Type a topic or question (e.g. "auth tokens", "database") to search every chat grouped by project.</div>';
-    if (rollupBox) rollupBox.style.display = "none";
+window.openLibraryChats = openLibraryChats;
+
+/* The toolbar is one toolbar: searching chats swaps the field's meaning and
+   reveals the time window, instead of stacking a second row of controls. */
+function syncLibraryChrome() {
+  const chats = libTab === "chats";
+  const search = document.getElementById("libSearch");
+  const days = document.getElementById("libDays");
+  const stats = document.getElementById("libStats");
+  const dec = document.getElementById("libDecisions");
+  if (search) search.placeholder = chats
+    ? "Search every chat — e.g. what did we decide about auth tokens?"
+    : "Filter by title, kind, folder or path…";
+  if (days) days.style.display = chats ? "" : "none";
+  if (stats) stats.style.display = chats ? "none" : "";
+  if (!chats && dec) dec.hidden = true;
+  const foot = document.getElementById("libFoot");
+  if (foot && chats && !libChats.result) {
+    foot.textContent = "Searches every session's transcript and groups the hits by project. Nothing leaves this machine.";
+  }
+}
+
+async function runLibraryChats() {
+  const box = document.getElementById("libList");
+  const q = libChats.q.trim();
+  const dec = document.getElementById("libDecisions");
+  if (q.length < 2) {
+    if (dec) dec.hidden = true;
+    if (box) box.innerHTML = '<div class="lib-empty">Type at least two characters to search your chats.</div>';
+    const cnt = document.getElementById("libCount");
+    if (cnt) cnt.textContent = "";
     return;
   }
-  wrap.innerHTML = '<div style="padding:14px;font-size:12px;color:var(--text-3)">Searching across all chats…</div>';
+  if (box) box.innerHTML = '<div class="lib-empty">Searching every chat…</div>';
   const r = await fetch("/api/search/rollup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query: q, days: days || undefined }),
-  }).then(x => x.json()).catch(() => null);
-  lastCrossSearchResult = r;
-  if (!r || !r.groups?.length) {
-    if (rollupBox) rollupBox.style.display = "none";
-    wrap.innerHTML = '<div style="padding:14px;font-size:12px;color:var(--text-3);text-align:center">No matching discussions found for "' + esc(q) + '".</div>';
+    body: JSON.stringify({ query: q, days: libChats.days || undefined }),
+  }).then((x) => x.json()).catch(() => null);
+  libChats.result = r;
+  libChats.promoted = 0;
+  const btn = document.getElementById("libDecSaveBtn");
+  if (btn) { btn.disabled = false; btn.textContent = "Save to Ledger"; }
+  renderLibraryChats();
+}
+
+function renderLibraryChats() {
+  const box = document.getElementById("libList");
+  if (!box) return;
+  const r = libChats.result;
+  const dec = document.getElementById("libDecisions");
+  const decList = document.getElementById("libDecList");
+  const decSummary = document.getElementById("libDecSummary");
+  if (!r) { box.innerHTML = '<div class="lib-empty">Type at least two characters to search your chats.</div>'; return; }
+  if (!r.groups || !r.groups.length) {
+    if (dec) dec.hidden = true;
+    box.innerHTML = '<div class="lib-empty">No chat matched &quot;' + esc(libChats.q.trim()) + '&quot;.</div>';
+    const cnt = document.getElementById("libCount");
+    if (cnt) cnt.textContent = "0 hits";
     return;
   }
-  if (rollupBox && decList && r.decisions?.length) {
-    rollupBox.style.display = "flex";
-    decList.innerHTML = r.decisions.map(d =>
-      '<div>• <strong style="color:var(--text)">[' + esc(d.projectName) + ']</strong> ' + esc(d.text) +
-        ' <button type="button" class="inline-link-btn accent" style="font-size:10.5px;padding:0 3px" onclick="jumpFromCrossSearch(' + jarg(d.sessionId) + ')">↗ ' + esc(d.sessionTitle) + '</button></div>'
-    ).join("");
-  } else if (rollupBox) {
-    rollupBox.style.display = "none";
-  }
-  wrap.innerHTML = r.groups.map(g =>
-    '<div class="xsearch-group">' +
-      '<div class="xsearch-ghdr"><span>' + esc(g.projectName) + '</span><span class="tag" style="font-size:10px">' + g.hitCount + ' hit(s)</span></div>' +
-      g.hits.map(h =>
-        '<div class="xsearch-hit" onclick="jumpFromCrossSearch(' + jarg(h.sessionId) + ')">' +
-          '<div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:550;color:var(--text)"><span>' + esc(h.sessionTitle) + '</span><span style="font-size:10.5px;color:var(--text-3);font-weight:400">' + new Date(h.updatedAt).toLocaleDateString() + '</span></div>' +
-          '<div style="font-size:11.5px;color:var(--text-2);margin-top:2px;line-height:1.4">' + esc(h.snippet) + '</div>' +
-        '</div>'
-      ).join("") +
-    '</div>'
+  const hits = r.groups.reduce((n, g) => n + (g.hits?.length || 0), 0);
+  box.innerHTML = r.groups.map((g) =>
+    '<div class="lib-group">' + esc(g.projectName) + ' <span style="font-weight:400;text-transform:none;letter-spacing:0">· ' + (g.hitCount || g.hits.length) + (g.hits.length === 1 ? " chat" : " chats") + '</span></div>' +
+    (g.hits || []).map((h) =>
+      '<div class="lib-hit" role="button" tabindex="0" data-session="' + esc(h.sessionId) + '" title="Open &quot;' + esc(h.sessionTitle) + '&quot;">' +
+        '<div class="lib-hit-t"><span>' + esc(h.sessionTitle) + (h.matches > 1 ? ' <span style="font-weight:400;color:var(--text-3)">· ' + h.matches + ' matches</span>' : "") + '</span><span>' + new Date(h.updatedAt).toLocaleDateString() + '</span></div>' +
+        '<div class="lib-hit-s">' + esc(h.snippet) + '</div>' +
+      '</div>'
+    ).join("")
   ).join("");
+  const cnt = document.getElementById("libCount");
+  if (cnt) cnt.textContent = hits + (hits === 1 ? " hit" : " hits");
+  if (dec && decList && decSummary && r.decisions?.length) {
+    dec.hidden = false;
+    decSummary.textContent = r.decisions.length + " candidate takeaway" + (r.decisions.length === 1 ? "" : "s");
+    decList.innerHTML = r.decisions.slice(0, 6).map((d) =>
+      '<div class="lib-dec-row"><strong>' + esc(d.projectName) + '</strong><span>' + esc(d.text) + '</span></div>'
+    ).join("");
+  } else if (dec) {
+    dec.hidden = true;
+  }
 }
-window.jumpFromCrossSearch = (sid) => {
-  document.getElementById("crossSearchBg")?.classList.remove("open");
-  window.openSavedInTab && window.openSavedInTab(sid);
-};
-document.getElementById("openCrossSearchBtn")?.addEventListener("click", openCrossSearchModal);
-document.getElementById("xsRunBtn")?.addEventListener("click", runCrossChatSearch);
-document.getElementById("xsQueryIn")?.addEventListener("keydown", e => { if (e.key === "Enter") runCrossChatSearch(); });
-document.getElementById("xsPromoteBtn")?.addEventListener("click", async (e) => {
-  const q = (document.getElementById("xsQueryIn")?.value || "").trim();
-  if (!q) return;
+
+document.getElementById("libDecSaveBtn")?.addEventListener("click", async (e) => {
   const btn = e.currentTarget;
-  btn.disabled = true; btn.textContent = "Saving…";
+  const q = libChats.q.trim();
+  if (q.length < 2) return;
+  btn.disabled = true;
+  btn.textContent = "Saving…";
   const r = await fetch("/api/search/rollup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query: q, days: Number(document.getElementById("xsDaysSel")?.value || 0) || undefined, promoteToMemory: true }),
-  }).then(x => x.json()).catch(() => null);
-  btn.disabled = false;
-  btn.textContent = r?.promotedFacts?.length ? ("Saved " + r.promotedFacts.length + " to Ledger ✓") : "Save to Memory Ledger";
-  if (r?.promotedFacts?.length) showFactSavedToast(r.promotedFacts);
+    body: JSON.stringify({ query: q, days: libChats.days || undefined, promoteToMemory: true }),
+  }).then((x) => x.json()).catch(() => null);
+  const n = r?.promotedFacts?.length || 0;
+  btn.textContent = n ? "Saved " + n + " to Ledger ✓" : "Nothing to save";
+  if (n) { window.showFactSavedToast && window.showFactSavedToast(r.promotedFacts); }
+  else btn.disabled = false;
 });
+
+document.getElementById("openCrossSearchBtn")?.addEventListener("click", openLibraryChats);
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "f") {
     e.preventDefault();
-    openCrossSearchModal();
+    openLibraryChats();
   }
 });
 

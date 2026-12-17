@@ -526,6 +526,46 @@ async function main() {
     await page.waitForTimeout(300);
 
     record("library", "info", "LIBRARY_SHAPE", `${lib.rows} row(s) across ${lib.groups.length} group(s); kinds: ${lib.kinds.join(", ") || "none"}`);
+
+    /* Chats: the old Rollup modal is gone and this tab owns its data. The failure
+       worth catching is a tab that looks switched but searches nothing. */
+    const modalGone = await page.evaluate(() => !document.getElementById("crossSearchBg"));
+    if (!modalGone) record("library", "warn", "LIBRARY_ROLLUP_MODAL_DUP", "the old cross-search modal is still in the DOM");
+
+    await page.click('#libTabs [data-ltab="chats"]');
+    await page.waitForTimeout(500);
+    const chrome = await page.evaluate(() => ({
+      statsHidden: document.getElementById("libStats")?.style.display === "none",
+      daysShown: getComputedStyle(document.getElementById("libDays")).display !== "none",
+      placeholder: document.getElementById("libSearch")?.placeholder || "",
+    }));
+    if (!chrome.daysShown) record("library", "warn", "LIBRARY_CHATS_NO_WINDOW", "the Chats tab hides the time window");
+    if (!chrome.statsHidden) record("library", "warn", "LIBRARY_CHATS_STATS", "the file/artifact counters stay up while searching chats");
+    if (!/chat/i.test(chrome.placeholder)) record("library", "warn", "LIBRARY_CHATS_PLACEHOLDER", `the field still says: ${chrome.placeholder}`);
+
+    // The seeded sessions all contain their own title in a user message.
+    await page.fill("#libSearch", "stream timing");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(1400);
+    const chats = await page.evaluate(() => ({
+      hits: [...document.querySelectorAll("#libList .lib-hit")].map((h) => h.dataset.session),
+      count: document.getElementById("libCount")?.textContent || "",
+    }));
+    if (chats.hits.length === 0) record("library", "error", "LIBRARY_CHATS_EMPTY", "searching a seeded session title returned no hits");
+    if (new Set(chats.hits).size !== chats.hits.length) record("library", "warn", "LIBRARY_CHATS_DUPES", "the same chat is listed more than once");
+    if (!/\d+ hits?/.test(chats.count)) record("library", "warn", "LIBRARY_CHATS_NO_COUNT", `hit count reads "${chats.count}"`);
+
+    await page.click('#libTabs [data-ltab="all"]');
+    await page.waitForTimeout(900);
+    const restored = await page.evaluate(() => ({
+      rows: document.querySelectorAll("#libList .lib-row").length,
+      statsShown: document.getElementById("libStats")?.style.display !== "none",
+      daysHidden: getComputedStyle(document.getElementById("libDays")).display === "none",
+    }));
+    if (!restored.rows) record("library", "warn", "LIBRARY_TAB_RESTORE", "returning to All did not restore the index");
+    if (!restored.statsShown || !restored.daysHidden) record("library", "warn", "LIBRARY_CHROME_STUCK", "the Chats chrome did not revert");
+
+    record("library", "info", "LIBRARY_CHATS", `${chats.hits.length} chat hit(s) for a seeded title, ${chats.count}`);
   }
 
   /* Updates: the panel must speak from the API, not from static markup. The

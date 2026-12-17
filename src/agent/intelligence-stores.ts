@@ -867,6 +867,8 @@ export interface CrossChatHit {
   snippet: string;
   updatedAt: number;
   score: number;
+  /** How many messages in this session matched. One session is one row. */
+  matches: number;
 }
 
 export interface CrossChatProjectGroup {
@@ -942,12 +944,25 @@ export async function searchCrossChatGrouped(
         snippet,
         updatedAt: s.updatedAt,
         score,
+        matches: 1,
       });
     }
   }
 
-  hits.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt);
-  const capped = hits.slice(0, options?.maxHits ?? 40);
+  /* One row per session. A chat where both the question and the answer mention
+     the topic is still one conversation, and a single chatty session must not
+     consume the cap that every other session also shares. */
+  const bestBySession = new Map<string, CrossChatHit>();
+  for (const h of hits) {
+    const prev = bestBySession.get(h.sessionId);
+    if (!prev) { bestBySession.set(h.sessionId, h); continue; }
+    const winner = h.score > prev.score ? h : prev;
+    bestBySession.set(h.sessionId, { ...winner, matches: prev.matches + 1 });
+  }
+  const collapsed = Array.from(bestBySession.values()).sort(
+    (a, b) => b.score - a.score || b.updatedAt - a.updatedAt,
+  );
+  const capped = collapsed.slice(0, options?.maxHits ?? 40);
 
   const byProject = new Map<string, CrossChatProjectGroup>();
   for (const h of capped) {

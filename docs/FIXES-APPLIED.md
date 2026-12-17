@@ -709,3 +709,37 @@ Replace → `· replaced`; Cancel → `left untouched` and the file is unchanged
 empty textarea → refused before any request. `tests/http/contract.ts` locks the
 slugging, the 409, the overwrite path, and that `../../escape` lands inside
 `.harness/rules/` and never outside it.
+
+## 36. Rollup folded into Library as the Chats tab
+
+§34 left one piece of "material" outside the Library: the sidebar's `Rollup`
+text link opened a separate modal ("Cross-Chat Search & Knowledge Rollup") that
+did the same job with its own chrome. Two surfaces for one dataset is the split
+the Library was built to end, so the modal is gone and the tab owns it:
+
+- **Chats** is the fourth tab; ⌘⇧F and the sidebar link (now labelled `Chats`)
+  both open that tab instead of a modal
+- the toolbar stays one row: in Chats the filter field becomes a search field,
+  the file/artifact stat cards give way to a *Last 7 / 30 days* window, and the
+  hit count replaces the row count
+- hits are grouped by project, one row per chat, opening the chat on click
+- the modal's one unique action survives as **Save to Ledger** on the
+  candidate-takeaways strip
+
+**A real defect surfaced while wiring it.** `searchCrossChatGrouped` pushed one
+hit per matching *message*, so a chat where both the question and the answer
+mentioned the topic appeared twice in the list, and a single chatty session
+could consume the whole `maxHits` cap before any other chat got a row. Hits now
+collapse per session: the best-scoring message represents the chat and
+`matches` carries how many messages matched (rendered as `· 2 matches`). This
+also changes what the agent's rollup tool sees, which is the point — the tool had
+the same duplication.
+
+Guarded by:
+- `tests/unit/cross-chat.ts` — both sides of one conversation collapse to a
+  single hit with `matches: 2`; and a 12-message session cannot crowd a
+  one-message session out of a `maxHits: 2` cap
+- `scripts/ui-audit.mjs` — `LIBRARY_ROLLUP_MODAL_DUP`, `LIBRARY_CHATS_EMPTY`,
+  `LIBRARY_CHATS_DUPES`, `LIBRARY_CHATS_NO_COUNT`, `LIBRARY_CHATS_NO_WINDOW`,
+  `LIBRARY_CHATS_STATS`, `LIBRARY_CHATS_PLACEHOLDER`, `LIBRARY_TAB_RESTORE`,
+  `LIBRARY_CHROME_STUCK`
