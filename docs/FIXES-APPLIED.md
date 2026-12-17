@@ -1096,3 +1096,39 @@ theme-tinted, invisible until hovered).
   36/36 connector cards carry a tile, 0 page errors
 - dark pass checked separately: near-black marks (OpenAI, Notion, GitHub) fall
   back to the theme ink instead of disappearing
+
+## §46 — The rail and the rows finally move like the rest of the shell
+
+§45 gave the shell one motion language, but the parts you touch most were still
+static: the sidebar, the session list, provider rows, buttons. Hovering them
+changed a background and nothing else, so the chrome felt flat next to cards that
+already lifted.
+
+**A visible tick for "you are here".** The active sidebar item now carries a 3px
+accent bar on its left edge, seeded with a 220ms `scaleY` settle so switching
+views reads as a state change rather than a repaint. It replaces the old
+lighter-background-only signal, which at a glance was easy to miss against
+`--hover`.
+
+**Session rows that answer the cursor.** Threads get an inset 2px accent edge on
+hover at 45% strength and full strength when active, with the active row tinted
+9% accent over `--hover`. The edge grows *inward*, so the text never shifts under
+the pointer — the row is calm, it just lights up.
+
+**Provider headers breathe.** `pv-head` transitions its background instead of
+snapping, and the provider title warms to accent on hover, which makes a long
+list of collapsed providers scannable without adding any icon chrome.
+
+**Buttons press.** Secondary buttons get a 10px soft shadow on hover; the primary
+button gets a 26% accent glow; both still translate 1px down on `:active` from
+§45. Dark mode overrides the shadow with a deeper value so the glow does not
+turn into a halo.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes (unchanged baseline)
+- `tests/run.ts` — 307 passed / 0 failed
+- live probe at 1440×960 and 430×900: `tickWidth=3px`, `tickBg=rgb(139,108,53)`,
+  active session "hi" carries the edge, 0 page errors in light, dark, and mobile
+- shots: `docs/ui-shots/rail-motion.png`, `chat-shell-light.png`,
+  `chat-shell-dark.png`
