@@ -953,3 +953,51 @@ the retired `deepseek-v4-flash-vision-exp` name to `deepseek-flash`.
 - `tests/run.ts` — 288 passed / 0 failed (2 stale assertions updated: the
   text-only path now uses V4-Pro, and the bridge default is `deepseek-flash`)
 - `tests/http/contract.ts` 11 passed, full `ui-audit` 0 error / 0 warning
+
+## §43 — Computer use, and parallel tool calls that stay bounded
+
+Two capabilities the model side already assumed but the harness could not do.
+Web search, file input and URL reading were already shipped (`tools/web.ts`), so
+this pass closed the remaining gaps.
+
+**`computer_screenshot` (read-only)**
+
+Captures the display and returns it as an image attachment, so a vision model
+looks at pixels rather than a description. macOS uses `screencapture -x`, Linux
+falls back through `gnome-screenshot` → `scrot` → ImageMagick `import`. Hard caps:
+6 MB per shot, empty-file detection (locked screen), and an explicit permission
+hint — Screen Recording on macOS, "install one of these" on Linux. It is a
+separate tool from the control surface on purpose: capturing must never inherit
+the write permission a click needs.
+
+**`computer_control` (mutating)**
+
+`click` / `double_click` / `right_click` / `move` / `drag` / `scroll` / `type` /
+`key`. macOS drives CoreGraphics through JXA, Linux through `xdotool`. Chords
+(`cmd+shift+s`, `enter`, `cmd++`) map to virtual key codes with the right
+CGEventFlags; anything without a code — symbols, non-Latin text — goes through
+`CGEventKeyboardSetUnicodeString` instead of being silently dropped. Coordinates
+are clamped and NaN/Infinity sanitised before they reach the OS, and each action
+expands to a full event sequence (move → down → up), because a bare click event is
+ignored by plenty of apps.
+
+**Parallel tool calls now have a ceiling.** The loop already ran read-only calls
+concurrently, but with `Promise.all` over every prepared call — a model asking for
+twenty reads opened twenty shells. `mapWithLimit(items, 6, fn)` runs at most six
+in flight while preserving call order, so results still pair with the calls that
+produced them. It is exported and unit-tested for the cap, the ordering, the empty
+list and a zero limit.
+
+**What was verified, and what could not be.** All seven new assertions are pure —
+chord parsing, flag math, event planning, clamping, platform detection, tool
+registration and the concurrency cap — so they pass on a headless runner. Live
+capture could not be verified in this session: `screencapture` returns "could not
+create image from display", which is macOS Screen Recording permission for the
+calling process, not a code path failure. The tool reports exactly that instead of
+appearing to work.
+
+**Verification**
+
+- `tests/unit/computer-use.ts` — 6 tests, `tests/unit/deepseek-v4.ts` — 7 tests
+- `tests/run.ts` — 295 passed / 0 failed; HTTP contract 11 passed
+- full `ui-audit` 0 error / 0 warning

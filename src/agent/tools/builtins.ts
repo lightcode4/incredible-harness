@@ -15,6 +15,7 @@ import {
   isOfficeDocumentPath,
 } from "./documents.ts";
 import { extractPdfPages } from "./pdf.ts";
+import { createComputerControlTool, createComputerScreenshotTool } from "./computer-use.ts";
 import { codeInterpreterTool } from "./code-interpreter.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
 
@@ -629,5 +630,9 @@ export function createBuiltinTools(): ToolDefinition[] {
     grepTool as ToolDefinition,
     shellTool as ToolDefinition,
     codeInterpreterTool as ToolDefinition,
+    // Screen reach: look first, then act. Separate tools so a read-only capture
+    // is never blocked by the same policy as a click.
+    createComputerScreenshotTool() as ToolDefinition,
+    createComputerControlTool() as ToolDefinition,
   ];
 }

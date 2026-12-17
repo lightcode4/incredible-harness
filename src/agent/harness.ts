@@ -272,6 +272,30 @@ export function estimateUsageCostUsd(
  * Orchestrates the LLM <-> Tool execution loop with permissions, context compaction,
  * streaming events, lifecycle hooks, budget guards, and optional session persistence.
  */
+/**
+ * Run `fn` over `items` with at most `limit` in flight, preserving input order.
+ * Used for parallel tool calls so a burst of reads cannot exhaust file handles.
+ */
+export async function mapWithLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const width = Math.max(1, Math.min(Math.floor(limit) || 1, items.length));
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: width }, async () => {
+    while (true) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await fn(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 export class AgentHarness {
   readonly sessionId: string;
   readonly workspaceDir: string;
@@ -1112,7 +1136,10 @@ export class AgentHarness {
         for (const item of preparedCalls) {
           yield emitEvent({ type: "tool_start", turn: turns, call: item.call });
         }
-        batchRecords = await Promise.all(preparedCalls.map((item) => runOneTool(item)));
+        // Parallel, but bounded: a model that asks for twenty reads at once
+        // should not open twenty shells on a laptop. Order is preserved, so the
+        // results still line up with the calls the model made.
+        batchRecords = await mapWithLimit(preparedCalls, 6, (item) => runOneTool(item));
       } else {
         batchRecords = [];
         for (const item of preparedCalls) {
