@@ -553,7 +553,7 @@ async function main() {
     }));
     if (chats.hits.length === 0) record("library", "error", "LIBRARY_CHATS_EMPTY", "searching a seeded session title returned no hits");
     if (new Set(chats.hits).size !== chats.hits.length) record("library", "warn", "LIBRARY_CHATS_DUPES", "the same chat is listed more than once");
-    if (!/\d+ hits?/.test(chats.count)) record("library", "warn", "LIBRARY_CHATS_NO_COUNT", `hit count reads "${chats.count}"`);
+    if (!/\d+ chats?/.test(chats.count)) record("library", "warn", "LIBRARY_CHATS_NO_COUNT", `hit count reads "${chats.count}"`);
 
     await page.click('#libTabs [data-ltab="all"]');
     await page.waitForTimeout(900);

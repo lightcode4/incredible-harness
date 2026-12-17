@@ -743,3 +743,26 @@ Guarded by:
   `LIBRARY_CHATS_DUPES`, `LIBRARY_CHATS_NO_COUNT`, `LIBRARY_CHATS_NO_WINDOW`,
   `LIBRARY_CHATS_STATS`, `LIBRARY_CHATS_PLACEHOLDER`, `LIBRARY_TAB_RESTORE`,
   `LIBRARY_CHROME_STUCK`
+
+### §37 Chats polish — honest counts, honest footer, snippets that start on words
+
+Three things only visible once the dark screenshot was in front of me:
+
+1. **Mixed count units.** The strip said `2 hits` while each row said `· 1 chat`,
+   and an empty search said `0 hits`. Everything now speaks chat: `2 chats`,
+   `0 chats`, rows still `· N chat(s)` when N > 1.
+2. **A footer that belonged to another view.** The Chats tab kept the index
+   footer ("The index is empty — Reindex…") because both views share one element.
+   `loadLibrary` now remembers the index footer on `dataset.indexFoot`, and Chats
+   swaps in "Transcript search runs on this machine only." instead of lying about
+   an index it does not use.
+3. **Snippets cut through words** (`…ecision: rotate auth tokens`). The server now
+   moves `start` forward to the next space and pulls `end` back to the previous
+   one (only when it still leaves ≥ 80 chars), so excerpts begin and end on word
+   boundaries with a leading ellipsis.
+
+Guarded by:
+- `scripts/ui-audit.mjs` — `LIBRARY_CHATS_NO_COUNT` now matches `\d+ chats?`
+  (it had been pinned to the old wording, which is why the mismatch slipped past
+  a "0 warning" run in the first place)
+- `docs/ui-shots/library-chats-{light,dark}.png` regenerated from the fixed build

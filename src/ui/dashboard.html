@@ -18368,9 +18368,11 @@ async function loadLibrary() {
   }
   const foot = document.getElementById("libFoot");
   if (foot) {
+    foot.dataset.saved = "";
     foot.textContent = k.fileCount
       ? k.fileCount.toLocaleString() + " files in the search index · " + (k.chunkCount || 0).toLocaleString() + " chunks" + (k.indexedAt ? " · built " + fmtAgoShort(k.indexedAt) : "")
       : "The index is empty — Reindex makes this workspace searchable from chat.";
+    foot.dataset.indexFoot = foot.textContent;
   }
   renderLibrary();
 }
@@ -28293,8 +28295,10 @@ function syncLibraryChrome() {
   if (stats) stats.style.display = chats ? "none" : "";
   if (!chats && dec) dec.hidden = true;
   const foot = document.getElementById("libFoot");
-  if (foot && chats && !libChats.result) {
-    foot.textContent = "Searches every session's transcript and groups the hits by project. Nothing leaves this machine.";
+  if (foot) {
+    foot.textContent = chats
+      ? (libChats.result ? "Transcript search runs on this machine only." : "Searches every session's transcript and groups the hits by project. Nothing leaves this machine.")
+      : foot.dataset.indexFoot || foot.textContent;
   }
 }
 
@@ -28334,10 +28338,9 @@ function renderLibraryChats() {
     if (dec) dec.hidden = true;
     box.innerHTML = '<div class="lib-empty">No chat matched &quot;' + esc(libChats.q.trim()) + '&quot;.</div>';
     const cnt = document.getElementById("libCount");
-    if (cnt) cnt.textContent = "0 hits";
+    if (cnt) cnt.textContent = "0 chats";
     return;
   }
-  const hits = r.groups.reduce((n, g) => n + (g.hits?.length || 0), 0);
   box.innerHTML = r.groups.map((g) =>
     '<div class="lib-group">' + esc(g.projectName) + ' <span style="font-weight:400;text-transform:none;letter-spacing:0">· ' + (g.hitCount || g.hits.length) + (g.hits.length === 1 ? " chat" : " chats") + '</span></div>' +
     (g.hits || []).map((h) =>
@@ -28348,7 +28351,8 @@ function renderLibraryChats() {
     ).join("")
   ).join("");
   const cnt = document.getElementById("libCount");
-  if (cnt) cnt.textContent = hits + (hits === 1 ? " hit" : " hits");
+  const chats = r.groups.reduce((n, g) => n + (g.hits?.length || 0), 0);
+  if (cnt) cnt.textContent = chats + (chats === 1 ? " chat" : " chats");
   if (dec && decList && decSummary && r.decisions?.length) {
     dec.hidden = false;
     decSummary.textContent = r.decisions.length + " candidate takeaway" + (r.decisions.length === 1 ? "" : "s");

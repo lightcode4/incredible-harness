@@ -928,11 +928,22 @@ export async function searchCrossChatGrouped(
       if (score === 0 && terms.length > 0) continue;
 
       const idx = terms.length > 0 ? Math.max(0, low.indexOf(terms[0]!)) : 0;
-      const start = Math.max(0, idx - 70);
+      /* Cut on word boundaries: a snippet that opens mid-word ("…ecision: rotate
+         auth tokens") reads as corruption rather than as an excerpt. */
+      let start = Math.max(0, idx - 70);
+      if (start > 0) {
+        const sp = content.indexOf(" ", start);
+        if (sp !== -1 && sp < idx) start = sp + 1;
+      }
+      let end = Math.min(content.length, start + 220);
+      if (end < content.length) {
+        const sp = content.lastIndexOf(" ", end);
+        if (sp > start + 80) end = sp;
+      }
       const snippet =
         (start > 0 ? "…" : "") +
-        content.slice(start, start + 220).replace(/\s+/g, " ").trim() +
-        (start + 220 < content.length ? "…" : "");
+        content.slice(start, end).replace(/\s+/g, " ").trim() +
+        (end < content.length ? "…" : "");
 
       const pid = s.projectId || "__general__";
       hits.push({
