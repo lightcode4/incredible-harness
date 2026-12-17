@@ -1163,3 +1163,34 @@ Everything added here is inside `prefers-reduced-motion`: no entrance, no press.
 - 0 page errors
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
+
+## §48 — The hero assembles, the grid answers a real filter, the sunrise stops smudging
+
+**Hero, once per landing.** The empty workspace used to appear as a still frame
+the instant you opened a tab. Its four blocks now rise 8px and fade in over 340ms
+with a 50ms cascade. The catch is that the empty view repaints on *every*
+composer keystroke, so a plain CSS animation would make the greeting pulse while
+you type. It is gated on a per-tab `_heroShown` flag that is cleared the moment
+the thread has messages, so you get the entrance on arrival and on returning to
+an empty thread, and nothing in between.
+
+**The grid answers a filter, not a keystroke.** Picking a Skills category now
+staggers the resulting cards in (28ms lift each, 18ms apart, capped at 190ms) via
+`animateGridIn`. Typing in search deliberately does not trigger it: the grid
+re-renders per keystroke, and a stagger there would flash on every letter. The
+class and the inline delays are removed after 520ms so a later repaint starts
+clean.
+
+**The sunrise was a stain.** The light-theme ambient glow was a 24%-opacity gold
+ellipse at 68% × 42%, which read as a smudge behind the headline rather than
+light in the room. It is now 86% × 54% at 13% starting above the canvas edge, so
+it falls off before it reaches the text.
+
+**Verification**
+
+- probe: hero `animationName: heroIn` on arrival, `""` after a forced repaint;
+  category pick → `grid-in` + `cardIn`; typing → `grid-in` absent, `animation:
+  none`, 12 cards
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
+- shot: `docs/ui-shots/hero-empty.png`

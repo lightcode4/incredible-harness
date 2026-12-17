@@ -45,7 +45,7 @@
     --red-soft: rgba(178, 64, 52, 0.11);
     --code-bg: #1e1912;
     --shadow: 0 14px 36px rgba(96, 72, 31, 0.10);
-    --sunrise-glow: radial-gradient(ellipse 68% 42% at 50% 18%, rgba(223, 189, 105, 0.24), transparent 72%);
+    --sunrise-glow: radial-gradient(ellipse 86% 54% at 50% 6%, rgba(223, 189, 105, 0.13), transparent 74%);
   }
 
   /* ── LightCode⁴ Daybreak Dusk (Warm Dark Pairing) ── */
@@ -988,6 +988,20 @@
     .turn.user.msg-in { animation: none; }
     .thread-tab:active, .ic-btn:active { transform: none; }
   }
+
+  /* The hero assembles itself once when you land on an empty workspace, then
+     stays put — the empty view repaints on every composer keystroke, so this is
+     gated on a per-tab flag rather than on the paint itself. */
+  @keyframes heroIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .hero-block.hero-in > * { animation: heroIn .34s var(--ease-spring) both; }
+  .hero-block.hero-in > *:nth-child(2) { animation-delay: .05s; }
+  .hero-block.hero-in > *:nth-child(3) { animation-delay: .1s; }
+  .hero-block.hero-in > *:nth-child(4) { animation-delay: .14s; }
+  @media (prefers-reduced-motion: reduce) { .hero-block.hero-in > * { animation: none; } }
+
+  @keyframes cardIn { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+  .sk-grid.grid-in > .sk-card { animation: cardIn .28s var(--ease-spring) both; }
+  @media (prefers-reduced-motion: reduce) { .sk-grid.grid-in > .sk-card { animation: none; } }
 
   .sk-card:hover { border-color: var(--border-strong); box-shadow: 0 10px 26px rgba(0,0,0,.055); }
   [data-theme="dark"] .sk-card:hover { box-shadow: 0 10px 26px rgba(0,0,0,.35); }
@@ -15179,11 +15193,14 @@ function renderActiveThread() {
         '</div>';
     const hf = document.getElementById("heroFolderName");
     if (hf) hf.onclick = openWsModal;
+    const hb = document.getElementById("heroBlock");
+    if (hb && !tab._heroShown) { hb.classList.add("hero-in"); tab._heroShown = true; }
     syncMascotWorkingState();
     if (window.syncComposerActionBtn) window.syncComposerActionBtn();
   } else {
     // Animate a turn only when exactly one new message arrived since the last
     // paint (a send). Reloading a thread leaves every turn still.
+    tab._heroShown = false;
     const prevCount = typeof tab._paintedCount === "number" ? tab._paintedCount : -1;
     const freshIdx = tab.messages.length - prevCount === 1 ? tab.messages.length - 1 : -1;
     inner.innerHTML = "";
@@ -22999,6 +23016,9 @@ const GALLERY_PAGE = 120;
 const galleryPageSize = () => Math.max(1, Number(window.GALLERY_PAGE_SIZE) || GALLERY_PAGE);
 let galleryRenderLimit = galleryPageSize();
 let activeSkillCat = "recommended";
+// Set when the user picks a category, so the new list can rise in once. Typing in
+// search deliberately does not set it — that would flicker on every keystroke.
+let galleryFreshPass = false;
 let skillManageMode = false;
 
 const SK_CAT_LABELS = {
@@ -23026,6 +23046,17 @@ function syncSkillCategoryPills() {
     moreBtn.classList.toggle("active", inMore);
     moreLbl.textContent = inMore ? (SK_CAT_LABELS[activeSkillCat] || "More") : "More";
   }
+}
+
+function animateGridIn(grid) {
+  if (!grid) return;
+  grid.classList.add("grid-in");
+  const cards = [...grid.children].slice(0, 14);
+  cards.forEach((c, i) => { c.style.animationDelay = Math.min(i * 18, 190) + "ms"; });
+  setTimeout(() => {
+    grid.classList.remove("grid-in");
+    cards.forEach(c => { c.style.animationDelay = ""; });
+  }, 520);
 }
 
 function renderGallery() {
@@ -23197,6 +23228,7 @@ function renderGallery() {
     galleryRenderLimit += PAGE;
     renderGallery();
   });
+  if (galleryFreshPass) { galleryFreshPass = false; animateGridIn(document.getElementById("galleryGrid")); }
 }
 
 document.getElementById("skManageBtn").onclick = () => {
@@ -23256,6 +23288,7 @@ document.querySelectorAll("[data-skcat]").forEach(btn => {
   btn.onclick = () => {
     activeSkillCat = btn.dataset.skcat;
     skillManageMode = false;
+    galleryFreshPass = true;
     document.getElementById("skMorePop")?.classList.remove("open");
     renderGallery();
   };
