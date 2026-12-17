@@ -637,3 +637,40 @@ pass replaces all ten nav glyphs with that family:
 Rule: one outline on the 24 box, 1.65 stroke, round caps and joins, no fills.
 `ICON_FAMILY` in `scripts/ui-audit.mjs` enforces it on computed styles, so a
 stray stroke width or a filled path fails the sweep rather than passing review.
+
+## 34. Library — one index over artifacts, files and the search index
+
+Doubao gives "资料库" its own section because the material a workspace holds is
+not a property of any one chat. We had the same content split three ways: the
+drawer's Files pane, the drawer's Artifacts pane, and Rollup. None of them could
+answer "what does this workspace have?"
+
+`GET /api/library` now answers it. One read-only response:
+
+- `artifacts` — id, title, kind, folder, pinned, version, timestamps, `bytes`.
+  Metadata only; artifact bodies are never inlined, so the payload stays small
+  however much content exists.
+- `files` — newest-first, each with `size` and `mtime`, capped at 400 stat calls.
+- `collections` — artifact folders with counts.
+- `knowledge` — the code/knowledge index's file and chunk counts.
+- `totals` — artifacts, pinned, files, bytes.
+
+The nav gains **Library** directly under Sessions — material before tooling — and
+**Evals & Matrix** gives up the overlapping-squares glyph, which means "library"
+in the reference set, for a bars glyph.
+
+The view is deliberately quiet: four counts, a filter, a segmented kind switch,
+then one list grouped by artifact folder with files beneath. Rows are single-line,
+right-aligned metadata, one hairline between them, 37px tall, and every truncated
+title carries a `title`. Clicking a row opens the surface that already owns it —
+artifact panel or files pane — rather than a second copy of it. Nothing in the
+Library writes; Reindex is the only mutating button and it says so.
+
+Guarded by:
+- `tests/http/contract.ts` — asserts the index lists artifacts and files, that no
+  artifact body is inlined, that folders are counted, and that totals match.
+- `scripts/ui-audit.mjs` — `LIBRARY_EMPTY`, `LIBRARY_ARTIFACT_MISSING`,
+  `LIBRARY_FOLDER_UNGROUPED`, `LIBRARY_STAT_BLANK`, `LIBRARY_ROWS_TALL`,
+  `LIBRARY_OVERFLOW_X`, `LIBRARY_FILTER_DEAD`, `LIBRARY_TAB_LEAK`,
+  `LIBRARY_TRUNC_NO_TOOLTIP`. The audit seeds an artifact through the API first,
+  so the write -> index path is exercised rather than whatever the tree contained.

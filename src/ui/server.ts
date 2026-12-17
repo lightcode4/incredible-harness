@@ -4996,6 +4996,59 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Library: one index over everything the harness can read and everything
+         it has made — artifacts, workspace files, and the code/knowledge index.
+         Read-only; nothing here mutates state. */
+      if (req.method === "GET" && url.pathname === "/api/library") {
+        const arts = artifactStore.list();
+        const relPaths = await listWorkspaceFiles(workspaceDir, 5);
+        const statted = await Promise.all(
+          relPaths.slice(0, 400).map(async (rel) => {
+            try {
+              const info = await stat(path.join(workspaceDir, rel));
+              return { path: rel, size: info.size, mtime: info.mtimeMs };
+            } catch {
+              return null;
+            }
+          }),
+        );
+        const files = statted
+          .filter((f): f is { path: string; size: number; mtime: number } => f !== null)
+          .sort((a, b) => b.mtime - a.mtime);
+        const collections = new Map<string, number>();
+        for (const a of arts) {
+          const key = (a.folder ?? "").trim();
+          collections.set(key, (collections.get(key) ?? 0) + 1);
+        }
+        const bytes = (s: string) => Buffer.byteLength(s, "utf8");
+        sendJson(res, 200, {
+          workspace: workspaceDir,
+          artifacts: arts.map((a) => ({
+            id: a.id,
+            title: a.title,
+            kind: a.kind,
+            folder: a.folder ?? "",
+            pinned: Boolean(a.pinned),
+            version: a.version,
+            updatedAt: a.updatedAt,
+            createdAt: a.createdAt,
+            bytes: bytes(a.content ?? ""),
+          })),
+          files,
+          collections: [...collections.entries()]
+            .map(([name, count]) => ({ name, count }))
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+          knowledge: codeIndex.stats(),
+          totals: {
+            artifacts: arts.length,
+            pinned: arts.filter((a) => a.pinned).length,
+            files: files.length,
+            bytes: arts.reduce((n, a) => n + bytes(a.content ?? ""), 0),
+          },
+        });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/file") {
         const relPath = url.searchParams.get("path") ?? "";
         if (!relPath) {

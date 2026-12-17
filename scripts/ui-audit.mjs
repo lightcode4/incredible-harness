@@ -37,6 +37,7 @@ const CHROME_CANDIDATES = [
 
 const VIEWS = [
   { id: "chat", label: "Sessions / chat" },
+  { id: "library", label: "Library" },
   { id: "skills", label: "Skills & Connectors" },
   { id: "git", label: "Git" },
   { id: "team", label: "Team" },
@@ -455,6 +456,76 @@ async function main() {
       }
       record("rail", "info", "RAIL_SHAPE", `${rail.projects} project(s), ${rail.kidsRows} nested session row(s)`);
     }
+  }
+
+  /* Library: an index has to behave like one — real rows, real counts, a single
+     hairline rhythm, and a filter that actually narrows. A panel showing "0"
+     everywhere, or a tab that leaks the other kind, fails here. */
+  if (!only || only === "library") {
+    /* Seed one artifact through the API so the write -> index path is exercised,
+       not just whatever the workspace happened to contain. */
+    const seededArt = await page.evaluate(async () => {
+      const r = await fetch("/api/artifacts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Audit artifact", kind: "markdown", content: "# audit\n", folder: "Audit", pinned: true }),
+      }).then((x) => x.json()).catch(() => null);
+      return r?.artifact?.id || null;
+    });
+    if (!seededArt) record("library", "warn", "LIBRARY_SEED_FAILED", "could not create an artifact through POST /api/artifacts");
+    await openView("library");
+    await page.waitForTimeout(1200);
+    const lib = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll("#libList .lib-row")];
+      const heights = rows.map((r) => Math.round(r.getBoundingClientRect().height));
+      const listEl = document.getElementById("libList");
+      return {
+        rows: rows.length,
+        kinds: [...new Set(rows.map((r) => r.dataset.libkind))],
+        groups: [...document.querySelectorAll("#libList .lib-group")].map((g) => g.textContent.trim()),
+        stats: ["libStatArtifacts", "libStatFiles", "libStatIndexed", "libStatBytes"].map((id) => (document.getElementById(id)?.textContent || "").trim()),
+        maxHeight: heights.length ? Math.max(...heights) : 0,
+        truncatedNoTitle: rows.filter((r) => {
+          const t = r.querySelector(".lib-title");
+          return t && t.scrollWidth > t.clientWidth + 2 && !r.getAttribute("title");
+        }).length,
+        overflowX: listEl ? listEl.scrollWidth - listEl.clientWidth : 0,
+      };
+    });
+    if (!lib.rows) record("library", "error", "LIBRARY_EMPTY", "the index rendered no rows against a seeded workspace");
+    if (seededArt) {
+      const artRow = await page.evaluate(() => {
+        const row = [...document.querySelectorAll("#libList .lib-row")].find((r) => r.querySelector(".lib-title")?.textContent === "Audit artifact");
+        if (!row) return null;
+        const group = row.closest(".pv-list")?.querySelectorAll(".lib-group") ?? [];
+        return { kind: row.dataset.libkind, grouped: [...group].some((g) => g.textContent.trim() === "Audit") };
+      });
+      if (!artRow) record("library", "error", "LIBRARY_ARTIFACT_MISSING", "an artifact created moments earlier does not appear in the index");
+      else {
+        if (artRow.kind !== "artifact") record("library", "warn", "LIBRARY_ARTIFACT_KIND", `the artifact row is tagged "${artRow.kind}"`);
+        if (!artRow.grouped) record("library", "warn", "LIBRARY_FOLDER_UNGROUPED", "the artifact is listed outside its folder group");
+      }
+    }
+    if (lib.stats.some((v) => !v || v === "—")) record("library", "warn", "LIBRARY_STAT_BLANK", `stat card blank: ${lib.stats.join(" / ")}`);
+    if (lib.truncatedNoTitle) record("library", "warn", "LIBRARY_TRUNC_NO_TOOLTIP", `${lib.truncatedNoTitle} truncated row(s) carry no title`);
+    if (lib.maxHeight > 48) record("library", "warn", "LIBRARY_ROWS_TALL", `rows reach ${lib.maxHeight}px; 48px is the ceiling for a list`);
+    if (lib.overflowX > 1) record("library", "warn", "LIBRARY_OVERFLOW_X", `the list scrolls ${lib.overflowX}px horizontally`);
+
+    await page.fill("#libSearch", "zzz-no-such-thing");
+    await page.waitForTimeout(400);
+    const filtered = await page.locator("#libList .lib-row").count();
+    if (filtered !== 0) record("library", "warn", "LIBRARY_FILTER_DEAD", `a nonsense query still shows ${filtered} row(s)`);
+    await page.fill("#libSearch", "");
+    await page.waitForTimeout(300);
+
+    await page.click('#libTabs [data-ltab="files"]');
+    await page.waitForTimeout(400);
+    const fileKinds = await page.evaluate(() => [...new Set([...document.querySelectorAll("#libList .lib-row")].map((r) => r.dataset.libkind))]);
+    if (fileKinds.includes("artifact")) record("library", "warn", "LIBRARY_TAB_LEAK", "the Files tab is still showing artifacts");
+    await page.click('#libTabs [data-ltab="all"]');
+    await page.waitForTimeout(300);
+
+    record("library", "info", "LIBRARY_SHAPE", `${lib.rows} row(s) across ${lib.groups.length} group(s); kinds: ${lib.kinds.join(", ") || "none"}`);
   }
 
   /* Updates: the panel must speak from the API, not from static markup. The

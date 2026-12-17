@@ -239,6 +239,50 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
     }
   });
 
+  test("GET /api/library lists artifacts and files as an index, never as content", async () => {
+    const srv = await startTestServer({ files: { "notes.md": "alpha\n", "src/app.ts": "export const a = 1;\n" } });
+    try {
+      await srv.call("POST", "/api/artifacts", {
+        title: "Landing hero",
+        kind: "html",
+        content: "<p>hi</p>",
+        folder: "Site",
+        pinned: true,
+      });
+      await srv.call("POST", "/api/artifacts", { title: "Draft", kind: "markdown", content: "x" });
+
+      const res = await srv.call("GET", "/api/library");
+      expect(res.status).toBe(200);
+      const body = res.json as {
+        artifacts: Array<{ title: string; bytes: number; folder: string; pinned: boolean; content?: string }>;
+        files: Array<{ path: string; size: number; mtime: number }>;
+        collections: Array<{ name: string; count: number }>;
+        knowledge: { fileCount: number; chunkCount: number };
+        totals: { artifacts: number; pinned: number; files: number; bytes: number };
+      };
+
+      const hero = body.artifacts.find((a) => a.title === "Landing hero");
+      expect(Boolean(hero)).toBe(true);
+      // An index ships metadata only; inlining artifact bodies would make it unusable at scale.
+      expect(hero?.content === undefined).toBe(true);
+      expect(hero?.bytes).toBe(Buffer.byteLength("<p>hi</p>", "utf8"));
+      expect(hero?.pinned).toBe(true);
+
+      const paths = body.files.map((f) => f.path);
+      expect(paths.includes("notes.md")).toBe(true);
+      expect(paths.includes(path.join("src", "app.ts"))).toBe(true);
+      expect(body.files.every((f) => typeof f.size === "number" && typeof f.mtime === "number")).toBe(true);
+
+      expect(body.collections.find((c) => c.name === "Site")?.count).toBe(1);
+      expect(body.collections.some((c) => c.name === "")).toBe(true);
+      expect(body.totals.artifacts).toBe(body.artifacts.length);
+      expect(body.totals.files).toBe(body.files.length);
+      expect(typeof body.knowledge.chunkCount).toBe("number");
+    } finally {
+      await srv.close();
+    }
+  });
+
   test("trace listing returns an array and rejects malformed trace ids", async () => {
     const srv = await startTestServer();
     try {

@@ -6074,6 +6074,27 @@
   .composer-actions .comp-left,
   .composer-actions .comp-right { width: 100%; justify-content: flex-start; flex-shrink: 1; }
 }
+
+  /* Library — a quiet index: no boxes inside boxes, one hairline per row. */
+  .lib-stat-l { font-size:11px; color:var(--text-3); letter-spacing:.01em; }
+  .lib-stat-v { font-size:22px; font-weight:650; color:var(--text); margin-top:3px; font-variant-numeric:tabular-nums; }
+  .lib-toolbar { display:flex; align-items:center; gap:9px; flex-wrap:wrap; margin-bottom:10px; }
+  .lib-toolbar .inp { flex:1; min-width:200px; max-width:400px; padding:7px 11px; font-size:12.5px; }
+  .lib-count { font-family:var(--mono); font-size:11px; color:var(--text-3); margin-left:auto; }
+  .lib-group { font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--text-3); padding:14px 10px 6px; }
+  .lib-group:first-child { padding-top:2px; }
+  .lib-row { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:9px; cursor:pointer; border-bottom:1px solid transparent; }
+  .lib-row + .lib-row { border-top:1px solid var(--border-faint, rgba(139,108,53,.10)); }
+  .lib-row:hover { background:var(--hover, rgba(139,108,53,.07)); }
+  .lib-row:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .lib-ic { flex-shrink:0; width:15px; height:15px; color:var(--text-3); }
+  .lib-row:hover .lib-ic { color:var(--accent); }
+  .lib-main { min-width:0; flex:1; display:flex; align-items:baseline; gap:8px; }
+  .lib-title { font-size:13px; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .lib-kind { font-family:var(--mono); font-size:9.5px; letter-spacing:.04em; text-transform:uppercase; color:var(--text-3); border:1px solid var(--border); border-radius:5px; padding:1px 5px; flex-shrink:0; }
+  .lib-meta { flex-shrink:0; font-family:var(--mono); font-size:10.5px; color:var(--text-3); font-variant-numeric:tabular-nums; }
+  .lib-empty { padding:22px 12px; font-size:12.5px; color:var(--text-3); text-align:center; }
+  .lib-foot { margin:12px 2px 0; font-size:11px; color:var(--text-3); }
 </style>
 <style>
 .cyber-spinner { display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:cyberSpin .6s linear infinite }
@@ -6127,6 +6148,13 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         <svg class="ic" viewBox="0 0 24 24"><path d="M20.5 11.5a8.5 8.5 0 0 1-9.1 8.5 9 9 0 0 1-3.6-.8L3.5 20.5l1.3-4.3A8.5 8.5 0 0 1 11.9 3a8.5 8.5 0 0 1 8.6 8.5z"/></svg>
         <span id="navThreadsLabel">Sessions</span>
       </button>
+      <button class="sb-btn" data-view="library" style="justify-content:space-between">
+        <span style="display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden">
+          <svg class="ic" viewBox="0 0 24 24"><rect x="3.4" y="3.4" width="12.2" height="12.2" rx="3.2"/><path d="M8.6 20.6h8a3.4 3.4 0 0 0 3.4-3.4v-8"/></svg>
+          Library
+        </span>
+        <span class="tag" id="sbLibraryBadge" style="display:none;font-size:9.5px;padding:1px 6px"></span>
+      </button>
       <button class="sb-btn" data-view="usage">
         <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.4v4.9l3.2 1.9"/></svg>
         Usage Over Time
@@ -6150,7 +6178,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         <span class="tag green" id="sbMissionBadge" style="display:none;font-size:9.5px;padding:1px 6px">0</span>
       </button>
       <button class="sb-btn code-only-nav" data-view="evals">
-        <svg class="ic" viewBox="0 0 24 24"><rect x="3.2" y="3.2" width="12.4" height="12.4" rx="3.4"/><path d="M8.4 20.4h8.2a3.4 3.4 0 0 0 3.4-3.4V8.8"/></svg>
+        <svg class="ic" viewBox="0 0 24 24"><path d="M4 20.4V13.6"/><path d="M9.4 20.4V8.6"/><path d="M14.8 20.4V11.4"/><path d="M20.2 20.4V4.6"/></svg>
         Evals &amp; Matrix
       </button>
       <button class="sb-btn code-only-nav" data-view="git">
@@ -7142,6 +7170,41 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
       </section>
 
       <!-- ── VIEW 1B: USAGE OVER TIME ────────────────────── -->
+      <section id="view-library" class="view">
+        <div class="page"><div class="page-wrap">
+          <div class="page-head">
+            <div>
+              <h1>Library</h1>
+              <p>Everything this workspace can read and everything it has made — artifacts, files and the search index, in one list.</p>
+            </div>
+            <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
+              <button class="btn" id="libRefreshBtn" type="button" title="Re-read artifacts, files and the index">Refresh</button>
+              <button class="btn" id="libIndexBtn" type="button" title="Rebuild the code/knowledge index used for search">Reindex</button>
+            </div>
+          </div>
+
+          <div class="grid lib-stats" id="libStats" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px">
+            <div class="card" style="padding:12px"><div class="lib-stat-l">Artifacts</div><div class="lib-stat-v" id="libStatArtifacts">—</div></div>
+            <div class="card" style="padding:12px"><div class="lib-stat-l">Files</div><div class="lib-stat-v" id="libStatFiles">—</div></div>
+            <div class="card" style="padding:12px"><div class="lib-stat-l">Indexed</div><div class="lib-stat-v" id="libStatIndexed">—</div></div>
+            <div class="card" style="padding:12px"><div class="lib-stat-l">Bytes kept</div><div class="lib-stat-v" id="libStatBytes">—</div></div>
+          </div>
+
+          <div class="lib-toolbar">
+            <input class="inp" id="libSearch" placeholder="Filter by title, kind, folder or path…" aria-label="Filter library" />
+            <div class="seg" id="libTabs">
+              <button type="button" class="active" data-ltab="all">All</button>
+              <button type="button" data-ltab="artifacts">Artifacts</button>
+              <button type="button" data-ltab="files">Files</button>
+            </div>
+            <span id="libCount" class="lib-count"></span>
+          </div>
+
+          <div class="pv-list" id="libList"><div class="lib-empty">Reading the workspace…</div></div>
+          <p class="lib-foot" id="libFoot"></p>
+        </div></div>
+      </section>
+
       <section id="view-usage" class="view">
         <div class="page"><div class="page-wrap">
           <div class="page-head">
@@ -11361,6 +11424,7 @@ function switchView(name) {
   closeSidebarPeek();
   document.querySelectorAll(".sb-btn[data-view]").forEach(b => b.classList.toggle("active", b.dataset.view === name));
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + name));
+  if (name === "library") loadLibrary();
   if (name === "usage") loadUsage();
   if (name === "models") loadModels();
   if (name === "team") loadTeam();
@@ -18261,6 +18325,155 @@ document.getElementById("delFileBtn").onclick = async () => {
   document.getElementById("fileEditWrap").style.display = "none";
   loadFiles();
 };
+
+
+/* ── Library ────────────────────────────────────────────────────────────────
+   One index over artifacts, workspace files and the code/knowledge index.
+   Read-only: browsing never writes, and clicking a row opens the existing
+   surface rather than a copy of it (artifact panel / files pane). */
+let libCache = null;
+let libTab = "all";
+let libQuery = "";
+
+function libBytes(n) {
+  const v = Number(n) || 0;
+  if (v < 1024) return v + " B";
+  const units = ["KB", "MB", "GB", "TB"];
+  let x = v / 1024, i = 0;
+  while (x >= 1024 && i < units.length - 1) { x /= 1024; i++; }
+  return (x < 10 ? x.toFixed(1) : Math.round(x)) + " " + units[i];
+}
+
+const LIB_ARTIFACT_SVG = '<svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="3.4" width="12.2" height="12.2" rx="3.2"/><path d="M8.6 20.6h8a3.4 3.4 0 0 0 3.4-3.4v-8"/></svg>';
+const LIB_FILE_SVG = '<svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 3.4h7l5 5v12.2H6.4z"/><path d="M13.4 3.4v5h5"/></svg>';
+
+async function loadLibrary() {
+  const box = document.getElementById("libList");
+  try {
+    libCache = await fetch("/api/library").then(r => r.json());
+  } catch {
+    if (box) box.innerHTML = '<div class="lib-empty">Could not read the library.</div>';
+    return;
+  }
+  const t = libCache.totals || {};
+  const k = libCache.knowledge || {};
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  set("libStatArtifacts", (t.artifacts || 0).toLocaleString());
+  set("libStatFiles", (t.files || 0).toLocaleString());
+  set("libStatIndexed", (k.chunkCount || 0).toLocaleString());
+  set("libStatBytes", libBytes(t.bytes || 0));
+  const badge = document.getElementById("sbLibraryBadge");
+  if (badge) {
+    if (t.artifacts) { badge.style.display = ""; badge.textContent = String(t.artifacts); }
+    else badge.style.display = "none";
+  }
+  const foot = document.getElementById("libFoot");
+  if (foot) {
+    foot.textContent = k.fileCount
+      ? k.fileCount.toLocaleString() + " files in the search index · " + (k.chunkCount || 0).toLocaleString() + " chunks" + (k.indexedAt ? " · built " + fmtAgoShort(k.indexedAt) : "")
+      : "The index is empty — Reindex makes this workspace searchable from chat.";
+  }
+  renderLibrary();
+}
+
+function renderLibrary() {
+  const box = document.getElementById("libList");
+  if (!box || !libCache) return;
+  const q = libQuery.trim().toLowerCase();
+  const hit = (hay) => !q || String(hay).toLowerCase().includes(q);
+  const arts = (libCache.artifacts || []).filter(a => hit(a.title + " " + a.kind + " " + a.folder));
+  const files = (libCache.files || []).filter(f => hit(f.path));
+  const parts = [];
+  let shown = 0;
+
+  if (libTab !== "files" && arts.length) {
+    const groups = new Map();
+    for (const a of arts) {
+      const g = a.folder || "";
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(a);
+    }
+    const order = [...groups.keys()].sort((a, b) => (a === "" ? 1 : 0) - (b === "" ? 1 : 0) || a.localeCompare(b));
+    for (const g of order) {
+      parts.push('<div class="lib-group">' + esc(g || "Unfiled") + '</div>');
+      for (const a of groups.get(g).slice(0, 200)) {
+        parts.push(
+          '<div class="lib-row" role="button" tabindex="0" data-libkind="artifact" data-libid="' + esc(a.id) + '" title="' + esc(a.title) + ' · v' + a.version + ' · ' + libBytes(a.bytes) + ' · ' + fmtAgoShort(a.updatedAt) + '">' +
+            LIB_ARTIFACT_SVG +
+            '<div class="lib-main"><span class="lib-title">' + esc(a.title) + '</span><span class="lib-kind">' + esc(a.kind || "file") + '</span></div>' +
+            '<span class="lib-meta">' + (a.pinned ? "pinned · " : "") + "v" + a.version + " · " + fmtAgoShort(a.updatedAt) + '</span>' +
+          '</div>'
+        );
+        shown++;
+      }
+    }
+  }
+
+  if (libTab !== "artifacts" && files.length) {
+    const cap = libTab === "files" ? 300 : 60;
+    const slice = files.slice(0, cap);
+    parts.push('<div class="lib-group">Files' + (files.length > slice.length ? " · newest " + slice.length + " of " + files.length : "") + '</div>');
+    for (const f of slice) {
+      parts.push(
+        '<div class="lib-row" role="button" tabindex="0" data-libkind="file" data-libfile="' + esc(f.path) + '" title="' + esc(f.path) + ' · ' + libBytes(f.size) + ' · ' + fmtAgoShort(f.mtime) + '">' +
+          LIB_FILE_SVG +
+          '<div class="lib-main"><span class="lib-title">' + esc(f.path) + '</span></div>' +
+          '<span class="lib-meta">' + libBytes(f.size) + " · " + fmtAgoShort(f.mtime) + '</span>' +
+        '</div>'
+      );
+      shown++;
+    }
+  }
+
+  box.innerHTML = parts.length ? parts.join("") : '<div class="lib-empty">Nothing here' + (q ? ' matches "' + esc(libQuery.trim()) + '"' : " yet") + '.</div>';
+  const cnt = document.getElementById("libCount");
+  if (cnt) cnt.textContent = shown + " shown";
+}
+
+function activateLibraryRow(row) {
+  if (!row) return;
+  if (row.dataset.libkind === "artifact") {
+    openDrawer("artifact");
+    window.openSavedArtifact(row.dataset.libid);
+    return;
+  }
+  if (row.dataset.libkind === "file") {
+    openDrawer("files");
+    window.openFile(row.dataset.libfile);
+  }
+}
+
+(function wireLibrary() {
+  const box = document.getElementById("libList");
+  if (!box) return;
+  box.addEventListener("click", e => activateLibraryRow(e.target.closest(".lib-row")));
+  box.addEventListener("keydown", e => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const row = e.target.closest(".lib-row");
+    if (!row) return;
+    e.preventDefault();
+    activateLibraryRow(row);
+  });
+  document.querySelectorAll("#libTabs button").forEach(b => {
+    b.onclick = () => {
+      libTab = b.dataset.ltab || "all";
+      document.querySelectorAll("#libTabs button").forEach(x => x.classList.toggle("active", x === b));
+      renderLibrary();
+    };
+  });
+  const search = document.getElementById("libSearch");
+  if (search) search.oninput = () => { libQuery = search.value || ""; renderLibrary(); };
+  const refresh = document.getElementById("libRefreshBtn");
+  if (refresh) refresh.onclick = () => loadLibrary();
+  const reindex = document.getElementById("libIndexBtn");
+  if (reindex) reindex.onclick = async () => {
+    reindex.disabled = true;
+    const label = reindex.textContent;
+    reindex.textContent = "Indexing…";
+    try { await fetch("/api/index/rebuild", { method: "POST" }); await loadLibrary(); }
+    finally { reindex.disabled = false; reindex.textContent = label; }
+  };
+})();
 
 /* Usage Over Time (Daily, Weekly & Per-Model Offline ECharts) */
 async function loadUsage() {
