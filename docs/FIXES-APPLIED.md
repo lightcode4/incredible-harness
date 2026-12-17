@@ -892,7 +892,7 @@ rail is now exactly: header → nav → PROJECTS → SESSIONS → footer.
 which floated every project row into the middle of the rail and left a dead gap
 under the PROJECTS header. Split: the two lists are `flex:0 0 auto` column
 stacks; `.chart-empty` keeps the centering with a `min-height` of its own.
-Before/after: `docs/ui-shots/rail-search-header-dark.png`.
+Before/after: `docs/ui-shots/rail-header-dark.png`.
 
 **Verification**
 
@@ -902,5 +902,5 @@ Before/after: `docs/ui-shots/rail-search-header-dark.png`.
 - audit checks rewritten: `RAIL_SEARCH_POSITION`, `_ALWAYS_OPEN`, `_NOT_OPENING`,
   `_NOT_FOCUSED`, `_NARROW`, `_NO_ICON`, `_NO_ESCAPE`, `_STALE_QUERY`,
   `_STALE_FILTER`, `RAIL_OTHER_FOLDERS_BACK` (fails if the section returns)
-- screenshots `docs/ui-shots/rail-search-header-dark.png`,
-  `docs/ui-shots/rail-search-open-dark.png` (replaces `rail-search-dark.png`)
+- screenshots `docs/ui-shots/rail-header-{dark,light}.png` (at rest) and
+  `docs/ui-shots/rail-search-{dark,light}.png` (field open)
