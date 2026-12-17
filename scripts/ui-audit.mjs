@@ -574,7 +574,7 @@ async function main() {
     currentView = "rail";
     await openView("chat");
     const rail = await page.evaluate(() => {
-      const box = document.getElementById("projectsList");
+      const box = document.getElementById("railScroll");
       if (!box) return { missing: true };
       const br = box.getBoundingClientRect();
       const kids = [...box.querySelectorAll(".proj-kid")];
@@ -590,16 +590,55 @@ async function main() {
       if (rail.cut) record("rail", "warn", "RAIL_CLIP", `${rail.cut} project chat row(s) cut through by the rail's scroll edge`);
       if (rail.faded && !rail.overflow) record("rail", "warn", "RAIL_FADE_STUCK", "the rail keeps its bottom fade with nothing left to scroll");
     } else {
-      record("rail", "error", "RAIL_MISSING", "#projectsList is gone");
+      record("rail", "error", "RAIL_MISSING", "#railScroll is gone");
     }
-    const otherRows = await page.evaluate(() => {
-      const list = document.getElementById("allProjectsList");
-      if (!list) return { n: 0, bad: 0 };
-      const rows = [...list.querySelectorAll("[data-sid]")];
-      return { n: rows.length, bad: rows.filter((r) => !r.classList.contains("proj-kid") || !r.querySelector(".pk-ic")).length };
+    /* One full-width search bar with the magnifier inside it — the old input
+       shared its row with a text button and looked like two controls. */
+    const search = await page.evaluate(() => {
+      const bar = document.querySelector(".rail-search");
+      const inp = document.getElementById("sessionSearchInput");
+      if (!bar || !inp) return { missing: true };
+      const br = bar.getBoundingClientRect();
+      const pr = bar.parentElement.getBoundingClientRect();
+      return {
+        ratio: pr.width ? br.width / pr.width : 0,
+        icon: !!bar.querySelector(".rs-ic"),
+        siblings: [...bar.children].length,
+      };
     });
-    if (otherRows.bad) record("rail", "warn", "RAIL_OTHER_SHAPE", `${otherRows.bad}/${otherRows.n} chat(s) in "Other folders" do not use the nested-chat row shape`);
-    else if (otherRows.n) record("rail", "info", "RAIL_OTHER_FOLDERS", `${otherRows.n} chat(s) in "Other folders" use the nested row shape`);
+    if (search.missing) record("rail", "error", "RAIL_SEARCH_MISSING", "the rail search bar is gone");
+    else {
+      if (search.ratio < 0.9) record("rail", "warn", "RAIL_SEARCH_NARROW", `search bar fills only ${Math.round(search.ratio * 100)}% of the rail`);
+      if (!search.icon) record("rail", "warn", "RAIL_SEARCH_NO_ICON", "search bar has no magnifier");
+      record("rail", "info", "RAIL_SEARCH", `${Math.round(search.ratio * 100)}% wide, icon=${search.icon}, ${search.siblings} child(ren)`);
+    }
+
+    /* Other folders is a disclosure, closed by default, and must never repeat a
+       chat that is already listed above it. */
+    const other = await page.evaluate(() => {
+      const wrap = document.getElementById("allProjectsWrap");
+      const list = document.getElementById("allProjectsList");
+      const toggle = document.getElementById("allProjectsToggle");
+      if (!wrap || !list || !toggle) return null;
+      const shown = (el) => getComputedStyle(el).display !== "none";
+      const idsAbove = [...document.querySelectorAll("#savedChatsList [data-sid]")].map((r) => r.dataset.sid);
+      const idsBelow = [...list.querySelectorAll("[data-sid]")].map((r) => r.dataset.sid);
+      return {
+        visible: shown(wrap),
+        expanded: toggle.getAttribute("aria-expanded"),
+        open: shown(list),
+        rows: idsBelow.length,
+        dupes: idsBelow.filter((id) => idsAbove.includes(id)).length,
+        badShape: [...list.querySelectorAll("[data-sid]")].filter((r) => !r.classList.contains("proj-kid") || !r.querySelector(".pk-ic")).length,
+      };
+    });
+    if (!other) record("rail", "error", "RAIL_OTHER_MISSING", "the Other folders disclosure is gone");
+    else if (other.visible) {
+      if (other.open) record("rail", "warn", "RAIL_OTHER_OPEN", "Other folders starts expanded instead of collapsed");
+      if (other.dupes) record("rail", "warn", "RAIL_OTHER_DUPES", `${other.dupes} chat(s) listed twice (Other folders + rail above)`);
+      record("rail", "info", "RAIL_OTHER", `collapsed=${!other.open}, ${other.rows} chat(s) when open`);
+    }
+
 
     currentView = "usage";
     await openView("usage");

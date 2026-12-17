@@ -825,3 +825,34 @@ Guarded by:
 - screenshots `docs/ui-shots/automations-empty-dark.png`,
   `docs/ui-shots/mission-zero-dark.png`
 - full sweep: 281 unit passed, `ui-audit` 0 error / 0 warning
+
+### §40 One search bar, one scroll rail, and what "Other folders" actually is
+
+**Why the section exists.** A workspace has one open folder, but chats are saved
+per directory — open `~/Desktop/project-a` and the chats you had in
+`~/Desktop/project-b` still exist and are still yours. "Other folders" was the
+only way to reach them. It was also a second full list that repeated the name of
+the open folder and its chats, so it read as duplication rather than reach.
+
+Now:
+
+- It is a **single collapsed disclosure row** (`Other folders · N chats`) that
+  expands on click, remembers its state in view, and scrolls inside a 140px cap.
+- Groups whose directory *is* the open one are dropped, and any chat already
+  listed above is dropped too — the section can no longer repeat the rail.
+- The rail itself (projects + sessions + other folders) is now **one scroll
+  region**, so opening a section scrolls it instead of squeezing the lists next
+  to it to nothing. That squeeze was the real bug behind "the sessions list
+  disappeared when I expanded it".
+
+**The search bar now matches the reference client**: one full-width field
+(97% of the rail), magnifier drawn inside its right edge, focus tinting the icon.
+The `Chats` text button that used to sit beside it moved up into the Sessions
+header, so the row is a search box again, not a search box plus a button.
+
+Guarded by:
+- `scripts/ui-audit.mjs` — `RAIL_SEARCH_MISSING`, `RAIL_SEARCH_NARROW` (<90%),
+  `RAIL_SEARCH_NO_ICON`, `RAIL_OTHER_MISSING`, `RAIL_OTHER_OPEN`,
+  `RAIL_OTHER_DUPES`, `RAIL_CLIP` (now measured on `#railScroll`)
+- screenshot `docs/ui-shots/rail-search-dark.png`
+- 281 unit passed, full `ui-audit` 0 error / 0 warning

@@ -227,6 +227,38 @@
   }
   .seg.seg-scroll::-webkit-scrollbar { display: none; }
   .seg.seg-scroll > button { flex: 0 0 auto; white-space: nowrap; }
+  /* One full-width search bar, magnifier on the right, like the reference client.
+     The old input shared its row with a text button and read as two controls. */
+  .rail-search { position: relative; display: flex; }
+  .rail-search .inp {
+    width: 100%; min-width: 0; padding: 7px 30px 7px 10px;
+    font-size: 11.5px; border-radius: 9px;
+  }
+  .rail-search .rs-ic {
+    position: absolute; right: 9px; top: 50%; width: 13px; height: 13px;
+    transform: translateY(-50%); pointer-events: none;
+    fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round;
+    color: var(--text-3);
+  }
+  .rail-search:focus-within .rs-ic { color: var(--text-2); }
+  /* Collapsed by default: one quiet disclosure row, not a second full list. */
+  .sb-sec-btn {
+    width: 100%; display: flex; align-items: center; gap: 6px;
+    padding: 2px 10px 4px; margin: 0; border: none; background: transparent;
+    font: inherit; font-size: 10.5px; font-weight: 600; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--text-3); cursor: pointer; text-align: left;
+  }
+  .sb-sec-btn:hover { color: var(--text-2); }
+  /* Opening this section must not squeeze the sessions list out of existence;
+     it scrolls inside its own cap instead. */
+  .sb-mid {
+    flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1px;
+    overflow-y: auto; scrollbar-width: thin; padding-right: 2px;
+  }
+  .sb-mid #projectsList,
+  .sb-mid #savedChatsList,
+  .sb-mid #allProjectsList { flex: 0 0 auto; max-height: none; overflow: visible; }
+  .sb-sec-btn #allProjectsCount { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; }
   .chart-empty {
     height: 100%; display: flex; align-items: center; justify-content: center;
     font-size: 12px; color: var(--text-3); letter-spacing: .01em;
@@ -313,6 +345,7 @@
   .rail-hidden-note button:hover { color: var(--text-2); }
 
   .sb-foot {
+    flex-shrink: 0;
     border-top: 1px solid var(--border);
     padding-top: 8px;
     display: flex;
@@ -6247,11 +6280,15 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         <button class="ic-btn" id="newProjectBtn" style="width:20px;height:20px" title="Create new Project with shared files & instructions">+</button>
       </div>
     </div>
-    <div id="projectsList" class="rail-scroll" style="display:flex;flex-direction:column;gap:1px;max-height:min(46vh,340px);overflow-y:auto"></div>
+    <!-- Projects, sessions and other folders share one scroll region: opening a
+         section must scroll the rail, not squeeze the sections around it. -->
+    <div class="sb-mid" id="railScroll">
+    <div id="projectsList" style="display:flex;flex-direction:column;gap:1px"></div>
 
     <div class="sb-sec">
       <span id="savedChatsHeading">Sessions</span>
       <div style="display:flex;align-items:center;gap:4px">
+        <button class="sb-sec-link" id="openCrossSearchBtn" type="button" title="Search every chat, grouped by project (⌘⇧F)">Chats</button>
         <button class="sb-sec-link" id="sessionArchivedFilterBtn" type="button" style="display:none" title="View archived sessions">Archived</button>
         <button class="sb-sec-link" id="sessionMultiToggleBtn" type="button" title="Select sessions (or press &amp; hold any session)">Select</button>
         <button class="ic-btn" id="refreshHistoryBtn" style="width:20px;height:20px" title="Refresh history">
@@ -6284,17 +6321,22 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         </button>
       </div>
     </div>
-    <div style="padding:0 4px 4px;display:flex;gap:4px;align-items:center">
-      <input class="inp" id="sessionSearchInput" placeholder="Search chats..." style="flex:1;min-width:0;padding:5px 8px;font-size:11.5px" />
-      <button type="button" class="sb-sec-link" id="openCrossSearchBtn" title="Search every chat, grouped by project (⌘⇧F)" style="flex-shrink:0;padding:4px 6px">Chats</button>
+    <div style="padding:0 4px 6px">
+      <div class="rail-search" role="search">
+        <input class="inp" id="sessionSearchInput" placeholder="Search chats" aria-label="Search chats" />
+        <svg class="rs-ic" aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+      </div>
     </div>
     <div class="sb-threads" id="savedChatsList"></div>
-    <div id="allProjectsWrap" style="margin-top:8px;display:none">
-      <div style="padding:2px 10px 4px;display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <span style="font-size:10.5px;font-weight:600;color:var(--text-3);letter-spacing:.04em;text-transform:uppercase">Other folders</span>
-        <span id="allProjectsCount" style="font-size:10.5px;color:var(--text-3)"></span>
-      </div>
-      <div class="sb-threads" id="allProjectsList"></div>
+    <div id="allProjectsWrap" style="margin-top:6px;display:none">
+      <button type="button" class="sb-sec sb-sec-btn" id="allProjectsToggle" aria-expanded="false" aria-controls="allProjectsList"
+        title="Chats saved in a different folder than the one open">
+        <span class="op-caret">▸</span>
+        <span>Other folders</span>
+        <span id="allProjectsCount"></span>
+      </button>
+      <div class="sb-threads" id="allProjectsList" style="display:none"></div>
+    </div>
     </div>
 
     <div class="sb-foot">
@@ -10936,6 +10978,7 @@ const state = {
   savedSessionsCache: [],
   allWorkspaceSessionsCache: [],
   collapsedGroups: new Set(),
+  otherFoldersOpen: false,
   artifactBreadcrumbDismissed: false,
   folderName: "my-harness",
   workspaceDir: "",
@@ -12002,7 +12045,7 @@ function syncSegFade(el) {
   el.classList.toggle("seg-more", el.scrollWidth - el.clientWidth - el.scrollLeft > 6);
 }
 window.syncSegFade = syncSegFade;
-["projectsList", "savedChatsList", "allProjectsList"].forEach(id => {
+["railScroll"].forEach(id => {
   const el = document.getElementById(id);
   if (el) el.addEventListener("scroll", () => syncRailFade(el), { passive: true });
 });
@@ -12571,9 +12614,13 @@ async function loadAllProjectsHistory() {
     const archMatch = Boolean(s.archived) === sessionShowArchived;
     return modeMatch && projMatch && archMatch;
   };
+  /* What this section is for: chats that live in a *different* directory than
+     the one open. Anything already listed above (same folder, same session) is
+     dropped, so it cannot repeat itself or the PROJECTS block. */
+  const alreadyShown = new Set((state.savedSessionsCache || []).map(s => s.sessionId));
   const groups = (d.groups || [])
-    .filter(g => !g.active)
-    .map(g => ({ ...g, sessions: (g.sessions || []).filter(matches) }))
+    .filter(g => !g.active && g.workspaceDir !== state.workspaceDir)
+    .map(g => ({ ...g, sessions: (g.sessions || []).filter(s => matches(s) && !alreadyShown.has(s.sessionId)) }))
     .filter(g => g.sessions.length);
 
   state.allWorkspaceSessionsCache = groups.flatMap(g => g.sessions);
@@ -12594,6 +12641,14 @@ async function loadAllProjectsHistory() {
   const total = groups.reduce((n, g) => n + g.sessions.length, 0);
   const cnt = document.getElementById("allProjectsCount");
   if (cnt) cnt.textContent = total + (total === 1 ? " chat" : " chats");
+  const summary = document.getElementById("allProjectsToggle");
+  if (summary) {
+    summary.setAttribute("aria-expanded", String(state.otherFoldersOpen));
+    const caret = summary.querySelector(".op-caret");
+    if (caret) caret.textContent = state.otherFoldersOpen ? "▾" : "▸";
+  }
+  list.style.display = state.otherFoldersOpen ? "" : "none";
+  if (!state.otherFoldersOpen) { syncRailFade(list); return; }
 
   /* Same shape as the PROJECTS section above — folder row, hairline, nested
      chats — so the two lists read as one rail rather than two components. */
@@ -28470,6 +28525,10 @@ document.getElementById("libDecSaveBtn")?.addEventListener("click", async (e) =>
 });
 
 document.getElementById("openCrossSearchBtn")?.addEventListener("click", openLibraryChats);
+document.getElementById("allProjectsToggle")?.addEventListener("click", () => {
+  state.otherFoldersOpen = !state.otherFoldersOpen;
+  loadAllProjectsHistory();
+});
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "f") {
     e.preventDefault();
