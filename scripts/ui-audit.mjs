@@ -592,52 +592,64 @@ async function main() {
     } else {
       record("rail", "error", "RAIL_MISSING", "#railScroll is gone");
     }
-    /* One full-width search bar with the magnifier inside it — the old input
-       shared its row with a text button and looked like two controls. */
-    const search = await page.evaluate(() => {
-      const bar = document.querySelector(".rail-search");
-      const inp = document.getElementById("sessionSearchInput");
-      if (!bar || !inp) return { missing: true };
-      const br = bar.getBoundingClientRect();
-      const pr = bar.parentElement.getBoundingClientRect();
+    /* Search is a single magnifier in the header, like the reference client. The
+       full-width field appears only while searching and must span the rail. */
+    const searchClosed = await page.evaluate(() => {
+      const btn = document.getElementById("sbSearchBtn");
+      const row = document.getElementById("railSearchRow");
+      if (!btn || !row) return null;
       return {
-        ratio: pr.width ? br.width / pr.width : 0,
-        icon: !!bar.querySelector(".rs-ic"),
-        siblings: [...bar.children].length,
+        inHeader: !!btn.closest(".sb-head"),
+        expanded: btn.getAttribute("aria-expanded"),
+        rowShown: getComputedStyle(row).display !== "none",
       };
     });
-    if (search.missing) record("rail", "error", "RAIL_SEARCH_MISSING", "the rail search bar is gone");
+    if (!searchClosed) record("rail", "error", "RAIL_SEARCH_MISSING", "header search button or search row is gone");
     else {
-      if (search.ratio < 0.9) record("rail", "warn", "RAIL_SEARCH_NARROW", `search bar fills only ${Math.round(search.ratio * 100)}% of the rail`);
-      if (!search.icon) record("rail", "warn", "RAIL_SEARCH_NO_ICON", "search bar has no magnifier");
-      record("rail", "info", "RAIL_SEARCH", `${Math.round(search.ratio * 100)}% wide, icon=${search.icon}, ${search.siblings} child(ren)`);
+      if (!searchClosed.inHeader) record("rail", "warn", "RAIL_SEARCH_POSITION", "the search control is not in the sidebar header");
+      if (searchClosed.rowShown) record("rail", "warn", "RAIL_SEARCH_ALWAYS_OPEN", "the search field is visible before it is asked for");
+      await page.click("#sbSearchBtn");
+      await page.waitForTimeout(300);
+      const opened = await page.evaluate(() => {
+        const row = document.getElementById("railSearchRow");
+        const bar = document.querySelector(".rail-search");
+        const inp = document.getElementById("sessionSearchInput");
+        const focused = document.activeElement === inp;
+        const br = bar?.getBoundingClientRect();
+        const pr = bar?.parentElement.getBoundingClientRect();
+        return {
+          shown: row ? getComputedStyle(row).display !== "none" : false,
+          expanded: document.getElementById("sbSearchBtn")?.getAttribute("aria-expanded"),
+          focused,
+          ratio: br && pr && pr.width ? br.width / pr.width : 0,
+          icon: !!bar?.querySelector(".rs-ic"),
+        };
+      });
+      if (!opened.shown) record("rail", "warn", "RAIL_SEARCH_NOT_OPENING", "clicking the magnifier did not reveal the field");
+      if (!opened.focused) record("rail", "warn", "RAIL_SEARCH_NOT_FOCUSED", "the field is revealed but not focused");
+      if (opened.ratio < 0.9) record("rail", "warn", "RAIL_SEARCH_NARROW", `open search fills only ${Math.round(opened.ratio * 100)}% of the rail`);
+      if (!opened.icon) record("rail", "warn", "RAIL_SEARCH_NO_ICON", "open search has no magnifier inside the field");
+      await page.keyboard.type("zzzznothing");
+      await page.waitForTimeout(500);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(500);
+      const after = await page.evaluate(() => ({
+        shown: document.getElementById("railSearchRow") ? getComputedStyle(document.getElementById("railSearchRow")).display !== "none" : true,
+        value: document.getElementById("sessionSearchInput")?.value,
+        rows: document.querySelectorAll("#savedChatsList [data-sid]").length,
+      }));
+      if (after.shown) record("rail", "warn", "RAIL_SEARCH_NO_ESCAPE", "Escape does not close the search field");
+      if (after.value) record("rail", "warn", "RAIL_SEARCH_STALE_QUERY", "closing search left the query in the field");
+      if (after.rows === 0) record("rail", "warn", "RAIL_SEARCH_STALE_FILTER", "the list is still filtered after search was closed");
+      record("rail", "info", "RAIL_SEARCH", `${Math.round(opened.ratio * 100)}% wide, header=${searchClosed.inHeader}, escape clears=${!after.shown && !after.value}`);
     }
 
-    /* Other folders is a disclosure, closed by default, and must never repeat a
-       chat that is already listed above it. */
-    const other = await page.evaluate(() => {
-      const wrap = document.getElementById("allProjectsWrap");
-      const list = document.getElementById("allProjectsList");
-      const toggle = document.getElementById("allProjectsToggle");
-      if (!wrap || !list || !toggle) return null;
-      const shown = (el) => getComputedStyle(el).display !== "none";
-      const idsAbove = [...document.querySelectorAll("#savedChatsList [data-sid]")].map((r) => r.dataset.sid);
-      const idsBelow = [...list.querySelectorAll("[data-sid]")].map((r) => r.dataset.sid);
-      return {
-        visible: shown(wrap),
-        expanded: toggle.getAttribute("aria-expanded"),
-        open: shown(list),
-        rows: idsBelow.length,
-        dupes: idsBelow.filter((id) => idsAbove.includes(id)).length,
-        badShape: [...list.querySelectorAll("[data-sid]")].filter((r) => !r.classList.contains("proj-kid") || !r.querySelector(".pk-ic")).length,
-      };
-    });
-    if (!other) record("rail", "error", "RAIL_OTHER_MISSING", "the Other folders disclosure is gone");
-    else if (other.visible) {
-      if (other.open) record("rail", "warn", "RAIL_OTHER_OPEN", "Other folders starts expanded instead of collapsed");
-      if (other.dupes) record("rail", "warn", "RAIL_OTHER_DUPES", `${other.dupes} chat(s) listed twice (Other folders + rail above)`);
-      record("rail", "info", "RAIL_OTHER", `collapsed=${!other.open}, ${other.rows} chat(s) when open`);
-    }
+    /* The duplicate second list is gone for good. */
+    const otherGone = await page.evaluate(() => ({
+      wrap: !!document.getElementById("allProjectsWrap"),
+      fn: typeof window.loadAllProjectsHistory,
+    }));
+    if (otherGone.wrap || otherGone.fn !== "undefined") record("rail", "warn", "RAIL_OTHER_FOLDERS_BACK", "the Other folders section reappeared");
 
 
     currentView = "usage";

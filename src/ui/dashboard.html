@@ -241,14 +241,6 @@
     color: var(--text-3);
   }
   .rail-search:focus-within .rs-ic { color: var(--text-2); }
-  /* Collapsed by default: one quiet disclosure row, not a second full list. */
-  .sb-sec-btn {
-    width: 100%; display: flex; align-items: center; gap: 6px;
-    padding: 2px 10px 4px; margin: 0; border: none; background: transparent;
-    font: inherit; font-size: 10.5px; font-weight: 600; letter-spacing: .04em;
-    text-transform: uppercase; color: var(--text-3); cursor: pointer; text-align: left;
-  }
-  .sb-sec-btn:hover { color: var(--text-2); }
   /* Opening this section must not squeeze the sessions list out of existence;
      it scrolls inside its own cap instead. */
   .sb-mid {
@@ -256,11 +248,14 @@
     overflow-y: auto; scrollbar-width: thin; padding-right: 2px;
   }
   .sb-mid #projectsList,
-  .sb-mid #savedChatsList,
-  .sb-mid #allProjectsList { flex: 0 0 auto; max-height: none; overflow: visible; }
-  .sb-sec-btn #allProjectsCount { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .sb-mid #savedChatsList {
+    flex: 0 0 auto; display: flex; flex-direction: column; gap: 1px;
+  }
+  /* Empty-state copy only — this used to be shared with the two lists above and
+     floated every project row to the middle of the rail. */
   .chart-empty {
-    height: 100%; display: flex; align-items: center; justify-content: center;
+    display: flex; align-items: center; justify-content: center;
+    min-height: 180px; padding: 0 16px; text-align: center;
     font-size: 12px; color: var(--text-3); letter-spacing: .01em;
   }
   .sb-thread {
@@ -6208,6 +6203,9 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <svg viewBox="0 0 24 24"><polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/><line x1="13.5" y1="5" x2="10.5" y2="19"/></svg>
           </button>
         </div>
+        <button type="button" class="ic-btn" id="sbSearchBtn" title="Search chats" aria-label="Search chats" aria-expanded="false" style="width:24px;height:24px">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+        </button>
       </div>
     </div>
 
@@ -6321,22 +6319,13 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         </button>
       </div>
     </div>
-    <div style="padding:0 4px 6px">
+    <div id="railSearchRow" style="padding:0 4px 6px;display:none">
       <div class="rail-search" role="search">
         <input class="inp" id="sessionSearchInput" placeholder="Search chats" aria-label="Search chats" />
         <svg class="rs-ic" aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
       </div>
     </div>
     <div class="sb-threads" id="savedChatsList"></div>
-    <div id="allProjectsWrap" style="margin-top:6px;display:none">
-      <button type="button" class="sb-sec sb-sec-btn" id="allProjectsToggle" aria-expanded="false" aria-controls="allProjectsList"
-        title="Chats saved in a different folder than the one open">
-        <span class="op-caret">▸</span>
-        <span>Other folders</span>
-        <span id="allProjectsCount"></span>
-      </button>
-      <div class="sb-threads" id="allProjectsList" style="display:none"></div>
-    </div>
     </div>
 
     <div class="sb-foot">
@@ -10978,7 +10967,6 @@ const state = {
   savedSessionsCache: [],
   allWorkspaceSessionsCache: [],
   collapsedGroups: new Set(),
-  otherFoldersOpen: false,
   artifactBreadcrumbDismissed: false,
   folderName: "my-harness",
   workspaceDir: "",
@@ -12518,8 +12506,6 @@ async function loadSavedHistory() {
   const q = (document.getElementById("sessionSearchInput")?.value || "").trim();
   const list = document.getElementById("savedChatsList");
   if (q) {
-    const allWrap = document.getElementById("allProjectsWrap");
-    if (allWrap) allWrap.style.display = "none";
     const d = await fetch("/api/sessions/search?all=1&q=" + encodeURIComponent(q)).then(r => r.json());
     const hits = d.hits || [];
     list.innerHTML = hits.map(h => {
@@ -12599,102 +12585,7 @@ async function loadSavedHistory() {
   }
 
   syncRailFade(list);
-
-  await loadAllProjectsHistory();
 }
-
-async function loadAllProjectsHistory() {
-  const wrap = document.getElementById("allProjectsWrap");
-  const list = document.getElementById("allProjectsList");
-  if (!wrap || !list) return;
-  const d = await fetch("/api/sessions/all-workspaces").then(r => r.json()).catch(() => ({ groups: [] }));
-  const matches = (s) => {
-    const modeMatch = (s.mode || "code") === state.workspaceMode;
-    const projMatch = !state.activeProjectId || s.projectId === state.activeProjectId;
-    const archMatch = Boolean(s.archived) === sessionShowArchived;
-    return modeMatch && projMatch && archMatch;
-  };
-  /* What this section is for: chats that live in a *different* directory than
-     the one open. Anything already listed above (same folder, same session) is
-     dropped, so it cannot repeat itself or the PROJECTS block. */
-  const alreadyShown = new Set((state.savedSessionsCache || []).map(s => s.sessionId));
-  const groups = (d.groups || [])
-    .filter(g => !g.active && g.workspaceDir !== state.workspaceDir)
-    .map(g => ({ ...g, sessions: (g.sessions || []).filter(s => matches(s) && !alreadyShown.has(s.sessionId)) }))
-    .filter(g => g.sessions.length);
-
-  state.allWorkspaceSessionsCache = groups.flatMap(g => g.sessions);
-  visibleSessionDirs = new Map();
-  groups.forEach(g => g.sessions.forEach(s => {
-    visibleSessionDirs.set(s.sessionId, g.workspaceDir);
-    if (!visibleSessionIds.includes(s.sessionId)) visibleSessionIds.push(s.sessionId);
-  }));
-  updateSessionBulkBar();
-
-  if (!groups.length) {
-    wrap.style.display = "none";
-    list.innerHTML = "";
-    return;
-  }
-
-  wrap.style.display = "block";
-  const total = groups.reduce((n, g) => n + g.sessions.length, 0);
-  const cnt = document.getElementById("allProjectsCount");
-  if (cnt) cnt.textContent = total + (total === 1 ? " chat" : " chats");
-  const summary = document.getElementById("allProjectsToggle");
-  if (summary) {
-    summary.setAttribute("aria-expanded", String(state.otherFoldersOpen));
-    const caret = summary.querySelector(".op-caret");
-    if (caret) caret.textContent = state.otherFoldersOpen ? "▾" : "▸";
-  }
-  list.style.display = state.otherFoldersOpen ? "" : "none";
-  if (!state.otherFoldersOpen) { syncRailFade(list); return; }
-
-  /* Same shape as the PROJECTS section above — folder row, hairline, nested
-     chats — so the two lists read as one rail rather than two components. */
-  list.innerHTML = groups.map(g => {
-    const collapsed = state.collapsedGroups.has(g.workspaceDir);
-    const isCurrent = g.workspaceDir === state.workspaceDir;
-    const head =
-      '<div class="sb-thread proj-row" role="button" tabindex="0" title="' + esc(g.workspaceDir) + '"' +
-        ' onclick="toggleGroupCollapse(' + jarg(g.workspaceDir) + ')">' +
-        '<span class="op-caret">' + (collapsed ? "▸" : "▾") + '</span>' +
-        RAIL_FOLDER_SVG +
-        '<span class="proj-name">' + esc(g.folderName) + '</span>' +
-        (isCurrent ? '<span class="proj-root-tag">current</span>' : '') +
-        '<span class="proj-count">' + g.sessions.length + '</span>' +
-      '</div>';
-    const rows = collapsed ? "" : '<div class="proj-kids">' + g.sessions.map(s => {
-      const checked = selectedSessionIds.has(s.sessionId);
-      const title = esc(s.title || s.sessionId);
-      const open = isCurrent && s.sessionId === state.activeTabId;
-      if (sessionMultiMode) {
-        return '<div class="proj-kid' + (checked ? " is-open" : "") + '" data-sid="' + esc(s.sessionId) +
-          '" onclick="onSessionRowClick(event,' + jarg(s.sessionId) + ',' + jarg(g.workspaceDir) + ')">' +
-          '<input type="checkbox" ' + (checked ? "checked" : "") +
-          ' style="accent-color:var(--accent);flex-shrink:0;pointer-events:none" />' +
-          '<span class="pk-name">' + title + '</span>' +
-        '</div>';
-      }
-      return '<div class="proj-kid' + (open ? " is-open" : "") + '" data-sid="' + esc(s.sessionId) + '" title="' + title + '"' +
-        ' onpointerdown="onSessionPointerDown(event,' + jarg(s.sessionId) + ',this,' + jarg(g.workspaceDir) + ')" onpointerup="cancelSessionHold(this)" onpointerleave="cancelSessionHold(this)" onpointercancel="cancelSessionHold(this)"' +
-        ' oncontextmenu="openSessionCtxMenu(event,' + jarg(s.sessionId) + ',this,' + jarg(g.workspaceDir) + ')"' +
-        ' onclick="onSessionRowClick(event,' + jarg(s.sessionId) + ',' + jarg(g.workspaceDir) + ')">' +
-        RAIL_SESSION_SVG +
-        '<span class="pk-name">' + title + '</span>' +
-        (s.pinned ? '<span class="pin-ic" title="Pinned">★</span>' : '') +
-      '</div>';
-    }).join("") + '</div>';
-    return head + rows;
-  }).join("");
-  syncRailFade(list);
-}
-
-window.toggleGroupCollapse = (dir) => {
-  if (state.collapsedGroups.has(dir)) state.collapsedGroups.delete(dir);
-  else state.collapsedGroups.add(dir);
-  loadAllProjectsHistory();
-};
 
 async function ensureWorkspaceFor(dir) {
   if (dir && state.workspaceDir && state.workspaceDir !== dir) {
@@ -12863,6 +12754,39 @@ let searchDeb = null;
 document.getElementById("sessionSearchInput").addEventListener("input", () => {
   clearTimeout(searchDeb);
   searchDeb = setTimeout(loadSavedHistory, 180);
+});
+
+/* The rail keeps a single magnifier in its header, like the reference client; the
+   full-width field only exists while you are actually searching. Closing it
+   clears the query so a hidden filter can never sit on the list. */
+function setRailSearch(open) {
+  const row = document.getElementById("railSearchRow");
+  const btn = document.getElementById("sbSearchBtn");
+  const input = document.getElementById("sessionSearchInput");
+  if (!row) return;
+  row.style.display = open ? "" : "none";
+  if (btn) {
+    btn.setAttribute("aria-expanded", String(open));
+    btn.classList.toggle("active", open);
+  }
+  if (open) {
+    input?.focus();
+    input?.select();
+  } else if (input && input.value) {
+    input.value = "";
+    input.dispatchEvent(new Event("input"));
+  }
+}
+window.setRailSearch = setRailSearch;
+document.getElementById("sbSearchBtn")?.addEventListener("click", () => {
+  const row = document.getElementById("railSearchRow");
+  setRailSearch(!row || row.style.display === "none");
+});
+document.getElementById("sessionSearchInput")?.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    setRailSearch(false);
+  }
 });
 
 window.togglePinSession = async (id, pinned) => {
@@ -28525,10 +28449,6 @@ document.getElementById("libDecSaveBtn")?.addEventListener("click", async (e) =>
 });
 
 document.getElementById("openCrossSearchBtn")?.addEventListener("click", openLibraryChats);
-document.getElementById("allProjectsToggle")?.addEventListener("click", () => {
-  state.otherFoldersOpen = !state.otherFoldersOpen;
-  loadAllProjectsHistory();
-});
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "f") {
     e.preventDefault();

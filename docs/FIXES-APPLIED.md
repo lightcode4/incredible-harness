@@ -856,3 +856,51 @@ Guarded by:
   `RAIL_OTHER_DUPES`, `RAIL_CLIP` (now measured on `#railScroll`)
 - screenshot `docs/ui-shots/rail-search-dark.png`
 - 281 unit passed, full `ui-audit` 0 error / 0 warning
+
+## §41 — Sidebar search as a header magnifier, and Other folders removed for good
+
+Two asks in one pass: the rail's search should look like the reference client
+(one magnifier at the top right of the sidebar, not a permanent field), and the
+"Other folders" section should not exist at all.
+
+**Search**
+
+- `.sb-head` now carries `#sbSearchBtn` — a 26px icon button sitting after the
+  mode switch, right-aligned, `aria-expanded` + `title="Search chats"`. It is the
+  only search affordance at rest.
+- `#railSearchRow` is `display:none` until asked for. `setRailSearch(open)` flips
+  it, mirrors `aria-expanded`, marks the button `.active`, focuses the field and
+  selects any existing text. Opened, the field spans 97% of the rail with the
+  magnifier inside its right edge (same glyph weight as the rest of the rail).
+- Closing clears the query and dispatches `input`, so the list is never left
+  filtered by an invisible string. `Escape` inside the field closes it.
+- No new shortcut: `⌘F` is the in-chat find bar and `⌘⇧F` is Library Chats, so the
+  header button stays the single entry point, matching the reference.
+
+**Other folders**
+
+Deleted outright: `#allProjectsWrap` / `#allProjectsToggle` / `#allProjectsList` /
+`#allProjectsCount`, `loadAllProjectsHistory()`, `window.toggleGroupCollapse`,
+`state.otherFoldersOpen`, the `/api/sessions/all-workspaces` call from the load
+path, the `.sb-sec-btn` block and the old `#allProjectsList` max-height rule. The
+rail is now exactly: header → nav → PROJECTS → SESSIONS → footer.
+
+**One leaked rule, found by screenshotting the result**
+
+`.chart-empty`'s empty-state styling was shared with `#projectsList` and
+`#savedChatsList` (`height:100%; align-items:center; justify-content:center`),
+which floated every project row into the middle of the rail and left a dead gap
+under the PROJECTS header. Split: the two lists are `flex:0 0 auto` column
+stacks; `.chart-empty` keeps the centering with a `min-height` of its own.
+Before/after: `docs/ui-shots/rail-search-header-dark.png`.
+
+**Verification**
+
+- `node scripts/ui-audit.mjs` — 11 views, **0 error / 0 warning / 12 notes**
+- `--only rail` — `RAIL_SEARCH — 97% wide, header=true, escape clears=true`
+- `tests/run.ts` 281 passed / 0 failed, `tests/http/contract.ts` 11 passed
+- audit checks rewritten: `RAIL_SEARCH_POSITION`, `_ALWAYS_OPEN`, `_NOT_OPENING`,
+  `_NOT_FOCUSED`, `_NARROW`, `_NO_ICON`, `_NO_ESCAPE`, `_STALE_QUERY`,
+  `_STALE_FILTER`, `RAIL_OTHER_FOLDERS_BACK` (fails if the section returns)
+- screenshots `docs/ui-shots/rail-search-header-dark.png`,
+  `docs/ui-shots/rail-search-open-dark.png` (replaces `rail-search-dark.png`)
