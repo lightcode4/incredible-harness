@@ -2263,3 +2263,24 @@ neighbours.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed, 0 failed
 - shots: `docs/ui-shots/git-terminal-empty.png`, `docs/ui-shots/automations-empty.png`
+
+## §85 The UI was being edited in a file the app doesn't read
+
+Every UI change since §42 was committed to `src/ui/dashboard.html`, and that is the file the dev
+server reads. But a packaged app does not read it: `scripts/build-installer.ts` copies the HTML
+once into `Contents/Resources/ui/dashboard.html`, and the engine prefers whatever sits on disk
+next to it. The snapshot in `release/LightCode4.app`, `/Applications/LightCode4.app` and
+`desktop/engine-resources/` was dated Dec 8–16, so the running app kept drawing October-era
+markup while the repo moved on for eight days of sections. That is why the changes were hard to
+see.
+
+`npm run ui:sync` (`scripts/sync-ui.mjs`) copies `src/ui/dashboard.html` into every built copy
+that exists on this machine — `desktop/engine-resources`, `release/`, the three
+`desktop/dist/*` bundles, `~/Applications` and `/Applications` — and skips the ones that aren't
+built, so it is safe to run from a plain checkout. The served HTML already goes out with
+`Cache-Control: no-store`, so a window reload is enough; no rebuild needed.
+
+**Verification**
+
+- `node scripts/sync-ui.mjs` — 6 copies updated, 2 skipped (not built), 1692 KB each
+- the installed app's copy now contains `secRenderList` and `--bg-2: #f7f2e5;`
