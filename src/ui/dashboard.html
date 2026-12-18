@@ -4187,6 +4187,16 @@
   .sec-more:hover { background: var(--surface-2); color: var(--text-2); }
   .sec-find-none { align-items: center; color: var(--text-3); font-size: 12px; }
   .sec-find-none .sec-find-tick { color: var(--green); font-size: 12px; width: 46px; text-align: center; }
+  /* Cyber Labs is a control surface, so its grid, tool row and output blocks
+     share one set of shapes instead of five inline variants. */
+  .cy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 6px; }
+  .cy-grid-tools { margin-top: 6px; }
+  .cy-mod { display: flex; align-items: center; gap: 6px; font-size: 11.5px; cursor: pointer;
+    padding: 5px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  .cy-mod:hover { background: var(--surface-2); }
+  .cy-mod input { accent-color: var(--accent); margin: 0; }
+  .sec-sub { font-family: var(--mono); font-size: 9px; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--text-3); margin: 14px 0 2px; }
   .sec-intro { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
   .sec-intro-t { font-size: 13.5px; font-weight: 600; color: var(--text); }
   .sec-intro-d { font-size: 11.5px; color: var(--text-3); margin-top: 3px; line-height: 1.5; max-width: 76ch; }
@@ -8663,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
             <div style="display:flex;gap:6px;margin-bottom:8px">
               <input class="inp mono" id="prWatchInput" placeholder="owner/repo#123 or GitHub PR URL..." style="flex:1" />
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <button class="btn primary" id="addPrWatchBtn">Watch PR</button>
             </div>
             <div id="prWatchList" style="display:flex;flex-direction:column;gap:5px;font-size:11.5px"></div>
@@ -8673,7 +8684,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <strong>Severity-Ranked Code Review</strong>
               <span id="gitReviewSummary" style="font-size:11.5px;color:var(--text-3)"></span>
             </div>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
             <div id="gitReviewList" style="display:flex;flex-direction:column;gap:6px"></div>
           </div>
 
@@ -8930,8 +8940,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card" style="padding:12px;margin-bottom:12px;display:flex;flex-direction:column;gap:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
                 <div>
-                  <div style="font-size:13px;font-weight:600">&#x1f9ec; Cyber Labs</div>
-                  <div style="font-size:11.5px;color:var(--text-3)">Target: IP, domain, URL, CIDR, email, or hash. Check modules and run for a full offensive/defensive security report.</div>
+                  <div class="sec-intro-t">Cyber Labs</div>
+                  <div class="sec-intro-d">Target: IP, domain, URL, CIDR, email, or hash. Check modules and run for a full offensive/defensive security report.</div>
                 </div>
                 <button type="button" class="btn" id="offensiveModeBtn" onclick="toggleOffensiveMode()"
                   title="Active/offensive operations (wireless attacks, exploit exec, cracking) are refused unless this is ON. Enable only with written authorization for the target."
@@ -8946,34 +8956,34 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
             <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-                <strong style="font-size:12px">Modules</strong>
+                <strong class="sec-intro-t">Modules</strong>
                 <div style="display:flex;gap:6px">
                   <button type="button" class="btn" style="font-size:10.5px;padding:2px 8px" onclick="cyberSelectAll(true)">All</button>
                   <button type="button" class="btn" style="font-size:10.5px;padding:2px 8px" onclick="cyberSelectAll(false)">None</button>
                 </div>
               </div>
-              <div id="cyberModuleGrid" style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px">
-                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="recon" checked /> Recon</label>
-                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="scan" checked /> Scan</label>
-                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="exploit" /> Exploit</label>
-                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="wifi" /> WiFi</label>
-                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="jailbreak" /> Jailbreak</label>
-                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="spam" /> Spam</label>
-                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="bruter" /> Bruter</label>
-                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="post" /> Post-Exploit</label>
-                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="report" /> Report</label>
-                <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" class="cyber-mod" value="encode" /> Encode</label>
+              <div id="cyberModuleGrid" class="cy-grid">
+                <label class="cy-mod"><input type="checkbox" class="cyber-mod" value="recon" checked /> Recon</label>
+                <label class="cy-mod"><input type="checkbox" class="cyber-mod" value="scan" checked /> Scan</label>
+                <label class="cy-mod"><input type="checkbox" class="cyber-mod" value="exploit" /> Exploit</label>
+                <label class="cy-mod"><input type="checkbox" class="cyber-mod" value="wifi" /> WiFi</label>
+                <label class="cy-mod"><input type="checkbox" class="cyber-mod" value="jailbreak" /> Jailbreak</label>
+                <label class="cy-mod"><input type="checkbox" class="cyber-mod" value="spam" /> Spam</label>
+                <label class="cy-mod"><input type="checkbox" class="cyber-mod" value="bruter" /> Bruter</label>
+                <label class="cy-mod"><input type="checkbox" class="cyber-mod" value="post" /> Post-Exploit</label>
+                <label class="cy-mod"><input type="checkbox" class="cyber-mod" value="report" /> Report</label>
+                <label class="cy-mod"><input type="checkbox" class="cyber-mod" value="encode" /> Encode</label>
               </div>
-              <div style="margin-top:10px;font-size:11px;color:var(--text-2)">Python-Assisted Tools:</div>
-              <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:4px">
-                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('exploitdb')">&#x1f6e1;&#xfe0f; ExploitDB</button>
-                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('webscan')">&#x1f310; Web Scanner</button>
-                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('msf')">&#x1f489; Metasploit</button>
-                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('hashcracker')">&#x1f511; Hash Crack</button>
-                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('nmap')">&#x1f4e1; Nmap</button>
-                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('dockersec')">&#x1f433; Docker Sec</button>
-                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('logparser')">&#x1f4dc; Log Parser</button>
-                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('jwt')">&#x1f3ab; JWT</button>
+              <div class="sec-sub">Python-assisted tools</div>
+              <div class="cy-grid cy-grid-tools">
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('exploitdb')">ExploitDB</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('webscan')">Web Scanner</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('msf')">Metasploit</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('hashcracker')">Hash Crack</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('nmap')">Nmap</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('dockersec')">Docker Sec</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('logparser')">Log Parser</button>
+                <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('jwt')">JWT</button>
               </div>
               <div id="cyberPythonPanel" style="margin-top:8px;display:none"></div>
               <pre id="cyberPythonOut" style="display:none;margin-top:6px;max-height:280px;overflow:auto;background:var(--bg-2,#111);padding:8px;border-radius:6px;font-size:10.5px;white-space:pre-wrap;word-break:break-word"></pre>
@@ -8982,8 +8992,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
                 <div>
-                  <strong style="font-size:12px">&#x1f9ea; Lab Ops — live stack control</strong>
-                  <div style="font-size:11px;color:var(--text-3)">Drives the real toolchain: docker compose stack, recon pipeline, local-model jailbreak loop, C2, Android farm, kill switch.</div>
+                  <strong class="sec-intro-t">Lab Ops — live stack control</strong>
+                  <div class="sec-intro-d">Drives the real toolchain: docker compose stack, recon pipeline, local-model jailbreak loop, C2, Android farm, kill switch.</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
                   <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsSnapshot()">Snapshot</button>
@@ -9018,8 +9028,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
                 <div>
-                  <strong style="font-size:12px">&#x1f4f6; Wireless Attack Suite</strong>
-                  <div style="font-size:11px;color:var(--text-3)">Real deauth, evil twin AP, monitor mode, and process control via airmon-ng / aireplay-ng / hostapd / dnsmasq. Requires root + compatible wireless hardware.</div>
+                  <strong class="sec-intro-t">Wireless Attack Suite</strong>
+                  <div class="sec-intro-d">Real deauth, evil twin AP, monitor mode, and process control via airmon-ng / aireplay-ng / hostapd / dnsmasq. Requires root + compatible wireless hardware.</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
                   <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="wirelessGetStatus()">&#x1f50d; Status</button>
@@ -9051,8 +9061,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
                 <div>
-                  <strong style="font-size:12px">&#x1f5a5; Environment Plane</strong>
-                  <div style="font-size:11px;color:var(--text-3)">Target local <em>or</em> a remote host over SSH — e.g. a gaming PC / RTX 4090 for GPU hashcrack, or a Linux box for the monitor-mode wireless suite. Each host's capability matrix is probed live.</div>
+                  <strong class="sec-intro-t">Environment Plane</strong>
+                  <div class="sec-intro-d">Target local <em>or</em> a remote host over SSH — e.g. a gaming PC / RTX 4090 for GPU hashcrack, or a Linux box for the monitor-mode wireless suite. Each host's capability matrix is probed live.</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
                   <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="envListQuick()" title="List configured environments without probing capabilities">&#x1f4cb; List</button>
@@ -9074,8 +9084,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
                 <div>
-                  <strong style="font-size:12px">&#x1f4f1; QA Farm — Appium UI test bundle</strong>
-                  <div style="font-size:11px;color:var(--text-3)">Generates a ready-to-run Appium + Selenium (uiautomator2) registration test for your OWN app-under-test, driven by JSON fixtures.</div>
+                  <strong class="sec-intro-t">QA Farm — Appium UI test bundle</strong>
+                  <div class="sec-intro-d">Generates a ready-to-run Appium + Selenium (uiautomator2) registration test for your OWN app-under-test, driven by JSON fixtures.</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
                   <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="qaFarmProbe()">Probe Env</button>
@@ -9098,8 +9108,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
                 <div>
-                  <strong style="font-size:12px">&#x1f5fa;&#xfe0f; Port Scanner — parallel TCP sweep</strong>
-                  <div style="font-size:11px;color:var(--text-3)">Concurrency-bounded connect-style sweep across one or more authorized targets. Reports open ports + well-known service hints. Connect-only: no payloads sent.</div>
+                  <strong class="sec-intro-t">Port Scanner — parallel TCP sweep</strong>
+                  <div class="sec-intro-d">Concurrency-bounded connect-style sweep across one or more authorized targets. Reports open ports + well-known service hints. Connect-only: no payloads sent.</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
                   <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="portScanLoadExample()">Example</button>
@@ -21901,6 +21911,7 @@ function updateCurrentModelBanner() {
     nameEl.textContent = titleBits.join(" · ");
     const stateTxt = localMatch.state === "server_down" ? "downloaded · server stopped" : localMatch.state;
     const metaBits = [
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
       "💻 " + (localMatch.sourceLabel || localMatch.source),
       stateTxt,
       localMatch.tok_s ? (localMatch.tok_s + " tok/s") : null,
@@ -21911,7 +21922,6 @@ function updateCurrentModelBanner() {
     privEl.textContent = "On-device · never leaves this machine";
   } else if (prov === "mock") {
     // "Mock (offline demo)" + "offline demo · no API calls" + a pill saying
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
     // "Offline demo · no network requests": one fact, three times.
     nameEl.textContent = "Mock";
     metaEl.textContent = "offline demo · no API calls";
@@ -25978,6 +25988,8 @@ window.loadSecAttackSurface = async () => {
           ? ri.configItems.map(it =>
               '<div class="lm-row">' +
                 '<div style="min-width:0;flex:1">' +
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
                   '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
                     '<span class="cap-badge ' + (it.severity === "high" ? "bad" : it.severity === "medium" ? "warn" : "info") + '">' + esc(it.severity.toUpperCase()) + '</span>' +
                     '<span class="cap-badge">' + esc(it.kind) + '</span>' +
@@ -25988,8 +26000,6 @@ window.loadSecAttackSurface = async () => {
                 '</div>' +
               '</div>'
             ).join("")
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
           : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No raw config misconfigurations flagged across scanned Docker, IaC, CI/CD, proxy, or env files.</div>';
       }
     }
@@ -27033,6 +27043,8 @@ document.querySelectorAll("#teamAddModes button").forEach(btn => {
   btn.onclick = () => {
     const mode = btn.dataset.amode;
     document.querySelectorAll("#teamAddModes button").forEach(b => b.classList.toggle("active", b === btn));
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
     document.getElementById("amode-github").style.display = mode === "github" ? "flex" : "none";
     document.getElementById("amode-manual").style.display = mode === "manual" ? "block" : "none";
     document.getElementById("amode-invite").style.display = mode === "invite" ? "flex" : "none";
@@ -27043,8 +27055,6 @@ function renderGitHubUserMatches(users, emptyText) {
   const box = document.getElementById("ghUserResults");
   if (!box) return;
   const existingGh = new Set((teamDataCache.members || []).map(m => (m.githubLogin || "").toLowerCase()).filter(Boolean));
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   if (!users || users.length === 0) {
     box.classList.remove("open");
     box.innerHTML = "";
@@ -27065,6 +27075,11 @@ function renderGitHubUserMatches(users, emptyText) {
         '<div style="min-width:0">' +
           '<div style="display:flex;align-items:center;gap:6px">' +
             '<span class="pv-title">' + esc(u.name || u.login) + '</span>' +
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
             '<span style="font-family:var(--mono);font-size:11px;color:var(--text-3)">@' + esc(u.login) + '</span>' +
           '</div>' +
           (u.bio ? '<div class="pv-host">' + esc(u.bio) + '</div>' : '') +
@@ -27075,11 +27090,6 @@ function renderGitHubUserMatches(users, emptyText) {
   }).join("");
 }
 
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
 window.addGitHubTeammate = async (user, btn) => {
   const role = document.getElementById("ghAddRoleSel")?.value || "member";
   if (btn) { btn.disabled = true; btn.textContent = "Adding..."; }
@@ -30935,6 +30945,7 @@ window.bbCalcStats = async () => {
   resultDiv.textContent = "Calculating…";
   try {
     const r = await fetch("/api/cyber/lab/bugbounty/stats", {
+
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ findings }),
     });
@@ -30945,7 +30956,6 @@ window.bbCalcStats = async () => {
     resultDiv.innerHTML =
       '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:4px">' +
       '<div class="card" style="padding:6px;text-align:center"><span style="font-size:10px;color:var(--text-3)">Critical</span><br><strong style="color:var(--red)">' + (sev.critical || 0) + '</strong></div>' +
-
       '<div class="card" style="padding:6px;text-align:center"><span style="font-size:10px;color:var(--text-3)">High</span><br><strong style="color:var(--amber)">' + (sev.high || 0) + '</strong></div>' +
       '<div class="card" style="padding:6px;text-align:center"><span style="font-size:10px;color:var(--text-3)">Medium</span><br><strong>' + (sev.medium || 0) + '</strong></div>' +
       '<div class="card" style="padding:6px;text-align:center"><span style="font-size:10px;color:var(--text-3)">Low</span><br><strong>' + (sev.low || 0) + '</strong></div>' +

@@ -2173,3 +2173,29 @@ check covers it at all.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed, 0 failed
 - shots: `docs/ui-shots/sec-scan-empty.png`, `sec-scan-report.png`, `sec-scan-coverage.png`
+
+## §81 Cyber Security — Cyber Labs loses the emoji and the loose grid
+
+Cyber Labs is the densest pane in the app: six cards, each with its own title markup
+(`<strong style="font-size:12px">`, `<div style="font-size:13px;font-weight:600">`), its own
+description style, and an emoji in front — 🧬 🧪 📶 🖥 👥 — plus nine emoji on the Python tool
+buttons. At 11px in this font stack several of those render as boxes, and the grid of module
+names was five bare `label`s with a checkbox each, so the pane read as a form dump rather than a
+control surface.
+
+- Decorative emoji removed from every heading and button in the pane. The two `⚠` glyphs on
+  Kill Switch / Kill All stay: those are warnings, not decoration.
+- One title/description voice for all six cards (`sec-intro-t` / `sec-intro-d`), and
+  "Python-Assisted Tools:" became the same mono small-caps sub-label used elsewhere.
+- Modules and Python tools sit on a real grid of chips (`.cy-mod`: hairline, 8px radius, hover)
+  that reflows at `minmax(132px, 1fr)` instead of forcing five equal columns.
+- Two output `<pre>` blocks were painted with `var(--bg-2, #111)` — a token that exists in
+  neither theme, so the Python output fell back to near-black in the light theme. Both are
+  `--surface-2` with a hairline now.
+- The wireless client / deauth-count inputs were too narrow to show their own placeholders; they
+  got the width and a `title` explaining what leaving them empty does.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- shot: `docs/ui-shots/sec-cyber-labs.png`
