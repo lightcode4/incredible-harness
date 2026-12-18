@@ -4026,6 +4026,26 @@
     border: 1px solid var(--border); border-radius: 8px; background: var(--bg);
   }
   .mc-check input { accent-color: var(--accent); margin: 0; }
+  /* Git: a change list and a commit log, not two walls of text. */
+  /* A clipped row should say "there is more", not "this is broken" — so both
+     scroll boxes fade their last 14px instead of ending on a severed line. */
+  .git-changes { display: flex; flex-direction: column; max-height: 154px; overflow: auto; margin-bottom: 8px;
+    border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent); }
+  .git-change { display: flex; align-items: center; gap: 8px; padding: 3px 9px; min-width: 0; }
+  .git-change + .git-change { border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+  .git-st { flex-shrink: 0; width: 12px; font-family: var(--mono); font-size: 10.5px; font-weight: 700; text-align: center; }
+  .git-st.is-mod { color: var(--amber); }
+  .git-st.is-staged { color: var(--green); }
+  .git-st.is-new { color: var(--text-3); }
+  .git-path { font-family: var(--mono); font-size: 11px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .git-clean { padding: 10px 9px; font-size: 11.5px; color: var(--text-3); }
+  .git-log { display: flex; flex-direction: column; max-height: 214px; overflow: auto;
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); }
+  .git-commit { display: flex; align-items: baseline; gap: 9px; padding: 5px 2px; }
+  .git-commit + .git-commit { border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+  .git-hash { flex-shrink: 0; font-family: var(--mono); font-size: 10.5px; color: var(--accent); letter-spacing: .02em; }
+  .git-subject { min-width: 0; font-size: 11.5px; color: var(--text-2); line-height: 1.4; }
   .mc-launch { display: flex; gap: 8px; margin-bottom: 16px; }
   .mc-launch .inp { flex: 1 1 auto; min-width: 0; padding: 7px 10px; font-size: 12.5px; }
   .mc-launch .btn { flex-shrink: 0; }
@@ -8579,13 +8599,12 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>AI Commit</strong><button class="btn" id="genCommitBtn">Generate</button></div>
               <div style="display:flex;gap:6px;margin-bottom:8px"><input class="inp mono" id="commitMsg" placeholder="feat: ..." style="flex:1" /><button class="btn primary" id="commitBtn">Commit</button></div>
               <div id="commitStatus" style="font-size:12px;color:var(--text-2);margin-bottom:8px"></div>
-              <pre class="diff-box" id="gitChanges" style="max-height:110px;margin-bottom:8px"></pre>
-              <div id="gitLog" style="font-family:var(--mono);font-size:11.5px;display:flex;flex-direction:column;gap:4px"></div>
+              <div class="git-changes" id="gitChanges"></div>
+              <div class="git-log" id="gitLog"></div>
             </div>
             <div class="card" style="display:flex;flex-direction:column">
               <div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>Terminal</strong><div style="display:flex;gap:4px"><button class="btn" style="padding:2px 7px;font-size:11px" onclick="runCmd('bun run tests/run.ts')">Tests</button><button class="btn" style="padding:2px 7px;font-size:11px" onclick="runCmd('bun run demo')">Demo</button></div></div>
               <div style="display:flex;gap:6px;margin-bottom:6px"><input class="inp mono" id="termInput" placeholder="command..." style="flex:1" /><button class="btn primary" id="termRunBtn">Run</button></div>
-              <div id="termMeta" style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-bottom:6px">Ready</div>
               <pre class="diff-box" id="termOut" style="flex:1;margin:0;color:var(--text-3)">Ready — output appears here.</pre>
             </div>
           </div>
@@ -8599,7 +8618,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
               <div style="display:flex;gap:6px;margin-bottom:8px">
                 <input class="inp mono" id="newBranchName" placeholder="feat/new-branch" style="flex:1" />
-                <button class="btn primary" id="createBranchBtn">Create Branch</button>
+                <button class="btn" id="createBranchBtn">Create Branch</button>
               </div>
               <div style="display:flex;gap:6px">
                 <input class="inp" id="prTitleInput" placeholder="Pull request title..." style="flex:1" />
@@ -21892,6 +21911,7 @@ function renderLocalModelCard(m, prefix, idx) {
   const cfgId = prefix + "Cfg_" + idx;
   const cfg = m.settings || {};
 
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
   const verMark = m.toolsVerified ? " (verified)" : "";
   const toolBadge = m.tools === "yes"
     ? '<span class="cap-badge ok" title="Supports native tool/function calling for Agent mode' + verMark + '">tools ✓' + (m.toolsVerified ? '★' : '') + '</span>'
@@ -21911,7 +21931,6 @@ function renderLocalModelCard(m, prefix, idx) {
     : '';
   const ramBadge = m.exceedsRam
     ? '<span class="cap-badge bad" title="' + esc(m.ramWarning || "May exceed machine RAM") + '">⚠ Exceeds RAM (' + esc(fmtB(m.ramEstimateBytes)) + ')</span>'
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
     : '';
 
   const stateChip = m.state === "loaded" || m.state === "running"
@@ -23223,11 +23242,18 @@ async function loadGit() {
   const st = d.status;
   document.getElementById("gitBranch").textContent = st.isRepo ? st.branch : "no git";
   const changesEl = document.getElementById("gitChanges");
-  const touched = [...st.staged.map(f => "S " + f), ...st.modified.map(f => "M " + f), ...st.untracked.map(f => "? " + f)];
-  changesEl.textContent = touched.join("\n") || "Clean";
-  changesEl.classList.toggle("is-empty", touched.length === 0);
-  changesEl.style.maxHeight = touched.length ? "110px" : "52px";
-  document.getElementById("gitLog").innerHTML = (st.recentCommits || []).map(c => '<div><span style="color:var(--accent)">' + esc(c.hash) + '</span> ' + esc(c.subject) + '</div>').join("");
+  const touched = [
+    ...st.staged.map(f => ["S", f]),
+    ...st.modified.map(f => ["M", f]),
+    ...st.untracked.map(f => ["?", f]),
+  ];
+  changesEl.innerHTML = touched.length
+    ? touched.map(([k, f]) =>
+        '<div class="git-change"><span class="git-st is-' + (k === "M" ? "mod" : k === "S" ? "staged" : "new") + '">' + k + '</span>' +
+        '<span class="git-path" title="' + esc(f) + '">' + esc(f) + '</span></div>').join("")
+    : '<div class="git-clean">Nothing changed in this workspace.</div>';
+  document.getElementById("gitLog").innerHTML = (st.recentCommits || []).map(c =>
+    '<div class="git-commit"><span class="git-hash">' + esc(c.hash) + '</span><span class="git-subject">' + esc(c.subject) + '</span></div>').join("");
   const diffEl = document.getElementById("gitDiff");
   diffEl.innerHTML = d.diff ? formatDiffHtml(d.diff.slice(0, 12000)) : "No diff.";
   diffEl.classList.toggle("is-empty", !d.diff);
@@ -30919,6 +30945,7 @@ window.bhRunTriageGate = async () => {
     q5NotKnownOrIntended: Boolean(document.getElementById("bhQ5")?.checked),
     q6ConcreteImpactProven: Boolean(document.getElementById("bhQ6")?.checked),
     q7NotNeverSubmitOrChained: Boolean(document.getElementById("bhQ7")?.checked),
+
   };
   const d = await fetch("/api/bughunter/triage", {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -30945,7 +30972,6 @@ window.closePlanCanvas = closePlanCanvas;
 function pcRenderActivePlan() {
   const docEl = document.getElementById("pcDocBlocks");
   const sideEl = document.getElementById("pcSideList");
-
   const statusEl = document.getElementById("pcStatusTag");
   const cntEl = document.getElementById("pcAnnCount");
   const reqBtn = document.getElementById("pcReqChangesBtn");

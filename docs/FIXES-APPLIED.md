@@ -1716,3 +1716,30 @@ i.e. the two things the row exists to tell you.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - shots: `docs/ui-shots/team-add.png`, `docs/ui-shots/runtime-names.png`
 - staged blob still free of the user's RAM-meter work (`grep -c ram-meter` = 0)
+
+## §66 — Git: a change list and a commit log instead of two walls of monospace
+
+The AI Commit card printed working-tree changes into a `diff-box`: an ink-black rectangle
+holding `M src/agent/index.ts` lines where the status letter and the path had the same
+weight and the same colour. Below it, `git log` was a bare stack of `hash subject`
+strings with 4px between them — no rules, no hierarchy, nothing telling you where one
+commit ended and the next began. Two different things (state and history) sharing one
+undifferentiated grey.
+
+- **Changes** are now a recessed `--surface-2` panel with a hairline frame; each row is
+  `status · path`, the letter small, mono and coloured by meaning — `M` amber, `S` green,
+  `?` quiet — the path in 11px mono with a tooltip on overflow, hairline between rows.
+- **Commits** are records: hash in accent mono, subject in `--text-2` at 11.5px on its own
+  wrapping line, hairline between entries, capped with a fade so a clipped row reads as
+  "scroll for more" rather than as a severed line.
+- The `Ready` label that sat above the terminal *and* the `Ready — output appears here.`
+  placeholder inside it is now only the placeholder.
+
+Also demoted `Create Branch` to a default button. The Branches & PR card had three
+equivocal actions stacked — `Switch`, a filled `Create Branch`, a filled accent `Open PR`
+— so the outcome action is the only one that stays loud.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- shot: `docs/ui-shots/git-shell.png`
