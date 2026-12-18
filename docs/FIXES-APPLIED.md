@@ -2432,3 +2432,29 @@ tokens without needing per-pane overrides, and the dashed empty panels stay read
 
 - `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
 - `docs/ui-shots/glass-dark-evals.png`, `glass-dark-library.png`, `glass-dark-scanners.png`
+
+## §92 The security tab strip, measured rather than guessed
+
+Thirteen tabs, one row, and at 1440 the row was 1132px wide in a 1018px box — so `Bug Bounty` was
+half-cut at the edge and the fade was supposed to explain why. It didn't; a label sliced mid-word
+reads as a layout bug every time.
+
+Instead of wrapping the strip (the audit contract is one-row scroll) or shrinking the font, four
+labels were saying more than the pane needed:
+
+| was | now | pane |
+| --- | --- | --- |
+| Audit & Findings (98px) | Findings (60px) | `.sec-pane[data-stab=audit]` |
+| SCA & Licenses (97px) | SCA (41px) | dependency / licence report |
+| Surface & STRIDE (110px) | STRIDE (58px) | attack surface |
+| Permission Log (94px) | Permissions (78px) | the permission audit |
+
+970px into 970px at 1440 — the whole strip fits, the fade switches itself off, nothing is clipped.
+Each button keeps its full name in `title`, and `data-stab` never moved, so every `#secTabs
+button[data-stab=…]` caller (the cross-view jump buttons, the audit report links, the probe scripts)
+still resolves. Below ~1400 it overflows again and `.seg-more` brings the fade back on its own.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
+- `docs/ui-shots/glass-security-tabs-dark.png`
