@@ -2347,3 +2347,23 @@ therefore looked cut out of the new field.
 - `tests/run.ts` — 307 passed / 0 failed (128s)
 - Screenshots: `docs/ui-shots/glass-settings.png`, `glass-settings-dark.png`, `glass-evals.png`,
   `glass-security.png`, `glass-skills.png`
+
+## §88 The transcript and the drawer
+
+Two surfaces the glass pass had not touched, both caught in one screenshot: the chat column and
+the drawer open beside it.
+
+- **Your own message** was still a solid `--composer` slab. On the light field it read as a hole
+  punched in the page, and it was the brightest object on screen when the conversation was empty.
+  It is 74% composer over a 14px blur with the glass hairline now; the tail radius is unchanged.
+- **Every drawer pane opened with a white band.** `.dpane-head` and `.dpane-form` each painted
+  `background: var(--surface)` inside a drawer that is already a surface — seven panes, seven
+  white strips. Both are transparent, hairline kept.
+- **A scrolled line was cut dead** against the tab strip, mid-glyph, with no transition. The
+  transcript now fades over its first 10px, so the thread reads as continuing under the chrome
+  instead of being guillotined by it.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
+- `docs/ui-shots/glass-chat-drawer.png`

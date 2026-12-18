@@ -782,6 +782,10 @@
     overflow-y: auto;
     overflow-x: hidden;
     padding: 20px 0 22px;
+    /* A scrolled line used to be cut dead against the tab strip; fade the first
+       10px so the transcript reads as continuing under the chrome. */
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 10px);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 10px);
     display: flex;
     flex-direction: column;
   }
@@ -3217,8 +3221,12 @@
   .turn-time { font-family: var(--mono); font-size: 10px; letter-spacing: .02em; color: var(--text-3); opacity: .75; margin-top: -1px; }
   .turn.user .prose {
     max-width: min(82%, 62ch);
-    background: var(--composer);
-    border: 1px solid var(--border);
+    /* Was the last solid white slab in the transcript; on the glass field it
+       read as a hole punched in the page. */
+    background: color-mix(in srgb, var(--composer) 74%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    backdrop-filter: blur(14px) saturate(150%);
+    border: 1px solid var(--glass-edge, var(--border));
     padding: 10px 15px;
     border-radius: 15px 15px 4px 15px;
     font-size: 14px;
@@ -4141,7 +4149,10 @@
   .pd-stats { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); letter-spacing: -0.005em; }
   .dpane-head {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    padding: 9px 12px; border-bottom: 1px solid var(--border); background: var(--surface);
+    padding: 9px 12px; border-bottom: 1px solid var(--border);
+    /* Header bands inside the drawer painted their own --surface, so every pane
+       opened with a white strip laid over the glass. The drawer is the surface. */
+    background: transparent;
     flex-shrink: 0;
   }
   .dpane-title { font-size: 12.5px; font-weight: 600; color: var(--text); letter-spacing: -0.005em; }
@@ -8662,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   </select>
                 </div>
               </div>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <div class="form-row">
                 <label class="field">
                   <span>Workspace</span>
@@ -8673,7 +8685,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <span>Git worktree</span>
                 </label>
               </div>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <div class="mc-actions">
                 <button type="button" class="btn" id="mcSquadBtn" title="Launch Architect, Backend & QA agents simultaneously in parallel">Launch 3-Agent Squad</button>
                 <button type="button" class="btn primary" id="mcLaunchBtn">+ Launch Async Agent</button>
@@ -25977,6 +25988,8 @@ window.saveSecScopeHosts = async () => {
     st2.style.color = "var(--green)";
     st2.textContent = msg;
   }
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
 };
 
 window.replaySecLabPoc = async (url, outId) => {
@@ -25988,8 +26001,6 @@ window.replaySecLabPoc = async (url, outId) => {
     body: JSON.stringify({ url, method: "GET" }),
   }).then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
   if (out) {
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
     if (r.ok) {
       out.style.color = "var(--green)";
       out.textContent = "HTTP " + r.status + " (" + r.latencyMs + "ms) · CORS=" + (r.headers?.["access-control-allow-origin"] || "none") + " · CSP=" + (r.headers?.["content-security-policy"] ? "set" : "none");
@@ -27032,6 +27043,8 @@ async function populateSecModelSelect(selectPath) {
   const mainProv = document.getElementById("provider")?.value || "mock";
   const mainMod = document.getElementById("modelInput")?.value || "";
   const activeVal = JSON.stringify({ provider: mainProv, model: mainProv === "gguf" ? "" : mainMod, modelPath: mainProv === "gguf" ? mainMod : "", promptTools: mainProv === "gguf" });
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   if (!seen.has(activeVal)) {
     seen.add(activeVal);
     opts.push({ v: activeVal, label: "Current active model (" + (mainMod || mainProv) + ")" });
@@ -27043,8 +27056,6 @@ async function populateSecModelSelect(selectPath) {
       seen.add(val);
       opts.push({ v: val, label: (m.isLocal ? "[Local] " : "[" + m.providerName + "] ") + m.modelId });
     }
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   }
   sel.innerHTML = opts.slice(0, 80).map(o => '<option value="' + esc(o.v) + '">' + esc(o.label) + '</option>').join("");
   if (selectPath) {
@@ -27064,6 +27075,11 @@ async function sendSecChat() {
   inp.value = "";
   btn.disabled = true;
   if (secChatHistory.length === 0) log.innerHTML = "";
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
   secChatHistory.push({ role: "user", content: prompt });
   const uEl = document.createElement("div");
   uEl.className = "turn user";
@@ -27075,11 +27091,6 @@ async function sendSecChat() {
   const pEl = document.createElement("div");
   pEl.className = "prose";
   aEl.appendChild(pEl);
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
   log.appendChild(aEl);
   log.scrollTop = log.scrollHeight;
 
@@ -30934,6 +30945,7 @@ window.bbRemoveFinding = (idx) => {
 
 /** Render all findings from __bbFindings state */
 window.bbRenderFindings = () => {
+
   const container = document.getElementById("bbFindingsList");
   if (!container) return;
   container.innerHTML = "";
@@ -30945,7 +30957,6 @@ window.bbRenderFindings = () => {
   for (let i = 0; i < window.__bbFindings.length; i++) {
     const f = window.__bbFindings[i];
     const card = document.createElement("div");
-
     card.className = "card";
     card.style.cssText = "padding:10px;margin-bottom:6px;font-size:11px";
     const sevColor = f.severity === "critical" ? "var(--red)" : f.severity === "high" ? "var(--amber)" : "var(--text)";
