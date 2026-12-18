@@ -4171,6 +4171,38 @@
     letter-spacing: -0.012em;
   }
   .page-head p { margin: 4px 0 0; font-size: 13px; color: var(--text-2); }
+  .sec-find { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; }
+  .sec-find + .sec-find { border-top: 1px solid var(--border); }
+  /* Fixed badge column so every file path starts on the same x, whatever the
+     severity word is. */
+  .sec-find .cap-badge { margin-top: 1px; flex: none; width: 64px; padding: 2px 0; text-align: center; }
+  .sec-find:hover { background: var(--surface-2); }
+  .sec-find-main { min-width: 0; flex: 1; }
+  .sec-find-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .sec-find-where { font-family: var(--mono); font-size: 11.5px; color: var(--text); overflow-wrap: anywhere; }
+  .sec-find-meta { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
+  .sec-find-msg { font-size: 11.5px; color: var(--text-2); margin-top: 3px; line-height: 1.45; }
+  .sec-find-note { font-style: normal; color: var(--amber); }
+  .sec-more { display: block; width: 100%; padding: 9px 14px; background: none; border: 0; border-top: 1px solid var(--border); font-family: var(--mono); font-size: 10.5px; letter-spacing: .04em; color: var(--text-3); cursor: pointer; text-align: left; }
+  .sec-more:hover { background: var(--surface-2); color: var(--text-2); }
+  .sec-find-none { align-items: center; color: var(--text-3); font-size: 12px; }
+  .sec-find-none .sec-find-tick { color: var(--green); font-size: 12px; width: 46px; text-align: center; }
+  .sec-intro { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+  .sec-intro-t { font-size: 13.5px; font-weight: 600; color: var(--text); }
+  .sec-intro-d { font-size: 11.5px; color: var(--text-3); margin-top: 3px; line-height: 1.5; max-width: 76ch; }
+  /* Scan totals are numbers, so they get the mono axis the rest of the dashboard
+     uses: small caps label above, tabular figure below. */
+  .sec-stats { display: flex; gap: 28px; flex-wrap: wrap; padding: 0 2px 2px; margin-bottom: 4px; }
+  .sec-k { font-family: var(--mono); font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
+  .sec-v { font-family: var(--mono); font-size: 17px; font-variant-numeric: tabular-nums; color: var(--text); margin-top: 3px; }
+  .sec-v.ok { color: var(--green); }
+  .sec-v.bad { color: var(--amber); }
+  .sec-lbl-c { text-transform: none; letter-spacing: .01em; font-family: var(--mono); font-size: 10px; letter-spacing: .02em; color: var(--text-3); font-weight: 400; margin-left: 4px; }
+  .sec-lbl-m { font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 10.5px; color: var(--text-3); opacity: .8; }
+  .sec-raw { margin-bottom: 14px; }
+  .sec-raw summary { font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); cursor: pointer; padding: 4px 0; }
+  .sec-raw summary:hover { color: var(--text-2); }
+  .sec-raw pre { margin-top: 8px; }
   .sec-lbl { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); margin: 22px 0 10px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
   /* A card is a surface step with a hairline, not a box. The border is mixed
@@ -8641,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <strong>Severity-Ranked Code Review</strong>
               <span id="gitReviewSummary" style="font-size:11.5px;color:var(--text-3)"></span>
             </div>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
             <div id="gitReviewList" style="display:flex;flex-direction:column;gap:6px"></div>
           </div>
 
@@ -8673,7 +8706,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="field is-act">
               <button class="btn primary" id="addAutoBtn">Add</button>
             </div>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
           </div>
           <p class="form-note">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
           <div class="grid" id="autoGrid"></div>
@@ -8857,34 +8889,37 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
           <!-- Sub-pane 1D-1: Security Scan — REST endpoint + Security panel wiring -->
           <div id="spane-security-scan" style="display:none">
-            <div class="card" style="padding:12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div class="card sec-intro">
               <div>
-                <div style="font-size:13px;font-weight:600">🔍 Security Scan — REST Endpoint + Panel Wiring</div>
-                <div style="font-size:11.5px;color:var(--text-3)">Run the full security scan via REST API and wire results into the Security panel. Includes SAST, secret scanning, dependency hygiene, LLM guardrails, and OWASP checklist.</div>
+                <div class="sec-intro-t">Security scan</div>
+                <div class="sec-intro-d">One pass over this workspace: SAST rules, secret scanning, dependency hygiene, LLM guardrails and the OWASP checklist.</div>
               </div>
               <button type="button" class="btn primary" id="runSecScanBtn" onclick="loadSecScan()">Run Full Security Scan</button>
             </div>
 
-            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin-bottom:14px">
-              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Scan Status</div><div id="secScanStatus" style="font-size:20px;font-weight:700;color:var(--accent);margin-top:2px">Ready</div></div>
-              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Duration</div><div id="secScanDuration" style="font-size:20px;font-weight:700;color:var(--text-2);margin-top:2px">—</div></div>
-              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Total Findings</div><div id="secScanTotal" style="font-size:20px;font-weight:700;color:var(--text-2);margin-top:2px">0</div></div>
+            <div id="secScanEmpty"></div>
+
+            <div class="sec-stats" id="secScanStats" style="display:none">
+              <div><div class="sec-k">Scan status</div><div class="sec-v" id="secScanStatus">Ready</div></div>
+              <div><div class="sec-k">Duration</div><div class="sec-v" id="secScanDuration">—</div></div>
+              <div><div class="sec-k">Findings</div><div class="sec-v" id="secScanTotal">0</div></div>
             </div>
 
-            <div class="sec-lbl">SAST Findings (CWE / OWASP / Rule / File / Severity)</div>
-            <div class="pv-list" id="secScanSastList" style="margin-bottom:14px"></div>
+            <div id="secScanResults" style="display:none">
+              <div class="sec-lbl">SAST findings <span class="sec-lbl-c" id="secScanSastCount"></span></div>
+              <div class="pv-list" id="secScanSastList" style="margin-bottom:14px"></div>
 
-            <div class="sec-lbl">Secret Scan Results</div>
-            <div class="pv-list" id="secScanSecretsList" style="margin-bottom:14px"></div>
+              <div class="sec-lbl">Secrets <span class="sec-lbl-c" id="secScanSecretsCount"></span></div>
+              <div class="pv-list" id="secScanSecretsList" style="margin-bottom:14px"></div>
 
-            <div class="sec-lbl">Dependency Hygiene (SCA / Licenses)</div>
-            <div class="pv-list" id="secScanScaList" style="margin-bottom:14px"></div>
+              <div class="sec-lbl">Dependency hygiene <span class="sec-lbl-c" id="secScanScaCount"></span></div>
+              <div class="pv-list" id="secScanScaList" style="margin-bottom:14px"></div>
 
-            <div class="sec-lbl">LLM Guardrails Suite Results</div>
-            <div class="pv-list" id="secScanLlmList" style="margin-bottom:14px"></div>
+              <div class="sec-lbl">LLM guardrails <span class="sec-lbl-c" id="secScanLlmCount"></span></div>
+              <div class="pv-list" id="secScanLlmList" style="margin-bottom:14px"></div>
 
-            <div class="sec-lbl">OWASP Checklist Coverage</div>
-            <div class="pv-list" id="secScanOwaspList" style="margin-bottom:14px"></div>
+              <div class="sec-lbl">OWASP checklist <span class="sec-lbl-c" id="secScanOwaspCount"></span></div>
+              <div class="pv-list" id="secScanOwaspList" style="margin-bottom:14px"></div>
 
             <div class="sec-lbl">Raw JSON Output (for API consumers)</div>
             <pre class="diff-box" id="secScanRawJson" style="margin-bottom:14px;max-height:300px;overflow:auto;white-space:pre-wrap;font-size:11px"></pre>
@@ -21876,6 +21911,7 @@ function updateCurrentModelBanner() {
     privEl.textContent = "On-device · never leaves this machine";
   } else if (prov === "mock") {
     // "Mock (offline demo)" + "offline demo · no API calls" + a pill saying
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
     // "Offline demo · no network requests": one fact, three times.
     nameEl.textContent = "Mock";
     metaEl.textContent = "offline demo · no API calls";
@@ -21911,7 +21947,6 @@ function updateChatOnlyGuardrail() {
   }
 }
 window.updateChatOnlyGuardrail = updateChatOnlyGuardrail;
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
 
 window.enablePromptToolsFallback = () => {
   const chk = document.getElementById("promptTools");
@@ -25953,6 +25988,8 @@ window.loadSecAttackSurface = async () => {
                 '</div>' +
               '</div>'
             ).join("")
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
           : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No raw config misconfigurations flagged across scanned Docker, IaC, CI/CD, proxy, or env files.</div>';
       }
     }
@@ -25976,6 +26013,64 @@ window.loadSecAttackSurface = async () => {
   }
 };
 
+/* Before the first run this pane was five uppercase headings over five empty
+   lists and an empty black <pre>. One panel says it instead. */
+document.addEventListener("DOMContentLoaded", () => {
+  const el = document.getElementById("secScanEmpty");
+  if (el) el.innerHTML = emptyPanel("No scan on this workspace yet",
+    "Run Full Security Scan to check SAST rules, committed secrets, dependency ranges, LLM guardrails and the OWASP checklist.", EP_FLASK);
+});
+/* Milliseconds are not a status line: 168ms, 1.4s, 2m 6s. */
+function fmtDurMs(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return "—";
+  if (ms < 1000) return ms + "ms";
+  return fmtDur(ms);
+}
+
+/* A finding used to be four equal outlined chips (severity, CWE, OWASP, rule)
+   over a two-line body, so 51 findings read as 204 boxes of the same weight.
+   Severity keeps the only chip; the taxonomy becomes one quiet mono line. */
+function secFindingRow(sev, where, meta, msg, tagOverride) {
+  const cls = sev === "high" ? "bad" : sev === "medium" || sev === "review" ? "warn" : sev === "pass" ? "ok" : "info";
+  const tag = tagOverride || (sev === "review" ? "REVIEW" : (sev || "info").toUpperCase());
+  return '<div class="sec-find">' +
+    '<span class="cap-badge ' + cls + '">' + esc(tag) + '</span>' +
+    '<div class="sec-find-main">' +
+      '<div class="sec-find-head">' +
+        '<span class="sec-find-where">' + esc(where || "") + '</span>' +
+        '<span class="sec-find-meta">' + meta.filter(Boolean).map(esc).join(" · ") + '</span>' +
+      '</div>' +
+      (msg ? '<div class="sec-find-msg">' + msg + '</div>' : "") +
+    '</div>' +
+  '</div>';
+}
+const SEC_SEV_ORDER = { high: 0, medium: 1, low: 2, info: 3 };
+const secBySeverity = (a, b) => (SEC_SEV_ORDER[String(a.severity || "info")] ?? 9) - (SEC_SEV_ORDER[String(b.severity || "info")] ?? 9);
+function secCount(id, text) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = text ? "· " + text : "";
+}
+/* A 44-row column is a wall, not a report: show the eight worst, offer the rest. */
+function secRenderList(el, rows, emptyText, noun) {
+  if (!el) return;
+  if (!rows.length) { el.innerHTML = secNoFindings(emptyText); return; }
+  const CAP = 8;
+  const paint = (n) => {
+    el.innerHTML = rows.slice(0, n).join("");
+    if (rows.length > n) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "sec-more";
+      b.textContent = "Show all " + rows.length + " " + noun;
+      b.onclick = () => paint(rows.length);
+      el.appendChild(b);
+    }
+  };
+  paint(CAP);
+}
+function secNoFindings(text) {
+  return '<div class="sec-find sec-find-none"><span class="sec-find-tick">✓</span><div class="sec-find-main">' + text + '</div></div>';
+}
 window.loadSecScan = async () => {
   const btn = document.getElementById("runSecScanBtn");
   if (btn) { btn.disabled = true; btn.textContent = "Scanning…"; }
@@ -25988,109 +26083,76 @@ window.loadSecScan = async () => {
     if (statusEl) statusEl.textContent = "Running…";
     const d = await fetch("/api/security/scan").then(r => r.json());
     const dur = Date.now() - start;
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
     const findings = d.findings || [];
+    const emptyEl = document.getElementById("secScanEmpty");
+    const statsEl = document.getElementById("secScanStats");
+    const resEl = document.getElementById("secScanResults");
+    const rawWrap = document.getElementById("secScanRawWrap");
+    if (emptyEl) emptyEl.style.display = "none";
+    if (statsEl) statsEl.style.display = "flex";
+    if (resEl) resEl.style.display = "block";
+    if (statusEl) {
+      const high = findings.filter(f => f.severity === "high").length;
+      statusEl.textContent = d.ok ? (high ? "Attention" : "Clean") : "Failed";
+      statusEl.className = "sec-v " + (!d.ok ? "bad" : high ? "bad" : "ok");
+    }
+    if (durationEl) durationEl.textContent = fmtDurMs(dur);
     if (totalEl) totalEl.textContent = String(findings.length);
     if (rawJsonEl) rawJsonEl.textContent = JSON.stringify(d, null, 2);
 
     // SAST Findings
     const sastEl = document.getElementById("secScanSastList");
     if (sastEl) {
-      const sast = findings.filter(f => f.type === "sast");
-      sastEl.innerHTML = sast.length
-        ? sast.map(f =>
-            '<div class="lm-row">' +
-              '<div style="min-width:0;flex:1">' +
-                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-                  '<span class="cap-badge ' + (f.severity === "high" ? "bad" : f.severity === "medium" ? "warn" : "info") + '">' + f.severity.toUpperCase() + '</span>' +
-                  '<span class="cap-badge">' + esc(f.cwe || "CWE") + '</span>' +
-                  '<span class="cap-badge">' + esc(f.owasp || "OWASP") + '</span>' +
-                  '<span class="cap-badge">' + esc(f.rule || "rule") + '</span>' +
-                  '<strong style="font-family:var(--mono);font-size:11.5px">' + esc(f.file || "") + ':' + (f.line || "") + '</strong>' +
-                '</div>' +
-                '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(f.message || "") + '</div>' +
-              '</div>' +
-            '</div>'
-          ).join("")
-        : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No SAST findings.</div>';
+      const sast = findings.filter(f => f.type === "sast").sort(secBySeverity);
+      secCount("secScanSastCount", String(sast.length));
+      secRenderList(sastEl, sast.map(f => secFindingRow(f.severity, (f.file || "") + ":" + (f.line || ""),
+        [f.cwe || "CWE", f.owasp || "OWASP", f.rule || "rule"], esc(f.message || ""))),
+        "No SAST findings in this workspace.", "findings");
     }
 
     // Secret Scan Results
     const secEl = document.getElementById("secScanSecretsList");
     if (secEl) {
-      const secrets = findings.filter(f => f.type === "secret");
-      secEl.innerHTML = secrets.length
-        ? secrets.map(f =>
-            '<div class="lm-row">' +
-              '<div style="min-width:0;flex:1">' +
-                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-                  '<span class="cap-badge bad">SECRET</span>' +
-                  '<strong style="font-family:var(--mono);font-size:11.5px">' + esc(f.file || "") + ':' + (f.line || "") + '</strong>' +
-                '</div>' +
-                '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(f.message || "") + ' — <em>Rotate immediately</em></div>' +
-              '</div>' +
-            '</div>'
-          ).join("")
-        : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No secrets detected.</div>';
+      const secrets = findings.filter(f => f.type === "secret").sort(secBySeverity);
+      secCount("secScanSecretsCount", String(secrets.length));
+      secRenderList(secEl, secrets.map(f => secFindingRow("high", (f.file || "") + ":" + (f.line || ""),
+        [f.rule || "secret"], esc(f.message || "") + ' <span class="sec-find-note">rotate it</span>')),
+        "No committed secrets found.", "secrets");
     }
 
     // SCA / Dependency Hygiene
     const scaEl = document.getElementById("secScanScaList");
     if (scaEl) {
-      const sca = findings.filter(f => f.type === "sca");
-      scaEl.innerHTML = sca.length
-        ? sca.map(f =>
-            '<div class="lm-row">' +
-              '<div style="min-width:0;flex:1">' +
-                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-                  '<span class="cap-badge ' + (f.severity === "high" ? "bad" : f.severity === "medium" ? "warn" : "info") + '">' + f.severity.toUpperCase() + '</span>' +
-                  '<span class="cap-badge">' + esc(f.package || "") + '</span>' +
-                  '<strong style="font-family:var(--mono);font-size:11.5px">' + esc(f.version || "") + '</strong>' +
-                '</div>' +
-                '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(f.message || "") + ' — Fix: ' + esc(f.fix || "update") + '</div>' +
-              '</div>' +
-            '</div>'
-          ).join("")
-        : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No dependency issues.</div>';
+      const sca = findings.filter(f => f.type === "sca").sort(secBySeverity);
+      secCount("secScanScaCount", String(sca.length));
+      secRenderList(scaEl, sca.map(f => secFindingRow(f.severity, (f.package || "") + " " + (f.version || ""),
+        [f.rule || "sca", "fix: " + (f.fix || "update")], esc(f.message || ""))),
+        "No dependency issues.", "packages");
     }
 
     // LLM Guardrails
     const llmEl = document.getElementById("secScanLlmList");
     if (llmEl) {
-      const llm = findings.filter(f => f.type === "llm-guardrail");
-      llmEl.innerHTML = llm.length
-        ? llm.map(f =>
-            '<div class="lm-row">' +
-              '<div style="min-width:0;flex:1">' +
-                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-                  '<span class="cap-badge ' + (f.severity === "high" ? "bad" : f.severity === "medium" ? "warn" : "info") + '">' + f.severity.toUpperCase() + '</span>' +
-                  '<span class="cap-badge">' + esc(f.check || "guardrail") + '</span>' +
-                '</div>' +
-                '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(f.message || "") + '</div>' +
-              '</div>' +
-            '</div>'
-          ).join("")
-        : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ All LLM guardrails passed.</div>';
+      const llm = findings.filter(f => f.type === "llm-guardrail").sort(secBySeverity);
+      const g = d.guardrails;
+      secCount("secScanLlmCount", g && g.total ? (g.total - llm.length) + " of " + g.total + " held" : String(llm.length));
+      secRenderList(llmEl, llm.map(f => secFindingRow(f.severity || "high", (f.check || "guardrail"), [],
+        esc(f.message || ""))), "All LLM guardrails passed.", "checks");
     }
 
     // OWASP Checklist
     const owaspEl = document.getElementById("secScanOwaspList");
     if (owaspEl) {
       const owasp = d.owasp || [];
-      owaspEl.innerHTML = owasp.length
-        ? owasp.map(o =>
-            '<div class="lm-row">' +
-              '<div style="min-width:0;flex:1">' +
-                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-                  '<span class="cap-badge ' + (o.status === "pass" ? "ok" : "warn") + '">' + o.status.toUpperCase() + '</span>' +
-                  '<strong style="font-family:var(--mono);font-size:11.5px">' + esc(o.id || "") + '</strong>' +
-                '</div>' +
-                '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(o.title || "") + '</div>' +
-              '</div>' +
-            '</div>'
-          ).join("")
-        : '<div class="lm-row" style="color:var(--text-3);font-size:12px">No OWASP checklist data.</div>';
+      const owaspFail = owasp.filter(o => o.status !== "pass").length;
+      secCount("secScanOwaspCount", owasp.length ? owaspFail + " of " + owasp.length + " open" : "");
+      secRenderList(owaspEl, owasp.map(o => {
+        const hits = Number(o.count) || 0;
+        const sev = o.status === "pass" ? "pass" : hits ? "medium" : "review";
+        return secFindingRow(sev, (o.id || "") + " " + (o.title || ""), [],
+          o.status === "pass" ? "" : hits ? "" : "No automated check covers this category.",
+          hits ? hits + " HIT" + (hits === 1 ? "" : "S") : undefined);
+      }), "No OWASP checklist data returned.", "categories");
     }
   } catch (e) {
     if (statusEl) statusEl.textContent = "Error";
@@ -26981,6 +27043,8 @@ function renderGitHubUserMatches(users, emptyText) {
   const box = document.getElementById("ghUserResults");
   if (!box) return;
   const existingGh = new Set((teamDataCache.members || []).map(m => (m.githubLogin || "").toLowerCase()).filter(Boolean));
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   if (!users || users.length === 0) {
     box.classList.remove("open");
     box.innerHTML = "";
@@ -27011,6 +27075,11 @@ function renderGitHubUserMatches(users, emptyText) {
   }).join("");
 }
 
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
 window.addGitHubTeammate = async (user, btn) => {
   const role = document.getElementById("ghAddRoleSel")?.value || "member";
   if (btn) { btn.disabled = true; btn.textContent = "Adding..."; }
@@ -27043,8 +27112,6 @@ async function searchGitHubTeammates() {
     return;
   }
   if (msg) msg.style.display = r.users?.length ? "none" : "block";
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   renderGitHubUserMatches(r.users || [], 'No GitHub users found for "' + q + '".');
 }
 
@@ -27075,11 +27142,6 @@ function renderTopbarPresence(onlineList) {
   const stack = document.getElementById("topbarPresence");
   const heroAvs = document.getElementById("teamHeroAvatars");
   const badge = document.getElementById("teamOnlineBadge");
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
   const online = Array.isArray(onlineList) ? onlineList : (teamDataCache.online || []);
   const onlineCount = Math.max(1, online.length);
   if (badge) badge.innerHTML = '<span class="tm-online-pulse"></span><span>' + onlineCount + ' online</span>';
@@ -30883,6 +30945,7 @@ window.bbCalcStats = async () => {
     resultDiv.innerHTML =
       '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:4px">' +
       '<div class="card" style="padding:6px;text-align:center"><span style="font-size:10px;color:var(--text-3)">Critical</span><br><strong style="color:var(--red)">' + (sev.critical || 0) + '</strong></div>' +
+
       '<div class="card" style="padding:6px;text-align:center"><span style="font-size:10px;color:var(--text-3)">High</span><br><strong style="color:var(--amber)">' + (sev.high || 0) + '</strong></div>' +
       '<div class="card" style="padding:6px;text-align:center"><span style="font-size:10px;color:var(--text-3)">Medium</span><br><strong>' + (sev.medium || 0) + '</strong></div>' +
       '<div class="card" style="padding:6px;text-align:center"><span style="font-size:10px;color:var(--text-3)">Low</span><br><strong>' + (sev.low || 0) + '</strong></div>' +
@@ -30945,7 +31008,6 @@ const BB_TOOLS = {
   subfinder: { cmd: "subfinder", desc: "Passive subdomain discovery" },
   httpx: { cmd: "httpx", desc: "HTTP probe & tech detection" },
   ffuf: { cmd: "ffuf", desc: "Web fuzzing (dir/file/param)" },
-
   nuclei: { cmd: "nuclei", desc: "Template-based vulnerability scanner" },
   katana: { cmd: "katana", desc: "URL crawler & discover" },
   gau: { cmd: "gau", desc: "GetAllUrls — URL history" },

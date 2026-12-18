@@ -2136,3 +2136,40 @@ called from inside the switcher instead.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed, 0 failed
 - shots: `docs/ui-shots/sec-surface-empty.png`, `docs/ui-shots/sec-pane-empty.png`
+
+## §80 Cyber Security — Security Scan reads as a report, not a raw dump
+
+The pane opened on five uppercase headings over five empty lists and an empty black `<pre>`,
+then filled all of them at once. Three defects sat behind that:
+
+**It scanned on sight.** Opening the tab called `loadSecScan()`, so merely peeking at the pane
+walked the workspace and spent 300ms of IO every time. The tab now opens on one empty panel
+("No scan on this workspace yet") and the button is the only thing that runs it.
+
+**Fifty findings were two hundred boxes.** Every finding carried four equal outlined chips —
+severity, CWE, OWASP id, rule id — over a two-line body, so `HIGH` and `SEC-003` shouted at the
+same volume and file paths started forty pixels apart depending on the severity word. Findings
+now render through one `secFindingRow()`: a single fixed-width 64px chip for the severity, the
+`file:line` in mono on the left, the taxonomy (`CWE-95 · A03:2021 Injection · SEC-003`) as one
+quiet mono line on the right. Lists sort high→medium→low, and a long list shows the eight worst
+with `Show all 44 findings` instead of an endless column. Each section label carries its own
+count (`SAST findings · 44`). The raw JSON is a closed `<details>` at the bottom.
+
+**The guardrail suite was reporting passes as problems.** `runLlmAppSecuritySuite` marks a
+check with `held`, not `passed`, and the API only skipped `passed === true` — so all six
+guardrails that worked ("Detected & redacted 2 synthetic secrets before send", "Blocked
+`../../../etc/passwd`") were listed as medium-severity findings. That is what "6 problems"
+looked like. The API now skips `held`, defaults a real failure to `high`, and returns
+`guardrails: { passed, total, score }` so the label can say `6 of 6 held`.
+
+Two smaller corrections in the same pass: findings from `_to_delete/`, `node_modules/`, `.git/`,
+`dist/`, `build/` and `vendor/` are filtered out of the report (a soft-deleted copy of a file was
+doubling every finding and pointed at a path that no longer exists), and the OWASP checklist no
+longer labels a covered category `MEDIUM` — it says `21 HITS`, or `REVIEW` when no automated
+check covers it at all.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed, 0 failed
+- shots: `docs/ui-shots/sec-scan-empty.png`, `sec-scan-report.png`, `sec-scan-coverage.png`
