@@ -4592,11 +4592,15 @@
     gap: 10px;
     flex-wrap: wrap;
   }
+  /* Every other view titles itself with .page-head h1 — serif, 27px, weight 500.
+     This one was bold sans at 26/650, which is why the page felt like a different
+     product than the Usage or Models view. */
   .tm-hero-title h1 {
     margin: 0;
-    font-size: 26px;
-    font-weight: 650;
-    letter-spacing: -0.03em;
+    font-family: var(--serif);
+    font-size: 27px;
+    font-weight: 500;
+    letter-spacing: -0.012em;
   }
   .tm-online-pill {
     display: inline-flex;
@@ -4641,56 +4645,6 @@
     font-weight: 700;
     flex-shrink: 0;
   }
-  .tm-stats-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-    margin-bottom: 18px;
-  }
-  @media (max-width: 780px) {
-    .tm-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  .tm-stat-card {
-    background: linear-gradient(180deg, var(--surface) 0%, var(--bg-elev) 100%);
-    border: 1px solid var(--border);
-    border-radius: 13px;
-    padding: 12px 14px;
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    cursor: pointer;
-    text-align: left;
-    color: var(--text);
-    font-family: inherit;
-    transition: border-color .16s ease, transform .14s ease, box-shadow .16s ease;
-  }
-  .tm-stat-card:hover {
-    border-color: var(--border-strong);
-    transform: translateY(-1px);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
-  }
-  .tm-stat-ic {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    border: 1px solid rgba(223, 189, 105, 0.16);
-    display: grid;
-    place-items: center;
-    flex-shrink: 0;
-  }
-  .tm-stat-ic svg { width: 16px; height: 16px; }
-  .tm-stat-val {
-    font-size: 19px;
-    font-weight: 650;
-    letter-spacing: -0.02em;
-    line-height: 1.1;
-    font-variant-numeric: tabular-nums;
-  }
-  .tm-stat-lbl { font-size: 11px; color: var(--text-2); font-weight: 500; margin-top: 2px; }
-  .tm-stat-sub { font-size: 10.5px; color: var(--text-3); margin-top: 1px; }
-
   .tm-nav-bar {
     display: flex;
     align-items: center;
@@ -8241,42 +8195,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
           </div>
 
-          <!-- 4-Column Interactive Workspace KPI Strip -->
-          <div class="tm-stats-grid">
-            <button type="button" class="tm-stat-card" onclick="document.querySelector('#teamTabs button[data-ttab=\'people\']')?.click()">
-              <span class="tm-stat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
-              <div>
-                <div class="tm-stat-val" id="tmStatMembers">1</div>
-                <div class="tm-stat-lbl">Members</div>
-                <div class="tm-stat-sub" id="tmStatOnlineSub">1 active now</div>
-              </div>
-            </button>
-            <button type="button" class="tm-stat-card" onclick="document.querySelector('#teamTabs button[data-ttab=\'groups\']')?.click()">
-              <span class="tm-stat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg></span>
-              <div>
-                <div class="tm-stat-val" id="tmStatTeams">0</div>
-                <div class="tm-stat-lbl">Teams</div>
-                <div class="tm-stat-sub">Shared projects</div>
-              </div>
-            </button>
-            <button type="button" class="tm-stat-card" onclick="document.querySelector('#teamTabs button[data-ttab=\'feed\']')?.click()">
-              <span class="tm-stat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
-              <div>
-                <div class="tm-stat-val" id="tmStatFeed">0</div>
-                <div class="tm-stat-lbl">Project Feed</div>
-                <div class="tm-stat-sub">Live handoffs</div>
-              </div>
-            </button>
-            <button type="button" class="tm-stat-card" onclick="document.querySelector('#teamTabs button[data-ttab=\'tasks\']')?.click()">
-              <span class="tm-stat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
-              <div>
-                <div class="tm-stat-val" id="tmStatTasks">0</div>
-                <div class="tm-stat-lbl">Shared Tasks</div>
-                <div class="tm-stat-sub" id="tmStatOpenSub">0 open</div>
-              </div>
-            </button>
-          </div>
-
           <div class="tm-nav-bar">
             <div class="tm-nav-tabs" id="teamTabs">
               <button class="active" data-ttab="people">
@@ -8673,7 +8591,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card">
               <strong style="display:block;margin-bottom:8px">Branches &amp; PR</strong>
               <div style="display:flex;gap:6px;margin-bottom:8px">
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
                 <select class="inp mono" id="gitBranchSelect" style="flex:1"></select>
                 <button class="btn" id="gitCheckoutBtn">Switch</button>
               </div>
@@ -8756,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <span>Message</span>
                 <input class="inp" id="remMsgIn" placeholder="Remind me to check tests / PR / deploy…" />
               </div>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <div class="field is-narrow">
                 <span>In</span>
                 <div class="inp-suffix">
@@ -21911,7 +21829,6 @@ function fmtAgoShort(ts) {
 function isLocalProviderSelection(prov) {
   const p = String(prov || "").toLowerCase();
   return p === "ollama" || p === "lmstudio" || p === "llamacpp" || p === "mlx" || p === "vllm" || p === "gguf";
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
 }
 
 function findActiveLocalModel() {
@@ -21994,6 +21911,7 @@ window.enablePromptToolsFallback = () => {
 
 window.switchToChatModeForLocal = () => {
   if (typeof applyWorkspaceMode === "function") applyWorkspaceMode("chat");
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
   updateChatOnlyGuardrail();
 };
 
@@ -27043,8 +26961,6 @@ function renderTopbarPresence(onlineList) {
   const online = Array.isArray(onlineList) ? onlineList : (teamDataCache.online || []);
   const onlineCount = Math.max(1, online.length);
   if (badge) badge.innerHTML = '<span class="tm-online-pulse"></span><span>' + onlineCount + ' online</span>';
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   const shown = online.slice(0, 5);
   const avMarkup = shown.map(p =>
     '<span class="presence-av" style="background:' + esc(p.color || "#8b6c35") + '" title="' + esc(p.name + " · online") + '">' +
@@ -27073,17 +26989,16 @@ function renderTeamUi() {
   const cntLbl = document.getElementById("teamMemberCountLabel");
   if (cntLbl) cntLbl.textContent = members.length + (members.length === 1 ? " person" : " people");
 
-  // Update premium KPI cards & tab count pills
+  // The tab pills are the single place these counts live (the old KPI strip
+  // printed the same four numbers again, 24px above them).
   const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = String(v); };
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
   setTxt("tmTabCntPeople", members.length);
   setTxt("tmTabCntGroups", teams.length);
   setTxt("tmTabCntFeed", messages.length);
   setTxt("tmTabCntTasks", tasks.length);
+  // "0 open" used to be a line inside a KPI card; it belongs on the tab it counts.
+  const tasksTabBtn = document.querySelector('#teamTabs button[data-ttab="tasks"]');
+  if (tasksTabBtn) tasksTabBtn.title = openTasks + (openTasks === 1 ? " open task" : " open tasks") + " · " + tasks.length + " total";
 
   // Acting-as identity switcher + mini initial badge
   const actSel = document.getElementById("activeMemberSelect");
@@ -27128,6 +27043,8 @@ function renderTeamUi() {
             '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">' +
               '<span class="pv-title" style="font-size:13.5px">' + esc(m.name) + '</span>' +
               (isMe ? '<span class="tag green" style="font-size:9.5px;padding:1px 7px">You</span>' : '') +
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
               ghBadge +
               memTeams.map(t => '<span class="tm-team-chip">' + esc(t.name) + '</span>').join("") +
             '</div>' +
@@ -27158,6 +27075,11 @@ function renderTeamUi() {
       const teamMembers = members.filter(m => mSet.has(m.id));
       const avStack = teamMembers.slice(0, 5).map(m =>
         '<span class="presence-av" style="width:22px;height:22px;font-size:9.5px;border-color:var(--surface);background:' + esc(m.color || "#8b6c35") + '" title="' + esc(m.name) + '">' +
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
           (m.avatarUrl ? '<img src="' + esc(m.avatarUrl) + '" alt="' + esc(m.name) + '" />' : esc(m.name[0].toUpperCase())) +
         '</span>'
       ).join("");
@@ -30945,7 +30867,6 @@ window.bbCheckTools = async () => {
 
 window.bbRunTool = async (toolKey) => {
   const domain = document.getElementById("bbToolDomain")?.value?.trim();
-
   if (!domain) { alert("Enter a target domain first"); return; }
   const out = document.getElementById("bbToolOut");
   if (out) { out.style.display = "block"; out.textContent = "Running " + toolKey + " on " + domain + "…"; }
@@ -31023,6 +30944,7 @@ function bhRenderState(st) {
     }).join("");
   }
 }
+
 
 async function loadBugHunterState() {
   try {

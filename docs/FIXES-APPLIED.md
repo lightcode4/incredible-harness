@@ -1977,3 +1977,30 @@ chip the page's own vocabulary uses.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed, 0 failed
 - shot: `docs/ui-shots/models-local-empty.png`
+
+---
+
+## §74 Team & People: four cards counting what the four tabs already count
+
+The page opened with a four-up KPI strip — `2 Members / 1 Teams / 2 Project Feed / 0 Shared Tasks` —
+and immediately below it, a tab strip reading `People 2 · Teams & Projects 1 · Project Feed 2 ·
+Shared Tasks 0`. The same four numbers, twice, 24px apart, one copy wearing drop shadows and a
+hover lift. The strip also carried three invented sub-labels ("Shared projects", "Live handoffs",
+"0 open") that described the category rather than reporting anything, and the one real fact in
+it — "1 active now" — was already in the header pill as "1 online".
+
+The strip and its stylesheet are gone. Counts live in the tab pills, which are the control you
+actually press; "0 open" moved to the Shared Tasks tab's tooltip (`0 open tasks · 0 total`),
+where it belongs to the number it qualifies. The page now starts with its own title and ends
+525px earlier, which on a page this empty was the difference between a dashboard and a form.
+
+**The title was set in the wrong typeface.** Every other view headlines with `.page-head h1`:
+serif, 27px, weight 500. Team & People used bold sans at 26px/650 with -0.03em tracking, so the
+one page about people looked like a different product than Usage or Models. It now inherits the
+editorial serif the rest of the shell uses.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed, 0 failed
+- shot: `docs/ui-shots/team-clean.png`
