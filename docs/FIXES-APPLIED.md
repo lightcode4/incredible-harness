@@ -2107,3 +2107,32 @@ functions the buttons call, since a real run needs live providers.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed, 0 failed
 - shots: `docs/ui-shots/bench-matrix.png`, `docs/ui-shots/core-eval.png`
+
+## §79 Cyber Security — panes that were empty said nothing, twice
+
+Surface & STRIDE on an unstarted workspace was seven uppercase section labels
+(`PERIMETER`, `TRUST-BOUNDARY MATRIX`, `WORKFLOW`, `SURFACE FLOWS`, `STRIDE`, `RAW CONFIG`,
+`SURFACE ITEMS`) with nothing under three of them, and the instruction "Click Generate Map &
+STRIDE" printed twice in two different shapes — once as inline text inside the matrix card,
+once as a black `<pre>` placeholder that read like a broken diff.
+
+The labels now follow their body: `syncSurfaceSections()` runs after every surface render and on
+the tab switch, hiding each label together with a body that has no children. The dead `<pre>` is
+gone, and the matrix placeholder is one shared empty panel — `Nothing mapped yet` — with the
+empty card border dropped so it doesn't read as a box drawn around nothing.
+
+Deep Secrets, SCA & Licenses and LLM Guardrails each explained themselves in a dashed box of
+their own (`.sec-hint`: three different sentence shapes, none of them the panel every other empty
+list uses). All three now go through `emptyPanel()` with a title, a real instruction, and a
+glyph — `No secrets scanned yet`, `No dependency report yet`, `Guardrails not run yet`. `.sec-hint`
+is deleted; `grep -c sec-hint` is 0.
+
+One trap worth recording: the `#secTabs` handler assigns `btn.onclick`, which *replaces* any
+inline `onclick` on those buttons, so hanging the sync off the tab markup never fired. It is
+called from inside the switcher instead.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed, 0 failed
+- shots: `docs/ui-shots/sec-surface-empty.png`, `docs/ui-shots/sec-pane-empty.png`

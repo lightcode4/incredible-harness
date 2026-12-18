@@ -4186,17 +4186,6 @@
   /* Compact Smooth Providers & Local Models List */
   /* A quiet instruction line for a sub-pane that has nothing to list yet. It is
      prose, not a label/control row, so it must not stretch. */
-  .sec-hint {
-    display: block;
-    padding: 11px 13px;
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--text-3);
-    background: var(--surface);
-    border: 1px dashed var(--border);
-    border-radius: 12px;
-  }
-  .sec-hint strong { color: var(--text-2); font-weight: 600; }
   /* An empty list is not a box: drop it, and its label with it, rather than
      leaving a one-pixel rule floating under a heading. */
   #view-security .pv-list:empty { display: none; }
@@ -8673,7 +8662,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <span>Trigger</span>
               <select class="inp" id="autoType" title="Watch a folder for saves, or run on a timer"><option value="watch">Watch folder</option><option value="interval">Every N sec</option></select>
             </div>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
             <div class="field is-narrow">
               <span>Folder / secs</span>
               <input class="inp mono" id="autoTarget" value="src" title="Folder to watch, or the number of seconds for an interval job" />
@@ -8685,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="field is-act">
               <button class="btn primary" id="addAutoBtn">Add</button>
             </div>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
           </div>
           <p class="form-note">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
           <div class="grid" id="autoGrid"></div>
@@ -8797,7 +8786,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
             <div class="lm-disk-bar" id="secDeepSecretsMeta" style="display:none;margin-bottom:10px"></div>
             <div class="pv-list" id="secDeepSecretsList">
-              <div class="sec-hint">Click <strong>Run Deep Secret Scan</strong> to inspect git commit diffs, .env files, config files and Jupyter notebooks.</div>
+              <div id="secDeepSecretsEmpty"></div>
             </div>
           </div>
 
@@ -8813,7 +8802,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="lm-disk-bar" id="secScaMeta" style="display:none;margin-bottom:10px"></div>
             <div class="sec-lbl">Known-Vulnerable Dependencies</div>
             <div class="pv-list" id="secScaAdvisories" style="margin-bottom:14px">
-              <div class="sec-hint">Click <strong>Scan Dependencies</strong> to audit manifests and lockfiles.</div>
+              <div id="secScaEmpty"></div>
             </div>
             <div class="sec-lbl">License Risk Review</div>
             <div class="pv-list" id="secScaLicenses"></div>
@@ -9108,7 +9097,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
             <div class="lm-disk-bar" id="secLlmSuiteMeta" style="display:none;margin-bottom:10px"></div>
             <div class="pv-list" id="secLlmSuiteList">
-              <div class="sec-hint">Click <strong>Run Guardrail Suite</strong> to verify which harness guardrails hold.</div>
+              <div id="secLlmEmpty"></div>
             </div>
           </div>
 
@@ -21911,7 +21900,6 @@ function updateChatOnlyGuardrail() {
   const banner = document.getElementById("chatOnlyModelBanner");
   const nameEl = document.getElementById("chatOnlyModelName");
   if (!banner) return;
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
   const activeTab = typeof getActiveTab === "function" ? getActiveTab() : null;
   const mode = activeTab?.mode || state.workspaceMode || "code";
   const promptToolsOn = Boolean(document.getElementById("promptTools")?.checked);
@@ -21923,6 +21911,7 @@ function updateChatOnlyGuardrail() {
   }
 }
 window.updateChatOnlyGuardrail = updateChatOnlyGuardrail;
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
 
 window.enablePromptToolsFallback = () => {
   const chk = document.getElementById("promptTools");
@@ -25457,6 +25446,20 @@ function markScrollingSegs() {
 }
 window.addEventListener("resize", markScrollingSegs);
 document.addEventListener("DOMContentLoaded", markScrollingSegs);
+/* Security panes used to explain themselves in a dashed sentence of their own
+   (three of them, three shapes). Same panel as every other empty list now. */
+document.addEventListener("DOMContentLoaded", () => {
+  const fill = (id, title, hint, glyph) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = emptyPanel(title, hint, glyph);
+  };
+  fill("secDeepSecretsEmpty", "No secrets scanned yet",
+    "Run Deep Secret Scan to walk git commit diffs, <code>.env</code> files, config files and Jupyter notebooks for real keys.", EP_LIST);
+  fill("secScaEmpty", "No dependency report yet",
+    "Scan Dependencies to audit manifests and lockfiles, then review licences and known-vulnerable ranges.", EP_LIST);
+  fill("secLlmEmpty", "Guardrails not run yet",
+    "Run Guardrail Suite to check which harness guardrails hold against the current workspace and models.", EP_BOLT);
+});
 setTimeout(markScrollingSegs, 400);
 
 document.querySelectorAll("#secTabs button").forEach(btn => {
@@ -25791,6 +25794,41 @@ window.replaySecLabPoc = async (url, outId) => {
       out.style.color = "var(--red)";
       out.textContent = (r.blocked ? "🛑 Scope blocked: " : "✗ Error: ") + (r.error || "Failed");
     }
+  }
+};
+
+/* Before a scan this pane was seven uppercase headings, three of them followed by
+   nothing at all, with the same "Click Generate Map & STRIDE" sentence printed twice
+   in two different weights. A heading now lives only if its body does. */
+window.syncSurfaceSections = () => {
+  const hasKids = id => { const e = document.getElementById(id); return !!e && e.children.length > 0; };
+  const flow = document.getElementById("secSurfaceFlow");
+  const flowTxt = (flow?.textContent || "").trim();
+  const hasTable = !!document.querySelector("#secMatrixTableWrap table");
+  const shown = {
+    secPerimeterLbl: hasKids("secPerimeterGrid"),
+    secMatrixLbl: hasTable,
+    secWorkflowLbl: hasKids("secWorkflowGrid") || hasKids("secRiskQueueList"),
+    secFlowLbl: flowTxt.length > 0 && !flowTxt.startsWith('Click "'),
+    secStrideLbl: hasKids("secStrideList"),
+    secRawLbl: hasKids("secRawConfigList") || document.getElementById("secRawConfigBar")?.style.display === "flex",
+    secItemsLbl: hasKids("secSurfaceItems"),
+  };
+  for (const [id, on] of Object.entries(shown)) {
+    const el = document.getElementById(id);
+    if (el) el.style.display = on ? "" : "none";
+  }
+  if (flow) flow.style.display = shown.secFlowLbl ? "" : "none";
+  const wrap = document.getElementById("secMatrixTableWrap");
+  if (wrap) wrap.style.padding = hasTable ? "0" : "0";
+  if (wrap) wrap.style.border = hasTable ? "" : "none";
+  const empty = document.getElementById("secSurfaceEmpty");
+  if (empty) {
+    empty.innerHTML = hasTable ? "" : emptyPanel(
+      "Nothing mapped yet",
+      "Generate Map &amp; STRIDE walks every source file for routes, auth boundaries, inputs, sinks and secrets, then builds the five-layer matrix and a STRIDE model from what it finds.",
+      EP_GRID
+    );
   }
 };
 
@@ -27005,6 +27043,8 @@ async function searchGitHubTeammates() {
     return;
   }
   if (msg) msg.style.display = r.users?.length ? "none" : "block";
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   renderGitHubUserMatches(r.users || [], 'No GitHub users found for "' + q + '".');
 }
 
@@ -27035,6 +27075,11 @@ function renderTopbarPresence(onlineList) {
   const stack = document.getElementById("topbarPresence");
   const heroAvs = document.getElementById("teamHeroAvatars");
   const badge = document.getElementById("teamOnlineBadge");
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
   const online = Array.isArray(onlineList) ? onlineList : (teamDataCache.online || []);
   const onlineCount = Math.max(1, online.length);
   if (badge) badge.innerHTML = '<span class="tm-online-pulse"></span><span>' + onlineCount + ' online</span>';
@@ -27043,8 +27088,6 @@ function renderTopbarPresence(onlineList) {
     '<span class="presence-av" style="background:' + esc(p.color || "#8b6c35") + '" title="' + esc(p.name + " · online") + '">' +
       (p.avatarUrl ? '<img src="' + esc(p.avatarUrl) + '" alt="' + esc(p.name) + '" />' : esc((p.name || "?")[0].toUpperCase())) +
     '</span>'
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   ).join("");
   if (stack) stack.innerHTML = avMarkup;
   if (heroAvs) heroAvs.innerHTML = avMarkup;
@@ -27075,11 +27118,6 @@ function renderTeamUi() {
   setTxt("tmTabCntGroups", teams.length);
   setTxt("tmTabCntFeed", messages.length);
   setTxt("tmTabCntTasks", tasks.length);
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
   // "0 open" used to be a line inside a KPI card; it belongs on the tab it counts.
   const tasksTabBtn = document.querySelector('#teamTabs button[data-ttab="tasks"]');
   if (tasksTabBtn) tasksTabBtn.title = openTasks + (openTasks === 1 ? " open task" : " open tasks") + " · " + tasks.length + " total";
@@ -30907,6 +30945,7 @@ const BB_TOOLS = {
   subfinder: { cmd: "subfinder", desc: "Passive subdomain discovery" },
   httpx: { cmd: "httpx", desc: "HTTP probe & tech detection" },
   ffuf: { cmd: "ffuf", desc: "Web fuzzing (dir/file/param)" },
+
   nuclei: { cmd: "nuclei", desc: "Template-based vulnerability scanner" },
   katana: { cmd: "katana", desc: "URL crawler & discover" },
   gau: { cmd: "gau", desc: "GetAllUrls — URL history" },
@@ -30944,7 +30983,6 @@ window.bbCheckTools = async () => {
   html += "</div>";
   container.innerHTML = html;
 };
-
 
 window.bbRunTool = async (toolKey) => {
   const domain = document.getElementById("bbToolDomain")?.value?.trim();
