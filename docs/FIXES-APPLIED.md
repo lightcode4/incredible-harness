@@ -1953,3 +1953,27 @@ parenthetical: **`Developer → Start Local Server`**. The full sentence stays i
 
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - shot: `docs/ui-shots/models-health.png`
+
+---
+
+## §73 Models → On This Machine: one empty state, one list of servers
+
+**Five rows saying "Offline" under five cards that already say "offline".** The runtime strip
+and the `Detected Inference Servers` table render the same five runtimes from the same payload;
+the strip has Start buttons, hints and brand marks, the table has a bare `ollama · http://… ·
+Offline` line. On a machine where nothing is running, the table was five reiterations of the
+strip directly above it. Rows are now kept only for servers that answer or hold models — which
+is what the table is actually good at (clickable model chips) — and when none qualify the whole
+section, label included, stays out of the page.
+
+**The seventh empty state was the only one not using the shared panel.** Every other list on
+this dashboard (§67) says "nothing here yet" with the same dashed `--surface-2` card, glyph in
+a 26px square, title and hint. Local models still had `.lm-note`: a plain bordered box of 12.5px
+`--text-3` prose. It now calls `emptyPanel()` like the rest, with the icon and the `.gguf` code
+chip the page's own vocabulary uses.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed, 0 failed
+- shot: `docs/ui-shots/models-local-empty.png`

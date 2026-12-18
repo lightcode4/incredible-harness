@@ -8140,7 +8140,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="sec-lbl">Available Local Models on This Machine</div>
             <div class="pv-list" id="localFilesGrid"></div>
 
-            <div class="sec-lbl">Detected Inference Servers</div>
+            <div class="sec-lbl" id="serversLbl">Detected Inference Servers</div>
             <div class="pv-list" id="serversGrid"></div>
 
             <details class="step" style="margin-top:14px">
@@ -22281,7 +22281,9 @@ function renderLocalInventory(inv) {
   if (localGrid) {
     localGrid.innerHTML = (inv.models || []).length
       ? (inv.models || []).map((m, i) => renderLocalModelCard(m, "lm", i)).join("")
-      : '<div class="lm-note">No local models found yet. Pull an Ollama tag above or click <strong>Browse Hard Drive (.gguf)</strong> / <strong>Add Folder…</strong>.</div>';
+      : emptyPanel("No local model on this machine yet",
+          "Pull an Ollama tag above, or point it at a folder of <code>.gguf</code> files with <strong>Add Folder…</strong>.",
+          EP_LIST);
   }
 }
 
@@ -22956,7 +22958,13 @@ async function loadModels() {
   }
   if (!hfLoadedOnce) loadHuggingFaceModels();
 
-  document.getElementById("serversGrid").innerHTML = (d.servers || []).map(s => {
+  /* Five rows saying "Offline" under five cards that already say "offline" is the
+     same sentence twice. Only servers with something to show keep a row; when
+     none of them answers, the section says that once instead of five times. */
+  const liveServers = (d.servers || []).filter(s => s.online || (s.models || []).length);
+  const serversLbl = document.getElementById("serversLbl");
+  if (serversLbl) serversLbl.style.display = liveServers.length ? "" : "none";
+  document.getElementById("serversGrid").innerHTML = liveServers.length ? liveServers.map(s => {
     const pid = s.name.toLowerCase().includes("ollama") ? "ollama" : s.name.toLowerCase().includes("lm") ? "lmstudio" : s.name.toLowerCase().includes("vllm") ? "vllm" : "mlx";
     const sModels = (s.models || []).slice(0, 10);
     return '<div class="lm-row" style="flex-direction:column;align-items:stretch;gap:6px">' +
@@ -30937,6 +30945,7 @@ window.bbCheckTools = async () => {
 
 window.bbRunTool = async (toolKey) => {
   const domain = document.getElementById("bbToolDomain")?.value?.trim();
+
   if (!domain) { alert("Enter a target domain first"); return; }
   const out = document.getElementById("bbToolOut");
   if (out) { out.style.display = "block"; out.textContent = "Running " + toolKey + " on " + domain + "…"; }
@@ -30945,7 +30954,6 @@ window.bbRunTool = async (toolKey) => {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tool: toolKey, target: domain }),
     });
-
     const d = await r.json();
     if (out) {
       if (d.ok) {
