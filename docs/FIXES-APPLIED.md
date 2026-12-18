@@ -2662,3 +2662,85 @@ product page but in the product's own palette — nothing borrowed, nothing inve
 
 `site/assets/` holds the working set of captures (PNG + the JPEGs that were uploaded); it is
 ignored. The deliverable is `site/index.html` alone.
+
+---
+
+## §100 — Landing page, second pass: interactive, responsive, polished
+
+The first landing page was a beautiful static document. This pass makes the same page *do*
+things without adding weight: no framework, no dependency, no second file — still one
+`site/index.html` with inline CSS and inline vanilla JS (~57 KB of HTML, images referenced by
+hosted URL).
+
+### What became interactive
+
+- **Two complete themes.** `data-theme="paper" | "night"` on `<html>` swaps the whole token set
+  (paper, card, ink, gold, hairlines, band, shot edge/shadow, aurora). The choice persists in
+  `localStorage`, starts from `prefers-color-scheme`, and keeps `<meta name="theme-color">` in
+  sync so the browser chrome follows. The button is a sun in paper, a moon at night.
+- **Thin scroll progress bar** pinned above the nav, driven from one `requestAnimationFrame`
+  scroll handler (progress, nav state, active link, back-to-top and aurora drift all read the
+  same frame — one listener, no per-feature handlers).
+- **Nav that matches its backdrop.** Rather than probing a single pixel, the bar samples the
+  120 px strip directly under it: if a dark band covers more than half of that strip, the glass
+  turns dark and the wordmark/links/CTA invert. This is the fix for the earlier "muddy bar over
+  the night chapter" — the boundary case that a centre-line probe gets wrong.
+- **Active section** marked in the nav by whether a nav-target section actually spans the
+  viewport line 96 px down; nothing is highlighted when you are between chapters.
+- **Mobile drawer.** Below 900 px the links collapse into a glass sheet under the nav, numbered
+  01–06 in mono, closing on link tap and reporting `aria-expanded`.
+- **Hero tilt.** On fine pointers only, the hero capture rotates ±2.2° / ±1.6° on a
+  `perspective(1500px)` transform, throttled by `requestAnimationFrame`, reset on leave.
+  Disabled for touch and for `prefers-reduced-motion`.
+- **Lightbox over all 19 captures.** Click or Enter opens the shot at full size over a blurred
+  band; ← → walk the set, Esc closes, clicking the backdrop closes, the counter reads
+  `n / 19`, and the caption comes from `data-caption`. Focus moves to the close button and
+  returns to the shot it was opened from.
+- **Counters** animate 11 / 307 / 1 once on entry (0 stays static — it is the point).
+  900 ms, cubic ease-out, plain text swap; no library.
+- **Back to top** fades in past one viewport and is a real button.
+- **Anchors** smooth-scroll with the sticky nav height subtracted, so no chapter title hides
+  under the bar. `prefers-reduced-motion` turns all of it off — including the reveal observer,
+  which then just marks everything visible.
+
+### What became responsive
+
+- Breakpoints at 1180 / 1024 / 900 / 860 / 620 / 400 px, each with a job: surfaces 4→3→2→1
+  columns, overlays 3→2→1, night pair 2→1, chapter head two-column→stacked, spec rows
+  label-above-value, and a genuine mobile hero (h1 at 9.4vw, the platform list dropped from the
+  eyebrow so it stops wrapping to three lines, CTAs stacked full width).
+- The lightbox shrinks its own gutters below 620 px and hides the footer hint.
+- `scrollbar-gutter: stable` so the layout does not jump when a lightbox locks the body.
+
+### Polish that is not visible as a feature
+
+- Every capture is wrapped in `[data-zoom]` with a `⤢` corner tag that only appears on hover, so
+  the page reads as content rather than as a gallery of clickable tiles.
+- Durations are 200–380 ms on `cubic-bezier(.16,.84,.28,1)` — fast enough to feel immediate,
+  slow enough to read as material.
+- The dark nav is `rgba(16,13,9,.9)` rather than a `color-mix` of the band, which was rendering
+  a brown-grey wash over the night chapters.
+- Focus rings are real (`:focus-visible`, gold, 3 px offset) because the whole page is now
+  keyboard-drivable: shots are `role="button"` with labels.
+
+### Verification
+
+- Desktop 1440×1000: `scrollWidth == 1440`, 20/20 images decode, 0 console errors, 0 page errors.
+- Mobile 390×844 @2×: `scrollWidth == 390`, drawer opens/closes, no horizontal overflow.
+- Interactions checked programmatically and by capture: theme toggle flips
+  `data-theme` to `night`; lightbox opens (`lb open true`), ← advances to `3 / 19`, Esc closes;
+  counters reach 307; progress bar reads 100% at page end; back-to-top appears.
+- Nav band switching verified section by section (`surfaces=true night=true overlays=false
+  sessions=false`), i.e. dark glass exactly on the dark bands.
+- Screenshots: `landing-hero`, `landing-index`, `landing-sessions`, `landing-night`,
+  `landing-overlays`, `landing-craft`, `landing-specs`, `landing-close`, `landing-theme-night`,
+  `landing-theme-night-library`, `landing-lightbox`, `landing-mobile`, `landing-mobile-menu`,
+  `landing-mobile-overlays`, `landing-mobile-craft`.
+- Republished to the same app (`app_17m7yw02kd7`), release `7720778342589123512` finished.
+
+### Files
+
+- `site/landing.v2.html` — the authoring copy, `{{hero}}`-style placeholders for the 20 hosted
+  URLs; kept in the repo so the page can be regenerated without editing baked URLs.
+- `site/index.html` — the same file with placeholders resolved (the deliverable).
+- `site/landing.template.html` — kept identical to `index.html` for continuity with §99.
