@@ -270,7 +270,41 @@ export async function getFfmpegRuntimeStatus(): Promise<FfmpegRuntimeStatus> {
   };
 }
 
+/**
+ * Download with a few retries. The static-binary host occasionally stalls a
+ * connection on CI runners, and undici aborts the stalled stream after ~5 min
+ * with a TimeoutError — which failed an entire release build on a single flake.
+ * Retry with backoff before giving up. No per-attempt timeout is added on
+ * purpose, so slow-but-healthy connections (end-user 1-click installs over a
+ * slow link) keep working exactly as before.
+ */
 async function downloadGzippedStaticBinary(opts: {
+  url: string;
+  destPath: string;
+  binary: "ffmpeg" | "ffprobe";
+  onProgress?: (p: FfmpegInstallProgress) => void;
+}): Promise<void> {
+  const maxAttempts = 3;
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await downloadGzippedStaticBinaryOnce(opts);
+      return;
+    } catch (err) {
+      lastErr = err;
+      if (attempt >= maxAttempts) break;
+      opts.onProgress?.({
+        stage: "downloading",
+        binary: opts.binary,
+        message: `Download of ${opts.binary} failed (attempt ${attempt}/${maxAttempts}): ${err instanceof Error ? err.message : String(err)} — retrying…`,
+      });
+      await new Promise((resolve) => setTimeout(resolve, attempt * 3000));
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}
+
+async function downloadGzippedStaticBinaryOnce(opts: {
   url: string;
   destPath: string;
   binary: "ffmpeg" | "ffprobe";
