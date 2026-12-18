@@ -2410,3 +2410,25 @@ one opaque `--surface` panel running from `UNFILED` to the fold with 400 rows in
 
 - `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
 - `docs/ui-shots/glass-library.png`, `docs/ui-shots/glass-settings-appearance.png`
+
+## §91 Dark parity
+
+Everything from §86 on was checked in light first and assumed to hold in dark. It mostly did; two
+things did not.
+
+- **The aurora was below the noise floor.** At `.20 / .22 / .16` the three pools sat under the grain
+  of a `#14110c` field, so every page below the fold read as black paper and dark looked like a
+  different, flatter product than light. `.26 / .26 / .20` — still a glow, not a gradient. Library,
+  Models and Security were the three places it was most obvious.
+- **Placeholders had no colour at all.** No rule set `::placeholder`, so every field used Chromium's
+  built-in grey. On the old white cards that was fine; on the dark field the eval builder's
+  `Ask the agent to do one thing, in one sentence` and Models' search hinted at nothing, and a
+  filled-looking empty box is worse than no hint. One rule, both themes, `--text-3`, `opacity: 1`.
+
+Also re-shot the security panes in dark — Bug Bounty, Deep Secrets and Scanners all carry the glass
+tokens without needing per-pane overrides, and the dashed empty panels stay readable on `--glass`.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
+- `docs/ui-shots/glass-dark-evals.png`, `glass-dark-library.png`, `glass-dark-scanners.png`
