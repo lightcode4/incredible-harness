@@ -3986,6 +3986,24 @@
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 15px; }
 
   /* Compact Smooth Providers & Local Models List */
+  /* A quiet instruction line for a sub-pane that has nothing to list yet. It is
+     prose, not a label/control row, so it must not stretch. */
+  .sec-hint {
+    display: block;
+    padding: 11px 13px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-3);
+    background: var(--surface);
+    border: 1px dashed var(--border);
+    border-radius: 12px;
+  }
+  .sec-hint strong { color: var(--text-2); font-weight: 600; }
+  /* An empty list is not a box: drop it, and its label with it, rather than
+     leaving a one-pixel rule floating under a heading. */
+  #view-security .pv-list:empty { display: none; }
+  #view-security .sec-lbl:has(+ .pv-list:empty) { display: none; }
+
   .pv-list {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -8582,7 +8600,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
             <div class="lm-disk-bar" id="secDeepSecretsMeta" style="display:none;margin-bottom:10px"></div>
             <div class="pv-list" id="secDeepSecretsList">
-              <div class="lm-row" style="color:var(--text-3);font-size:12px">Click <strong>Run Deep Secret Scan</strong> to inspect git commit diffs, .env files, config files, and Jupyter notebooks.</div>
+              <div class="sec-hint">Click <strong>Run Deep Secret Scan</strong> to inspect git commit diffs, .env files, config files and Jupyter notebooks.</div>
             </div>
           </div>
 
@@ -8598,7 +8616,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="lm-disk-bar" id="secScaMeta" style="display:none;margin-bottom:10px"></div>
             <div class="sec-lbl">Known-Vulnerable Dependencies</div>
             <div class="pv-list" id="secScaAdvisories" style="margin-bottom:14px">
-              <div class="lm-row" style="color:var(--text-3);font-size:12px">Click <strong>Scan Dependencies</strong> to audit manifests and lockfiles.</div>
+              <div class="sec-hint">Click <strong>Scan Dependencies</strong> to audit manifests and lockfiles.</div>
             </div>
             <div class="sec-lbl">License Risk Review</div>
             <div class="pv-list" id="secScaLicenses"></div>
@@ -8893,7 +8911,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
             <div class="lm-disk-bar" id="secLlmSuiteMeta" style="display:none;margin-bottom:10px"></div>
             <div class="pv-list" id="secLlmSuiteList">
-              <div class="lm-row" style="color:var(--text-3);font-size:12px">Click <strong>Run Guardrail Suite</strong> to verify which harness guardrails hold.</div>
+              <div class="sec-hint">Click <strong>Run Guardrail Suite</strong> to verify which harness guardrails hold.</div>
             </div>
           </div>
 

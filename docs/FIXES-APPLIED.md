@@ -1425,3 +1425,28 @@ a 260px key field.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
 - shots: `docs/ui-shots/settings-general.png`, `settings-services.png`
+
+## §57 — Section sweep, part 6: Cyber Security's sub-tabs
+
+The security workbench has thirteen sub-tabs and most of them were fine, but three
+of them shared one bug and one of them had a phantom rule.
+
+**Prose was wearing a control's clothes.** Deep Secrets, SCA & Licenses and LLM
+Guardrails each said what to click in a `.lm-row` — a flex row built for
+`label … control` pairs with `justify-content: space-between`. So the sentence
+"Click Scan Dependencies to audit manifests and lockfiles" was stretched into three
+columns: `Click` … `Scan Dependencies` … `to audit manifests and lockfiles`. They now
+use `.sec-hint`, a left-aligned dashed line in muted ink that reads as an
+instruction, not a layout.
+
+**An empty list is not a box.** `#view-security .pv-list:empty` collapses, and the
+`.sec-lbl` immediately above it (via `:has()`) disappears with it — so SCA's "License
+Risk Review" heading no longer sits over a one-pixel rule with nothing under it. The
+rule is scoped to the security view on purpose: elsewhere an empty list is often a
+placeholder the JS fills in, and vanishing boxes there would be a regression.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
+- shots: `docs/ui-shots/security-audit.png`, `security-sca-empty.png`
