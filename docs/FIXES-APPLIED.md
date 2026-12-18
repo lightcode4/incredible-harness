@@ -1811,3 +1811,48 @@ fade at all.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes (the wrap attempt is why the
   gate exists; it caught a regression I would otherwise have shipped)
 - shot: `docs/ui-shots/security-findings.png`
+
+## §69 — Drawer: files you can tell apart, seven tabs that fit, two black holes that say something
+
+### Twelve `.dylib` rows that were all the same row
+
+`fr-name` was `flex: 0 1 auto; max-width: 58%`, so the filename shrank first and the folder
+took the remainder — the inverse of what the two mean. In the Files pane that produced
+`libggml-base.1.1.1.dylib` vs `libggml-metal.1.1.1.dylib` both cut at the same character, so a
+list of thirty model runtime libraries read as thirty identical lines, each with a long
+folder path that told you nothing you didn't already know.
+
+The name now takes the flexible width (`flex: 1 1 auto`) and the folder is the part that
+ellipsises (`flex: 0 1 42%`, quieter at 0.55 opacity). Every filename in the list is legible
+in full; the qualifier gives way first.
+
+### Seven tabs, ~361px of rail
+
+`Files · Journal · Activity (0) · Artifacts · Terminal · Browser · Target Audit` needed about
+404px inside a 409px drawer whose rail loses 34px to the close button. The result was
+`T…` — the last pane was unreachable *and* unnameable. Rather than shrinking type further,
+one label was costing the row what three others needed: `Target Audit` → `Target`
+(`title` carries the full name), the activity count dropped to 11px muted instead of
+parenthesised, button padding 7px → 6px. All seven labels now render in full with no fade.
+
+### Two ink stages with invisible instructions
+
+The live browser viewport was `background: #0a0a0a` with an empty-state hint coloured
+`var(--text-3)` — `#75603c`, a dark brown, on near-black. Literally invisible: the pane was
+a void that looked broken until you happened to type a URL. The artifact preview had the
+same shape at `#121212`, with the added insult that its title (`flex: 1` inside a row of
+nine controls) collapsed to `No …`.
+
+- `.ink-empty` gives both stages text that belongs on ink (`#c9b795`, `code` chips in
+  `#efe3c9`), and both stage backgrounds now come from `--code-bg` so dark and light themes
+  agree about what an ink surface is.
+- The artifact pane gains `.stage-wrap` + an absolutely-positioned `.stage-hint` explaining
+  what lands there and what happens to it (versions, code view, per-line review).
+- The artifact title wraps to two lines (`flex: 1 1 120px; min-width: 90px`) instead of
+  dissolving.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed, 0 failed
+- shots: `docs/ui-shots/drawer-files.png`, `drawer-artifact-empty.png`, `drawer-browser.png`

@@ -246,6 +246,16 @@
      so the strip keeps `.seg-scroll` and earns a longer fade on the side that
      actually has more to show. */
   .seg.seg-scroll.seg-more { mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 34px), transparent 100%); -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 34px), transparent 100%); }
+  /* Both ink stages (live browser, artifact preview) were a black rectangle with a
+     hint painted in --text-3: dark brown on #0a0a0a, i.e. invisible. */
+  .browser-stage { background: var(--code-bg); }
+  .ink-empty { color: #c9b795; }
+  .ink-empty code { color: #efe3c9; background: rgba(255, 255, 255, .07); padding: 1px 4px; border-radius: 4px; }
+  .stage-wrap { position: relative; display: flex; flex: 1; min-height: 0; }
+  .ink-empty.stage-hint {
+    position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+    padding: 24px 28px; font-size: 12.5px; line-height: 1.6; max-width: 46ch; margin: 0 auto;
+  }
   .sec-where { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-top: 3px; }
   .sec-where .p { font-family: var(--mono); font-size: 11px; color: var(--accent);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -4026,7 +4036,7 @@
      tab dissolve under the fade mask. */
   .drawer-top .seg { min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .drawer-top .seg::-webkit-scrollbar { display: none; }
-  .drawer-top .seg button { padding: 4px 7px; font-size: 10.5px; letter-spacing: -0.005em; white-space: nowrap; }
+  .drawer-top .seg button { padding: 4px 6px; font-size: 10.5px; letter-spacing: -0.01em; white-space: nowrap; }
   /* Two half-width charts stop being charts on a phone: the y-axis gutters eat
      most of each card. Stack them. */
   .usage-chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
@@ -5015,10 +5025,13 @@
   .file-row { padding: 5px 9px; border-radius: 6px; font-family: var(--mono); font-size: 11.5px; color: var(--text-2); cursor: pointer; display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; transition: background 0.14s var(--ease-soft), color 0.14s var(--ease-soft); }
   .file-row:hover, .file-row.active { background: var(--hover); color: var(--text); }
   .file-row .fr-ic { flex-shrink: 0; width: 12px; height: 12px; opacity: 0.55; }
-  .file-row .fr-name { flex: 0 1 auto; max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The name identifies the file; the folder only qualifies it. Give the name the
+     flexible width and let the path take the ellipsis — twelve .dylib rows that
+     all truncate inside the name are twelve identical rows. */
+  .file-row .fr-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Name first, folder second: the folder keeps its leading segment and fades
      out with a normal ellipsis, so nothing reorders and nothing is hard-cut. */
-  .file-row .fr-dir { flex: 1 1 0; min-width: 0; color: var(--text-3); opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-row .fr-dir { flex: 0 1 42%; min-width: 0; color: var(--text-3); opacity: 0.55; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .file-row:hover .fr-dir, .file-row.active .fr-dir { opacity: 0.5; }
   .code-view { flex: 1; margin: 0; padding: 12px; background: var(--code-bg); color: #e5e5e5; font-family: var(--mono); font-size: 11.5px; overflow: auto; white-space: pre; border-top: 1px solid var(--border); }
   .code-edit { flex: 1; width: 100%; border: none; border-top: 1px solid var(--border); padding: 12px; background: var(--code-bg); color: #e5e5e5; font-family: var(--mono); font-size: 11.5px; resize: none; outline: none; display: none; }
@@ -7369,11 +7382,11 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div class="seg" style="overflow-x:auto">
                 <button class="active" data-dp="files">Files</button>
                 <button data-dp="journal">Journal</button>
-                <button data-dp="activity">Activity (<span id="activityTabCount">0</span>)</button>
+                <button data-dp="activity" title="Activity log">Activity <span id="activityTabCount" style="opacity:.6">0</span></button>
                 <button data-dp="artifact">Artifacts</button>
                 <button data-dp="terminal">Terminal</button>
                 <button data-dp="preview">Browser</button>
-                <button data-dp="target">Target Audit</button>
+                <button data-dp="target" title="Web Target Audit workbench">Target</button>
               </div>
               <button class="ic-btn" id="closeDrawerBtn">×</button>
             </div>
@@ -7450,7 +7463,12 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <a id="artShareLink" target="_blank" style="color:var(--green);overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></a>
                 <button class="btn" id="artShareCopyBtn" style="padding:2px 6px;font-size:10px">Copy URL</button>
               </div>
-              <iframe id="artFrame" style="flex:1;width:100%;border:none;background:#121212" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
+              <div class="stage-wrap">
+                <iframe id="artFrame" style="flex:1;width:100%;border:none;background:var(--code-bg)" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
+                <div class="ink-empty stage-hint" id="artEmptyHint">
+                  No artifact open yet. Ask for a page, chart, or document in chat — it lands here with versions, a code view and per-line review.
+                </div>
+              </div>
               <pre class="code-view" id="artCodeBox" style="display:none"></pre>
               <div style="border-top:1px solid var(--border);background:var(--surface);padding:7px 10px;max-height:210px;overflow:auto">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:5px;margin-bottom:5px;flex-wrap:wrap">
@@ -7516,9 +7534,9 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <span id="browserStatusText" style="margin-left:auto;font-family:var(--mono);color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Click, type &amp; scroll directly</span>
               </div>
               <!-- Playwright Interactive Viewport (click, type & scroll directly!) -->
-              <div id="browserCdpWrap" style="flex:1;overflow:auto;background:#0a0a0a;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px">
+              <div id="browserCdpWrap" class="browser-stage" style="flex:1;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px">
                 <img id="browserShotImg" alt="Live browser screenshot for Click-to-interact" tabindex="0" style="display:none;max-width:100%;height:auto;border:1px solid var(--border);border-radius:8px;cursor:crosshair" title="Click to focus & interact, type on your keyboard, or scroll wheel" />
-                <div id="browserEmptyHint" style="text-align:center;color:var(--text-3);font-size:12.5px;max-width:300px;line-height:1.5">
+                <div id="browserEmptyHint" class="ink-empty" style="text-align:center;font-size:12.5px;max-width:300px;line-height:1.5">
                   Enter a URL above or ask the agent to call <code>browser_navigate</code>. You can click, scroll, and type directly on the live Playwright view.
                 </div>
               </div>
@@ -8655,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
               <div style="display:flex;gap:6px">
                 <input class="inp" id="prTitleInput" placeholder="Pull request title..." style="flex:1" />
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
                 <button class="btn accent" id="createPrBtn">Open PR</button>
               </div>
               <div id="gitBranchStatus" style="font-size:11.5px;color:var(--text-2);margin-top:6px"></div>
@@ -8673,7 +8692,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
               <strong>Watched Pull Requests &amp; Notifications</strong>
               <button class="btn" id="pollPrWatchBtn" style="padding:2px 8px;font-size:11px">Check Activity</button>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
             </div>
             <div style="display:flex;gap:6px;margin-bottom:8px">
               <input class="inp mono" id="prWatchInput" placeholder="owner/repo#123 or GitHub PR URL..." style="flex:1" />
@@ -21893,6 +21911,7 @@ function updateCurrentModelBanner() {
     nameEl.textContent = rawMod ? rawMod.split("/").pop() : prov;
     metaEl.textContent = "💻 local · " + prov;
     privEl.className = "lm-privacy-cue is-local";
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
     privEl.textContent = "💻 On-device · never leaves this machine";
   } else {
     const pInfo = apiProvidersCache.find(p => p.id.toLowerCase() === prov);
@@ -21911,7 +21930,6 @@ function updateChatOnlyGuardrail() {
   const activeTab = typeof getActiveTab === "function" ? getActiveTab() : null;
   const mode = activeTab?.mode || state.workspaceMode || "code";
   const promptToolsOn = Boolean(document.getElementById("promptTools")?.checked);
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
   const localMatch = findActiveLocalModel();
   const shouldWarn = Boolean(localMatch && localMatch.chatOnly && mode === "code" && !promptToolsOn);
   banner.classList.toggle("open", shouldWarn);
@@ -30927,6 +30945,7 @@ function bhRenderState(st) {
   const histEl = document.getElementById("bhTriHistory");
   if (histEl) {
     histEl.innerHTML = (st.findings || []).slice(0, 10).map(f => {
+
       const cls = f.verdict === "GO" ? "green" : f.verdict === "KILL" ? "red" : "";
       return '<div style="padding:6px 9px;border:1px solid var(--border);border-radius:6px;background:var(--bg-2);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px">' +
         '<div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>' + esc(f.title) + '</strong> <span class="mono" style="color:var(--text-3);font-size:10px">' + esc(f.target || "") + '</span></div>' +
@@ -30945,7 +30964,6 @@ async function loadBugHunterState() {
       if (sel && sel.options.length === 0) {
         sel.innerHTML = bhTaxonomyCache.map(c => '<option value="' + esc(c.id) + '">' + esc(c.name + " (" + c.cwe + ")") + '</option>').join("");
       }
-
       bhRenderTaxonomy();
     }
     if (d.state) bhRenderState(d.state);
