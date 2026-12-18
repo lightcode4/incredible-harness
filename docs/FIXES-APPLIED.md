@@ -1357,3 +1357,31 @@ filling their parent — the fields and the buttons now end at the same line.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
 - shots: `docs/ui-shots/evals-empty.png`, `automations-empty.png`
+
+## §55 — Section sweep, part 4: the right drawer
+
+The drawer is the surface you actually live in while the agent works, and it showed
+its seams: seven pane tabs sliced the last one in half, the close button rode on top
+of it, the Files pane dumped 174 full paths into a single ellipsized column, and
+Activity's empty state was one grey sentence.
+
+**Tab rail.** It scrolls, so it now fades its trailing edge instead of cutting a tab
+down the middle, and the close button moved onto its own 26px plate with a hairline
+border and a hover wash — it can no longer be overlapped, and it reads as a control
+rather than a floating glyph.
+
+**Files pane.** Each row is now a type glyph, the file name, then the folder in
+`--text-3` at 60%. The name gets the width and the path gives way with a clean
+ellipsis, so `libggml-cpu.1.dylib` reads first and `.cache/llama-cpp/darwin-arm64`
+reads second instead of both being cropped in the middle of a hash. Glyph by
+extension: code, structured data, document, image, shell, binary. An empty filter
+result uses the shared `emptyPanel` instead of a stray grey line.
+
+**Activity pane.** Both empty states ("No steps yet" and "No steps matching this
+filter") use `emptyPanel`, so an idle feed looks composed rather than blank.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
+- shots: `docs/ui-shots/drawer-files.png`, `drawer-activity.png`
