@@ -1671,3 +1671,48 @@ both 32px), and each agent card head became `.swarm-head`.
 - shots: `docs/ui-shots/mc-manager.png`, `mc-roles.png`, `mc-wave-board.png`
 - staged with the reverse-excision script; index verified free of the user's in-flight
   RAM-meter work (`grep -c ram-meter` on the staged blob = 0)
+
+## §65 — Thirty-seven declarations were pointing at tokens that did not exist
+
+Chasing why the Team page's selected mode chip looked like a second filled button, the
+computed style came back `background: rgba(0, 0, 0, 0)`. The rule was right there —
+`background: var(--surface-2)` — but nothing in the stylesheet ever defined
+`--surface-2`, or `--bg-elev` either. A `var()` with no fallback and no definition is
+just "unset", so **37 declarations across the whole app were silently rendering
+transparent**: inset panels, the selected segment chip, invite result box, empty panels,
+the empty diff variant added in §64, the medallion inside the welcome step list. This is
+the mechanical reason several screens still read as slightly "hollow" no matter how
+carefully the type was tuned.
+
+Both tokens now exist in both themes:
+
+| token | light | dark | job |
+| --- | --- | --- | --- |
+| `--surface-2` | `#f7f2e5` | `#2a2318` | inset / recessed surface, one step under `--surface` |
+| `--bg-elev` | `#fcf9f1` | `#262017` | raised chip or pill on top of a card |
+
+Effect: the Add Teammates mode switcher now reads as a segmented control (soft beige
+fill + hairline, no more competing filled button next to `Find on GitHub`), invite
+result boxes and inset panels get their floor back, and the wave board's dashed
+placeholders from §64 sit on real paper instead of showing the card straight through.
+
+### Runtime health: five cards that never fit their own names
+
+With the tokens fixed, Local Runtime Health was the next thing to break the promise
+§60 made. Five runtimes share one row at 1440, ~200px each, and each pill ran
+`logo · dot · name` on line one and `address · Start · tag` on line two. The tag said
+`Down` — the exact same fact as the dot three pixels to its left — and the button said
+`Start`. Between them they took the width the name needed, so the pills rendered
+`LM S…`, `llama.cpp / …`, `127.0.0.1:…`: the name truncated and the port invisible,
+i.e. the two things the row exists to tell you.
+
+- Names no longer truncate; they get the full first line and may wrap to two.
+- The redundant `Down` tag is gone. Reachable runtimes show `12 ms`; unreachable ones
+  show a mono `offline` only when there is no `Start` button to explain it.
+- The address keeps the full `127.0.0.1:11434` — port last, never ellipsised away.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- shots: `docs/ui-shots/team-add.png`, `docs/ui-shots/runtime-names.png`
+- staged blob still free of the user's RAM-meter work (`grep -c ram-meter` = 0)

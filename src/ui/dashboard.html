@@ -20,6 +20,11 @@
     --bg: #f5efdf;
     --sidebar: #efe7d3;
     --surface: #fcf9f1;
+    /* Two tokens the stylesheet already referenced 37 times but never defined:
+       every var(--surface-2) / var(--bg-elev) fell back to transparent, which is
+       why inset panels, chips and empty states kept reading as holes. */
+    --surface-2: #f7f2e5;
+    --bg-elev: #fcf9f1;
     --composer: #fcf9f1;
     --tray: #ece4cf;
     --hover: #e5dbc2;
@@ -54,6 +59,8 @@
     --bg: #14110c;
     --sidebar: #18140f;
     --surface: #211c15;
+    --surface-2: #2a2318;
+    --bg-elev: #262017;
     --composer: #262017;
     --tray: #1d1811;
     --hover: #2d261c;
@@ -4379,12 +4386,15 @@
   /* Name owns the first line. Actions sit with the address on the second, so
      "LM Studio" and "llama.cpp / MLX" read in full instead of "LM S…". */
   .lm-health-top { gap: 6px; justify-content: flex-start; }
-  .lm-health-name { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lm-health-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+  /* A runtime is not a truncated string. The name gets the whole first line and
+     may take two lines; the address gets its own line; only the action shrinks. */
+  .lm-health-name { min-width: 0; margin-right: auto; white-space: normal; line-height: 1.25; word-break: break-word; }
+  .lm-health-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; flex-wrap: wrap; }
   .lm-health-act { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
-  .lm-health-sub { min-width: 0; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lm-health-sub { flex: 1 1 60px; min-width: 0; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* One line, always: the hint is a nudge, not a manual, and five cards that
      each grow a second line stop being a row. Full text stays in the tooltip. */
+  .lm-health-off { font-family: var(--mono); font-size: 10px; letter-spacing: .04em; color: var(--text-3); }
   .lm-health-hint {
     font-size: 10.5px; color: var(--amber); margin-top: 1px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -21901,6 +21911,7 @@ function renderLocalModelCard(m, prefix, idx) {
     : '';
   const ramBadge = m.exceedsRam
     ? '<span class="cap-badge bad" title="' + esc(m.ramWarning || "May exceed machine RAM") + '">⚠ Exceeds RAM (' + esc(fmtB(m.ramEstimateBytes)) + ')</span>'
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
     : '';
 
   const stateChip = m.state === "loaded" || m.state === "running"
@@ -21911,7 +21922,6 @@ function renderLocalModelCard(m, prefix, idx) {
 
   const metaBits = [
     m.family ? esc(m.family) : null,
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
     m.sizeBytes ? esc(fmtB(m.sizeBytes)) : null,
     esc(m.sourceLabel || m.source),
     stateChip,
@@ -22049,8 +22059,10 @@ function renderLocalInventory(inv) {
         '<span class="lm-health-sub" title="' + esc(h.base) + '">' + esc(String(h.base || "").replace(/^https?:\/\//, "")) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</span>' +
         '<span class="lm-health-act">' +
           (canStart ? '<button type="button" class="btn" style="padding:1px 7px;font-size:10px" onclick="startLocalRuntime(' + jarg(h.runtime) + ',this)">Start</button>' : '') +
-          '<span class="tag ' + (h.reachable ? 'green' : '') + '" style="font-size:10px">' + (h.reachable ? ('Reachable · ' + h.latencyMs + 'ms') : 'Down') + '</span>' +
-        '</div>' +
+          (h.reachable
+            ? '<span class="tag green" style="font-size:10px">' + h.latencyMs + ' ms</span>'
+            : (canStart ? '' : '<span class="lm-health-off">offline</span>')) +
+        '</span>' +
       '</div>' +
       (!h.reachable && h.startHint ? '<div class="lm-health-hint" title="' + esc(h.startHint) + '">' + esc(h.startHint) + '</div>' : '') +
     '</div>';
@@ -30933,6 +30945,7 @@ window.closePlanCanvas = closePlanCanvas;
 function pcRenderActivePlan() {
   const docEl = document.getElementById("pcDocBlocks");
   const sideEl = document.getElementById("pcSideList");
+
   const statusEl = document.getElementById("pcStatusTag");
   const cntEl = document.getElementById("pcAnnCount");
   const reqBtn = document.getElementById("pcReqChangesBtn");
@@ -30944,7 +30957,6 @@ function pcRenderActivePlan() {
     if (cntEl) cntEl.textContent = "0";
     return;
   }
-
 
   const anns = pcActivePlan.annotations || [];
   if (statusEl) {
