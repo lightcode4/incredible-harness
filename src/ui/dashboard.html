@@ -4086,7 +4086,7 @@
      the empty panel it sat above. */
   .eval-res { padding: 0; overflow: hidden; margin-bottom: 14px; }
   .eval-res-head { display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 11px 14px; border-bottom: 1px solid var(--border); background: var(--bg-elev); }
+    padding: 11px 14px; border-bottom: 1px solid var(--border); background: transparent; }
   .eval-res-title { font-size: 12.5px; }
   .eval-res-meta { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); margin-top: 2px; }
   .eval-res .eval-table { border: none; border-radius: 0; }
@@ -4094,7 +4094,7 @@
   .eval-table .num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 11.5px; }
   .eval-table th.num { font-size: 10px; letter-spacing: .06em; }
   .eval-score { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
-  .eval-bar { width: 54px; height: 4px; border-radius: 99px; background: var(--hover); overflow: hidden; }
+  .eval-bar { width: 72px; height: 5px; border-radius: 99px; background: color-mix(in srgb, var(--hover) 65%, transparent); overflow: hidden; }
   .eval-bar i { display: block; height: 100%; background: var(--accent); }
   .eval-pct { font-size: 11px; color: var(--text-2); min-width: 44px; text-align: right; }
   .ce-form { padding: 14px; margin-bottom: 12px; }
@@ -5065,9 +5065,15 @@
   .inp.mono { font-family: var(--mono); font-size: 12px; }
   .meter { height: 5px; background: var(--hover); border-radius: 99px; overflow: hidden; }
   .meter span { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width 0.3s; }
-  .table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  /* Tables were the last opaque paper surfaces: a solid `--surface` grid dropped
+     inside a glass card. They inherit the card's translucency now; where a table
+     sits alone on the field the 55% still reads as a distinct panel. */
+  .table { width: 100%; border-collapse: collapse; background: color-mix(in srgb, var(--surface) 55%, transparent); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
   .table th, .table td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; font-size: 12.5px; }
-  .table th { font-size: 11px; text-transform: uppercase; color: var(--text-3); background: var(--hover); }
+  /* The header band was a filled `--hover` slab. On paper it separated the head
+     from the body; on a glass card it is the brightest stripe in the view. The
+     hairline underneath already does that job. */
+  .table th { font-size: 11px; text-transform: uppercase; color: var(--text-3); background: transparent; }
   .file-row { padding: 5px 9px; border-radius: 6px; font-family: var(--mono); font-size: 11.5px; color: var(--text-2); cursor: pointer; display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; transition: background 0.14s var(--ease-soft), color 0.14s var(--ease-soft); }
   .file-row:hover, .file-row.active { background: var(--hover); color: var(--text); }
   .file-row .fr-ic { flex-shrink: 0; width: 12px; height: 12px; opacity: 0.55; }
@@ -8667,13 +8673,13 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <button type="button" class="active" data-mctab="manager">Agent Manager</button>
                 <button type="button" data-mctab="roles">Role Model Routing</button>
                 <button type="button" data-mctab="swarm">Wave Swarm Board</button>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               </div>
               <button type="button" class="btn" id="mcRefreshBtn">Refresh</button>
             </div>
           </div>
 
           <!-- Sub-pane 1: Async Multi-Agent & Multi-Workspace Manager -->
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
           <div id="mcPane-manager">
             <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px">
               <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h3l2.5-6 4 12 2.5-6h4"/></svg>Running</div><div id="mcKpiRunning" class="kpi-num" style="color:var(--green)">0</div></div>
@@ -25982,14 +25988,14 @@ window.runSecDepsAudit = async () => {
           ).join("")
         : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No known-vulnerable packages detected in scanned manifests.</div>';
     }
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
     if (licEl) {
       licEl.innerHTML = (d.licenseFindings || []).length
         ? d.licenseFindings.map(l =>
             '<div class="lm-row">' +
               '<div><strong>' + esc(l.packageName) + '</strong> <span class="cap-badge ' + (l.risk === "high" ? "bad" : "warn") + '">' + esc(l.license) + '</span><div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(l.reason) + ' · ' + esc(l.source) + '</div></div>' +
             '</div>'
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
           ).join("")
         : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No risky copyleft or undeclared licenses flagged.</div>';
     }
@@ -27037,14 +27043,14 @@ document.querySelectorAll("#secAccessModeSeg button, #secScannersModeSeg button"
 
 document.getElementById("secBrowseGgufBtn")?.addEventListener("click", () => {
   openFsBrowser({
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
     kind: "file",
     ext: ".gguf",
     dir: "~/Models",
     title: "Select Local Offline Model (.gguf) for Security Review",
     onSelect: async chosenPath => {
       await fetch("/api/models/local-paths", {
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "add", path: chosenPath }),
@@ -27069,17 +27075,17 @@ async function populateSecModelSelect(selectPath) {
       if (isGguf && f.path) {
         const val = JSON.stringify({ provider: "gguf", model: "", modelPath: f.path, promptTools: true });
         if (!seen.has(val)) {
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
           seen.add(val);
           opts.push({ v: val, label: "[Offline GGUF] " + f.id + (f.sizeBytes ? (" (" + fmtB(f.sizeBytes) + ")") : ""), path: f.path });
         }
       } else if (f.source === "ollama") {
         const val = JSON.stringify({ provider: "ollama", model: f.id, modelPath: "", promptTools: false });
         if (!seen.has(val)) {
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
           seen.add(val);
           opts.push({ v: val, label: "[Offline Ollama] " + f.id });
         }
@@ -30940,13 +30946,13 @@ window.cyberCopy = (btn, text) => {
 };
 window.cyberExportReport = () => {
   const data = window.__lastCyberResult;
+
   if (!data) { alert("Run at least one module before exporting."); return; }
   const payload = {
     exportedAt: new Date().toISOString(),
     target: window.__lastCyberTarget || data.target?.input || data.target?.raw || "",
     result: data,
   };
-
   const safeHost = String(payload.target).replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 60) || "target";
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const a = document.createElement("a");

@@ -2480,3 +2480,24 @@ Three things were still speaking their own dialect.
 
 - `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
 - `docs/ui-shots/glass-mission-empty.png`, `docs/ui-shots/glass-swarm-board.png`
+
+## §94 The eval results table, judged on real rows
+
+Every previous pass over Evals & Matrix looked at the empty state, because the results table only
+exists after a run. This pass ran it — `Run Core Eval` (3 mock cases) and `Run Benchmark Matrix`
+(3 models × 3 cases) against the live server — so the table could be judged with content in it.
+
+- **`.table` was the last opaque paper surface in the app.** Solid `--surface`, so inside a glass card
+  the result table was a white grid dropped onto cream. 55% now, same number as `.pv-list` (§90).
+  Usage Over Time's `BY MODEL` table gets the same fix, in both themes.
+- **`.table th` was a filled `--hover` band.** On paper that separated head from body; on glass it was
+  the brightest stripe in the view — 31px of beige above three rows of data. Transparent, and the
+  hairline that was already under it does the separating.
+- **`.eval-res-head`** had the same problem via `--bg-elev`; transparent, hairline kept.
+- **Score bars** were 54×4px. At 100% and 33.3% the fill is the only thing distinguishing the rows and
+  4px is too little to carry it: 72×5px, track at 65% so an empty bar recedes.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
+- `docs/ui-shots/eval-results-table.png`, `eval-benchmark-table.png`, `usage-table.png`
