@@ -1019,6 +1019,10 @@
   [data-theme="dark"] .card.kpi:hover { box-shadow: 0 6px 18px rgba(0,0,0,.35); }
   @media (prefers-reduced-motion: reduce) { .card.kpi:hover { transform: none; } }
 
+  .kpi-sub { font-family: var(--mono); font-size: 11px; color: var(--text-2); margin-top: 2px; }
+
+  .kpi-num.is-zero { color: var(--text-3) !important; }
+
   .sk-card:hover { border-color: var(--border-strong); box-shadow: 0 10px 26px rgba(0,0,0,.055); }
   [data-theme="dark"] .sk-card:hover { box-shadow: 0 10px 26px rgba(0,0,0,.35); }
 
@@ -7440,9 +7444,9 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <button class="btn" id="refreshUsageBtn">Refresh</button>
           </div>
           <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:14px">
-            <div class="card"><div style="font-size:11px;color:var(--text-3)">TODAY</div><div style="font-size:24px;font-weight:700;margin-top:4px" id="uTodayCost">$0.0000</div><div style="font-family:var(--mono);font-size:11px;color:var(--text-2)" id="uTodayTok">0 tokens</div></div>
-            <div class="card"><div style="font-size:11px;color:var(--text-3)">LAST 7 DAYS</div><div style="font-size:24px;font-weight:700;margin-top:4px" id="uWeekCost">$0.0000</div><div style="font-family:var(--mono);font-size:11px;color:var(--text-2)" id="uWeekTok">0 tokens</div></div>
-            <div class="card"><div style="font-size:11px;color:var(--text-3)">ALL-TIME</div><div style="font-size:24px;font-weight:700;margin-top:4px" id="uTotalCost">$0.0000</div><div style="font-family:var(--mono);font-size:11px;color:var(--text-2)" id="uTotalTok">0 tokens · 0 runs</div></div>
+            <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>TODAY</div><div class="kpi-num" id="uTodayCost">$0.0000</div><div class="kpi-sub" id="uTodayTok">0 tokens</div></div>
+            <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>LAST 7 DAYS</div><div class="kpi-num" id="uWeekCost">$0.0000</div><div class="kpi-sub" id="uWeekTok">0 tokens</div></div>
+            <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a8 8 0 1 1 16 0 4.5 4.5 0 0 1-9 0"/><path d="M12 12v-3"/></svg>ALL-TIME</div><div class="kpi-num" id="uTotalCost">$0.0000</div><div class="kpi-sub" id="uTotalTok">0 tokens · 0 runs</div></div>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px">
             <div class="card"><strong style="display:block;margin-bottom:8px;font-size:12.5px">Daily Tokens (14 days)</strong><div id="usageDayChart" style="height:230px;width:100%"></div></div>
@@ -8465,10 +8469,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <!-- Sub-pane 1: Static Audit & Finding Lifecycle -->
           <div id="spane-audit">
             <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:10px">
-              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Hygiene Score</div><div id="secScore" style="font-size:24px;font-weight:700;color:var(--accent);margin-top:2px">—</div></div>
-              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">High Severity</div><div id="secHigh" style="font-size:24px;font-weight:700;color:var(--red);margin-top:2px">0</div></div>
-              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Medium Severity</div><div id="secMed" style="font-size:24px;font-weight:700;color:var(--amber);margin-top:2px">0</div></div>
-              <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--text-3)">Low Severity</div><div id="secLow" style="font-size:24px;font-weight:700;color:var(--text-2);margin-top:2px">0</div></div>
+              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v6c0 4.4 3.1 7.7 7.5 9 4.4-1.3 7.5-4.6 7.5-9V6z"/><path d="M8.8 12.2 11 14.4l4.2-4.2"/></svg>Hygiene Score</div><div class="kpi-num" id="secScore" style="color:var(--accent)">—</div></div>
+              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 4.6 6.8v5.1c0 4.3 3 7.6 7.4 8.9 4.4-1.3 7.4-4.6 7.4-8.9V6.8z"/><path d="M12 8.5v4"/><circle cx="12" cy="15.6" r=".7" fill="currentColor" stroke="none"/></svg>High Severity</div><div class="kpi-num" id="secHigh" style="color:var(--red)">0</div></div>
+              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 4.3 2.9 17.1A1.6 1.6 0 0 0 4.3 19.5h15.4a1.6 1.6 0 0 0 1.4-2.4L13.7 4.3a1.6 1.6 0 0 0-2.8 0z"/><path d="M12 9.5v4"/><circle cx="12" cy="16.6" r=".7" fill="currentColor" stroke="none"/></svg>Medium Severity</div><div class="kpi-num" id="secMed" style="color:var(--amber)">0</div></div>
+              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".8" fill="currentColor" stroke="none"/></svg>Low Severity</div><div class="kpi-num" id="secLow" style="color:var(--text-2)">0</div></div>
             </div>
 
             <!-- Baseline Delta & Posture Over Time Strip -->
@@ -26060,10 +26064,18 @@ async function loadSecurityAudit() {
   if (meta) meta.textContent = "Scanning workspace...";
   const d = await fetch("/api/security/audit").then(r => r.json());
   syncSecGuardUi(d.guardEnabled);
-  document.getElementById("secScore").textContent = (d.score ?? 100) + "/100";
-  document.getElementById("secHigh").textContent = String(d.counts?.high || 0);
-  document.getElementById("secMed").textContent = String(d.counts?.medium || 0);
-  document.getElementById("secLow").textContent = String(d.counts?.low || 0);
+  // A zero finding is good news, not an alarm: it greys out instead of shouting
+  // in red, so the strip only gains colour when there is something to fix.
+  const paintSec = (id, val, n) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = val;
+    el.classList.toggle("is-zero", n === 0);
+  };
+  paintSec("secScore", (d.score ?? 100) + "/100", (d.counts?.high || 0) + (d.counts?.medium || 0) + (d.counts?.low || 0));
+  paintSec("secHigh", String(d.counts?.high || 0), d.counts?.high || 0);
+  paintSec("secMed", String(d.counts?.medium || 0), d.counts?.medium || 0);
+  paintSec("secLow", String(d.counts?.low || 0), d.counts?.low || 0);
   if (meta) meta.textContent = "Scanned " + (d.scannedFiles || 0) + " files in " + (d.durationMs || 0) + "ms";
 
   const bBar = document.getElementById("secBaselineBar");

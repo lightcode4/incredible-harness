@@ -1222,3 +1222,30 @@ rather than empty-but-loud.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
 - shot: `docs/ui-shots/kpi-tiles.png`
+
+## §50 — Usage and Security join the KPI language, and zero stops shouting
+
+**Usage.** The three cost tiles were label / number / mono sub-line dropped into
+inline styles. They are now `card kpi` with the glyph family from §49 — a sun for
+today, a calendar for seven days, a dial for all-time — the number at 22px in
+tabular figures, and the token count as a mono sub-line. Same ids, so the polling
+code is untouched.
+
+**Security.** Hygiene Score and the three severity tiles get shield-with-check,
+octagon-alert, triangle-alert and info glyphs. More importantly the colour rule
+changed: a zero finding is good news, so `paintSec` adds `is-zero` when the count
+is zero and the number drops to `--text-3`. Before, a clean scan still rendered
+three red and amber zeroes, which made a healthy workspace look alarming — the
+opposite of what an audit view should say. Note Hygiene Score greys only when all
+three severities are zero, not when the score is 0 (0/100 is the worst case, not
+a quiet one).
+
+**Verified against both cases** — on the repository itself the strip reads
+`secScore=0/100` accent, `secHigh=18` red, `secMed=12` amber, `secLow=15` ink; in
+a clean temp workspace all four render at `--text-3` (`rgb(139,108,53)` in light).
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
+- shots: `docs/ui-shots/usage-kpi.png`, `security-kpi.png`
