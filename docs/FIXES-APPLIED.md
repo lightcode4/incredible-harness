@@ -2501,3 +2501,26 @@ exists after a run. This pass ran it — `Run Core Eval` (3 mock cases) and `Run
 
 - `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
 - `docs/ui-shots/eval-results-table.png`, `eval-benchmark-table.png`, `usage-table.png`
+
+## §95 Git & Shell, judged on a real diff
+
+The diff viewer had only ever been photographed empty — a repo with no changes cannot show whether
+the reader works. This pass built a scratch repository (`/tmp/lc4-gitws`: one commit, then two
+modified files and one untracked), started the server against it, and pressed **Review Changes**.
+
+- **The diff ink was the light-theme palette on a dark surface.** `.diff-add`/`.diff-del` used
+  `--green: #346b3b` and `--red: #b24034`, which are mixed for cream paper. `.diff-box` is `--code-bg`
+  in *both* themes, so added lines were about 2.2:1 — the entire right half of a diff read as dim grey.
+  The box now has its own ink (`#7bc47f` / `#e57368`, the values the dark palette already used for a
+  dark field), so a diff is legible in light and dark without touching either palette.
+- **`.diff-box` capped at 240px**, which cut a three-file diff off one line into the second file. 360px
+  now — the page scrolls anyway, so the box may as well show a screenful before it starts its own.
+
+Everything else in the view held up with content: the uncommitted list is one 60% panel with
+hairlines, the terminal's empty state is the shared dashed panel, and the severity summary line
+reports `Reviewed 2 file(s) (+9/-2)` correctly against a real tree.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
+- `docs/ui-shots/git-review-populated.png`, `git-diff-legible.png`

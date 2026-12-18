@@ -3523,8 +3523,14 @@
     border-bottom: 1px solid var(--border);
   }
   .step-meta code { color: var(--text-2); font-weight: 600; }
+  /* `.diff-box` is a dark surface in both themes, so diff ink cannot use the
+     light-theme colours: #346b3b green on #0e0c09 is about 2.2:1 and the whole
+     added half of a diff read as dim. Same two values the dark palette already
+     uses for a dark field. */
   .diff-add { color: var(--green); }
   .diff-del { color: var(--red); }
+  .diff-box .diff-add { color: #7bc47f; }
+  .diff-box .diff-del { color: #e57368; }
 
   /* Antigravity-Style Allow Card & Split Options Menu */
   .approval-card {
@@ -3923,7 +3929,9 @@
   .diff-box {
     background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
     padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; line-height: 1.48;
-    max-height: 240px; overflow: auto; white-space: pre-wrap; color: #efe3c9;
+    /* 240px cut a three-file diff off mid-line; the page itself scrolls, so the
+       box can afford to show a screenful before it starts scrolling. */
+    max-height: 360px; overflow: auto; white-space: pre-wrap; color: #efe3c9;
     box-shadow: inset 0 1px 0 rgba(223, 189, 105, .10);
   }
   /* An empty diff is a sentence, not a 240px void. It also has to recede: filled
@@ -8665,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         <div class="page"><div class="page-wrap">
           <div class="page-head">
             <div>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <h1>Mission Control</h1>
               <p>Launch, monitor, pause, guide, and coordinate asynchronous AI agents working in parallel across separate tasks or workspaces.</p>
             </div>
@@ -8673,7 +8682,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <button type="button" class="active" data-mctab="manager">Agent Manager</button>
                 <button type="button" data-mctab="roles">Role Model Routing</button>
                 <button type="button" data-mctab="swarm">Wave Swarm Board</button>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               </div>
               <button type="button" class="btn" id="mcRefreshBtn">Refresh</button>
             </div>
@@ -25980,6 +25988,8 @@ window.runSecDepsAudit = async () => {
                   '<span class="tag ' + (a.severity === "high" ? "red" : "amber") + '" style="font-size:10px">' + esc(a.severity.toUpperCase()) + '</span>' +
                   '<strong>' + esc(a.packageName) + '</strong> <code style="font-size:11px">' + esc(a.version) + '</code>' +
                   '<span class="cap-badge info">' + esc(a.advisoryId) + ' · ' + esc(a.cwe) + '</span>' +
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
                 '</div>' +
                 '<div style="font-size:11.5px;color:var(--text-2);margin-top:2px">' + esc(a.title) + ' (' + esc(a.manifest) + ')</div>' +
               '</div>' +
@@ -25988,8 +25998,6 @@ window.runSecDepsAudit = async () => {
           ).join("")
         : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No known-vulnerable packages detected in scanned manifests.</div>';
     }
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
     if (licEl) {
       licEl.innerHTML = (d.licenseFindings || []).length
         ? d.licenseFindings.map(l =>
@@ -27035,6 +27043,8 @@ function setSecAccessMode(mode) {
       ? "Read & Write Defensive Patch Mode active (auto-checkpointed with one-click Undo). Works 100% offline with your local downloaded .gguf/Ollama models."
       : "Describe the code, routes, or config you want reviewed. LightCode⁴ runs a read-only defensive security review (100% offline with local .gguf/Ollama models) — or switch to Read & Write to apply auto-checkpointed hardening patches.";
   }
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
 }
 
 document.querySelectorAll("#secAccessModeSeg button, #secScannersModeSeg button").forEach(btn => {
@@ -27043,8 +27053,6 @@ document.querySelectorAll("#secAccessModeSeg button, #secScannersModeSeg button"
 
 document.getElementById("secBrowseGgufBtn")?.addEventListener("click", () => {
   openFsBrowser({
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
     kind: "file",
     ext: ".gguf",
     dir: "~/Models",
@@ -27067,6 +27075,11 @@ async function populateSecModelSelect(selectPath) {
   const opts = [];
   const seen = new Set();
 
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
   // 1) Always fetch local downloaded .gguf & Ollama/LM Studio models directly so offline review works without visiting Models tab first!
   try {
     const localData = await fetch("/api/models").then(r => r.json());
@@ -27075,11 +27088,6 @@ async function populateSecModelSelect(selectPath) {
       if (isGguf && f.path) {
         const val = JSON.stringify({ provider: "gguf", model: "", modelPath: f.path, promptTools: true });
         if (!seen.has(val)) {
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
           seen.add(val);
           opts.push({ v: val, label: "[Offline GGUF] " + f.id + (f.sizeBytes ? (" (" + fmtB(f.sizeBytes) + ")") : ""), path: f.path });
         }
@@ -30938,6 +30946,7 @@ window.cyberToggleSection = hdr => {
 };
 window.cyberCopy = (btn, text) => {
   navigator.clipboard.writeText(text).then(() => {
+
     const t = btn.textContent;
     btn.textContent = "Copied!";
     btn.classList.add("green");
@@ -30946,7 +30955,6 @@ window.cyberCopy = (btn, text) => {
 };
 window.cyberExportReport = () => {
   const data = window.__lastCyberResult;
-
   if (!data) { alert("Run at least one module before exporting."); return; }
   const payload = {
     exportedAt: new Date().toISOString(),
