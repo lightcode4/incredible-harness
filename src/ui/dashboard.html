@@ -4259,6 +4259,19 @@
     padding: 9px 14px;
     transition: background .12s ease;
   }
+  /* Notes are prose, not control rows. `.lm-row` is a space-between flex row, so a
+     sentence with <strong>/<code> inside it was split into separate flex items and
+     spread across the card. These one-liners get their own block class. */
+  .lm-note {
+    display: block;
+    padding: 10px 14px;
+    color: var(--text-3);
+    font-size: 12.5px;
+    line-height: 1.6;
+    max-width: 78ch;
+  }
+  .lm-note code { font-family: var(--mono); font-size: 11.5px; }
+  .lm-note.is-error { color: var(--red); }
   .lm-row + .lm-row { border-top: 1px solid var(--border); }
   .lm-row:hover { background: var(--surface-2); }
 
@@ -4298,11 +4311,13 @@
   .lm-health-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 600; min-width: 0; }
   /* Five runtimes share one row, so the name truncates instead of wrapping and
      pushing the card taller than its neighbours. */
-  .lm-health-top > span:first-child { min-width: 0; display: flex; align-items: center; gap: 6px; }
-  .lm-health-top > span:first-child > span:last-child,
-  .lm-health-top .lm-health-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lm-health-top .btn { flex-shrink: 0; }
-  .lm-health-sub { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Name owns the first line. Actions sit with the address on the second, so
+     "LM Studio" and "llama.cpp / MLX" read in full instead of "LM S…". */
+  .lm-health-top { gap: 6px; justify-content: flex-start; }
+  .lm-health-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lm-health-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+  .lm-health-act { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .lm-health-sub { min-width: 0; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* One line, always: the hint is a nudge, not a manual, and five cards that
      each grow a second line stop being a row. Full text stays in the tooltip. */
   .lm-health-hint {
@@ -19683,7 +19698,7 @@ async function loadHuggingFaceModels(overrideQuery) {
   const sort = sortEl?.value || "downloads";
   hfLoadedOnce = true;
 
-  grid.innerHTML = '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">Loading Hugging Face GGUF models…</div>';
+  grid.innerHTML = '<div class="lm-note">Loading Hugging Face GGUF models…</div>';
   if (banner) banner.style.display = "none";
 
   try {
@@ -19721,7 +19736,7 @@ async function loadHuggingFaceModels(overrideQuery) {
 
     const models = d.models || [];
     if (!models.length) {
-      grid.innerHTML = '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">No GGUF repositories matched "' + esc(q) + '". Try searching for <code>qwen</code>, <code>llama</code>, <code>deepseek</code>, <code>gemma</code>, or <code>coder</code>.</div>';
+      grid.innerHTML = '<div class="lm-note">No GGUF repositories matched "' + esc(q) + '". Try searching for <code>qwen</code>, <code>llama</code>, <code>deepseek</code>, <code>gemma</code>, or <code>coder</code>.</div>';
       return;
     }
 
@@ -19800,7 +19815,7 @@ async function loadHuggingFaceModels(overrideQuery) {
       '</div>';
     }).join("");
   } catch (err) {
-    grid.innerHTML = '<div class="lm-row" style="color:var(--red);font-size:12px">Failed to query Hugging Face: ' + esc(String(err)) + '</div>';
+    grid.innerHTML = '<div class="lm-note is-error">Failed to query Hugging Face: ' + esc(String(err)) + '</div>';
   }
 }
 
@@ -21896,6 +21911,7 @@ function renderLocalInventory(inv) {
   if (inv.serviceModels) {
     serviceModelsCache = { ...serviceModelsCache, ...inv.serviceModels };
     try { localStorage.setItem("lightcode4-service-models", JSON.stringify(serviceModelsCache)); } catch {}
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
   }
   if (Array.isArray(inv.recentModels)) {
     recentModelsCache = inv.recentModels;
@@ -21904,14 +21920,17 @@ function renderLocalInventory(inv) {
   const healthHtml = (inv.health || []).map(h => {
     const canStart = !h.reachable && (h.runtime === "ollama" || h.runtime === "lmstudio");
     return '<div class="lm-health-pill">' +
-      '<div class="lm-health-top">' +
-        '<span style="display:inline-flex;align-items:center;gap:7px;min-width:0">' + runtimeLogoHtml(h.runtime) + '<span class="pv-dot ' + (h.reachable ? 'ok' : '') + '"></span><span class="lm-health-name">' + esc(h.label) + '</span></span>' +
-        '<div style="display:flex;align-items:center;gap:5px">' +
+      '<div class="lm-health-top" title="' + esc(h.label) + '">' +
+        runtimeLogoHtml(h.runtime) + '<span class="pv-dot ' + (h.reachable ? 'ok' : '') + '"></span>' +
+        '<span class="lm-health-name">' + esc(h.label) + '</span>' +
+      '</div>' +
+      '<div class="lm-health-foot">' +
+        '<span class="lm-health-sub" title="' + esc(h.base) + '">' + esc(String(h.base || "").replace(/^https?:\/\//, "")) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</span>' +
+        '<span class="lm-health-act">' +
           (canStart ? '<button type="button" class="btn" style="padding:1px 7px;font-size:10px" onclick="startLocalRuntime(' + jarg(h.runtime) + ',this)">Start</button>' : '') +
           '<span class="tag ' + (h.reachable ? 'green' : '') + '" style="font-size:10px">' + (h.reachable ? ('Reachable · ' + h.latencyMs + 'ms') : 'Down') + '</span>' +
         '</div>' +
       '</div>' +
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
       (!h.reachable && h.startHint ? '<div class="lm-health-hint" title="' + esc(h.startHint) + '">' + esc(h.startHint) + '</div>' : '') +
     '</div>';
   }).join("");
@@ -21977,7 +21996,7 @@ function renderLocalInventory(inv) {
   if (localGrid) {
     localGrid.innerHTML = (inv.models || []).length
       ? (inv.models || []).map((m, i) => renderLocalModelCard(m, "lm", i)).join("")
-      : '<div class="lm-row" style="color:var(--text-3);font-size:12.5px">No local models found yet. Pull an Ollama tag above or click <strong>Browse Hard Drive (.gguf)</strong> / <strong>Add Folder…</strong>.</div>';
+      : '<div class="lm-note">No local models found yet. Pull an Ollama tag above or click <strong>Browse Hard Drive (.gguf)</strong> / <strong>Add Folder…</strong>.</div>';
   }
 }
 
@@ -22200,7 +22219,7 @@ function renderOverviewCloudAndCustom(providers) {
             }).join("") + '</div>'
           : '') +
       '</div>';
-    }).join("") || '<div class="lm-row" style="color:var(--text-3);font-size:12px">No cloud providers loaded.</div>';
+    }).join("") || '<div class="lm-note">No cloud providers loaded.</div>';
   }
 
   if (customEl) {
@@ -22217,7 +22236,7 @@ function renderOverviewCloudAndCustom(providers) {
             '</div>' +
           '</div>'
         ).join("")
-      : '<div class="lm-row" style="color:var(--text-3);font-size:12px">No custom endpoints configured yet. Add any custom llama.cpp, vLLM, or OpenAI-compatible server URL.</div>';
+      : '<div class="lm-note">No custom endpoints configured yet. Add any custom llama.cpp, vLLM, or OpenAI-compatible server URL.</div>';
   }
 }
 
@@ -30925,6 +30944,7 @@ async function pcRefreshPlanList(selectedId) {
     '<option value="' + esc(p.id) + '">' + esc(p.title + " (" + p.annotationCount + " notes)") + '</option>'
   ).join("") || '<option value="">No saved plans</option>';
   if (selectedId && list.some(p => p.id === selectedId)) sel.value = selectedId;
+
   return list;
 }
 
@@ -30944,7 +30964,6 @@ window.openPlanCanvasWithMarkdown = async (markdown, title) => {
     const d = await fetch("/api/plan-canvas/create", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-
       body: JSON.stringify({ title, markdown }),
     }).then(r => r.json()).catch(() => null);
     if (d?.ok && d.plan) {

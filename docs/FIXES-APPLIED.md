@@ -1507,3 +1507,28 @@ the eye loses the return.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
 - shot: `docs/ui-shots/premium-chat.png`
+
+## §60 — Prose is not a control row; runtime names read in full
+
+**`.lm-row` was doing two jobs.** It is a `space-between` flex row built for
+`label — control` pairs. Six one-line notes in Models were rendered with it, so any
+sentence containing `<strong>` or `<code>` split into separate flex items and spread
+across the card ("No local models found yet." with its two buttons flung to opposite
+edges). Those notes now use `.lm-note`: a block, 12.5px, 78ch measure, with an
+`.is-error` variant for the Hugging Face failure line.
+
+**Runtime Health: the name was losing to the buttons.** Sharing one line with
+`Start` and `Down` left about 40px for the label, so the row read `LM S…`,
+`llama.cpp / …`, `FreeLLAMPI`. The name now owns the first line and the actions moved
+down beside the address, which also had its `http://` stripped so the port stays
+visible (`127.0.0.1:8000` instead of `http://127…`). Five cards, one row, still equal
+height, names now unprefixed by truncation. Full address stays in the tooltip.
+
+**Dark theme check.** `premium-usage-dark.png` confirms §58 holds on the dark tokens:
+serif heading, gold hairline cards, tabular figures down the by-model table.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
+- shots: `docs/ui-shots/premium-runtime-row.png`, `premium-usage-dark.png`
