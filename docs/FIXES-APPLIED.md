@@ -2551,3 +2551,41 @@ so this pass looked at them filled.
 
 - `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
 - `docs/ui-shots/team-groups.png`, `team-feed.png`, `team-tasks.png`
+
+## §97 The overlays: palette, slash menu, drawer
+
+The last unlit surface was the floating one — the command palette, the slash menu and the right
+drawer all live above the page, so none of the earlier passes had looked at them.
+
+**Command palette (⌘K)**
+
+- **It was the one place where glass read as dirt.** `.modal` at 34% over the blurred scrim turned
+  the list dingy grey while the input band above it stayed bright cream, so the panel looked like two
+  materials. The palette's sheet is 86% `--surface` — legible first, glassy second, which is the right
+  trade for a keyboard surface.
+- **Arrow keys and Enter were never wired.** `renderPal` built the rows, gave each an `onclick`, and
+  stopped: ⌘K → type → Enter did nothing, and there was no visible selection to aim at. `↑`/`↓` move a
+  `.sel` row, `Enter` runs it, hovering moves the selection, and the first row is selected on open.
+- **The 300px list sliced its last row mid-text** with no sign it scrolled; `pal-more` fades the
+  bottom 18px only while the list actually overflows.
+
+**Slash menu (/ in the composer)**
+
+- **It had no plate at all.** `.slash-menu` is anchored inside `.composer-card`, which is itself a
+  backdrop-filter surface; the glass rule for `.slash-menu` also sat later in the sheet than its own
+  `background`, so the menu composited to 34% and twelve commands floated over the transcript with the
+  retry banner and the mascot reading straight through them. It now carries its own opaque
+  `--surface` plate and is explicitly excluded from the floating-surface glass group.
+- **`justify-content: space-between` pushed every description to the far right of a 900px menu** —
+  `/brag` at the left edge, its meaning 700px away. Command column is fixed at 92px and the
+  description flows beside it, one line, ellipsised.
+
+**Right drawer**
+
+- Checked against a live PTY: the tab rail scrolls under its fade, the close button sits on its own
+  plate, and the terminal body carries `--code-bg` in both themes. Nothing to change.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
+- `docs/ui-shots/palette.png`, `slash-menu.png`, `drawer-terminal.png`
