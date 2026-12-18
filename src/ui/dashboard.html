@@ -1026,6 +1026,19 @@
   .um-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .um-cell code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+  /* One empty-state shape for the whole app: a glyph, a sentence, and a hint —
+     never a full-height card holding a single grey line. */
+  .empty-panel {
+    grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center;
+    gap: 7px; padding: 24px 18px; text-align: center;
+    border: 1px dashed var(--border-strong); border-radius: 12px;
+    background: color-mix(in srgb, var(--surface) 55%, transparent);
+    width: 100%; max-width: 620px; margin: 0 auto;
+  }
+  .empty-panel svg { width: 22px; height: 22px; color: var(--text-3); opacity: .85; }
+  .empty-panel .ep-title { font-size: 12.5px; color: var(--text-2); }
+  .empty-panel .ep-hint { font-size: 11.5px; color: var(--text-3); max-width: 46ch; line-height: 1.5; }
+
   .sk-card:hover { border-color: var(--border-strong); box-shadow: 0 10px 26px rgba(0,0,0,.055); }
   [data-theme="dark"] .sk-card:hover { box-shadow: 0 10px 26px rgba(0,0,0,.35); }
 
@@ -8289,12 +8302,12 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           </div>
           <div id="evalOut"></div>
           <div class="sec-lbl">Custom Eval Builder (.harness/evals.json)</div>
-          <div class="card" style="margin-bottom:12px">
-            <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-bottom:8px;max-width:880px">
+          <div class="card" style="margin-bottom:12px;max-width:900px">
+            <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-bottom:8px">
               <input class="inp mono" id="ceId" placeholder="case-id" />
               <input class="inp" id="cePrompt" placeholder="Task prompt..." />
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;max-width:880px">
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px">
               <input class="inp" id="ceContains" placeholder="Expected contains..." />
               <input class="inp mono" id="ceTool" placeholder="Expected tool" />
               <input class="inp mono" id="ceFile" placeholder="Expected file" />
@@ -8417,8 +8430,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
       <section id="view-auto" class="view">
         <div class="page"><div class="page-wrap">
           <div class="page-head"><div><h1>Automations</h1><p>Auto-run tests or checks on file save or recurring intervals.</p></div><button class="btn" id="refreshAutoBtn">Refresh</button></div>
-          <div class="card" style="margin-bottom:12px">
-            <div style="display:grid;grid-template-columns:1.1fr 0.9fr 0.8fr 1.6fr auto;gap:8px;max-width:900px">
+          <div class="card" style="margin-bottom:12px;max-width:920px">
+            <div style="display:grid;grid-template-columns:1.1fr 0.9fr 0.8fr 1.6fr auto;gap:8px">
               <input class="inp" id="autoName" placeholder="Job name" aria-label="Job name" title="A name you will recognise in Recent runs" />
               <select class="inp" id="autoType" aria-label="Trigger" title="Watch a folder for saves, or run on a timer"><option value="watch">Watch folder</option><option value="interval">Every N sec</option></select>
               <input class="inp mono" id="autoTarget" value="src" aria-label="Folder or interval" title="Folder to watch, or the number of seconds for an interval job" />
@@ -22865,11 +22878,26 @@ document.getElementById("runBenchBtn").onclick = async () => {
   const m = await fetch("/api/benchmark", { method: "POST" }).then(x => x.json());
   document.getElementById("evalOut").innerHTML = '<table class="table"><thead><tr><th>Model</th><th>Pass</th><th>Score</th><th>Time</th></tr></thead><tbody>' + m.targets.map(t => '<tr><td><strong>' + esc(t.label) + '</strong></td><td>' + t.report.passedCases + '/' + t.report.totalCases + '</td><td>' + (t.report.meanScore*100).toFixed(1) + '%</td><td>' + t.report.totalDurationMs + 'ms</td></tr>').join("") + '</tbody></table>';
 };
+// Shared empty-state markup. Kept to one shape so a thin view still looks composed.
+function emptyPanel(title, hint, glyph) {
+  return '<div class="empty-panel">' + (glyph || "\u25CB") +
+    '<div class="ep-title">' + esc(title) + '</div>' +
+    (hint ? '<div class="ep-hint">' + hint + '</div>' : "") +
+    '</div>';
+}
+const EP_FLASK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6.5L5.2 18A2 2 0 0 0 7 21h10a2 2 0 0 0 1.8-3L14 9.5V3"/><path d="M7.5 15h9"/></svg>';
+const EP_BOLT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12z"/></svg>';
+const EP_LIST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>';
+
 async function loadCustomEvals() {
   const d = await fetch("/api/custom-evals").then(r => r.json());
   const ceList = d.evals || [];
   if (!ceList.length) {
-    document.getElementById("ceGrid").innerHTML = '<div class="card" style="grid-column:1/-1;color:var(--text-3);font-size:12.5px">No custom cases yet. Fill in a case id and prompt above, then Save — it lands in <code>.harness/evals.json</code> and runs with the suite.</div>';
+    document.getElementById("ceGrid").innerHTML = emptyPanel(
+      "No custom cases yet",
+      "Fill a case id and prompt above, then Save — it lands in <code>.harness/evals.json</code> and runs with the suite.",
+      EP_FLASK,
+    );
     return;
   }
   document.getElementById("ceGrid").innerHTML = ceList.map(e => '<div class="card"><div style="display:flex;justify-content:space-between"><strong style="font-family:var(--mono)">' + esc(e.id) + '</strong><button class="btn danger" style="padding:2px 7px" onclick="delCe(' + jarg(e.id) + ')">Delete</button></div><p style="font-size:12px;color:var(--text-2);margin:6px 0 0">' + esc(e.prompt) + '</p></div>').join("");
@@ -23052,9 +23080,13 @@ async function loadAuto() {
     '<div class="card"><div style="display:flex;justify-content:space-between"><strong>' + esc(j.name) + '</strong><span class="tag ' + (j.enabled ? "green" : "") + '">' + (j.enabled ? "active" : "paused") + '</span></div>' +
     '<div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin:8px 0">' + esc(j.action.command || j.action.prompt) + '</div>' +
     '<div style="display:flex;gap:6px"><button class="btn primary" onclick="runAuto(' + jarg(j.id) + ')">Run</button><button class="btn" onclick="togAuto(' + jarg(j.id) + ')">Toggle</button><button class="btn danger" onclick="delAuto(' + jarg(j.id) + ')">Delete</button></div></div>'
-  ).join("") || '<div class="card" style="grid-column:1/-1;color:var(--text-3);font-size:12.5px">No automations yet. Name a job, choose what it watches and the command to run, then Add — its runs show up under Recent runs.</div>';
+  ).join("") || emptyPanel(
+    "No automations yet",
+    "Name a job, choose what it watches and the command to run, then Add — its runs show up under Recent runs.",
+    EP_BOLT,
+  );
   document.getElementById("autoHistory").innerHTML = (d.history || []).map(h => '<div class="card"><strong>' + esc(h.jobName) + '</strong> (' + h.durationMs + 'ms)<pre class="diff-box" style="margin-top:6px;max-height:90px">' + esc(h.output) + '</pre></div>').join("")
-    || '<div style="font-size:12px;color:var(--text-3)">No runs yet — each time an automation fires, its output lands here.</div>';
+    || emptyPanel("No runs yet", "Each time an automation fires, its output lands here.", EP_LIST);
   loadReminders();
 }
 async function loadReminders() {

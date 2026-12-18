@@ -1332,3 +1332,28 @@ until a command runs rather than an empty void.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
 - shot: `docs/ui-shots/git-panes.png`
+
+## §54 — Section sweep, part 3: one empty state, and thin views that still look composed
+
+Evals and Automations are the two thinnest views in the app — nothing has been
+created in either yet, so all you ever see is their empty state. They said it in a
+grey sentence inside a full-width card, which is the visual equivalent of
+shrugging.
+
+**One empty shape, reused.** `emptyPanel(title, hint, glyph)` renders a dashed
+620px panel with a 22px glyph, a sentence and a muted hint. It is now used by the
+eval builder ("No custom cases yet", flask), the automation list ("No
+automations yet", bolt) and Recent runs ("No runs yet", list). Same shape
+everywhere, so a view with zero data still reads as designed rather than unfinished.
+
+**Cards now cap themselves, not their inner rows.** §52 capped the form rows at
+880–900px, which left the surrounding card still 1000px wide with a dead margin
+to the right of Save / Add. The cap moved up to the card itself (900px for the
+eval builder, 920px for the automation row) and the inner grids go back to
+filling their parent — the fields and the buttons now end at the same line.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
+- shots: `docs/ui-shots/evals-empty.png`, `automations-empty.png`
