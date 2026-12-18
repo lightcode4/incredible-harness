@@ -63,6 +63,7 @@
     --sidebar: #18140f;
     --surface: #211c15;
     --surface-2: #2a2318;
+    --bg-2: #2a2318;
     --bg-elev: #262017;
     --composer: #262017;
     --tray: #1d1811;
@@ -1819,7 +1820,7 @@
     transition: border-color 200ms ease, box-shadow 200ms ease;
   }
   .composer-card:focus-within {
-    border-color: color-mix(in srgb, var(--accent) 38%, #434E62);
+    border-color: color-mix(in srgb, var(--accent) 46%, var(--border-strong));
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent),
       0 0 22px color-mix(in srgb, var(--accent) 14%, transparent),
@@ -1833,7 +1834,7 @@
       0 0 16px color-mix(in srgb, var(--accent) 7%, transparent);
   }
   [data-theme="light"] .composer-card:focus-within {
-    border-color: color-mix(in srgb, var(--accent) 42%, rgba(15, 23, 42, 0.22));
+    border-color: color-mix(in srgb, var(--accent) 44%, var(--border-strong));
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent),
       0 10px 26px rgba(54, 42, 22, 0.09),
@@ -3547,7 +3548,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.08);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.06);
     position: relative;
     max-width: 640px;
     align-self: stretch;
@@ -3944,8 +3945,9 @@
      with --surface-2 it was a solid pale block, so the three swarm stages read as
      three empty inputs waiting to be typed into. Outline only, faintest border. */
   .diff-box.is-empty {
-    min-height: 0; padding: 14px 12px; color: var(--text-3);
-    background: var(--surface-2); border-style: dashed; box-shadow: none;
+    min-height: 0; padding: 16px 12px; color: var(--text-3);
+    background: transparent; border-style: dashed;
+    border-color: var(--border); box-shadow: none;
   }
 
   .plan-approve-bar {
@@ -4146,7 +4148,8 @@
     background: var(--surface-2); border-style: dashed; box-shadow: none;
   }
   .git-changes { display: flex; flex-direction: column; max-height: 132px; overflow: auto; margin-bottom: 8px;
-    border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2);
+    border: 1px solid var(--border); border-radius: 9px; background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent); }
   .git-change { display: flex; align-items: center; gap: 8px; padding: 3px 9px; min-width: 0; }
   .git-change + .git-change { border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
@@ -4157,6 +4160,7 @@
   .git-path { font-family: var(--mono); font-size: 11px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .git-clean { padding: 10px 9px; font-size: 11.5px; color: var(--text-3); }
   .git-log { display: flex; flex-direction: column; max-height: 214px; overflow: auto;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); }
   .git-commit { display: flex; align-items: baseline; gap: 9px; padding: 5px 2px; }
   .git-commit + .git-commit { border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
@@ -4182,7 +4186,7 @@
   .dpane-head-act { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .dpane-form {
     display: flex; flex-direction: column; gap: 8px;
-    padding: 10px 12px; border-bottom: 1px solid var(--border); background: var(--surface);
+    padding: 10px 12px; border-bottom: 1px solid var(--border); background: transparent;
     flex-shrink: 0;
   }
   .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 auto; }
@@ -4571,8 +4575,11 @@
   /* One line, always: the hint is a nudge, not a manual, and five cards that
      each grow a second line stop being a row. Full text stays in the tooltip. */
   .lm-health-off { font-family: var(--mono); font-size: 10px; letter-spacing: .04em; color: var(--text-3); }
+  /* A "here is how to start it" nudge is not a warning. Painted amber on five
+     idle cards it read as five alarms; the only emphasised thing on an idle card
+     should be Start. */
   .lm-health-hint {
-    font-size: 10.5px; color: var(--amber); margin-top: 1px;
+    font-size: 10.5px; color: var(--text-3); margin-top: 1px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .lm-health-hint code {
@@ -4584,6 +4591,15 @@
     padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
     font-family: var(--mono); font-size: 11.5px; color: var(--text-2); margin-bottom: 14px;
   }
+  .ram-meter {
+    padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
+    font-family: var(--mono); font-size: 11.5px; color: var(--text-2); margin-bottom: 14px;
+  }
+  .ram-meter-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .ram-meter-title { font-weight: 600; color: var(--text); }
+  .ram-meter-track { height: 8px; border-radius: 6px; background: var(--border); overflow: hidden; }
+  .ram-meter-fill { height: 100%; width: 0%; border-radius: 6px; background: var(--green); transition: width .5s ease, background-color .5s ease; }
+  .ram-meter-foot { margin-top: 5px; font-size: 10.5px; color: var(--text-3); }
   .lm-card {
     display: flex; flex-direction: column; gap: 7px; padding: 12px 14px;
     transition: background .12s ease;
@@ -6776,7 +6792,6 @@
   .tabbar { background: transparent; }
   .sidebar {
     background: var(--glass);
-  .slash-menu,
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
     backdrop-filter: blur(var(--glass-blur)) saturate(150%);
     border-right: 1px solid var(--glass-edge);
@@ -7614,7 +7629,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 </div>
               </div>
 
-              <!-- Tucked-under Sub-tray (Matches "📁 Current checkout v" from screenshot!) -->
+              <!-- Tucked-under Sub-tray (Matches "Current checkout v" from screenshot!) -->
               <div class="composer-subtray">
                 <div class="tray-group">
                   <button class="tray-btn" id="checkoutBtn" title="Switch folder or view git status">
@@ -7715,7 +7730,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <!-- Pane 1A-2: Dedicated Side-by-Side Artifacts Panel (Claude.ai Style!) -->
             <div class="dpane" id="dp-artifact">
               <div style="padding:8px 10px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:6px;background:var(--surface);flex-wrap:wrap">
-                <strong id="artPanelTitle" style="font-size:12.5px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">No artifact selected</strong>
+                <strong id="artPanelTitle" style="font-size:12.5px;flex:1 1 120px;min-width:90px;line-height:1.25">No artifact selected</strong>
                 <select class="inp mono" id="artVersionSelect" style="padding:3px 6px;font-size:11px;display:none"></select>
                 <div class="seg">
                   <button class="active" id="artPreviewBtn">Preview</button>
@@ -8092,7 +8107,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           </div>
           <div class="lm-filter-bar" id="modelFilterChips">
             <button type="button" class="lm-fchip active" data-mf="all">All</button>
-            <button type="button" class="lm-fchip" data-mf="local">💻 Local</button>
+            <button type="button" class="lm-fchip" data-mf="local">Local</button>
             <button type="button" class="lm-fchip" data-mf="cloud">☁️ Cloud</button>
             <button type="button" class="lm-fchip" data-mf="recent">Recent</button>
             <button type="button" class="lm-fchip" data-mf="tools">Tools ✓</button>
@@ -8110,6 +8125,14 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="lm-health-strip" id="lmHealthStrip"></div>
             <div class="lm-disk-bar" id="lmDiskRamBar">
               <span>Scanning local disk &amp; memory…</span>
+            </div>
+            <div class="ram-meter" id="ramMeter" title="Live system memory">
+              <div class="ram-meter-head">
+                <span class="ram-meter-title">⚡ Live RAM</span>
+                <span class="ram-meter-val" id="ramMeterVal">—</span>
+              </div>
+              <div class="ram-meter-track"><div class="ram-meter-fill" id="ramMeterFill" style="width:0%"></div></div>
+              <div class="ram-meter-foot" id="ramMeterFoot">Reading system memory…</div>
             </div>
 
             <!-- Managed llama.cpp Runtime & Power Flags Card -->
@@ -8253,14 +8276,14 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                     <input type="checkbox" id="rtOfflineLockChk" style="accent-color:var(--accent)" />
                     Offline lock mode (block all cloud API calls)
                   </label>
-                  <span id="rtSaveStatus" style="font-size:11px;color:var(--text-3)">💻 Local requests never leave this machine ($0) · ☁️ Cloud requests use provider APIs</span>
+                  <span id="rtSaveStatus" style="font-size:11px;color:var(--text-3)">Local requests never leave this machine ($0) · cloud requests use provider APIs</span>
                 </div>
               </div>
             </div>
 
             <!-- Group 1: On This Machine -->
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 8px;flex-wrap:wrap">
-              <div class="sec-lbl" style="margin:0">💻 On this machine</div>
+              <div class="sec-lbl" style="margin:0">On this machine</div>
               <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                 <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="setModelsSubTab('local')">Manage Files / Pull Ollama…</button>
                 <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="openHuggingFaceTab()">Download GGUF…</button>
@@ -8277,7 +8300,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
             <!-- Group 3: Custom Endpoints -->
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 8px;flex-wrap:wrap">
-              <div class="sec-lbl" style="margin:0">🔌 Custom endpoints (llama.cpp / OpenAI-compatible)</div>
+              <div class="sec-lbl" style="margin:0">Custom endpoints (llama.cpp / OpenAI-compatible)</div>
               <button type="button" class="btn primary" style="padding:4px 11px;font-size:11.5px" onclick="openAddProviderModal('', 'custom')">+ Add Custom Endpoint</button>
             </div>
             <div class="pv-list" id="overviewCustomGrid"></div>
@@ -8673,7 +8696,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div class="tm-feed-body" id="teamFeedList"></div>
               <div class="tm-feed-foot">
                 <div class="tm-search-wrap" style="min-width:0">
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
                   <input class="inp" id="teamFeedInput" placeholder="Post a message or handoff update to your teammates..." style="height:38px;border-radius:10px" />
                 </div>
@@ -9136,29 +9158,29 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
             </div>
 
-            <div class="sec-lbl">3 Perimeter Layers (External/Network · Application/API · Supply Chain/3rd-Party)</div>
+            <div class="sec-lbl" id="secPerimeterLbl">3 Perimeter Layers (External/Network · Application/API · Supply Chain/3rd-Party)</div>
             <div class="grid" id="secPerimeterGrid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-bottom:14px"></div>
 
-            <div class="sec-lbl">Attack Surface Matrix (Threat Modeling View)</div>
+            <div class="sec-lbl" id="secMatrixLbl">Attack Surface Matrix (Threat Modeling View)</div>
             <div class="card" id="secMatrixTableWrap" style="padding:0;overflow-x:auto;margin-bottom:14px">
-              <div style="padding:10px 12px;font-size:12px;color:var(--text-3)">Click <strong>Generate Map &amp; STRIDE</strong> to populate the 5-layer threat modeling matrix.</div>
+              <div id="secSurfaceEmpty"></div>
             </div>
 
-            <div class="sec-lbl">4-Step Defensive Mapping Workflow &amp; Risk-Prioritized Queue</div>
+            <div class="sec-lbl" id="secWorkflowLbl">4-Step Defensive Mapping Workflow &amp; Risk-Prioritized Queue</div>
             <div class="grid" id="secWorkflowGrid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:10px"></div>
             <div class="pv-list" id="secRiskQueueList" style="margin-bottom:14px"></div>
 
-            <div class="sec-lbl">Architecture &amp; Trust-Boundary Data Flow</div>
-            <pre class="diff-box" id="secSurfaceFlow" style="margin-bottom:14px;white-space:pre-wrap">Click "Generate Map &amp; STRIDE" to derive the code map.</pre>
+            <div class="sec-lbl" id="secFlowLbl">Architecture &amp; Trust-Boundary Data Flow</div>
+            <pre class="diff-box" id="secSurfaceFlow" style="margin-bottom:14px;white-space:pre-wrap"></pre>
 
-            <div class="sec-lbl">Generated STRIDE Threat Model</div>
+            <div class="sec-lbl" id="secStrideLbl">Generated STRIDE Threat Model</div>
             <div class="pv-list" id="secStrideList" style="margin-bottom:14px"></div>
 
-            <div class="sec-lbl">Raw Configuration &amp; Infrastructure Inventory (Docker · IaC · CI/CD · Proxy · Env Keys)</div>
+            <div class="sec-lbl" id="secRawLbl">Raw Configuration &amp; Infrastructure Inventory (Docker · IaC · CI/CD · Proxy · Env Keys)</div>
             <div class="lm-disk-bar" id="secRawConfigBar" style="display:none;margin-bottom:8px"></div>
             <div class="pv-list" id="secRawConfigList" style="margin-bottom:14px"></div>
 
-            <div class="sec-lbl">Extracted Routes, Auth Boundaries &amp; Sensitive Sinks</div>
+            <div class="sec-lbl" id="secItemsLbl">Extracted Routes, Auth Boundaries &amp; Sensitive Sinks</div>
             <div class="pv-list" id="secSurfaceItems"></div>
           </div>
 
@@ -9196,8 +9218,11 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div class="sec-lbl">OWASP checklist <span class="sec-lbl-c" id="secScanOwaspCount"></span></div>
               <div class="pv-list" id="secScanOwaspList" style="margin-bottom:14px"></div>
 
-            <div class="sec-lbl">Raw JSON Output (for API consumers)</div>
-            <pre class="diff-box" id="secScanRawJson" style="margin-bottom:14px;max-height:300px;overflow:auto;white-space:pre-wrap;font-size:11px"></pre>
+              <details class="sec-raw" id="secScanRawWrap" style="display:none">
+                <summary>Raw JSON</summary>
+                <pre class="diff-box" id="secScanRawJson"></pre>
+              </details>
+            </div>
           </div>
 
           <!-- Sub-pane 1D-2: Cyber Labs — full offensive/defensive security workbench -->
@@ -9216,7 +9241,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <input class="inp mono" id="cyberTargetInput" placeholder="e.g. 10.0.0.1, example.com, https://target.com/api, admin@example.com" style="flex:1;min-width:300px;padding:7px 10px;font-size:12px" />
                 <button type="button" class="btn" id="cyberParseBtn" onclick="parseCyberTarget()">Parse</button>
                 <button type="button" class="btn primary" id="runCyberLabBtn" onclick="runCyberLab()">Run Modules</button>
-                <button type="button" class="btn" id="cyberExportBtn" onclick="cyberExportReport()" style="display:none" title="Download the last run as JSON">&#x2b07; Export Report</button>
+                <button type="button" class="btn" id="cyberExportBtn" onclick="cyberExportReport()" style="display:none" title="Download the last run as JSON">Export Report</button>
               </div>
             </div>
             <div class="card" style="padding:12px;margin-bottom:10px">
@@ -9251,7 +9276,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <button class="btn" style="font-size:10.5px;padding:3px 6px" onclick="showCyberPythonTab('jwt')">JWT</button>
               </div>
               <div id="cyberPythonPanel" style="margin-top:8px;display:none"></div>
-              <pre id="cyberPythonOut" style="display:none;margin-top:6px;max-height:280px;overflow:auto;background:var(--bg-2,#111);padding:8px;border-radius:6px;font-size:10.5px;white-space:pre-wrap;word-break:break-word"></pre>
+              <pre id="cyberPythonOut" style="display:none;margin-top:6px;max-height:280px;overflow:auto;background:var(--surface-2);border:1px solid var(--border);padding:8px;border-radius:6px;font-size:10.5px;white-space:pre-wrap;word-break:break-word"></pre>
             </div>
             <!-- Lab Ops: live orchestration of the external toolchain -->
             <div class="card" style="padding:12px;margin-bottom:10px">
@@ -9287,7 +9312,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsMailplan()">Mail Plan</button>
                 <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsJournal()">Journal</button>
               </div>
-              <pre id="labOpsOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:340px;overflow:auto;white-space:pre-wrap"></pre>
+              <pre id="labOpsOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:340px;overflow:auto;white-space:pre-wrap"></pre>
             </div>
             <!-- Wireless Attack Suite: real aircrack-ng / hostapd / dnsmasq -->
             <div class="card" style="padding:12px;margin-bottom:10px">
@@ -9297,7 +9322,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <div class="sec-intro-d">Real deauth, evil twin AP, monitor mode, and process control via airmon-ng / aireplay-ng / hostapd / dnsmasq. Requires root + compatible wireless hardware.</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="wirelessGetStatus()">&#x1f50d; Status</button>
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="wirelessGetStatus()">Status</button>
                   <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px;color:var(--red)" onclick="wirelessKill()">&#x26a0; Kill All</button>
                 </div>
               </div>
@@ -9310,8 +9335,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 </div>
                 <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
                   <input class="inp mono" id="wirelessBssid" placeholder="BSSID e.g. AA:BB:CC:DD:EE:FF" style="flex:1;min-width:120px;padding:5px 8px;font-size:11px" />
-                  <input class="inp mono" id="wirelessClient" placeholder="Client MAC (optional)" style="width:120px;padding:5px 8px;font-size:11px" />
-                  <input class="inp mono" id="wirelessDeauthCount" type="number" value="5" min="0" max="999" placeholder="Count" style="width:60px;padding:5px 8px;font-size:11px" />
+                  <input class="inp mono" id="wirelessClient" placeholder="Client MAC (optional)" title="Leave empty to target every client on the BSSID" style="width:160px;padding:5px 8px;font-size:11px" />
+                  <input class="inp mono" id="wirelessDeauthCount" type="number" value="5" min="0" max="999" placeholder="Count" title="Deauth frames to send" style="width:74px;padding:5px 8px;font-size:11px" />
                   <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="wirelessDeauth()">Deauth</button>
                 </div>
               </div>
@@ -9320,7 +9345,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <input class="inp mono" id="wirelessEvilChannel" type="number" value="6" min="1" max="11" placeholder="Channel" style="width:70px;padding:5px 8px;font-size:11px" />
                 <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="wirelessEvilTwin()">Start Evil Twin</button>
               </div>
-              <pre id="wirelessOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:320px;overflow:auto;white-space:pre-wrap"></pre>
+              <pre id="wirelessOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:320px;overflow:auto;white-space:pre-wrap"></pre>
             </div>
             <!-- Environment Plane: local + remote GPU/wireless hosts -->
             <div class="card" style="padding:12px;margin-bottom:10px">
@@ -9330,20 +9355,20 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <div class="sec-intro-d">Target local <em>or</em> a remote host over SSH — e.g. a gaming PC / RTX 4090 for GPU hashcrack, or a Linux box for the monitor-mode wireless suite. Each host's capability matrix is probed live.</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="envListQuick()" title="List configured environments without probing capabilities">&#x1f4cb; List</button>
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="envListQuick()" title="List configured environments without probing capabilities">List</button>
                   <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="envRefresh()">&#x21bb; Probe All</button>
                 </div>
               </div>
               <div id="envList" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;font-size:10.5px"></div>
               <div id="envMatrix" style="display:none"></div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;padding-top:8px;border-top:1px solid var(--border)">
-                <strong style="font-size:10.5px;color:var(--text-3)">&#x1f511; GPU Hashcrack</strong>
+                <strong style="font-size:10.5px;color:var(--text-3)">GPU Hashcrack</strong>
                 <input class="inp mono" id="envHashFile" placeholder="hash file path" style="flex:1;min-width:140px;padding:4px 8px;font-size:10.5px" />
                 <input class="inp mono" id="envWordlist" placeholder="wordlist path" style="flex:1;min-width:140px;padding:4px 8px;font-size:10.5px" />
                 <input class="inp mono" id="envHashEnv" placeholder="env id (opt)" style="width:90px;padding:4px 8px;font-size:10.5px" />
                 <button type="button" class="btn" style="font-size:10.5px;padding:4px 9px" onclick="envHashcrack()" title="Runs hashcat on the selected environment. Requires offensive mode ON.">Crack</button>
               </div>
-              <pre id="envOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:320px;overflow:auto;white-space:pre-wrap"></pre>
+              <pre id="envOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:320px;overflow:auto;white-space:pre-wrap"></pre>
             </div>
             <!-- QA Farm: fixture-driven Android UI test suite -->
             <div class="card" style="padding:12px;margin-bottom:10px">
@@ -9367,7 +9392,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="qaFarmLoadExample()">Load Example</button>
                 <span id="qaFarmMeta" style="font-size:10.5px;color:var(--text-3)"></span>
               </div>
-              <pre id="qaFarmOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:380px;overflow:auto;white-space:pre-wrap"></pre>
+              <pre id="qaFarmOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:380px;overflow:auto;white-space:pre-wrap"></pre>
             </div>
             <!-- Parallel Port Scanner: bounded TCP sweep for authorized lab targets -->
             <div class="card" style="padding:12px;margin-bottom:10px">
@@ -9389,7 +9414,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <input class="inp mono" id="portScanTimeout" type="number" value="700" min="50" max="10000" placeholder="Timeout ms" style="padding:5px 8px;font-size:11px" />
                 <span id="portScanMeta" style="font-size:10.5px;color:var(--text-3);align-self:center"></span>
               </div>
-              <pre id="portScanOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:380px;overflow:auto;white-space:pre-wrap"></pre>
+              <pre id="portScanOut" class="mono" style="display:none;margin-top:9px;padding:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;font-size:11px;line-height:1.5;max-height:380px;overflow:auto;white-space:pre-wrap"></pre>
             </div>
             <div id="cyberTargetInfo" style="display:none"></div>
             <div class="lm-disk-bar" id="cyberMeta" style="display:none;margin-bottom:10px"></div>
@@ -9533,7 +9558,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <button type="button" class="btn primary" style="font-size:10.5px;padding:3px 9px" onclick="bbParseScope()">Parse Scope</button>
                   <span id="bbScopeMeta" style="font-size:10.5px;color:var(--text-3)"></span>
                 </div>
-                <pre id="bbScopeOut" class="mono" style="display:none;margin-top:6px;padding:8px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:10.5px;line-height:1.4;max-height:200px;overflow:auto;white-space:pre-wrap"></pre>
+                <pre id="bbScopeOut" class="mono" style="display:none;margin-top:6px;padding:8px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;font-size:10.5px;line-height:1.4;max-height:200px;overflow:auto;white-space:pre-wrap"></pre>
               </div>
 
               <!-- CVSS Calculator -->
@@ -9582,7 +9607,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <button type="button" class="btn primary" style="font-size:10.5px;padding:3px 9px" onclick="bbGenerateReport()">Generate Report</button>
                 </div>
               </div>
-              <pre id="bbReportOut" class="mono" style="display:none;padding:10px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:10.5px;line-height:1.4;max-height:400px;overflow:auto;white-space:pre-wrap"></pre>
+              <pre id="bbReportOut" class="mono" style="display:none;padding:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;font-size:10.5px;line-height:1.4;max-height:400px;overflow:auto;white-space:pre-wrap"></pre>
             </div>
 
             <!-- BugHunter Engine: Fail-Closed Scope Gate, 7-Question Triage, $0 Workspace Review Map & 24-Class OWASP/CWE Taxonomy -->
@@ -9669,7 +9694,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
               <div id="bbToolsStatus"></div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px" id="bbToolButtons"></div>
-              <pre id="bbToolOut" class="mono" style="display:none;margin-top:6px;padding:8px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;font-size:10.5px;line-height:1.4;max-height:350px;overflow:auto;white-space:pre-wrap"></pre>
+              <pre id="bbToolOut" class="mono" style="display:none;margin-top:6px;padding:8px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;font-size:10.5px;line-height:1.4;max-height:350px;overflow:auto;white-space:pre-wrap"></pre>
             </div>
           </div>
         </div></div>
@@ -16230,7 +16255,7 @@ async function loadSavedArtifactsPanel() {
   if (savedEl) {
     savedEl.innerHTML = list.slice(0, 12).map(a =>
       '<button type="button" class="lc-chip" style="font-size:10.5px;padding:2px 7px" onclick="openSavedArtifact(' + jarg(a.id) + ')">' +
-        (a.pinned ? "📌 " : "") + esc(a.title) + ' <span style="opacity:.65">v' + (a.version || 1) + '</span>' +
+        (a.pinned ? "pinned · " : "") + esc(a.title) + ' <span style="opacity:.65">v' + (a.version || 1) + '</span>' +
       '</button>'
     ).join("") || '<span style="font-size:11px;color:var(--text-3)">No saved artifacts yet.</span>';
   }
@@ -22002,8 +22027,8 @@ async function loadFsBrowserDir(dir) {
   listEl.innerHTML = items.length
     ? items.map(it =>
         it.isDir
-          ? '<div class="pal-row" onclick="loadFsBrowserDir(' + jarg(it.path) + ')"><span>📁 ' + esc(it.name) + '</span><span class="kbd">Open</span></div>'
-          : '<div class="pal-row" onclick="pickFsFile(' + jarg(it.path) + ')"><span>🧠 ' + esc(it.name) + '</span><span class="mono" style="font-size:11px;color:var(--text-3)">' + (it.sizeBytes ? fmtB(it.sizeBytes) : '') + '</span></div>'
+          ? '<div class="pal-row" onclick="loadFsBrowserDir(' + jarg(it.path) + ')"><span>' + esc(it.name) + '</span><span class="kbd">Open</span></div>'
+          : '<div class="pal-row" onclick="pickFsFile(' + jarg(it.path) + ')"><span>' + esc(it.name) + '</span><span class="mono" style="font-size:11px;color:var(--text-3)">' + (it.sizeBytes ? fmtB(it.sizeBytes) : '') + '</span></div>'
       ).join("")
     : '<div style="padding:12px;font-size:12px;color:var(--text-3)">' + (fsBrowserCtx.kind === "file" ? 'No .gguf files in this folder. Click a subfolder or shortcut above.' : 'No subfolders here — click "Select This Folder" to use this folder.') + '</div>';
 }
@@ -22183,8 +22208,7 @@ function updateCurrentModelBanner() {
     nameEl.textContent = titleBits.join(" · ");
     const stateTxt = localMatch.state === "server_down" ? "downloaded · server stopped" : localMatch.state;
     const metaBits = [
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
-      "💻 " + (localMatch.sourceLabel || localMatch.source),
+      (localMatch.sourceLabel || localMatch.source),
       stateTxt,
       localMatch.tok_s ? (localMatch.tok_s + " tok/s") : null,
       localMatch.chatOnly ? "chat only" : ("tools " + (localMatch.tools === "yes" ? "✓" : "~")),
@@ -22201,15 +22225,15 @@ function updateCurrentModelBanner() {
     privEl.textContent = "No network requests";
   } else if (isLocalProviderSelection(prov)) {
     nameEl.textContent = rawMod ? rawMod.split("/").pop() : prov;
-    metaEl.textContent = "💻 local · " + prov;
+    metaEl.textContent = "local · " + prov;
     privEl.className = "lm-privacy-cue is-local";
     privEl.textContent = "On-device · never leaves this machine";
   } else {
     const pInfo = apiProvidersCache.find(p => p.id.toLowerCase() === prov);
     nameEl.textContent = rawMod || pInfo?.name || prov;
-    metaEl.textContent = "☁️ " + (pInfo?.name || prov) + (pInfo?.hasKey ? " · API key ready" : " · add API key");
+    metaEl.textContent = "cloud · " + (pInfo?.name || prov) + (pInfo?.hasKey ? " · API key ready" : " · add API key");
     privEl.className = "lm-privacy-cue is-cloud";
-    privEl.textContent = "☁️ Cloud API · prompts sent to " + (pInfo?.name || prov);
+    privEl.textContent = "Cloud API · prompts sent to " + (pInfo?.name || prov);
   }
 }
 window.updateCurrentModelBanner = updateCurrentModelBanner;
@@ -22258,7 +22282,7 @@ function renderRecentModelsStrip() {
       const hasVis = isModelVisionCapable(r.provider, r.model);
       return '<button type="button" class="lm-recent-chip" title="Switch to ' + esc(r.displayName || r.model) + ' (' + esc(r.provider) + (hasVis ? ' · Native Vision' : ' · Text-only') + ')" onclick="selectModelChoice(' + jarg(r.provider) + ',' + jarg(r.model) + ',' + jarg(r.modelPath || "") + ')">' +
         visionDotHtml(hasVis) +
-        '<span>' + (r.isLocal ? '💻' : '☁️') + '</span>' +
+        '<span>' + (r.isLocal ? '' : '☁️') + '</span>' +
         '<span>' + esc((r.displayName || r.model).slice(0, 28)) + '</span>' +
       '</button>';
     }).join("");
@@ -22420,6 +22444,36 @@ function renderOverviewLocalGrid() {
 }
 window.renderOverviewLocalGrid = renderOverviewLocalGrid;
 
+let ramMeterTimer = null;
+async function pollSystemMemory() {
+  if (document.hidden) return;
+  try {
+    const m = await fetch("/api/system/memory").then(r => r.json());
+    if (!m || m.error || !m.totalBytes) return;
+    const pct = Math.max(0, Math.min(100, Number(m.usedPct) || 0));
+    const color = pct > 85 ? "var(--red)" : pct > 70 ? "var(--amber)" : "var(--green)";
+    const fill = document.getElementById("ramMeterFill");
+    const val = document.getElementById("ramMeterVal");
+    const foot = document.getElementById("ramMeterFoot");
+    const meter = document.getElementById("ramMeter");
+    if (fill) { fill.style.width = pct + "%"; fill.style.background = color; }
+    if (val) val.textContent = fmtB(m.usedBytes) + " / " + fmtB(m.totalBytes) + " (" + pct + "%)";
+    if (foot) {
+      const bits = [fmtB(m.availableBytes) + " available"];
+      if (typeof m.loadavg1 === "number") bits.push("load " + m.loadavg1.toFixed(2) + (m.cpuCount ? (" · " + m.cpuCount + " cores") : ""));
+      foot.textContent = bits.join(" · ");
+    }
+    if (meter) meter.title = m.source === "vm_stat"
+      ? "Live memory via vm_stat — available = free + inactive + speculative + purgeable (Activity-Monitor style)"
+      : "Live memory via os.freemem() — free pages only; can read high on macOS";
+  } catch {}
+}
+function startRamMeter() {
+  if (ramMeterTimer) return;
+  pollSystemMemory();
+  ramMeterTimer = setInterval(pollSystemMemory, 3500);
+}
+
 function renderLocalInventory(inv) {
   if (!inv) return;
   if (inv.serviceModels) {
@@ -22473,7 +22527,7 @@ function renderLocalInventory(inv) {
   if (diskBar && inv.machine) {
     const m = inv.machine;
     diskBar.innerHTML =
-      '<span>💾 Local models disk: <strong>' + esc(fmtB(m.localModelsDiskBytes || 0)) + '</strong> (' + (inv.models?.length || 0) + ' models)</span>' +
+      '<span>Local models disk: <strong>' + esc(fmtB(m.localModelsDiskBytes || 0)) + '</strong> (' + (inv.models?.length || 0) + ' models)</span>' +
       '<span>Free disk: <strong>' + esc(m.freeDiskBytes ? fmtB(m.freeDiskBytes) : "—") + '</strong></span>' +
       '<span>Machine RAM: <strong>' + esc(m.totalRamBytes ? fmtB(m.totalRamBytes) : "—") + '</strong> (free: ' + esc(m.freeRamBytes ? fmtB(m.freeRamBytes) : "—") + ')</span>' +
       '<button type="button" class="btn" style="padding:2px 9px;font-size:11px" onclick="openLocalModelFolder(' + jarg(m.modelsDir || "") + ')">Open Folder</button>';
@@ -22799,8 +22853,8 @@ window.saveRoutingSettings = async () => {
     if (r.ok && stEl) {
       stEl.style.color = "var(--green)";
       stEl.textContent = offlineLock
-        ? "✓ Saved · 🔒 Offline Lock ON (all cloud calls blocked)"
-        : ("✓ Saved routing & fallback · 💻 Local stays on-device ($0) · ☁️ Cloud fallback " + (fallbackEnabled ? "enabled" : "off"));
+        ? "✓ Saved · Offline Lock ON (all cloud calls blocked)"
+        : ("✓ Saved routing & fallback · Local stays on-device ($0) · ☁️ Cloud fallback " + (fallbackEnabled ? "enabled" : "off"));
       if (localInventoryCache) localInventoryCache.routing = r.routing;
     }
   } catch (err) {
@@ -23225,7 +23279,7 @@ async function loadModels() {
         ? '<div class="pv-models">' + sModels.map(m => '<button type="button" class="pv-chip" onclick="selectModelChoice(' + jarg(pid) + ',' + jarg(m) + ',\'\')">' + esc(m) + '</button>').join("") + '</div>'
         : '') +
     '</div>';
-  }).join("");
+  }).join("") : "";
 
   document.getElementById("catalogGrid").innerHTML = (d.catalog || []).map(m =>
     '<div class="lm-row">' +
@@ -23632,7 +23686,8 @@ window.renderBenchResult = m => {
 };
 document.getElementById("runEvalBtn").onclick = async () => {
   const r = await fetch("/api/eval", { method: "POST" }).then(x => x.json());
-  document.getElementById("evalOut").innerHTML = '<table class="table"><thead><tr><th>Case</th><th>Status</th><th>Score</th><th>Latency</th></tr></thead><tbody>' + r.cases.map(c => '<tr><td><code>' + esc(c.id) + '</code></td><td><span class="tag ' + (c.passed ? "green" : "red") + '">' + (c.passed ? "PASS" : "FAIL") + '</span></td><td>' + Math.round(c.meanScore*100) + '%</td><td>' + Math.round(c.avgDurationMs) + 'ms</td></tr>').join("") + '</tbody></table>';
+  if (r && r.cases) return window.renderEvalResult(r);
+  document.getElementById("evalOut").innerHTML = '<div class="card">' + esc(r?.error || "Eval returned no cases") + '</div>';
 };
 document.getElementById("runBenchBtn").onclick = async () => {
   const m = await fetch("/api/benchmark", { method: "POST" }).then(x => x.json());
@@ -23879,7 +23934,7 @@ async function loadReminders() {
           '</div>' +
         '</div>'
       ).join("")
-    : '<span style="color:var(--text-3)">No reminders scheduled yet.</span>';
+    : '<span style="color:var(--text-3);font-size:11.5px">No reminders scheduled yet — set one above and it lands in the chat at the time you pick.</span>';
 }
 window.cancelReminder = async id => {
   await fetch("/api/reminders", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
@@ -25829,8 +25884,9 @@ document.querySelectorAll("#secTabs button").forEach(btn => {
     if (t === "chat") populateSecModelSelect();
     if (t === "scanners") loadSecScanners();
     if (t === "owasp") renderOwaspChecklist();
-    if (t === "surface") loadSecScope();
-    if (t === "security-scan") loadSecScan();
+    /* btn.onclick replaces any inline handler, so the collapse check has to live
+       in the switcher itself, after the pane is made visible. */
+    if (t === "surface") { loadSecScope(); window.syncSurfaceSections && window.syncSurfaceSections(); }
     if (t === "attack-vectors") { showCyberLabPane(); loadSecAttackScope(); refreshOffensiveMode(); }
     if (t === "bugbounty") { loadBugHunterState(); window.bbRenderFindings && bbRenderFindings(); }
   };
@@ -25988,8 +26044,6 @@ window.saveSecFindingTriage = async (fingerprint, detId) => {
     await loadSecurityAudit();
     if (secDeepFindingsCache.length) runSecDeepSecrets();
   }
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
 };
 
 window.saveSecurityBaseline = async () => {
@@ -26149,7 +26203,7 @@ window.replaySecLabPoc = async (url, outId) => {
       out.textContent = "HTTP " + r.status + " (" + r.latencyMs + "ms) · CORS=" + (r.headers?.["access-control-allow-origin"] || "none") + " · CSP=" + (r.headers?.["content-security-policy"] ? "set" : "none");
     } else {
       out.style.color = "var(--red)";
-      out.textContent = (r.blocked ? "🛑 Scope blocked: " : "✗ Error: ") + (r.error || "Failed");
+      out.textContent = (r.blocked ? "Scope blocked: " : "✗ Error: ") + (r.error || "Failed");
     }
   }
 };
@@ -26330,6 +26384,7 @@ window.loadSecAttackSurface = async () => {
     }
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "Generate Map & STRIDE"; }
+    if (window.syncSurfaceSections) window.syncSurfaceSections();
   }
 };
 
@@ -26419,6 +26474,7 @@ window.loadSecScan = async () => {
     if (durationEl) durationEl.textContent = fmtDurMs(dur);
     if (totalEl) totalEl.textContent = String(findings.length);
     if (rawJsonEl) rawJsonEl.textContent = JSON.stringify(d, null, 2);
+    if (rawWrap) rawWrap.style.display = "block";
 
     // SAST Findings
     const sastEl = document.getElementById("secScanSastList");
@@ -27043,8 +27099,6 @@ window.runTargetReflectionMap = async () => {
             '<div class="lm-card">' +
               '<div class="lm-card-top"><strong style="font-family:var(--mono);font-size:11.5px">' + esc(m.file) + '</strong><span class="cap-badge ' + (m.risk === "high" ? "bad" : "warn") + '">' + esc(m.risk.toUpperCase()) + '</span></div>' +
               '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-2)">Inputs: ' + esc(m.inputs.map(i => i.kind + " (L" + i.line + ")").join(", ")) + '</div>' +
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
               '<div style="font-family:var(--mono);font-size:10.5px;color:var(--amber)">Sinks: ' + esc(m.sinks.map(s => s.kind + " (L" + s.line + ")").join(", ")) + '</div>' +
               '<div style="font-size:11px;color:var(--text-3)">' + esc(m.recommendation) + '</div>' +
             '</div>'
@@ -27075,11 +27129,6 @@ async function loadSecurityAudit() {
     el.classList.toggle("is-zero", n === 0);
   };
   paintSec("secScore", (d.score ?? 100) + "/100", (d.counts?.high || 0) + (d.counts?.medium || 0) + (d.counts?.low || 0));
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
   paintSec("secHigh", String(d.counts?.high || 0), d.counts?.high || 0);
   paintSec("secMed", String(d.counts?.medium || 0), d.counts?.medium || 0);
   paintSec("secLow", String(d.counts?.low || 0), d.counts?.low || 0);
@@ -29518,9 +29567,9 @@ async function loadAuditTrail() {
           '<span class="tag" style="font-size:10px">' + esc(r.type) + '</span>' +
           '<code style="font-size:11.5px;color:var(--text)">' + esc(r.toolName) + '</code>' +
           '<span class="tag ' + outCls + '" style="font-size:10px">' + esc(r.outcome) + '</span>' +
-          '<span style="font-size:10.5px;color:var(--text-3)">' + esc(dt) + (r.durationMs ? (' · ' + r.durationMs + 'ms') : '') + '</span>' +
+          '<span style="font-size:10.5px;color:var(--text-3)">' + esc(dt) + dur + '</span>' +
         '</div>' +
-        '<div class="mono" style="font-size:11px;color:var(--text-2);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(r.command || r.path || r.url || r.summary) + '</div>' +
+        (detail ? '<div class="mono" style="font-size:11px;color:var(--text-2);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(detail) + '</div>' : "") +
       '</div>' +
       (r.command && r.outcome === "denied"
         ? '<button type="button" class="btn" style="padding:3px 9px;font-size:11px;flex-shrink:0" onclick="rerunAuditCommand(' + jarg(r.id) + ',this)">Re-run</button>'
@@ -30322,6 +30371,7 @@ loadTeam().then(() => {
   connectTeamEvents();
   sendPresenceHeartbeat();
   setInterval(sendPresenceHeartbeat, 20_000);
+  startRamMeter();
 });
 loadModels().then(() => {
   const hasAnyKey = apiProvidersCache.some(p => p.hasKey);
@@ -30946,7 +30996,6 @@ window.envRefresh = async () => {
         for (const cid of capIds) {
           const cap = (e.capabilities || []).find(c => c.id === cid);
           if (!cap) {
-
             html += '<div style="padding:5px;color:var(--text-3)">—</div>';
             continue;
           }

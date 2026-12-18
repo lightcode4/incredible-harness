@@ -47,6 +47,7 @@ import { writePortableSessionBundle } from "../src/agent/platform-wave2.ts";
 import { LmStudioClient, createLmStudioTools } from "../src/agent/lmstudio.ts";
 import { LmStudioCli, createLmStudioCliTools } from "../src/agent/lmstudio-cli.ts";
 import { normalizeLmStudioNativeToV0 } from "../src/agent/local-inventory.ts";
+import { parseVmStat } from "../src/agent/system-memory.ts";
 import { createRagTools, RagStore, RagIndex, chunkText, cosineSimilarity, type Embedder } from "../src/agent/rag.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
@@ -1359,6 +1360,36 @@ export async function runAllTests(filter?: string): Promise<number> {
       const search = await reg.execute("rag_search", { query: "dog kennel" }, ctx);
       const hits = (search.metadata as { hits: Array<{ source?: string }> }).hits;
       expect(hits[0].source).toContain("guide.md");
+    });
+
+    test("system-memory: parseVmStat computes Activity-Monitor-style available/used", () => {
+      const total = 17179869184; // 16 GiB
+      const out = [
+        "Mach Virtual Memory Statistics: (page size of 16384 bytes)",
+        "Pages free:                               100000.",
+        "Pages active:                             200000.",
+        "Pages inactive:                            50000.",
+        "Pages speculative:                         10000.",
+        "Pages throttled:                               0.",
+        "Pages wired down:                         150000.",
+        "Pages purgeable:                            5000.",
+      ].join("\n");
+      const r = parseVmStat(out, total);
+      expect(r).toBeTruthy();
+      // available = (free + inactive + speculative + purgeable) * pageSize
+      const expectedAvail = (100000 + 50000 + 10000 + 5000) * 16384;
+      expect(r!.availableBytes).toBe(expectedAvail);
+      expect(r!.usedBytes).toBe(total - expectedAvail);
+    });
+
+    test("system-memory: parseVmStat defaults page size, tolerates missing fields, rejects garbage", () => {
+      // No page-size header → 4096 default; only "Pages free" present → others 0.
+      const minimal = "Pages free: 262144.";
+      const r = parseVmStat(minimal, 8 * 1024 * 1024 * 1024);
+      expect(r).toBeTruthy();
+      expect(r!.availableBytes).toBe(262144 * 4096);
+      // Garbage with no "Pages free" line → null.
+      expect(parseVmStat("not vm_stat output at all", 1024)).toBeFalsy();
     });
 
     test("enforces tool execution timeout", async () => {

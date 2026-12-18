@@ -9,6 +9,7 @@ import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
 import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
 import { loadLocalModelPaths, saveLocalModelPaths } from "../agent/local-model-paths.ts";
 import { APP_VERSION } from "../agent/version.ts";
+import { readSystemMemory } from "../agent/system-memory.ts";
 import { ProviderApiError, shouldTryNextFallback } from "../agent/provider-errors.ts";
 
 /* Per-process memory of cloud targets that refused for a configuration reason
@@ -2106,6 +2107,16 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           execFile("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], { windowsHide: true }, () => {});
         }
         sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/system/memory") {
+        try {
+          const mem = await readSystemMemory();
+          sendJson(res, 200, mem);
+        } catch (err) {
+          sendJson(res, 200, { error: err instanceof Error ? err.message : String(err) });
+        }
         return;
       }
 

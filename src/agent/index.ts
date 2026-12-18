@@ -931,6 +931,7 @@ export {
   type ParsedModelNameInfo,
   type CollectLocalInventoryOptions,
 } from "./local-inventory.ts";
+export { readSystemMemory, parseVmStat, type SystemMemory } from "./system-memory.ts";
 export {
   fingerprintFinding,
   shannonEntropy,
