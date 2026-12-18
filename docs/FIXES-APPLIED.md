@@ -2032,3 +2032,26 @@ in a shell with no blue in it. `.team-msg a` now uses `--accent` with a 2px unde
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed, 0 failed
 - shot: `docs/ui-shots/team-feed.png`
+
+---
+
+## §76 Team: three empty states that were a fourth design
+
+Team & People had three empty states — Teams, Feed, Shared Tasks — and all three were `.tm-empty`:
+a solid `--surface` card with a dashed border, a 40px amber tile, and every line centred. That is
+a fourth empty-state design in an app that had already settled on one (§67): the dashed
+`--surface-2` panel with a 26px glyph, left-aligned title, and a `64ch` hint. Same product, same
+moment ("this list has nothing in it"), four different-looking answers.
+
+`emptyPanel()` gained an optional fourth argument so the shared panel can carry the row of verbs
+these three need — the Teams presets ("+ Frontend", "+ Backend", "+ Core AI", "+ Security"), and
+the Feed's "Say hello" / "Share active thread". Those rows sit under the hint, left-aligned with
+the text they belong to, instead of floating centred under a centred sentence. All three call
+sites now use it, `.tm-empty` and `.tm-empty-ic` are deleted (541 chars of dead stylesheet), and
+the page has no bespoke empty state left.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed, 0 failed
+- shot: `docs/ui-shots/team-empty-tasks.png`

@@ -1084,6 +1084,9 @@
   .empty-panel .ep-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .empty-panel .ep-title { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
   .empty-panel .ep-hint { font-size: 11.5px; color: var(--text-3); max-width: 64ch; line-height: 1.5; }
+  /* Presets and verbs belong inside the same panel as the sentence that suggests them. */
+  .ep-extra { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+  .ep-extra .btn { height: 28px; padding: 0 11px; font-size: 11.5px; border-radius: 999px; }
 
   .sk-card:hover { border-color: var(--border-strong); box-shadow: 0 10px 26px rgba(0,0,0,.055); }
   [data-theme="dark"] .sk-card:hover { box-shadow: 0 10px 26px rgba(0,0,0,.35); }
@@ -4915,29 +4918,6 @@
     outline: none; cursor: pointer; transition: border-color .12s;
   }
   .tm-role-sel:hover { border-color: var(--border-strong); }
-  .tm-empty {
-    background: var(--surface);
-    border: 1px dashed var(--border-strong);
-    border-radius: 15px;
-    padding: 30px 20px;
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    color: var(--text-2);
-  }
-  .tm-empty-ic {
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    display: grid;
-    place-items: center;
-    margin-bottom: 2px;
-  }
-  .tm-empty-ic svg { width: 19px; height: 19px; }
   .tm-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
   .tm-team-card {
     background: linear-gradient(180deg, rgba(223, 189, 105, 0.03) 0%, var(--surface) 45%);
@@ -8673,7 +8653,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <input class="inp mono" id="autoCmd" placeholder="bun run tests/run.ts" title="Command run from the workspace root" />
             </div>
             <div class="field is-act">
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <button class="btn primary" id="addAutoBtn">Add</button>
             </div>
           </div>
@@ -8694,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 </div>
               </div>
               <div class="field is-act">
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
                 <button class="btn primary" id="addRemBtn" type="button">Set reminder</button>
               </div>
             </div>
@@ -21911,7 +21891,6 @@ function updateChatOnlyGuardrail() {
   if (shouldWarn && nameEl) {
     nameEl.textContent = localMatch.displayName || localMatch.id;
   }
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
 }
 window.updateChatOnlyGuardrail = updateChatOnlyGuardrail;
 
@@ -21932,6 +21911,7 @@ document.getElementById("promptTools")?.addEventListener("change", () => {
   if (typeof persistCurrentActiveModel === "function") persistCurrentActiveModel(true);
 });
 
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
 function renderRecentModelsStrip() {
   const el = document.getElementById("recentModelsStrip");
   if (!el) return;
@@ -23270,17 +23250,21 @@ document.getElementById("runBenchBtn").onclick = async () => {
   document.getElementById("evalOut").innerHTML = '<table class="table"><thead><tr><th>Model</th><th>Pass</th><th>Score</th><th>Time</th></tr></thead><tbody>' + m.targets.map(t => '<tr><td><strong>' + esc(t.label) + '</strong></td><td>' + t.report.passedCases + '/' + t.report.totalCases + '</td><td>' + (t.report.meanScore*100).toFixed(1) + '%</td><td>' + t.report.totalDurationMs + 'ms</td></tr>').join("") + '</tbody></table>';
 };
 // Shared empty-state markup. Kept to one shape so a thin view still looks composed.
-function emptyPanel(title, hint, glyph) {
+function emptyPanel(title, hint, glyph, extra) {
   return '<div class="empty-panel">' +
     '<span class="ep-ic">' + (glyph || "\u25CB") + '</span>' +
     '<div class="ep-body">' +
       '<div class="ep-title">' + esc(title) + '</div>' +
       (hint ? '<div class="ep-hint">' + hint + '</div>' : "") +
+      (extra ? '<div class="ep-extra">' + extra + '</div>' : "") +
     '</div>' +
     '</div>';
 }
 const EP_FLASK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6.5L5.2 18A2 2 0 0 0 7 21h10a2 2 0 0 0 1.8-3L14 9.5V3"/><path d="M7.5 15h9"/></svg>';
 const EP_BOLT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12z"/></svg>';
+const EP_GRID = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>';
+const EP_CHAT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+const EP_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>';
 const EP_LIST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>';
 
 async function loadCustomEvals() {
@@ -27043,8 +27027,6 @@ function renderTeamUi() {
     memList.innerHTML = members.map(m => {
       const isMe = m.id === activeMemberId;
       const isOnline = onlineIds.has(m.id) || isMe;
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
       const memTeams = teams.filter(t => (t.memberIds || []).includes(m.id));
       const ghBadge = m.githubLogin
         ? '<a class="tm-gh-badge" href="' + esc(m.githubUrl || ("https://github.com/" + m.githubLogin)) + '" target="_blank" rel="noopener" title="View GitHub profile">' + GH_OCTOCAT_SVG + '@' + esc(m.githubLogin) + '</a>'
@@ -27061,6 +27043,8 @@ function renderTeamUi() {
               memTeams.map(t => '<span class="tm-team-chip">' + esc(t.name) + '</span>').join("") +
             '</div>' +
             '<div class="tm-member-meta">' +
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
               '<span>' + esc(m.email || roleDesc) + '</span>' +
             '</div>' +
           '</div>' +
@@ -27075,11 +27059,6 @@ function renderTeamUi() {
         '</div>' +
       '</div>';
     }).join("");
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
   }
 
   // Teams & Shared Projects (clean card grid with overlapping avatars & premium empty state)
@@ -27096,6 +27075,11 @@ function renderTeamUi() {
         '</span>'
       ).join("");
       return '<div class="tm-team-card">' +
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
         '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">' +
           '<div>' +
             '<div style="display:flex;align-items:center;gap:8px"><strong style="font-size:14px">' + esc(t.name) + '</strong><span class="presence-stack" style="cursor:default">' + avStack + '</span></div>' +
@@ -27121,16 +27105,14 @@ function renderTeamUi() {
         '</div>' +
       '</div>';
     }).join("") ||
-      '<div class="tm-empty" style="grid-column:1/-1">' +
-        '<span class="tm-empty-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg></span>' +
-        '<strong style="font-size:14px;color:var(--text)">No teams created yet</strong>' +
-        '<span style="font-size:12px;color:var(--text-3);max-width:360px">Group people around shared repos and projects, or start quickly with a preset below.</span>' +
-        '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:6px">' +
-          ["Frontend", "Backend", "Core AI", "Security"].map(n =>
-            '<button type="button" class="btn" style="height:28px;padding:0 11px;font-size:11.5px;border-radius:999px" onclick="document.getElementById(\'newTeamName\').value=' + jarg(n) + ';document.getElementById(\'newTeamName\').focus()">+ ' + n + '</button>'
-          ).join("") +
-        '</div>' +
-      '</div>';
+      '<div style="grid-column:1/-1">' + emptyPanel(
+        "No teams created yet",
+        "Group people around shared repos and projects, or start with a preset.",
+        EP_GRID,
+        ["Frontend", "Backend", "Core AI", "Security"].map(n =>
+          '<button type="button" class="btn" onclick="document.getElementById(\'newTeamName\').value=' + jarg(n) + ';document.getElementById(\'newTeamName\').focus()">+ ' + n + '</button>'
+        ).join("")
+      ) + '</div>';
   }
 
   // Channel & Task dropdowns
@@ -27194,15 +27176,13 @@ function renderTeamFeed() {
       '</div>' +
     '</div>';
   }).join("") ||
-    '<div class="tm-empty" style="margin:auto;border:none;background:transparent;padding:38px 20px">' +
-      '<span class="tm-empty-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>' +
-      '<strong style="font-size:14px;color:var(--text)">Start the conversation</strong>' +
-      '<span style="font-size:12px;color:var(--text-3);max-width:360px">Share live updates, review notes, or hand off your active AI thread so teammates can pick right up.</span>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px">' +
-        '<button type="button" class="btn" style="height:30px;padding:0 12px;font-size:11.5px;border-radius:999px" onclick="document.getElementById(\'teamFeedInput\').value=\'Hey team — workspace is live!\';document.getElementById(\'teamFeedInput\').focus()">Say hello</button>' +
-        '<button type="button" class="btn" style="height:30px;padding:0 12px;font-size:11.5px;border-radius:999px" onclick="document.getElementById(\'shareThreadHandoffBtn\').click()">Share active thread</button>' +
-      '</div>' +
-    '</div>';
+    emptyPanel(
+      "Start the conversation",
+      "Share live updates, review notes, or hand off your active AI thread so teammates can pick right up.",
+      EP_CHAT,
+      '<button type="button" class="btn" onclick="document.getElementById(\'teamFeedInput\').value=\'Hey team \u2014 workspace is live!\';document.getElementById(\'teamFeedInput\').focus()">Say hello</button>' +
+      '<button type="button" class="btn" onclick="document.getElementById(\'shareThreadHandoffBtn\').click()">Share active thread</button>'
+    );
   box.scrollTop = box.scrollHeight;
 }
 
@@ -27232,11 +27212,11 @@ function renderTeamTasks() {
       '<button type="button" class="ic-btn" style="width:28px;height:28px;color:var(--text-3)" title="Delete task" onclick="deleteTeamTaskItem(' + jarg(t.id) + ')">' + ACT_TRASH_SVG + '</button>' +
     '</div>';
   }).join("") ||
-    '<div class="tm-empty" style="border:none;border-radius:0;padding:34px 20px">' +
-      '<span class="tm-empty-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>' +
-      '<strong style="font-size:14px;color:var(--text)">No shared tasks yet</strong>' +
-      '<span style="font-size:12px;color:var(--text-3);max-width:340px">Add an action item above, link it to a project, and assign a teammate.</span>' +
-    '</div>';
+    emptyPanel(
+      "No shared tasks yet",
+      "Add an action item above, link it to a project, and assign a teammate.",
+      EP_CHECK
+    );
 }
 
 async function loadTeam() {
@@ -30945,7 +30925,6 @@ function bhRenderState(st) {
   if (st.lastSurfaceMap && mapMeta && mapList) {
     mapMeta.textContent = "Scanned " + st.lastSurfaceMap.filesScanned + " files · " + st.lastSurfaceMap.itemCount + " prioritized review point(s)";
     mapList.innerHTML = (st.lastSurfaceMap.topItems || []).slice(0, 20).map(it =>
-
       '<div style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-2);font-size:10.5px;display:flex;justify-content:space-between;gap:8px;align-items:center">' +
         '<div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="mono" style="color:var(--accent)">' + esc((it.method ? it.method + " " : "") + it.symbol) + '</span> <span style="color:var(--text-3)">' + esc(it.file + ":" + it.line) + '</span></div>' +
         '<span class="tag" style="font-size:9.5px;white-space:nowrap">' + esc(it.matchedClasses.slice(0, 2).join(", ")) + '</span>' +
@@ -30966,6 +30945,7 @@ function bhRenderState(st) {
 }
 
 async function loadBugHunterState() {
+
   try {
     const d = await fetch("/api/bughunter/state").then(r => r.json());
     if (Array.isArray(d.taxonomy)) {
