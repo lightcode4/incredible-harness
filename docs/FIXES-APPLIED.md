@@ -1532,3 +1532,42 @@ serif heading, gold hairline cards, tabular figures down the by-model table.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
 - shots: `docs/ui-shots/premium-runtime-row.png`, `premium-usage-dark.png`
+
+## §61 — Drawer panes get a form language instead of ad-hoc inline styles
+
+Target Audit was the worst screen in the app: five rows of inputs whose only labels
+were placeholder strings, so "Optional session header (e.g. Authorization: Bearer …)"
+arrived truncated to `Optional session header (e.g. Autho`, the scope field was clipped
+behind its own button, and the sub-tab strip wrapped onto two lines.
+
+**Three classes now carry the drawer**
+
+- `.dpane-head` / `.dpane-title` / `.dpane-head-act` — one header rhythm for every
+  pane (title left, actions right, hairline under).
+- `.dpane-form` — the settings strip under a header: `8px` gaps, `--surface`, hairline
+  bottom, never scrolls away with the body.
+- `.field` — a real label (`9px` mono, uppercase, `.09em`) above a full-width input.
+  The placeholder goes back to being an example instead of a caption.
+
+**Applied**
+
+- Target Audit: title, a `Non-Destructive` tag and `Export .md` in the header; `Target
+  URL` and `Authorized hosts` as labelled fields with `Set Target` aligned to the field
+  baseline; the six sub-tabs in a `.seg.nowrap` that fits on one line at 440px.
+- Endpoints: session header and extra paths are labelled fields with `Scan Endpoints`
+  on the same baseline.
+- Change Journal: header and a real empty state (glyph + 34ch body) instead of a
+  centred paragraph.
+
+**Tab rail** — seven tabs in 440px were clipping `Browser` to `Brows…` under the fade
+mask; the drawer rail now uses 10.5px type and tighter padding, so all seven fit and
+the mask no longer implies a cut.
+
+**Data tidy** — a previously saved scope could keep a `: ` fragment as a host, so the
+field read `127.0.0.1, localhost, :`. Host entries without an alphanumeric character
+are now dropped on save and on hydrate.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- shots: `docs/ui-shots/premium-target-audit.png`, `premium-journal.png`
