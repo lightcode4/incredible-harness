@@ -1305,3 +1305,30 @@ all five fit, so the strip reads as one status bar rather than a 4 + 1 wrap.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
 - shots: `docs/ui-shots/library-kpi.png`, `runtime-row.png`
+
+## §53 — Section sweep, part 2: the code panes stop being black holes
+
+Git & Shell was the loudest remaining break with the palette: three near-black
+rectangles stacked down a cream page. Two separate problems were hiding in them.
+
+**The code surface was cold, not dark.** `.diff-box` used `#d4d4d4` on `--code-bg`
+(`#1e1912`) — a neutral grey on warm brown, which reads as plain black at 11.5px.
+The ink is now `#efe3c9` with a 10% gold inner highlight along the top edge and a
+10px radius, so the pane belongs to the same room as the rest of the shell while
+staying obviously a terminal surface.
+
+**An empty pane is a sentence, not a panel.** With a clean tree the AI Commit
+output still reserved 110px and the Diff reserved 240px to print one word each.
+Both now take `.is-empty`: `surface-2` background, dashed border, no inner
+shadow, and a 52–64px cap — "Clean" and "No diff." read as a quiet status line
+instead of a black ribbon. Real output restores the dark pane, the ink and the
+full height automatically, and the Terminal shows `Ready — output appears here.`
+until a command runs rather than an empty void.
+
+**Verification**
+
+- probe: `.diff-box` computed `rgb(30,25,18)` with ink `rgb(239,227,201)`,
+  radius 10px; populated diff restores `maxHeight: 240px`
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
+- shot: `docs/ui-shots/git-panes.png`

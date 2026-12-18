@@ -3822,7 +3822,17 @@
   .ag-menu-div { height: 1px; background: var(--border); margin: 3px 6px; }
   .ag-reject-box { display: none; gap: 6px; align-items: center; }
   .ag-reject-box.open { display: flex; }
-  .diff-box { background: var(--code-bg); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; line-height: 1.48; max-height: 240px; overflow: auto; white-space: pre-wrap; color: #d4d4d4; }
+  .diff-box {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; line-height: 1.48;
+    max-height: 240px; overflow: auto; white-space: pre-wrap; color: #efe3c9;
+    box-shadow: inset 0 1px 0 rgba(223, 189, 105, .10);
+  }
+  /* An empty diff is a sentence, not a 240px void. */
+  .diff-box.is-empty {
+    min-height: 0; padding: 14px 12px; color: var(--text-3);
+    background: var(--surface-2); border-style: dashed; box-shadow: none;
+  }
 
   .plan-approve-bar {
     display: flex;
@@ -8347,7 +8357,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>Terminal</strong><div style="display:flex;gap:4px"><button class="btn" style="padding:2px 7px;font-size:11px" onclick="runCmd('bun run tests/run.ts')">Tests</button><button class="btn" style="padding:2px 7px;font-size:11px" onclick="runCmd('bun run demo')">Demo</button></div></div>
               <div style="display:flex;gap:6px;margin-bottom:6px"><input class="inp mono" id="termInput" placeholder="command..." style="flex:1" /><button class="btn primary" id="termRunBtn">Run</button></div>
               <div id="termMeta" style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-bottom:6px">Ready</div>
-              <pre class="diff-box" id="termOut" style="flex:1;margin:0"></pre>
+              <pre class="diff-box" id="termOut" style="flex:1;margin:0;color:var(--text-3)">Ready — output appears here.</pre>
             </div>
           </div>
           <div class="sec-lbl">Branches, Parallel Git Worktrees &amp; Pull Requests</div>
@@ -8399,7 +8409,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           </div>
 
           <div class="sec-lbl">Diff</div>
-          <pre class="diff-box" id="gitDiff" style="max-height:240px"></pre>
+          <pre class="diff-box is-empty" id="gitDiff" style="max-height:64px">No diff.</pre>
         </div></div>
       </section>
 
@@ -22883,9 +22893,16 @@ async function loadGit() {
   ]);
   const st = d.status;
   document.getElementById("gitBranch").textContent = st.isRepo ? st.branch : "no git";
-  document.getElementById("gitChanges").textContent = [...st.staged.map(f => "S " + f), ...st.modified.map(f => "M " + f), ...st.untracked.map(f => "? " + f)].join("\n") || "Clean";
+  const changesEl = document.getElementById("gitChanges");
+  const touched = [...st.staged.map(f => "S " + f), ...st.modified.map(f => "M " + f), ...st.untracked.map(f => "? " + f)];
+  changesEl.textContent = touched.join("\n") || "Clean";
+  changesEl.classList.toggle("is-empty", touched.length === 0);
+  changesEl.style.maxHeight = touched.length ? "110px" : "52px";
   document.getElementById("gitLog").innerHTML = (st.recentCommits || []).map(c => '<div><span style="color:var(--accent)">' + esc(c.hash) + '</span> ' + esc(c.subject) + '</div>').join("");
-  document.getElementById("gitDiff").innerHTML = d.diff ? formatDiffHtml(d.diff.slice(0, 12000)) : "No diff.";
+  const diffEl = document.getElementById("gitDiff");
+  diffEl.innerHTML = d.diff ? formatDiffHtml(d.diff.slice(0, 12000)) : "No diff.";
+  diffEl.classList.toggle("is-empty", !d.diff);
+  diffEl.style.maxHeight = d.diff ? "240px" : "64px";
 
   const sel = document.getElementById("gitBranchSelect");
   if (sel) {
@@ -23021,7 +23038,10 @@ window.runCmd = async ov => {
   const inp = document.getElementById("termInput"), command = (ov ?? inp.value).trim(); if (!command) return; if (ov) inp.value = ov;
   const r = await fetch("/api/terminal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command }) }).then(x => x.json());
   document.getElementById("termMeta").textContent = "exit " + r.exitCode + " · " + r.durationMs + "ms";
-  document.getElementById("termOut").textContent = [r.stdout, r.stderr].filter(Boolean).join("\n") || "(no output)";
+  const termOut = document.getElementById("termOut");
+  termOut.textContent = [r.stdout, r.stderr].filter(Boolean).join("\n") || "(no output)";
+  // Once there is real output the pane returns to the code ink.
+  termOut.style.color = "";
 };
 document.getElementById("termRunBtn").onclick = () => window.runCmd();
 document.getElementById("termInput").onkeydown = e => { if (e.key === "Enter") window.runCmd(); };
