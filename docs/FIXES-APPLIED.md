@@ -2199,3 +2199,38 @@ control surface.
 
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - shot: `docs/ui-shots/sec-cyber-labs.png`
+
+## §82 Cyber Security — the other six panes get the same voice, and `--bg-2` gets defined
+
+Local REA, Workbench Chat, Scanners, OWASP, Permission Log and Bug Bounty each opened with a
+title that had its own markup and, in Bug Bounty, its own emoji (🐛 📋 📊 🔍 📄). They now use the
+same `sec-intro-t` / `sec-intro-d` pair as the rest of the section, and the decorative emoji are
+gone. Scanners' mode switch and OWASP's progress label picked up the mono small-caps treatment.
+
+Three functional fixes rode along:
+
+**`--bg-2` never existed.** The project canvas and the Bug Bounty output blocks painted
+themselves with `var(--bg-2)` and `var(--bg-2, #111)` — one token that is defined in neither
+theme, so the fallback won and the panels came out near-black on a cream surface. Both themes now
+define `--bg-2` as `--surface-2`; that repairs the project canvas too.
+
+**Findings was a card with nothing in it.** The Bug Bounty findings list only rendered its empty
+message after the first add/remove, so the card opened as a bare bar with three buttons. Opening
+the tab now renders it, through the shared `emptyPanel()`.
+
+**The audit trail read every row twice.** `task_write`, `grep` and `create_artifact` rows printed
+the tool name and then the tool name again on the detail line, and every row carried a `· 3ms`.
+The detail line is dropped when it equals the tool name, and durations only appear from 250ms up
+where they actually distinguish slow work. The empty state is the shared panel.
+
+Also honest about scope: stripping the emoji entities across the security section also caught a
+handful outside it — the Models runtime sentence (`💻 Local requests…`, now plain words) and the
+artifact pin marker, which was restored as the word `pinned ·` instead of an emoji. Pinning stays
+visible; nothing else in Models changed shape (checked by screenshot).
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed, 0 failed
+- shots: `sec-rea.png`, `sec-scanners.png`, `sec-owasp-pane.png`, `sec-audit-trail.png`,
+  `sec-bugbounty.png`

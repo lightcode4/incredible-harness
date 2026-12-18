@@ -24,6 +24,9 @@
        every var(--surface-2) / var(--bg-elev) fell back to transparent, which is
        why inset panels, chips and empty states kept reading as holes. */
     --surface-2: #f7f2e5;
+    /* `--bg-2` was referenced by the project canvas and the bug-bounty cards but
+       never defined, so those panels fell back to transparent or near-black. */
+    --bg-2: #f7f2e5;
     --bg-elev: #fcf9f1;
     --composer: #fcf9f1;
     --tray: #ece4cf;
@@ -8670,10 +8673,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
               <strong>Watched Pull Requests &amp; Notifications</strong>
               <button class="btn" id="pollPrWatchBtn" style="padding:2px 8px;font-size:11px">Check Activity</button>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
             </div>
             <div style="display:flex;gap:6px;margin-bottom:8px">
               <input class="inp mono" id="prWatchInput" placeholder="owner/repo#123 or GitHub PR URL..." style="flex:1" />
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <button class="btn primary" id="addPrWatchBtn">Watch PR</button>
             </div>
             <div id="prWatchList" style="display:flex;flex-direction:column;gap:5px;font-size:11.5px"></div>
@@ -9150,8 +9153,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <div id="spane-rea" style="display:none">
             <div class="card" style="padding:12px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px">
               <div>
-                <div style="font-size:13px;font-weight:600">Local REA Binary &amp; Archive Static Inspector</div>
-                <div style="font-size:11.5px;color:var(--text-3)">100% local read-only static inspection: SHA-256 hash, magic file type, Shannon entropy, printable strings, and Electron ASAR header listing (never executes target or sends network payloads).</div>
+                <div class="sec-intro-t">Local REA Binary &amp; Archive Static Inspector</div>
+                <div class="sec-intro-d">100% local read-only static inspection: SHA-256 hash, magic file type, Shannon entropy, printable strings, and Electron ASAR header listing (never executes target or sends network payloads).</div>
               </div>
               <div style="display:flex;gap:7px;flex-wrap:wrap">
                 <input class="inp mono" id="secReaPathInput" placeholder="/path/to/app.asar or /Applications/LightCode4.app/Contents/MacOS/lightcode-engine" style="flex:1;min-width:240px;padding:6px 10px;font-size:11.5px" />
@@ -9197,7 +9200,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <!-- Sub-pane 2B: Defensive SAST / SCA / Secrets / SBOM / Browser QA Tools (Read-Only & Read-Write) -->
           <div id="spane-scanners" style="display:none">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
-              <div style="font-size:12px;color:var(--text-2)">Read-Only &amp; Read &amp; Write defensive SAST, secret-scanning, dependency CVE, SBOM, LLM guardrail, and Browser QA (Stillhunter) tools — inspect or apply auto-checkpointed hardening patches locally.</div>
+              <div class="sec-intro-d">Read-Only &amp; Read &amp; Write defensive SAST, secret-scanning, dependency CVE, SBOM, LLM guardrail, and Browser QA (Stillhunter) tools — inspect or apply auto-checkpointed hardening patches locally.</div>
               <div class="seg" id="secScannersModeSeg" title="Switch defensive review mode between Read-Only and Read & Write (auto-checkpointed)">
                 <button type="button" class="active" data-smode="readonly">Read-Only</button>
                 <button type="button" data-smode="readwrite">Read &amp; Write</button>
@@ -9209,8 +9212,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <!-- Sub-pane 3: OWASP Defensive Checklist -->
           <div id="spane-owasp" style="display:none">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <span style="font-size:12px;color:var(--text-2)">Defensive Hardening Progress</span>
-              <span class="tag" id="owaspProgressTag">0 / 8</span>
+              <span class="sec-sub" style="margin:0">Defensive hardening progress</span>
+              <span class="tag" id="owaspProgressTag" style="font-family:var(--mono);font-size:10.5px">0 / 8</span>
             </div>
             <div class="pv-list" id="owaspChecklist"></div>
           </div>
@@ -9244,8 +9247,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card" style="padding:12px;margin-bottom:12px;display:flex;flex-direction:column;gap:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
                 <div>
-                  <div style="font-size:13px;font-weight:600">🐛 Bug Bounty Workbench</div>
-                  <div style="font-size:11.5px;color:var(--text-3)">Scope import, CVSS 3.1 calculator, finding dedup, stats, and report generation.</div>
+                  <div class="sec-intro-t">Bug Bounty Workbench</div>
+                  <div class="sec-intro-d">Scope import, CVSS 3.1 calculator, finding dedup, stats, and report generation.</div>
                 </div>
               </div>
             </div>
@@ -9254,8 +9257,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
               <!-- Scope Parser -->
               <div class="card" style="padding:12px">
-                <strong style="font-size:12px">📋 Scope Parser</strong>
-                <div style="font-size:10.5px;color:var(--text-3);margin:3px 0 6px">Paste HackerOne/Bugcrowd program scope to extract in-scope targets</div>
+                <strong class="sec-intro-t">Scope Parser</strong>
+                <div class="sec-intro-d" style="margin:3px 0 6px">Paste HackerOne/Bugcrowd program scope to extract in-scope targets</div>
                 <textarea class="inp mono" id="bbScopeInput" rows="6" style="width:100%;padding:6px 8px;font-size:10.5px;box-sizing:border-box;resize:vertical" placeholder="*.example.com&#10;api.example.com&#10;192.168.1.0/24&#10;&#10;# Out of scope&#10;internal.example.com"></textarea>
                 <div style="display:flex;gap:6px;margin-top:6px;align-items:center">
                   <button type="button" class="btn primary" style="font-size:10.5px;padding:3px 9px" onclick="bbParseScope()">Parse Scope</button>
@@ -9266,8 +9269,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
               <!-- CVSS Calculator -->
               <div class="card" style="padding:12px">
-                <strong style="font-size:12px">📊 CVSS 3.1 Calculator</strong>
-                <div style="font-size:10.5px;color:var(--text-3);margin:3px 0 6px">Select metrics to compute base score</div>
+                <strong class="sec-intro-t">CVSS 3.1 Calculator</strong>
+                <div class="sec-intro-d" style="margin:3px 0 6px">Select metrics to compute base score</div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:10.5px">
                   <label>AV <select class="inp" id="bbCvssAV" style="width:100%;font-size:10px"><option value="N">Network</option><option value="A">Adjacent</option><option value="L">Local</option><option value="P">Physical</option></select></label>
                   <label>AC <select class="inp" id="bbCvssAC" style="width:100%;font-size:10px"><option value="L">Low</option><option value="H">High</option></select></label>
@@ -9288,7 +9291,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <!-- Findings Table -->
             <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-                <strong style="font-size:12px">🔍 Findings</strong>
+                <strong class="sec-intro-t">Findings</strong>
                 <div style="display:flex;gap:6px">
                   <button type="button" class="btn" style="font-size:10.5px;padding:2px 8px" onclick="bbAddFinding()">+ Add Finding</button>
                   <button type="button" class="btn" style="font-size:10.5px;padding:2px 8px" onclick="bbDedup()">Dedup</button>
@@ -9303,7 +9306,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <!-- Report Generator -->
             <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-                <strong style="font-size:12px">📄 Report Generator</strong>
+                <strong class="sec-intro-t">Report Generator</strong>
                 <div style="display:flex;gap:6px;align-items:center">
                   <input class="inp mono" id="bbProgramName" placeholder="Program name" style="width:180px;padding:4px 7px;font-size:11px" />
                   <input class="inp mono" id="bbResearcher" placeholder="Researcher name" style="width:160px;padding:4px 7px;font-size:11px" />
@@ -9318,10 +9321,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <!-- Fail-Closed Scope Gate -->
               <div class="card" style="padding:12px">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-                  <strong style="font-size:12px">Fail-Closed Scope Gate</strong>
+                  <strong class="sec-intro-t">Fail-Closed Scope Gate</strong>
                   <span id="bhScopeCounts" class="tag" style="font-size:10px">0 in · 0 out</span>
                 </div>
-                <div style="font-size:10.5px;color:var(--text-3);margin:3px 0 6px">Deny-wins, default-deny scope verification (apex, *.wildcard, CIDR, re:regex, JSON/CSV/Markdown).</div>
+                <div class="sec-intro-d" style="margin:3px 0 6px">Deny-wins, default-deny scope verification (apex, *.wildcard, CIDR, re:regex, JSON/CSV/Markdown).</div>
                 <div style="display:flex;gap:6px;margin-bottom:6px">
                   <input class="inp mono" id="bhEngagementName" placeholder="Engagement name" style="flex:1;padding:4px 7px;font-size:11px" />
                   <button type="button" class="btn primary" style="font-size:10.5px;padding:3px 9px" onclick="bhImportScopeFromBox()">Save Scope</button>
@@ -9336,10 +9339,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <!-- Deterministic $0 Workspace Defensive Review Map -->
               <div class="card" style="padding:12px">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-                  <strong style="font-size:12px">Workspace Defensive Review Map ($0)</strong>
+                  <strong class="sec-intro-t">Workspace Defensive Review Map ($0)</strong>
                   <button type="button" class="btn primary" style="font-size:10.5px;padding:3px 9px" onclick="bhRunReviewMap()">Map Workspace</button>
                 </div>
-                <div style="font-size:10.5px;color:var(--text-3);margin:3px 0 6px">Offline route, parameter &amp; CI workflow scanner mapped to 24 OWASP/CWE review classes.</div>
+                <div class="sec-intro-d" style="margin:3px 0 6px">Offline route, parameter &amp; CI workflow scanner mapped to 24 OWASP/CWE review classes.</div>
                 <div id="bhReviewMapMeta" style="font-size:11px;color:var(--text-3);margin-bottom:6px">Not mapped yet.</div>
                 <div id="bhReviewMapList" style="max-height:175px;overflow:auto;display:flex;flex-direction:column;gap:4px"></div>
               </div>
@@ -9349,7 +9352,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
                 <div>
-                  <strong style="font-size:12px">7-Question Triage Validation Gate</strong>
+                  <strong class="sec-intro-t">7-Question Triage Validation Gate</strong>
                   <div style="font-size:10.5px;color:var(--text-3)">Validate scope, reproducibility, and impact before generating a disclosure report (GO / CHAIN_REQUIRED / DOWNGRADE / KILL).</div>
                 </div>
                 <a class="btn" href="/api/bughunter/report.md" download="lightcode4-bughunter-report.md" style="font-size:10.5px;padding:3px 9px;text-decoration:none">Export Gate Report .md</a>
@@ -9380,7 +9383,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <!-- 24-Class OWASP / CWE Defensive Review Taxonomy -->
             <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-                <strong style="font-size:12px">24-Class OWASP / CWE Defensive Review Taxonomy</strong>
+                <strong class="sec-intro-t">24-Class OWASP / CWE Defensive Review Taxonomy</strong>
                 <input class="inp" id="bhTaxSearch" placeholder="Filter classes, CWE, params (e.g. idor, ssrf, oauth, CWE-918)..." style="width:280px;padding:4px 8px;font-size:11px" oninput="bhRenderTaxonomy()" />
               </div>
               <div id="bhTaxonomyList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;max-height:280px;overflow:auto"></div>
@@ -9389,7 +9392,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <!-- External Tools Card -->
             <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-                <strong style="font-size:12px">🔧 External Tools Detection</strong>
+                <strong class="sec-intro-t">External Tools Detection</strong>
                 <div style="display:flex;gap:6px;align-items:center">
                   <input class="inp mono" id="bbToolDomain" placeholder="Target domain e.g. example.com" style="width:200px;padding:4px 7px;font-size:11px" />
                   <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="bbCheckTools()">Check Tools</button>
@@ -25522,7 +25525,7 @@ document.querySelectorAll("#secTabs button").forEach(btn => {
     if (t === "surface") loadSecScope();
     if (t === "security-scan") loadSecScan();
     if (t === "attack-vectors") { showCyberLabPane(); loadSecAttackScope(); refreshOffensiveMode(); }
-    if (t === "bugbounty") { loadBugHunterState(); }
+    if (t === "bugbounty") { loadBugHunterState(); window.bbRenderFindings && bbRenderFindings(); }
   };
 });
 window.useSecStarter = text => {
@@ -25985,11 +25988,11 @@ window.loadSecAttackSurface = async () => {
       }
       if (rcList) {
         rcList.innerHTML = (ri.configItems || []).length
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
           ? ri.configItems.map(it =>
               '<div class="lm-row">' +
                 '<div style="min-width:0;flex:1">' +
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
                   '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
                     '<span class="cap-badge ' + (it.severity === "high" ? "bad" : it.severity === "medium" ? "warn" : "info") + '">' + esc(it.severity.toUpperCase()) + '</span>' +
                     '<span class="cap-badge">' + esc(it.kind) + '</span>' +
@@ -27040,11 +27043,11 @@ function memberAvatarHtml(member, sizePx, showOnline) {
 
 /* Add Teammate Mode Switcher (From GitHub | Name / Email | Invite Link) */
 document.querySelectorAll("#teamAddModes button").forEach(btn => {
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   btn.onclick = () => {
     const mode = btn.dataset.amode;
     document.querySelectorAll("#teamAddModes button").forEach(b => b.classList.toggle("active", b === btn));
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
     document.getElementById("amode-github").style.display = mode === "github" ? "flex" : "none";
     document.getElementById("amode-manual").style.display = mode === "manual" ? "block" : "none";
     document.getElementById("amode-invite").style.display = mode === "invite" ? "flex" : "none";
@@ -27072,14 +27075,14 @@ function renderGitHubUserMatches(users, emptyText) {
         '<span class="team-av" style="width:30px;height:30px;background:var(--bg)">' +
           (u.avatarUrl ? '<img src="' + esc(u.avatarUrl) + '" alt="' + esc(u.login) + '" />' : esc(u.login[0].toUpperCase())) +
         '</span>' +
-        '<div style="min-width:0">' +
-          '<div style="display:flex;align-items:center;gap:6px">' +
-            '<span class="pv-title">' + esc(u.name || u.login) + '</span>' +
   setTxt("tmStatMembers", members.length);
   setTxt("tmStatTeams", teams.length);
   setTxt("tmStatFeed", messages.length);
   setTxt("tmStatTasks", tasks.length);
   setTxt("tmStatOpenSub", openTasks + " open");
+        '<div style="min-width:0">' +
+          '<div style="display:flex;align-items:center;gap:6px">' +
+            '<span class="pv-title">' + esc(u.name || u.login) + '</span>' +
             '<span style="font-family:var(--mono);font-size:11px;color:var(--text-3)">@' + esc(u.login) + '</span>' +
           '</div>' +
           (u.bio ? '<div class="pv-host">' + esc(u.bio) + '</div>' : '') +
@@ -29188,12 +29191,18 @@ async function loadAuditTrail() {
   const d = await fetch("/api/audit?" + qs.toString()).then(r => r.json()).catch(() => ({ entries: [] }));
   const rows = d.entries || [];
   if (!rows.length) {
-    listEl.innerHTML = '<div style="padding:16px;font-size:12px;color:var(--text-3);text-align:center">No audit entries match. Commands, file writes, network calls, and approval decisions log here automatically.</div>';
+    listEl.innerHTML = '<div style="padding:12px">' + emptyPanel("No audit entries match",
+      "Commands, file writes, network calls and approval decisions log here automatically as you work.", EP_LIST) + '</div>';
     return;
   }
   listEl.innerHTML = rows.map(r => {
     const dt = new Date(r.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const outCls = r.outcome === "denied" || r.outcome === "error" ? "red" : "green";
+    // The detail line repeated the tool name for task_write / grep / create_artifact rows,
+    // and every row carried a 3ms duration. Neither tells the reader anything.
+    const raw = r.command || r.path || r.url || r.summary || "";
+    const detail = String(raw) === String(r.toolName || "") ? "" : String(raw);
+    const dur = Number(r.durationMs) >= 250 ? " · " + fmtDur(r.durationMs) : "";
     return '<div class="audit-row">' +
       '<div style="min-width:0;flex:1">' +
         '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
@@ -30776,7 +30785,8 @@ window.bbRenderFindings = () => {
   if (!container) return;
   container.innerHTML = "";
   if (window.__bbFindings.length === 0) {
-    container.innerHTML = '<div style="font-size:11px;color:var(--text-3);padding:8px">No findings yet. Click <strong>+ Add Finding</strong> to start.</div>';
+    container.innerHTML = emptyPanel("No findings yet",
+      "Add a finding to build the disclosure list, then run Dedup to merge duplicates and Stats for the severity spread.", EP_CHECK);
     return;
   }
   for (let i = 0; i < window.__bbFindings.length; i++) {
@@ -30935,6 +30945,7 @@ window.bbDedup = async () => {
 
 /** Calculate finding stats via the API */
 window.bbCalcStats = async () => {
+
   const resultDiv = document.getElementById("bbStatsResult");
   if (!resultDiv) return;
   const findings = window.__bbFindings.map(f => ({
@@ -30945,7 +30956,6 @@ window.bbCalcStats = async () => {
   resultDiv.textContent = "Calculating…";
   try {
     const r = await fetch("/api/cyber/lab/bugbounty/stats", {
-
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ findings }),
     });
