@@ -1249,3 +1249,32 @@ a clean temp workspace all four render at `--text-3` (`rgb(139,108,53)` in light
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
 - shots: `docs/ui-shots/usage-kpi.png`, `security-kpi.png`
+
+## §51 — Empty charts stop reserving chart height, and the model table tells the truth
+
+**An empty chart is 88px, not 230px.** On a first-run workspace both Usage panels
+held 230px of nothing above a 12px note — 460px of reserved space to say "no
+usage". `sizeChart` now sets 88px and disposes the ECharts instance when a range
+is empty, and restores 230px (then resizes) when data arrives, so the panels grow
+back instead of being permanently small. Card height drops from 285px to 143px in
+the empty case, measured in the probe.
+
+**Charts are independent.** Both charts used to render behind a single
+`!dayEmpty && !wkEmpty` guard, so a week with cost but no token rows left the bar
+chart blank and the panel mis-sized. Each chart now paints on its own data.
+
+**The by-model table shows the model's real vendor.** Rows read
+`openai/deepseek/deepseek-v4-flash-0731` because the key's first segment is the
+route, not the vendor — prefixing a mark from segment 0 stamped ten DeepSeek and
+Anthropic models with the OpenAI logo. `modelProv` walks segments right-to-left
+and takes the first that matches a known provider id exactly, or as a leading
+word (`deepseek-v4.1-flash-1017` → deepseek), falling back to the first segment.
+Rows now carry OpenAI, Anthropic and DeepSeek marks where they belong.
+
+**Verification**
+
+- probe on an empty temp workspace: `day 88px / week 88px`, note present, card
+  143px; on this repo: `230px / 230px`, charts drawn, 0 page errors
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
+- shots: `docs/ui-shots/usage-empty.png`, `usage-by-model.png`

@@ -255,7 +255,7 @@
      floated every project row to the middle of the rail. */
   .chart-empty {
     display: flex; align-items: center; justify-content: center;
-    min-height: 180px; padding: 0 16px; text-align: center;
+    height: 100%; padding: 0 16px; text-align: center;
     font-size: 12px; color: var(--text-3); letter-spacing: .01em;
   }
   .sb-thread {
@@ -1022,6 +1022,9 @@
   .kpi-sub { font-family: var(--mono); font-size: 11px; color: var(--text-2); margin-top: 2px; }
 
   .kpi-num.is-zero { color: var(--text-3) !important; }
+
+  .um-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .um-cell code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .sk-card:hover { border-color: var(--border-strong); box-shadow: 0 10px 26px rgba(0,0,0,.055); }
   [data-theme="dark"] .sk-card:hover { box-shadow: 0 10px 26px rgba(0,0,0,.35); }
@@ -18755,8 +18758,26 @@ async function loadUsage() {
   document.getElementById("uWeekTok").textContent = (u.weekTokens || 0).toLocaleString() + " tokens";
   document.getElementById("uTotalCost").textContent = "$" + (u.totalCostUsd || 0).toFixed(4);
   document.getElementById("uTotalTok").textContent = (u.totalTokens || 0).toLocaleString() + " tokens · " + (u.totalRuns || 0) + " runs";
+  // The by-model table names a provider in every row; give it the same mark the
+  // Models view uses instead of a bare slash-name.
+  // Keys look like "openai/deepseek/deepseek-v4-flash": the leading segment is
+  // the route, not always the model's vendor. Walk from the right and take the
+  // first segment we actually have a mark for, so a DeepSeek model behind the
+  // OpenAI-compatible proxy is not labelled OpenAI.
+  const modelProv = key => {
+    const segs = String(key || "").split("/").map(x => x.trim()).filter(Boolean);
+    const known = [...Object.keys(PROVIDER_BRANDS), ...Object.keys(PROVIDER_MONOGRAMS)].sort((a, b) => b.length - a.length);
+    for (let i = segs.length - 1; i >= 0; i--) {
+      const seg = segs[i].toLowerCase();
+      if (PROVIDER_BRANDS[seg] || PROVIDER_MONOGRAMS[seg]) return seg;
+      // "deepseek-v4.1-flash-1017" is a DeepSeek model; match on the leading word.
+      const hit = known.find(id => seg.startsWith(id + "-") || seg.startsWith(id + ".") || seg.startsWith(id + "_"));
+      if (hit) return hit;
+    }
+    return segs[0] || "custom";
+  };
   document.getElementById("usageModelRows").innerHTML = (u.byModel || []).map(m =>
-    '<tr><td><code>' + esc(m.key) + '</code></td><td>' + m.runs + '</td><td>' + m.inputTokens.toLocaleString() + '</td><td>' + m.outputTokens.toLocaleString() + '</td><td>' + m.cacheReadTokens.toLocaleString() + '</td><td><strong>$' + m.costUsd.toFixed(4) + '</strong></td></tr>'
+    '<tr><td><div class="um-cell">' + providerLogoHtml(modelProv(m.key)) + '<code>' + esc(m.key) + '</code></div></td><td>' + m.runs + '</td><td>' + m.inputTokens.toLocaleString() + '</td><td>' + m.outputTokens.toLocaleString() + '</td><td>' + m.cacheReadTokens.toLocaleString() + '</td><td><strong>$' + m.costUsd.toFixed(4) + '</strong></td></tr>'
   ).join("") || '<tr><td colspan="6" style="color:var(--text-3)">No runs recorded yet. Send a chat message to start tracking usage.</td></tr>';
 
   /* Empty charts were drawing bare axes and a stray line at y=0. Say what is
@@ -18768,13 +18789,29 @@ async function loadUsage() {
   const emptyNote = '<div class="chart-empty">No usage in this range yet</div>';
   const dayEl = document.getElementById("usageDayChart");
   const wkEl = document.getElementById("usageWeekChart");
-  if (dayEl && dayEmpty) dayEl.innerHTML = emptyNote;
-  if (wkEl && wkEmpty) wkEl.innerHTML = emptyNote;
+  // An empty chart does not need chart height. Collapse the panel to a short
+  // note and dispose the instance, then let it grow back when data arrives —
+  // otherwise a first-run workspace reserves 460px to say "nothing yet".
+  const sizeChart = (el, isEmpty) => {
+    if (!el) return;
+    if (isEmpty) {
+      try { window.echarts?.getInstanceByDom(el)?.dispose(); } catch {}
+      el.style.height = "88px";
+      el.innerHTML = emptyNote;
+    } else {
+      el.style.height = "230px";
+    }
+    try { window.echarts?.getInstanceByDom(el)?.resize(); } catch {}
+  };
+  sizeChart(dayEl, dayEmpty);
+  sizeChart(wkEl, wkEmpty);
 
-  if (window.echarts && !dayEmpty && !wkEmpty) {
+  // Each chart stands on its own: one populated range should not be hidden
+  // behind an empty sibling.
+  if (window.echarts) {
     const theme = document.documentElement.dataset.theme === "light" ? undefined : "dark";
     const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#dfbd69";
-    if (dayEl) {
+    if (dayEl && !dayEmpty) {
       const c1 = window.echarts.getInstanceByDom(dayEl) || window.echarts.init(dayEl, theme);
       c1.setOption({
         backgroundColor: "transparent",
@@ -18785,7 +18822,7 @@ async function loadUsage() {
         series: [{ name: "Tokens", type: "bar", itemStyle: { color: accent, opacity: 0.75, borderRadius: [4,4,0,0] }, data: dayData.map(d => d.totalTokens) }],
       });
     }
-    if (wkEl) {
+    if (wkEl && !wkEmpty) {
       const c2 = window.echarts.getInstanceByDom(wkEl) || window.echarts.init(wkEl, theme);
       c2.setOption({
         backgroundColor: "transparent",
