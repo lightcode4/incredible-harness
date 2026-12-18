@@ -4428,7 +4428,9 @@
   }
   .lm-current-main { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; min-width: 0; }
   .lm-current-lbl { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
-  .lm-current-name { font-family: var(--mono); font-size: 12.5px; font-weight: 600; color: var(--text); padding: 3px 9px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); }
+  /* The active model is the most important string on this page. Boxed in a chip
+     with a border it read like a disabled text field or a filter token. */
+  .lm-current-name { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--text); letter-spacing: -.01em; }
   .lm-privacy-cue { font-size: 11px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--text-2); display: inline-flex; align-items: center; gap: 5px; }
   .lm-privacy-cue.is-local { border-color: color-mix(in srgb, var(--green) 40%, var(--border)); color: var(--green); }
   .lm-privacy-cue.is-cloud { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); color: var(--text-2); }
@@ -4464,6 +4466,10 @@
   .lm-health-hint {
     font-size: 10.5px; color: var(--amber); margin-top: 1px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .lm-health-hint code {
+    font-family: var(--mono); font-size: 9.5px; color: var(--text-2);
+    background: var(--surface-2); border-radius: 4px; padding: 0 3px;
   }
   .lm-disk-bar {
     display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -7797,7 +7803,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <span style="font-family:var(--mono);font-size:11.5px;color:var(--text-2)" id="curModBannerMeta">offline demo</span>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <span class="lm-privacy-cue is-local" id="curModPrivacyCue">💻 On-device · never leaves this machine</span>
+              <span class="lm-privacy-cue is-local" id="curModPrivacyCue">On-device · never leaves this machine</span>
             </div>
           </div>
 
@@ -8667,13 +8673,13 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card">
               <strong style="display:block;margin-bottom:8px">Branches &amp; PR</strong>
               <div style="display:flex;gap:6px;margin-bottom:8px">
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
                 <select class="inp mono" id="gitBranchSelect" style="flex:1"></select>
                 <button class="btn" id="gitCheckoutBtn">Switch</button>
               </div>
               <div style="display:flex;gap:6px;margin-bottom:8px">
                 <input class="inp mono" id="newBranchName" placeholder="feat/new-branch" style="flex:1" />
                 <button class="btn" id="createBranchBtn">Create Branch</button>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               </div>
               <div style="display:flex;gap:6px">
                 <input class="inp" id="prTitleInput" placeholder="Pull request title..." style="flex:1" />
@@ -21905,13 +21911,13 @@ function fmtAgoShort(ts) {
 function isLocalProviderSelection(prov) {
   const p = String(prov || "").toLowerCase();
   return p === "ollama" || p === "lmstudio" || p === "llamacpp" || p === "mlx" || p === "vllm" || p === "gguf";
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
 }
 
 function findActiveLocalModel() {
   const prov = (document.getElementById("provider")?.value || "").toLowerCase();
   const mod = (document.getElementById("modelInput")?.value || "").trim().toLowerCase();
   if (!isLocalProviderSelection(prov) || !localInventoryCache?.models?.length) return null;
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
   return localInventoryCache.models.find(m => {
     if (prov === "gguf") return m.path && m.path.toLowerCase() === mod;
     return (m.source === prov || (prov === "mlx" && m.source === "llamacpp")) && m.id.toLowerCase() === mod;
@@ -21940,17 +21946,19 @@ function updateCurrentModelBanner() {
     ].filter(Boolean);
     metaEl.textContent = metaBits.join(" · ");
     privEl.className = "lm-privacy-cue is-local";
-    privEl.textContent = "💻 On-device · never leaves this machine";
+    privEl.textContent = "On-device · never leaves this machine";
   } else if (prov === "mock") {
-    nameEl.textContent = "Mock (offline demo)";
+    // "Mock (offline demo)" + "offline demo · no API calls" + a pill saying
+    // "Offline demo · no network requests": one fact, three times.
+    nameEl.textContent = "Mock";
     metaEl.textContent = "offline demo · no API calls";
     privEl.className = "lm-privacy-cue is-local";
-    privEl.textContent = "💻 Offline demo · no network requests";
+    privEl.textContent = "No network requests";
   } else if (isLocalProviderSelection(prov)) {
     nameEl.textContent = rawMod ? rawMod.split("/").pop() : prov;
     metaEl.textContent = "💻 local · " + prov;
     privEl.className = "lm-privacy-cue is-local";
-    privEl.textContent = "💻 On-device · never leaves this machine";
+    privEl.textContent = "On-device · never leaves this machine";
   } else {
     const pInfo = apiProvidersCache.find(p => p.id.toLowerCase() === prov);
     nameEl.textContent = rawMod || pInfo?.name || prov;
@@ -22177,6 +22185,21 @@ function renderLocalInventory(inv) {
     recentModelsCache = inv.recentModels;
     renderRecentModelsStrip();
   }
+  /* "Run `ollama serve` or open the …" gave five cards the same clipped sentence
+     with the actionable half missing. Lead with the command itself; the full
+     sentence stays in the tooltip. */
+  const hintLine = raw => {
+    const full = String(raw || "");
+    const cmd = /`([^`]+)`/.exec(full)?.[1] || "";
+    /* LM Studio and the custom-server card have no command to run, only a path
+       through a GUI. Keep the two last steps — "Developer → Start Local Server"
+       is the instruction; "Open LM Studio → Developer → …" is the tour. */
+    const steps = full.includes("→") ? full.split("→").map(x => x.trim()).filter(Boolean) : [];
+    const body = cmd ? "Run <code>" + esc(cmd) + "</code>"
+      : steps.length > 1 ? esc(steps.slice(-2).join(" → ").replace(/\s*\([^)]*\)\s*$/, ""))
+      : esc(full);
+    return '<div class="lm-health-hint" title="' + esc(full) + '">' + body + "</div>";
+  };
   const healthHtml = (inv.health || []).map(h => {
     const canStart = !h.reachable && (h.runtime === "ollama" || h.runtime === "lmstudio");
     return '<div class="lm-health-pill">' +
@@ -22193,7 +22216,7 @@ function renderLocalInventory(inv) {
             : (canStart ? '' : '<span class="lm-health-off">offline</span>')) +
         '</span>' +
       '</div>' +
-      (!h.reachable && h.startHint ? '<div class="lm-health-hint" title="' + esc(h.startHint) + '">' + esc(h.startHint) + '</div>' : '') +
+      (!h.reachable && h.startHint ? hintLine(h.startHint) : '') +
     '</div>';
   }).join("");
   const strip1 = document.getElementById("lmHealthStrip");
@@ -30922,6 +30945,7 @@ window.bbRunTool = async (toolKey) => {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tool: toolKey, target: domain }),
     });
+
     const d = await r.json();
     if (out) {
       if (d.ok) {
@@ -30945,7 +30969,6 @@ function bhRenderTaxonomy() {
   const q = (document.getElementById("bhTaxSearch")?.value || "").trim().toLowerCase();
   const list = (bhTaxonomyCache || []).filter(c => {
     if (!q) return true;
-
     return c.id.toLowerCase().includes(q) || c.name.toLowerCase().includes(q) || c.cwe.toLowerCase().includes(q) || c.owasp.toLowerCase().includes(q) || (c.paramHints || []).some(p => p.toLowerCase().includes(q));
   });
   container.innerHTML = list.map(c =>

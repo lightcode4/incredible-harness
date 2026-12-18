@@ -1917,3 +1917,39 @@ the honest answer and now wins over the route segment: `claude→anthropic`, `gp
 
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - shot: `docs/ui-shots/usage-axes.png`
+
+---
+
+## §72 Models: the active model read like a form field, and five idle cards looked like alarms
+
+**The most important string on the page was inside a chip.** `Current` label, then the model
+name boxed in `--surface-2` with a hairline and 3px of padding — a shape the same page uses for
+filter tokens and disabled inputs. It now reads as a title: mono, 13px, semibold, no box. The
+`Current` label keeps its small caps role and the meta string stays quiet beside it.
+
+**One fact, three times.** The mock provider printed `Mock (offline demo)` in the name slot,
+`offline demo · no API calls` in the meta slot, and `💻 Offline demo · no network requests` in
+the privacy pill. The name is now `Mock`, the meta keeps "no API calls", the pill says only
+`No network requests`.
+
+**The 💻 / ☁️ emoji were flat black rectangles.** At 11px in this font stack they render as
+monochrome glyph boxes, which read as a broken icon rather than a laptop. Removed from all five
+cue strings (mock / local model / local provider / cloud provider / initial markup). The pill's
+colour already carries the distinction — green border for on-device, accent for cloud.
+
+**Five amber warnings for five things that are merely not running.** `.lm-health-hint` — the
+"here is how to start this" line — was painted `--amber`, the app's warning ink (§68 uses it for
+modified files). Five idle runtime cards therefore looked like five alarms, and on an idle card
+the only thing that should be emphasised is the `Start` button. The hint is now `--text-3`.
+
+**And the hints were clipped before they said anything.** Each one arrived as a full sentence —
+"Run `ollama serve` or open the Ollama app" — inside a 200px pill with `text-overflow: ellipsis`,
+so every card lost its actionable half: "Yun `ollama serve` or open the …". The renderer now
+extracts the backticked command and leads with it (`Run` + `ollama serve` in a code chip);
+for hints that describe a GUI path (LM Studio) it keeps the last two steps and drops the
+parenthetical: **`Developer → Start Local Server`**. The full sentence stays in the tooltip.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- shot: `docs/ui-shots/models-health.png`
