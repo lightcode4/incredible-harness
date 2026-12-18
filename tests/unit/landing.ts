@@ -93,4 +93,24 @@ export function register(th: TestHarness): void {
       expect(site.pick(ASSETS, "linux", "x64")?.name).toBeTruthy();
     });
   });
+
+  describe("Landing page — the published docs/ copy stays in sync with site/", () => {
+    test("docs/index.html is byte-identical to site/index.html (GitHub Pages serves dev:/docs)", async () => {
+      // The landing is authored in site/index.html, but GitHub Pages publishes
+      // from dev:/docs. When the two drift, the live page at
+      // lightcode4.github.io/incredible-harness goes stale while site/ looks
+      // current — exactly how the eleven-surfaces redesign sat unpublished.
+      // docs/index.html must stay a verbatim copy: cp site/index.html docs/index.html
+      const [siteHtml, docsHtml] = await Promise.all([
+        readFile(path.join(process.cwd(), "site", "index.html"), "utf8"),
+        readFile(path.join(process.cwd(), "docs", "index.html"), "utf8"),
+      ]);
+      const status =
+        siteHtml === docsHtml
+          ? "in-sync"
+          : `docs/index.html is STALE — run: cp site/index.html docs/index.html ` +
+            `(site=${siteHtml.length}B, docs=${docsHtml.length}B)`;
+      expect(status).toBe("in-sync");
+    });
+  });
 }
