@@ -1450,3 +1450,39 @@ placeholder the JS fills in, and vanishing boxes there would be a regression.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
 - shots: `docs/ui-shots/security-audit.png`, `security-sca-empty.png`
+
+## §58 — Premium pass, part 1: type, hairlines, and warm chart axes (direction A + B)
+
+Direction A's whole argument is that premium is what you remove, and direction B's is
+that a tool earns its keep in how it sets numbers. Both are in this pass; neither
+touches layout.
+
+**A serif for display, grotesque for everything else.** `--serif` (Iowan Old Style →
+Palatino → New York → Georgia) is used on exactly two things: `.page-head h1` and the
+Settings `.st-h1`. Set at 27px/500 with -0.012em tracking, page titles finally have a
+voice; body text, labels and chrome stay grotesque so it never reads as a costume.
+
+**Tabular figures everywhere.** `body { font-variant-numeric: tabular-nums }`. Token
+counts, costs, diffs and metric columns stop shifting sideways when a value changes,
+which is most of what made the data views feel unsettled.
+
+**Cards are a surface step, not a box.** Border mixed to 78% of `--border`, padding
+loosened to 16/18px so the hairline reads as a line rather than a container edge.
+
+**Charts stopped being the coldest thing in the app.** Both Usage charts were using
+the stock ECharts light theme: cool grey-blue splits and a #333 axis on a cream page.
+They now build their axes from the app's own tokens — dashed hairline splits in
+`--border`, labels in `--text-3` at 10.5px mono, no axis ticks, canvas padding widened
+to 52px so the y-labels breathe. Inline charts in chat inherit the same `textStyle`.
+
+**Local Runtime Health stops wrapping.** The runtime name was a bare text node, so the
+`nowrap`/ellipsis selectors in §52 never matched it and `LM Studio` and
+`llama.cpp / MLX` broke onto two lines. The label is now `.lm-health-name`, the status
+tag reads `12 ms` instead of `Reachable · 12ms`, and the start hint is clamped to one
+line with its full text in a tooltip — five cards, one row, equal heights.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
+- shots: `docs/ui-shots/premium-usage.png`, `premium-models.png`
