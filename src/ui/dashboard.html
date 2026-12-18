@@ -6771,9 +6771,26 @@
     border-left-color: var(--glass-edge);
   }
 
+  /* The last sans heading in the app. Page titles are serif at 27px/500; a
+     19px/650 grotesque h2 above them read as a different product. */
+  .git-sec-h2 {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: 19px;
+    font-weight: 500;
+    letter-spacing: -0.012em;
+    color: var(--text);
+  }
+
   /* Nested surfaces inside glass stay opaque enough to hold small type. */
   .card .card,
-  .card .lib-decisions { background: var(--surface-2); backdrop-filter: none; }
+  .card .lib-decisions { background: color-mix(in srgb, var(--surface-2) 45%, transparent); backdrop-filter: none; }
+
+  /* The Workbench Chat intro is the only thing in a 240px log before the first
+     run, so it sat marooned at the top of a tall empty box. Centre it, and cap
+     the measure so the sentence reads as a paragraph rather than a banner. */
+  #secChatLog:has(#secChatIntro) { justify-content: center; }
+  #secChatIntro { max-width: 62ch; margin: 0 auto; text-align: center; line-height: 1.6; }
 
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .sidebar, .card, .modal, .model-popover, .task-bar, .composer-card, .thread-tab.active { background: var(--surface); }
@@ -8656,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <option value="backend" selected>Backend &amp; API Engineer</option>
                   <option value="tester">QA &amp; Test Engineer</option>
                   <option value="browser-qa">Browser QA &amp; Visual Verifier</option>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
                   <option value="security">Defensive Security Auditor</option>
                   <option value="custom">General Autonomous Agent</option>
                 </select>
@@ -8673,7 +8691,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   </select>
                 </div>
               </div>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <div class="form-row">
                 <label class="field">
                   <span>Workspace</span>
@@ -8761,7 +8778,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <!-- Clean GitHub Connect Card (One-Click Code Authorization) -->
           <div style="margin-bottom:18px" id="gitHubSection">
             <div style="margin-bottom:10px">
-              <h2 style="margin:0;font-size:19px;font-weight:650;letter-spacing:-0.02em">GitHub</h2>
+              <h2 class="git-sec-h2">GitHub</h2>
               <p style="margin:4px 0 0;font-size:12.5px;color:var(--text-2)">Connect your account: open your repositories in one click, and let the agent push, open pull requests and manage issues.</p>
             </div>
             <div class="tm-add-card" id="gitGhSignedOutCard" style="margin-bottom:0;padding:18px 20px;gap:10px">
@@ -9324,6 +9341,13 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <input class="inp mono" id="secReaPathInput" placeholder="/path/to/app.asar or /Applications/LightCode4.app/Contents/MacOS/lightcode-engine" style="flex:1;min-width:240px;padding:6px 10px;font-size:11.5px" />
                 <button type="button" class="btn" onclick="browseSecReaFile()">Browse File…</button>
                 <button type="button" class="btn primary" id="runReaAnalyzeBtn" onclick="runSecReaAnalyze()">Inspect Locally</button>
+              </div>
+            </div>
+            <div class="empty-panel" id="secReaEmpty">
+              <span class="ep-ic">&#9634;</span>
+              <div class="ep-body">
+                <div class="ep-title">Nothing inspected yet</div>
+                <div class="ep-hint">Point it at a binary or an <code>.asar</code> above. The report never leaves this machine: SHA-256, magic type, Shannon entropy, printable strings and the ASAR entry listing.</div>
               </div>
             </div>
             <div id="secReaResult" class="card" style="padding:12px;display:none"></div>
@@ -25964,6 +25988,8 @@ async function loadSecScope() {
   });
 });
 async function loadSecAttackScope() { await loadSecScope(); }
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
 
 window.saveSecScopeHosts = async () => {
   // Read from whichever scope input is currently visible (they are two-way synced anyway).
@@ -25988,8 +26014,6 @@ window.saveSecScopeHosts = async () => {
     st2.style.color = "var(--green)";
     st2.textContent = msg;
   }
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
 };
 
 window.replaySecLabPoc = async (url, outId) => {
@@ -26610,6 +26634,8 @@ window.runSecReaAnalyze = async () => {
   if (!filePath || !out) return;
   if (btn) { btn.disabled = true; btn.textContent = "Inspecting…"; }
   out.style.display = "block";
+  const empty = document.getElementById("secReaEmpty");
+  if (empty) empty.style.display = "none";
   out.innerHTML = '<div style="font-size:12px;color:var(--text-3)">Computing SHA-256, magic type, entropy &amp; strings locally…</div>';
   try {
     const r = await fetch("/api/security/rea-analyze", {
@@ -27017,6 +27043,8 @@ async function populateSecModelSelect(selectPath) {
         const val = JSON.stringify({ provider: "gguf", model: "", modelPath: f.path, promptTools: true });
         if (!seen.has(val)) {
           seen.add(val);
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
           opts.push({ v: val, label: "[Offline GGUF] " + f.id + (f.sizeBytes ? (" (" + fmtB(f.sizeBytes) + ")") : ""), path: f.path });
         }
       } else if (f.source === "ollama") {
@@ -27043,12 +27071,15 @@ async function populateSecModelSelect(selectPath) {
   const mainProv = document.getElementById("provider")?.value || "mock";
   const mainMod = document.getElementById("modelInput")?.value || "";
   const activeVal = JSON.stringify({ provider: mainProv, model: mainProv === "gguf" ? "" : mainMod, modelPath: mainProv === "gguf" ? mainMod : "", promptTools: mainProv === "gguf" });
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   if (!seen.has(activeVal)) {
     seen.add(activeVal);
     opts.push({ v: activeVal, label: "Current active model (" + (mainMod || mainProv) + ")" });
   }
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
   for (const m of allSearchableModels) {
     if (!m.hasKey) continue;
     const val = JSON.stringify({ provider: m.providerId, model: m.isLocal && m.path ? "" : m.modelId, modelPath: m.path || "", promptTools: Boolean(m.path) });
@@ -27075,11 +27106,6 @@ async function sendSecChat() {
   inp.value = "";
   btn.disabled = true;
   if (secChatHistory.length === 0) log.innerHTML = "";
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
   secChatHistory.push({ role: "user", content: prompt });
   const uEl = document.createElement("div");
   uEl.className = "turn user";
@@ -30919,6 +30945,7 @@ window.bbAddFinding = () => {
   const card = document.createElement("div");
   card.className = "card";
   card.id = "bbFindingCard" + idx;
+
   card.style.cssText = "padding:10px;margin-bottom:6px;font-size:11px";
   card.innerHTML =
     '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px">' +
@@ -30945,7 +30972,6 @@ window.bbRemoveFinding = (idx) => {
 
 /** Render all findings from __bbFindings state */
 window.bbRenderFindings = () => {
-
   const container = document.getElementById("bbFindingsList");
   if (!container) return;
   container.innerHTML = "";

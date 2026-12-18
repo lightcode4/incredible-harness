@@ -2367,3 +2367,27 @@ the drawer open beside it.
 
 - `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
 - `docs/ui-shots/glass-chat-drawer.png`
+
+## §89 Security panes, one at a time
+
+§82 gave the security panes a shared voice; this walks four of them and fixes what the shared voice
+had hidden.
+
+- **Local REA had no empty state at all.** The pane was a single input card — before you pointed it
+  at a binary, the page was one box and a lot of paper. There is a `Nothing inspected yet` panel
+  now, which hides itself the moment a report renders.
+- **Workbench Chat marooned its own intro.** The sentence explaining Read-Only vs Read & Write sat
+  at the top of a 240px log with nothing under it, reading as a stray banner. It is centred in the
+  log and capped at 62ch, so it reads as a paragraph in a space that is obviously waiting.
+- **Nested cards went opaque.** `.card .card` used solid `--surface-2`, which turned the Bug Bounty
+  Scope Parser / CVSS / 7-Question blocks into lighter slabs stacked inside a glass card. 45%
+  now — nesting reads as a rule, not as a second surface.
+- **The last grotesque heading is gone.** Git & Shell's `GitHub` h2 was 19px/650 sans, the only
+  section heading in the app not in the serif title family; it is 19px/500 serif now.
+- **`.git-changes` and `.git-log` masks** were unprefixed only, so older Chromium builds got a hard
+  edge instead of the fade. Both carry `-webkit-mask-image`.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
+- `docs/ui-shots/sec-rea-empty.png`, `docs/ui-shots/git-github-serif.png`
