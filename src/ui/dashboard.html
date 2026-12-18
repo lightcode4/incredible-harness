@@ -778,7 +778,7 @@
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 20px 0 12px;
+    padding: 20px 0 22px;
     display: flex;
     flex-direction: column;
   }
@@ -3204,6 +3204,9 @@
   /* ── Messages, Reasoning, Tool Steps & Diff Approvals ──── */
   .turn { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
   .turn.user { align-items: flex-end; }
+  /* The actions row fades in on hover, so the time lives beside it — visible at
+     rest, aligned to the bubble's right edge. */
+  .turn-time { font-family: var(--mono); font-size: 10px; letter-spacing: .02em; color: var(--text-3); opacity: .75; margin-top: -1px; }
   .turn.user .prose {
     max-width: min(82%, 62ch);
     background: var(--composer);
@@ -8670,10 +8673,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div style="display:flex;gap:6px;margin-bottom:8px">
                 <input class="inp mono" id="newBranchName" placeholder="feat/new-branch" style="flex:1" />
                 <button class="btn" id="createBranchBtn">Create Branch</button>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               </div>
               <div style="display:flex;gap:6px">
                 <input class="inp" id="prTitleInput" placeholder="Pull request title..." style="flex:1" />
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
                 <button class="btn accent" id="createPrBtn">Open PR</button>
               </div>
               <div id="gitBranchStatus" style="font-size:11.5px;color:var(--text-2);margin-top:6px"></div>
@@ -15636,7 +15639,13 @@ function renderActiveThread() {
         fkBtn.onclick = () => forkFromMessage(idx);
 
         acts.append(cpBtn, edBtn, rwBtn, fkBtn);
-        d.append(prose, acts);
+        // The assistant turn ends with a timestamp; the user turn used to end with
+        // four icon buttons and no time at all, so a thread read as if only one side
+        // happened at a known moment.
+        const uTime = document.createElement("div");
+        uTime.className = "turn-time";
+        uTime.textContent = new Date(m.ts || Date.now()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+        d.append(prose, acts, uTime);
         inner.appendChild(d);
       } else if (m.role === "assistant") {
         const d = document.createElement("div"); d.className = "turn agent";
@@ -15685,6 +15694,9 @@ function renderActiveThread() {
       bar.querySelector('[data-act="continue"]').onclick = () => { bar.remove(); sendPrompt("Continue where you left off."); };
       bar.querySelector('[data-act="dismiss"]').onclick = () => { bar.remove(); };
       inner.appendChild(bar);
+      // It is appended after the transcript scrolled to the bottom, so it rendered
+      // 28px past the fold — a half-cut line sitting on the composer's edge.
+      requestAnimationFrame(() => window.scrollChatToLatest && window.scrollChatToLatest(false));
     }
   }
   // Re-attach this tab's pending approval cards (parked on the tab for isolation).
@@ -21899,6 +21911,7 @@ function updateCurrentModelBanner() {
       localMatch.tok_s ? (localMatch.tok_s + " tok/s") : null,
       localMatch.chatOnly ? "chat only" : ("tools " + (localMatch.tools === "yes" ? "✓" : "~")),
     ].filter(Boolean);
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
     metaEl.textContent = metaBits.join(" · ");
     privEl.className = "lm-privacy-cue is-local";
     privEl.textContent = "💻 On-device · never leaves this machine";
@@ -21911,7 +21924,6 @@ function updateCurrentModelBanner() {
     nameEl.textContent = rawMod ? rawMod.split("/").pop() : prov;
     metaEl.textContent = "💻 local · " + prov;
     privEl.className = "lm-privacy-cue is-local";
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
     privEl.textContent = "💻 On-device · never leaves this machine";
   } else {
     const pInfo = apiProvidersCache.find(p => p.id.toLowerCase() === prov);
@@ -30933,6 +30945,7 @@ function bhRenderState(st) {
   const mapMeta = document.getElementById("bhReviewMapMeta");
   const mapList = document.getElementById("bhReviewMapList");
   if (st.lastSurfaceMap && mapMeta && mapList) {
+
     mapMeta.textContent = "Scanned " + st.lastSurfaceMap.filesScanned + " files · " + st.lastSurfaceMap.itemCount + " prioritized review point(s)";
     mapList.innerHTML = (st.lastSurfaceMap.topItems || []).slice(0, 20).map(it =>
       '<div style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-2);font-size:10.5px;display:flex;justify-content:space-between;gap:8px;align-items:center">' +
@@ -30945,7 +30958,6 @@ function bhRenderState(st) {
   const histEl = document.getElementById("bhTriHistory");
   if (histEl) {
     histEl.innerHTML = (st.findings || []).slice(0, 10).map(f => {
-
       const cls = f.verdict === "GO" ? "green" : f.verdict === "KILL" ? "red" : "";
       return '<div style="padding:6px 9px;border:1px solid var(--border);border-radius:6px;background:var(--bg-2);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px">' +
         '<div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>' + esc(f.title) + '</strong> <span class="mono" style="color:var(--text-3);font-size:10px">' + esc(f.target || "") + '</span></div>' +

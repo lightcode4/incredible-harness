@@ -1856,3 +1856,31 @@ nine controls) collapsed to `No …`.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed, 0 failed
 - shots: `docs/ui-shots/drawer-files.png`, `drawer-artifact-empty.png`, `drawer-browser.png`
+
+---
+
+## §70 Chat: one side had a clock, the banner had no room
+
+Three things in the main thread were wrong in ways you notice before you can name them.
+
+**Only the agent's turns were stamped.** `buildReplyActionsBar` prints the time under every
+agent reply; the user's turn ended in four icon buttons and nothing else, so a thread read as
+if one side of the conversation happened at a known moment and the other happened in a void.
+The user turn now ends with the same quiet `10px` mono time, set *outside* the actions row —
+that row fades in on hover, and a timestamp you can only see by hovering is not a timestamp.
+It sits at the bubble's right edge, `opacity: .75`, `--text-3`.
+
+**"Reply stopped early · Continue →" arrived cut in half.** The banner is appended *after*
+the transcript has already been scrolled to the bottom, so it rendered ~28px past the fold and
+the composer's top edge sliced through the line. It now scrolls into view on the frame after
+it is inserted (`scrollChatToLatest(false)`, no forced jump if you had scrolled up). The
+recovery affordance is now fully readable at the moment it appears — which is the only moment
+it matters.
+
+**The last turn sat on the composer.** `.chat-scroll` bottom padding went `12px → 22px`, so the
+final bubble has air under it instead of touching the dock.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- shots: `docs/ui-shots/chat-time-light.png`, `chat-time-dark.png`
