@@ -1743,3 +1743,40 @@ equivocal actions stacked — `Switch`, a filled `Create Branch`, a filled accen
 
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - shot: `docs/ui-shots/git-shell.png`
+
+## §67 — Empty states stop floating, Automations joins the form language
+
+### The empty state was a 620px island centred in a 1100px page
+
+`emptyPanel()` — used by Automations, Evals, Skills and the run history — emitted a
+dashed box with `max-width: 620px; margin: 0 auto`, a 22px centred glyph and centred text.
+On a page whose cards run the full width, that reads as an unrelated object hovering in
+the middle of the content, not as "this surface has nothing in it". It also wasted the
+width: a 46ch hint centred in 620px leaves the eye to find a new axis every time.
+
+Now the panel is a card like its neighbours — full width, `--surface-2` ground, dashed
+hairline, glyph leading in its own 26px tile, title and hint left-aligned in a column
+(`ep-hint` capped at 64ch so it still reads as prose). One change in the helper fixes
+every caller at once.
+
+### The add-a-job bar had four placeholders and no labels
+
+`Job name · Watch folder · src · bun run tests/run.ts · Add` — four controls in a
+1050px row, each identified only by the text inside it, which then disappears the moment
+you type. Same failure as the Mission Control launcher in §64, fixed the same way: a
+`.field` grid with `JOB NAME / TRIGGER / FOLDER · SECS / COMMAND` as 9px mono labels,
+the action bottom-aligned with the controls, the explanatory sentence moved out of the
+card into a `.form-note` under it. Collapses to two columns under 900px.
+
+### "60 seconds" was a number plus a floating word
+
+The reminder bar read `[ 60 ] seconds [Set reminder]` with the unit sitting loose between
+input and button. It is now a labelled `IN` field with the unit inside `.inp-suffix`,
+message field flexing, action fixed at 116px. Same for the section's empty line —
+`No reminders scheduled yet.` is quiet body text where the list would be, not a bare
+span at the card's edge.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- shot: `docs/ui-shots/automations-form.png`
