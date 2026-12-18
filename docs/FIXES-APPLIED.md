@@ -1385,3 +1385,43 @@ filter") use `emptyPanel`, so an idle feed looks composed rather than blank.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
 - shots: `docs/ui-shots/drawer-files.png`, `drawer-activity.png`
+
+## §56 — Section sweep, part 5: Settings
+
+Settings is the densest screen in the app, and it was carrying three cool-blue
+things that had no business in a warm palette: the browser's default focus ring
+(which parked itself on "General" the moment the modal opened, even while you were
+reading About), the hardcoded `#3b82f6` on every selected effort chip, and the
+context-breakdown palette — the one place in the UI where a Tailwind blue still
+showed up.
+
+**Focus is warm, and it is where you are.** `:focus-visible` now covers the settings
+controls and the drawer rows, all with the accent ring at 55%. The cool default ring
+is off inside Settings, and opening the modal focuses the dialog shell instead of the
+first nav button, so the ring never sits on a tab you are not on. Focus still lives
+inside the dialog for the keyboard and for screen readers — `ui-audit`'s
+`MODAL_NO_FOCUS` check stays green.
+
+**Every "selected" state is gold.** `.rt-mini-btn.active` (Low → Max), the runtime
+effect check, the L3 pill and the checked toggle track all read `--accent` now, and
+the active effort chip gets a 34% accent hairline so selection reads without the
+drop-shadow doing all the work.
+
+**The context bar stays legible, but warm.** Messages · Connectors · Tools · System
+prompt · Skills · MCP instructions move from blue/emerald/orange/grey to gold, ochre,
+moss, tan and three browns. Six categories still separate cleanly; nothing in the
+chrome is cool any more.
+
+**The modal fits.** It was `84vh` under `13vh` of top padding, so the bottom of the
+page ran off-screen. It is now centred with `min(86vh, 780px)` and capped at
+`100vh - 64px`.
+
+**One control column.** Every `.st-select` / `.inp` in a settings row is 240px, so
+Services & Media stops showing a ragged right edge where a 190px dropdown sat next to
+a 260px key field.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
+- shots: `docs/ui-shots/settings-general.png`, `settings-services.png`
