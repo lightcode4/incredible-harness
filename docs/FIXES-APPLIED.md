@@ -1486,3 +1486,24 @@ line with its full text in a tooltip — five cards, one row, equal heights.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
 - shots: `docs/ui-shots/premium-usage.png`, `premium-models.png`
+
+## §59 — Premium pass, part 2: a reading measure for the transcript (direction A + B)
+
+The rail was already calm; the transcript was not. At 1440px a reply ran from x≈404 to
+x≈1340 — roughly 150 characters per line, well past the 65–80 a line should hold before
+the eye loses the return.
+
+**What changed**
+
+- Text blocks inside `.turn.agent .prose` (`p`, `ul`, `ol`, `blockquote`, `h1`–`h4`) are
+  capped at `76ch`. Headings, lists, and paragraphs now break where a printed page would.
+- Code fences, tables, and diffs are deliberately exempt: they inherit the full column,
+  so a wide diff still fits and never scrolls sideways because of a typographic rule.
+- User bubbles cap at `min(82%, 62ch)` — short messages keep their snug bubble, long
+  pastes stop stretching into a banner.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
+- shot: `docs/ui-shots/premium-chat.png`

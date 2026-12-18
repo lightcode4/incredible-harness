@@ -3169,7 +3169,7 @@
   .turn { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
   .turn.user { align-items: flex-end; }
   .turn.user .prose {
-    max-width: 82%;
+    max-width: min(82%, 62ch);
     background: var(--composer);
     border: 1px solid var(--border);
     padding: 10px 15px;
@@ -3180,6 +3180,17 @@
     overflow-wrap: anywhere;
     word-break: break-word;
   }
+  /* A reading measure, applied to text blocks only. At 1440px the transcript is
+     ~930px wide, which is 150 characters a line — the eye loses the return. Code,
+     tables and diffs are exempt: they want the full width. */
+  .turn.agent .prose > p,
+  .turn.agent .prose > ul,
+  .turn.agent .prose > ol,
+  .turn.agent .prose > blockquote,
+  .turn.agent .prose > h1,
+  .turn.agent .prose > h2,
+  .turn.agent .prose > h3,
+  .turn.agent .prose > h4 { max-width: 76ch; }
   .turn.agent .prose {
     font-size: 14.5px;
     line-height: 1.68;
@@ -30933,6 +30944,7 @@ window.openPlanCanvasWithMarkdown = async (markdown, title) => {
     const d = await fetch("/api/plan-canvas/create", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+
       body: JSON.stringify({ title, markdown }),
     }).then(r => r.json()).catch(() => null);
     if (d?.ok && d.plan) {
@@ -30944,7 +30956,6 @@ window.openPlanCanvasWithMarkdown = async (markdown, title) => {
       return;
     }
   }
-
   await window.openPlanCanvasLatest();
 };
 
