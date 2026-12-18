@@ -1075,11 +1075,13 @@
      it sits in, glyph leading, text left. Centred inside 1100px it read as a
      floating island rather than as the surface's own quiet state. */
   .empty-panel {
-    grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center;
-    gap: 7px; padding: 24px 18px; text-align: center;
-    border: 1px dashed var(--border-strong); border-radius: 12px;
-    background: color-mix(in srgb, var(--surface) 55%, transparent);
-    width: 100%; max-width: 620px; margin: 0 auto;
+    grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 11px;
+    padding: 16px 18px; text-align: left;
+    border: 1px dashed var(--border-strong); border-radius: 14px;
+    /* An empty state is the faintest thing on the page; a solid fill made it
+       the whitest thing on a glass card instead. */
+    background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+    width: 100%;
   }
   .empty-panel .ep-ic { flex-shrink: 0; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px;
     border: 1px solid var(--border); background: var(--surface); }
@@ -5058,7 +5060,7 @@
   .code-edit { flex: 1; width: 100%; border: none; border-top: 1px solid var(--border); padding: 12px; background: var(--code-bg); color: #e5e5e5; font-family: var(--mono); font-size: 11.5px; resize: none; outline: none; display: none; }
 
   /* Modals */
-  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.62); backdrop-filter: blur(6px); display: none; place-items: start center; padding-top: 13vh; z-index: 90; }
+  .modal-bg { position: fixed; inset: 0; background: var(--scrim); backdrop-filter: blur(14px) saturate(120%); -webkit-backdrop-filter: blur(14px) saturate(120%); display: none; place-items: start center; padding-top: 13vh; z-index: 90; }
   .modal-bg.open { display: grid; }
   .modal { width: 500px; max-width: 92vw; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
   .pal-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--text); font-family: inherit; }
@@ -6622,6 +6624,149 @@
   .lib-dec-head { display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:11.5px; font-weight:600; color:var(--text); }
   .lib-dec-row { display:flex; gap:7px; font-size:11.5px; color:var(--text-2); line-height:1.45; padding-top:6px; }
   .lib-dec-row strong { color:var(--text); flex-shrink:0; }
+
+  /* ────────────────────────────────────────────────────────────────
+     Frosted glass shell (§86)
+
+     Direction C, chosen after A (editorial paper) and B (dashboard) were
+     built out: the chrome becomes light rather than ink. Three rules keep
+     it calm instead of decorative —
+
+       1. The aurora underneath never exceeds ~0.16 alpha on a warm base, so
+          every text token keeps the contrast it was measured at.
+       2. Only *floating* objects blur (sidebar, cards, popovers, composer,
+          modals, tab chips). Scroll containers stay clear so long lists do
+          not smear while moving.
+       3. Glass is defined as edge + blur + one soft shadow. No gradients
+          inside the panels themselves, no double borders.
+     ──────────────────────────────────────────────────────────────── */
+  :root,
+  [data-theme="light"] {
+    --glass: rgba(255, 253, 247, 0.26);
+    --glass-strong: rgba(255, 253, 247, 0.34);
+    --glass-edge: rgba(139, 108, 53, 0.13);
+    --glass-hi: rgba(255, 255, 255, 0.66);
+    --scrim: rgba(54, 42, 22, 0.26);
+    --glass-blur: 24px;
+    --glass-shadow: 0 22px 54px -28px rgba(96, 72, 31, 0.30), 0 1px 0 var(--glass-hi) inset, 0 -1px 0 rgba(139, 108, 53, 0.06) inset;
+    --aurora-a: rgba(223, 189, 105, 0.46);
+    --aurora-b: rgba(198, 138, 112, 0.30);
+    --aurora-c: rgba(122, 148, 120, 0.22);
+  }
+  [data-theme="dark"] {
+    --glass: rgba(35, 29, 21, 0.40);
+    --glass-strong: rgba(40, 33, 24, 0.54);
+    --glass-edge: rgba(223, 189, 105, 0.11);
+    --glass-hi: rgba(255, 255, 255, 0.055);
+    --scrim: rgba(0, 0, 0, 0.52);
+    --glass-blur: 26px;
+    --glass-shadow: 0 26px 60px -30px rgba(0, 0, 0, 0.72), 0 1px 0 var(--glass-hi) inset;
+    --aurora-a: rgba(223, 189, 105, 0.20);
+    --aurora-b: rgba(150, 92, 66, 0.22);
+    --aurora-c: rgba(96, 122, 96, 0.16);
+  }
+
+  /* The light source. One layer, fixed, behind everything that isn't glass. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: -18%;
+    z-index: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(48% 42% at 14% 2%, var(--aurora-a), transparent 72%),
+      radial-gradient(44% 40% at 86% 10%, var(--aurora-b), transparent 74%),
+      radial-gradient(56% 46% at 64% 98%, var(--aurora-c), transparent 76%);
+    filter: blur(10px);
+  }
+  body > * { position: relative; z-index: 1; }
+
+  /* Canvas: clear, so the aurora reads through the empty space. The opacity used
+     to live on .canvas-shell, which is the element that actually covers the
+     viewport — main-col alone was never the thing hiding the light. */
+  .main-col, .canvas-shell { background: transparent; }
+  .tabbar { background: transparent; }
+  .sidebar {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+    backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+    border-right: 1px solid var(--glass-edge);
+  }
+  .sidebar.collapsed.peek {
+    background: var(--glass-strong);
+    border-right: 1px solid var(--glass-edge);
+  }
+
+  /* Tabs read as chips sitting on the glass. The concave fillets belonged to
+     the opaque-canvas metaphor and would seam against a translucent tab. */
+  .thread-tab.active {
+    background: var(--glass-strong);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    backdrop-filter: blur(18px) saturate(140%);
+    box-shadow: inset 0 0 0 1px var(--glass-edge), 0 1px 0 var(--glass-hi) inset;
+  }
+  .thread-tab.active::before,
+  .thread-tab.active::after { display: none; }
+
+  /* Floating surfaces. */
+  .card,
+  .modal,
+  .model-popover,
+  .task-bar,
+  .slash-menu,
+  .lib-decisions,
+  .jump-bottom-btn {
+    background: var(--glass-strong);
+    -webkit-backdrop-filter: blur(20px) saturate(150%);
+    backdrop-filter: blur(20px) saturate(150%);
+    border-color: var(--glass-edge);
+  }
+  .card {
+    border-radius: 18px;
+    box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: blur(28px) saturate(170%);
+    backdrop-filter: blur(28px) saturate(170%);
+  }
+  .card:hover { border-color: color-mix(in srgb, var(--accent) 22%, var(--glass-edge)); }
+  .modal { border-radius: 18px; box-shadow: var(--glass-shadow); }
+
+  .composer-card {
+    background: var(--glass-strong);
+    -webkit-backdrop-filter: blur(26px) saturate(160%);
+    backdrop-filter: blur(26px) saturate(160%);
+    border-color: var(--glass-edge);
+    box-shadow: var(--glass-shadow);
+  }
+  .composer-card:focus-within { border-color: color-mix(in srgb, var(--accent) 42%, var(--glass-edge)); }
+
+  /* Overlays that carry their own shell rather than reusing .modal: the
+     settings sheet and its rail, the docked/overlay drawer, and menus. */
+  .st-modal {
+    background: var(--glass-strong);
+    -webkit-backdrop-filter: blur(30px) saturate(160%);
+    backdrop-filter: blur(30px) saturate(160%);
+    border-color: var(--glass-edge);
+    box-shadow: var(--glass-shadow);
+  }
+  .st-nav {
+    background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+    border-right: 1px solid var(--glass-edge);
+  }
+  .drawer,
+  .drawer.drawer-global {
+    background: var(--glass-strong);
+    -webkit-backdrop-filter: blur(28px) saturate(155%);
+    backdrop-filter: blur(28px) saturate(155%);
+    border-left-color: var(--glass-edge);
+  }
+
+  /* Nested surfaces inside glass stay opaque enough to hold small type. */
+  .card .card,
+  .card .lib-decisions { background: var(--surface-2); backdrop-filter: none; }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .sidebar, .card, .modal, .model-popover, .task-bar, .composer-card, .thread-tab.active { background: var(--surface); }
+  }
 </style>
 <style>
 .cyber-spinner { display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:cyberSpin .6s linear infinite }
@@ -8528,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <span>Git worktree</span>
                 </label>
               </div>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <div class="mc-actions">
                 <button type="button" class="btn" id="mcSquadBtn" title="Launch Architect, Backend & QA agents simultaneously in parallel">Launch 3-Agent Squad</button>
                 <button type="button" class="btn primary" id="mcLaunchBtn">+ Launch Async Agent</button>
@@ -8673,7 +8819,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <input class="inp mono" id="newWtBranch" placeholder="worktree branch (e.g. exp-1)" style="flex:1" />
                 <button class="btn primary" id="createWtBtn">New Worktree</button>
               </div>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <div id="wtList" style="display:flex;flex-direction:column;gap:5px;font-family:var(--mono);font-size:11px"></div>
             </div>
           </div>
@@ -25843,6 +25988,8 @@ window.replaySecLabPoc = async (url, outId) => {
     body: JSON.stringify({ url, method: "GET" }),
   }).then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
   if (out) {
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
     if (r.ok) {
       out.style.color = "var(--green)";
       out.textContent = "HTTP " + r.status + " (" + r.latencyMs + "ms) · CORS=" + (r.headers?.["access-control-allow-origin"] || "none") + " · CSP=" + (r.headers?.["content-security-policy"] ? "set" : "none");
@@ -25988,8 +26135,6 @@ window.loadSecAttackSurface = async () => {
       const ri = d.rawInventory;
       if (rcBar) {
         rcBar.style.display = "flex";
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
         rcBar.innerHTML =
           '<span>Config files parsed: <strong>' + (ri.configFilesParsed || 0) + '</strong></span>' +
           '<span>Exposed ports: <strong>' + esc((ri.exposedPorts || []).join(", ") || "none") + '</strong></span>' +
@@ -26898,6 +27043,8 @@ async function populateSecModelSelect(selectPath) {
       seen.add(val);
       opts.push({ v: val, label: (m.isLocal ? "[Local] " : "[" + m.providerName + "] ") + m.modelId });
     }
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   }
   sel.innerHTML = opts.slice(0, 80).map(o => '<option value="' + esc(o.v) + '">' + esc(o.label) + '</option>').join("");
   if (selectPath) {
@@ -26928,6 +27075,11 @@ async function sendSecChat() {
   const pEl = document.createElement("div");
   pEl.className = "prose";
   aEl.appendChild(pEl);
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
   log.appendChild(aEl);
   log.scrollTop = log.scrollHeight;
 
@@ -27043,8 +27195,6 @@ function memberAvatarHtml(member, sizePx, showOnline) {
   const inner = member?.avatarUrl
     ? '<img src="' + esc(member.avatarUrl) + '" alt="' + esc(member.name || "") + '" />'
     : esc(((member?.name || "?")[0] || "?").toUpperCase());
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   return '<span class="team-av" style="' + s + 'background:' + esc(member?.color || "#8b6c35") + '">' +
     inner +
     (showOnline ? '<span class="online-dot" title="Online now"></span>' : '') +
@@ -27075,11 +27225,6 @@ function renderGitHubUserMatches(users, emptyText) {
     }
     return;
   }
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
   box.classList.add("open");
   box.innerHTML = users.map(u => {
     const added = existingGh.has(u.login.toLowerCase());
@@ -30800,6 +30945,7 @@ window.bbRenderFindings = () => {
   for (let i = 0; i < window.__bbFindings.length; i++) {
     const f = window.__bbFindings[i];
     const card = document.createElement("div");
+
     card.className = "card";
     card.style.cssText = "padding:10px;margin-bottom:6px;font-size:11px";
     const sevColor = f.severity === "critical" ? "var(--red)" : f.severity === "high" ? "var(--amber)" : "var(--text)";
@@ -30945,7 +31091,6 @@ window.bbDedup = async () => {
     if (!d.ok) throw new Error(d.error || r.status);
     const data = d.data;
     resultDiv.innerHTML = '<span style="color:var(--green)">✓ Dedup complete</span> — ' +
-
       data.unique_count + ' unique, ' + data.duplicates_removed + ' duplicates removed (threshold: ' + data.threshold + ')';
   } catch (e) {
     resultDiv.textContent = "Dedup failed: " + e.message;

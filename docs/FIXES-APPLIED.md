@@ -2284,3 +2284,66 @@ built, so it is safe to run from a plain checkout. The served HTML already goes 
 
 - `node scripts/sync-ui.mjs` — 6 copies updated, 2 skipped (not built), 1692 KB each
 - the installed app's copy now contains `secRenderList` and `--bg-2: #f7f2e5;`
+
+## §86 Frosted glass shell (direction C)
+
+Direction C was rejected two weeks ago as "glow for glow's sake". Re-reading it against what the
+UI actually lacks, the objection was to the *glow*, not the glass: what reads as cheap is saturated
+aurora fighting the content, and what reads as expensive is a light field that the panes sit in
+front of. So this takes C's material and keeps A/B's discipline — same type scale, same tokens,
+same hairlines, no new accent.
+
+**What changed**
+
+- `--glass`, `--glass-strong`, `--glass-edge`, `--glass-hi`, `--glass-shadow` and four aurora
+  tokens, defined for both themes. Nothing else in the palette moved.
+- `body::before` paints the light: four wide radial orbs (warm gold, clay, sage) at ≤0.46 alpha,
+  blurred 10px, fixed behind everything.
+- The canvas had to stop being opaque — it was `.canvas-shell`, not `.main-col`, that covered the
+  viewport with `var(--bg)`. That element is now transparent, and so is the tab strip.
+- Floating objects only: sidebar, active tab chip, `.card`, `.modal`, `.model-popover`,
+  `.task-bar`, `.slash-menu`, `.lib-decisions` and the composer get `backdrop-filter`, one soft
+  drop shadow and a top-edge highlight. Scroll containers stay clear so long lists don't smear.
+- Cards go 12px → 18px radius, and nested cards fall back to `--surface-2` with blur off, so small
+  type never sits on two layers of translucency.
+- The active tab's concave fillets are retired: they were drawn against an opaque canvas and seam
+  when the tab is translucent. It is a chip on glass now.
+- `@supports not (backdrop-filter)` falls back to `--surface` everywhere, and
+  `data-contrast="strong"` is untouched — it only redefines text and border tokens.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning / 12 notes (unchanged)
+- light + dark screenshots re-taken at 1440×900: `docs/ui-shots/glass-models.png`,
+  `glass-chat.png`, `glass-models-dark.png`
+
+## §87 The rest of the shell joins the glass
+
+§86 changed the material but only the surfaces that were already `.modal` or `.card`. Sweeping
+every view afterwards turned up five things that were still drawing their own opaque box and
+therefore looked cut out of the new field.
+
+**Fixes**
+
+- **Settings sheet** (`#appSettingsBg .st-modal`) sets `background: var(--bg)` and its own 16px
+  radius, so it never picked up the modal rule. It is glass now, 18px, with the rail at 72%
+  `--surface-2` and a glass hairline between rail and pane.
+- **The scrim behind every modal** was `rgba(0,0,0,.62)` with a 6px blur — a black sheet that
+  dragged the palette cold and greyed the translucent settings rail. It is a warm `--scrim`
+  (rgba(54,42,22,.26) light / rgba(0,0,0,.52) dark) with `blur(14px) saturate(120%)`, so the page
+  behind reads as defocused rather than dimmed.
+- **The drawer** (`Files / Activity / Artifacts / Terminal`, docked or fixed overlay) painted
+  `--sidebar`. It is glass, and its left border uses `--glass-edge`.
+- **Empty panels** used a solid `--surface-2` fill, which made the quietest state on the page the
+  whitest object on it. Now 55% `--surface-2`, dashed edge kept, 14px radius. This one rule covers
+  evals, automations, missions, security, bug bounty and library at once.
+- **The aurora lost its fourth orb.** The clay blob at 20%/84% landed behind the composer in chat
+  and made the lower canvas muddy; three orbs (gold top-left, clay top-right, sage bottom) carry
+  the light without a dead corner.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
+- `tests/run.ts` — 307 passed / 0 failed (128s)
+- Screenshots: `docs/ui-shots/glass-settings.png`, `glass-settings-dark.png`, `glass-evals.png`,
+  `glass-security.png`, `glass-skills.png`
