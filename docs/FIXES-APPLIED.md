@@ -2611,3 +2611,54 @@ directly with synthetic requests — one low-risk file write with a two-hunk dif
 
 - `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
 - `docs/ui-shots/approval-card.png`
+
+## §99 — Landing page
+
+The first artefact outside the app itself: a one-page site for LightCode⁴, in the tone of an Apple
+product page but in the product's own palette — nothing borrowed, nothing invented.
+
+### What it is
+
+- `site/index.html` — one self-contained file. No framework, no build step, no webfont request
+  (display type is the system serif, UI is the system sans, code is the system mono).
+- Copy is written from the surfaces themselves, not from a template: 11 sections, one per view,
+  each with a claim, two lines of prose, three micro-facts, and a real capture.
+- Sections: hero → the surface index (all 11 named, dark band) → Sessions / Library / Models /
+  Usage / Mission Control / Evals & Matrix / Git & Shell / Cyber Security / Team & People /
+  Skills & Connectors / Automations → night mode (two dark captures) → overlays (⌘K palette,
+  slash commands, approvals, settings sheet, diff) → craft numbers → specifications table →
+  closing statement.
+- Imagery is the real app. Every capture is a `docs/ui-shots` PNG, re-encoded to JPEG (max 2200px,
+  q82) and hosted through the platform's image store, so the page ships at ~40 KB of HTML.
+
+### Design decisions
+
+- **One accent, borrowed from the app.** `#8b6c35` gold, warm paper `#f5efdf`, night `#14110c`.
+  The aurora behind the hero is the same three radial pools the dashboard paints behind its glass
+  (`body::before`), so the site and the product read as the same material.
+- **Editorial structure, not a feature grid.** Each chapter is a two-column head (claim left,
+  prose + facts right) over a full-width capture. Full width matters: at 1200px a 1440×1000
+  capture still reads.
+- **The nav follows its background.** A scroll handler measures which band sits under the nav's
+  centre line and swaps paper glass for dark glass, so the bar never turns muddy over the night
+  sections.
+- **Overlay captures were re-cropped by hand.** The palette, slash menu and approval cards are
+  2× crops around the panel itself (580×400 / 640×420), not the whole window shrunk to illegibility.
+- **Motion is one observer.** `.reveal` fades 18px up on entry, disabled under
+  `prefers-reduced-motion`; there is no parallax, no counter animation, no scroll hijack.
+- **Mobile is a real layout.** Below 560px the display type drops to 8.2vw, gutters to 22px, the CTA
+  returns to the right edge; pages measure 390px with no horizontal overflow.
+
+### Verification
+
+- No console errors, no page errors; every image decodes (`naturalWidth > 0` on all 19).
+- Desktop 1440×1000 and mobile 390×844 both captured, no horizontal scroll (`scrollWidth == 390`).
+- Screenshots: `docs/ui-shots/landing-hero.png`, `landing-index.png`, `landing-sessions.png`,
+  `landing-night.png`, `landing-overlays.png`, `landing-craft.png`, `landing-specs.png`,
+  `landing-close.png`, `landing-mobile.png`.
+- Published as a doubao-html page (app `app_17m7yw02kd7`), release finished.
+
+### Note for the repo
+
+`site/assets/` holds the working set of captures (PNG + the JPEGs that were uploaded); it is
+ignored. The deliverable is `site/index.html` alone.

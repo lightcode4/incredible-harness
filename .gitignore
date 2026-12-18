@@ -93,3 +93,6 @@ dist-downloads/
 
 # One-off Playwright probes used for visual verification (see docs/FIXES-APPLIED.md).
 /probe-*.mjs
+
+# landing page working assets (captures are already in docs/ui-shots)
+/site/assets/
