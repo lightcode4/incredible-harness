@@ -1780,3 +1780,34 @@ span at the card's edge.
 
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - shot: `docs/ui-shots/automations-form.png`
+
+## §68 — Cyber Security: one loud action, aligned evidence, a strip that admits it scrolls
+
+Twelve-plus primaries on one screen: every finding row ended in a filled amber
+`Fix (R/W)`, stacked down the whole page next to two default siblings. When everything is
+primary, the triage list has no emphasis at all and the eye reads a column of identical
+buttons instead of a column of findings. All three row actions — `Detail & Triage`,
+`Review`, `Fix (R/W)` — are now default weight; the page's only filled button is
+`Run Audit`, which is the one action that applies to the whole surface.
+
+**The evidence line was two things fighting for one line.** `file:line · OWASP category`
+rendered as one long mono string, so a deep path (`_to_delete/17962799636/src/agent/cyber-labs.ts:1414`)
+pushed `A03:2021 Injection` onto a second line, and a short path left the category
+floating at an arbitrary x. It is now `.sec-where`: a flex pair where the path truncates
+(labelled with the full path in a tooltip) and the OWASP/CWE label is pinned, quiet, at
+10px. Rows now share a baseline regardless of path depth.
+
+**The tab strip.** Thirteen tabs cannot fit one row at 1440. My first attempt let the
+strip wrap to two rows — and `ui-audit` rejected it with `TAB_STRIP_WRAP` and
+`TAB_STRIP_MULTILINE`, which is the correct answer: a wrapped tab bar changes the height
+of the page header every time a label changes. The strip stays `.seg-scroll`, and now
+`markScrollingSegs()` measures every horizontal strip on load and resize, adding
+`.seg-more` — a 34px right-edge mask — only when `scrollWidth` actually exceeds
+`clientWidth`. A half-cut label now reads as "there is more", and strips that fit show no
+fade at all.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes (the wrap attempt is why the
+  gate exists; it caught a regression I would otherwise have shipped)
+- shot: `docs/ui-shots/security-findings.png`

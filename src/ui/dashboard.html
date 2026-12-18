@@ -239,6 +239,17 @@
     mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 24px), transparent 100%);
   }
   .seg.seg-scroll::-webkit-scrollbar { display: none; }
+  /* Thirteen security tabs never fit one row; the strip is horizontal, but a
+     half-cut label with no fade reads as a layout bug rather than as "scroll". */
+  .seg.seg-scroll { padding-right: 2px; }
+  /* Thirteen tabs cannot fit one row and the audit contract is one-row scroll,
+     so the strip keeps `.seg-scroll` and earns a longer fade on the side that
+     actually has more to show. */
+  .seg.seg-scroll.seg-more { mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 34px), transparent 100%); -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 34px), transparent 100%); }
+  .sec-where { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-top: 3px; }
+  .sec-where .p { font-family: var(--mono); font-size: 11px; color: var(--accent);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .sec-where .o { flex-shrink: 0; font-family: var(--mono); font-size: 10px; color: var(--text-3); letter-spacing: .02em; }
   .seg.seg-scroll > button { flex: 0 0 auto; white-space: nowrap; }
   /* One full-width search bar, magnifier on the right, like the reference client.
      The old input shared its row with a text button and read as two controls. */
@@ -8662,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
               <strong>Watched Pull Requests &amp; Notifications</strong>
               <button class="btn" id="pollPrWatchBtn" style="padding:2px 8px;font-size:11px">Check Activity</button>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
             </div>
             <div style="display:flex;gap:6px;margin-bottom:8px">
               <input class="inp mono" id="prWatchInput" placeholder="owner/repo#123 or GitHub PR URL..." style="flex:1" />
@@ -8673,7 +8685,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <div id="gitReviewCard" class="card" style="display:none;margin-bottom:12px">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
               <strong>Severity-Ranked Code Review</strong>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <span id="gitReviewSummary" style="font-size:11.5px;color:var(--text-3)"></span>
             </div>
             <div id="gitReviewList" style="display:flex;flex-direction:column;gap:6px"></div>
@@ -21900,6 +21911,7 @@ function updateChatOnlyGuardrail() {
   const activeTab = typeof getActiveTab === "function" ? getActiveTab() : null;
   const mode = activeTab?.mode || state.workspaceMode || "code";
   const promptToolsOn = Boolean(document.getElementById("promptTools")?.checked);
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
   const localMatch = findActiveLocalModel();
   const shouldWarn = Boolean(localMatch && localMatch.chatOnly && mode === "code" && !promptToolsOn);
   banner.classList.toggle("open", shouldWarn);
@@ -21911,7 +21923,6 @@ window.updateChatOnlyGuardrail = updateChatOnlyGuardrail;
 
 window.enablePromptToolsFallback = () => {
   const chk = document.getElementById("promptTools");
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
   if (chk) chk.checked = true;
   updateChatOnlyGuardrail();
   if (typeof persistCurrentActiveModel === "function") persistCurrentActiveModel(true);
@@ -25355,6 +25366,17 @@ const SEC_PANE_IDS = [
   "bugbounty",
 ];
 
+/* Horizontal tab strips get their right-edge fade only when the row really
+   overflows, otherwise the mask eats the last label for no reason. */
+function markScrollingSegs() {
+  document.querySelectorAll(".seg.seg-scroll").forEach(el => {
+    el.classList.toggle("seg-more", el.scrollWidth - el.clientWidth > 2);
+  });
+}
+window.addEventListener("resize", markScrollingSegs);
+document.addEventListener("DOMContentLoaded", markScrollingSegs);
+setTimeout(markScrollingSegs, 400);
+
 document.querySelectorAll("#secTabs button").forEach(btn => {
   btn.onclick = () => {
     const t = btn.dataset.stab;
@@ -25447,14 +25469,17 @@ function renderFindingLifecycleCard(f, prefix, idx) {
           baseTag + srcTag + entTag +
           (st !== "open" ? '<span class="tag ' + stCls + '" style="font-size:10px">' + esc(st.replace(/_/g, " ")) + '</span>' : '') +
         '</div>' +
-        '<div style="font-family:var(--mono);font-size:11px;color:var(--accent);margin-top:3px">' + esc(f.file) + ':' + f.line + (f.owasp ? (' · ' + esc(f.owasp)) : '') + '</div>' +
+        '<div class="sec-where">' +
+          '<span class="p" title="' + esc(f.file) + ':' + f.line + '">' + esc(f.file) + ':' + f.line + '</span>' +
+          (f.owasp ? '<span class="o">' + esc(f.owasp) + '</span>' : '') +
+        '</div>' +
         '<div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(f.snippet) + '</div>' +
         (f.triage?.reason ? '<div style="font-size:11px;color:var(--amber);margin-top:2px">Triage note: ' + esc(f.triage.reason) + '</div>' : '') +
       '</div>' +
       '<div style="display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap">' +
         '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="document.getElementById(' + jarg(detId) + ').classList.toggle(\'open\')">Detail &amp; Triage</button>' +
         '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="askSecReviewFinding(' + jarg(f.file + ":" + f.line + " — " + f.title + " (" + (f.cwe || f.ruleId) + ")") + ',false)">Review</button>' +
-        '<button type="button" class="btn primary" style="padding:3px 9px;font-size:11px" onclick="askSecReviewFinding(' + jarg(f.file + ":" + f.line + " — " + f.title + " (" + (f.cwe || f.ruleId) + ")") + ',true)">Fix (R/W)</button>' +
+        '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="askSecReviewFinding(' + jarg(f.file + ":" + f.line + " — " + f.title + " (" + (f.cwe || f.ruleId) + ")") + ',true)">Fix (R/W)</button>' +
       '</div>' +
     '</div>' +
     '<div class="lm-cfg-drawer" id="' + detId + '">' +
@@ -30920,6 +30945,7 @@ async function loadBugHunterState() {
       if (sel && sel.options.length === 0) {
         sel.innerHTML = bhTaxonomyCache.map(c => '<option value="' + esc(c.id) + '">' + esc(c.name + " (" + c.cwe + ")") + '</option>').join("");
       }
+
       bhRenderTaxonomy();
     }
     if (d.state) bhRenderState(d.state);
@@ -30944,7 +30970,6 @@ window.bhImportScopeFromBox = async () => {
     if (out) out.innerHTML = '<span style="color:var(--green)">Saved scope (' + (d.state.scope.inScope.length) + ' in-scope, ' + (d.state.scope.outOfScope.length) + ' out-of-scope).</span>';
   }
 };
-
 
 window.bhCheckScopeUrl = async () => {
   const target = document.getElementById("bhScopeTestUrl")?.value?.trim();
