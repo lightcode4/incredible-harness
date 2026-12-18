@@ -4256,9 +4256,12 @@
   #view-security .sec-lbl:has(+ .pv-list:empty) { display: none; }
 
   .pv-list {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 14px;
+    /* The Library's 400-row index was the largest opaque object in the app: one
+       white slab from the filter bar to the fold. 55% lets the field through
+       without paying for a blur on a list this long. */
+    background: color-mix(in srgb, var(--surface) 55%, transparent);
+    border: 1px solid var(--glass-edge, var(--border));
+    border-radius: 16px;
     overflow: hidden;
   }
   .pv-row + .pv-row { border-top: 1px solid var(--border); }
@@ -6027,10 +6030,17 @@
   display: flex;
   padding: 0;
   overflow: hidden;
-  border-radius: 18px;
-  background: var(--bg);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.48);
+  border-radius: 20px;
+  /* The one surface in the app that was still a solid `--bg` plate. It sat on a
+     blurred scrim and looked like a screenshot of paper pasted over the window. */
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow), 0 28px 80px rgba(0, 0, 0, 0.38);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .st-modal { background: var(--bg); }
 }
 .st-nav {
   width: 196px;
@@ -6174,9 +6184,9 @@
 .st-layout-card .st-lc-desc { font-size: 12px; color: var(--text-2); line-height: 1.45; }
 
 .st-group {
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: var(--surface);
+  border: 1px solid var(--glass-edge, var(--border));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 52%, transparent);
   overflow: hidden;
 }
 .st-row {
@@ -8663,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <label class="field">
                 <span>Goal</span>
                 <input class="inp" id="mcGoalInput" placeholder="e.g. Build REST endpoint + unit tests, or audit the UI layout" />
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               </label>
               <div class="form-row">
                 <div class="field">
@@ -8673,7 +8684,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <option value="backend" selected>Backend &amp; API Engineer</option>
                   <option value="tester">QA &amp; Test Engineer</option>
                   <option value="browser-qa">Browser QA &amp; Visual Verifier</option>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
                   <option value="security">Defensive Security Auditor</option>
                   <option value="custom">General Autonomous Agent</option>
                 </select>
@@ -25978,6 +25988,8 @@ async function loadSecScope() {
   if (inp) inp.value = hosts;
   const inp2 = document.getElementById("secAttackScopeInput");
   if (inp2) inp2.value = hosts;
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
 }
 // Two-way sync between the Surface & STRIDE and Attack Vectors scope inputs.
 ["secScopeInput", "secAttackScopeInput"].forEach(id => {
@@ -25988,8 +26000,6 @@ async function loadSecScope() {
   });
 });
 async function loadSecAttackScope() { await loadSecScope(); }
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
 
 window.saveSecScopeHosts = async () => {
   // Read from whichever scope input is currently visible (they are two-way synced anyway).
@@ -27033,6 +27043,8 @@ async function populateSecModelSelect(selectPath) {
   const cur = sel.value;
   const opts = [];
   const seen = new Set();
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
 
   // 1) Always fetch local downloaded .gguf & Ollama/LM Studio models directly so offline review works without visiting Models tab first!
   try {
@@ -27043,8 +27055,6 @@ async function populateSecModelSelect(selectPath) {
         const val = JSON.stringify({ provider: "gguf", model: "", modelPath: f.path, promptTools: true });
         if (!seen.has(val)) {
           seen.add(val);
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
           opts.push({ v: val, label: "[Offline GGUF] " + f.id + (f.sizeBytes ? (" (" + fmtB(f.sizeBytes) + ")") : ""), path: f.path });
         }
       } else if (f.source === "ollama") {
@@ -27065,6 +27075,11 @@ async function populateSecModelSelect(selectPath) {
           opts.push({ v: val, label: "[Local " + s.name + "] " + m });
         }
       }
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
     }
   } catch {}
 
@@ -27075,11 +27090,6 @@ async function populateSecModelSelect(selectPath) {
     seen.add(activeVal);
     opts.push({ v: activeVal, label: "Current active model (" + (mainMod || mainProv) + ")" });
   }
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
   for (const m of allSearchableModels) {
     if (!m.hasKey) continue;
     const val = JSON.stringify({ provider: m.providerId, model: m.isLocal && m.path ? "" : m.modelId, modelPath: m.path || "", promptTools: Boolean(m.path) });
@@ -30936,6 +30946,7 @@ window.cyberExportReport = () => {
 
 window.__bbFindings = [];
 
+
 /** Add a finding entry form to the findings list */
 window.bbAddFinding = () => {
   const container = document.getElementById("bbFindingsList");
@@ -30945,7 +30956,6 @@ window.bbAddFinding = () => {
   const card = document.createElement("div");
   card.className = "card";
   card.id = "bbFindingCard" + idx;
-
   card.style.cssText = "padding:10px;margin-bottom:6px;font-size:11px";
   card.innerHTML =
     '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px">' +

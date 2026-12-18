@@ -2391,3 +2391,22 @@ had hidden.
 
 - `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
 - `docs/ui-shots/sec-rea-empty.png`, `docs/ui-shots/git-github-serif.png`
+
+## §90 Library index & the settings sheet
+
+The Library was the last view still built like a table on paper: four KPI cards, a filter bar, then
+one opaque `--surface` panel running from `UNFILED` to the fold with 400 rows inside it.
+
+- **`.pv-list` is 55% now**, with a `--glass-edge` hairline and the 16px card radius. Rows already
+  had `pv-row + pv-row` hairlines, so the list reads as an index rather than a sheet. No blur — a
+  list this long should not pay 30px of backdrop-filter per frame.
+- **The settings sheet was a solid `--bg` plate.** It sat on the blurred scrim and looked like a
+  screenshot of paper pasted over the window: `--glass-strong` + 30px blur + `--glass-edge` +
+  `--glass-shadow`, radius 18 → 20, with a `@supports not (backdrop-filter)` fallback to `--bg`.
+- **`.st-group` was solid `--surface`** inside that sheet, so every settings pane was a bright card
+  in a bright card; 52% now, same rule as nested cards in Bug Bounty (§89).
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
+- `docs/ui-shots/glass-library.png`, `docs/ui-shots/glass-settings-appearance.png`
