@@ -1597,3 +1597,25 @@ composer is the one element always on screen. The edge now comes from
 
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - shots: `docs/ui-shots/narrow-chat.png`, `narrow-usage.png`, `narrow-models.png`
+
+## §63 — Skills get a glyph that says what they do; the registry line says what it costs
+
+**A wall of identical `</>` tiles.** Every card's lead tile came from its category, and
+the whole recommended set is `Coding`, so nine different skills — review, tests,
+security, frontend, graph, brainstorming, reverse-engineering, docs, creator — all
+rendered the same bracket glyph. `SKILL_NAME_GLYPHS` now matches the skill name
+(specific to general: audit, test, review, graph, design, brainstorm, reverse, data,
+docs, creator, connector) and falls back to the category glyph, then to a monogram.
+Real brands still win: Skill Creator keeps its own mark.
+
+**"Skill Registry & Router 6076 skills · Level 1 Lean    MAX Runtime OFF — Level 1 lean
+index (~4461 tok) · on-demand expand_skill"** said the level twice, in two voices,
+across a very long line of mixed type. Now: `Skill Registry` plus a mono `6,076 skills`
+(a count is a stat, so it is no longer green), the two link actions on the right, and
+one muted mono line underneath carrying the only new fact — `Max runtime off · lean
+index ~4,461 tok · skills load on demand`. Thousands separators throughout.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- shot: `docs/ui-shots/premium-skills.png`

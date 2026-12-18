@@ -4007,6 +4007,7 @@
      most of each card. Stack them. */
   .usage-chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
   @media (max-width: 860px) { .usage-chart-grid { grid-template-columns: 1fr; } }
+  .pd-stats { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); letter-spacing: -0.005em; }
   .dpane-head {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 9px 12px; border-bottom: 1px solid var(--border); background: var(--surface);
@@ -9351,17 +9352,17 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <!-- 3-Level Progressive Disclosure & Skill Router Status -->
             <div class="card" id="pdSkillBar" style="margin-bottom:12px;padding:11px 14px;display:flex;flex-direction:column;gap:8px">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                  <strong style="font-size:12.5px">Skill Registry &amp; Router</strong>
-                  <span id="pdIndexBadge" style="font-size:11.5px;color:var(--green);font-weight:500">Level 1 Index Active</span>
-                  <span style="opacity:.35">·</span>
-                  <span id="pdIndexStats" style="font-size:11.5px;color:var(--text-3)">Loading YAML/JSON skill headers…</span>
+                <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0">
+                  <strong style="font-size:12.5px">Skill Registry</strong>
+                  <span id="pdIndexBadge" style="font-family:var(--mono);font-size:11px;color:var(--text-3);font-weight:500">—</span>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px">
                   <button type="button" class="inline-link-btn" id="pdToggleRouterBtn">Test Router &amp; Candidates</button>
                   <button type="button" class="inline-link-btn" id="pdToggleInspectBtn">Inspect Index</button>
                 </div>
               </div>
+              <!-- The badge already states the level; this line states the cost of it. -->
+              <div id="pdIndexStats" class="pd-stats">Loading YAML/JSON skill headers…</div>
               <div id="pdRouterPanel" style="display:none;flex-direction:column;gap:10px;padding-top:9px;border-top:1px solid var(--border)">
                 <div style="display:flex;gap:8px;align-items:center">
                   <input class="inp" id="skillRouterTestInput" placeholder="Test matching loop (e.g. 'Create an Excel budget table' or 'Write a document with a chart')…" style="flex:1;padding:6px 10px;font-size:12px" />
@@ -20702,6 +20703,24 @@ const TILE_CATEGORY_GLYPHS = {
   "travel-lifestyle": '<path d="M12 21s6.5-6 6.5-10.5a6.5 6.5 0 1 0-13 0C5.5 15 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.3"/>',
 };
 
+/* What a skill does, one glyph each. Category alone was too coarse: nine
+   different coding skills all rendered the same </> bracket, which made the grid
+   read as a wall of identical cards. Matched on the skill name, most specific
+   first, and only used when the card names no real brand. */
+const SKILL_NAME_GLYPHS = [
+  [/audit|security|owasp|authz|pentest|redteam|secret/, '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/><path d="M8.4 11h1.8l1-2 1.4 4 1-2h1.6"/>'],
+  [/test|tdd|qa\b|eval/, '<path d="M9 3h6"/><path d="M10 3v6.6L5.6 18a2 2 0 0 0 1.8 3h9.2a2 2 0 0 0 1.8-3L14 9.6V3"/>'],
+  [/review|checklist/, '<path d="M8.5 4.5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-12a2 2 0 0 0-2-2h-1.5"/><path d="m8.8 12.2 2 2 4.2-4.4"/>'],
+  [/graph|knowledge|ast|parse|index|rag/, '<circle cx="6" cy="6.5" r="2.2"/><circle cx="18" cy="7.5" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M7.9 7.9 10.9 16M16.4 9 13.2 16.2M8.2 6.6h7.6"/>'],
+  [/design|ui|front|css|layout|visual/, '<rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17"/><path d="M9.5 9.5V20"/>'],
+  [/brainstorm|idea|plan|spec|requirement|writing/, '<path d="M9.5 18h5M10.2 21h3.6"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.3 1 2.2h5.2c0-.9.4-1.7 1-2.2A6 6 0 0 0 12 3z"/>'],
+  [/re\b|reverse|electron|binary|har|disassembl/, '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="m7 10 2.6 2.5L7 15"/><path d="M12.6 15h4.4"/>'],
+  [/spreadsheet|excel|data|csv|chart/, '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M9.5 9.5v10"/>'],
+  [/pdf|doc|word|office|powerpoint|slide|report|rfc|brief/, '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M9.6 12h5M9.6 15.5h5"/>'],
+  [/creator|meta|scaffold/, '<path d="M12 4.5 13.6 9 18 10.6 13.6 12.2 12 16.7 10.4 12.2 6 10.6 10.4 9z"/><path d="M17.5 15.5l.7 1.9 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>'],
+  [/connector|mcp|integration/, '<path d="M9 3v5M15 3v5"/><path d="M6.5 8h11v3.2a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.7V21"/>'],
+];
+
 /** The lead tile for a skill / connector / marketplace card. */
 function brandTile(text, opts) {
   const o = opts || {};
@@ -20711,7 +20730,14 @@ function brandTile(text, opts) {
     return '<span class="sk-tile" style="color:' + ink + '">' + brandGlyph(slug) + '</span>';
   }
   const ink = TILE_CATEGORY_INK[o.category] || "var(--accent)";
-  const glyph = TILE_CATEGORY_GLYPHS[o.category];
+  const named = String(o.name || "").toLowerCase();
+  let glyph = "";
+  if (named) {
+    for (const [re, path] of SKILL_NAME_GLYPHS) {
+      if (re.test(named)) { glyph = path; break; }
+    }
+  }
+  if (!glyph) glyph = TILE_CATEGORY_GLYPHS[o.category];
   if (glyph) {
     return '<span class="sk-tile" style="color:' + ink + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + glyph + '</svg></span>';
   }
@@ -21885,6 +21911,7 @@ function renderLocalModelCard(m, prefix, idx) {
   const verifyBtn = '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Run live function-calling probe on this model" onclick="verifyLocalModelTools(' + testPayload + ',this,' + jarg(statusId) + ')">Verify Tools</button>';
   const importOllamaBtn = isGguf && m.path
     ? '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Register this .gguf file into Ollama via ollama create" onclick="importGgufToOllama(' + jarg(m.path) + ',this,' + jarg(statusId) + ')">→ Ollama</button>'
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
     : '';
   const revealBtn = m.path
     ? '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Reveal file/folder in Finder" onclick="openLocalModelFolder(' + jarg(m.path) + ')">Reveal</button>'
@@ -21911,7 +21938,6 @@ function renderLocalModelCard(m, prefix, idx) {
         loadBtn +
         '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="testLocalModel(' + testPayload + ',this,' + jarg(statusId) + ')">Test</button>' +
         verifyBtn +
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
         '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Run same prompt against this local model vs cloud" onclick="compareLocalVsCloud(' + jarg(provId) + ',' + jarg(isGguf ? m.path : m.id) + ')">vs Cloud</button>' +
         '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Per-model context size, temperature, keep-alive &amp; GPU layers" onclick="toggleLocalModelSettings(' + jarg(cfgId) + ')">⚙</button>' +
         importOllamaBtn +
@@ -23470,7 +23496,7 @@ function renderGallery() {
       }
       return '<div class="sk-card">' +
         '<div>' +
-          '<div class="sk-card-head">' + brandTile(item.name + ' ' + item.id + ' ' + ((item.tags || []).join(' ')), { category: item.category }) + '<span class="sk-card-title">' + esc(item.name) + '</span><a class="sk-tag" href="' + esc(item.repo) + '" target="_blank" style="text-decoration:none;white-space:nowrap">GitHub ↗</a></div>' +
+          '<div class="sk-card-head">' + brandTile(item.name + ' ' + item.id + ' ' + ((item.tags || []).join(' ')), { category: item.category, name: item.name }) + '<span class="sk-card-title">' + esc(item.name) + '</span><a class="sk-tag" href="' + esc(item.repo) + '" target="_blank" style="text-decoration:none;white-space:nowrap">GitHub ↗</a></div>' +
           '<p class="sk-card-desc" style="margin-top:6px">' + esc(item.description) + '</p>' +
           '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);margin-top:6px">' + esc(item.installHint) + '</div>' +
         '</div>' +
@@ -23492,7 +23518,7 @@ function renderGallery() {
     );
     document.getElementById("galleryGrid").innerHTML = list.map((p, idx) =>
       '<div class="sk-card">' +
-        '<div><div class="sk-card-head">' + brandTile(p.name + ' ' + p.kind) + '<span class="sk-card-title">' + esc(p.name) + '</span><span class="sk-tag">' + esc(p.kind) + '</span></div>' +
+        '<div><div class="sk-card-head">' + brandTile(p.name + ' ' + p.kind, { name: p.name }) + '<span class="sk-card-title">' + esc(p.name) + '</span><span class="sk-tag">' + esc(p.kind) + '</span></div>' +
         '<p class="sk-card-desc" style="margin-top:6px">' + esc(p.description) + '</p></div>' +
         '<div class="sk-card-foot"><span style="font-family:var(--mono);font-size:10px;color:var(--text-3)">' + esc(p.source) + '</span>' +
         '<button class="btn primary" style="padding:4px 11px;font-size:11.5px" onclick="installMpPlugin(' + idx + ',this)">Install</button></div>' +
@@ -23508,7 +23534,7 @@ function renderGallery() {
     if (q) list = list.filter(c => c.name.toLowerCase().includes(q) || c.description.toLowerCase().includes(q) || c.category.toLowerCase().includes(q));
     document.getElementById("galleryGrid").innerHTML = list.map(item =>
       '<div class="sk-card">' +
-        '<div><div class="sk-card-head">' + brandTile(item.name + ' ' + item.id + ' ' + item.category, { category: item.category }) + '<span class="sk-card-title">' + esc(item.name) + '</span><span class="sk-tag">' + esc(item.category) + '</span></div>' +
+        '<div><div class="sk-card-head">' + brandTile(item.name + ' ' + item.id + ' ' + item.category, { category: item.category, name: item.name }) + '<span class="sk-card-title">' + esc(item.name) + '</span><span class="sk-tag">' + esc(item.category) + '</span></div>' +
         '<p class="sk-card-desc" style="margin-top:6px">' + esc(item.description) + '</p></div>' +
         '<div class="sk-card-foot">' +
           '<div class="sk-tags">' + (item.requiresEnv?.length ? '<span class="sk-tag">Env key</span>' : '<span class="sk-tag">MCP</span>') + '</div>' +
@@ -23557,7 +23583,7 @@ function renderGallery() {
       : '<button class="btn primary" style="padding:4px 11px;font-size:11.5px" onclick="installGalSkill(' + jarg(item.id) + ',this)">Install</button>';
     return '<div class="sk-card">' +
       '<div>' +
-        '<div class="sk-card-head">' + brandTile(item.name + ' ' + item.id + ' ' + ((item.tags || []).join(' ') + ' ' + item.category), { category: item.category }) + '<span class="sk-card-title">' + esc(item.name) + '</span><span class="sk-tag">' + esc(catLabel) + '</span></div>' +
+        '<div class="sk-card-head">' + brandTile(item.name + ' ' + item.id + ' ' + ((item.tags || []).join(' ') + ' ' + item.category), { category: item.category, name: item.name }) + '<span class="sk-card-title">' + esc(item.name) + '</span><span class="sk-tag">' + esc(catLabel) + '</span></div>' +
         '<p class="sk-card-desc" style="margin-top:6px">' + esc(item.description) + '</p>' +
       '</div>' +
       '<div class="sk-card-foot">' +
@@ -23723,10 +23749,11 @@ async function loadProgressiveSkillIndex() {
   try {
     const d = await fetch("/api/skills/index").then(r => r.json());
     const count = (d.skills || []).length;
-    if (badgeEl) badgeEl.textContent = count + (maxRuntimeEnabled ? " skills · MAX Level 3" : " skills · Level 1 Lean");
+    const nf = (n) => Number(n || 0).toLocaleString("en-US");
+    if (badgeEl) badgeEl.textContent = nf(count) + " skills";
     statsEl.textContent = maxRuntimeEnabled
-      ? "MAX Runtime ON — all " + count + " skills preloaded to Level 3 (L1 + L2 workflows + L3 references) · ~" + (d.estimatedFullTokens || 0) + " tok"
-      : "MAX Runtime OFF — Level 1 lean index (~" + (d.estimatedIndexTokens || 0) + " tok) · on-demand expand_skill";
+      ? "Max runtime on · all skills at Level 3 · ~" + nf(d.estimatedFullTokens) + " tok in context"
+      : "Max runtime off · lean index ~" + nf(d.estimatedIndexTokens) + " tok · skills load on demand";
     if (listEl) {
       const shown = (d.skills || []).slice(0, 150);
       const hidden = Math.max(0, count - shown.length);
@@ -25229,7 +25256,7 @@ async function loadSecScanners() {
   grid.innerHTML = (d.scanners || []).map(s =>
     '<div class="sk-card">' +
       '<div>' +
-        '<div class="sk-card-head">' + brandTile(s.name + ' ' + s.category) + '<span class="sk-card-title">' + esc(s.name) + '</span><span class="sk-tag">' + esc(s.category) + '</span></div>' +
+        '<div class="sk-card-head">' + brandTile(s.name + ' ' + s.category, { name: s.name }) + '<span class="sk-card-title">' + esc(s.name) + '</span><span class="sk-tag">' + esc(s.category) + '</span></div>' +
         '<p class="sk-card-desc" style="margin-top:6px">' + esc(s.description) + '</p>' +
         '<div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:6px">' + esc(s.installed ? s.sampleCmd : s.installCmd) + '</div>' +
       '</div>' +
@@ -30917,6 +30944,7 @@ function pcRenderActivePlan() {
     const annChips = bAnns.map(a =>
       '<div class="pc-ann-chip" onclick="event.stopPropagation()">' +
         '<div style="display:flex;align-items:center;gap:6px;min-width:0">' +
+
           '<span class="pc-kind-pill ' + esc(a.kind) + '">' + esc(a.kind) + '</span>' +
           '<span style="overflow:hidden;text-overflow:ellipsis">' + esc(a.comment) + '</span>' +
         '</div>' +
@@ -30944,7 +30972,6 @@ function pcRenderActivePlan() {
       '<span class="pc-blk-tag">' + (isSel ? "Annotating" : "+ Annotate") + '</span>' +
       bodyHtml + annChips + inlineForm +
     '</div>';
-
   }).join("");
 
   if (pcSelectedBlockId) {
