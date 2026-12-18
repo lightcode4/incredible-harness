@@ -1752,7 +1752,7 @@
 
   .composer-card {
     --cb-radius: 22px;
-    --cb-border: color-mix(in srgb, #434E62 72%, var(--border-strong));
+    --cb-border: color-mix(in srgb, var(--border-strong) 74%, var(--text-3));
     position: relative;
     z-index: 2;
     min-height: 100px;
@@ -1761,32 +1761,34 @@
     border-radius: var(--cb-radius);
     padding: 15px 18px 11px;
     /* Subtle ambient slate outer halo + soft dark drop (flat fill, no inner highlight) */
+    /* The composer used a slate #434E62 border and a cold blue halo — the last
+       cool-grey object in an otherwise warm shell. Depth now comes from warm
+       neutral shadow, and the edge from the border token itself. */
     box-shadow:
-      0 0 0 1px rgba(67, 78, 98, 0.12),
-      0 0 16px rgba(67, 78, 98, 0.10),
-      0 10px 30px rgba(13, 19, 27, 0.35);
+      0 1px 0 rgba(255, 255, 255, 0.04) inset,
+      0 10px 28px rgba(0, 0, 0, 0.34);
     transition: border-color 200ms ease, box-shadow 200ms ease;
   }
   .composer-card:focus-within {
     border-color: color-mix(in srgb, var(--accent) 38%, #434E62);
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--accent) 20%, rgba(67, 78, 98, 0.18)),
-      0 0 24px color-mix(in srgb, var(--accent) 16%, rgba(67, 78, 98, 0.12)),
-      0 12px 32px rgba(13, 19, 27, 0.42);
+      0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent),
+      0 0 22px color-mix(in srgb, var(--accent) 14%, transparent),
+      0 12px 30px rgba(0, 0, 0, 0.4);
   }
   [data-theme="light"] .composer-card {
-    --cb-border: rgba(15, 23, 42, 0.14);
+    --cb-border: color-mix(in srgb, var(--border-strong) 82%, var(--text-3));
     box-shadow:
-      0 0 0 1px rgba(15, 23, 42, 0.04),
-      0 6px 22px rgba(15, 23, 42, 0.07),
-      0 0 16px color-mix(in srgb, var(--accent) 8%, transparent);
+      0 1px 2px rgba(54, 42, 22, 0.04),
+      0 8px 24px rgba(54, 42, 22, 0.07),
+      0 0 16px color-mix(in srgb, var(--accent) 7%, transparent);
   }
   [data-theme="light"] .composer-card:focus-within {
     border-color: color-mix(in srgb, var(--accent) 42%, rgba(15, 23, 42, 0.22));
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent),
-      0 8px 26px rgba(15, 23, 42, 0.10),
-      0 0 22px color-mix(in srgb, var(--accent) 14%, transparent);
+      0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent),
+      0 10px 26px rgba(54, 42, 22, 0.09),
+      0 0 22px color-mix(in srgb, var(--accent) 13%, transparent);
   }
   .comp-sep {
     width: 1px;
@@ -4001,6 +4003,10 @@
   .drawer-top .seg { min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .drawer-top .seg::-webkit-scrollbar { display: none; }
   .drawer-top .seg button { padding: 4px 7px; font-size: 10.5px; letter-spacing: -0.005em; white-space: nowrap; }
+  /* Two half-width charts stop being charts on a phone: the y-axis gutters eat
+     most of each card. Stack them. */
+  .usage-chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+  @media (max-width: 860px) { .usage-chart-grid { grid-template-columns: 1fr; } }
   .dpane-head {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 9px 12px; border-bottom: 1px solid var(--border); background: var(--surface);
@@ -4354,7 +4360,7 @@
   /* Name owns the first line. Actions sit with the address on the second, so
      "LM Studio" and "llama.cpp / MLX" read in full instead of "LM S…". */
   .lm-health-top { gap: 6px; justify-content: flex-start; }
-  .lm-health-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lm-health-name { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lm-health-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
   .lm-health-act { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
   .lm-health-sub { min-width: 0; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -6451,6 +6457,14 @@
   .composer-actions .comp-right { flex-wrap: wrap; min-width: 0; max-width: 100%; }
   .composer-actions .ghost-select { font-size: 12px; padding: 4px 6px; }
 }
+@media (max-width: 760px) {
+  /* On a phone the tucked-under tray is the last thing above the window edge, and
+     the floating mascot button sits on top of it. Give the dock room to clear both,
+     and let the rules line clamp instead of pushing the tray three lines tall. */
+  .composer-dock { padding-bottom: 78px; }
+  .composer-subtray { padding: 14px 12px 8px; gap: 6px; }
+  #rulesIndicator { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
 @media (max-width: 520px) {
   /* The perched mascot collides with the hero headline once the column is this
      narrow; the composer keeps its own status mascot, so drop this one. */
@@ -7642,7 +7656,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>LAST 7 DAYS</div><div class="kpi-num" id="uWeekCost">$0.0000</div><div class="kpi-sub" id="uWeekTok">0 tokens</div></div>
             <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a8 8 0 1 1 16 0 4.5 4.5 0 0 1-9 0"/><path d="M12 12v-3"/></svg>ALL-TIME</div><div class="kpi-num" id="uTotalCost">$0.0000</div><div class="kpi-sub" id="uTotalTok">0 tokens · 0 runs</div></div>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px">
+          <div class="usage-chart-grid">
             <div class="card"><strong style="display:block;margin-bottom:8px;font-size:12.5px">Daily Tokens (14 days)</strong><div id="usageDayChart" style="height:230px;width:100%"></div></div>
             <div class="card"><strong style="display:block;margin-bottom:8px;font-size:12.5px">Weekly Cost (USD)</strong><div id="usageWeekChart" style="height:230px;width:100%"></div></div>
           </div>
@@ -21897,6 +21911,7 @@ function renderLocalModelCard(m, prefix, idx) {
         loadBtn +
         '<button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="testLocalModel(' + testPayload + ',this,' + jarg(statusId) + ')">Test</button>' +
         verifyBtn +
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
         '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Run same prompt against this local model vs cloud" onclick="compareLocalVsCloud(' + jarg(provId) + ',' + jarg(isGguf ? m.path : m.id) + ')">vs Cloud</button>' +
         '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Per-model context size, temperature, keep-alive &amp; GPU layers" onclick="toggleLocalModelSettings(' + jarg(cfgId) + ')">⚙</button>' +
         importOllamaBtn +
@@ -21911,7 +21926,6 @@ function renderLocalModelCard(m, prefix, idx) {
         '<label class="lm-cfg-field"><span>Context window</span><input type="number" class="inp mono" data-cf="ctx" value="' + esc(cfg.contextSize || m.context || 8192) + '" step="1024" min="1024" /></label>' +
         '<label class="lm-cfg-field"><span>Temperature</span><input type="number" class="inp mono" data-cf="temp" value="' + esc(cfg.temperature !== undefined ? cfg.temperature : "") + '" placeholder="default" step="0.1" min="0" max="2" /></label>' +
         '<label class="lm-cfg-field"><span>Keep-alive (Ollama)</span><select class="inp" data-cf="ka">' +
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
           '<option value=""' + (!cfg.keepAlive ? ' selected' : '') + '>Runtime default (5m)</option>' +
           '<option value="0"' + (cfg.keepAlive === "0" ? ' selected' : '') + '>0 (unload immediately)</option>' +
           '<option value="5m"' + (cfg.keepAlive === "5m" ? ' selected' : '') + '>5 minutes</option>' +
@@ -30930,6 +30944,7 @@ function pcRenderActivePlan() {
       '<span class="pc-blk-tag">' + (isSel ? "Annotating" : "+ Annotate") + '</span>' +
       bodyHtml + annChips + inlineForm +
     '</div>';
+
   }).join("");
 
   if (pcSelectedBlockId) {
@@ -30944,7 +30959,6 @@ function pcRenderActivePlan() {
         '<button type="button" class="code-btn" onclick="event.stopPropagation();pcDeleteAnnotation(' + jarg(a.id) + ')">×</button>' +
       '</div>' +
       '<div style="font-size:10.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">"' + esc(a.quote) + '"</div>' +
-
       '<div style="font-size:11.5px;color:var(--text)">' + esc(a.comment) + '</div>' +
     '</div>';
   }).join("") || '<div style="padding:12px;font-size:11.5px;color:var(--text-3)">Click any heading, step, or code block on the left to pin feedback without retyping context.</div>';

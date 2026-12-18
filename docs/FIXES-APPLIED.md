@@ -1571,3 +1571,29 @@ are now dropped on save and on hydrate.
 
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - shots: `docs/ui-shots/premium-target-audit.png`, `premium-journal.png`
+
+## §62 — The composer stops being the last cool-grey object; the phone layout holds up
+
+**Composer chrome.** The input card carried a slate `#434E62` border with a blue
+halo — a leftover from the pre-§56 palette that showed on every screen, since the
+composer is the one element always on screen. The edge now comes from
+`--border-strong` mixed with `--text-3`, depth from a warm neutral shadow
+(`rgba(54,42,22,…)` on paper, neutral black on ink), and focus keeps a single
+`--accent` ring instead of a blue one.
+
+**Narrow (≤760px) fixes, found by actually rendering at 430×900**
+
+- Two half-width charts squeezed to 165px each, y-axis gutters eating most of the
+  card. They stack below 860px now (`.usage-chart-grid`), so the 14-day histogram and
+  the weekly curve each get the full column.
+- The tucked-under tray (checkout · rules · spend) was the last thing above the window
+  edge, and the floating mascot button sat on top of it. The dock reserves 78px of
+  bottom padding on phones and the rules line clamps to two lines with an ellipsis
+  instead of pushing the tray three lines tall.
+- Runtime Health names hug the logo again (`margin-right: auto`), so the two-column
+  phone grid reads `◻ Ollama` rather than a floating label.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- shots: `docs/ui-shots/narrow-chat.png`, `narrow-usage.png`, `narrow-models.png`
