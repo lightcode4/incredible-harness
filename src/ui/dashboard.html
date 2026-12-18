@@ -7760,7 +7760,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a8 8 0 1 1 16 0 4.5 4.5 0 0 1-9 0"/><path d="M12 12v-3"/></svg>ALL-TIME</div><div class="kpi-num" id="uTotalCost">$0.0000</div><div class="kpi-sub" id="uTotalTok">0 tokens · 0 runs</div></div>
           </div>
           <div class="usage-chart-grid">
-            <div class="card"><strong style="display:block;margin-bottom:8px;font-size:12.5px">Daily Tokens (14 days)</strong><div id="usageDayChart" style="height:230px;width:100%"></div></div>
+            <div class="card"><strong id="usageDayTitle" style="display:block;margin-bottom:8px;font-size:12.5px">Daily Tokens (14 days)</strong><div id="usageDayChart" style="height:230px;width:100%"></div></div>
             <div class="card"><strong style="display:block;margin-bottom:8px;font-size:12.5px">Weekly Cost (USD)</strong><div id="usageWeekChart" style="height:230px;width:100%"></div></div>
           </div>
           <div class="sec-lbl">By Model</div>
@@ -19139,6 +19139,17 @@ async function loadUsage() {
   const modelProv = key => {
     const segs = String(key || "").split("/").map(x => x.trim()).filter(Boolean);
     const known = [...Object.keys(PROVIDER_BRANDS), ...Object.keys(PROVIDER_MONOGRAMS)].sort((a, b) => b.length - a.length);
+    /* "openai/claude-opus-4-5" names a route, not a vendor: every model behind the
+       OpenAI-compatible proxy is stamped openai/. The family name inside the model
+       id is the honest answer, so it wins over the route segment. */
+    const FAMILY = [["claude", "anthropic"], ["gpt", "openai"], ["o1", "openai"], ["o3", "openai"], ["o4", "openai"],
+      ["gemini", "gemini"], ["gemma", "gemini"], ["llama", "meta"], ["qwen", "qwen"], ["mistral", "mistral"],
+      ["mixtral", "mistral"], ["grok", "xai"], ["kimi", "moonshot"], ["deepseek", "deepseek"], ["glm", "zhipu"]];
+    for (const seg of segs.slice(0, -1).concat(segs[segs.length - 1] ? [segs[segs.length - 1]] : [])) {
+      const low = seg.toLowerCase();
+      const fam = FAMILY.find(([pre]) => low === pre || low.startsWith(pre + "-") || low.startsWith(pre + "."));
+      if (fam) return fam[1];
+    }
     for (let i = segs.length - 1; i >= 0; i--) {
       const seg = segs[i].toLowerCase();
       if (PROVIDER_BRANDS[seg] || PROVIDER_MONOGRAMS[seg]) return seg;
@@ -19195,17 +19206,32 @@ async function loadUsage() {
       splitLine: { show: true, lineStyle: { color: css.getPropertyValue("--border").trim() || "rgba(139,108,53,.16)", type: [3, 4] } },
     };
     const inkAxisX = { ...inkAxis, splitLine: { show: false } };
+    /* 70,000,000 overflows a 52px gutter and eats the plot's left edge; the axis
+       says 70M and the tooltip still carries the exact number. */
+    const axisNum = n => n >= 1e9 ? (n / 1e9).toFixed(n % 1e9 ? 1 : 0) + "B"
+      : n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + "M"
+      : n >= 1e3 ? (n / 1e3).toFixed(n % 1e3 ? 1 : 0) + "k" : String(n);
     const inkText = { fontFamily: css.getPropertyValue("--sans").trim() || "system-ui" };
+    const dayTitle = document.getElementById("usageDayTitle");
+    if (dayTitle && dayData.length) {
+      const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+      const stamp = k => { const [y, m, d] = String(k).split("-").map(Number); return MON[m - 1] + " " + d; };
+      dayTitle.textContent = "Daily Tokens · " + stamp(dayData[0].key) + " – " + stamp(dayData[dayData.length - 1].key);
+    }
     if (dayEl && !dayEmpty) {
       const c1 = window.echarts.getInstanceByDom(dayEl) || window.echarts.init(dayEl, theme);
       c1.setOption({
         backgroundColor: "transparent",
         tooltip: { trigger: "axis" },
         textStyle: inkText,
-        grid: { left: 52, right: 14, top: 16, bottom: 26 },
-        xAxis: { type: "category", data: dayData.map(d => d.key.slice(5)), ...inkAxisX },
-        yAxis: { type: "value", ...inkAxis },
-        series: [{ name: "Tokens", type: "bar", itemStyle: { color: accent, opacity: 0.75, borderRadius: [4,4,0,0] }, data: dayData.map(d => d.totalTokens) }],
+        grid: { left: 42, right: 14, top: 16, bottom: 26 },
+        /* Fourteen days, fourteen labels. ECharts hides every other one when it
+           judges them tight, which leaves bars standing over empty axis — and the
+           full 12-05 at 40px per slot reads as a wall of numbers. The day number
+           alone breathes; the card title carries the month and the range. */
+        xAxis: { type: "category", data: dayData.map(d => d.key.slice(8)), ...inkAxisX, axisLabel: { ...inkAxisX.axisLabel, interval: 0, fontSize: 9.5 } },
+        yAxis: { type: "value", ...inkAxis, axisLabel: { ...inkAxis.axisLabel, formatter: axisNum } },
+        series: [{ name: "Tokens", type: "bar", barCategoryGap: "28%", itemStyle: { color: accent, opacity: 0.75, borderRadius: [4,4,0,0] }, data: dayData.map(d => d.totalTokens) }],
       });
     }
     if (wkEl && !wkEmpty) {
@@ -19214,9 +19240,9 @@ async function loadUsage() {
         backgroundColor: "transparent",
         tooltip: { trigger: "axis" },
         textStyle: inkText,
-        grid: { left: 52, right: 14, top: 16, bottom: 26 },
-        xAxis: { type: "category", data: wkData.map(w => w.key.slice(5)), ...inkAxisX },
-        yAxis: { type: "value", ...inkAxis },
+        grid: { left: 42, right: 14, top: 16, bottom: 26 },
+        xAxis: { type: "category", data: wkData.map(w => w.key.slice(5)), ...inkAxisX, axisLabel: { ...inkAxisX.axisLabel, interval: 0, fontSize: 9.5 } },
+        yAxis: { type: "value", ...inkAxis, axisLabel: { ...inkAxis.axisLabel, formatter: n => "$" + axisNum(n) } },
         series: [{ name: "Cost ($)", type: "line", smooth: true, itemStyle: { color: accent }, areaStyle: { opacity: 0.12 }, data: wkData.map(w => Number(w.costUsd.toFixed(4))) }],
       });
     }
@@ -21885,6 +21911,7 @@ function findActiveLocalModel() {
   const prov = (document.getElementById("provider")?.value || "").toLowerCase();
   const mod = (document.getElementById("modelInput")?.value || "").trim().toLowerCase();
   if (!isLocalProviderSelection(prov) || !localInventoryCache?.models?.length) return null;
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
   return localInventoryCache.models.find(m => {
     if (prov === "gguf") return m.path && m.path.toLowerCase() === mod;
     return (m.source === prov || (prov === "mlx" && m.source === "llamacpp")) && m.id.toLowerCase() === mod;
@@ -21911,7 +21938,6 @@ function updateCurrentModelBanner() {
       localMatch.tok_s ? (localMatch.tok_s + " tok/s") : null,
       localMatch.chatOnly ? "chat only" : ("tools " + (localMatch.tools === "yes" ? "✓" : "~")),
     ].filter(Boolean);
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
     metaEl.textContent = metaBits.join(" · ");
     privEl.className = "lm-privacy-cue is-local";
     privEl.textContent = "💻 On-device · never leaves this machine";
@@ -30919,6 +30945,7 @@ function bhRenderTaxonomy() {
   const q = (document.getElementById("bhTaxSearch")?.value || "").trim().toLowerCase();
   const list = (bhTaxonomyCache || []).filter(c => {
     if (!q) return true;
+
     return c.id.toLowerCase().includes(q) || c.name.toLowerCase().includes(q) || c.cwe.toLowerCase().includes(q) || c.owasp.toLowerCase().includes(q) || (c.paramHints || []).some(p => p.toLowerCase().includes(q));
   });
   container.innerHTML = list.map(c =>
@@ -30945,7 +30972,6 @@ function bhRenderState(st) {
   const mapMeta = document.getElementById("bhReviewMapMeta");
   const mapList = document.getElementById("bhReviewMapList");
   if (st.lastSurfaceMap && mapMeta && mapList) {
-
     mapMeta.textContent = "Scanned " + st.lastSurfaceMap.filesScanned + " files · " + st.lastSurfaceMap.itemCount + " prioritized review point(s)";
     mapList.innerHTML = (st.lastSurfaceMap.topItems || []).slice(0, 20).map(it =>
       '<div style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-2);font-size:10.5px;display:flex;justify-content:space-between;gap:8px;align-items:center">' +

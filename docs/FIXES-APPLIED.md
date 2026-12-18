@@ -1884,3 +1884,36 @@ final bubble has air under it instead of touching the dock.
 
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - shots: `docs/ui-shots/chat-time-light.png`, `chat-time-dark.png`
+
+---
+
+## §71 Usage: an axis that hides half its days, and a Claude wearing OpenAI's mark
+
+**Seven labels for fourteen bars.** `xAxis.data` was `12-05`-style strings and ECharts, judging
+them tight at 40px per slot, silently dropped every other one. Bars stood over empty axis:
+the tall 12-05 bar labelled, the 12-06 bar next to it unlabelled, and no way to tell which day
+was which. `interval: 0` fixes the hiding but turns the axis into a wall of fourteen
+`12-05` strings — so the axis now prints the day alone (`05`…`18`) and the card title states
+the range it is showing: **Daily Tokens · Dec 5 – Dec 18**. Same information, one place each.
+
+**Eight digits in a four-digit gutter.** `70,000,000` at 10.5px mono overflows the 52px left
+grid and pressed against the card edge. Both y-axes now state their scale — `70M`, `$700` — and
+the tooltip still carries the exact number.
+
+**A zero day was drawn as a fact.** `barMinHeight: 3` (added while chasing a "dead" chart) makes
+every empty day a 3px amber tick, so four quiet days looked like four small spends. Removed;
+a day with no usage draws nothing. Bars also widened slightly (`barCategoryGap: 28%`) so the
+strip reads as fourteen days rather than fourteen hairlines.
+
+**The top spender wore the wrong company's mark.** `openai/claude-opus-4-5` — $613, 87 runs — is
+a Claude model routed through the OpenAI-compatible proxy, so every key in that table begins
+`openai/`. The row walker took the rightmost *known provider* segment and found only the route,
+so Claude got OpenAI's flower while the rows below it got Anthropic's mark. The model family is
+the honest answer and now wins over the route segment: `claude→anthropic`, `gpt/o1/o3/o4→openai`,
+`gemini/gemma→gemini`, `llama→meta`, `qwen`, `mistral/mixtral`, `grok→xai`, `kimi→moonshot`,
+`deepseek`, `glm→zhipu`.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- shot: `docs/ui-shots/usage-axes.png`
