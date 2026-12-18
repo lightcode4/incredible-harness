@@ -2055,3 +2055,28 @@ the page has no bespoke empty state left.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed, 0 failed
 - shot: `docs/ui-shots/team-empty-tasks.png`
+
+---
+
+## §77 Evals: a builder with no labels
+
+Six inputs in two flex rows, every one of them identified only by its placeholder:
+`case-id`, `Task prompt...`, `Expected contains...`, `Expected tool`, `Expected file`. The moment
+you typed into a box the instruction vanished, and the two verbs sat *inside* the second row's
+grid as a fourth column, arriving on a third line whenever the row got tight.
+
+It is now the same labelled row the rest of the app uses (§64 launcher, §67 automations): a
+9px mono caps label above each control, `CASE ID` and `TASK PROMPT` sharing the first row,
+`OUTPUT CONTAINS / TOOL USED / FILE TOUCHED` sharing the second with `Save · Run` aligned to
+those inputs' baseline at the right edge. Placeholders became examples rather than names —
+`auth-timeout`, `read_file`, `src/app.ts` — so an empty field still teaches.
+
+Two smaller things in the same card: it was `max-width: 900px` and stopped 124px short of the
+empty panel directly beneath it, so the page had two right edges; and the empty panel's hint now
+sets `.harness/evals.json` as a code chip like every other path in the shell.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed, 0 failed
+- shot: `docs/ui-shots/evals-builder.png`

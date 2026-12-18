@@ -4060,6 +4060,19 @@
   }
   .mc-check input { accent-color: var(--accent); margin: 0; }
   /* Automations: one labelled row, same language as Mission Control's launcher. */
+  /* The eval builder was six unlabelled inputs in two flex rows: you had to read
+     placeholders to learn what each box wanted, and the card stopped 124px short of
+     the empty panel it sat above. */
+  .ce-form { padding: 14px; margin-bottom: 12px; }
+  .ce-row { display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: 10px; align-items: end; }
+  .ce-row + .ce-row { margin-top: 10px; }
+  .ce-row.is-head { grid-template-columns: 0.8fr 2.6fr; }
+  .ce-form .field.is-narrow .inp { font-size: 11px; }
+  .ce-actions { display: flex; gap: 6px; }
+  .ce-actions .btn { height: 27px; }
+  @media (max-width: 900px) {
+    .ce-row, .ce-row.is-head { grid-template-columns: 1fr; }
+  }
   .auto-form { display: grid; grid-template-columns: 1.1fr 0.9fr 0.7fr 1.7fr auto; gap: 10px; align-items: end;
     padding: 14px; margin-bottom: 8px; }
   .auto-form .field.is-narrow .inp { text-align: left; }
@@ -8508,16 +8521,19 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           </div>
           <div id="evalOut"></div>
           <div class="sec-lbl">Custom Eval Builder (.harness/evals.json)</div>
-          <div class="card" style="margin-bottom:12px;max-width:900px">
-            <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-bottom:8px">
-              <input class="inp mono" id="ceId" placeholder="case-id" />
-              <input class="inp" id="cePrompt" placeholder="Task prompt..." />
+          <div class="card ce-form">
+            <div class="ce-row is-head">
+              <label class="field is-id"><span>Case ID</span><input class="inp mono" id="ceId" placeholder="auth-timeout" /></label>
+              <label class="field"><span>Task prompt</span><input class="inp" id="cePrompt" placeholder="Ask the agent to do one thing, in one sentence" /></label>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px">
-              <input class="inp" id="ceContains" placeholder="Expected contains..." />
-              <input class="inp mono" id="ceTool" placeholder="Expected tool" />
-              <input class="inp mono" id="ceFile" placeholder="Expected file" />
-              <div style="display:flex;gap:6px"><button class="btn" id="saveCeBtn">Save</button><button class="btn primary" id="runCeBtn">Run</button></div>
+            <div class="ce-row">
+              <label class="field"><span>Output contains</span><input class="inp" id="ceContains" placeholder="grep target in the reply" /></label>
+              <label class="field is-narrow"><span>Tool used</span><input class="inp mono" id="ceTool" placeholder="read_file" /></label>
+              <label class="field is-narrow"><span>File touched</span><input class="inp mono" id="ceFile" placeholder="src/app.ts" /></label>
+              <div class="field is-act">
+                <span>&nbsp;</span>
+                <div class="ce-actions"><button class="btn" id="saveCeBtn">Save</button><button class="btn primary" id="runCeBtn">Run</button></div>
+              </div>
             </div>
           </div>
           <div class="grid" id="ceGrid"></div>
@@ -8657,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
           </div>
           <p class="form-note">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
           <div class="grid" id="autoGrid"></div>
           <div class="sec-lbl">In-Chat Reminders</div>
           <div class="card" style="margin-bottom:12px">
@@ -8673,7 +8690,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 </div>
               </div>
               <div class="field is-act">
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
                 <button class="btn primary" id="addRemBtn" type="button">Set reminder</button>
               </div>
             </div>
@@ -21895,6 +21911,7 @@ function updateChatOnlyGuardrail() {
 window.updateChatOnlyGuardrail = updateChatOnlyGuardrail;
 
 window.enablePromptToolsFallback = () => {
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
   const chk = document.getElementById("promptTools");
   if (chk) chk.checked = true;
   updateChatOnlyGuardrail();
@@ -21911,7 +21928,6 @@ document.getElementById("promptTools")?.addEventListener("change", () => {
   if (typeof persistCurrentActiveModel === "function") persistCurrentActiveModel(true);
 });
 
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
 function renderRecentModelsStrip() {
   const el = document.getElementById("recentModelsStrip");
   if (!el) return;
@@ -27027,6 +27043,8 @@ function renderTeamUi() {
     memList.innerHTML = members.map(m => {
       const isMe = m.id === activeMemberId;
       const isOnline = onlineIds.has(m.id) || isMe;
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
       const memTeams = teams.filter(t => (t.memberIds || []).includes(m.id));
       const ghBadge = m.githubLogin
         ? '<a class="tm-gh-badge" href="' + esc(m.githubUrl || ("https://github.com/" + m.githubLogin)) + '" target="_blank" rel="noopener" title="View GitHub profile">' + GH_OCTOCAT_SVG + '@' + esc(m.githubLogin) + '</a>'
@@ -27043,8 +27061,6 @@ function renderTeamUi() {
               memTeams.map(t => '<span class="tm-team-chip">' + esc(t.name) + '</span>').join("") +
             '</div>' +
             '<div class="tm-member-meta">' +
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
               '<span>' + esc(m.email || roleDesc) + '</span>' +
             '</div>' +
           '</div>' +
@@ -27059,6 +27075,11 @@ function renderTeamUi() {
         '</div>' +
       '</div>';
     }).join("");
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
   }
 
   // Teams & Shared Projects (clean card grid with overlapping avatars & premium empty state)
@@ -27075,11 +27096,6 @@ function renderTeamUi() {
         '</span>'
       ).join("");
       return '<div class="tm-team-card">' +
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
         '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">' +
           '<div>' +
             '<div style="display:flex;align-items:center;gap:8px"><strong style="font-size:14px">' + esc(t.name) + '</strong><span class="presence-stack" style="cursor:default">' + avStack + '</span></div>' +
@@ -30929,6 +30945,7 @@ function bhRenderState(st) {
         '<div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="mono" style="color:var(--accent)">' + esc((it.method ? it.method + " " : "") + it.symbol) + '</span> <span style="color:var(--text-3)">' + esc(it.file + ":" + it.line) + '</span></div>' +
         '<span class="tag" style="font-size:9.5px;white-space:nowrap">' + esc(it.matchedClasses.slice(0, 2).join(", ")) + '</span>' +
       '</div>'
+
     ).join("") || '<div style="font-size:10.5px;color:var(--text-3)">No routes/parameters matched.</div>';
   }
 
@@ -30945,7 +30962,6 @@ function bhRenderState(st) {
 }
 
 async function loadBugHunterState() {
-
   try {
     const d = await fetch("/api/bughunter/state").then(r => r.json());
     if (Array.isArray(d.taxonomy)) {
