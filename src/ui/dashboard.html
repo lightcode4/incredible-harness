@@ -4968,7 +4968,19 @@
   }
   .team-msg { display: flex; gap: 9px; align-items: flex-start; padding: 9px 11px; border-radius: 10px; background: var(--bg-elev); border: 1px solid var(--border); }
   .team-msg.system { background: transparent; border-style: dashed; padding: 6px 10px; font-size: 11.5px; color: var(--text-3); }
-  .team-msg.handoff { border-color: var(--amber-border); background: var(--accent-soft); }
+  /* A handoff used to arrive as a full amber wash inside an amber border under
+     an amber chip — three signals for one fact, and the message itself became the
+     loudest thing in the feed. One rule on the left edge marks it; the text stays
+     on the same ink as every other message. */
+  .team-msg.handoff { border-left: 2px solid var(--amber); }
+  /* Without this the feed's links were whatever Chrome defaults to — blue-purple
+     underline in a page that has no blue in it. */
+  .team-msg a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+  .team-msg a:hover { color: var(--text); }
+  .team-msg code {
+    font-family: var(--mono); font-size: 11.5px; background: var(--surface-2);
+    border-radius: 4px; padding: 1px 4px; color: var(--text);
+  }
   .team-check-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
   .team-check-pill {
     display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
@@ -8661,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <input class="inp mono" id="autoCmd" placeholder="bun run tests/run.ts" title="Command run from the workspace root" />
             </div>
             <div class="field is-act">
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <button class="btn primary" id="addAutoBtn">Add</button>
             </div>
           </div>
@@ -8673,7 +8686,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <span>Message</span>
                 <input class="inp" id="remMsgIn" placeholder="Remind me to check tests / PR / deploy…" />
               </div>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <div class="field is-narrow">
                 <span>In</span>
                 <div class="inp-suffix">
@@ -21899,6 +21911,7 @@ function updateChatOnlyGuardrail() {
   if (shouldWarn && nameEl) {
     nameEl.textContent = localMatch.displayName || localMatch.id;
   }
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
 }
 window.updateChatOnlyGuardrail = updateChatOnlyGuardrail;
 
@@ -21911,7 +21924,6 @@ window.enablePromptToolsFallback = () => {
 
 window.switchToChatModeForLocal = () => {
   if (typeof applyWorkspaceMode === "function") applyWorkspaceMode("chat");
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
   updateChatOnlyGuardrail();
 };
 
@@ -27031,6 +27043,8 @@ function renderTeamUi() {
     memList.innerHTML = members.map(m => {
       const isMe = m.id === activeMemberId;
       const isOnline = onlineIds.has(m.id) || isMe;
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
       const memTeams = teams.filter(t => (t.memberIds || []).includes(m.id));
       const ghBadge = m.githubLogin
         ? '<a class="tm-gh-badge" href="' + esc(m.githubUrl || ("https://github.com/" + m.githubLogin)) + '" target="_blank" rel="noopener" title="View GitHub profile">' + GH_OCTOCAT_SVG + '@' + esc(m.githubLogin) + '</a>'
@@ -27043,8 +27057,6 @@ function renderTeamUi() {
             '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">' +
               '<span class="pv-title" style="font-size:13.5px">' + esc(m.name) + '</span>' +
               (isMe ? '<span class="tag green" style="font-size:9.5px;padding:1px 7px">You</span>' : '') +
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
               ghBadge +
               memTeams.map(t => '<span class="tm-team-chip">' + esc(t.name) + '</span>').join("") +
             '</div>' +
@@ -27063,6 +27075,11 @@ function renderTeamUi() {
         '</div>' +
       '</div>';
     }).join("");
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
   }
 
   // Teams & Shared Projects (clean card grid with overlapping avatars & premium empty state)
@@ -27075,11 +27092,6 @@ function renderTeamUi() {
       const teamMembers = members.filter(m => mSet.has(m.id));
       const avStack = teamMembers.slice(0, 5).map(m =>
         '<span class="presence-av" style="width:22px;height:22px;font-size:9.5px;border-color:var(--surface);background:' + esc(m.color || "#8b6c35") + '" title="' + esc(m.name) + '">' +
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
           (m.avatarUrl ? '<img src="' + esc(m.avatarUrl) + '" alt="' + esc(m.name) + '" />' : esc(m.name[0].toUpperCase())) +
         '</span>'
       ).join("");
@@ -27153,11 +27165,18 @@ function renderTeamFeed() {
   const box = document.getElementById("teamFeedList");
   const ch = document.getElementById("teamFeedChannel")?.value || "general";
   if (!box) return;
+  /* Feed notes are short, not documents: inline code, bold, links, and the
+     newlines the writer typed. They used to be escaped whole, so a handoff that
+     quoted `claude-opus-4-5` reached the reader with its backticks showing. */
+  const feedText = t => esc(String(t || ""))
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(https?:\/\/[^\s<"]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
   const msgs = (teamDataCache.messages || []).filter(m => (m.projectId || "general") === ch);
   box.innerHTML = msgs.map(m => {
     const tStr = new Date(m.createdAt || Date.now()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     if (m.kind === "system") {
-      return '<div class="team-msg system"><span>' + esc(m.text) + '</span><span style="margin-left:auto">' + tStr + '</span></div>';
+      return '<div class="team-msg system"><span>' + feedText(m.text) + '</span><span style="margin-left:auto">' + tStr + '</span></div>';
     }
     const authorMem = (teamDataCache.members || []).find(x => x.id === m.memberId);
     const avHtml = authorMem?.avatarUrl
@@ -27171,7 +27190,7 @@ function renderTeamFeed() {
           (m.kind === "handoff" ? '<span class="tag amber" style="font-size:9.5px">Handoff</span>' : '') +
           '<span style="font-size:10.5px;color:var(--text-3);margin-left:auto">' + tStr + '</span>' +
         '</div>' +
-        '<div style="font-size:12.5px;color:var(--text-2);white-space:pre-wrap;line-height:1.45">' + esc(m.text) + '</div>' +
+        '<div style="font-size:12.5px;color:var(--text-2);white-space:pre-wrap;line-height:1.5;max-width:68ch">' + feedText(m.text) + '</div>' +
       '</div>' +
     '</div>';
   }).join("") ||
@@ -30926,6 +30945,7 @@ function bhRenderState(st) {
   if (st.lastSurfaceMap && mapMeta && mapList) {
     mapMeta.textContent = "Scanned " + st.lastSurfaceMap.filesScanned + " files · " + st.lastSurfaceMap.itemCount + " prioritized review point(s)";
     mapList.innerHTML = (st.lastSurfaceMap.topItems || []).slice(0, 20).map(it =>
+
       '<div style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-2);font-size:10.5px;display:flex;justify-content:space-between;gap:8px;align-items:center">' +
         '<div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="mono" style="color:var(--accent)">' + esc((it.method ? it.method + " " : "") + it.symbol) + '</span> <span style="color:var(--text-3)">' + esc(it.file + ":" + it.line) + '</span></div>' +
         '<span class="tag" style="font-size:9.5px;white-space:nowrap">' + esc(it.matchedClasses.slice(0, 2).join(", ")) + '</span>' +
@@ -30944,7 +30964,6 @@ function bhRenderState(st) {
     }).join("");
   }
 }
-
 
 async function loadBugHunterState() {
   try {

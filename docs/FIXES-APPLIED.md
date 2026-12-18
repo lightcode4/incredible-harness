@@ -2004,3 +2004,31 @@ editorial serif the rest of the shell uses.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed, 0 failed
 - shot: `docs/ui-shots/team-clean.png`
+
+---
+
+## §75 Team feed: backticks on screen, default-blue links, and a handoff that shouted
+
+The Project Feed escaped every message whole (`esc(m.text)` with `pre-wrap`), so the app's own
+handoff note — which quotes `` `claude-opus-4-5` `` and `` `FreeLLMAPI (http://…)` `` — reached
+the reader with its markdown visible. Every other surface in LightCode⁴ renders inline code;
+the feed was the one place where a code span looked like a typo.
+
+Feed notes are short, not documents, so they do not need the full chat renderer: `feedText()`
+escapes first, then applies exactly three inline rules — code, bold, and bare `http(s)` URLs —
+and keeps the writer's newlines. The text also gets a `68ch` measure instead of running the full
+width of a 1000px card.
+
+**Handoff messages carried three amber signals.** Amber chip in the header, amber border, and a
+full `--accent-soft` wash across the body — for one fact, in a feed where the point is that
+messages are comparable. The wash is gone: a single 2px `--amber` rule on the left edge marks
+the message, the chip still names it, and the text sits on the same ink as everything else.
+
+**And the links were Chrome's.** `#551a8b`-adjacent default blue-purple with a thick underline,
+in a shell with no blue in it. `.team-msg a` now uses `--accent` with a 2px underline offset.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed, 0 failed
+- shot: `docs/ui-shots/team-feed.png`
