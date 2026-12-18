@@ -2234,3 +2234,32 @@ visible; nothing else in Models changed shape (checked by screenshot).
 - `tests/run.ts` — 307 passed, 0 failed
 - shots: `sec-rea.png`, `sec-scanners.png`, `sec-owasp-pane.png`, `sec-audit-trail.png`,
   `sec-bugbounty.png`
+
+## §83 Git & Shell — the terminal stops being a black hole, and two lists get names
+
+Two problems, both about a reader having to guess:
+
+**An empty terminal was a 400px black rectangle.** `#termOut` was a `.diff-box` stretched with
+`flex: 1` and its text coloured `--text-3` — a cream-theme ink — so "Ready — output appears here."
+was near-invisible on near-black, and the block dominated a cream page with nothing in it. It now
+carries `is-empty` until the first command runs: dashed hairline, `--surface-2`, normal ink,
+same footprint so the card doesn't jump when output arrives. `runCmd` drops the class when it
+writes a result.
+
+**AI Commit stacked two lists with no labels.** Uncommitted changes and the commit log sat one
+after another inside one card, so the second list read as more changed files. Each now has a mono
+small-caps label (`UNCOMMITTED`, `RECENT COMMITS`). The changes list max-height moved from 154 to
+132px so a row isn't bisected by the scroll edge before the fade starts.
+
+## §84 Automations — the one empty state that was a bare sentence
+
+Jobs and Recent runs already used the shared empty panel; the in-chat reminders list said
+"No reminders scheduled yet." in plain muted text with no hint about what to do next. It now
+reads as a sentence that tells you where the control is, in the same muted tier and size as its
+neighbours.
+
+**Verification (both)**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed, 0 failed
+- shots: `docs/ui-shots/git-terminal-empty.png`, `docs/ui-shots/automations-empty.png`

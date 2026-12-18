@@ -4107,7 +4107,13 @@
   /* Git: a change list and a commit log, not two walls of text. */
   /* A clipped row should say "there is more", not "this is broken" — so both
      scroll boxes fade their last 14px instead of ending on a severed line. */
-  .git-changes { display: flex; flex-direction: column; max-height: 154px; overflow: auto; margin-bottom: 8px;
+  .term-out { flex: 1; margin: 0; color: #efe3c9; }
+  /* An empty terminal is a line of text, not a black rectangle on a cream page. */
+  .term-out.is-empty {
+    min-height: 0; padding: 12px; color: var(--text-3);
+    background: var(--surface-2); border-style: dashed; box-shadow: none;
+  }
+  .git-changes { display: flex; flex-direction: column; max-height: 132px; overflow: auto; margin-bottom: 8px;
     border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent); }
   .git-change { display: flex; align-items: center; gap: 8px; padding: 3px 9px; min-width: 0; }
@@ -8632,13 +8638,15 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>AI Commit</strong><button class="btn" id="genCommitBtn">Generate</button></div>
               <div style="display:flex;gap:6px;margin-bottom:8px"><input class="inp mono" id="commitMsg" placeholder="feat: ..." style="flex:1" /><button class="btn primary" id="commitBtn">Commit</button></div>
               <div id="commitStatus" style="font-size:12px;color:var(--text-2);margin-bottom:8px"></div>
+              <div class="sec-sub" style="margin:2px 0 5px">Uncommitted</div>
               <div class="git-changes" id="gitChanges"></div>
+              <div class="sec-sub" style="margin:4px 0 2px">Recent commits</div>
               <div class="git-log" id="gitLog"></div>
             </div>
             <div class="card" style="display:flex;flex-direction:column">
               <div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>Terminal</strong><div style="display:flex;gap:4px"><button class="btn" style="padding:2px 7px;font-size:11px" onclick="runCmd('bun run tests/run.ts')">Tests</button><button class="btn" style="padding:2px 7px;font-size:11px" onclick="runCmd('bun run demo')">Demo</button></div></div>
               <div style="display:flex;gap:6px;margin-bottom:6px"><input class="inp mono" id="termInput" placeholder="command..." style="flex:1" /><button class="btn primary" id="termRunBtn">Run</button></div>
-              <pre class="diff-box" id="termOut" style="flex:1;margin:0;color:var(--text-3)">Ready — output appears here.</pre>
+              <pre class="diff-box term-out is-empty" id="termOut">Ready — output appears here.</pre>
             </div>
           </div>
           <div class="sec-lbl">Branches, Parallel Git Worktrees &amp; Pull Requests</div>
@@ -8665,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <input class="inp mono" id="newWtBranch" placeholder="worktree branch (e.g. exp-1)" style="flex:1" />
                 <button class="btn primary" id="createWtBtn">New Worktree</button>
               </div>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <div id="wtList" style="display:flex;flex-direction:column;gap:5px;font-family:var(--mono);font-size:11px"></div>
             </div>
           </div>
@@ -8673,7 +8682,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
               <strong>Watched Pull Requests &amp; Notifications</strong>
               <button class="btn" id="pollPrWatchBtn" style="padding:2px 8px;font-size:11px">Check Activity</button>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
             </div>
             <div style="display:flex;gap:6px;margin-bottom:8px">
               <input class="inp mono" id="prWatchInput" placeholder="owner/repo#123 or GitHub PR URL..." style="flex:1" />
@@ -23572,7 +23580,7 @@ window.runCmd = async ov => {
   const termOut = document.getElementById("termOut");
   termOut.textContent = [r.stdout, r.stderr].filter(Boolean).join("\n") || "(no output)";
   // Once there is real output the pane returns to the code ink.
-  termOut.style.color = "";
+  termOut.classList.remove("is-empty");
 };
 document.getElementById("termRunBtn").onclick = () => window.runCmd();
 document.getElementById("termInput").onkeydown = e => { if (e.key === "Enter") window.runCmd(); };
@@ -25980,6 +25988,8 @@ window.loadSecAttackSurface = async () => {
       const ri = d.rawInventory;
       if (rcBar) {
         rcBar.style.display = "flex";
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
         rcBar.innerHTML =
           '<span>Config files parsed: <strong>' + (ri.configFilesParsed || 0) + '</strong></span>' +
           '<span>Exposed ports: <strong>' + esc((ri.exposedPorts || []).join(", ") || "none") + '</strong></span>' +
@@ -25988,8 +25998,6 @@ window.loadSecAttackSurface = async () => {
       }
       if (rcList) {
         rcList.innerHTML = (ri.configItems || []).length
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
           ? ri.configItems.map(it =>
               '<div class="lm-row">' +
                 '<div style="min-width:0;flex:1">' +
@@ -27035,6 +27043,8 @@ function memberAvatarHtml(member, sizePx, showOnline) {
   const inner = member?.avatarUrl
     ? '<img src="' + esc(member.avatarUrl) + '" alt="' + esc(member.name || "") + '" />'
     : esc(((member?.name || "?")[0] || "?").toUpperCase());
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   return '<span class="team-av" style="' + s + 'background:' + esc(member?.color || "#8b6c35") + '">' +
     inner +
     (showOnline ? '<span class="online-dot" title="Online now"></span>' : '') +
@@ -27043,8 +27053,6 @@ function memberAvatarHtml(member, sizePx, showOnline) {
 
 /* Add Teammate Mode Switcher (From GitHub | Name / Email | Invite Link) */
 document.querySelectorAll("#teamAddModes button").forEach(btn => {
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   btn.onclick = () => {
     const mode = btn.dataset.amode;
     document.querySelectorAll("#teamAddModes button").forEach(b => b.classList.toggle("active", b === btn));
@@ -27067,6 +27075,11 @@ function renderGitHubUserMatches(users, emptyText) {
     }
     return;
   }
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
   box.classList.add("open");
   box.innerHTML = users.map(u => {
     const added = existingGh.has(u.login.toLowerCase());
@@ -27075,11 +27088,6 @@ function renderGitHubUserMatches(users, emptyText) {
         '<span class="team-av" style="width:30px;height:30px;background:var(--bg)">' +
           (u.avatarUrl ? '<img src="' + esc(u.avatarUrl) + '" alt="' + esc(u.login) + '" />' : esc(u.login[0].toUpperCase())) +
         '</span>' +
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
         '<div style="min-width:0">' +
           '<div style="display:flex;align-items:center;gap:6px">' +
             '<span class="pv-title">' + esc(u.name || u.login) + '</span>' +
@@ -30937,6 +30945,7 @@ window.bbDedup = async () => {
     if (!d.ok) throw new Error(d.error || r.status);
     const data = d.data;
     resultDiv.innerHTML = '<span style="color:var(--green)">✓ Dedup complete</span> — ' +
+
       data.unique_count + ' unique, ' + data.duplicates_removed + ' duplicates removed (threshold: ' + data.threshold + ')';
   } catch (e) {
     resultDiv.textContent = "Dedup failed: " + e.message;
@@ -30945,7 +30954,6 @@ window.bbDedup = async () => {
 
 /** Calculate finding stats via the API */
 window.bbCalcStats = async () => {
-
   const resultDiv = document.getElementById("bbStatsResult");
   if (!resultDiv) return;
   const findings = window.__bbFindings.map(f => ({
