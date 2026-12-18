@@ -3538,8 +3538,11 @@
   /* Antigravity-Style Allow Card & Split Options Menu */
   .approval-card {
     border: 1px solid var(--amber-border);
-    background: var(--surface);
-    border-radius: 14px;
+    /* Solid paper inside a glass transcript, and `align-self: flex-start` sized
+       the whole card to its longest line — an approval diff rendered 348px wide
+       in a 960px column, so every changed line wrapped. */
+    background: color-mix(in srgb, var(--surface) 62%, transparent);
+    border-radius: 16px;
     padding: 13px 15px;
     display: flex;
     flex-direction: column;
@@ -3547,7 +3550,7 @@
     box-shadow: 0 6px 22px rgba(0, 0, 0, 0.08);
     position: relative;
     max-width: 640px;
-    align-self: flex-start;
+    align-self: stretch;
   }
   .approval-card.risk-high { border-color: rgba(248, 113, 113, 0.55); }
   /* Resolved approval cards fade smoothly out once logged to Turn Trail */
@@ -6773,10 +6776,10 @@
   .tabbar { background: transparent; }
   .sidebar {
     background: var(--glass);
+  .slash-menu,
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
     backdrop-filter: blur(var(--glass-blur)) saturate(150%);
     border-right: 1px solid var(--glass-edge);
-  .slash-menu,
   }
   .sidebar.collapsed.peek {
     background: var(--glass-strong);
@@ -8670,10 +8673,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div class="tm-feed-body" id="teamFeedList"></div>
               <div class="tm-feed-foot">
                 <div class="tm-search-wrap" style="min-width:0">
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
                   <input class="inp" id="teamFeedInput" placeholder="Post a message or handoff update to your teammates..." style="height:38px;border-radius:10px" />
                 </div>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
                 <button class="btn primary" id="teamFeedSendBtn" type="button" style="height:38px;padding:0 16px;border-radius:10px;display:inline-flex;align-items:center;gap:6px">
                   <svg style="width:13px;height:13px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
                   <span>Send</span>
@@ -25985,11 +25988,11 @@ window.saveSecFindingTriage = async (fingerprint, detId) => {
     await loadSecurityAudit();
     if (secDeepFindingsCache.length) runSecDeepSecrets();
   }
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
 };
 
 window.saveSecurityBaseline = async () => {
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
   const r = await fetch("/api/security/baseline", { method: "POST" }).then(x => x.json()).catch(() => null);
   if (r?.ok) await loadSecurityAudit();
 };
@@ -27040,11 +27043,11 @@ window.runTargetReflectionMap = async () => {
             '<div class="lm-card">' +
               '<div class="lm-card-top"><strong style="font-family:var(--mono);font-size:11.5px">' + esc(m.file) + '</strong><span class="cap-badge ' + (m.risk === "high" ? "bad" : "warn") + '">' + esc(m.risk.toUpperCase()) + '</span></div>' +
               '<div style="font-family:var(--mono);font-size:10.5px;color:var(--text-2)">Inputs: ' + esc(m.inputs.map(i => i.kind + " (L" + i.line + ")").join(", ")) + '</div>' +
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
               '<div style="font-family:var(--mono);font-size:10.5px;color:var(--amber)">Sinks: ' + esc(m.sinks.map(s => s.kind + " (L" + s.line + ")").join(", ")) + '</div>' +
               '<div style="font-size:11px;color:var(--text-3)">' + esc(m.recommendation) + '</div>' +
             '</div>'
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
           ).join("")
         : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No direct input-to-risky-sink pairs found in scanned source files.</div>';
     }
@@ -27072,14 +27075,14 @@ async function loadSecurityAudit() {
     el.classList.toggle("is-zero", n === 0);
   };
   paintSec("secScore", (d.score ?? 100) + "/100", (d.counts?.high || 0) + (d.counts?.medium || 0) + (d.counts?.low || 0));
-  paintSec("secHigh", String(d.counts?.high || 0), d.counts?.high || 0);
-  paintSec("secMed", String(d.counts?.medium || 0), d.counts?.medium || 0);
-  paintSec("secLow", String(d.counts?.low || 0), d.counts?.low || 0);
   setTxt("tmStatMembers", members.length);
   setTxt("tmStatTeams", teams.length);
   setTxt("tmStatFeed", messages.length);
   setTxt("tmStatTasks", tasks.length);
   setTxt("tmStatOpenSub", openTasks + " open");
+  paintSec("secHigh", String(d.counts?.high || 0), d.counts?.high || 0);
+  paintSec("secMed", String(d.counts?.medium || 0), d.counts?.medium || 0);
+  paintSec("secLow", String(d.counts?.low || 0), d.counts?.low || 0);
   if (meta) meta.textContent = "Scanned " + (d.scannedFiles || 0) + " files in " + (d.durationMs || 0) + "ms";
 
   const bBar = document.getElementById("secBaselineBar");
@@ -30943,10 +30946,10 @@ window.envRefresh = async () => {
         for (const cid of capIds) {
           const cap = (e.capabilities || []).find(c => c.id === cid);
           if (!cap) {
+
             html += '<div style="padding:5px;color:var(--text-3)">—</div>';
             continue;
           }
-
           let bg = "var(--red)";
           let txt = "✕";
           if (cap.level === "yes") { bg = "var(--green)"; txt = "✓"; }

@@ -2589,3 +2589,25 @@ drawer all live above the page, so none of the earlier passes had looked at them
 
 - `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
 - `docs/ui-shots/palette.png`, `slash-menu.png`, `drawer-terminal.png`
+
+## §98 Approval cards and the queue dock
+
+The last two components that only exist in a runtime state: an approval card appears when a tool call
+waits on you, and the queue dock appears when you keep typing during a stream. Both were mounted
+directly with synthetic requests — one low-risk file write with a two-hunk diff, one high-risk
+`rm -rf build && npm run build` — so they could be judged with content.
+
+- **The approval card sized itself to its longest line.** `align-self: flex-start` in a flex column
+  means "as wide as my content", so a 640px-max card rendered at **348px** in a 960px column and every
+  line of the diff wrapped. `align-self: stretch` (still capped at 640) — the diff now reads at its
+  natural width and the three footer buttons sit at the card's edges instead of bunched in the middle.
+- **It was solid `--surface` inside a glass transcript.** 62%, same rule as nested cards (§89) and feed
+  messages (§96), with the shadow eased from `.08` to `.06` so it stops reading as a cut-out.
+- **The queue dock** needed nothing: rows, per-row lift/remove/more, `Send all ↑` and `Clear all` all
+  render correctly, and the composer lift (`.composer-card` gets `--queue-lift`, so the perched mascot
+  sits flush on the dock's top border) works with the dock at two rows.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
+- `docs/ui-shots/approval-card.png`
