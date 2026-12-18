@@ -2080,3 +2080,30 @@ sets `.harness/evals.json` as a code chip like every other path in the shell.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed, 0 failed
 - shot: `docs/ui-shots/evals-builder.png`
+
+---
+
+## §78 Evals: results that arrive as a bare table under the page title
+
+Pressing `Run Benchmark Matrix` dropped a `<table class="table">` straight into `#evalOut`:
+no heading saying what it was, no count of what was measured, no time, and a Time column
+reading `182394ms` next to a Score column reading `96.0%` in the body font on the left axis.
+Pressing `Run Core Eval` produced the same shape, so after one of each the two tables stacked
+with nothing to tell them apart.
+
+Both now render through one `evalResultCard()`: a titled card (`Benchmark matrix`, `Core eval`)
+with a mono meta line — `5 models × 5 cases · 3:52 AM`, `3 of 4 cases passed · 3:51 AM` — and a
+table whose numeric columns are right-aligned on a tabular mono axis, headers on the same edge
+as their figures. Durations are spoken, not counted: `3m 2s`, `1m 35s`, `51s`, `<1s`. Scores get
+a 54px bar beside the percentage so a 96/74/23 spread reads as a spread instead of three strings
+starting with different digits. Errors no longer throw on `r.cases.map` — a response without
+`cases`/`targets` renders its message in a card.
+
+Screenshots use representative payloads (five models, four cases) rendered through the same
+functions the buttons call, since a real run needs live providers.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed, 0 failed
+- shots: `docs/ui-shots/bench-matrix.png`, `docs/ui-shots/core-eval.png`

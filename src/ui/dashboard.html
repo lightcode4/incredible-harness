@@ -4063,6 +4063,19 @@
   /* The eval builder was six unlabelled inputs in two flex rows: you had to read
      placeholders to learn what each box wanted, and the card stopped 124px short of
      the empty panel it sat above. */
+  .eval-res { padding: 0; overflow: hidden; margin-bottom: 14px; }
+  .eval-res-head { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 14px; border-bottom: 1px solid var(--border); background: var(--bg-elev); }
+  .eval-res-title { font-size: 12.5px; }
+  .eval-res-meta { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); margin-top: 2px; }
+  .eval-res .eval-table { border: none; border-radius: 0; }
+  .eval-table td, .eval-table th { padding: 8px 14px; }
+  .eval-table .num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 11.5px; }
+  .eval-table th.num { font-size: 10px; letter-spacing: .06em; }
+  .eval-score { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
+  .eval-bar { width: 54px; height: 4px; border-radius: 99px; background: var(--hover); overflow: hidden; }
+  .eval-bar i { display: block; height: 100%; background: var(--accent); }
+  .eval-pct { font-size: 11px; color: var(--text-2); min-width: 44px; text-align: right; }
   .ce-form { padding: 14px; margin-bottom: 12px; }
   .ce-row { display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: 10px; align-items: end; }
   .ce-row + .ce-row { margin-top: 10px; }
@@ -8660,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <span>Trigger</span>
               <select class="inp" id="autoType" title="Watch a folder for saves, or run on a timer"><option value="watch">Watch folder</option><option value="interval">Every N sec</option></select>
             </div>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
             <div class="field is-narrow">
               <span>Folder / secs</span>
               <input class="inp mono" id="autoTarget" value="src" title="Folder to watch, or the number of seconds for an interval job" />
@@ -8673,7 +8687,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
           </div>
           <p class="form-note">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
           <div class="grid" id="autoGrid"></div>
           <div class="sec-lbl">In-Chat Reminders</div>
           <div class="card" style="margin-bottom:12px">
@@ -21898,6 +21911,7 @@ function updateChatOnlyGuardrail() {
   const banner = document.getElementById("chatOnlyModelBanner");
   const nameEl = document.getElementById("chatOnlyModelName");
   if (!banner) return;
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
   const activeTab = typeof getActiveTab === "function" ? getActiveTab() : null;
   const mode = activeTab?.mode || state.workspaceMode || "code";
   const promptToolsOn = Boolean(document.getElementById("promptTools")?.checked);
@@ -21911,7 +21925,6 @@ function updateChatOnlyGuardrail() {
 window.updateChatOnlyGuardrail = updateChatOnlyGuardrail;
 
 window.enablePromptToolsFallback = () => {
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
   const chk = document.getElementById("promptTools");
   if (chk) chk.checked = true;
   updateChatOnlyGuardrail();
@@ -23257,13 +23270,65 @@ document.getElementById("launchSwarmBtn").onclick = async () => {
   }
 };
 
+/* A benchmark result used to be four bare table rows dropped under the page
+   title with no heading, no idea when it ran, and one cell reading 182394ms.
+   Numbers right-aligned on a tabular axis, durations spoken in minutes. */
+const fmtDur = ms => {
+  const s = Math.round((Number(ms) || 0) / 1000);
+  if (s < 1) return "<1s";
+  if (s < 60) return s + "s";
+  const mnt = Math.floor(s / 60), rest = s % 60;
+  return rest ? mnt + "m " + rest + "s" : mnt + "m";
+};
+const scoreBar = pct => '<span class="eval-score"><span class="eval-bar"><i style="width:' +
+  Math.max(0, Math.min(100, pct)) + '%"></i></span><span class="eval-pct">' + pct.toFixed(1) + '%</span></span>';
+const evalResultCard = (kind, meta, head, rows) =>
+  '<div class="card eval-res">' +
+    '<div class="eval-res-head">' +
+      '<div><strong class="eval-res-title">' + esc(kind) + '</strong>' +
+      '<div class="eval-res-meta">' + meta + '</div></div>' +
+    '</div>' +
+    '<table class="table eval-table"><thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody></table>' +
+  '</div>';
+const nowStamp = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+window.renderEvalResult = r => {
+  const passed = (r.cases || []).filter(c => c.passed).length;
+  const rows = (r.cases || []).map(c =>
+    '<tr><td><code>' + esc(c.id) + '</code></td>' +
+    '<td><span class="tag ' + (c.passed ? "green" : "red") + '">' + (c.passed ? "PASS" : "FAIL") + '</span></td>' +
+    '<td class="num">' + scoreBar((c.meanScore || 0) * 100) + '</td>' +
+    '<td class="num">' + fmtDur(c.avgDurationMs) + '</td></tr>').join("");
+  document.getElementById("evalOut").innerHTML = evalResultCard(
+    "Core eval",
+    passed + " of " + (r.cases || []).length + " cases passed · " + nowStamp(),
+    '<th>Case</th><th>Status</th><th class="num">Score</th><th class="num">Latency</th>',
+    rows
+  );
+};
+window.renderBenchResult = m => {
+  const rows = (m.targets || []).map(t => {
+    const rep = t.report || {};
+    return '<tr><td><strong>' + esc(t.label) + '</strong></td>' +
+      '<td class="num">' + (rep.passedCases ?? 0) + " / " + (rep.totalCases ?? 0) + '</td>' +
+      '<td class="num">' + scoreBar((rep.meanScore || 0) * 100) + '</td>' +
+      '<td class="num">' + fmtDur(rep.totalDurationMs) + '</td></tr>';
+  }).join("");
+  document.getElementById("evalOut").innerHTML = evalResultCard(
+    "Benchmark matrix",
+    (m.targets || []).length + " models × " + ((m.targets || [])[0]?.report?.totalCases ?? 0) + " cases · " + nowStamp(),
+    '<th>Model</th><th class="num">Passed</th><th class="num">Score</th><th class="num">Time</th>',
+    rows
+  );
+};
 document.getElementById("runEvalBtn").onclick = async () => {
   const r = await fetch("/api/eval", { method: "POST" }).then(x => x.json());
   document.getElementById("evalOut").innerHTML = '<table class="table"><thead><tr><th>Case</th><th>Status</th><th>Score</th><th>Latency</th></tr></thead><tbody>' + r.cases.map(c => '<tr><td><code>' + esc(c.id) + '</code></td><td><span class="tag ' + (c.passed ? "green" : "red") + '">' + (c.passed ? "PASS" : "FAIL") + '</span></td><td>' + Math.round(c.meanScore*100) + '%</td><td>' + Math.round(c.avgDurationMs) + 'ms</td></tr>').join("") + '</tbody></table>';
 };
 document.getElementById("runBenchBtn").onclick = async () => {
   const m = await fetch("/api/benchmark", { method: "POST" }).then(x => x.json());
-  document.getElementById("evalOut").innerHTML = '<table class="table"><thead><tr><th>Model</th><th>Pass</th><th>Score</th><th>Time</th></tr></thead><tbody>' + m.targets.map(t => '<tr><td><strong>' + esc(t.label) + '</strong></td><td>' + t.report.passedCases + '/' + t.report.totalCases + '</td><td>' + (t.report.meanScore*100).toFixed(1) + '%</td><td>' + t.report.totalDurationMs + 'ms</td></tr>').join("") + '</tbody></table>';
+  if (m && m.targets) return window.renderBenchResult(m);
+  document.getElementById("evalOut").innerHTML = '<div class="card">' + esc(m?.error || "Benchmark returned no targets") + '</div>';
 };
 // Shared empty-state markup. Kept to one shape so a thin view still looks composed.
 function emptyPanel(title, hint, glyph, extra) {
@@ -26978,6 +27043,8 @@ function renderTopbarPresence(onlineList) {
     '<span class="presence-av" style="background:' + esc(p.color || "#8b6c35") + '" title="' + esc(p.name + " · online") + '">' +
       (p.avatarUrl ? '<img src="' + esc(p.avatarUrl) + '" alt="' + esc(p.name) + '" />' : esc((p.name || "?")[0].toUpperCase())) +
     '</span>'
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   ).join("");
   if (stack) stack.innerHTML = avMarkup;
   if (heroAvs) heroAvs.innerHTML = avMarkup;
@@ -27008,6 +27075,11 @@ function renderTeamUi() {
   setTxt("tmTabCntGroups", teams.length);
   setTxt("tmTabCntFeed", messages.length);
   setTxt("tmTabCntTasks", tasks.length);
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
   // "0 open" used to be a line inside a KPI card; it belongs on the tab it counts.
   const tasksTabBtn = document.querySelector('#teamTabs button[data-ttab="tasks"]');
   if (tasksTabBtn) tasksTabBtn.title = openTasks + (openTasks === 1 ? " open task" : " open tasks") + " · " + tasks.length + " total";
@@ -27043,8 +27115,6 @@ function renderTeamUi() {
     memList.innerHTML = members.map(m => {
       const isMe = m.id === activeMemberId;
       const isOnline = onlineIds.has(m.id) || isMe;
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
       const memTeams = teams.filter(t => (t.memberIds || []).includes(m.id));
       const ghBadge = m.githubLogin
         ? '<a class="tm-gh-badge" href="' + esc(m.githubUrl || ("https://github.com/" + m.githubLogin)) + '" target="_blank" rel="noopener" title="View GitHub profile">' + GH_OCTOCAT_SVG + '@' + esc(m.githubLogin) + '</a>'
@@ -27075,11 +27145,6 @@ function renderTeamUi() {
         '</div>' +
       '</div>';
     }).join("");
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
   }
 
   // Teams & Shared Projects (clean card grid with overlapping avatars & premium empty state)
@@ -30880,6 +30945,7 @@ window.bbCheckTools = async () => {
   container.innerHTML = html;
 };
 
+
 window.bbRunTool = async (toolKey) => {
   const domain = document.getElementById("bbToolDomain")?.value?.trim();
   if (!domain) { alert("Enter a target domain first"); return; }
@@ -30945,7 +31011,6 @@ function bhRenderState(st) {
         '<div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="mono" style="color:var(--accent)">' + esc((it.method ? it.method + " " : "") + it.symbol) + '</span> <span style="color:var(--text-3)">' + esc(it.file + ":" + it.line) + '</span></div>' +
         '<span class="tag" style="font-size:9.5px;white-space:nowrap">' + esc(it.matchedClasses.slice(0, 2).join(", ")) + '</span>' +
       '</div>'
-
     ).join("") || '<div style="font-size:10.5px;color:var(--text-3)">No routes/parameters matched.</div>';
   }
 
