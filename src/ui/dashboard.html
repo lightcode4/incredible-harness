@@ -4007,6 +4007,24 @@
      most of each card. Stack them. */
   .usage-chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
   @media (max-width: 860px) { .usage-chart-grid { grid-template-columns: 1fr; } }
+  /* Mission Control is a launch form: goal first, then the three things that
+     shape a run side by side, then the workspace, then the two verbs. */
+  .mc-form { display: flex; flex-direction: column; gap: 10px; padding: 14px; margin-bottom: 14px; }
+  .mc-form .field > span { font-family: var(--mono); font-size: 9px; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); }
+  .mc-form .inp { padding: 6px 9px; font-size: 12px; }
+  .mc-actions { display: flex; gap: 7px; justify-content: flex-end; flex-wrap: wrap; padding-top: 2px; }
+  .mc-check {
+    display: inline-flex; align-items: center; gap: 6px; height: 27px; flex-shrink: 0;
+    font-size: 11.5px; color: var(--text-2); cursor: pointer; padding: 0 10px;
+    border: 1px solid var(--border); border-radius: 8px; background: var(--bg);
+  }
+  .mc-check input { accent-color: var(--accent); margin: 0; }
+  .mc-launch { display: flex; gap: 8px; margin-bottom: 16px; }
+  .mc-launch .inp { flex: 1 1 auto; min-width: 0; padding: 7px 10px; font-size: 12.5px; }
+  .mc-launch .btn { flex-shrink: 0; }
+  .swarm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 12.5px; }
+  .mc-empty { padding: 26px 20px; text-align: center; color: var(--text-3); font-size: 12.5px; line-height: 1.6; }
+  .mc-empty .body { max-width: 52ch; margin: 0 auto; }
   .pd-stats { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); letter-spacing: -0.005em; }
   .dpane-head {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -8402,10 +8420,15 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2.5h8.5A1.5 1.5 0 0 1 21 10v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z"/></svg>Workspaces</div><div id="mcKpiWorkspaces" class="kpi-num" style="color:var(--text)">1</div></div>
             </div>
 
-            <div class="card" style="padding:14px;margin-bottom:14px;display:flex;flex-direction:column;gap:10px">
-              <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <input class="inp" id="mcGoalInput" placeholder="Assign an asynchronous goal (e.g. Build REST endpoint + unit tests, or Audit UI layout)..." style="flex:1;min-width:260px" />
-                <select class="inp" id="mcRoleSelect" style="width:auto;min-width:175px;font-size:12px">
+            <div class="card mc-form">
+              <label class="field">
+                <span>Goal</span>
+                <input class="inp" id="mcGoalInput" placeholder="e.g. Build REST endpoint + unit tests, or audit the UI layout" />
+              </label>
+              <div class="form-row">
+                <div class="field">
+                  <span>Agent role</span>
+                  <select class="inp" id="mcRoleSelect">
                   <option value="architect">Architect &amp; Planner</option>
                   <option value="frontend">Frontend &amp; UI Engineer</option>
                   <option value="backend" selected>Backend &amp; API Engineer</option>
@@ -8414,28 +8437,34 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <option value="security">Defensive Security Auditor</option>
                   <option value="custom">General Autonomous Agent</option>
                 </select>
-              </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                <input class="inp mono" id="mcWorkspaceInput" placeholder="Workspace folder (defaults to current workspace)" style="flex:1;min-width:220px;font-size:11.5px;padding:6px 10px" />
-                <button type="button" class="btn" id="mcBrowseWsBtn" style="padding:5px 10px;font-size:11.5px">Browse Folder…</button>
-                <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-2);cursor:pointer" title="Create an isolated git worktree so parallel agents never conflict">
-                  <input type="checkbox" id="mcWorktreeChk" style="accent-color:var(--accent)" />
-                  <span>Git Worktree</span>
-                </label>
-              </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">
-                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                  <select class="inp" id="mcModelSelect" style="min-width:230px;max-width:340px;font-size:12px;padding:6px 9px"></select>
-                  <select class="inp" id="mcAutonomySelect" style="width:auto;font-size:12px;padding:6px 9px" title="Granular Autonomy Policy">
+                </div>
+                <div class="field">
+                  <span>Model</span>
+                  <select class="inp" id="mcModelSelect"></select>
+                </div>
+                <div class="field">
+                  <span>Autonomy</span>
+                  <select class="inp" id="mcAutonomySelect" title="Granular Autonomy Policy">
                     <option value="ask">Ask · Read-Only Safe</option>
                     <option value="smart" selected>Smart · AI Decides</option>
                     <option value="turbo">Turbo · Sandboxed Auto</option>
                   </select>
                 </div>
-                <div style="display:flex;gap:7px;flex-wrap:wrap">
-                  <button type="button" class="btn" id="mcSquadBtn" title="Launch Architect, Backend & QA agents simultaneously in parallel">Launch 3-Agent Squad</button>
-                  <button type="button" class="btn primary" id="mcLaunchBtn">+ Launch Async Agent</button>
-                </div>
+              </div>
+              <div class="form-row">
+                <label class="field">
+                  <span>Workspace</span>
+                  <input class="inp mono" id="mcWorkspaceInput" placeholder="Defaults to the current workspace" />
+                </label>
+                <button type="button" class="btn" id="mcBrowseWsBtn">Browse…</button>
+                <label class="mc-check" title="Create an isolated git worktree so parallel agents never conflict">
+                  <input type="checkbox" id="mcWorktreeChk" />
+                  <span>Git worktree</span>
+                </label>
+              </div>
+              <div class="mc-actions">
+                <button type="button" class="btn" id="mcSquadBtn" title="Launch Architect, Backend & QA agents simultaneously in parallel">Launch 3-Agent Squad</button>
+                <button type="button" class="btn primary" id="mcLaunchBtn">+ Launch Async Agent</button>
               </div>
             </div>
 
@@ -8453,17 +8482,17 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
           <!-- Sub-pane 3: Classic 3-Wave Swarm Board -->
           <div id="mcPane-swarm" style="display:none">
-            <div style="display:flex;gap:8px;margin-bottom:16px">
-              <input class="inp" id="swarmGoal" placeholder="Engineering goal for 2-wave parallel swarm..." style="flex:1" />
+            <div class="mc-launch">
+              <input class="inp" id="swarmGoal" placeholder="Engineering goal for a 2-wave parallel swarm…" />
               <button class="btn primary" id="launchSwarmBtn">Run Wave Swarm</button>
             </div>
             <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
-              <div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>Architect</strong><span class="tag" id="st-architect">idle</span></div><pre class="diff-box" id="out-architect">Wave 1 · Plan</pre></div>
-              <div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>Code Scout</strong><span class="tag" id="st-scout">idle</span></div><pre class="diff-box" id="out-scout">Wave 1 · Code search</pre></div>
-              <div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>Synthesizer</strong><span class="tag" id="st-reviewer">waiting</span></div><pre class="diff-box" id="out-reviewer">Wave 2 · Final report</pre></div>
+              <div class="card"><div class="swarm-head"><strong>Architect</strong><span class="tag" id="st-architect">idle</span></div><pre class="diff-box is-empty" id="out-architect">Wave 1 · Plan</pre></div>
+              <div class="card"><div class="swarm-head"><strong>Code Scout</strong><span class="tag" id="st-scout">idle</span></div><pre class="diff-box is-empty" id="out-scout">Wave 1 · Code search</pre></div>
+              <div class="card"><div class="swarm-head"><strong>Synthesizer</strong><span class="tag" id="st-reviewer">waiting</span></div><pre class="diff-box is-empty" id="out-reviewer">Wave 2 · Final report</pre></div>
             </div>
             <div class="sec-lbl">Shared Board</div>
-            <div id="swarmFeed" style="display:flex;flex-direction:column;gap:8px"></div>
+            <div id="swarmFeed" style="display:flex;flex-direction:column;gap:8px"><div class="card mc-empty" id="swarmFeedEmpty"><div class="body">Nothing posted yet. The architect opens with a plan, then each wave posts what it learned so the next one starts informed.</div></div></div>
           </div>
 
           </div>
@@ -21882,6 +21911,7 @@ function renderLocalModelCard(m, prefix, idx) {
 
   const metaBits = [
     m.family ? esc(m.family) : null,
+      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
     m.sizeBytes ? esc(fmtB(m.sizeBytes)) : null,
     esc(m.sourceLabel || m.source),
     stateChip,
@@ -21911,7 +21941,6 @@ function renderLocalModelCard(m, prefix, idx) {
   const verifyBtn = '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Run live function-calling probe on this model" onclick="verifyLocalModelTools(' + testPayload + ',this,' + jarg(statusId) + ')">Verify Tools</button>';
   const importOllamaBtn = isGguf && m.path
     ? '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Register this .gguf file into Ollama via ollama create" onclick="importGgufToOllama(' + jarg(m.path) + ',this,' + jarg(statusId) + ')">→ Ollama</button>'
-      '<div class="lm-health-sub">' + esc(h.base) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</div>' +
     : '';
   const revealBtn = m.path
     ? '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" title="Reveal file/folder in Finder" onclick="openLocalModelFolder(' + jarg(m.path) + ')">Reveal</button>'
@@ -22880,7 +22909,7 @@ function renderMcMissions() {
   }
 
   if (!mcMissionsCache.length) {
-    listEl.innerHTML = '<div class="card" style="padding:18px;text-align:center;color:var(--text-3);font-size:12.5px">No asynchronous missions yet. Enter a goal above and click <strong>+ Launch Async Agent</strong> or <strong>Launch 3-Agent Squad</strong> to run agents in parallel across one or more workspaces.</div>';
+    listEl.innerHTML = '<div class="card mc-empty"><div class="body">No asynchronous missions yet. Enter a goal above and click <strong>+ Launch Async Agent</strong> or <strong>Launch 3-Agent Squad</strong> to run agents in parallel across one or more workspaces.</div></div>';
     return;
   }
 
@@ -22942,7 +22971,7 @@ async function renderMcRolesGrid() {
           '<option value="smart"' + (r.autonomy === "smart" ? " selected" : "") + '>Smart</option>' +
           '<option value="turbo"' + (r.autonomy === "turbo" ? " selected" : "") + '>Turbo</option>' +
         '</select>' +
-        '<button type="button" class="btn primary" style="padding:4px 10px;font-size:11.5px" onclick="saveMcRole(' + jarg(r.role) + ',this)">Save</button>' +
+        '<button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="saveMcRole(' + jarg(r.role) + ',this)">Save</button>' +
       '</div>' +
     '</div>';
   }).join("");
@@ -23097,8 +23126,14 @@ document.getElementById("mcSquadBtn")?.addEventListener("click", async () => {
 
 document.getElementById("launchSwarmBtn").onclick = async () => {
   const goal = document.getElementById("swarmGoal").value.trim() || "Review workspace architecture";
-  document.getElementById("swarmFeed").innerHTML = "";
-  for (const id of ["architect", "scout", "reviewer"]) { document.getElementById("st-" + id).textContent = "queued"; document.getElementById("out-" + id).textContent = ""; }
+  const feed = document.getElementById("swarmFeed");
+  feed.innerHTML = '<div class="card mc-empty" id="swarmFeedEmpty"><div class="body">Nothing posted yet. The architect opens with a plan, then each wave posts what it learned so the next one starts informed.</div></div>';
+  for (const id of ["architect", "scout", "reviewer"]) {
+    document.getElementById("st-" + id).textContent = "queued";
+    const out = document.getElementById("out-" + id);
+    out.textContent = "";
+    out.classList.add("is-empty");
+  }
   const res = await fetch("/api/swarm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ goal, provider: document.getElementById("provider").value }) });
   const r = res.body.getReader(), dec = new TextDecoder(); let buf = "";
   while (true) {
@@ -23108,9 +23143,18 @@ document.getElementById("launchSwarmBtn").onclick = async () => {
       if (!p.startsWith("data: ")) continue;
       const ev = JSON.parse(p.slice(6));
       if (ev.type === "worker_start") document.getElementById("st-" + ev.workerId).textContent = "working";
-      else if (ev.type === "worker_delta") document.getElementById("out-" + ev.workerId).textContent += ev.text;
+      else if (ev.type === "worker_delta") {
+        const out = document.getElementById("out-" + ev.workerId);
+        out.classList.remove("is-empty");
+        out.textContent += ev.text;
+      }
       else if (ev.type === "worker_done") document.getElementById("st-" + ev.result.id).textContent = ev.result.durationMs + "ms";
-      else if (ev.type === "board_post") { const c = document.createElement("div"); c.className = "card"; c.innerHTML = '<strong>' + esc(ev.message.role) + '</strong><p style="font-size:12.5px;color:var(--text-2);white-space:pre-wrap;margin:6px 0 0">' + esc(ev.message.content) + '</p>'; document.getElementById("swarmFeed").appendChild(c); }
+      else if (ev.type === "board_post") {
+        document.getElementById("swarmFeedEmpty")?.remove();
+        const c = document.createElement("div"); c.className = "card";
+        c.innerHTML = '<strong>' + esc(ev.message.role) + '</strong><p style="font-size:12.5px;color:var(--text-2);white-space:pre-wrap;margin:6px 0 0">' + esc(ev.message.content) + '</p>';
+        document.getElementById("swarmFeed").appendChild(c);
+      }
     }
   }
 };
@@ -30901,6 +30945,7 @@ function pcRenderActivePlan() {
     return;
   }
 
+
   const anns = pcActivePlan.annotations || [];
   if (statusEl) {
     statusEl.textContent = pcActivePlan.status || "pending";
@@ -30944,7 +30989,6 @@ function pcRenderActivePlan() {
     const annChips = bAnns.map(a =>
       '<div class="pc-ann-chip" onclick="event.stopPropagation()">' +
         '<div style="display:flex;align-items:center;gap:6px;min-width:0">' +
-
           '<span class="pc-kind-pill ' + esc(a.kind) + '">' + esc(a.kind) + '</span>' +
           '<span style="overflow:hidden;text-overflow:ellipsis">' + esc(a.comment) + '</span>' +
         '</div>' +

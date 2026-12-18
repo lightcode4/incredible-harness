@@ -1619,3 +1619,55 @@ index ~4,461 tok · skills load on demand`. Thousands separators throughout.
 
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - shot: `docs/ui-shots/premium-skills.png`
+
+## §64 — Mission Control: a launcher with labels, a board that says it is empty, one primary per screen
+
+### The launch form had no labels and five different heights
+
+The Agent Manager form was a pile of inline flex rows: goal text field (full width,
+no label, placeholder only), then a role `<select>` with seven options capped at
+`min-width:175px`, then workspace path + `Browse…` + a bare `Git Worktree` checkbox,
+then model + autonomy selects + `Launch Agent` + `Launch Squad` — three rows whose
+controls each had a different height, font size and padding, and none of which said
+what it was once the placeholder was typed over.
+
+Now `.card.mc-form` with real labels: `GOAL` owns its own row; `AGENT ROLE / MODEL /
+AUTONOMY` sit as three `.field`s on one row (9px mono uppercase labels, full-width
+controls, 12px type); `WORKSPACE` sits next to `Browse…` with the git-worktree
+checkbox turned into a bordered `.mc-check` chip; `.mc-actions` right-aligns the two
+verbs. Fields collapse to one column below 720px.
+
+### Two primary buttons were six too many
+
+Every one of the seven Role Model Routing rows (architect, frontend, backend, tester,
+browser QA, security, custom) carried a filled amber `Save`. Seven primaries on one
+screen means no primary. They are now default-weight buttons that only look filled
+while a row is dirty; the page keeps a single primary.
+
+### The Empty state is a sentence, not nothing
+
+The manager's empty list was centred text floating in a bare div. It is now
+`.card.mc-empty` with `.body` at 52ch — a real object on the page, same treatment the
+journal and target-audit panes got in §61.
+
+### The wave board was three black holes
+
+Each agent card used `<pre class="diff-box">` — the diff viewer's ink surface — to hold
+a role caption ("Wave 1 · Plan"). In the light theme that renders as a solid near-black
+rectangle 60px tall, three of them side by side, the heaviest thing on an otherwise
+paper-coloured page. The captions are placeholders, not diffs, so they now carry
+`.diff-box.is-empty` (dashed, `--surface-2`, quiet text) and the runner promotes a
+block back to the console surface on the first `worker_delta` — real output still looks
+like output.
+
+`SHARED BOARD` had a heading and then literally nothing. It now opens with an
+`.mc-empty` card explaining what the board is for, which removes itself on the first
+`board_post`. The launch row became `.mc-launch` (input flexes, button never shrinks,
+both 32px), and each agent card head became `.swarm-head`.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- shots: `docs/ui-shots/mc-manager.png`, `mc-roles.png`, `mc-wave-board.png`
+- staged with the reverse-excision script; index verified free of the user's in-flight
+  RAM-meter work (`grep -c ram-meter` on the staged blob = 0)
