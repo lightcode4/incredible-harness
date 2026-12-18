@@ -3926,7 +3926,9 @@
     max-height: 240px; overflow: auto; white-space: pre-wrap; color: #efe3c9;
     box-shadow: inset 0 1px 0 rgba(223, 189, 105, .10);
   }
-  /* An empty diff is a sentence, not a 240px void. */
+  /* An empty diff is a sentence, not a 240px void. It also has to recede: filled
+     with --surface-2 it was a solid pale block, so the three swarm stages read as
+     three empty inputs waiting to be typed into. Outline only, faintest border. */
   .diff-box.is-empty {
     min-height: 0; padding: 14px 12px; color: var(--text-3);
     background: var(--surface-2); border-style: dashed; box-shadow: none;
@@ -4150,8 +4152,9 @@
   .mc-launch .inp { flex: 1 1 auto; min-width: 0; padding: 7px 10px; font-size: 12.5px; }
   .mc-launch .btn { flex-shrink: 0; }
   .swarm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 12.5px; }
-  .mc-empty { padding: 26px 20px; text-align: center; color: var(--text-3); font-size: 12.5px; line-height: 1.6; }
-  .mc-empty .body { max-width: 52ch; margin: 0 auto; }
+  /* Mission Control and the swarm feed used to carry their own centred "nothing
+     here" card while the rest of the app had `.empty-panel`. Both use the shared
+     panel now and this is the last caller gone. */
   .pd-stats { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); letter-spacing: -0.005em; }
   .dpane-head {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -8670,10 +8673,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           </div>
 
           <!-- Sub-pane 1: Async Multi-Agent & Multi-Workspace Manager -->
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
           <div id="mcPane-manager">
             <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px">
               <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h3l2.5-6 4 12 2.5-6h4"/></svg>Running</div><div id="mcKpiRunning" class="kpi-num" style="color:var(--green)">0</div></div>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 5v14M15 5v14"/></svg>Paused</div><div id="mcKpiPaused" class="kpi-num" style="color:var(--amber)">0</div></div>
               <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9 17.5 20 6.5"/></svg>Completed</div><div id="mcKpiDone" class="kpi-num" style="color:var(--accent)">0</div></div>
               <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2.5h8.5A1.5 1.5 0 0 1 21 10v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z"/></svg>Workspaces</div><div id="mcKpiWorkspaces" class="kpi-num" style="color:var(--text)">1</div></div>
@@ -8751,7 +8754,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div class="card"><div class="swarm-head"><strong>Synthesizer</strong><span class="tag" id="st-reviewer">waiting</span></div><pre class="diff-box is-empty" id="out-reviewer">Wave 2 · Final report</pre></div>
             </div>
             <div class="sec-lbl">Shared Board</div>
-            <div id="swarmFeed" style="display:flex;flex-direction:column;gap:8px"><div class="card mc-empty" id="swarmFeedEmpty"><div class="body">Nothing posted yet. The architect opens with a plan, then each wave posts what it learned so the next one starts informed.</div></div></div>
+            <div id="swarmFeed" style="display:flex;flex-direction:column;gap:8px"><div id="swarmFeedEmpty"><div class="empty-panel"><span class="ep-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><div class="ep-body"><div class="ep-title">Nothing posted yet</div><div class="ep-hint">The architect opens with a plan, then each wave posts what it learned so the next one starts informed.</div></div></div></div></div>
           </div>
 
           </div>
@@ -23264,7 +23267,9 @@ function renderMcMissions() {
   }
 
   if (!mcMissionsCache.length) {
-    listEl.innerHTML = '<div class="card mc-empty"><div class="body">No asynchronous missions yet. Enter a goal above and click <strong>+ Launch Async Agent</strong> or <strong>Launch 3-Agent Squad</strong> to run agents in parallel across one or more workspaces.</div></div>';
+    listEl.innerHTML = emptyPanel("No missions yet",
+      "Enter a goal above, then launch a single async agent or a 3-agent squad — each one runs in its own workspace and reports back here.",
+      EP_BOLT);
     return;
   }
 
@@ -23482,7 +23487,8 @@ document.getElementById("mcSquadBtn")?.addEventListener("click", async () => {
 document.getElementById("launchSwarmBtn").onclick = async () => {
   const goal = document.getElementById("swarmGoal").value.trim() || "Review workspace architecture";
   const feed = document.getElementById("swarmFeed");
-  feed.innerHTML = '<div class="card mc-empty" id="swarmFeedEmpty"><div class="body">Nothing posted yet. The architect opens with a plan, then each wave posts what it learned so the next one starts informed.</div></div>';
+  feed.innerHTML = '<div id="swarmFeedEmpty">' + emptyPanel("Nothing posted yet",
+    "The architect opens with a plan, then each wave posts what it learned so the next one starts informed.", EP_CHAT) + '</div>';
   for (const id of ["architect", "scout", "reviewer"]) {
     document.getElementById("st-" + id).textContent = "queued";
     const out = document.getElementById("out-" + id);
@@ -25982,14 +25988,14 @@ window.runSecDepsAudit = async () => {
             '<div class="lm-row">' +
               '<div><strong>' + esc(l.packageName) + '</strong> <span class="cap-badge ' + (l.risk === "high" ? "bad" : "warn") + '">' + esc(l.license) + '</span><div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(l.reason) + ' · ' + esc(l.source) + '</div></div>' +
             '</div>'
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
           ).join("")
         : '<div class="lm-row" style="color:var(--green);font-size:12px">✓ No risky copyleft or undeclared licenses flagged.</div>';
     }
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "Scan Dependencies"; }
   }
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
 };
 
 async function loadSecScope() {
@@ -27037,14 +27043,14 @@ document.getElementById("secBrowseGgufBtn")?.addEventListener("click", () => {
     title: "Select Local Offline Model (.gguf) for Security Review",
     onSelect: async chosenPath => {
       await fetch("/api/models/local-paths", {
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "add", path: chosenPath }),
       });
       await populateSecModelSelect(chosenPath);
     },
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
   });
 });
 
@@ -27069,17 +27075,17 @@ async function populateSecModelSelect(selectPath) {
       } else if (f.source === "ollama") {
         const val = JSON.stringify({ provider: "ollama", model: f.id, modelPath: "", promptTools: false });
         if (!seen.has(val)) {
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
           seen.add(val);
           opts.push({ v: val, label: "[Offline Ollama] " + f.id });
         }
       }
     }
     for (const s of localData.servers || []) {
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
       if (!s.online) continue;
       const pid = s.name.toLowerCase().includes("ollama") ? "ollama" : s.name.toLowerCase().includes("lm") ? "lmstudio" : s.name.toLowerCase().includes("vllm") ? "vllm" : "mlx";
       for (const m of (s.models || []).slice(0, 10)) {
@@ -30940,13 +30946,13 @@ window.cyberExportReport = () => {
     target: window.__lastCyberTarget || data.target?.input || data.target?.raw || "",
     result: data,
   };
+
   const safeHost = String(payload.target).replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 60) || "target";
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "cyber-labs-" + safeHost + "-" + new Date().toISOString().slice(0, 10) + ".json";
   document.body.appendChild(a);
-
   a.click();
   a.remove();
   URL.revokeObjectURL(a.href);

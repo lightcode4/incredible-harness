@@ -2458,3 +2458,25 @@ still resolves. Below ~1400 it overflows again and `.seg-more` brings the fade b
 
 - `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
 - `docs/ui-shots/glass-security-tabs-dark.png`
+
+## §93 Mission Control
+
+The densest view was already the calmest — the launcher, KPI row and role matrix all sit on glass.
+Three things were still speaking their own dialect.
+
+- **Mission Control and the swarm feed each had a private empty state.** A centred sentence in a
+  `card`, while every other view uses `emptyPanel()` with a glyph, a title and a hint. Both are the
+  shared panel now — `No missions yet` and `Nothing posted yet` — and `.mc-empty` has no callers left,
+  so the rule is gone rather than orphaned.
+- **The three swarm stages read as three empty inputs.** Each stage's placeholder is a
+  `.diff-box.is-empty`, which was filled with solid `--surface-2` and a `--border-strong` dash: inside
+  a glass card that is a solid pale block with a heavy outline, i.e. a field waiting to be typed in.
+  Outline only, `--border`, no fill — the stage label is now the only thing in the box, which is what
+  a stage that hasn't run yet should say.
+- **Role Model Routing** needed nothing: its seven rows are one `.pv-list` and inherit §90's 55%
+  panel, and the model/autonomy selects already read as the same control language as the launcher.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
+- `docs/ui-shots/glass-mission-empty.png`, `docs/ui-shots/glass-swarm-board.png`
