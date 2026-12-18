@@ -1278,3 +1278,30 @@ Rows now carry OpenAI, Anthropic and DeepSeek marks where they belong.
 - `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
 - `tests/run.ts` — 307 passed / 0 failed
 - shots: `docs/ui-shots/usage-empty.png`, `usage-by-model.png`
+
+## §52 — Section sweep, part 1: Library joins the KPI language, forms stop sprawling
+
+Walking the views one at a time after §51, three sections were visibly behind the
+rest.
+
+**Library.** Its four counters were the last plain `card` stat row in the app —
+Artifacts, Files, Indexed and Bytes kept now carry the same 13px glyph family as
+Usage and Security (box, document, magnifier, disk stack) with tabular numbers, so
+switching between Library, Usage and Security no longer changes the shape of a
+stat block.
+
+**Automations and Evals had form rows that spanned the window.** A five-column
+grid stretched across ~1000px turns every input into a 200px slot and reads like a
+spreadsheet; the create-job row is now capped at 900px and the eval builder's two
+rows at 880px, so they sit left-aligned at a readable measure like the rest of the
+app.
+
+**Five runtimes, one row.** Local Runtime Health was `minmax(210px,1fr)`, which
+fits four at this width and dropped FreeLLMAPI onto a line of its own. At 176px
+all five fit, so the strip reads as one status bar rather than a 4 + 1 wrap.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning, 12 notes
+- `tests/run.ts` — 307 passed / 0 failed
+- shots: `docs/ui-shots/library-kpi.png`, `runtime-row.png`
