@@ -5017,9 +5017,13 @@
     outline: none; cursor: pointer; transition: border-color .12s;
   }
   .tm-role-sel:hover { border-color: var(--border-strong); }
-  .tm-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+    /* A team card holds five short lines. Tracks that stretch to 1fr made a single
+     team a 1100px-wide card with a long empty right edge, and auto-fill's
+     half-width version looked accidental. Fixed-max tracks: 320–480px, which is
+     what the content is worth, and three teams still tile two-up. */
+  .tm-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 480px)); gap: 12px; }
   .tm-team-card {
-    background: linear-gradient(180deg, rgba(223, 189, 105, 0.03) 0%, var(--surface) 45%);
+    background: linear-gradient(180deg, rgba(223, 189, 105, 0.03) 0%, color-mix(in srgb, var(--surface) 58%, transparent) 45%);
     border: 1px solid var(--border);
     border-radius: 15px;
     padding: 15px 17px;
@@ -5029,23 +5033,35 @@
     transition: border-color .14s ease, box-shadow .14s ease;
   }
   .tm-team-card:hover { border-color: var(--border-strong); box-shadow: 0 6px 18px rgba(0,0,0,0.1); }
+  /* The feed shell carried its own solid paper + drop shadow, so on the glass
+     field it was the one view that still looked like a screenshot of another app.
+     Three bands (top bar, body, composer) were also each painting `--bg-elev`. */
   .tm-feed-shell {
-    background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+    background: color-mix(in srgb, var(--surface) 55%, transparent);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+    backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+    border: 1px solid var(--glass-edge, var(--border)); border-radius: 18px;
     overflow: hidden; display: flex; flex-direction: column;
-    box-shadow: 0 4px 18px rgba(0,0,0,0.08);
+    box-shadow: var(--glass-shadow);
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .tm-feed-shell { background: var(--surface); }
   }
   .tm-feed-top {
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    padding: 11px 15px; border-bottom: 1px solid var(--border); background: var(--bg-elev);
+    padding: 11px 15px; border-bottom: 1px solid var(--glass-edge, var(--border)); background: transparent;
   }
   .tm-feed-body {
     min-height: 290px; max-height: 420px; overflow-y: auto;
     padding: 14px 16px; display: flex; flex-direction: column; gap: 9px;
   }
   .tm-feed-foot {
-    display: flex; gap: 8px; padding: 11px 15px; border-top: 1px solid var(--border); background: var(--bg-elev);
+    display: flex; gap: 8px; padding: 11px 15px; border-top: 1px solid var(--glass-edge, var(--border)); background: transparent;
   }
-  .team-msg { display: flex; gap: 9px; align-items: flex-start; padding: 9px 11px; border-radius: 10px; background: var(--bg-elev); border: 1px solid var(--border); }
+  /* Feed messages were solid `--bg-elev` cards stacked on a glass panel — the
+     same paper-in-glass problem as the diff viewer. 58% keeps the message a
+     distinct block without turning the feed into a stack of sheets. */
+  .team-msg { display: flex; gap: 9px; align-items: flex-start; padding: 9px 11px; border-radius: 10px; background: color-mix(in srgb, var(--surface) 58%, transparent); border: 1px solid var(--glass-edge, var(--border)); }
   .team-msg.system { background: transparent; border-style: dashed; padding: 6px 10px; font-size: 11.5px; color: var(--text-3); }
   /* A handoff used to arrive as a full amber wash inside an amber border under
      an amber chip — three signals for one fact, and the message itself became the
@@ -8657,6 +8673,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <select class="inp" id="newTeamTaskAssignee" style="min-width:135px"></select>
                 <button class="btn primary" id="addTeamTaskBtn" type="button">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
                   <span>Add Task</span>
                 </button>
               </div>
@@ -8673,7 +8690,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         <div class="page"><div class="page-wrap">
           <div class="page-head">
             <div>
-            <p style="margin:8px 0 0;font-size:11.5px;color:var(--text-3)">Watch runs the command when a file in that folder is saved; Every N sec runs it on the clock.</p>
               <h1>Mission Control</h1>
               <p>Launch, monitor, pause, guide, and coordinate asynchronous AI agents working in parallel across separate tasks or workspaces.</p>
             </div>
@@ -25972,6 +25988,8 @@ window.runSecDepsAudit = async () => {
   try {
     const d = await fetch("/api/security/dependencies").then(r => r.json());
     if (meta) {
+    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
+    if (durationEl) durationEl.textContent = dur + "ms";
       meta.style.display = "flex";
       meta.innerHTML =
         '<span>Manifests: <strong>' + esc((d.manifestsScanned || []).join(", ") || "none") + '</strong></span>' +
@@ -25988,8 +26006,6 @@ window.runSecDepsAudit = async () => {
                   '<span class="tag ' + (a.severity === "high" ? "red" : "amber") + '" style="font-size:10px">' + esc(a.severity.toUpperCase()) + '</span>' +
                   '<strong>' + esc(a.packageName) + '</strong> <code style="font-size:11px">' + esc(a.version) + '</code>' +
                   '<span class="cap-badge info">' + esc(a.advisoryId) + ' · ' + esc(a.cwe) + '</span>' +
-    if (statusEl) statusEl.textContent = d.ok ? "Complete" : "Failed";
-    if (durationEl) durationEl.textContent = dur + "ms";
                 '</div>' +
                 '<div style="font-size:11.5px;color:var(--text-2);margin-top:2px">' + esc(a.title) + ' (' + esc(a.manifest) + ')</div>' +
               '</div>' +
@@ -27027,6 +27043,8 @@ document.getElementById("runSecAuditBtn")?.addEventListener("click", loadSecurit
 
 let secAccessMode = "readonly";
 
+  const onlineSub = document.getElementById("tmStatOnlineSub");
+  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
 function setSecAccessMode(mode) {
   secAccessMode = mode === "readwrite" ? "readwrite" : "readonly";
   document.querySelectorAll("#secAccessModeSeg button, #secScannersModeSeg button").forEach(b => {
@@ -27043,8 +27061,6 @@ function setSecAccessMode(mode) {
       ? "Read & Write Defensive Patch Mode active (auto-checkpointed with one-click Undo). Works 100% offline with your local downloaded .gguf/Ollama models."
       : "Describe the code, routes, or config you want reviewed. LightCode⁴ runs a read-only defensive security review (100% offline with local .gguf/Ollama models) — or switch to Read & Write to apply auto-checkpointed hardening patches.";
   }
-  const onlineSub = document.getElementById("tmStatOnlineSub");
-  if (onlineSub) onlineSub.textContent = onlineCount + " active now";
 }
 
 document.querySelectorAll("#secAccessModeSeg button, #secScannersModeSeg button").forEach(btn => {
@@ -27059,6 +27075,11 @@ document.getElementById("secBrowseGgufBtn")?.addEventListener("click", () => {
     title: "Select Local Offline Model (.gguf) for Security Review",
     onSelect: async chosenPath => {
       await fetch("/api/models/local-paths", {
+  setTxt("tmStatMembers", members.length);
+  setTxt("tmStatTeams", teams.length);
+  setTxt("tmStatFeed", messages.length);
+  setTxt("tmStatTasks", tasks.length);
+  setTxt("tmStatOpenSub", openTasks + " open");
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "add", path: chosenPath }),
@@ -27075,11 +27096,6 @@ async function populateSecModelSelect(selectPath) {
   const opts = [];
   const seen = new Set();
 
-  setTxt("tmStatMembers", members.length);
-  setTxt("tmStatTeams", teams.length);
-  setTxt("tmStatFeed", messages.length);
-  setTxt("tmStatTasks", tasks.length);
-  setTxt("tmStatOpenSub", openTasks + " open");
   // 1) Always fetch local downloaded .gguf & Ollama/LM Studio models directly so offline review works without visiting Models tab first!
   try {
     const localData = await fetch("/api/models").then(r => r.json());
@@ -30930,6 +30946,7 @@ window.envExec = async () => {
   envShow("Executing on " + id + "…");
   try {
     const d = await (await fetch("/api/cyber/env/exec", {
+
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, cmd: cmd.split(/\s+/)[0], args: cmd.split(/\s+/).slice(1) }),
     })).json();
@@ -30946,7 +30963,6 @@ window.cyberToggleSection = hdr => {
 };
 window.cyberCopy = (btn, text) => {
   navigator.clipboard.writeText(text).then(() => {
-
     const t = btn.textContent;
     btn.textContent = "Copied!";
     btn.classList.add("green");

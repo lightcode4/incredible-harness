@@ -2524,3 +2524,30 @@ reports `Reviewed 2 file(s) (+9/-2)` correctly against a real tree.
 
 - `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
 - `docs/ui-shots/git-review-populated.png`, `git-diff-legible.png`
+
+## §96 Team & People, the three tabs that were always empty
+
+People had been checked; Teams & Projects, Project Feed and Shared Tasks had only ever been seen with
+no data. All three carry real state on this workspace (one team with two members, two feed messages),
+so this pass looked at them filled.
+
+- **The feed shell was another app's screenshot.** `.tm-feed-shell` painted solid `--surface` with its
+  own `0 4px 18px` drop shadow, and its top bar, body and composer each painted `--bg-elev` on top —
+  four opaque bands stacked on a glass page. Glass shell (55% + 26px blur, `--glass-edge`,
+  `--glass-shadow`) with transparent bands and hairline rules; `@supports` fallback to `--surface`.
+- **Feed messages were solid `--bg-elev` cards** — sheets inside the panel. 58% + a `--glass-edge`
+  hairline; the handoff's amber left rule stays the only strong signal in the feed.
+- **A single team rendered at exactly half width.** `.tm-card-grid` used `repeat(auto-fill,
+  minmax(320px, 1fr))`, so the empty second track stayed reserved and the one real card stopped
+  mid-page. Stretching it to `1fr` was worse (a 1100px card holding five short lines), so the tracks
+  are capped: `minmax(320px, 480px)`. One team is 480px wide and looks deliberate; three still tile
+  two-up.
+- **`.tm-team-card` had a gradient into solid `--surface`**; it now lands on 58% glass at the same
+  angle, so the header glow still reads.
+- Shared Tasks needed nothing — it already uses the shared `emptyPanel()`, which is what a task list
+  with no tasks should look like.
+
+**Verification**
+
+- `ui-audit` — 11 views, 0 error / 0 warning / 12 notes
+- `docs/ui-shots/team-groups.png`, `team-feed.png`, `team-tasks.png`
