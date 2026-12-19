@@ -463,6 +463,30 @@
     .surfaces{grid-template-columns:1fr}
     .nav-cta{display:none}
   }
+  /* ============================================================
+     Download
+     ============================================================ */
+  .download{padding:104px 0 44px;border-top:1px solid var(--line);text-align:center}
+  .download .eyebrow{margin:0 auto}
+  .download h2{font-family:var(--serif);font-weight:400;font-size:clamp(30px,4.4vw,52px);line-height:1.08;letter-spacing:-.02em;margin:22px auto 0;max-width:18ch}
+  .download p.sub{color:var(--ink-2);max-width:54ch;margin:16px auto 0;font-size:16.5px}
+  .dl-primary{display:flex;align-items:center;justify-content:center;gap:16px;flex-wrap:wrap;margin:34px 0 8px}
+  .dl-hero-note{font-family:var(--mono);font-size:12.5px;letter-spacing:.02em;color:var(--gold)}
+  .dl-tabs{display:inline-flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:26px auto 0}
+  .dl-tab{font-family:var(--mono);font-size:12px;letter-spacing:.04em;padding:8px 15px;border-radius:99px;border:1px solid var(--line-2);background:color-mix(in srgb,var(--card) 55%,transparent);color:var(--ink-2);cursor:pointer;transition:background .25s var(--ease),color .25s var(--ease),border-color .25s var(--ease)}
+  .dl-tab:hover{color:var(--ink)}
+  .dl-tab.active{background:var(--ink);color:var(--paper);border-color:transparent}
+  .dl-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin:28px auto 0;max-width:880px;text-align:left}
+  .dl-item{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px 18px;border:1px solid var(--line);border-radius:15px;background:var(--card)}
+  .dl-item-main{display:flex;flex-direction:column;min-width:0}
+  .dl-item-name{font-weight:600;color:var(--ink);font-size:14.5px}
+  .dl-item-meta{font-family:var(--mono);font-size:11.5px;letter-spacing:.02em;color:var(--gold);margin-top:3px}
+  .dl-item .btn{padding:9px 16px;font-size:13px;flex-shrink:0}
+  .dl-note{color:var(--ink-3);max-width:62ch;margin:30px auto 0;font-size:13.5px;line-height:1.6}
+  .dl-note code{font-family:var(--mono);font-size:12.5px;background:color-mix(in srgb,var(--card) 70%,transparent);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+  .dl-source{font-family:var(--mono);font-size:12px;letter-spacing:.03em;color:var(--ink-3);margin:14px auto 0}
+  .dl-source a{color:var(--gold);text-decoration:none}
+  .dl-source a:hover{text-decoration:underline}
 </style>
 </head>
 <body>
@@ -488,7 +512,7 @@
       <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg>
       <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
     </button>
-    <a class="nav-cta" href="#close">Download</a>
+    <a class="nav-cta" href="#download">Download</a>
   </div>
 </header>
 
@@ -806,6 +830,30 @@
   </div>
 </section>
 
+<section class="download" id="download">
+  <div class="inner">
+    <span class="eyebrow"><span class="dot"></span><span id="relBadge">Download</span></span>
+    <h2>Download LightCode⁴</h2>
+    <p class="sub">Native installers with the engine bundled — no Node or Bun to install. <span id="relTag"></span></p>
+    <div class="dl-primary">
+      <a class="btn solid" id="dlHero" href="https://github.com/lightcode4/incredible-harness/releases" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+        <span id="dlHeroText">View all downloads</span>
+      </a>
+      <span class="dl-hero-note" id="dlHeroNote">Pick your platform below</span>
+    </div>
+    <div class="dl-tabs" id="dlTabs" role="tablist" aria-label="Filter downloads by platform">
+      <button class="dl-tab active" type="button" data-os="all">All platforms</button>
+      <button class="dl-tab" type="button" data-os="mac">macOS</button>
+      <button class="dl-tab" type="button" data-os="win">Windows</button>
+      <button class="dl-tab" type="button" data-os="linux">Linux</button>
+    </div>
+    <div class="dl-list" id="dlList"></div>
+    <p class="dl-note">Installed apps check GitHub Releases in the background and show an <strong>Update ready</strong> pill when a new version ships — no reinstall, no hunting for a link. Running from source? <code>harness update -y</code> does the same in the terminal.</p>
+    <p class="dl-source"><a href="https://github.com/lightcode4/incredible-harness" target="_blank" rel="noopener">Source</a> · <a href="https://github.com/lightcode4/incredible-harness/releases" target="_blank" rel="noopener">All releases</a> · MIT License</p>
+  </div>
+</section>
+
 <section class="close" id="close">
   <div class="inner">
     <h2>Your models.<br />Your files.<br /><em>One window.</em></h2>
@@ -822,6 +870,8 @@
       <a href="#night">Night mode</a>
       <a href="#overlays">Overlays</a>
       <a href="#specs">Specs</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/lightcode4/incredible-harness" target="_blank" rel="noopener">Source</a>
     </nav>
     <span>Built with LightCode⁴ · screens captured from the running app</span>
   </div>
@@ -849,6 +899,7 @@
   <div class="lb-foot">← → to move · Esc to close · click outside to dismiss</div>
 </div>
 
+<script src="release-pick.js"></script>
 <script>
 (function () {
   "use strict";
@@ -1043,6 +1094,89 @@
       history.replaceState(null, "", "#" + id);
     });
   });
+
+  /* ---------- downloads: live GitHub release, per-platform, OS-aware ---------- */
+  (function () {
+    var pick = window.LCReleasePick;
+    var listEl = $("#dlList");
+    if (!listEl || !pick) return;
+    var REPO = "lightcode4/incredible-harness";
+    var FALLBACK = "https://github.com/" + REPO + "/releases";
+    var OS_TAB = { darwin: "mac", win32: "win", linux: "linux" };
+    var assets = [];
+    var filter = "all";
+
+    function detectOS() {
+      var ua = navigator.userAgent.toLowerCase();
+      if (ua.indexOf("mac") > -1) return "darwin";
+      if (ua.indexOf("win") > -1) return "win32";
+      if (ua.indexOf("linux") > -1 && ua.indexOf("android") === -1) return "linux";
+      return "unknown";
+    }
+    function fmtMB(b) { return b ? Math.round(b / 1048576) + " MB" : ""; }
+    function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+    function classify(a) {
+      var p = pick.platformOf(a.name);
+      if (p === "unknown") return null;
+      var copy = pick.copyFor(a.name);
+      if (!copy) return null;
+      var arch = pick.archOf(a.name);
+      return { os: OS_TAB[p], label: copy.label, sub: copy.ext + (arch === "unknown" ? "" : " · " + arch) };
+    }
+    function render() {
+      var list = assets.filter(function (x) { return filter === "all" || x.meta.os === filter; });
+      if (!list.length) {
+        listEl.innerHTML = '<div class="dl-item"><div class="dl-item-main"><span class="dl-item-name">GitHub Releases</span><span class="dl-item-meta">Every installer, on GitHub</span></div><a class="btn" href="' + FALLBACK + '" target="_blank" rel="noopener">Open ↗</a></div>';
+        return;
+      }
+      listEl.innerHTML = list.map(function (x) {
+        return '<div class="dl-item"><div class="dl-item-main"><span class="dl-item-name">' + esc(x.meta.label) + '</span><span class="dl-item-meta">' + esc(x.meta.sub) + (x.size ? " · " + fmtMB(x.size) : "") + '</span></div><a class="btn solid" href="' + esc(x.url) + '">Download</a></div>';
+      }).join("");
+    }
+    $$("#dlTabs .dl-tab").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        filter = btn.getAttribute("data-os");
+        $$("#dlTabs .dl-tab").forEach(function (b) { b.classList.toggle("active", b === btn); });
+        render();
+      });
+    });
+    fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=20")
+      .then(function (r) { return r.json(); })
+      .then(function (rels) {
+        var rel = Array.isArray(rels)
+          ? rels.filter(function (r) { return r && !r.draft; })
+              .sort(function (a, b) { return new Date(b.published_at || b.created_at) - new Date(a.published_at || a.created_at); })[0]
+          : null;
+        if (!rel) throw new Error("no release");
+        var badge = $("#relBadge"), tag = $("#relTag");
+        if (badge) badge.textContent = rel.tag_name + (rel.prerelease ? " · Pre-release" : " · Latest release");
+        if (tag) tag.textContent = "Current build: " + rel.tag_name + ".";
+        assets = (rel.assets || []).map(function (a) {
+          return { name: a.name, size: a.size, url: a.browser_download_url, meta: classify(a) };
+        }).filter(function (x) { return x.meta; });
+        var os = detectOS();
+        var arch = /arm64|aarch64/.test(navigator.userAgent.toLowerCase()) ? "arm64" : "x64";
+        var chosen = os === "unknown" ? null : pick.pick((rel.assets || []).map(function (a) { return a.name; }), os, arch);
+        var match = null;
+        if (chosen) { for (var i = 0; i < assets.length; i++) { if (assets[i].name === chosen.name) { match = assets[i]; break; } } }
+        var hero = $("#dlHero"), heroText = $("#dlHeroText"), heroNote = $("#dlHeroNote");
+        if (match && hero) {
+          hero.href = match.url;
+          hero.removeAttribute("target");
+          if (heroText) heroText.textContent = "Download for " + match.meta.label;
+          if (heroNote) heroNote.textContent = rel.tag_name + " · " + match.meta.sub + (match.size ? " · " + fmtMB(match.size) : "");
+        } else if (hero) {
+          hero.href = rel.html_url || FALLBACK;
+          if (heroText) heroText.textContent = "Download " + rel.tag_name;
+        }
+        render();
+      })
+      .catch(function () {
+        var badge = $("#relBadge");
+        if (badge) badge.textContent = "Download";
+        render();
+      });
+  })();
 })();
 </script>
 </body>
