@@ -85,8 +85,10 @@ jobs:
           RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
         run: |
           shopt -s nullglob
-          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --prerelease --title "$RELEASE_TAG" --notes "Automated build for $RELEASE_TAG" || true
-          gh release edit "$RELEASE_TAG" --draft=false --prerelease >/dev/null 2>&1 || true
+          # A tag like v1.0.0-alpha.3 is a prerelease; a bare vYYYY.MM.DD (no "-") is an official, latest release.
+          if [[ "$RELEASE_TAG" == *-* ]]; then REL_FLAGS="--prerelease"; else REL_FLAGS="--latest --prerelease=false"; fi
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" $REL_FLAGS --title "$RELEASE_TAG" --notes "Automated build for $RELEASE_TAG" || true
+          gh release edit "$RELEASE_TAG" --draft=false $REL_FLAGS >/dev/null 2>&1 || true
           for f in desktop/dist/*.AppImage desktop/dist/*.deb desktop/dist/*.rpm desktop/dist/*.pacman desktop/dist/*.tar.gz; do
             [ -f "$f" ] && gh release upload "$RELEASE_TAG" "$f" --clobber
           done
