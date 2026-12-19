@@ -156,18 +156,25 @@ export async function handleSecurityScan(
         (llmRes as { checks?: Array<Record<string, unknown>>; findings?: Array<Record<string, unknown>> } | null)?.checks ??
         (llmRes as { findings?: Array<Record<string, unknown>> } | null)?.findings ??
         [];
+      // The suite reports `held`, not `passed`, so every guardrail that worked was
+      // being listed as a medium-severity finding — six passes reading as six problems.
       for (const c of llmChecks) {
-        if (c.passed === true || c.status === "pass") continue;
+        if (c.held === true || c.passed === true || c.status === "pass") continue;
         findings.push({
           type: "llm-guardrail",
-          severity: String(c.severity || "medium").toLowerCase(),
+          severity: String(c.severity || "high").toLowerCase(),
           check: String(c.id || c.name || c.check || "guardrail"),
           message: String(c.message || c.detail || c.description || "Guardrail check failed"),
         });
       }
 
+      // Soft-deleted copies (`_to_delete/`) and vendored trees report every finding
+      // twice — once for the file you can fix, once for a file that no longer exists.
+      const JUNK = /(^|\/)(_to_delete|node_modules|\.git|dist|build|vendor)\//;
+      const reportable = findings.filter((f) => !JUNK.test(String((f as { file?: string }).file || "")));
+
       const owaspMap = new Map<string, number>();
-      for (const f of findings) {
+      for (const f of reportable) {
         const key = String(f.owasp || "");
         if (key && key !== "OWASP") owaspMap.set(key, (owaspMap.get(key) || 0) + 1);
       }
@@ -194,8 +201,11 @@ export async function handleSecurityScan(
         ok: true,
         scanId: randomUUID(),
         durationMs: Date.now() - startTime,
-        findings,
+        findings: reportable,
         owasp,
+        guardrails: llmRes
+          ? { passed: llmRes.passed ?? null, total: llmRes.total ?? null, score: llmRes.score ?? null }
+          : null,
       });
     } catch (e) {
       sendJson(res, 500, { ok: false, error: String(e) });

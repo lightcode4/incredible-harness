@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { watch, type FSWatcher } from "node:fs";
+import { existsSync, watch, type FSWatcher } from "node:fs";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { SessionStore } from "./session.ts";
@@ -278,8 +278,21 @@ export class MacroStore {
       const started = Date.now();
       if (step.kind === "shell" && step.command) {
         const isWin = process.platform === "win32";
-        const shellCmd = isWin ? process.env.ComSpec || "cmd.exe" : "/bin/zsh";
-        const shellArgs = isWin ? ["/d", "/s", "/c", step.command!] : ["-lc", step.command!];
+        // /bin/zsh isn't present on many Linux hosts (CI runners included);
+        // prefer the user's shell or bash, falling back to POSIX sh so macros
+        // run anywhere. Only login-capable shells (bash/zsh) get `-l`.
+        const nixShell =
+          process.env.SHELL && existsSync(process.env.SHELL)
+            ? process.env.SHELL
+            : existsSync("/bin/bash")
+              ? "/bin/bash"
+              : "/bin/sh";
+        const shellCmd = isWin ? process.env.ComSpec || "cmd.exe" : nixShell;
+        const shellArgs = isWin
+          ? ["/d", "/s", "/c", step.command!]
+          : /\/(ba|z)sh$/.test(nixShell)
+            ? ["-lc", step.command!]
+            : ["-c", step.command!];
         const res = await new Promise<{ ok: boolean; out: string }>((resolve) => {
           execFile(
             shellCmd,
@@ -569,6 +582,28 @@ export async function exportPortableSessionBundle(input: {
     adrs,
     referencedFiles,
   };
+}
+
+/**
+ * CLI/file wrapper around {@link exportPortableSessionBundle}: builds the JSON
+ * bundle and writes it to disk. Defaults to `lightcode4-session-<id>.json` in
+ * the workspace; pass `outPath` to choose the destination.
+ */
+export async function writePortableSessionBundle(input: {
+  workspaceDir: string;
+  sessionId: string;
+  sessionStore: SessionStore;
+  changeJournal: ChangeJournalStore;
+  adrStore: AdrStore;
+  outPath?: string;
+}): Promise<{ path: string; messageCount: number; bundle: PortableSessionBundle }> {
+  const bundle = await exportPortableSessionBundle(input);
+  const safeId = input.sessionId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const outPath = input.outPath
+    ? path.resolve(input.outPath)
+    : path.resolve(input.workspaceDir, `lightcode4-session-${safeId}.json`);
+  await writeFile(outPath, JSON.stringify(bundle, null, 2), "utf8");
+  return { path: outPath, messageCount: bundle.messages.length, bundle };
 }
 
 export async function importPortableSessionBundle(

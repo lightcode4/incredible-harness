@@ -41,7 +41,8 @@ export interface VisionBridgeConfig {
 export type VisionBridgeConfigInput = Partial<VisionBridgeConfig>;
 
 const DEFAULT_BASE_URL = "https://api.deepseek.com/v1";
-const DEFAULT_MODEL = "deepseek-v4-flash-vision-exp";
+// V4.1-Flash reads images natively; the retired vision-exp name only forwards here.
+const DEFAULT_MODEL = "deepseek-flash";
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_TOKENS = 4096;
 const DEFAULT_MARKER = "[image transcription]";

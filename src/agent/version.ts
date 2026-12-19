@@ -5,7 +5,7 @@
 // bundler surface for one string. Instead tests/unit/version.ts asserts the two
 // agree, so a bump that forgets one fails the gate rather than shipping a
 // self-referential "you're up to date" forever.
-export const APP_VERSION = "1.0.0-alpha.11";
+export const APP_VERSION = "1.0.0-alpha.13";
 
 export const APP_NAME = "LightCode⁴";
 
@@ -89,7 +89,11 @@ function platformOf(name: string): AssetPlatform {
   const n = name.toLowerCase();
   if (/\.(dmg|pkg)$/.test(n) || /(^|[-_.])mac(os)?([-_.]|$)/.test(n)) return "darwin";
   if (/\.(exe|msi)$/.test(n) || /(^|[-_.])win(dows)?([-_.]|$)/.test(n)) return "win32";
-  if (/\.(deb|rpm|appimage)$/.test(n) || /linux/.test(n)) return "linux";
+  if (/\.(deb|rpm|appimage|pacman)$/.test(n)) return "linux";
+  // A tarball names its platform only through the arch token: `…-x64.tar.gz` is
+  // the Linux portable build, while `…-win-x64.zip` already matched above.
+  if (/\.(tar\.gz|tgz)$/.test(n) && /(x64|x86_64|amd64|linux)/.test(n)) return "linux";
+  if (/linux/.test(n)) return "linux";
   return "unknown";
 }
 
@@ -104,7 +108,7 @@ function archOf(name: string): ReleaseAsset["arch"] {
 function kindOf(name: string): ReleaseAsset["kind"] {
   const n = name.toLowerCase();
   if (/\.dmg$/.test(n)) return "app";
-  if (/\.(pkg|exe|msi|deb|rpm)$/.test(n)) return "installer";
+  if (/\.(pkg|exe|msi|deb|rpm|pacman)$/.test(n)) return "installer";
   if (/\.(zip|tar\.gz|tgz)$/.test(n)) return "archive";
   if (/(^|[/\\])(harness|lightcode4|lightcode)(\.exe)?$/.test(n) || /-(macos|linux|windows)-/.test(n)) return "binary";
   return "unknown";
@@ -119,7 +123,7 @@ export function classifyAsset(name: string, url = "", size = 0, digest?: string)
  * who clicks "update" should get the thing they can actually run:
  *   darwin  .dmg > .pkg
  *   win32   setup .exe > .msi > .zip
- *   linux   .AppImage > .deb > .rpm > .tar.gz
+ *   linux   .AppImage > .deb > .rpm > .pacman > .tar.gz > .zip
  * Arch matters when both arm64 and x64 builds exist; "universal" always fits.
  */
 export function pickAsset(
@@ -134,7 +138,7 @@ export function pickAsset(
       : platform === "win32"
         ? [/setup.*\.exe$/i, /\.msi$/i, /\.exe$/i, /\.zip$/i]
         : platform === "linux"
-          ? [/\.appimage$/i, /\.deb$/i, /\.rpm$/i, /\.tar\.gz$/i, /\.zip$/i]
+          ? [/\.appimage$/i, /\.deb$/i, /\.rpm$/i, /\.pacman$/i, /\.tar\.gz$/i, /\.zip$/i]
           : [];
   const candidates = assets.filter((a) => a.platform === platform);
   for (const pattern of preference) {

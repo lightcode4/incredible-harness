@@ -37,6 +37,7 @@ const CHROME_CANDIDATES = [
 
 const VIEWS = [
   { id: "chat", label: "Sessions / chat" },
+  { id: "library", label: "Library" },
   { id: "skills", label: "Skills & Connectors" },
   { id: "git", label: "Git" },
   { id: "team", label: "Team" },
@@ -65,6 +66,51 @@ async function seedWorkspace() {
     "utf8",
   );
   await writeFile(path.join(dir, "notes.txt"), "alpha\nbeta\n", "utf8");
+
+  /* A project with sessions under it, so the rail is audited on a shape that
+     actually has the nesting it claims to support rather than on an empty list. */
+  const harnessDir = path.join(dir, ".harness");
+  const sessDir = path.join(harnessDir, "sessions");
+  await mkdir(sessDir, { recursive: true });
+  const now = Date.now();
+  const projects = [
+    {
+      id: "proj_audit_core",
+      name: "incredible-harness-lightcode4-rail-audit",
+      description: "",
+      instructions: "",
+      referenceFiles: [],
+      sessionIds: ["audit-s1", "audit-s2", "audit-s3"],
+      createdAt: now - 3000,
+      updatedAt: now - 1000,
+    },
+    {
+      id: "proj_audit_other",
+      name: "KestremDM",
+      description: "",
+      instructions: "",
+      referenceFiles: [],
+      sessionIds: ["audit-s4"],
+      createdAt: now - 4000,
+      updatedAt: now - 2000,
+    },
+  ];
+  await writeFile(path.join(harnessDir, "projects.json"), JSON.stringify(projects, null, 2) + "\n", "utf8");
+  const meta = {};
+  const seedSession = async (id, title, projectId, age) => {
+    meta[id] = { title, projectId, mode: "code" };
+    const lines = [
+      { type: "meta", timestamp: now - age, sessionId: id, meta: { title, projectId, mode: "code" } },
+      { type: "message", timestamp: now - age, sessionId: id, message: { role: "user", content: title } },
+      { type: "message", timestamp: now - age, sessionId: id, message: { role: "assistant", content: "ok" } },
+    ];
+    await writeFile(path.join(sessDir, `${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n", "utf8");
+  };
+  await seedSession("audit-s1", "Stream timing repro", "proj_audit_core", 5000);
+  await seedSession("audit-s2", "Camera pipeline notes", "proj_audit_core", 4000);
+  await seedSession("audit-s3", "Internet Download Manager Differences and gaps", "proj_audit_core", 3000);
+  await seedSession("audit-s4", "How to use live features", "proj_audit_other", 2000);
+  await writeFile(path.join(sessDir, "_meta.json"), JSON.stringify(meta, null, 2) + "\n", "utf8");
   return dir;
 }
 
@@ -299,6 +345,386 @@ async function main() {
     if (tb.barHeight > 48) {
       record("tabbar", "warn", "TABBAR_TOO_TALL", `the tab bar is ${tb.barHeight}px; 44px is the ceiling`);
     }
+  }
+
+  /* Icon family: one rail, one weight. A stray 1.2px stroke or a 13px icon in a
+     15px row is invisible in review and obvious on screen, so the numbers are
+     read off computed styles rather than the source markup. */
+  if (!only || only === "icons") {
+    const icons = await page.evaluate(() => {
+      const read = (el) => {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return {
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          stroke: parseFloat(cs.strokeWidth),
+          cap: cs.strokeLinecap,
+          fill: cs.fill,
+        };
+      };
+      const nav = [...document.querySelectorAll(".sb-nav svg.ic")].map(read);
+      const rail = [
+        ...document.querySelectorAll("#projectsList .proj-row svg"),
+        ...document.querySelectorAll("#projectsList .proj-kid svg"),
+      ].map(read);
+      return {
+        navCount: nav.length,
+        navSizes: [...new Set(nav.map((i) => i.w + "x" + i.h))],
+        navStrokes: [...new Set(nav.map((i) => i.stroke))],
+        navCaps: [...new Set(nav.map((i) => i.cap))],
+        filled: [...document.querySelectorAll(".sb-nav svg.ic, #projectsList svg")]
+          .filter((el) => getComputedStyle(el).fill !== "none").length,
+        railCount: rail.length,
+        railStrokes: [...new Set(rail.map((i) => i.stroke))],
+        railSizesOver: rail.filter((i) => i.w > 15).length,
+      };
+    });
+    if (icons.navStrokes.length > 1) {
+      record("icons", "warn", "ICON_STROKE_MIXED", `sidebar icons use stroke widths ${icons.navStrokes.join(" / ")}`);
+    }
+    if (icons.navSizes.length > 1) {
+      record("icons", "warn", "ICON_SIZE_MIXED", `sidebar icons are sized ${icons.navSizes.join(" / ")}`);
+    }
+    if (icons.navCaps.length > 1) {
+      record("icons", "warn", "ICON_CAP_MIXED", `sidebar icons mix line caps ${icons.navCaps.join(" / ")}`);
+    }
+    if (icons.filled) {
+      record("icons", "warn", "ICON_FILLED", `${icons.filled} icon(s) are filled instead of outlined`);
+    }
+    if (icons.railStrokes.length > 1) {
+      record("icons", "warn", "RAIL_ICON_STROKE_MIXED", `project/session glyphs use strokes ${icons.railStrokes.join(" / ")}`);
+    }
+    if (icons.railSizesOver) {
+      record("icons", "warn", "RAIL_ICON_TOO_BIG", `${icons.railSizesOver} rail glyph(s) are wider than the 15px row grid`);
+    }
+    record("icons", "info", "ICON_FAMILY", `${icons.navCount} nav icon(s), ${icons.railCount} rail glyph(s), stroke ${icons.navStrokes.join("/") || "?"}`);
+  }
+
+  /* Projects rail: each project row carries its recent sessions on an indent,
+     and the indent is a claim — these sessions resolve paths against that
+     folder. Cheap to render, easy to drift: a truncated name with no tooltip, a
+     nested row as tall as its parent, an indent that means nothing. */
+  if (!only || only === "rail") {
+    const rail = await page.evaluate(() => {
+      const row = document.querySelector("#projectsList .proj-row");
+      const kids = [...document.querySelectorAll("#projectsList .proj-kid")];
+      const kid = kids[0] || null;
+      const rootRow = document.querySelector("#projectsList .proj-row.is-root");
+      const counted = [...document.querySelectorAll("#projectsList .proj-count")]
+        .map((el) => el.textContent.trim());
+      return {
+        projects: document.querySelectorAll("#projectsList .proj-row").length,
+        kidsRows: kids.length,
+        rowTitle: row ? (row.getAttribute("title") || "").trim() : null,
+        kidTitle: kid ? (kid.getAttribute("title") || "").trim() : null,
+        kidHeight: kid ? Math.round(kid.getBoundingClientRect().height) : 0,
+        kidFont: kid ? parseFloat(getComputedStyle(kid).fontSize) : 0,
+        rowHeight: row ? Math.round(row.getBoundingClientRect().height) : 0,
+        indent: kid
+          ? Math.round(
+              parseFloat(getComputedStyle(kid.parentElement).marginLeft) +
+                parseFloat(getComputedStyle(kid.parentElement).paddingLeft),
+            )
+          : 0,
+        hasRootRow: Boolean(rootRow),
+        activeProjTag: Boolean(document.querySelector("#projectsList .proj-row.is-root .proj-root-tag")),
+        emptyCounts: counted.filter((c) => c === "0").length,
+      };
+    });
+    if (rail.projects && rail.kidsRows) {
+      if (!rail.rowTitle) {
+        record("rail", "warn", "PROJ_ROW_NO_TOOLTIP", "project rows truncate without a title, so the full name is unreachable");
+      }
+      if (!rail.kidTitle) {
+        record("rail", "warn", "PROJ_KID_NO_TOOLTIP", "nested session rows truncate without a title");
+      }
+      if (rail.kidHeight > rail.rowHeight) {
+        record("rail", "warn", "PROJ_KID_TALLER", `nested rows are ${rail.kidHeight}px against a ${rail.rowHeight}px parent`);
+      }
+      if (rail.kidFont && rail.kidFont < 11) {
+        record("rail", "warn", "PROJ_KID_TOO_SMALL", `nested rows are ${rail.kidFont}px; 11px is the floor`);
+      }
+      if (rail.indent > 26) {
+        record("rail", "warn", "PROJ_INDENT_DEEP", `sessions sit ${rail.indent}px in; the rail reads as a tree after 26px`);
+      }
+      if (rail.hasRootRow && !rail.activeProjTag) {
+        record("rail", "warn", "PROJ_ROOT_UNMARKED", "a project is active but nothing marks it as the current root");
+      }
+      if (rail.emptyCounts) {
+        record("rail", "info", "PROJ_COUNT_NOISE", `${rail.emptyCounts} project(s) still print a "0" session count`);
+      }
+      record("rail", "info", "RAIL_SHAPE", `${rail.projects} project(s), ${rail.kidsRows} nested session row(s)`);
+    }
+  }
+
+  /* Library: an index has to behave like one — real rows, real counts, a single
+     hairline rhythm, and a filter that actually narrows. A panel showing "0"
+     everywhere, or a tab that leaks the other kind, fails here. */
+  if (!only || only === "library") {
+    /* Seed one artifact through the API so the write -> index path is exercised,
+       not just whatever the workspace happened to contain. */
+    const seededArt = await page.evaluate(async () => {
+      const r = await fetch("/api/artifacts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Audit artifact", kind: "markdown", content: "# audit\n", folder: "Audit", pinned: true }),
+      }).then((x) => x.json()).catch(() => null);
+      return r?.artifact?.id || null;
+    });
+    if (!seededArt) record("library", "warn", "LIBRARY_SEED_FAILED", "could not create an artifact through POST /api/artifacts");
+    await openView("library");
+    await page.waitForTimeout(1200);
+    const lib = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll("#libList .lib-row")];
+      const heights = rows.map((r) => Math.round(r.getBoundingClientRect().height));
+      const listEl = document.getElementById("libList");
+      return {
+        rows: rows.length,
+        kinds: [...new Set(rows.map((r) => r.dataset.libkind))],
+        groups: [...document.querySelectorAll("#libList .lib-group")].map((g) => g.textContent.trim()),
+        stats: ["libStatArtifacts", "libStatFiles", "libStatIndexed", "libStatBytes"].map((id) => (document.getElementById(id)?.textContent || "").trim()),
+        maxHeight: heights.length ? Math.max(...heights) : 0,
+        truncatedNoTitle: rows.filter((r) => {
+          const t = r.querySelector(".lib-title");
+          return t && t.scrollWidth > t.clientWidth + 2 && !r.getAttribute("title");
+        }).length,
+        overflowX: listEl ? listEl.scrollWidth - listEl.clientWidth : 0,
+      };
+    });
+    if (!lib.rows) record("library", "error", "LIBRARY_EMPTY", "the index rendered no rows against a seeded workspace");
+    if (seededArt) {
+      const artRow = await page.evaluate(() => {
+        const row = [...document.querySelectorAll("#libList .lib-row")].find((r) => r.querySelector(".lib-title")?.textContent === "Audit artifact");
+        if (!row) return null;
+        const group = row.closest(".pv-list")?.querySelectorAll(".lib-group") ?? [];
+        return { kind: row.dataset.libkind, grouped: [...group].some((g) => g.textContent.trim() === "Audit") };
+      });
+      if (!artRow) record("library", "error", "LIBRARY_ARTIFACT_MISSING", "an artifact created moments earlier does not appear in the index");
+      else {
+        if (artRow.kind !== "artifact") record("library", "warn", "LIBRARY_ARTIFACT_KIND", `the artifact row is tagged "${artRow.kind}"`);
+        if (!artRow.grouped) record("library", "warn", "LIBRARY_FOLDER_UNGROUPED", "the artifact is listed outside its folder group");
+      }
+    }
+    if (lib.stats.some((v) => !v || v === "—")) record("library", "warn", "LIBRARY_STAT_BLANK", `stat card blank: ${lib.stats.join(" / ")}`);
+    if (lib.truncatedNoTitle) record("library", "warn", "LIBRARY_TRUNC_NO_TOOLTIP", `${lib.truncatedNoTitle} truncated row(s) carry no title`);
+    if (lib.maxHeight > 48) record("library", "warn", "LIBRARY_ROWS_TALL", `rows reach ${lib.maxHeight}px; 48px is the ceiling for a list`);
+    if (lib.overflowX > 1) record("library", "warn", "LIBRARY_OVERFLOW_X", `the list scrolls ${lib.overflowX}px horizontally`);
+
+    await page.fill("#libSearch", "zzz-no-such-thing");
+    await page.waitForTimeout(400);
+    const filtered = await page.locator("#libList .lib-row").count();
+    if (filtered !== 0) record("library", "warn", "LIBRARY_FILTER_DEAD", `a nonsense query still shows ${filtered} row(s)`);
+    await page.fill("#libSearch", "");
+    await page.waitForTimeout(300);
+
+    await page.click('#libTabs [data-ltab="files"]');
+    await page.waitForTimeout(400);
+    const fileKinds = await page.evaluate(() => [...new Set([...document.querySelectorAll("#libList .lib-row")].map((r) => r.dataset.libkind))]);
+    if (fileKinds.includes("artifact")) record("library", "warn", "LIBRARY_TAB_LEAK", "the Files tab is still showing artifacts");
+    await page.click('#libTabs [data-ltab="all"]');
+    await page.waitForTimeout(300);
+
+    record("library", "info", "LIBRARY_SHAPE", `${lib.rows} row(s) across ${lib.groups.length} group(s); kinds: ${lib.kinds.join(", ") || "none"}`);
+
+    /* Chats: the old Rollup modal is gone and this tab owns its data. The failure
+       worth catching is a tab that looks switched but searches nothing. */
+    const modalGone = await page.evaluate(() => !document.getElementById("crossSearchBg"));
+    if (!modalGone) record("library", "warn", "LIBRARY_ROLLUP_MODAL_DUP", "the old cross-search modal is still in the DOM");
+
+    await page.click('#libTabs [data-ltab="chats"]');
+    await page.waitForTimeout(500);
+    const chrome = await page.evaluate(() => ({
+      statsHidden: document.getElementById("libStats")?.style.display === "none",
+      daysShown: getComputedStyle(document.getElementById("libDays")).display !== "none",
+      placeholder: document.getElementById("libSearch")?.placeholder || "",
+    }));
+    if (!chrome.daysShown) record("library", "warn", "LIBRARY_CHATS_NO_WINDOW", "the Chats tab hides the time window");
+    if (!chrome.statsHidden) record("library", "warn", "LIBRARY_CHATS_STATS", "the file/artifact counters stay up while searching chats");
+    if (!/chat/i.test(chrome.placeholder)) record("library", "warn", "LIBRARY_CHATS_PLACEHOLDER", `the field still says: ${chrome.placeholder}`);
+
+    // The seeded sessions all contain their own title in a user message.
+    await page.fill("#libSearch", "stream timing");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(1400);
+    const chats = await page.evaluate(() => ({
+      hits: [...document.querySelectorAll("#libList .lib-hit")].map((h) => h.dataset.session),
+      count: document.getElementById("libCount")?.textContent || "",
+    }));
+    if (chats.hits.length === 0) record("library", "error", "LIBRARY_CHATS_EMPTY", "searching a seeded session title returned no hits");
+    if (new Set(chats.hits).size !== chats.hits.length) record("library", "warn", "LIBRARY_CHATS_DUPES", "the same chat is listed more than once");
+    if (!/\d+ chats?/.test(chats.count)) record("library", "warn", "LIBRARY_CHATS_NO_COUNT", `hit count reads "${chats.count}"`);
+
+    await page.click('#libTabs [data-ltab="all"]');
+    await page.waitForTimeout(900);
+    const restored = await page.evaluate(() => ({
+      rows: document.querySelectorAll("#libList .lib-row").length,
+      statsShown: document.getElementById("libStats")?.style.display !== "none",
+      daysHidden: getComputedStyle(document.getElementById("libDays")).display === "none",
+    }));
+    if (!restored.rows) record("library", "warn", "LIBRARY_TAB_RESTORE", "returning to All did not restore the index");
+    if (!restored.statsShown || !restored.daysHidden) record("library", "warn", "LIBRARY_CHROME_STUCK", "the Chats chrome did not revert");
+
+    record("library", "info", "LIBRARY_CHATS", `${chats.hits.length} chat hit(s) for a seeded title, ${chats.count}`);
+  }
+
+  /* Rails and empty states: a scroll container must not cut a row in half, and
+     a chart with nothing in it must say so instead of drawing bare axes. */
+  if (!only || only === "evals" || only === "usage" || only === "rail") {
+    currentView = "rail";
+    await openView("chat");
+    const rail = await page.evaluate(() => {
+      const box = document.getElementById("railScroll");
+      if (!box) return { missing: true };
+      const br = box.getBoundingClientRect();
+      const kids = [...box.querySelectorAll(".proj-kid")];
+      const cut = kids.filter((k) => {
+        const r = k.getBoundingClientRect();
+        const visible = Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top);
+        return r.bottom > br.bottom + 1 && visible > 0 && visible < r.height * 0.55;
+      }).length;
+      const overflow = box.scrollHeight > box.clientHeight + 2;
+      return { cut, overflow, faded: box.classList.contains("rail-fade") };
+    });
+    if (!rail.missing) {
+      if (rail.cut) record("rail", "warn", "RAIL_CLIP", `${rail.cut} project chat row(s) cut through by the rail's scroll edge`);
+      if (rail.faded && !rail.overflow) record("rail", "warn", "RAIL_FADE_STUCK", "the rail keeps its bottom fade with nothing left to scroll");
+    } else {
+      record("rail", "error", "RAIL_MISSING", "#railScroll is gone");
+    }
+    /* Search is a single magnifier in the header, like the reference client. The
+       full-width field appears only while searching and must span the rail. */
+    const searchClosed = await page.evaluate(() => {
+      const btn = document.getElementById("sbSearchBtn");
+      const row = document.getElementById("railSearchRow");
+      if (!btn || !row) return null;
+      return {
+        inHeader: !!btn.closest(".sb-head"),
+        expanded: btn.getAttribute("aria-expanded"),
+        rowShown: getComputedStyle(row).display !== "none",
+      };
+    });
+    if (!searchClosed) record("rail", "error", "RAIL_SEARCH_MISSING", "header search button or search row is gone");
+    else {
+      if (!searchClosed.inHeader) record("rail", "warn", "RAIL_SEARCH_POSITION", "the search control is not in the sidebar header");
+      if (searchClosed.rowShown) record("rail", "warn", "RAIL_SEARCH_ALWAYS_OPEN", "the search field is visible before it is asked for");
+      await page.click("#sbSearchBtn");
+      await page.waitForTimeout(300);
+      const opened = await page.evaluate(() => {
+        const row = document.getElementById("railSearchRow");
+        const bar = document.querySelector(".rail-search");
+        const inp = document.getElementById("sessionSearchInput");
+        const focused = document.activeElement === inp;
+        const br = bar?.getBoundingClientRect();
+        const pr = bar?.parentElement.getBoundingClientRect();
+        return {
+          shown: row ? getComputedStyle(row).display !== "none" : false,
+          expanded: document.getElementById("sbSearchBtn")?.getAttribute("aria-expanded"),
+          focused,
+          ratio: br && pr && pr.width ? br.width / pr.width : 0,
+          icon: !!bar?.querySelector(".rs-ic"),
+        };
+      });
+      if (!opened.shown) record("rail", "warn", "RAIL_SEARCH_NOT_OPENING", "clicking the magnifier did not reveal the field");
+      if (!opened.focused) record("rail", "warn", "RAIL_SEARCH_NOT_FOCUSED", "the field is revealed but not focused");
+      if (opened.ratio < 0.9) record("rail", "warn", "RAIL_SEARCH_NARROW", `open search fills only ${Math.round(opened.ratio * 100)}% of the rail`);
+      if (!opened.icon) record("rail", "warn", "RAIL_SEARCH_NO_ICON", "open search has no magnifier inside the field");
+      await page.keyboard.type("zzzznothing");
+      await page.waitForTimeout(500);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(500);
+      const after = await page.evaluate(() => ({
+        shown: document.getElementById("railSearchRow") ? getComputedStyle(document.getElementById("railSearchRow")).display !== "none" : true,
+        value: document.getElementById("sessionSearchInput")?.value,
+        rows: document.querySelectorAll("#savedChatsList [data-sid]").length,
+      }));
+      if (after.shown) record("rail", "warn", "RAIL_SEARCH_NO_ESCAPE", "Escape does not close the search field");
+      if (after.value) record("rail", "warn", "RAIL_SEARCH_STALE_QUERY", "closing search left the query in the field");
+      if (after.rows === 0) record("rail", "warn", "RAIL_SEARCH_STALE_FILTER", "the list is still filtered after search was closed");
+      record("rail", "info", "RAIL_SEARCH", `${Math.round(opened.ratio * 100)}% wide, header=${searchClosed.inHeader}, escape clears=${!after.shown && !after.value}`);
+    }
+
+    /* The duplicate second list is gone for good. */
+    const otherGone = await page.evaluate(() => ({
+      wrap: !!document.getElementById("allProjectsWrap"),
+      fn: typeof window.loadAllProjectsHistory,
+    }));
+    if (otherGone.wrap || otherGone.fn !== "undefined") record("rail", "warn", "RAIL_OTHER_FOLDERS_BACK", "the Other folders section reappeared");
+
+
+    currentView = "usage";
+    await openView("usage");
+    const charts = await page.evaluate(() => ({
+      empty: [...document.querySelectorAll("#usageDayChart .chart-empty, #usageWeekChart .chart-empty")].length,
+      zeroRuns: (document.getElementById("usageModelRows")?.innerText || "").includes("No runs recorded"),
+    }));
+    if (charts.zeroRuns && charts.empty < 2) record("usage", "warn", "USAGE_EMPTY_CHART", "charts draw axes with no data instead of an empty-state note");
+    record("usage", "info", "USAGE_CHARTS", `${charts.empty} empty-state note(s)`);
+
+    currentView = "evals";
+    await openView("evals");
+    const ceHint = await page.evaluate(() => ({
+      cases: document.querySelectorAll("#ceGrid .card").length,
+      hint: /No custom cases yet/.test(document.getElementById("ceGrid")?.textContent || ""),
+    }));
+    if (ceHint.cases === 0 && !ceHint.hint) record("evals", "warn", "EVAL_EMPTY_HINT", "the custom-eval list is blank with no hint about where cases live");
+  }
+
+  /* A long tab strip must scroll, not wrap: a second ragged line of tabs reads
+     as a layout bug, and a clipped last tab needs the edge fade to look scrollable. */
+  if (!only || only === "security") {
+    currentView = "security";
+    await openView("security");
+    const seg = await page.evaluate(() => {
+      const el = document.getElementById("secTabs");
+      if (!el) return null;
+      const tops = new Set([...el.querySelectorAll("button")].map((b) => Math.round(b.getBoundingClientRect().top)));
+      return {
+        wrap: getComputedStyle(el).flexWrap,
+        lines: tops.size,
+        more: el.classList.contains("seg-more"),
+        hidden: el.scrollWidth - el.clientWidth,
+      };
+    });
+    if (!seg) record("security", "error", "SEC_TABS_MISSING", "#secTabs is gone");
+    else {
+      if (seg.wrap !== "nowrap") record("security", "warn", "TAB_STRIP_WRAP", `#secTabs still wraps (${seg.wrap})`);
+      if (seg.lines > 1) record("security", "warn", "TAB_STRIP_MULTILINE", `${seg.lines} rows of tabs — the strip should scroll on one line`);
+      if (seg.hidden > 6 && !seg.more) record("security", "warn", "TAB_STRIP_NO_FADE", `${seg.hidden}px of tabs are clipped with no edge fade`);
+      record("security", "info", "SEC_TABS", `${seg.lines} row(s), ${Math.max(0, seg.hidden)}px off-screen, fade=${seg.more}`);
+    }
+
+    currentView = "usage";
+    await openView("usage");
+  }
+
+  /* Automations and Mission Control: blank panels must explain themselves, and a
+     zero KPI must not shout in a status colour. */
+  if (!only || only === "auto" || only === "swarm") {
+    currentView = "auto";
+    await openView("auto");
+    const auto = await page.evaluate(() => ({
+      grid: (document.getElementById("autoGrid")?.textContent || "").trim(),
+      runs: (document.getElementById("autoHistory")?.textContent || "").trim(),
+      remLabel: (document.getElementById("addRemBtn")?.textContent || "").trim(),
+    }));
+    if (!/automation|job/i.test(auto.grid)) record("auto", "warn", "AUTO_EMPTY_HINT", "the empty automations panel says nothing about how to add a job");
+    if (!/run/i.test(auto.runs)) record("auto", "warn", "AUTO_RUNS_HINT", "the Recent runs area is blank instead of saying what will appear there");
+    if (/\(s\)/.test(auto.remLabel)) record("auto", "warn", "AUTO_UNIT_IN_LABEL", "the reminder button hides its unit in the label");
+    record("auto", "info", "AUTO_EMPTY", `${auto.grid.slice(0, 40)}…`);
+
+    currentView = "swarm";
+    await openView("swarm");
+    const kpi = await page.evaluate(() => {
+      const ids = ["mcKpiRunning", "mcKpiPaused", "mcKpiDone"];
+      return ids.map((id) => {
+        const el = document.getElementById(id);
+        return el ? { id, n: el.textContent.trim(), muted: /text-3/.test(el.style.color) } : null;
+      }).filter(Boolean);
+    });
+    const loud = kpi.filter((k) => k.n === "0" && !k.muted).map((k) => k.id);
+    if (loud.length) record("swarm", "warn", "KPI_ZERO_LOUD", `${loud.join(", ")} show a coloured zero`);
+    record("swarm", "info", "KPI_ZEROS", kpi.map((k) => `${k.id}=${k.n}${k.muted ? "(quiet)" : ""}`).join(" "));
   }
 
   /* Updates: the panel must speak from the API, not from static markup. The

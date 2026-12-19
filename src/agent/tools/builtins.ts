@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import path from "node:path";
 import { computeUnifiedDiff } from "../checkpoint.ts";
 import { runPostEditDiagnostics } from "../diagnostics.ts";
+import { isUnattended, UnattendedGuardrailStore } from "../unattended-guardrail.ts";
 import {
   buildImageReadResult,
   extractOfficeDocument,
@@ -14,6 +15,7 @@ import {
   isOfficeDocumentPath,
 } from "./documents.ts";
 import { extractPdfPages } from "./pdf.ts";
+import { createComputerControlTool, createComputerScreenshotTool } from "./computer-use.ts";
 import { codeInterpreterTool } from "./code-interpreter.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
 
@@ -475,7 +477,20 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
     },
     required: ["command"],
   },
-  execute(args, ctx) {
+  async execute(args, ctx) {
+    // Unattended-turn guardrail: on cron/webhook/automation turns, refuse
+    // irreversible/outward actions (push to main, force-push, merge, release,
+    // destructive GitHub writes, rm -rf) unless the switch is off or the kind
+    // is allowlisted. Attended turns skip this entirely (zero disk cost).
+    if (isUnattended(ctx.trigger)) {
+      const verdict = await new UnattendedGuardrailStore(ctx.workspaceDir).evaluate({
+        trigger: ctx.trigger,
+        action: args.command,
+      });
+      if (!verdict.allowed) {
+        return { content: verdict.reason, isError: true };
+      }
+    }
     const timeout = Math.min(args.timeoutMs ?? 15_000, 60_000);
     const useSandbox =
       process.env.HARNESS_SANDBOX_COMMANDS === "1" && process.platform === "darwin";
@@ -615,5 +630,9 @@ export function createBuiltinTools(): ToolDefinition[] {
     grepTool as ToolDefinition,
     shellTool as ToolDefinition,
     codeInterpreterTool as ToolDefinition,
+    // Screen reach: look first, then act. Separate tools so a read-only capture
+    // is never blocked by the same policy as a click.
+    createComputerScreenshotTool() as ToolDefinition,
+    createComputerControlTool() as ToolDefinition,
   ];
 }

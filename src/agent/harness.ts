@@ -26,6 +26,7 @@ import { getTokenCalibrationStore, type TokenCalibrationStore } from "./token-ca
 import { modelSupportsVision } from "./providers/openai.ts";
 import { SessionStore } from "./session.ts";
 import { routeUserPrompt } from "./skill-router.ts";
+import { resolveRagIndex, type RagIndex, type RagRetrievalConfig } from "./rag.ts";
 import { loadSessionTasks } from "./tasks.ts";
 import { createBuiltinTools } from "./tools/builtins.ts";
 import { ToolRegistry } from "./tools/registry.ts";
@@ -51,6 +52,7 @@ import type {
   TokenUsage,
   ToolDefinition,
   ToolExecutionRecord,
+  TurnTrigger,
 } from "./types.ts";
 
 export interface AgentHarnessOptions {
@@ -86,6 +88,14 @@ export interface AgentHarnessOptions {
   enableSkillRouting?: boolean;
   /** Minimum score threshold for automatic skill routing (default: 2.4). */
   skillRoutingThreshold?: number;
+  /**
+   * Automatically retrieve relevant chunks from the embeddings RAG index
+   * before each user prompt and inject them into the system prompt. `true`
+   * uses defaults; pass a config to tune topK / minScore / model. Skipped
+   * silently when the index is empty or the embedder is unreachable.
+   * Default: off.
+   */
+  ragRetrieval?: boolean | RagRetrievalConfig;
   /** Execute multiple read-only tool calls in a single turn concurrently (default: true). */
   parallelTools?: boolean;
   /**
@@ -109,6 +119,12 @@ export interface AgentHarnessOptions {
   initialMessages?: Message[];
   /** Nesting depth for subagents (0 = root agent). */
   depth?: number;
+  /**
+   * How this run was triggered. Set to "cron"/"webhook"/"automation" for
+   * unattended runs so the unattended-turn guardrail gates irreversible actions.
+   * Absent (or "user") means attended. Subagents inherit the root run's value.
+   */
+  trigger?: TurnTrigger;
   /**
    * Native vision bridge: when the active model is text-only and a turn has image
    * attachments, transcribe them to text (via a configurable OpenAI-compatible
@@ -256,6 +272,30 @@ export function estimateUsageCostUsd(
  * Orchestrates the LLM <-> Tool execution loop with permissions, context compaction,
  * streaming events, lifecycle hooks, budget guards, and optional session persistence.
  */
+/**
+ * Run `fn` over `items` with at most `limit` in flight, preserving input order.
+ * Used for parallel tool calls so a burst of reads cannot exhaust file handles.
+ */
+export async function mapWithLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const width = Math.max(1, Math.min(Math.floor(limit) || 1, items.length));
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: width }, async () => {
+    while (true) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await fn(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 export class AgentHarness {
   readonly sessionId: string;
   readonly workspaceDir: string;
@@ -269,12 +309,16 @@ export class AgentHarness {
   readonly depth: number;
   /** Registry id of this agent when it was delegated (undefined for a root session). */
   readonly agentId?: string;
+  /** Turn provenance; drives the unattended-turn guardrail. */
+  readonly trigger?: TurnTrigger;
 
   private model?: string;
   private readonly systemPrompt: string;
   private readonly crashMemory?: CrashResilientMemory;
   private readonly enableSkillRouting?: boolean;
   private readonly skillRoutingThreshold?: number;
+  private readonly ragConfig?: RagRetrievalConfig;
+  private ragIndexCache?: RagIndex;
   private readonly hooks: AgentHooks;
   private readonly maxTurns: number;
   private readonly maxTokenBudget?: number;
@@ -305,6 +349,11 @@ export class AgentHarness {
     this.crashMemory = options.crashMemory;
     this.enableSkillRouting = options.enableSkillRouting;
     this.skillRoutingThreshold = options.skillRoutingThreshold;
+    this.ragConfig = options.ragRetrieval
+      ? options.ragRetrieval === true
+        ? {}
+        : options.ragRetrieval
+      : undefined;
     const baseSys = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
     this.systemPrompt = this.crashMemory
       ? `${baseSys}\n\n${CRASH_RESILIENT_SYSTEM_PROTOCOL}`
@@ -313,6 +362,7 @@ export class AgentHarness {
     this.tokenCalibration = getTokenCalibrationStore(this.workspaceDir);
     this.allowedDirs = (options.allowedDirs ?? []).map((d) => path.resolve(d));
     this.sessionId = options.sessionId ?? `sess_${randomUUID().slice(0, 8)}`;
+    this.trigger = options.trigger;
     this.permissions = options.permissions ?? PermissionPresets.allowAll();
     this.context = options.context ?? new ContextManager();
     this.sessionStore = options.sessionStore;
@@ -617,6 +667,36 @@ export class AgentHarness {
           declaredTools: route.loadedToolSchemas?.map((t) => t.id),
           candidateId: route.candidateRecorded?.id,
         });
+      }
+    }
+
+    // RAG auto-retrieval: embed the prompt, pull the closest chunks from the
+    // embeddings index, and inject them as an optional system section. Skipped
+    // silently when the index is empty or the embedder (LM Studio) is down, so
+    // it never slows down or breaks a run that has no knowledge base.
+    if (this.ragConfig) {
+      try {
+        if (!this.ragIndexCache) this.ragIndexCache = resolveRagIndex(this.ragConfig);
+        const index = this.ragIndexCache;
+        if ((await index.count()) > 0) {
+          const res = await index.search(prompt, this.ragConfig.topK ?? 4);
+          const minScore = this.ragConfig.minScore ?? 0.25;
+          const good = res.hits.filter((h) => h.score >= minScore);
+          if (good.length > 0) {
+            const body = good
+              .map((h, i) => `[${i + 1}]${h.source ? ` (${h.source})` : ""} ${h.text}`)
+              .join("\n\n");
+            systemSections.push({
+              id: "rag-context",
+              priority: 55,
+              optional: true,
+              text: `Relevant context retrieved from the knowledge base — use it if helpful and cite the source when you do:\n${body}`,
+            });
+            effectiveSystemPrompt = composeSystemPrompt();
+          }
+        }
+      } catch {
+        // Embedder unreachable or index unreadable: skip retrieval, never fail the run.
       }
     }
 
@@ -1014,6 +1094,7 @@ export class AgentHarness {
             sessionId: this.sessionId,
             agentId: this.agentId,
             depth: this.depth,
+            trigger: this.trigger,
             signal,
             emit: (ev) => {
               toolEmittedEvents.push(ev);
@@ -1055,7 +1136,10 @@ export class AgentHarness {
         for (const item of preparedCalls) {
           yield emitEvent({ type: "tool_start", turn: turns, call: item.call });
         }
-        batchRecords = await Promise.all(preparedCalls.map((item) => runOneTool(item)));
+        // Parallel, but bounded: a model that asks for twenty reads at once
+        // should not open twenty shells on a laptop. Order is preserved, so the
+        // results still line up with the calls the model made.
+        batchRecords = await mapWithLimit(preparedCalls, 6, (item) => runOneTool(item));
       } else {
         batchRecords = [];
         for (const item of preparedCalls) {

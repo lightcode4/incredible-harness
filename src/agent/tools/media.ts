@@ -768,7 +768,7 @@ function runBin(bin: string, args: string[], cwd: string): Promise<{ ok: boolean
   });
 }
 
-async function transcribeAudioFile(
+export async function transcribeAudioFile(
   audioPath: string,
   keys: { openaiKey?: string; groqKey?: string },
 ): Promise<string> {

@@ -239,6 +239,89 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
     }
   });
 
+  test("POST /api/memory/rules-md saves .harness/rules/<slug>.md and never clobbers without consent", async () => {
+    const srv = await startTestServer();
+    const ruleFile = path.join(srv.dir, ".harness", "rules", "coding-style.md");
+    try {
+      const first = await srv.call("POST", "/api/memory/rules-md", { name: "Coding Style.txt", content: "prefer small diffs" });
+      expect(first.status).toBe(200);
+      expect(first.json?.ok).toBe(true);
+      // Extension is stripped and the name is slugged, so "x.txt" cannot become "x.txt.md".
+      expect(first.json?.path).toBe(".harness/rules/coding-style.md");
+      expect(first.json?.replaced).toBe(false);
+      const written = await readFile(ruleFile, "utf8");
+      expect(written.trim()).toBe("prefer small diffs");
+      expect(written.endsWith("\n")).toBe(true);
+
+      // A second save of the same name is refused, and the existing rules survive.
+      const again = await srv.call("POST", "/api/memory/rules-md", { name: "coding-style", content: "other" });
+      expect(again.status).toBe(409);
+      expect(again.json?.code).toBe("EXISTS");
+      expect((await readFile(ruleFile, "utf8")).includes("prefer small diffs")).toBe(true);
+
+      const forced = await srv.call("POST", "/api/memory/rules-md", { name: "coding-style", content: "other", overwrite: true });
+      expect(forced.status).toBe(200);
+      expect(forced.json?.replaced).toBe(true);
+      expect((await readFile(ruleFile, "utf8")).trim()).toBe("other");
+
+      // Traversal in the name is slugged into a plain file inside the rules dir.
+      const sneaky = await srv.call("POST", "/api/memory/rules-md", { name: "../../escape", content: "nope" });
+      expect(sneaky.status).toBe(200);
+      expect(String(sneaky.json?.path).startsWith(".harness/rules/")).toBe(true);
+      const escaped = await readFile(path.join(srv.dir, "..", "escape.md"), "utf8").then(() => true).catch(() => false);
+      expect(escaped).toBe(false);
+
+      expect((await srv.call("POST", "/api/memory/rules-md", { name: "   ", content: "x" })).status).toBe(400);
+      expect((await srv.call("POST", "/api/memory/rules-md", { name: "fine", content: "  \n " })).status).toBe(400);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("GET /api/library lists artifacts and files as an index, never as content", async () => {
+    const srv = await startTestServer({ files: { "notes.md": "alpha\n", "src/app.ts": "export const a = 1;\n" } });
+    try {
+      await srv.call("POST", "/api/artifacts", {
+        title: "Landing hero",
+        kind: "html",
+        content: "<p>hi</p>",
+        folder: "Site",
+        pinned: true,
+      });
+      await srv.call("POST", "/api/artifacts", { title: "Draft", kind: "markdown", content: "x" });
+
+      const res = await srv.call("GET", "/api/library");
+      expect(res.status).toBe(200);
+      const body = res.json as {
+        artifacts: Array<{ title: string; bytes: number; folder: string; pinned: boolean; content?: string }>;
+        files: Array<{ path: string; size: number; mtime: number }>;
+        collections: Array<{ name: string; count: number }>;
+        knowledge: { fileCount: number; chunkCount: number };
+        totals: { artifacts: number; pinned: number; files: number; bytes: number };
+      };
+
+      const hero = body.artifacts.find((a) => a.title === "Landing hero");
+      expect(Boolean(hero)).toBe(true);
+      // An index ships metadata only; inlining artifact bodies would make it unusable at scale.
+      expect(hero?.content === undefined).toBe(true);
+      expect(hero?.bytes).toBe(Buffer.byteLength("<p>hi</p>", "utf8"));
+      expect(hero?.pinned).toBe(true);
+
+      const paths = body.files.map((f) => f.path);
+      expect(paths.includes("notes.md")).toBe(true);
+      expect(paths.includes(path.join("src", "app.ts"))).toBe(true);
+      expect(body.files.every((f) => typeof f.size === "number" && typeof f.mtime === "number")).toBe(true);
+
+      expect(body.collections.find((c) => c.name === "Site")?.count).toBe(1);
+      expect(body.collections.some((c) => c.name === "")).toBe(true);
+      expect(body.totals.artifacts).toBe(body.artifacts.length);
+      expect(body.totals.files).toBe(body.files.length);
+      expect(typeof body.knowledge.chunkCount).toBe("number");
+    } finally {
+      await srv.close();
+    }
+  });
+
   test("trace listing returns an array and rejects malformed trace ids", async () => {
     const srv = await startTestServer();
     try {

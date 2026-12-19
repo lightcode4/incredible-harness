@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { existsSync, readdirSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
@@ -18,6 +18,9 @@ import {
   LocalProviders,
   createMcpClient,
   type McpClient,
+  McpEventCenter,
+  McpSubscriptionManager,
+  createMcpSubscriptionTools,
   MemoryStore,
   MockProvider,
   OpenAIProvider,
@@ -27,6 +30,9 @@ import {
   SessionStore,
   SwarmCoordinator,
   ToolRegistry,
+  AdrStore,
+  ChangeJournalStore,
+  writePortableSessionBundle,
   buildEnrichedSystemPrompt,
   configRulesToPermissionRules,
   createBuiltinTools,
@@ -39,6 +45,13 @@ import {
   createPlanCanvasTools,
   createRepomixTools,
   createRichMediaTools,
+  createVoiceTools,
+  createDesignTools,
+  createOrganizeTools,
+  createUnattendedGuardrailTools,
+  createLmStudioTools,
+  createLmStudioCliTools,
+  createRagTools,
   createShowYourWorkTools,
   createSkillTools,
   createSkillRouterTools,
@@ -275,6 +288,7 @@ async function attachMcpServers(
   config: HarnessConfig,
 ): Promise<McpClient[]> {
   const clients: McpClient[] = [];
+  const eventCenter = new McpEventCenter();
   for (const srv of config.mcpServers ?? []) {
     if (srv.enabled === false) continue;
     try {
@@ -282,12 +296,18 @@ async function attachMcpServers(
       await client.connect();
       const mcpTools = await client.loadTools();
       tools.registerAll(mcpTools);
+      // Route this server's pushed notifications (resource updates, tool-list
+      // changes, logs) into the shared event center so they are observable.
+      eventCenter.register(srv.name, new McpSubscriptionManager(client));
       clients.push(client);
     } catch (err) {
       console.error(
         `[mcp] Failed to connect "${srv.name}": ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+  if (eventCenter.servers().length > 0) {
+    tools.registerAll(createMcpSubscriptionTools(eventCenter));
   }
   return clients;
 }
@@ -385,6 +405,7 @@ ${ansi.bold(ansi.cyan("my-harness"))} — Unified AI Agent, Local Models, Eval &
 
 Usage:
   harness init                       Create a starter harness.config.json in the workspace
+  cursor [list|set <id>|preview]     Choose or preview the on-screen agent cursor
   harness demo                       Run an offline end-to-end demo (no API key needed)
   harness models [flags]             Discover locally downloaded models & running local servers
   harness pull <preset|url>          Download a HuggingFace GGUF model to ~/models
@@ -629,6 +650,19 @@ async function runChat(flags: CliFlags): Promise<void> {
     .registerAll(createSkillTools())
     .registerAll(createClaudeAppTools())
     .registerAll(createRichMediaTools())
+    .registerAll(createVoiceTools())
+    .registerAll(createDesignTools())
+    .registerAll(createUnattendedGuardrailTools(flags.workspace))
+    .registerAll(createLmStudioTools())
+    .registerAll(createLmStudioCliTools())
+    .registerAll(createRagTools())
+    .registerAll(
+      createOrganizeTools({
+        sessionDir: path.join(flags.workspace, ".harness", "sessions"),
+        profilesPath: path.join(flags.workspace, ".harness", "profiles.json"),
+        shareWorkspaceDir: flags.workspace,
+      }),
+    )
     .registerAll(createRepomixTools())
     .registerAll(createFfmpegTools())
     .registerAll(createShowYourWorkTools())
@@ -1002,6 +1036,80 @@ async function runEval(suiteArg: string | undefined, flags: CliFlags): Promise<v
     }
   }
   if (report.passedCases < report.totalCases) process.exitCode = 1;
+}
+
+/**
+ * `lightcode4 cursor list` / `cursor set <theme>` / `cursor preview [theme]`.
+ * The theme lives in harness.config.json so the overlay and the UI agree on one
+ * value; preview flashes it over the desktop for a few seconds.
+ */
+async function runCursorCmd(
+  sub: string | undefined,
+  value: string | undefined,
+  flags: CliFlags,
+): Promise<void> {
+  const { listCursorThemes, resolveCursorTheme } = await import("./agent/cursor-themes.ts");
+  const { loadHarnessConfig, CONFIG_FILENAME } = await import("./agent/config.ts");
+  const { writeFile } = await import("node:fs/promises");
+
+  if (!sub || sub === "list") {
+    const { config } = await loadHarnessConfig(flags.workspace);
+    const active = (config.cursorOverlay?.theme ?? "glow-arrow").toLowerCase();
+    console.log("Cursor themes (root screen; `cursor set <id>` to choose):");
+    for (const t of listCursorThemes()) {
+      console.log(`  ${t.id === active ? "*" : " "} ${t.id.padEnd(14)} ${t.label} (${t.size}px)`);
+    }
+    return;
+  }
+
+  if (sub === "set") {
+    if (!value) {
+      console.error("Usage: lightcode4 cursor set <theme-id>");
+      process.exitCode = 1;
+      return;
+    }
+    const theme = resolveCursorTheme(value);
+    if (theme.id !== value.trim().toLowerCase()) {
+      console.error(`Unknown theme "${value}". Try: ${listCursorThemes().map((t) => t.id).join(", ")}`);
+      process.exitCode = 1;
+      return;
+    }
+    const target = path.join(path.resolve(flags.workspace), CONFIG_FILENAME);
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(await readFile(target, "utf8")) as Record<string, unknown>;
+    } catch {
+      parsed = {};
+    }
+    const overlay = { ...((parsed.cursorOverlay as Record<string, unknown>) ?? {}), theme: theme.id };
+    parsed.cursorOverlay = overlay;
+    await writeFile(target, JSON.stringify(parsed, null, 2) + "\n", "utf8");
+    console.log(`Cursor theme set to "${theme.id}" in ${target}`);
+    return;
+  }
+
+  if (sub === "preview") {
+    const { getCursorOverlay } = await import("./agent/cursor-overlay.ts");
+    const theme = value ?? (await loadHarnessConfig(flags.workspace)).config.cursorOverlay?.theme;
+    const overlay = getCursorOverlay({ theme, enabled: true });
+    const started = await overlay.ensure();
+    if (!started) {
+      console.error(overlay.state().reason ?? "Could not start the cursor overlay.");
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`Previewing "${overlay.getTheme().id}" for 4s — watch the pointer.`);
+    overlay.wake();
+    for (let i = 0; i < 4; i++) {
+      setTimeout(() => overlay.pulse(i % 2 === 0 ? "left" : "right"), 600 + i * 700);
+    }
+    await new Promise((r) => setTimeout(r, 4200));
+    overlay.stop();
+    return;
+  }
+
+  console.error(`Unknown cursor subcommand "${sub}". Use list | set <id> | preview [id].`);
+  process.exitCode = 1;
 }
 
 async function runBenchmark(suiteArg: string | undefined, flags: CliFlags): Promise<void> {
@@ -1568,6 +1676,28 @@ async function main(): Promise<void> {
     case "chat":
       await runChat(flags);
       break;
+    case "session": {
+      const sub = positional[0];
+      if (sub === "export") {
+        const sid = positional[1];
+        if (!sid) {
+          console.log("Usage: harness session export <sessionId> [outFile]");
+          break;
+        }
+        const res = await writePortableSessionBundle({
+          workspaceDir: flags.workspace,
+          sessionId: sid,
+          sessionStore: new SessionStore(path.join(flags.workspace, ".harness", "sessions")),
+          changeJournal: new ChangeJournalStore(flags.workspace),
+          adrStore: new AdrStore(flags.workspace),
+          outPath: positional[2] ? path.resolve(positional[2]) : undefined,
+        });
+        console.log(`${ansi.green("Exported")} ${res.messageCount} messages → ${res.path}`);
+      } else {
+        console.log("Usage: harness session export <sessionId> [outFile]");
+      }
+      break;
+    }
     case "ui": {
       const { config } = await loadHarnessConfig(flags.workspace);
       const srv = await startDashboardServer({
@@ -1709,6 +1839,10 @@ async function main(): Promise<void> {
       break;
     case "team-migrate":
       await runTeamMigrateCmd(flags);
+      break;
+    case "cursor":
+    case "cursor-theme":
+      await runCursorCmd(positional[0], positional[1], flags);
       break;
     case "benchmark":
       await runBenchmark(positional[0], flags);

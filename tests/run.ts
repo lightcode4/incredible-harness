@@ -1,8 +1,54 @@
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import type { LLMProvider, ProviderRequest } from "../src/agent/types.ts";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { McpStdioClient, McpHttpClient, createMcpClient } from "../src/agent/mcp.ts";
+import {
+  createVoiceTools,
+  resolveTtsBackend,
+  resolveSttBackend,
+  sanitizeTtsText,
+  estimateSpeechDurationSec,
+  buildOpenAiSpeechBody,
+  buildOsTtsCommand,
+  ttsOutputExt,
+} from "../src/agent/voice.ts";
+import {
+  createDesignTools,
+  renderSlideDeckHtml,
+  renderDesignHtml,
+  escapeHtml as escapeDesignHtml,
+} from "../src/agent/tools/design.ts";
+import {
+  createOrganizeTools,
+  ProfileStore,
+  applyChatTags,
+  filterSessionsByTag,
+  normalizeTag,
+  buildExploreIndex,
+} from "../src/agent/organize.ts";
+import {
+  McpEventBus,
+  McpSubscriptionManager,
+  McpEventCenter,
+  createMcpSubscriptionTools,
+  isMcpNotification,
+  type McpNotification,
+} from "../src/agent/mcp-events.ts";
+import {
+  classifyAction,
+  evaluateGuardrail,
+  isUnattended,
+  UnattendedGuardrailStore,
+  createUnattendedGuardrailTools,
+} from "../src/agent/unattended-guardrail.ts";
+import { writePortableSessionBundle } from "../src/agent/platform-wave2.ts";
+import { LmStudioClient, createLmStudioTools } from "../src/agent/lmstudio.ts";
+import { LmStudioCli, createLmStudioCliTools } from "../src/agent/lmstudio-cli.ts";
+import { normalizeLmStudioNativeToV0 } from "../src/agent/local-inventory.ts";
+import { parseVmStat } from "../src/agent/system-memory.ts";
+import { createRagTools, RagStore, RagIndex, chunkText, cosineSimilarity, type Embedder } from "../src/agent/rag.ts";
 import { estimateTextTokens, trimTextToTokens, setTokenCalibrationFactor, getTokenCalibrationFactor } from "../src/agent/tokenizer.ts";
 import { TokenCalibrationStore } from "../src/agent/token-calibration.ts";
 import { fitPromptSections } from "../src/agent/prompt-budget.ts";
@@ -437,6 +483,9 @@ export async function runAllTests(filter?: string): Promise<number> {
               "const fs = require('node:fs');\n" +
               "console.log('sum', 2 + 3);\n" +
               "fs.writeFileSync('out.txt', 'hello');\n",
+            // Generous ceiling: a cold Node spawn on the CI Windows runner can
+            // exceed the 15s default. The assertions below still gate behavior.
+            timeoutMs: 45_000,
           },
           ctx,
         );
@@ -463,6 +512,884 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(res.isError).toBeTruthy();
         expect(/Unsupported language|Invalid arguments/.test(res.content)).toBe(true);
       });
+    });
+
+    test("voice backends resolve from keys and platform; TTS commands build per OS", () => {
+      // Provider wins when a key is present; otherwise the OS synthesizer is chosen.
+      expect(resolveTtsBackend({ openaiKey: "sk-x" })).toBe("openai");
+      expect(resolveTtsBackend({}, "darwin")).toBe("macos");
+      expect(resolveTtsBackend({}, "win32")).toBe("windows");
+      expect(resolveTtsBackend({}, "linux")).toBe("linux");
+      expect(resolveTtsBackend({}, "freebsd")).toBe("none");
+
+      expect(resolveSttBackend({ openaiKey: "k" })).toBe("openai");
+      expect(resolveSttBackend({ groqKey: "k" })).toBe("groq");
+      expect(resolveSttBackend({})).toBe("local");
+
+      expect(ttsOutputExt("openai")).toBe("mp3");
+      expect(ttsOutputExt("macos")).toBe("aiff");
+      expect(ttsOutputExt("linux")).toBe("wav");
+
+      expect(sanitizeTtsText("# Hi `code` **bold**\n```js\nx\n```")).not.toContain("```");
+      expect(estimateSpeechDurationSec("one two three four five", 175)).toBeGreaterThan(0);
+
+      const body = buildOpenAiSpeechBody("hello", { voice: "nova" });
+      expect(body.input).toBe("hello");
+      expect(body.voice).toBe("nova");
+      expect(body.model).toBe("tts-1");
+
+      const mac = buildOsTtsCommand("macos", { text: "hi", outPath: "/tmp/a.aiff", voice: "Samantha" });
+      expect(mac.bin).toBe("say");
+      expect(mac.argv).toContain("/tmp/a.aiff");
+      expect(mac.argv).toContain("hi");
+
+      const win = buildOsTtsCommand("windows", { text: "hi", outPath: "C:\\a.wav" });
+      expect(win.bin).toBe("powershell.exe");
+      expect(win.argv.join(" ")).toContain("SetOutputToWaveFile");
+
+      const lin = buildOsTtsCommand("linux", { text: "hi", outPath: "/tmp/a.wav" });
+      expect(lin.bin).toBe("espeak-ng");
+      expect(lin.argv).toContain("-w");
+    });
+
+    test("voice_status + text_to_speech degrade gracefully and synthesize when a backend exists", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const reg = new ToolRegistry().registerAll(createVoiceTools());
+        const ctx = { workspaceDir: dir, sessionId: "v1", depth: 0, emit: () => {} };
+
+        const status = await reg.execute("voice_status", {}, ctx);
+        expect(status.isError).toBeFalsy();
+        expect(status.content).toContain("TTS=");
+
+        const miss = await reg.execute("transcribe_speech", { path: "nope.wav" }, ctx);
+        expect(miss.isError).toBeTruthy();
+
+        // Synthesis either writes a non-empty file (macOS say / Windows SAPI) or,
+        // where no OS synthesizer is installed (bare Linux CI), fails cleanly — never throws.
+        const tts = await reg.execute("text_to_speech", { text: "Hello from the harness." }, ctx);
+        if (!tts.isError) {
+          expect((tts.metadata as any)?.bytes).toBeGreaterThan(0);
+          const rel = (tts.metadata as any)?.path as string;
+          const buf = await readFile(`${dir}/${rel}`);
+          expect(buf.byteLength).toBeGreaterThan(0);
+        } else {
+          expect(tts.content.toLowerCase()).toContain("speech");
+        }
+      });
+    });
+
+    test("design: slide deck + poster render self-contained HTML and escape content", async () => {
+      const deck = renderSlideDeckHtml({
+        title: "Launch Plan",
+        theme: "midnight",
+        slides: [
+          { title: "Goals", bullets: ["Ship v1", "<script>evil</script>"], notes: "say this" },
+          { title: "Timeline" },
+        ],
+      });
+      expect(deck).toContain("<title>Launch Plan</title>");
+      expect(deck).toContain("Ship v1");
+      expect(deck).toContain("ArrowRight"); // keyboard nav present
+      expect(deck).toContain("&lt;script&gt;evil"); // user content escaped
+      expect(deck).not.toContain("<script>evil</script>");
+
+      const design = renderDesignHtml({ headline: "Big Idea", subhead: "small", layout: "hero", accent: "#123456" });
+      expect(design).toContain("Big Idea");
+      expect(design).toContain("#123456");
+      expect(design).toContain("hero");
+
+      expect(escapeDesignHtml('a<b>&"')).toBe("a&lt;b&gt;&amp;&quot;");
+    });
+
+    test("design tools emit artifacts and report counts", async () => {
+      const reg = new ToolRegistry().registerAll(createDesignTools());
+      const events: any[] = [];
+      const ctx = { workspaceDir: "/tmp", sessionId: "d1", depth: 0, emit: (e: any) => events.push(e) };
+
+      const deck = await reg.execute(
+        "create_slide_deck",
+        { title: "Q1 Review", slides: [{ title: "A" }, { title: "B" }] },
+        ctx,
+      );
+      expect(deck.isError).toBeFalsy();
+      expect((deck.metadata as any)?.slideCount).toBe(3); // title slide + 2
+      expect(events.some((e) => e.type === "artifact_created" && e.artifact.kind === "html")).toBe(true);
+
+      const design = await reg.execute("create_design", { headline: "Hello", layout: "card" }, ctx);
+      expect(design.isError).toBeFalsy();
+      expect((design.metadata as any)?.layout).toBe("card");
+    });
+
+    test("organize: chat tags normalize/dedupe, cost codes, and filtering are pure", () => {
+      expect(normalizeTag("Hello World!")).toBe("hello-world");
+      const tagged = applyChatTags({}, { add: ["Foo Bar", "foo-bar", "Q1"], costCode: "ENG-1" });
+      expect(tagged.tags).toEqual(["foo-bar", "q1"]);
+      expect(tagged.costCode).toBe("ENG-1");
+      const untagged = applyChatTags(tagged, { remove: ["q1"], costCode: null });
+      expect(untagged.tags).toEqual(["foo-bar"]);
+      expect(untagged.costCode).toBe(undefined);
+
+      const ids = filterSessionsByTag(
+        { a: { tags: ["x"] }, b: { tags: ["y"], costCode: "C1" }, c: { tags: ["x", "y"] } },
+        { tag: "x" },
+      );
+      expect(ids.sort()).toEqual(["a", "c"]);
+      expect(filterSessionsByTag({ b: { tags: ["y"], costCode: "C1" } }, { costCode: "C1" })).toEqual(["b"]);
+    });
+
+    test("organize: ProfileStore has built-ins, protects them, and persists custom profiles", async () => {
+      const dir = await mkdtemp(`${tmpdir()}/lc4-prof-`);
+      const file = `${dir}/profiles.json`;
+      const store = new ProfileStore(file);
+      const all = await store.list();
+      expect(all.map((p) => p.id).sort()).toEqual(["architect", "concise", "default"]);
+      expect((await store.getActive()).id).toBe("default");
+
+      await store.setActive("concise");
+      await store.upsert({ id: "mine", name: "Mine", systemPrompt: "be terse" });
+      let threw = false;
+      try {
+        await store.upsert({ id: "default", name: "hijack" });
+      } catch {
+        threw = true;
+      }
+      expect(threw).toBe(true); // cannot modify built-in
+
+      // Persists across a fresh instance.
+      const store2 = new ProfileStore(file);
+      expect((await store2.getActive()).id).toBe("concise");
+      expect((await store2.list()).some((p) => p.id === "mine")).toBe(true);
+    });
+
+    test("organize: buildExploreIndex filters revoked/expired and searches", () => {
+      const now = 1_000_000;
+      const recs: any[] = [
+        { token: "a", kind: "artifact", title: "Launch deck", filename: "deck.html", mimeType: "text/html", sizeBytes: 10, createdAt: 3, views: 2 },
+        { token: "b", kind: "file", title: "Budget", filename: "b.csv", mimeType: "text/csv", sizeBytes: 5, createdAt: 9, views: 0 },
+        { token: "c", kind: "artifact", title: "Revoked", filename: "r.html", mimeType: "text/html", sizeBytes: 1, createdAt: 99, views: 0, revokedAt: 5 },
+        { token: "d", kind: "artifact", title: "Expired", filename: "e.html", mimeType: "text/html", sizeBytes: 1, createdAt: 99, views: 0, expiresAt: 10 },
+      ];
+      const all = buildExploreIndex(recs, { now });
+      expect(all.map((e) => e.token)).toEqual(["b", "a"]); // revoked+expired dropped, newest first
+      expect(buildExploreIndex(recs, { now, kind: "file" }).map((e) => e.token)).toEqual(["b"]);
+      expect(buildExploreIndex(recs, { now, query: "launch" }).map((e) => e.token)).toEqual(["a"]);
+    });
+
+    test("organize tools: tag a chat then list it, switch profile, explore empty", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const reg = new ToolRegistry().registerAll(
+          createOrganizeTools({
+            sessionDir: `${dir}/.harness/sessions`,
+            profilesPath: `${dir}/.harness/profiles.json`,
+            shareWorkspaceDir: dir,
+          }),
+        );
+        const ctx = { workspaceDir: dir, sessionId: "o1", depth: 0, emit: () => {} };
+
+        const tag = await reg.execute("tag_chat", { sessionId: "sess-7", add: ["Billing"], costCode: "ACME-9" }, ctx);
+        expect(tag.isError).toBeFalsy();
+        expect((tag.metadata as any)?.tags).toContain("billing");
+
+        const listed = await reg.execute("list_tagged_chats", { tag: "billing" }, ctx);
+        expect(listed.content).toContain("sess-7");
+
+        const sw = await reg.execute("set_profile", { id: "architect" }, ctx);
+        expect((sw.metadata as any)?.activeId).toBe("architect");
+
+        const explore = await reg.execute("explore_shared", {}, ctx);
+        expect(explore.isError).toBeFalsy();
+        expect(explore.content).toContain("no shared artifacts");
+      });
+    });
+
+    test("mcp-events: notification predicate + bus fan-out, wildcard, and error isolation", () => {
+      expect(isMcpNotification({ jsonrpc: "2.0", method: "notifications/message", params: {} })).toBe(true);
+      expect(isMcpNotification({ jsonrpc: "2.0", id: 1, method: "tools/call" })).toBe(false); // has id => response
+      expect(isMcpNotification({ jsonrpc: "2.0", id: 2, result: {} })).toBe(false);
+      expect(isMcpNotification(null)).toBe(false);
+
+      const bus = new McpEventBus();
+      const seen: string[] = [];
+      bus.on("notifications/resources/updated", () => seen.push("specific"));
+      bus.on("*", () => seen.push("wild"));
+      bus.on("notifications/resources/updated", () => {
+        throw new Error("bad subscriber");
+      });
+      const n: McpNotification = { jsonrpc: "2.0", method: "notifications/resources/updated", params: { uri: "file://x" } };
+      const invoked = bus.emit(n);
+      expect(invoked).toBe(2); // specific + wildcard counted; throwing one not counted but did not break others
+      expect(seen.sort()).toEqual(["specific", "wild"]);
+      expect(bus.lastSeen("notifications/resources/updated")?.params?.uri).toBe("file://x");
+    });
+
+    test("mcp-events: subscription manager tracks resources and bridges a client's feed", async () => {
+      const requests: Array<{ method: string; params: any }> = [];
+      let feed: ((n: McpNotification) => void) | undefined;
+      const fakeClient = {
+        request: async <T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> => {
+          requests.push({ method, params });
+          return {} as T;
+        },
+        onNotification: (h: (n: McpNotification) => void) => {
+          feed = h;
+        },
+      };
+      const mgr = new McpSubscriptionManager(fakeClient);
+      const updated: string[] = [];
+      mgr.onResourceUpdated((uri) => updated.push(uri));
+
+      await mgr.subscribeResource("file://doc.md");
+      expect(mgr.subscribedResources()).toEqual(["file://doc.md"]);
+      expect(requests[0]).toEqual({ method: "resources/subscribe", params: { uri: "file://doc.md" } });
+
+      // Server pushes an update through the bridged feed.
+      feed?.({ jsonrpc: "2.0", method: "notifications/resources/updated", params: { uri: "file://doc.md" } });
+      expect(updated).toEqual(["file://doc.md"]);
+
+      await mgr.unsubscribeResource("file://doc.md");
+      expect(mgr.subscribedResources()).toEqual([]);
+    });
+
+    test("mcp-events: event center aggregates and powers inspection/subscribe tools", async () => {
+      let clock = 1000;
+      const center = new McpEventCenter(100, () => clock);
+      const requests: Array<{ method: string; params: any }> = [];
+      let feed: ((n: McpNotification) => void) | undefined;
+      const fakeClient = {
+        request: async <T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> => {
+          requests.push({ method, params });
+          return {} as T;
+        },
+        onNotification: (h: (n: McpNotification) => void) => {
+          feed = h;
+        },
+      };
+      center.register("files", new McpSubscriptionManager(fakeClient));
+      expect(center.servers()).toEqual(["files"]);
+
+      clock = 2000;
+      feed?.({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+      expect(center.recent()[0]).toEqual({ server: "files", method: "notifications/tools/list_changed", params: undefined, at: 2000 });
+
+      const reg = new ToolRegistry().registerAll(createMcpSubscriptionTools(center));
+      const ctx = { workspaceDir: "/tmp", sessionId: "m1", depth: 0, emit: () => {} };
+
+      const sub = await reg.execute("mcp_subscribe", { server: "files", uri: "file://a" }, ctx);
+      expect(sub.isError).toBeFalsy();
+      expect(requests.some((r) => r.method === "resources/subscribe")).toBe(true);
+
+      const bad = await reg.execute("mcp_subscribe", { server: "nope", uri: "file://a" }, ctx);
+      expect(bad.isError).toBe(true); // unknown server rejected
+
+      const events = await reg.execute("mcp_events", {}, ctx);
+      expect((events.metadata as any)?.subscriptions.files).toContain("file://a");
+    });
+
+    test("guardrail: classifyAction flags irreversible/outward commands, spares safe ones", () => {
+      expect(classifyAction("git push --force origin feature").kind).toBe("force-push");
+      expect(classifyAction("git push origin main").kind).toBe("push-protected");
+      expect(classifyAction("gh pr merge 12 --squash").kind).toBe("merge");
+      expect(classifyAction("gh release create v1.2.3").kind).toBe("release");
+      expect(classifyAction("gh repo delete acme/thing --yes").kind).toBe("github-destructive");
+      expect(classifyAction("git push origin --delete old").kind).toBe("github-destructive");
+      expect(classifyAction("rm -rf build").kind).toBe("mass-delete");
+      // Safe: feature-branch push, read-only, ordinary edits
+      expect(classifyAction("git push origin my-feature").risky).toBe(false);
+      expect(classifyAction("git status && npm test").risky).toBe(false);
+    });
+
+    test("guardrail: pure policy holds risky actions only on unattended turns", () => {
+      const on = { enabled: true, allow: [] as string[] };
+      // Attended user turn: allowed even for a push to main
+      expect(evaluateGuardrail({ trigger: "user", action: "git push origin main" }, on).allowed).toBe(true);
+      // Cron turn: held
+      const held = evaluateGuardrail({ trigger: "cron", action: "git push origin main" }, on);
+      expect(held.allowed).toBe(false);
+      expect(held.held).toBe(true);
+      expect(held.kind).toBe("push-protected");
+      // Allowlisted kind on a cron turn: allowed
+      expect(evaluateGuardrail({ trigger: "cron", action: "gh release create v1" }, { enabled: true, allow: ["release"] }).allowed).toBe(true);
+      // Switch OFF: everything allowed
+      expect(evaluateGuardrail({ trigger: "webhook", action: "git push --force origin main" }, { enabled: false, allow: [] }).allowed).toBe(true);
+      expect(isUnattended("automation")).toBe(true);
+      expect(isUnattended("user")).toBe(false);
+      expect(isUnattended(undefined)).toBe(false);
+    });
+
+    test("guardrail: store switch persists, allowlist works, holds are audited", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const store = new UnattendedGuardrailStore(dir);
+        expect((await store.getPolicy()).enabled).toBe(true); // default ON
+
+        // A cron push to main is held and audited.
+        const d1 = await store.evaluate({ trigger: "cron", action: "git push origin main" });
+        expect(d1.allowed).toBe(false);
+        expect((await store.recentHolds()).length).toBe(1);
+
+        // Allowlist the kind → now allowed.
+        await store.allow("push-protected");
+        expect((await store.evaluate({ trigger: "cron", action: "git push origin main" })).allowed).toBe(true);
+
+        // Flip the switch off → persists across a fresh instance; everything allowed.
+        await store.setEnabled(false, { reason: "test" });
+        const fresh = new UnattendedGuardrailStore(dir);
+        expect((await fresh.getPolicy()).enabled).toBe(false);
+        expect((await fresh.evaluate({ trigger: "cron", action: "git push --force origin main" })).allowed).toBe(true);
+      });
+    });
+
+    test("guardrail tools: status/set/allow drive the switch; shell tool blocks held commands on cron turns", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const reg = new ToolRegistry()
+          .registerAll(createUnattendedGuardrailTools(dir))
+          .registerAll(createBuiltinTools());
+        const base = { workspaceDir: dir, sessionId: "g1", depth: 0, emit: () => {} };
+
+        // Cron shell turn: a push to main is refused before running.
+        const blocked = await reg.execute("shell", { command: "git push origin main" }, { ...base, trigger: "cron" });
+        expect(blocked.isError).toBe(true);
+        expect(blocked.content).toContain("unattended");
+
+        // A harmless cron command still runs.
+        const ok = await reg.execute("shell", { command: "echo hello" }, { ...base, trigger: "cron" });
+        expect(ok.isError).toBeFalsy();
+        expect(ok.content).toContain("hello");
+
+        // Turn the switch OFF via the tool, then the same push is allowed through the gate.
+        await reg.execute("guardrail_set", { enabled: false }, base);
+        const status = await reg.execute("guardrail_status", {}, base);
+        expect((status.metadata as any)?.enabled).toBe(false);
+      });
+    });
+
+    test("guardrail: AgentHarness propagates trigger so unattended runs are gated at the shell", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const provider = new MockProvider([
+          {
+            content: "Deploying",
+            toolCalls: [{ id: "t1", name: "shell", arguments: { command: "git push origin main" } }],
+          },
+          { content: "done" },
+        ]);
+        const harness = new AgentHarness({
+          provider,
+          workspaceDir: dir,
+          sessionId: "auto-1",
+          trigger: "automation",
+          permissions: PermissionPresets.allowAll(),
+        });
+        await harness.run("ship it");
+
+        // The push to main was held (never executed) and audited, proving the
+        // trigger reached the shell tool's ToolContext.
+        const holds = await new UnattendedGuardrailStore(dir).recentHolds();
+        expect(holds.length).toBe(1);
+        expect(holds[0]?.kind).toBe("push-protected");
+      });
+    });
+
+    test("session export: writePortableSessionBundle writes a valid JSON bundle to disk", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const sessions = new SessionStore(path.join(dir, ".harness", "sessions"));
+        await sessions.saveMessages("sx1", [
+          { role: "user", content: "hello" },
+          { role: "assistant", content: "hi there" },
+        ] as never[]);
+
+        const res = await writePortableSessionBundle({
+          workspaceDir: dir,
+          sessionId: "sx1",
+          sessionStore: sessions,
+          changeJournal: new ChangeJournalStore(dir),
+          adrStore: new AdrStore(dir),
+        });
+        expect(res.messageCount).toBe(2);
+        expect(res.path.endsWith("lightcode4-session-sx1.json")).toBe(true);
+
+        const parsed = JSON.parse(await readFile(res.path, "utf8"));
+        expect(parsed.format).toBe("lightcode4-session-bundle-v1");
+        expect(parsed.sessionId).toBe("sx1");
+        expect(parsed.messages.length).toBe(2);
+
+        // Custom output path is honored.
+        const res2 = await writePortableSessionBundle({
+          workspaceDir: dir,
+          sessionId: "sx1",
+          sessionStore: sessions,
+          changeJournal: new ChangeJournalStore(dir),
+          adrStore: new AdrStore(dir),
+          outPath: path.join(dir, "custom.json"),
+        });
+        expect(res2.path.endsWith("custom.json")).toBe(true);
+        expect((await stat(res2.path)).isFile()).toBe(true);
+      });
+    });
+
+    test("LM Studio: native v1 client lists/loads/unloads; tools render and fail cleanly when unreachable", async () => {
+      const calls: Array<{ method: string; url: string; body?: any }> = [];
+      const mockFetch = (async (input: any, init: any) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        const body = init?.body ? JSON.parse(init.body) : undefined;
+        calls.push({ method, url, body });
+        if (url.endsWith("/api/v1/models") && method === "GET") {
+          return new Response(
+            JSON.stringify({
+              models: [
+                {
+                  type: "llm",
+                  key: "openai/gpt-oss-20b",
+                  display_name: "GPT OSS 20B",
+                  format: "gguf",
+                  size_bytes: 123,
+                  max_context_length: 16384,
+                  quantization: { name: "Q4_K_M", bits_per_weight: 4 },
+                  loaded_instances: [{ id: "openai/gpt-oss-20b" }],
+                  capabilities: { vision: false, trained_for_tool_use: true },
+                },
+                { type: "embedding", key: "nomic/embed", format: "gguf", loaded_instances: [] },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/api/v1/models/load") && method === "POST") {
+          return new Response(
+            JSON.stringify({
+              type: "llm",
+              instance_id: body.model,
+              status: "loaded",
+              load_time_seconds: 1.5,
+              load_config: { context_length: body.context_length },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/api/v1/models/unload") && method === "POST") {
+          return new Response(JSON.stringify({ instance_id: body.instance_id }), { status: 200 });
+        }
+        return new Response("not found", { status: 404 });
+      }) as unknown as typeof fetch;
+
+      // A /v1 base URL is normalized down to the origin.
+      const client = new LmStudioClient({ baseUrl: "http://127.0.0.1:1234/v1", fetchImpl: mockFetch });
+      expect(client.base).toBe("http://127.0.0.1:1234");
+
+      const models = await client.listModels();
+      expect(models.length).toBe(2);
+      expect(models[0]?.key).toBe("openai/gpt-oss-20b");
+      expect(models[0]?.loaded).toBe(true);
+      expect(models[0]?.loadedInstanceIds[0]).toBe("openai/gpt-oss-20b");
+      expect(models[0]?.capabilities?.toolUse).toBe(true);
+      expect(models[1]?.loaded).toBe(false);
+
+      const loaded = await client.loadModel("openai/gpt-oss-20b", { contextLength: 16384, echoLoadConfig: true });
+      expect(loaded.instanceId).toBe("openai/gpt-oss-20b");
+      expect(loaded.status).toBe("loaded");
+      const loadCall = calls.find((c) => c.url.endsWith("/api/v1/models/load"));
+      expect(loadCall?.body.context_length).toBe(16384);
+      expect(loadCall?.body.echo_load_config).toBe(true);
+
+      const un = await client.unloadModel("openai/gpt-oss-20b");
+      expect(un.instanceId).toBe("openai/gpt-oss-20b");
+
+      // Tools go through the injected client.
+      const reg = new ToolRegistry().registerAll(createLmStudioTools({ client }));
+      const ctx = { workspaceDir: process.cwd(), sessionId: "lms", depth: 0, emit: () => {} } as never;
+
+      const listOut = await reg.execute("lmstudio_models", { loadedOnly: true }, ctx);
+      expect(listOut.content).toContain("openai/gpt-oss-20b");
+      // loadedOnly drops the unloaded embedding model (only the resident llm remains)
+      expect((listOut.metadata as any)?.models.length).toBe(1);
+      expect((listOut.metadata as any)?.models[0].key).toBe("openai/gpt-oss-20b");
+
+      const listAll = await reg.execute("lmstudio_models", {}, ctx);
+      expect((listAll.metadata as any)?.models.length).toBe(2);
+
+      const loadOut = await reg.execute("lmstudio_load", { model: "openai/gpt-oss-20b", contextLength: 8192 }, ctx);
+      expect(loadOut.content).toContain("Loaded");
+      expect(loadOut.isError).toBeFalsy();
+
+      // Unreachable server → clean isError, never a throw.
+      const downClient = new LmStudioClient({
+        baseUrl: "http://127.0.0.1:1234",
+        fetchImpl: (async () => {
+          throw new Error("ECONNREFUSED");
+        }) as unknown as typeof fetch,
+      });
+      const downReg = new ToolRegistry().registerAll(createLmStudioTools({ client: downClient }));
+      const downOut = await downReg.execute("lmstudio_models", {}, ctx);
+      expect(downOut.isError).toBe(true);
+      expect(downOut.content).toContain("Could not reach LM Studio");
+    });
+
+    test("LM Studio: download starts a job and status reports progress", async () => {
+      const seen: Array<{ method: string; url: string; body?: any }> = [];
+      const mockFetch = (async (input: any, init: any) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        const body = init?.body ? JSON.parse(init.body) : undefined;
+        seen.push({ method, url, body });
+        if (url.endsWith("/api/v1/models/download") && method === "POST") {
+          return new Response(
+            JSON.stringify({
+              job_id: "job_abc123",
+              status: "downloading",
+              total_size_bytes: 2_000_000_000,
+              started_at: "2026-12-16T00:00:00.000Z",
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/api/v1/models/download/status/") && method === "GET") {
+          return new Response(
+            JSON.stringify({
+              job_id: "job_abc123",
+              status: "completed",
+              total_size_bytes: 2_000_000_000,
+              downloaded_bytes: 2_000_000_000,
+              completed_at: "2026-12-16T00:10:00.000Z",
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response("not found", { status: 404 });
+      }) as unknown as typeof fetch;
+
+      const client = new LmStudioClient({ fetchImpl: mockFetch });
+      const job = await client.downloadModel("ibm/granite-4-micro");
+      expect(job.jobId).toBe("job_abc123");
+      expect(job.status).toBe("downloading");
+      expect(seen[0]?.body.model).toBe("ibm/granite-4-micro");
+
+      const status = await client.downloadStatus("job_abc123");
+      expect(status.status).toBe("completed");
+      expect(status.downloadedBytes).toBe(2_000_000_000);
+      // jobId is a PATH parameter, not a query string.
+      expect(seen.some((s) => s.url.endsWith("/api/v1/models/download/status/job_abc123"))).toBe(true);
+
+      const reg = new ToolRegistry().registerAll(createLmStudioTools({ client }));
+      const ctx = { workspaceDir: process.cwd(), sessionId: "lms-dl", depth: 0, emit: () => {} } as never;
+
+      const dl = await reg.execute("lmstudio_download", { model: "ibm/granite-4-micro" }, ctx);
+      expect(dl.isError).toBeFalsy();
+      expect(dl.content).toContain("job_abc123");
+      expect((dl.metadata as any)?.status).toBe("downloading");
+
+      const st = await reg.execute("lmstudio_download_status", { jobId: "job_abc123" }, ctx);
+      expect(st.content).toContain("completed");
+      expect(st.content).toContain("100.0%");
+    });
+
+    test("LM Studio CLI bridge: builds correct lms args, headless control, clean error when absent", async () => {
+      const calls: string[][] = [];
+      const runner = async (_bin: string, args: string[]) => {
+        calls.push(args);
+        if (args[0] === "version") return { code: 0, stdout: "0.0.47", stderr: "" };
+        if (args[0] === "server" && args[1] === "start") return { code: 0, stdout: "Server started", stderr: "" };
+        if (args[0] === "daemon") return { code: 0, stdout: '{"status":"running","pid":1}', stderr: "" };
+        return { code: 0, stdout: "ok", stderr: "" };
+      };
+      const cli = new LmStudioCli({ runner });
+      const reg = new ToolRegistry().registerAll(createLmStudioCliTools({ cli }));
+      const ctx = { workspaceDir: process.cwd(), sessionId: "lms-cli", depth: 0, emit: () => {} } as never;
+
+      // load passes the CLI-only knobs REST can't take.
+      const loadOut = await reg.execute(
+        "lmstudio_load_cli",
+        { model: "openai/gpt-oss-20b", gpu: "max", identifier: "mine", contextLength: 8192, ttl: 3600 },
+        ctx,
+      );
+      expect(loadOut.isError).toBeFalsy();
+      const loadArgs = calls.find((a) => a[0] === "load") as string[];
+      expect(loadArgs[1]).toBe("openai/gpt-oss-20b");
+      expect(loadArgs[loadArgs.indexOf("--gpu") + 1]).toBe("max");
+      expect(loadArgs.includes("--identifier")).toBe(true);
+      expect(loadArgs[loadArgs.indexOf("--ttl") + 1]).toBe("3600");
+      expect(loadArgs[loadArgs.indexOf("--context-length") + 1]).toBe("8192");
+
+      // unload --all (REST can't do this in one call).
+      const unloadOut = await reg.execute("lmstudio_unload_cli", { all: true }, ctx);
+      expect(unloadOut.isError).toBeFalsy();
+      expect((calls.find((a) => a[0] === "unload") as string[]).includes("--all")).toBe(true);
+
+      // server start with port/cors/bind.
+      const srvOut = await reg.execute(
+        "lmstudio_server",
+        { action: "start", port: 4567, cors: true, bind: "0.0.0.0" },
+        ctx,
+      );
+      expect(srvOut.isError).toBeFalsy();
+      const srvArgs = calls.find((a) => a[0] === "server" && a[1] === "start") as string[];
+      expect(srvArgs[srvArgs.indexOf("--port") + 1]).toBe("4567");
+      expect(srvArgs.includes("--cors")).toBe(true);
+      expect(srvArgs[srvArgs.indexOf("--bind") + 1]).toBe("0.0.0.0");
+
+      const dOut = await reg.execute("lmstudio_server", { action: "daemon-up" }, ctx);
+      expect(dOut.content).toContain("running");
+
+      // Absent binary (exit 127) → clean isError, never a throw.
+      const absent = new LmStudioCli({ runner: async () => ({ code: 127, stdout: "", stderr: "not found" }) });
+      const absentReg = new ToolRegistry().registerAll(createLmStudioCliTools({ cli: absent }));
+      const absentOut = await absentReg.execute("lmstudio_load_cli", { model: "x" }, ctx);
+      expect(absentOut.isError).toBe(true);
+      expect(absentOut.content).toContain("not available");
+    });
+
+    test("LM Studio native v1 inventory normalizes loaded state from loaded_instances", () => {
+      const rows = normalizeLmStudioNativeToV0([
+        {
+          key: "openai/gpt-oss-20b",
+          architecture: "gptoss",
+          max_context_length: 131072,
+          quantization: { name: "MXFP4" },
+          loaded_instances: [{ id: "inst-1" }],
+        },
+        {
+          key: "text-embedding-nomic-embed-text-v1.5",
+          quantization: { name: "Q4_K_M" },
+          loaded_instances: [],
+        },
+        { type: "llm" }, // no key → dropped
+      ]);
+      expect(rows.length).toBe(2);
+      expect(rows[0].id).toBe("openai/gpt-oss-20b");
+      expect(rows[0].state).toBe("loaded");
+      expect(rows[0].arch).toBe("gptoss");
+      expect(rows[0].max_context_length).toBe(131072);
+      expect(rows[0].quantization).toBe("MXFP4");
+      // Not loaded when loaded_instances is empty.
+      expect(rows[1].state).toBe("not-loaded");
+      expect(rows.filter((r) => r.state === "loaded").length).toBe(1);
+    });
+
+    test("LM Studio: embeddings return vectors ordered by index with dimensions", async () => {
+      const client = new LmStudioClient({
+        baseUrl: "http://127.0.0.1:1234",
+        fetchImpl: (async (url: string, init?: { method?: string; body?: string }) => {
+          if (url.endsWith("/v1/embeddings") && init?.method === "POST") {
+            const body = JSON.parse(String(init?.body ?? "{}"));
+            expect(body.model).toBe("nomic-embed");
+            return new Response(
+              JSON.stringify({
+                model: "nomic-embed",
+                // Deliberately out of order to prove sorting by index.
+                data: [
+                  { index: 1, embedding: [0.3, 0.4] },
+                  { index: 0, embedding: [0.1, 0.2] },
+                ],
+                usage: { prompt_tokens: 5, total_tokens: 5 },
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            );
+          }
+          return new Response("not found", { status: 404 });
+        }) as unknown as typeof fetch,
+      });
+      const reg = new ToolRegistry().registerAll(createLmStudioTools({ client }));
+      const ctx = { workspaceDir: process.cwd(), sessionId: "lms-embed", depth: 0, emit: () => {} } as never;
+      const out = await reg.execute("lmstudio_embed", { model: "nomic-embed", input: ["a", "b"] }, ctx);
+      expect(out.isError).toBeFalsy();
+      expect(out.content).toContain("2 input(s)");
+      expect(out.content).toContain("2-dim");
+      const vectors = (out.metadata as { vectors: number[][] }).vectors;
+      expect(vectors[0][0]).toBe(0.1); // index 0 first after sort
+      expect(vectors[1][0]).toBe(0.3);
+      expect((out.metadata as { dimensions: number }).dimensions).toBe(2);
+    });
+
+    test("RAG: chunking and cosine helpers behave", () => {
+      expect(cosineSimilarity([1, 0, 0], [1, 0, 0])).toBe(1);
+      expect(cosineSimilarity([1, 0, 0], [0, 1, 0])).toBe(0);
+      expect(cosineSimilarity([0, 0, 0], [1, 1, 1])).toBe(0); // zero vector guarded
+      const long = "word ".repeat(400).trim(); // ~2000 chars
+      const chunks = chunkText(long, 500, 100);
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(chunks.every((c) => c.length <= 500)).toBe(true);
+      expect(chunkText("", 500, 100).length).toBe(0);
+    });
+
+    test("RAG: add, search ranks by similarity, list/remove/clear round-trip", async () => {
+      // A tiny deterministic embedder over a 3-word vocabulary (counts occurrences).
+      const makeEmbedder = (id: string): Embedder => ({
+        id,
+        async embed(texts) {
+          const vocab = ["cat", "dog", "fish"];
+          return texts.map((t) => {
+            const low = t.toLowerCase();
+            return vocab.map((w) => low.split(w).length - 1);
+          });
+        },
+      });
+      const dir = await mkdtemp(path.join(tmpdir(), "rag-"));
+      const store = new RagStore(path.join(dir, "rag-index.json"));
+      const reg = new ToolRegistry().registerAll(createRagTools({ store, embedder: makeEmbedder("fake:v1") }));
+      const ctx = { workspaceDir: dir, sessionId: "rag", depth: 0, emit: () => {} } as never;
+
+      await reg.execute("rag_add", { text: "cats are wonderful pets, a cat purrs", docId: "cats" }, ctx);
+      await reg.execute("rag_add", { text: "dogs bark and dogs run", docId: "dogs" }, ctx);
+
+      const search = await reg.execute("rag_search", { query: "tell me about a cat", topK: 2 }, ctx);
+      expect(search.isError).toBeFalsy();
+      const hits = (search.metadata as { hits: Array<{ docId: string; score: number }> }).hits;
+      expect(hits[0].docId).toBe("cats"); // cat query ranks the cat doc first
+      expect(hits[0].score).toBeGreaterThan(0);
+
+      const list = await reg.execute("rag_list", {}, ctx);
+      expect((list.metadata as { docs: unknown[] }).docs.length).toBe(2);
+
+      // Re-adding the same docId replaces rather than duplicates.
+      await reg.execute("rag_add", { text: "cat cat cat", docId: "cats" }, ctx);
+      const list2 = await reg.execute("rag_list", {}, ctx);
+      expect((list2.metadata as { docs: unknown[] }).docs.length).toBe(2);
+
+      const removed = await reg.execute("rag_remove", { docId: "dogs" }, ctx);
+      expect((removed.metadata as { removed: number }).removed).toBeGreaterThan(0);
+      const list3 = await reg.execute("rag_list", {}, ctx);
+      expect((list3.metadata as { docs: unknown[] }).docs.length).toBe(1);
+
+      // Searching with a different embedder id must not rank incompatible vectors.
+      const reg2 = new ToolRegistry().registerAll(createRagTools({ store, embedder: makeEmbedder("fake:v2") }));
+      const crossed = await reg2.execute("rag_search", { query: "cat" }, ctx);
+      expect((crossed.metadata as { hits: unknown[] }).hits.length).toBe(0);
+      expect(crossed.content).toContain("embedded with this model");
+
+      const cleared = await reg.execute("rag_clear", {}, ctx);
+      expect((cleared.metadata as { removed: number }).removed).toBeGreaterThan(0);
+      const list4 = await reg.execute("rag_list", {}, ctx);
+      expect(list4.content).toContain("empty");
+    });
+
+    test("RAG retrieval wires matched context into the agent's system prompt", async () => {
+      const makeEmbedder = (id: string): Embedder => ({
+        id,
+        async embed(texts) {
+          const vocab = ["cat", "dog", "fish"];
+          return texts.map((t) => {
+            const low = t.toLowerCase();
+            return vocab.map((w) => low.split(w).length - 1);
+          });
+        },
+      });
+      const dir = await mkdtemp(path.join(tmpdir(), "rag-wire-"));
+      const index = new RagIndex(makeEmbedder("fake:v1"), new RagStore(path.join(dir, "rag-index.json")));
+      await index.add("A cat is a small domesticated feline. Cats purr when happy.", {
+        docId: "felines",
+        source: "notes.md",
+      });
+
+      const capture = () => {
+        let system = "";
+        const provider = {
+          name: "capture-mock",
+          defaultModel: "mock",
+          async complete(req: { systemPrompt?: string }) {
+            system = req.systemPrompt ?? "";
+            return {
+              content: "ok",
+              toolCalls: [],
+              stopReason: "stop" as const,
+              usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+            };
+          },
+        };
+        return { provider, get: () => system };
+      };
+
+      // A matching query injects the retrieved chunk + its source.
+      const hit = capture();
+      const h1 = new AgentHarness({
+        provider: hit.provider,
+        systemPrompt: "You are a test agent.",
+        workspaceDir: dir,
+        ragRetrieval: { index, minScore: 0.1, topK: 3 },
+      });
+      const res = await h1.run("tell me about a cat");
+      expect(res.stopReason).toBe("completed");
+      expect(hit.get()).toContain("knowledge base");
+      expect(hit.get()).toContain("feline");
+      expect(hit.get()).toContain("notes.md");
+
+      // A non-matching query injects nothing (score below threshold → no section).
+      const miss = capture();
+      const h2 = new AgentHarness({
+        provider: miss.provider,
+        systemPrompt: "You are a test agent.",
+        workspaceDir: dir,
+        ragRetrieval: { index, minScore: 0.9 },
+      });
+      await h2.run("quantum chromodynamics");
+      expect(miss.get()).not.toContain("knowledge base");
+    });
+
+    test("RAG: rag_index_docs walks a tree, skips vendor dirs, indexes only docs", async () => {
+      const makeEmbedder = (id: string): Embedder => ({
+        id,
+        async embed(texts) {
+          const vocab = ["cat", "dog", "fish"];
+          return texts.map((t) => {
+            const low = t.toLowerCase();
+            return vocab.map((w) => low.split(w).length - 1);
+          });
+        },
+      });
+      const dir = await mkdtemp(path.join(tmpdir(), "rag-docs-"));
+      await writeFile(path.join(dir, "README.md"), "# Project\nThe cat module handles feline logic.", "utf8");
+      await mkdir(path.join(dir, "docs"), { recursive: true });
+      await writeFile(path.join(dir, "docs", "guide.md"), "Dogs are configured in the kennel section.", "utf8");
+      await writeFile(path.join(dir, "notes.txt"), "Fish notes here.", "utf8");
+      await writeFile(path.join(dir, "code.ts"), "export const x = 1; // not a doc", "utf8");
+      await mkdir(path.join(dir, "node_modules", "pkg"), { recursive: true });
+      await writeFile(path.join(dir, "node_modules", "pkg", "VENDOR.md"), "cat cat cat vendor noise", "utf8");
+
+      const store = new RagStore(path.join(dir, ".rag.json"));
+      const reg = new ToolRegistry().registerAll(createRagTools({ store, embedder: makeEmbedder("fake:v1") }));
+      const ctx = { workspaceDir: dir, sessionId: "rag-docs", depth: 0, emit: () => {} } as never;
+
+      const out = await reg.execute("rag_index_docs", {}, ctx);
+      expect(out.isError).toBeFalsy();
+      const meta = out.metadata as { files: number; indexed: Array<{ path: string }> };
+      // README.md, docs/guide.md, notes.txt — but NOT code.ts or node_modules/**
+      expect(meta.files).toBe(3);
+      const paths = meta.indexed.map((d) => d.path);
+      expect(paths.some((p) => p.includes("node_modules"))).toBe(false);
+      expect(paths.some((p) => p.endsWith("code.ts"))).toBe(false);
+      expect(paths).toContain("README.md");
+
+      // Indexed docs are searchable; the dog doc wins a dog query.
+      const search = await reg.execute("rag_search", { query: "dog kennel" }, ctx);
+      const hits = (search.metadata as { hits: Array<{ source?: string }> }).hits;
+      expect(hits[0].source).toContain("guide.md");
+    });
+
+    test("system-memory: parseVmStat computes Activity-Monitor-style available/used", () => {
+      const total = 17179869184; // 16 GiB
+      const out = [
+        "Mach Virtual Memory Statistics: (page size of 16384 bytes)",
+        "Pages free:                               100000.",
+        "Pages active:                             200000.",
+        "Pages inactive:                            50000.",
+        "Pages speculative:                         10000.",
+        "Pages throttled:                               0.",
+        "Pages wired down:                         150000.",
+        "Pages purgeable:                            5000.",
+      ].join("\n");
+      const r = parseVmStat(out, total);
+      expect(r).toBeTruthy();
+      // available = (free + inactive + speculative + purgeable) * pageSize
+      const expectedAvail = (100000 + 50000 + 10000 + 5000) * 16384;
+      expect(r!.availableBytes).toBe(expectedAvail);
+      expect(r!.usedBytes).toBe(total - expectedAvail);
+    });
+
+    test("system-memory: parseVmStat defaults page size, tolerates missing fields, rejects garbage", () => {
+      // No page-size header → 4096 default; only "Pages free" present → others 0.
+      const minimal = "Pages free: 262144.";
+      const r = parseVmStat(minimal, 8 * 1024 * 1024 * 1024);
+      expect(r).toBeTruthy();
+      expect(r!.availableBytes).toBe(262144 * 4096);
+      // Garbage with no "Pages free" line → null.
+      expect(parseVmStat("not vm_stat output at all", 1024)).toBeFalsy();
     });
 
     test("enforces tool execution timeout", async () => {
@@ -5203,7 +6130,8 @@ export async function runAllTests(filter?: string): Promise<number> {
             const dsProv = new OpenAIProvider({
               apiKey: "test-key",
               baseUrl: `http://127.0.0.1:${addr.port}`,
-              defaultModel: "deepseek/deepseek-v4-flash",
+              // V4-Pro is the text-only DeepSeek model; Flash is multimodal now.
+              defaultModel: "deepseek/deepseek-v4-pro",
             });
             let dsStreamed = "";
             for await (const ch of dsProv.stream({
@@ -5772,7 +6700,7 @@ export async function runAllTests(filter?: string): Promise<number> {
       const c = resolveVisionBridgeConfig({}, {});
       expect(c.enabled).toBe(false);
       expect(c.baseURL).toBe("https://api.deepseek.com/v1");
-      expect(c.model).toBe("deepseek-v4-flash-vision-exp");
+      expect(c.model).toBe("deepseek-flash");
       expect(c.failureMode).toBe("placeholder");
     });
 
@@ -7002,6 +7930,10 @@ export async function runAllTests(filter?: string): Promise<number> {
   describe("Token calibration against provider usage", () => {
     test("calibration factor scales estimates and is bounded", async () => {
       const text = "const value = compute(alpha, beta);\n";
+      // The factor is process-global, so a preceding test that calibrated it
+      // would otherwise make `base` already scaled and this assertion order-
+      // dependent (it failed only when run after the manifest suites).
+      setTokenCalibrationFactor(1);
       const base = estimateTextTokens(text);
       setTokenCalibrationFactor(2);
       expect(estimateTextTokens(text)).toBe(base * 2);

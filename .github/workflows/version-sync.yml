@@ -63,8 +63,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.commit != true
         run: |
           echo "Dry run — the following change would be committed to dev:"
-          git --no-pager diff -- package.json desktop/package.json || true
-          git diff --quiet -- package.json desktop/package.json \
+          git --no-pager diff -- package.json desktop/package.json src/agent/version.ts || true
+          git diff --quiet -- package.json desktop/package.json src/agent/version.ts \
             && echo "(no change: versions already match)"
 
       # Commit back on a real tag push, or on a manual run with commit=true.
@@ -73,12 +73,12 @@ jobs:
         env:
           VERSION: ${{ inputs.version || github.ref_name }}
         run: |
-          if git diff --quiet -- package.json desktop/package.json; then
+          if git diff --quiet -- package.json desktop/package.json src/agent/version.ts; then
             echo "Versions already match ${VERSION}; nothing to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json desktop/package.json
+          git add package.json desktop/package.json src/agent/version.ts
           git commit -m "chore: sync version to ${VERSION} [skip ci]"
           git push origin HEAD:dev

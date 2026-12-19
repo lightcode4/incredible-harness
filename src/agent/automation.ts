@@ -7,6 +7,7 @@ import { loadHarnessConfig, resolveRuntimeProfile } from "./config.ts";
 import { buildEnrichedSystemPrompt } from "./customization.ts";
 import { AgentHarness } from "./harness.ts";
 import { PermissionPresets } from "./permissions.ts";
+import { UnattendedGuardrailStore } from "./unattended-guardrail.ts";
 import type { LLMProvider } from "./types.ts";
 
 export type AutomationTrigger =
@@ -204,9 +205,22 @@ export class AutomationEngine {
       let output = "";
 
       if (job.action.type === "command") {
-        const res = await runWorkspaceCommand(this.workspaceDir, job.action.command);
-        status = res.exitCode === 0 ? "ok" : "error";
-        output = [res.stdout.trim(), res.stderr.trim()].filter(Boolean).join("\n") || `(exit ${res.exitCode})`;
+        // Unattended-turn guardrail: this job runs with nobody watching, so
+        // refuse irreversible/outward commands (push to main, release, rm -rf…)
+        // unless the switch is off or the kind is allowlisted.
+        const verdict = await new UnattendedGuardrailStore(this.workspaceDir).evaluate({
+          trigger: "automation",
+          action: job.action.command,
+          source: job.name,
+        });
+        if (!verdict.allowed) {
+          status = "error";
+          output = verdict.reason;
+        } else {
+          const res = await runWorkspaceCommand(this.workspaceDir, job.action.command);
+          status = res.exitCode === 0 ? "ok" : "error";
+          output = [res.stdout.trim(), res.stderr.trim()].filter(Boolean).join("\n") || `(exit ${res.exitCode})`;
+        }
       } else {
         if (!this.createProvider) {
           throw new Error("No LLM provider configured for agent automation jobs.");
@@ -224,6 +238,7 @@ export class AutomationEngine {
           parallelTools: rtProfile.parallelTools,
           systemPrompt: enrichedAuto.systemPrompt,
           workspaceDir: this.workspaceDir,
+          trigger: "automation",
           permissions:
             job.action.readOnly === false
               ? PermissionPresets.allowAll()

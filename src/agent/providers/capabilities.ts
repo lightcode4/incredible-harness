@@ -41,7 +41,10 @@ export interface ProviderCapabilities {
   promptCaching: boolean;
   /** True for local runtimes where tokens are free. */
   local: boolean;
+  /** Peak (or flat) list rates — what the cost ledger charges. */
   pricing: ModelPricing;
+  /** Off-peak rates, present only for providers with time-of-day pricing. */
+  offPeakPricing?: ModelPricing;
   /** Where the numbers came from: "manifest" | "config" | "default". */
   source: "manifest" | "config" | "default";
 }
@@ -55,7 +58,10 @@ interface ManifestEntry {
   vision?: boolean;
   jsonMode?: boolean;
   promptCaching?: boolean;
+  /** Rates actually billed. Peak rates when the provider has time-of-day pricing. */
   pricing: ModelPricing;
+  /** Half-price window, when the provider halves rates off-peak (DeepSeek). */
+  offPeakPricing?: ModelPricing;
 }
 
 const FREE: ModelPricing = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -219,15 +225,53 @@ const MANIFEST: ManifestEntry[] = [
     jsonMode: true,
     pricing: { input: 0.5, output: 3, cacheRead: 0.125, cacheWrite: 0.5 },
   },
-  // ---- Others ----
+  // ---- DeepSeek ----
+  // V4 family (2026). 1M context, 384k output cap, peak/off-peak rates where
+  // off-peak is exactly half. Listed most-specific-first; the generic
+  // `deepseek` row at the bottom catches anything else carrying the name.
+  {
+    id: "deepseek-v4-pro",
+    match: ["deepseek-v4-pro", "deepseek-v4-pro-0813"],
+    contextWindowTokens: 1_000_000,
+    maxOutputTokens: 384_000,
+    vision: false,
+    jsonMode: true,
+    promptCaching: true,
+    pricing: { input: 1.32, output: 3.96, cacheRead: 0.044, cacheWrite: 1.32 },
+    offPeakPricing: { input: 0.66, output: 1.98, cacheRead: 0.022, cacheWrite: 0.66 },
+  },
+  {
+    id: "deepseek-flash",
+    match: ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4.1", "deepseek-v4-flash-vision-exp"],
+    contextWindowTokens: 1_000_000,
+    maxOutputTokens: 384_000,
+    vision: true,
+    jsonMode: true,
+    promptCaching: true,
+    pricing: { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0.3 },
+    offPeakPricing: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0.15 },
+  },
+  {
+    // `deepseek-chat` / `deepseek-reasoner` were retired in July 2026 and now
+    // alias V4-Flash; they are text-only aliases of the flash row.
+    id: "deepseek-legacy",
+    match: ["deepseek-chat", "deepseek-reasoner", "deepseek-r1", "deepseek-v3", "deepseek-coder"],
+    contextWindowTokens: 1_000_000,
+    maxOutputTokens: 384_000,
+    jsonMode: true,
+    promptCaching: true,
+    pricing: { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0.3 },
+    offPeakPricing: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0.15 },
+  },
   {
     id: "deepseek",
     match: ["deepseek"],
-    contextWindowTokens: 128_000,
-    maxOutputTokens: 8_000,
+    contextWindowTokens: 1_000_000,
+    maxOutputTokens: 384_000,
     jsonMode: true,
     promptCaching: true,
-    pricing: { input: 0.28, output: 0.42, cacheRead: 0.028, cacheWrite: 0.28 },
+    pricing: { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0.3 },
+    offPeakPricing: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0.15 },
   },
   {
     id: "grok",
@@ -333,19 +377,44 @@ export function resolveCapabilities(
     promptCaching: local ? false : (base.promptCaching ?? false),
     local,
     pricing,
+    ...(local || !base.offPeakPricing ? {} : { offPeakPricing: { ...base.offPeakPricing } }),
     source,
   };
 }
 
-/** Cost of one call under a manifest. Cache reads are billed separately, as providers do. */
-export function costFromCapabilities(caps: ProviderCapabilities, usage: TokenUsage): number {
+/**
+ * DeepSeek bills peak 01:00–04:00 and 06:00–10:00 UTC, Monday to Friday, with
+ * every other hour at half price. Chinese public holidays are also off-peak; we
+ * do not carry that calendar, so a holiday is billed at peak — conservative.
+ */
+export function deepSeekPeakActive(now: Date = new Date()): boolean {
+  const day = now.getUTCDay();
+  if (day === 0 || day === 6) return false;
+  const hour = now.getUTCHours();
+  return (hour >= 1 && hour < 4) || (hour >= 6 && hour < 10);
+}
+
+/**
+ * Cost of one call under a manifest. Cache reads are billed separately, as providers do.
+ *
+ * Providers with time-of-day pricing (DeepSeek) are charged their off-peak rate
+ * outside the peak windows, so the ledger matches the invoice instead of always
+ * quoting the peak rate. Pass `now` to price a historical call.
+ */
+export function costFromCapabilities(
+  caps: ProviderCapabilities,
+  usage: TokenUsage,
+  opts: { now?: Date } = {},
+): number {
   if (caps.local) return 0;
+  const rates =
+    caps.offPeakPricing && !deepSeekPeakActive(opts.now ?? new Date())
+      ? caps.offPeakPricing
+      : caps.pricing;
   const cacheRead = Math.max(0, usage.cacheReadTokens ?? 0);
   const freshInput = Math.max(0, usage.inputTokens - cacheRead);
   const usd =
-    (freshInput * caps.pricing.input +
-      usage.outputTokens * caps.pricing.output +
-      cacheRead * caps.pricing.cacheRead) /
+    (freshInput * rates.input + usage.outputTokens * rates.output + cacheRead * rates.cacheRead) /
     1_000_000;
   return Math.round(usd * 1e6) / 1e6;
 }

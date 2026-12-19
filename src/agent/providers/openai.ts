@@ -1,3 +1,4 @@
+import { ProviderApiError } from "../provider-errors.ts";
 import type {
   LLMProvider,
   Message,
@@ -45,6 +46,10 @@ export function isKnownTextOnlyModel(model: string): boolean {
   if (modelSupportsVision(m)) {
     return false;
   }
+  // DeepSeek V4.1-Flash is natively multimodal, so the family rule below (which
+  // exists for text-only DeepSeek/R1 builds) must not strip its images. V4-Pro
+  // and the legacy chat/reasoner aliases stay text-only.
+  if (/deepseek-(?:flash|v4[.-]?1|v4-flash)/.test(m)) return false;
   return /(?:^|\/)(?:deepseek|qwen[^/]*coder|codestral|devstral|starcoder|codellama|o1-mini|r1)/i.test(m);
 }
 
@@ -194,9 +199,19 @@ export class OpenAIProvider implements LLMProvider {
     };
     if (request.temperature !== undefined) body.temperature = request.temperature;
     if (request.maxTokens !== undefined) body.max_tokens = request.maxTokens;
-    if (request.effort && /^(o1|o3|o4|gpt-5)/i.test(String(body.model))) {
+    const modelId = String(body.model ?? "");
+    if (request.effort && /^(o1|o3|o4|gpt-5)/i.test(modelId)) {
       body.reasoning_effort =
         request.effort === "extra" || request.effort === "max" ? "high" : request.effort;
+    } else if (request.effort && /^deepseek-(v4|flash)/i.test(modelId)) {
+      // DeepSeek V4 exposes low/high/max only; anything above high means max and
+      // `medium` has no equivalent, so it rounds up rather than silently down.
+      body.reasoning_effort =
+        request.effort === "extra" || request.effort === "max"
+          ? "max"
+          : request.effort === "low"
+            ? "low"
+            : "high";
     }
     if (request.tools.length > 0) {
       body.tools = request.tools.map((t) => ({
@@ -247,10 +262,10 @@ export class OpenAIProvider implements LLMProvider {
         });
         if (!res.ok) {
           const retryErr = await res.text();
-          throw new Error(`OpenAI API error (${res.status}): ${retryErr}`);
+          throw new ProviderApiError(res.status, retryErr, "OpenAI API");
         }
       } else {
-        throw new Error(`OpenAI API error (${res.status}): ${errText}`);
+        throw new ProviderApiError(res.status, errText, "OpenAI API");
       }
     }
 
@@ -322,10 +337,10 @@ export class OpenAIProvider implements LLMProvider {
         });
         if (!res.ok || !res.body) {
           const retryErr = await res.text();
-          throw new Error(`OpenAI stream error (${res.status}): ${retryErr}`);
+          throw new ProviderApiError(res.status, retryErr, "OpenAI stream");
         }
       } else {
-        throw new Error(`OpenAI stream error (${res.status}): ${errText}`);
+        throw new ProviderApiError(res.status, errText, "OpenAI stream");
       }
     }
 

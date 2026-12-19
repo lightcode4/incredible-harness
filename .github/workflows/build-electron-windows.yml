@@ -64,7 +64,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $exe = Get-ChildItem desktop\dist\*.exe | Select-Object -First 1
-          gh release view "${{ github.ref_name }}" 2>$null
-          if ($LASTEXITCODE -ne 0) { gh release create "${{ github.ref_name }}" --prerelease --title "${{ github.ref_name }}" --notes "Automated build for ${{ github.ref_name }}" }
-          gh release edit "${{ github.ref_name }}" --draft=false --prerelease 2>$null
+          $tag = "${{ github.ref_name }}"
+          # A tag like v1.0.0-alpha.3 is a prerelease; a bare vYYYY.MM.DD (no "-") is an official, latest release.
+          if ($tag -like "*-*") { $relFlags = @("--prerelease") } else { $relFlags = @("--latest","--prerelease=false") }
+          gh release view "$tag" 2>$null
+          if ($LASTEXITCODE -ne 0) { gh release create "$tag" @relFlags --title "$tag" --notes "Automated build for $tag" }
+          gh release edit "$tag" --draft=false @relFlags 2>$null
           gh release upload "${{ github.ref_name }}" "$($exe.FullName)" --clobber

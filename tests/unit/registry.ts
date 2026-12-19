@@ -2,6 +2,13 @@ import { register as registerSharing } from "./sharing.ts";
 import { register as registerObservability } from "./observability.ts";
 import { register as registerTeamHardening } from "./team.ts";
 import { register as registerUpdates } from "./updates.ts";
+import { register as registerProviderErrors } from "./provider-errors.ts";
+import { register as registerSessionMeta } from "./session-meta.ts";
+import { register as registerLanding } from "./landing.ts";
+import { register as registerCrossChat } from "./cross-chat.ts";
+import { register as registerDeepseekV4 } from "./deepseek-v4.ts";
+import { register as registerComputerUse } from "./computer-use.ts";
+import { register as registerCursorOverlay } from "./cursor-overlay.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -17,4 +24,11 @@ export function registerUnitSuites(th: TestHarness): void {
   registerObservability(th);
   registerTeamHardening(th);
   registerUpdates(th);
+  registerProviderErrors(th);
+  registerSessionMeta(th);
+  registerLanding(th);
+  registerCrossChat(th);
+  registerDeepseekV4(th);
+  registerComputerUse(th);
+  registerCursorOverlay(th);
 }

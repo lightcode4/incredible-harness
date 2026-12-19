@@ -867,6 +867,8 @@ export interface CrossChatHit {
   snippet: string;
   updatedAt: number;
   score: number;
+  /** How many messages in this session matched. One session is one row. */
+  matches: number;
 }
 
 export interface CrossChatProjectGroup {
@@ -926,11 +928,22 @@ export async function searchCrossChatGrouped(
       if (score === 0 && terms.length > 0) continue;
 
       const idx = terms.length > 0 ? Math.max(0, low.indexOf(terms[0]!)) : 0;
-      const start = Math.max(0, idx - 70);
+      /* Cut on word boundaries: a snippet that opens mid-word ("…ecision: rotate
+         auth tokens") reads as corruption rather than as an excerpt. */
+      let start = Math.max(0, idx - 70);
+      if (start > 0) {
+        const sp = content.indexOf(" ", start);
+        if (sp !== -1 && sp < idx) start = sp + 1;
+      }
+      let end = Math.min(content.length, start + 220);
+      if (end < content.length) {
+        const sp = content.lastIndexOf(" ", end);
+        if (sp > start + 80) end = sp;
+      }
       const snippet =
         (start > 0 ? "…" : "") +
-        content.slice(start, start + 220).replace(/\s+/g, " ").trim() +
-        (start + 220 < content.length ? "…" : "");
+        content.slice(start, end).replace(/\s+/g, " ").trim() +
+        (end < content.length ? "…" : "");
 
       const pid = s.projectId || "__general__";
       hits.push({
@@ -942,12 +955,25 @@ export async function searchCrossChatGrouped(
         snippet,
         updatedAt: s.updatedAt,
         score,
+        matches: 1,
       });
     }
   }
 
-  hits.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt);
-  const capped = hits.slice(0, options?.maxHits ?? 40);
+  /* One row per session. A chat where both the question and the answer mention
+     the topic is still one conversation, and a single chatty session must not
+     consume the cap that every other session also shares. */
+  const bestBySession = new Map<string, CrossChatHit>();
+  for (const h of hits) {
+    const prev = bestBySession.get(h.sessionId);
+    if (!prev) { bestBySession.set(h.sessionId, h); continue; }
+    const winner = h.score > prev.score ? h : prev;
+    bestBySession.set(h.sessionId, { ...winner, matches: prev.matches + 1 });
+  }
+  const collapsed = Array.from(bestBySession.values()).sort(
+    (a, b) => b.score - a.score || b.updatedAt - a.updatedAt,
+  );
+  const capped = collapsed.slice(0, options?.maxHits ?? 40);
 
   const byProject = new Map<string, CrossChatProjectGroup>();
   for (const h of capped) {

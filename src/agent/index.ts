@@ -436,6 +436,72 @@ export {
   type McpClient,
   type McpServerConfig,
 } from "./mcp.ts";
+export {
+  McpEventBus,
+  McpSubscriptionManager,
+  McpEventCenter,
+  createMcpSubscriptionTools,
+  isMcpNotification,
+  type McpNotification,
+  type McpNotificationHandler,
+  type McpEventRecord,
+  type SubscribableClient,
+} from "./mcp-events.ts";
+export {
+  createUnattendedGuardrailTools,
+  UnattendedGuardrailStore,
+  evaluateGuardrail,
+  classifyAction,
+  isUnattended,
+  type RiskKind,
+  type ActionRisk,
+  type GuardrailPolicy,
+  type GuardrailDecision,
+} from "./unattended-guardrail.ts";
+export {
+  createLmStudioTools,
+  LmStudioClient,
+  resolveLmStudioBase,
+  type LmStudioModel,
+  type LmStudioLoadOptions,
+  type LmStudioLoadResult,
+  type LmStudioDownloadJob,
+  type LmStudioEmbedResult,
+  type LmStudioClientOptions,
+  type CreateLmStudioToolsOptions,
+} from "./lmstudio.ts";
+export {
+  createLmStudioCliTools,
+  LmStudioCli,
+  type CliResult,
+  type CliRunner,
+  type LmStudioCliOptions,
+  type LmStudioCliLoadOptions,
+  type LmStudioServerStartOptions,
+  type CreateLmStudioCliToolsOptions,
+} from "./lmstudio-cli.ts";
+export {
+  createRagTools,
+  RagIndex,
+  RagStore,
+  LmStudioEmbedder,
+  cosineSimilarity,
+  chunkText,
+  resolveRagIndex,
+  indexDocs,
+  DEFAULT_EMBED_MODEL,
+  DEFAULT_DOC_EXTENSIONS,
+  type Embedder,
+  type RagRetrievalConfig,
+  type IndexDocsOptions,
+  type IndexDocsResult,
+  type RagRecord,
+  type RagHit,
+  type RagSearchResult,
+  type RagAddOptions,
+  type RagDocSummary,
+  type CreateRagToolsOptions,
+} from "./rag.ts";
 export { ToolRegistry, validateArgs } from "./tools/registry.ts";
 export { estimateTextTokens, estimateJsonTokens, trimTextToTokens } from "./tokenizer.ts";
 export { fitPromptSections, type PromptSection } from "./prompt-budget.ts";
@@ -477,6 +543,48 @@ export {
   buildRunCommand,
   type InterpreterLanguage,
 } from "./tools/code-interpreter.ts";
+export {
+  createVoiceTools,
+  textToSpeechTool,
+  transcribeSpeechTool,
+  voiceStatusTool,
+  synthesizeSpeech,
+  resolveTtsBackend,
+  resolveSttBackend,
+  buildOsTtsCommand,
+  buildOpenAiSpeechBody,
+  sanitizeTtsText,
+  estimateSpeechDurationSec,
+  ttsOutputExt,
+  type TtsBackend,
+  type VoiceKeys,
+  type SynthesisResult,
+} from "./voice.ts";
+export {
+  createDesignTools,
+  createSlideDeckTool,
+  createDesignTool,
+  renderSlideDeckHtml,
+  renderDesignHtml,
+  escapeHtml,
+  type SlideDeckSpec,
+  type SlideSpec,
+  type DesignSpec,
+  type DeckTheme,
+  type DesignLayout,
+} from "./tools/design.ts";
+export {
+  createOrganizeTools,
+  ProfileStore,
+  DEFAULT_PROFILES,
+  applyChatTags,
+  filterSessionsByTag,
+  normalizeTag,
+  buildExploreIndex,
+  type AssistantProfile,
+  type ExploreEntry,
+  type OrganizeToolDeps,
+} from "./organize.ts";
 export {
   readPdfTool,
   extractPdfPages,
@@ -780,6 +888,7 @@ export {
   loadWorkspaceExtensions,
   scaffoldSampleExtension,
   exportPortableSessionBundle,
+  writePortableSessionBundle,
   importPortableSessionBundle,
   renderCompanionHtml,
   type EventTriggerKind,
@@ -822,6 +931,7 @@ export {
   type ParsedModelNameInfo,
   type CollectLocalInventoryOptions,
 } from "./local-inventory.ts";
+export { readSystemMemory, parseVmStat, type SystemMemory } from "./system-memory.ts";
 export {
   fingerprintFinding,
   shannonEntropy,

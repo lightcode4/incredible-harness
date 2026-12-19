@@ -48,7 +48,31 @@ export async function writeFileAtomic(filePath: string, content: string): Promis
   } finally {
     await fh.close();
   }
-  await rename(tmpPath, filePath);
+  await renameWithRetry(tmpPath, filePath);
+}
+
+/**
+ * Atomically move `from` → `to`. On Windows an antivirus scanner or the search
+ * indexer can briefly hold a handle on either path, so `rename` intermittently
+ * fails with EPERM/EACCES/EBUSY (and occasionally surfaces ENOENT/EEXIST) even
+ * though the source was just written, fsynced and closed. Retry a few times with
+ * a short backoff before giving up — the same mitigation write-file-atomic and
+ * graceful-fs use. POSIX keeps the original single-attempt behaviour, so genuine
+ * errors still surface immediately there.
+ */
+async function renameWithRetry(from: string, to: string): Promise<void> {
+  const transient = new Set(["EPERM", "EACCES", "EBUSY", "ENOENT", "EEXIST"]);
+  const maxAttempts = process.platform === "win32" ? 10 : 1;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code ?? "";
+      if (attempt >= maxAttempts || !transient.has(code)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 20));
+    }
+  }
 }
 
 /* ── Layer 1: Crash-Tolerant JSONL Reader ── */

@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import type { JsonSchema, ToolDefinition } from "./types.ts";
+import { isMcpNotification, type McpNotificationHandler } from "./mcp-events.ts";
 
 interface JsonRpcResponse {
   jsonrpc: "2.0";
@@ -33,6 +34,8 @@ export interface McpClient {
   connect(): Promise<void>;
   request<T = unknown>(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<T>;
   loadTools(): Promise<ToolDefinition[]>;
+  /** Register a handler for server-pushed JSON-RPC notifications (events). */
+  onNotification?(handler: McpNotificationHandler): void;
   close(): void;
 }
 
@@ -90,9 +93,14 @@ export class McpStdioClient implements McpClient {
     number,
     { resolve: (value: unknown) => void; reject: (err: Error) => void }
   >();
+  private readonly notificationHandlers: McpNotificationHandler[] = [];
 
   constructor(config: McpServerConfig) {
     this.config = config;
+  }
+
+  onNotification(handler: McpNotificationHandler): void {
+    this.notificationHandlers.push(handler);
   }
 
   async connect(): Promise<void> {
@@ -156,6 +164,8 @@ export class McpStdioClient implements McpClient {
                 waiter.resolve(msg.result);
               }
             }
+          } else if (isMcpNotification(msg)) {
+            this.dispatchNotification(msg);
           }
         } catch {
           // Ignore non-JSON lines emitted on stdout
@@ -181,6 +191,16 @@ export class McpStdioClient implements McpClient {
     if (!this.proc) throw new Error("MCP client not connected");
     const payload = JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n";
     this.proc.stdin.write(payload);
+  }
+
+  private dispatchNotification(n: { method: string; params?: Record<string, unknown> }): void {
+    for (const h of this.notificationHandlers) {
+      try {
+        h({ jsonrpc: "2.0", method: n.method, params: n.params });
+      } catch {
+        /* a subscriber error must not break the read loop */
+      }
+    }
   }
 
   request<T = unknown>(method: string, params: Record<string, unknown> = {}, timeoutMs = 8000): Promise<T> {
@@ -237,11 +257,26 @@ export class McpHttpClient implements McpClient {
   private readonly url: string;
   private nextId = 1;
   private sessionId?: string;
+  private readonly notificationHandlers: McpNotificationHandler[] = [];
 
   constructor(config: McpServerConfig) {
     if (!config.url) throw new Error(`MCP server "${config.name}" has no url for the HTTP transport.`);
     this.config = config;
     this.url = config.url;
+  }
+
+  onNotification(handler: McpNotificationHandler): void {
+    this.notificationHandlers.push(handler);
+  }
+
+  private dispatchNotification(n: { method: string; params?: Record<string, unknown> }): void {
+    for (const h of this.notificationHandlers) {
+      try {
+        h({ jsonrpc: "2.0", method: n.method, params: n.params });
+      } catch {
+        /* a subscriber error must not break the read loop */
+      }
+    }
   }
 
   private buildHeaders(): Record<string, string> {
@@ -358,6 +393,9 @@ export class McpHttpClient implements McpClient {
           if (msg.id === id) {
             if (msg.error) throw new Error(`MCP error (${msg.error.code}): ${msg.error.message}`);
             return msg.result;
+          }
+          if (isMcpNotification(msg)) {
+            this.dispatchNotification(msg as { method: string; params?: Record<string, unknown> });
           }
         }
       }

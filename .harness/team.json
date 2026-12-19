@@ -1,0 +1,77 @@
+{
+  "members": [
+    {
+      "id": "mem_owner",
+      "name": "Apple",
+      "handle": "apple",
+      "role": "owner",
+      "color": "#8b6c35",
+      "joinedAt": 1796938413241
+    },
+    {
+      "id": "mem_03af4bb9",
+      "name": "sturxe",
+      "handle": "sturxe",
+      "role": "member",
+      "color": "#d97757",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/360916809?v=4",
+      "githubLogin": "sturxe",
+      "githubUrl": "https://github.com/sturxe",
+      "joinedAt": 1796938413242
+    }
+  ],
+  "teams": [
+    {
+      "id": "team_faa98e7e",
+      "name": "OS",
+      "description": "",
+      "memberIds": [
+        "mem_owner",
+        "mem_03af4bb9"
+      ],
+      "projectIds": [],
+      "createdAt": 1796938488576,
+      "updatedAt": 1796938494707
+    }
+  ],
+  "invites": [],
+  "messages": [
+    {
+      "id": "msg_28ad83ee",
+      "projectId": "general",
+      "memberId": "mem_owner",
+      "authorName": "Apple",
+      "authorColor": "#8b6c35",
+      "text": "",
+      "kind": "chat",
+      "createdAt": 1796938507435,
+      "sealed": {
+        "v": 1,
+        "alg": "aes-256-gcm",
+        "iv": "XO5UgjRONvbwvMev",
+        "tag": "INp7IvYREW+Ey0Pl/ktUOA==",
+        "ct": "7Qo=",
+        "kid": "76c0d4ceddaffcfd"
+      }
+    },
+    {
+      "id": "msg_9c42c2e9",
+      "projectId": "general",
+      "memberId": "mem_owner",
+      "authorName": "Apple",
+      "authorColor": "#8b6c35",
+      "text": "",
+      "kind": "handoff",
+      "createdAt": 1796938541775,
+      "sealed": {
+        "v": 1,
+        "alg": "aes-256-gcm",
+        "iv": "oE0Qs1sRz85Rez/W",
+        "tag": "KAkFleDwi/ciGtzijJ7k7Q==",
+        "ct": "6J601+kkTETQPLPB6pN8L++2U3QJC+TsgtcAA/PXp0J45zbstsGtz8gShzW7VZPQqPVC8FS7iDHJdFKzPVlkcVi3ccUzbPXv7ZA3lkJh0PEs2RXPeK/VB6OHOqP8Je2RReHjeJBNQintRyerjkMZly3qXVg7OPLwELvICBoUM2io0cAAaEz1yhqpuUTeKsu2qSJwb3sK+DgC+0cyvMH6onpmOXvFxIsfDAqvdIaEVKnlgGZ01RJTcl5zAfavsEbdgfC0aRJSLmLEOKMROGtlF5zaSAUJopXdw1s4u1gs1fVSqqV2kfE3XNW1Ow==",
+        "kid": "76c0d4ceddaffcfd"
+      }
+    }
+  ],
+  "tasks": []
+}
