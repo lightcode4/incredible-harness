@@ -120,7 +120,8 @@
     transition:background .35s var(--ease),border-color .35s var(--ease);
   }
   .nav-in{max-width:var(--max);margin:0 auto;padding:0 32px;height:var(--nav-h);display:flex;align-items:center;gap:18px}
-  .wordmark{font-family:var(--serif);font-size:20px;letter-spacing:-.01em;white-space:nowrap}
+  .wordmark{font-family:var(--serif);font-size:20px;letter-spacing:-.01em;white-space:nowrap;display:inline-flex;align-items:center;gap:9px}
+  .wm-logo{width:26px;height:26px;border-radius:7px;display:block;flex:none;box-shadow:0 1px 3px rgba(54,42,22,.2)}
   .wordmark sup{font-size:.6em;vertical-align:super;letter-spacing:0}
   .nav-links{display:flex;gap:24px;margin-left:auto;font-size:13.5px;color:var(--ink-2)}
   .nav-links a{position:relative;padding:6px 0;transition:color .2s var(--ease)}
@@ -242,6 +243,27 @@
     transition:opacity .25s var(--ease),transform .25s var(--ease);
   }
   .shot[data-zoom]:hover::before,.shot[data-zoom]:focus-visible::before{opacity:1;transform:none}
+
+  /* expand / shrink captures — compact by default, grow on demand */
+  .shot.collapsible{transition:max-height .55s var(--ease)}
+  .shot.collapsible:not(.expanded)::after{
+    content:"";position:absolute;left:0;right:0;bottom:0;height:46%;z-index:1;pointer-events:none;
+    background:linear-gradient(to top,var(--card),color-mix(in srgb,var(--card) 32%,transparent) 54%,transparent);
+  }
+  .shot.collapsible:not(.expanded)::before{opacity:0!important}
+  .shot-toggle{
+    position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:3;cursor:pointer;
+    display:inline-flex;align-items:center;gap:7px;
+    font-family:var(--mono);font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--ink);background:var(--card);border:1px solid var(--line-2);border-radius:999px;
+    padding:8px 16px;box-shadow:0 8px 22px rgba(54,42,22,.16);
+    transition:transform .25s var(--ease),box-shadow .25s var(--ease),background .25s var(--ease);
+  }
+  .shot-toggle:hover{transform:translateX(-50%) translateY(-2px);box-shadow:0 12px 28px rgba(54,42,22,.24)}
+  .shot-toggle:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+  .shot-toggle svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .35s var(--ease)}
+  .shot.expanded .shot-toggle svg{transform:rotate(180deg)}
+  @media (prefers-reduced-motion:reduce){.shot.collapsible{transition:none}.shot-toggle,.shot-toggle svg{transition:none}}
 
   /* ============================================================
      Index band
@@ -519,7 +541,7 @@
 
 <header class="nav" id="nav">
   <div class="nav-in">
-    <a class="wordmark" href="#top">LightCode<sup>4</sup></a>
+    <a class="wordmark" href="#top"><img class="wm-logo" src="lightcode4-logo.png" alt="" width="26" height="26" />LightCode<sup>4</sup></a>
     <nav class="nav-links" id="navLinks">
       <a href="#surfaces" data-nav="surfaces">Surfaces</a>
       <a href="#sessions" data-nav="sessions">Workspace</a>
@@ -1096,6 +1118,45 @@
     else if (e.key === "ArrowRight") show(idx + 1);
     else if (e.key === "ArrowLeft") show(idx - 1);
   });
+
+  /* ---------- expand / shrink captures (compact by default) ---------- */
+  (function () {
+    var expandable = shots.filter(function (el) {
+      return !el.classList.contains("hero-shot") && !el.closest(".ov");
+    });
+    var mq = window.matchMedia("(max-width: 700px)");
+    function collapsedPx() { return mq.matches ? 240 : 380; }
+    expandable.forEach(function (el) {
+      el.classList.add("collapsible");
+      el.style.maxHeight = collapsedPx() + "px";
+      var img = el.querySelector("img");
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "shot-toggle";
+      btn.setAttribute("aria-expanded", "false");
+      btn.innerHTML = '<span class="shot-toggle-t">Expand</span>' +
+        '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
+      el.appendChild(btn);
+      function apply(on) {
+        el.classList.toggle("expanded", on);
+        btn.setAttribute("aria-expanded", on ? "true" : "false");
+        btn.querySelector(".shot-toggle-t").textContent = on ? "Collapse" : "Expand";
+        el.style.maxHeight = !on ? collapsedPx() + "px" : (reduce ? "none" : el.scrollHeight + "px");
+      }
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        apply(!el.classList.contains("expanded"));
+      });
+      if (img) img.addEventListener("load", function () {
+        if (el.classList.contains("expanded") && !reduce) el.style.maxHeight = el.scrollHeight + "px";
+      });
+      window.addEventListener("resize", function () {
+        el.style.maxHeight = el.classList.contains("expanded")
+          ? (reduce ? "none" : el.scrollHeight + "px")
+          : collapsedPx() + "px";
+      });
+    });
+  })();
 
   /* ---------- anchors, with the sticky nav accounted for ---------- */
   $$('a[href^="#"]').forEach(function (a) {
