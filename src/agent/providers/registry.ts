@@ -99,9 +99,10 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     keyPrefixes: ["sk-ant-"],
     aliases: ["claude", "anthropic", "sonnet", "opus"],
     suggestedModels: [
+      "claude-opus-5-6",
+      "claude-sonnet-5-6",
       "claude-sonnet-4-20250514",
       "claude-opus-4-20250514",
-      "claude-3-7-sonnet-latest",
       "claude-3-5-haiku-latest",
     ],
   },
@@ -116,7 +117,7 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     tierHint: "API key",
     keyPrefixes: ["sk-proj-", "sk-svcacct-"],
     aliases: ["chatgpt", "gpt", "gpt-4o", "o3", "o4"],
-    suggestedModels: ["gpt-4.1", "gpt-4o", "gpt-4o-mini", "o3-mini", "o4-mini"],
+    suggestedModels: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-4.1", "gpt-4o", "o4-mini"],
   },
   {
     id: "openrouter",
@@ -130,11 +131,12 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     keyPrefixes: ["sk-or-v1-", "sk-or-"],
     aliases: ["or", "router", "free"],
     suggestedModels: [
-      "anthropic/claude-sonnet-4",
-      "openai/gpt-4.1",
-      "google/gemini-2.5-pro",
-      "deepseek/deepseek-r1",
-      "qwen/qwen-2.5-coder-32b-instruct",
+      "anthropic/claude-opus-5-6",
+      "anthropic/claude-sonnet-5-6",
+      "openai/gpt-6.2-sol",
+      "google/gemini-3.5-flash",
+      "x-ai/grok-build-0.1",
+      "deepseek/deepseek-v4.1-flash-1214",
     ],
   },
   {
@@ -148,7 +150,7 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     tierHint: "Free tier",
     keyPrefixes: ["AIza"],
     aliases: ["google", "aistudio", "gemini"],
-    suggestedModels: ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash"],
+    suggestedModels: ["gemini-4-neon", "gemini-3.5-flash", "gemini-2.5-pro", "gemini-2.5-flash"],
   },
   {
     id: "groq",
@@ -205,7 +207,7 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     aliases: ["deepseek", "v4", "flash", "r1", "v3"],
     // V4 naming since 2026: `deepseek-chat`/`deepseek-reasoner` were retired and
     // now alias V4-Flash, so they are offered last as compatibility names.
-    suggestedModels: ["deepseek-v4-pro", "deepseek-flash", "deepseek-chat"],
+    suggestedModels: ["deepseek-v4-pro", "deepseek-v4.1-flash-1214", "deepseek-flash", "deepseek-chat"],
   },
   {
     id: "xai",
@@ -218,7 +220,7 @@ export const API_PROVIDER_PRESETS: ApiProviderPreset[] = [
     tierHint: "API key",
     keyPrefixes: ["xai-"],
     aliases: ["grok", "xai", "twitter"],
-    suggestedModels: ["grok-3", "grok-3-mini", "grok-2-latest"],
+    suggestedModels: ["grok-build-0.1", "grok-4.7", "grok-3", "grok-3-mini"],
   },
   {
     id: "mistral",

@@ -9,6 +9,8 @@ import { register as registerCrossChat } from "./cross-chat.ts";
 import { register as registerDeepseekV4 } from "./deepseek-v4.ts";
 import { register as registerComputerUse } from "./computer-use.ts";
 import { register as registerCursorOverlay } from "./cursor-overlay.ts";
+import { register as registerMultimodalPipeline } from "./multimodal-pipeline.ts";
+import { register as registerDec2026Features } from "./dec2026-features.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -31,4 +33,6 @@ export function registerUnitSuites(th: TestHarness): void {
   registerDeepseekV4(th);
   registerComputerUse(th);
   registerCursorOverlay(th);
+  registerMultimodalPipeline(th);
+  registerDec2026Features(th);
 }

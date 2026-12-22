@@ -5,7 +5,12 @@
 // bundler surface for one string. Instead tests/unit/version.ts asserts the two
 // agree, so a bump that forgets one fails the gate rather than shipping a
 // self-referential "you're up to date" forever.
-export const APP_VERSION = "2026.12.19";
+export const APP_VERSION = "2026.12.21";
+
+export const APP_RELEASE_CODENAME = "Prism";
+export const APP_RELEASE_WAVELENGTH = "532nm";
+export const APP_RELEASE_ACCENT = "#34d399";
+export const APP_RELEASE_DISPLAY = `v${APP_VERSION} — ${APP_RELEASE_CODENAME} · ${APP_RELEASE_WAVELENGTH}`;
 
 export const APP_NAME = "LightCode⁴";
 

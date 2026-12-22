@@ -15,18 +15,78 @@ export const MEDIA_MIME_BY_EXT: Record<string, { kind: MediaOutputItem["kind"]; 
   ".webp": { kind: "image", mimeType: "image/webp" },
   ".gif": { kind: "image", mimeType: "image/gif" },
   ".avif": { kind: "image", mimeType: "image/avif" },
+  ".heic": { kind: "image", mimeType: "image/heic" },
+  ".heif": { kind: "image", mimeType: "image/heif" },
+  ".bmp": { kind: "image", mimeType: "image/bmp" },
+  ".tif": { kind: "image", mimeType: "image/tiff" },
+  ".tiff": { kind: "image", mimeType: "image/tiff" },
   ".svg": { kind: "image", mimeType: "image/svg+xml" },
   ".mp4": { kind: "video", mimeType: "video/mp4" },
   ".m4v": { kind: "video", mimeType: "video/mp4" },
   ".webm": { kind: "video", mimeType: "video/webm" },
   ".mov": { kind: "video", mimeType: "video/quicktime" },
+  ".mkv": { kind: "video", mimeType: "video/x-matroska" },
+  ".avi": { kind: "video", mimeType: "video/x-msvideo" },
   ".mp3": { kind: "audio", mimeType: "audio/mpeg" },
   ".wav": { kind: "audio", mimeType: "audio/wav" },
   ".m4a": { kind: "audio", mimeType: "audio/mp4" },
   ".ogg": { kind: "audio", mimeType: "audio/ogg" },
+  ".opus": { kind: "audio", mimeType: "audio/opus" },
+  ".weba": { kind: "audio", mimeType: "audio/webm" },
   ".flac": { kind: "audio", mimeType: "audio/flac" },
   ".aac": { kind: "audio", mimeType: "audio/aac" },
 };
+
+const NEEDS_PNG_TRANSCODE_EXTS = new Set([".heic", ".heif", ".avif", ".bmp", ".tif", ".tiff"]);
+const NEEDS_PNG_TRANSCODE_MIMES = new Set([
+  "image/heic",
+  "image/heif",
+  "image/avif",
+  "image/bmp",
+  "image/x-ms-bmp",
+  "image/tiff",
+]);
+
+/** Returns true when a raster image format should be auto-transcoded to PNG for universal vision-model compatibility. */
+export function needsPngTranscode(fileName?: string, mimeType?: string): boolean {
+  const ext = fileName ? path.extname(fileName).toLowerCase() : "";
+  const mime = (mimeType || "").toLowerCase().split(";")[0]!.trim();
+  return NEEDS_PNG_TRANSCODE_EXTS.has(ext) || NEEDS_PNG_TRANSCODE_MIMES.has(mime);
+}
+
+/**
+ * Auto-transcode non-standard raster images (.heic, .heif, .avif, .bmp, .tiff) to PNG.
+ * Uses macOS native `sips` first (fast, supports HEIC/AVIF out of the box), then falls back to bundled `ffmpeg`.
+ */
+export async function transcodeImageToPng(
+  inputPath: string,
+  outputPath: string,
+  cwd: string = path.dirname(inputPath),
+): Promise<Buffer | null> {
+  if (process.platform === "darwin") {
+    const sipsRes = await runBin("sips", ["-s", "format", "png", inputPath, "--out", outputPath], cwd);
+    if (sipsRes.ok) {
+      try {
+        const buf = await readFile(outputPath);
+        if (buf.length > 0) return buf;
+      } catch {
+        // fall through to ffmpeg
+      }
+    }
+  }
+  try {
+    const { resolveFfmpegBinaries } = await import("../ffmpeg-runtime.ts");
+    const ffBin = (await resolveFfmpegBinaries()).ffmpegPath ?? "ffmpeg";
+    const ffRes = await runBin(ffBin, ["-y", "-i", inputPath, "-frames:v", "1", outputPath], cwd);
+    if (ffRes.ok) {
+      const buf = await readFile(outputPath);
+      if (buf.length > 0) return buf;
+    }
+  } catch {
+    // non-fatal
+  }
+  return null;
+}
 
 export function classifyMediaFile(
   filePath: string,
@@ -418,7 +478,7 @@ export const generateImageTool: ToolDefinition<{
     type: "object",
     properties: {
       prompt: { type: "string", description: "Detailed visual prompt describing the image to generate or the edit to apply." },
-      sourceImage: { type: "string", description: "Optional workspace path to an existing image (PNG/JPEG/WebP) to edit." },
+      sourceImage: { type: "string", description: "Optional workspace path OR http(s) URL to an existing image (PNG/JPEG/WebP/HEIC/AVIF) to edit." },
       outputPath: { type: "string", description: "Optional workspace path to save the PNG (default .harness/media/generated-<id>.png)." },
       size: { type: "string", description: "Optional image size (e.g. '1024x1024', '1280x720', '1536x1024')." },
     },
@@ -466,11 +526,93 @@ export const generateImageTool: ToolDefinition<{
     let sourceMime = "image/png";
     let sourceName = "source.png";
     if (args.sourceImage) {
-      const srcAbs = resolveSafePath(ctx.workspaceDir, args.sourceImage, ctx.allowedDirs);
-      sourceBuf = await readFile(srcAbs);
-      sourceName = path.basename(srcAbs);
-      const ext = path.extname(srcAbs).toLowerCase();
-      sourceMime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+      const rawSrc = args.sourceImage.trim();
+      if (/^https?:\/\//i.test(rawSrc)) {
+        let remoteRes: Response;
+        try {
+          remoteRes = await fetch(rawSrc, { redirect: "follow", signal: ctx.signal });
+        } catch (err) {
+          return {
+            content: `Failed to download sourceImage URL "${rawSrc}": ${err instanceof Error ? err.message : String(err)}`,
+            isError: true,
+          };
+        }
+        if (!remoteRes.ok) {
+          return {
+            content: `Failed to download sourceImage URL "${rawSrc}" (HTTP ${remoteRes.status}).`,
+            isError: true,
+          };
+        }
+        const ct = (remoteRes.headers.get("content-type") || "").toLowerCase().split(";")[0]!.trim();
+        const rawBuf = Buffer.from(await remoteRes.arrayBuffer());
+        if (rawBuf.byteLength === 0) {
+          return { content: `Downloaded sourceImage URL "${rawSrc}" was empty.`, isError: true };
+        }
+        if (rawBuf.byteLength > 25 * 1024 * 1024) {
+          return { content: `sourceImage URL "${rawSrc}" exceeds 25 MB limit.`, isError: true };
+        }
+        let urlName = "remote-source.png";
+        try {
+          const base = path.basename(new URL(rawSrc).pathname);
+          if (base && base !== "/") urlName = base;
+        } catch {}
+        sourceMime = ct.startsWith("image/") ? ct : "image/jpeg";
+        sourceName = urlName;
+        if (needsPngTranscode(urlName, sourceMime)) {
+          const tmpIn = path.join(os.tmpdir(), `lc4-url-src-${randomUUID().slice(0, 8)}`);
+          const tmpOut = `${tmpIn}.png`;
+          try {
+            await writeFile(tmpIn, rawBuf);
+            const converted = await transcodeImageToPng(tmpIn, tmpOut, ctx.workspaceDir);
+            if (converted) {
+              sourceBuf = converted;
+              sourceMime = "image/png";
+              sourceName = `${urlName.replace(/\.[^.]+$/, "")}.png`;
+            } else {
+              sourceBuf = rawBuf;
+            }
+          } finally {
+            await rm(tmpIn, { force: true }).catch(() => {});
+            await rm(tmpOut, { force: true }).catch(() => {});
+          }
+        } else {
+          sourceBuf = rawBuf;
+        }
+      } else {
+        const srcAbs = resolveSafePath(ctx.workspaceDir, rawSrc, ctx.allowedDirs);
+        sourceName = path.basename(srcAbs);
+        const ext = path.extname(srcAbs).toLowerCase();
+        try {
+          if (needsPngTranscode(sourceName)) {
+            const tmpPng = path.join(os.tmpdir(), `lc4-src-${randomUUID().slice(0, 8)}.png`);
+            const converted = await transcodeImageToPng(srcAbs, tmpPng, ctx.workspaceDir);
+            await rm(tmpPng, { force: true }).catch(() => {});
+            if (converted) {
+              sourceBuf = converted;
+              sourceMime = "image/png";
+              sourceName = `${path.basename(sourceName, ext)}.png`;
+            } else {
+              sourceBuf = await readFile(srcAbs);
+              sourceMime = "image/png";
+            }
+          } else {
+            sourceBuf = await readFile(srcAbs);
+            sourceMime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+          }
+        } catch (err) {
+          return {
+            content: `Could not read sourceImage "${rawSrc}": ${err instanceof Error ? err.message : String(err)}`,
+            isError: true,
+          };
+        }
+      }
+    }
+
+    if (sourceBuf && (provider === "pollinations" || provider === "huggingface")) {
+      return {
+        content: `Image editing with \`sourceImage\` requires an edit-capable provider (**OpenAI**, **Google Gemini**, **fal.ai**, or **Replicate**). The active fallback provider "${provider}" only supports text-to-image generation from scratch. Add one of those keys in Settings → Models/Services, or call \`generate_image\` without \`sourceImage\` to generate a brand-new image.`,
+        isError: true,
+      };
     }
 
     let imgBuffer: Buffer;
@@ -768,46 +910,251 @@ function runBin(bin: string, args: string[], cwd: string): Promise<{ ok: boolean
   });
 }
 
-export async function transcribeAudioFile(
+export interface AudioProbeInfo {
+  durationSec?: number;
+  bitrateKbps?: number;
+  codec?: string;
+  sampleRateHz?: number;
+  channels?: number;
+  formatName?: string;
+  tags?: Record<string, string>;
+}
+
+/** Extract duration, codec, sample rate, channels, bitrate, and ID3/container tags via bundled/system ffprobe. */
+export async function probeAudioMetadata(audioPath: string, cwd: string = path.dirname(audioPath)): Promise<AudioProbeInfo | null> {
+  try {
+    const { resolveFfmpegBinaries } = await import("../ffmpeg-runtime.ts");
+    const fpBin = (await resolveFfmpegBinaries()).ffprobePath ?? "ffprobe";
+    const res = await runBin(
+      fpBin,
+      ["-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", audioPath],
+      cwd,
+    );
+    if (!res.ok || !res.stdout.trim()) return null;
+    const parsed = JSON.parse(res.stdout) as {
+      format?: { duration?: string; bit_rate?: string; format_name?: string; tags?: Record<string, string> };
+      streams?: Array<{ codec_type?: string; codec_name?: string; sample_rate?: string; channels?: number }>;
+    };
+    const audioStream = parsed.streams?.find((s) => s.codec_type === "audio");
+    const dur = parsed.format?.duration ? Number(parsed.format.duration) : undefined;
+    const br = parsed.format?.bit_rate ? Math.round(Number(parsed.format.bit_rate) / 1000) : undefined;
+    const sr = audioStream?.sample_rate ? Number(audioStream.sample_rate) : undefined;
+    const rawTags = parsed.format?.tags ?? {};
+    const tags: Record<string, string> = {};
+    for (const key of ["title", "artist", "album", "genre", "date", "comment"]) {
+      const hit = Object.entries(rawTags).find(([k]) => k.toLowerCase() === key);
+      if (hit && hit[1]?.trim()) tags[key] = hit[1].trim();
+    }
+    return {
+      durationSec: Number.isFinite(dur) ? Math.round((dur as number) * 10) / 10 : undefined,
+      bitrateKbps: Number.isFinite(br) ? br : undefined,
+      codec: audioStream?.codec_name,
+      sampleRateHz: Number.isFinite(sr) ? sr : undefined,
+      channels: audioStream?.channels,
+      formatName: parsed.format?.format_name,
+      tags: Object.keys(tags).length ? tags : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function formatAudioProbeSummary(info: AudioProbeInfo | null): string {
+  if (!info) return "";
+  const parts: string[] = [];
+  if (info.durationSec !== undefined) {
+    const mins = Math.floor(info.durationSec / 60);
+    const secs = (info.durationSec % 60).toFixed(1).padStart(4, "0");
+    parts.push(`Duration: ${mins}:${secs}`);
+  }
+  if (info.codec) parts.push(`Codec: ${info.codec}`);
+  if (info.sampleRateHz) parts.push(`${Math.round(info.sampleRateHz / 100) / 10} kHz`);
+  if (info.channels) parts.push(info.channels === 1 ? "Mono" : info.channels === 2 ? "Stereo" : `${info.channels}ch`);
+  if (info.bitrateKbps) parts.push(`${info.bitrateKbps} kbps`);
+  const tagLine = info.tags
+    ? Object.entries(info.tags)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(" · ")
+    : "";
+  return [parts.join(" · "), tagLine ? `Tags: ${tagLine}` : ""].filter(Boolean).join("\n");
+}
+
+async function findLocalWhisperModel(): Promise<string | null> {
+  const candidates: string[] = [];
+  if (process.env.WHISPER_MODEL_PATH) candidates.push(process.env.WHISPER_MODEL_PATH);
+  const dirs = [
+    path.join(os.homedir(), ".lightcode4", "models"),
+    path.join(os.homedir(), ".cache", "whisper"),
+    path.join(os.homedir(), ".local", "share", "whisper"),
+    "/opt/homebrew/share/whisper-cpp",
+    "/usr/local/share/whisper-cpp",
+  ];
+  for (const c of candidates) {
+    try {
+      const st = await stat(c);
+      if (st.isFile() && st.size > 0) return c;
+    } catch {
+      // ignore
+    }
+  }
+  for (const dir of dirs) {
+    try {
+      const entries = await readdir(dir);
+      const hit = entries.find((f) => /^(?:ggml-)?whisper.*\.bin$/i.test(f) || /^ggml-.*\.bin$/i.test(f));
+      if (hit) return path.join(dir, hit);
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
+export interface TranscriptionResult {
+  ok: boolean;
+  text: string;
+  provider: "openai-whisper" | "groq-whisper" | "gemini-audio" | "whisper-cpp" | "whisper-cli" | "none";
+}
+
+export async function transcribeAudioDetailed(
   audioPath: string,
-  keys: { openaiKey?: string; groqKey?: string },
-): Promise<string> {
+  keys: { openaiKey?: string; groqKey?: string; geminiKey?: string; language?: string },
+): Promise<TranscriptionResult> {
   if (keys.openaiKey) {
-    const audioBuf = await readFile(audioPath);
-    const form = new FormData();
-    form.append("file", new Blob([new Uint8Array(audioBuf)]), path.basename(audioPath));
-    form.append("model", "whisper-1");
-    const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${keys.openaiKey}` },
-      body: form,
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { text?: string };
-      return data.text ?? "";
+    try {
+      const audioBuf = await readFile(audioPath);
+      const form = new FormData();
+      form.append("file", new Blob([new Uint8Array(audioBuf)]), path.basename(audioPath));
+      form.append("model", "whisper-1");
+      if (keys.language) form.append("language", keys.language);
+      const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${keys.openaiKey}` },
+        body: form,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { text?: string };
+        return { ok: true, text: (data.text ?? "").trim(), provider: "openai-whisper" };
+      }
+    } catch {
+      // try next provider
     }
   }
   if (keys.groqKey) {
-    const audioBuf = await readFile(audioPath);
-    const form = new FormData();
-    form.append("file", new Blob([new Uint8Array(audioBuf)]), path.basename(audioPath));
-    form.append("model", "whisper-large-v3-turbo");
-    const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${keys.groqKey}` },
-      body: form,
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { text?: string };
-      return data.text ?? "";
+    try {
+      const audioBuf = await readFile(audioPath);
+      const form = new FormData();
+      form.append("file", new Blob([new Uint8Array(audioBuf)]), path.basename(audioPath));
+      form.append("model", "whisper-large-v3-turbo");
+      if (keys.language) form.append("language", keys.language);
+      const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${keys.groqKey}` },
+        body: form,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { text?: string };
+        return { ok: true, text: (data.text ?? "").trim(), provider: "groq-whisper" };
+      }
+    } catch {
+      // try next provider
     }
   }
-  // Optional local whisper / whisper-cli fallback
-  for (const bin of ["whisper", "whisper-cli"]) {
-    const local = await runBin(bin, [audioPath, "--output_format", "txt", "--output_dir", os.tmpdir()], path.dirname(audioPath));
-    if (local.ok && local.stdout.trim()) return local.stdout.trim();
+  if (keys.geminiKey) {
+    try {
+      const audioBuf = await readFile(audioPath);
+      if (audioBuf.byteLength > 0 && audioBuf.byteLength <= 15 * 1024 * 1024) {
+        const ext = path.extname(audioPath).toLowerCase();
+        const mime =
+          MEDIA_MIME_BY_EXT[ext]?.mimeType ||
+          (ext === ".webm" ? "audio/webm" : ext === ".mp4" ? "audio/mp4" : "audio/wav");
+        const langHint = keys.language ? ` Language hint: ${keys.language}.` : "";
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(keys.geminiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    { text: `Transcribe this speech accurately and verbatim. Return ONLY the spoken transcript text with no preamble or quotes.${langHint}` },
+                    { inlineData: { mimeType: mime, data: audioBuf.toString("base64") } },
+                  ],
+                },
+              ],
+            }),
+          },
+        );
+        if (res.ok) {
+          const data = (await res.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const txt = (data.candidates?.[0]?.content?.parts ?? [])
+            .map((p) => p.text ?? "")
+            .join("")
+            .trim();
+          if (txt) return { ok: true, text: txt, provider: "gemini-audio" };
+        }
+      }
+    } catch {
+      // try local whisper
+    }
   }
-  return "(Audio transcription requires an OpenAI or Groq key in Models, or local `whisper` CLI.)";
+
+  // Local whisper.cpp (`whisper-cli` / `whisper-cpp`) — auto-convert to 16kHz mono WAV if needed
+  const whisperModel = await findLocalWhisperModel();
+  if (whisperModel) {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "lc4-whisper-"));
+    try {
+      let wavPath = audioPath;
+      if (path.extname(audioPath).toLowerCase() !== ".wav") {
+        const { resolveFfmpegBinaries } = await import("../ffmpeg-runtime.ts");
+        const ffBin = (await resolveFfmpegBinaries()).ffmpegPath ?? "ffmpeg";
+        const converted = path.join(tmpDir, "input.wav");
+        const ffRes = await runBin(ffBin, ["-y", "-i", audioPath, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", converted], tmpDir);
+        if (ffRes.ok) wavPath = converted;
+      }
+      for (const bin of ["whisper-cli", "whisper-cpp"]) {
+        const args = ["-m", whisperModel, "-f", wavPath, "-nt"];
+        if (keys.language) args.push("-l", keys.language);
+        const local = await runBin(bin, args, tmpDir);
+        if (local.ok && local.stdout.trim()) {
+          return { ok: true, text: local.stdout.trim(), provider: "whisper-cpp" };
+        }
+      }
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  // Local Python `whisper` CLI (reads generated .txt output file)
+  const pyTmp = await mkdtemp(path.join(os.tmpdir(), "lc4-pywhisper-"));
+  try {
+    const args = [audioPath, "--output_format", "txt", "--output_dir", pyTmp];
+    if (keys.language) args.push("--language", keys.language);
+    const local = await runBin("whisper", args, path.dirname(audioPath));
+    if (local.ok) {
+      const txtFile = path.join(pyTmp, `${path.basename(audioPath, path.extname(audioPath))}.txt`);
+      const txt = await readFile(txtFile, "utf8").catch(() => local.stdout);
+      if (txt.trim()) return { ok: true, text: txt.trim(), provider: "whisper-cli" };
+    }
+  } finally {
+    await rm(pyTmp, { recursive: true, force: true }).catch(() => {});
+  }
+
+  return {
+    ok: false,
+    text: "(Voice transcription requires an OpenAI, Groq, or Google Gemini API key in Models, or local `whisper-cli` / `whisper` installed.)",
+    provider: "none",
+  };
+}
+
+export async function transcribeAudioFile(
+  audioPath: string,
+  keys: { openaiKey?: string; groqKey?: string; geminiKey?: string; language?: string },
+): Promise<string> {
+  const res = await transcribeAudioDetailed(audioPath, keys);
+  return res.text;
 }
 
 /**
@@ -842,9 +1189,22 @@ export const analyzeMediaTool: ToolDefinition<{
       groqKey: process.env.GROQ_API_KEY || savedKeys.groq?.apiKey || "",
     };
 
-    if ([".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"].includes(ext)) {
-      const transcript = await transcribeAudioFile(abs, keys);
-      return { content: `Audio transcript for "${args.path}":\n\n${transcript}` };
+    if ([".mp3", ".wav", ".m4a", ".ogg", ".opus", ".weba", ".flac", ".aac"].includes(ext)) {
+      const [probe, transcript] = await Promise.all([
+        probeAudioMetadata(abs, ctx.workspaceDir),
+        transcribeAudioDetailed(abs, keys),
+      ]);
+      const metaSummary = formatAudioProbeSummary(probe);
+      return {
+        content: [
+          `Audio analysis for "${args.path}":`,
+          metaSummary ? `\n${metaSummary}` : "",
+          `\nTranscript (${transcript.provider}):\n${transcript.text}`,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        metadata: { probe, provider: transcript.provider },
+      };
     }
 
     if ([".mp4", ".mov", ".mkv", ".webm", ".avi"].includes(ext)) {
@@ -985,13 +1345,272 @@ export const showMediaTool: ToolDefinition<{
   },
 };
 
+export const transcribeAudioTool: ToolDefinition<{
+  path: string;
+  language?: string;
+}> = {
+  name: "transcribe_audio",
+  description:
+    "Transcribe and inspect an audio file (.mp3, .wav, .m4a, .flac, .ogg, .aac, .opus) using OpenAI Whisper, Groq Whisper, or local whisper.cpp / whisper CLI, plus ffprobe audio metadata (duration, codec, sample rate, bitrate, tags).",
+  readOnly: true,
+  timeoutMs: 90_000,
+  parameters: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "Workspace-relative (or connected folder) path to the audio file." },
+      language: { type: "string", description: "Optional ISO-639-1 language code (e.g. 'en', 'es', 'fr')." },
+    },
+    required: ["path"],
+  },
+  async execute(args, ctx) {
+    const abs = resolveSafePath(ctx.workspaceDir, args.path, ctx.allowedDirs);
+    const savedKeys = await new ProviderKeyStore().readAll().catch(() => ({} as Record<string, { apiKey?: string }>));
+    const keys = {
+      openaiKey: process.env.OPENAI_API_KEY || savedKeys.openai?.apiKey || "",
+      groqKey: process.env.GROQ_API_KEY || savedKeys.groq?.apiKey || "",
+      language: args.language,
+    };
+    const [probe, res] = await Promise.all([
+      probeAudioMetadata(abs, ctx.workspaceDir),
+      transcribeAudioDetailed(abs, keys),
+    ]);
+    const metaSummary = formatAudioProbeSummary(probe);
+    return {
+      content: [
+        `Audio: "${args.path}"`,
+        metaSummary ? `\n${metaSummary}` : "",
+        `\nTranscript (${res.provider}):\n${res.text}`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+      metadata: { probe, provider: res.provider, ok: res.ok },
+    };
+  },
+};
+
+/**
+ * Real AI generative video tool (`generate_video`):
+ * Auto-cascades across Google Gemini Veo, fal.ai (Kling / Wan), and Replicate (MiniMax / Wan)
+ * so agents generate genuine motion video instead of faking a static still-image slideshow.
+ */
+export const generateVideoTool: ToolDefinition<{
+  prompt: string;
+  sourceImage?: string;
+  durationSeconds?: number;
+  aspectRatio?: string;
+  outputPath?: string;
+}> = {
+  name: "generate_video",
+  description:
+    "Generate a real AI motion video (.mp4) from a text prompt (and optional sourceImage for image-to-video) using Google Veo (Gemini API), fal.ai (Kling/Wan), or Replicate, and display it cleanly inline in chat. NEVER fake a cinematic AI video by stretching a single still image with ffmpeg when this tool is needed.",
+  readOnly: false,
+  timeoutMs: 240_000,
+  parameters: {
+    type: "object",
+    properties: {
+      prompt: { type: "string", description: "Detailed cinematic prompt describing motion, camera movement, lighting, and subject." },
+      sourceImage: { type: "string", description: "Optional workspace path or https:// URL of a starting frame for image-to-video." },
+      durationSeconds: { type: "integer", description: "Target clip duration in seconds (default 5, typically 5 or 8)." },
+      aspectRatio: { type: "string", description: "Aspect ratio: '16:9' (default), '9:16', or '1:1'." },
+      outputPath: { type: "string", description: "Optional workspace path to save the MP4 (default .harness/media/video-<id>.mp4)." },
+    },
+    required: ["prompt"],
+  },
+  async execute(args, ctx) {
+    const { config } = await loadHarnessConfig(ctx.workspaceDir);
+    const savedKeys = await new ProviderKeyStore().readAll().catch(() => ({} as Record<string, { apiKey?: string }>));
+    const geminiKey = process.env.GEMINI_API_KEY || savedKeys.gemini?.apiKey || "";
+    const falKey = process.env.FAL_KEY || (config.imageProvider === "fal" ? config.imageApiKey : "") || "";
+    const repKey = process.env.REPLICATE_API_TOKEN || (config.imageProvider === "replicate" ? config.imageApiKey : "") || "";
+
+    const duration = Math.max(4, Math.min(args.durationSeconds ?? 5, 10));
+    const aspectRatio = args.aspectRatio || "16:9";
+
+    let sourceDataUri: string | undefined;
+    if (args.sourceImage?.trim()) {
+      const rawSrc = args.sourceImage.trim();
+      if (/^https?:\/\//i.test(rawSrc)) {
+        sourceDataUri = rawSrc;
+      } else {
+        const srcAbs = resolveSafePath(ctx.workspaceDir, rawSrc, ctx.allowedDirs);
+        const buf = await readFile(srcAbs);
+        const ext = path.extname(srcAbs).toLowerCase();
+        const mime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+        sourceDataUri = `data:${mime};base64,${buf.toString("base64")}`;
+      }
+    }
+
+    let videoBuf: Buffer | null = null;
+    let usedProvider = "";
+    const errors: string[] = [];
+
+    // 1. Google Gemini Veo 2 (long-running operation -> poll -> download MP4)
+    if (!videoBuf && geminiKey) {
+      try {
+        const startRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/veo-2.0-generate-001:predictLongRunning?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              instances: [{ prompt: args.prompt }],
+              parameters: { aspectRatio, durationSeconds: duration },
+            }),
+            signal: ctx.signal,
+          },
+        );
+        if (startRes.ok) {
+          const op = (await startRes.json()) as { name?: string };
+          if (op.name) {
+            for (let i = 0; i < 40; i++) {
+              await new Promise((r) => setTimeout(r, 4000));
+              const pollRes = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/${op.name}?key=${encodeURIComponent(geminiKey)}`,
+                { signal: ctx.signal },
+              );
+              if (!pollRes.ok) break;
+              const poll = (await pollRes.json()) as {
+                done?: boolean;
+                error?: { message?: string };
+                response?: {
+                  generateVideoResponse?: {
+                    generatedSamples?: Array<{ video?: { uri?: string } }>;
+                  };
+                };
+              };
+              if (poll.error) {
+                errors.push(`Veo: ${poll.error.message || "generation failed"}`);
+                break;
+              }
+              if (poll.done) {
+                const vidUri = poll.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri;
+                if (vidUri) {
+                  const dlUrl = vidUri.includes("?") ? `${vidUri}&key=${encodeURIComponent(geminiKey)}` : `${vidUri}?key=${encodeURIComponent(geminiKey)}`;
+                  const dlRes = await fetch(dlUrl, { redirect: "follow", signal: ctx.signal });
+                  if (dlRes.ok) {
+                    videoBuf = Buffer.from(await dlRes.arrayBuffer());
+                    usedProvider = "Google Veo 2";
+                  }
+                }
+                break;
+              }
+            }
+          }
+        } else {
+          errors.push(`Google Veo (${startRes.status}): ${(await startRes.text()).slice(0, 180)}`);
+        }
+      } catch (err) {
+        errors.push(`Google Veo: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    // 2. fal.ai Kling Video (text-to-video or image-to-video)
+    if (!videoBuf && falKey) {
+      try {
+        const endpoint = sourceDataUri
+          ? "https://fal.run/fal-ai/kling-video/v1.6/standard/image-to-video"
+          : "https://fal.run/fal-ai/kling-video/v1.6/standard/text-to-video";
+        const payload = sourceDataUri
+          ? { prompt: args.prompt, image_url: sourceDataUri, duration: String(duration <= 5 ? 5 : 10), aspect_ratio: aspectRatio }
+          : { prompt: args.prompt, duration: String(duration <= 5 ? 5 : 10), aspect_ratio: aspectRatio };
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
+          body: JSON.stringify(payload),
+          signal: ctx.signal,
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { video?: { url?: string } };
+          if (data.video?.url) {
+            const dlRes = await fetch(data.video.url, { signal: ctx.signal });
+            if (dlRes.ok) {
+              videoBuf = Buffer.from(await dlRes.arrayBuffer());
+              usedProvider = "fal.ai Kling";
+            }
+          }
+        } else {
+          errors.push(`fal.ai (${res.status}): ${(await res.text()).slice(0, 180)}`);
+        }
+      } catch (err) {
+        errors.push(`fal.ai: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    // 3. Replicate (MiniMax Video-01)
+    if (!videoBuf && repKey) {
+      try {
+        const res = await fetch("https://api.replicate.com/v1/models/minimax/video-01/predictions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${repKey}`, Prefer: "wait" },
+          body: JSON.stringify({
+            input: {
+              prompt: args.prompt,
+              ...(sourceDataUri ? { first_frame_image: sourceDataUri } : {}),
+            },
+          }),
+          signal: ctx.signal,
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { output?: string | string[] };
+          const vidUrl = Array.isArray(data.output) ? data.output[0] : data.output;
+          if (vidUrl) {
+            const dlRes = await fetch(vidUrl, { signal: ctx.signal });
+            if (dlRes.ok) {
+              videoBuf = Buffer.from(await dlRes.arrayBuffer());
+              usedProvider = "Replicate MiniMax";
+            }
+          }
+        } else {
+          errors.push(`Replicate (${res.status}): ${(await res.text()).slice(0, 180)}`);
+        }
+      } catch (err) {
+        errors.push(`Replicate: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    if (!videoBuf || videoBuf.byteLength === 0) {
+      const hasAnyKey = Boolean(geminiKey || falKey || repKey);
+      return {
+        content: hasAnyKey
+          ? `Real AI video generation failed across configured providers (${errors.join(" | ")}). Tell the user honestly why it failed — do NOT silently substitute a static still-image slideshow unless they explicitly ask for one.`
+          : "No AI video generation provider is configured yet. Add a **Google Gemini API key** (Veo 2), **fal.ai key** (Kling/Wan), or **Replicate token** in Settings → Models/Services to generate real AI motion videos. Be transparent with the user — do NOT silently fake a cinematic AI video by turning a single still image into a static ffmpeg clip unless they explicitly ask for a slideshow or Remotion animation.",
+        isError: true,
+      };
+    }
+
+    const relPath = args.outputPath || `.harness/media/video-${randomUUID().slice(0, 6)}.mp4`;
+    const abs = resolveSafePath(ctx.workspaceDir, relPath, ctx.allowedDirs);
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, videoBuf);
+    const st = await stat(abs).catch(() => null);
+    const mtimeMs = Math.round(st?.mtimeMs ?? Date.now());
+    const title = args.prompt.slice(0, 48);
+    const mediaItem: MediaOutputItem = {
+      id: `vid_${Date.now()}_${randomUUID().slice(0, 4)}`,
+      kind: "video",
+      path: relPath,
+      title,
+      mimeType: "video/mp4",
+      sizeBytes: videoBuf.byteLength,
+      mtimeMs,
+    };
+    ctx.emit?.({ type: "media_output", item: mediaItem });
+    return {
+      content: `Generated real AI video via ${usedProvider} saved to ${relPath} (${Math.max(1, Math.round(videoBuf.byteLength / 1024))} KB) and displayed inline.`,
+      metadata: { path: relPath, provider: usedProvider, media: mediaItem },
+    };
+  },
+};
+
 export function createRichMediaTools(): ToolDefinition[] {
   return [
     createChartTool as ToolDefinition,
     mapPlacesTool as ToolDefinition,
     generateImageTool as ToolDefinition,
+    generateVideoTool as ToolDefinition,
     showMediaTool as ToolDefinition,
     uploadCloudFileTool as ToolDefinition,
     analyzeMediaTool as ToolDefinition,
+    transcribeAudioTool as ToolDefinition,
   ];
 }

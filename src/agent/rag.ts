@@ -345,9 +345,11 @@ export function cosineSimilarity(a: number[], b: number[]): number {
   let na = 0;
   let nb = 0;
   for (let i = 0; i < n; i++) {
-    dot += a[i] * b[i];
-    na += a[i] * a[i];
-    nb += b[i] * b[i];
+    const ai = a[i]!;
+    const bi = b[i]!;
+    dot += ai * bi;
+    na += ai * ai;
+    nb += bi * bi;
   }
   if (na === 0 || nb === 0) return 0;
   return dot / (Math.sqrt(na) * Math.sqrt(nb));
@@ -569,7 +571,7 @@ async function walkDocFiles(
 ): Promise<string[]> {
   const out: string[] = [];
   const walk = async (dir: string): Promise<void> => {
-    let entries: Awaited<ReturnType<typeof readdir>>;
+    let entries;
     try {
       entries = await readdir(dir, { withFileTypes: true });
     } catch {
@@ -865,11 +867,11 @@ export function createRagTools(opts: CreateRagToolsOptions = {}): ToolDefinition
           overlap: args.overlap,
         });
         if (res.files === 0) {
-          return { content: `No documentation files found under ${dir}.`, metadata: res };
+          return { content: `No documentation files found under ${dir}.`, metadata: { ...res } };
         }
         return {
           content: `Indexed ${res.files} file(s), ${res.chunks} chunk(s) from ${dir}.`,
-          metadata: res,
+          metadata: { ...res },
         };
       } catch (err) {
         return { content: embedFailure(err), isError: true };

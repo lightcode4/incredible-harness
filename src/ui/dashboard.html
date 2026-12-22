@@ -53,43 +53,43 @@
     --red-soft: rgba(178, 64, 52, 0.11);
     --code-bg: #1e1912;
     --shadow: 0 14px 36px rgba(96, 72, 31, 0.10);
-    --sunrise-glow: radial-gradient(ellipse 86% 54% at 50% 6%, rgba(223, 189, 105, 0.13), transparent 74%);
+    --sunrise-glow: linear-gradient(180deg, rgba(223, 189, 105, 0.07) 0%, transparent 38%);
   }
 
-  /* ── LightCode⁴ Daybreak Dusk (Warm Dark Pairing) ── */
+  /* ── LightCode⁴ Atelier Obsidian & Brushed Brass (Warm Dark Pairing) ── */
   [data-theme="dark"] {
-    --chrome: #1c1812;
-    --bg: #14110c;
-    --sidebar: #18140f;
-    --surface: #211c15;
-    --surface-2: #2a2318;
-    --bg-2: #2a2318;
-    --bg-elev: #262017;
-    --composer: #262017;
-    --tray: #1d1811;
-    --hover: #2d261c;
-    --tab-idle: rgba(255, 255, 255, 0.028);
-    --tab-idle-line: rgba(223, 189, 105, 0.09);
-    --tab-active-line: rgba(223, 189, 105, 0.20);
-    --border: rgba(223, 189, 105, 0.13);
-    --border-strong: rgba(223, 189, 105, 0.26);
-    --text: #f5efdf;
-    --text-2: #b9a786;
-    /* Was 3.4–3.8:1 on the dark surfaces; 4.96:1 at worst now. */
-    --text-3: #9a8968;
+    --chrome: #16130e;
+    --bg: #110f0b;
+    --sidebar: #15120d;
+    --surface: #1b1711;
+    --surface-2: #231e16;
+    --bg-2: #231e16;
+    --bg-elev: #201b14;
+    --composer: #1b1711;
+    --tray: #16130e;
+    --hover: #241f17;
+    --tab-idle: rgba(255, 255, 255, 0.025);
+    --tab-idle-line: rgba(223, 189, 105, 0.085);
+    --tab-active-line: rgba(223, 189, 105, 0.22);
+    --border: rgba(223, 189, 105, 0.12);
+    --border-strong: rgba(223, 189, 105, 0.24);
+    --text: #f6f0e2;
+    --text-2: #c2b292;
+    /* Clears WCAG AA 4.5:1 across obsidian surfaces while staying calm. */
+    --text-3: #958565;
     --accent: #dfbd69;
     --accent-sun: #dfbd69;
-    --accent-soft: rgba(223, 189, 105, 0.15);
+    --accent-soft: rgba(223, 189, 105, 0.14);
     --green: #7bc47f;
-    --green-soft: rgba(123, 196, 127, 0.14);
+    --green-soft: rgba(123, 196, 127, 0.13);
     --amber: #dfbd69;
     --amber-soft: rgba(223, 189, 105, 0.14);
-    --amber-border: rgba(223, 189, 105, 0.36);
+    --amber-border: rgba(223, 189, 105, 0.34);
     --red: #e57368;
-    --red-soft: rgba(229, 115, 104, 0.15);
-    --code-bg: #0e0c09;
-    --shadow: 0 18px 48px rgba(0, 0, 0, 0.52);
-    --sunrise-glow: radial-gradient(ellipse 64% 38% at 50% 16%, rgba(223, 189, 105, 0.09), transparent 70%);
+    --red-soft: rgba(229, 115, 104, 0.14);
+    --code-bg: #0c0a08;
+    --shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+    --sunrise-glow: linear-gradient(180deg, rgba(223, 189, 105, 0.04) 0%, transparent 40%);
   }
 
   :root {
@@ -815,12 +815,12 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--accent);
-    margin-bottom: 10px;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    text-transform: none;
+    color: var(--text-3);
+    margin-bottom: 52px;
   }
   .hero-eyebrow svg { width: 13px; height: 13px; flex-shrink: 0; }
   .hero-block h1 {
@@ -1057,46 +1057,54 @@
   .view.view-in > * { animation: viewLift .28s var(--ease-spring) both; }
   @media (prefers-reduced-motion: reduce) { .view.view-in > * { animation: none; } }
 
-  /* KPI tiles carry the same weight as the rest of the shell: a small semantic
-     glyph next to the label, the number as the only loud element. */
-  .card.kpi { padding: 12px 13px; transition: border-color .16s var(--ease-soft), box-shadow .2s var(--ease-soft), transform .16s var(--ease-spring); }
-  .card.kpi:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0,0,0,.05); }
-  .kpi-label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-3); letter-spacing: .01em; }
-  .kpi-label svg { width: 13px; height: 13px; opacity: .8; flex-shrink: 0; }
-  .kpi-num { font-size: 22px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
-  [data-theme="dark"] .card.kpi:hover { box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  /* Editorial Metric Ledger: replaces generic 4-box KPI templates with a crisp hairline rail */
+  .grid:has(> .card.kpi) {
+    gap: 0 !important;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--surface) 38%, transparent);
+    border-radius: 0;
+  }
+  .grid:has(> .card.kpi) > .card.kpi {
+    border: none;
+    border-right: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none !important;
+    transform: none !important;
+    padding: 14px 18px;
+  }
+  .grid:has(> .card.kpi) > .card.kpi:last-child { border-right: none; }
+  .card.kpi { padding: 14px 16px; transition: border-color .16s var(--ease-soft); }
+  .card.kpi:hover { transform: none; box-shadow: none; }
+  .kpi-label { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 500; color: var(--text-3); letter-spacing: .02em; text-transform: uppercase; }
+  .kpi-label svg { width: 12px; height: 12px; opacity: .62; flex-shrink: 0; }
+  .kpi-num { font-size: 24px; font-weight: 620; letter-spacing: -0.025em; margin-top: 5px; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  [data-theme="dark"] .card.kpi:hover { box-shadow: none; }
   @media (prefers-reduced-motion: reduce) { .card.kpi:hover { transform: none; } }
 
-  .kpi-sub { font-family: var(--mono); font-size: 11px; color: var(--text-2); margin-top: 2px; }
+  .kpi-sub { font-family: var(--mono); font-size: 11px; color: var(--text-2); margin-top: 3px; }
 
   .kpi-num.is-zero { color: var(--text-3) !important; }
 
   .um-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .um-cell code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  /* One empty-state shape for the whole app: a glyph, a sentence, and a hint —
-     never a full-height card holding a single grey line. */
-  /* An empty state is a card like the cards it replaces: same width as the column
-     it sits in, glyph leading, text left. Centred inside 1100px it read as a
-     floating island rather than as the surface's own quiet state. */
+  /* Calm grounded empty states: solid hairline recessed surface, no dashed template boxes */
   .empty-panel {
-    grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 11px;
-    padding: 16px 18px; text-align: left;
-    border: 1px dashed var(--border-strong); border-radius: 14px;
-    /* An empty state is the faintest thing on the page; a solid fill made it
-       the whitest thing on a glass card instead. */
-    background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+    grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 12px;
+    padding: 18px 20px; text-align: left;
+    border: 1px solid var(--border); border-radius: 10px;
+    background: color-mix(in srgb, var(--surface) 44%, transparent);
     width: 100%;
   }
-  .empty-panel .ep-ic { flex-shrink: 0; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px;
-    border: 1px solid var(--border); background: var(--surface); }
-  .empty-panel svg { width: 14px; height: 14px; color: var(--text-3); opacity: .9; }
-  .empty-panel .ep-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .empty-panel .ep-title { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
-  .empty-panel .ep-hint { font-size: 11.5px; color: var(--text-3); max-width: 64ch; line-height: 1.5; }
-  /* Presets and verbs belong inside the same panel as the sentence that suggests them. */
-  .ep-extra { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
-  .ep-extra .btn { height: 28px; padding: 0 11px; font-size: 11.5px; border-radius: 999px; }
+  .empty-panel .ep-ic { display: none; }
+  .empty-panel svg { width: 14px; height: 14px; color: var(--text-3); opacity: .75; }
+  .empty-panel .ep-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .empty-panel .ep-title { font-size: 13px; font-weight: 580; color: var(--text); }
+  .empty-panel .ep-hint { font-size: 12px; color: var(--text-3); max-width: 66ch; line-height: 1.55; }
+  .ep-extra { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+  .ep-extra .btn { height: 28px; padding: 0 11px; font-size: 11.5px; border-radius: 8px; }
 
   .sk-card:hover { border-color: var(--border-strong); box-shadow: 0 10px 26px rgba(0,0,0,.055); }
   [data-theme="dark"] .sk-card:hover { box-shadow: 0 10px 26px rgba(0,0,0,.35); }
@@ -3449,14 +3457,53 @@
   .plan-review-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .prose table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 
+  /* ── Antigravity-Exact Background Work & Thinking Stream ── */
+  details.ag-work-group {
+    border: none;
+    background: transparent;
+    margin: 6px 0 10px;
+    padding: 0;
+  }
+  details.ag-work-group > summary {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    list-style: none;
+    font-size: 13.5px;
+    font-weight: 450;
+    letter-spacing: -0.008em;
+    color: var(--text-2);
+    padding: 3px 6px 3px 0;
+    border-radius: 6px;
+    user-select: none;
+    outline: none;
+    transition: color .14s ease;
+  }
+  details.ag-work-group > summary::-webkit-details-marker { display: none; }
+  details.ag-work-group > summary:hover { color: var(--text); }
+  details.ag-work-group.is-live > summary .ag-wg-label { color: var(--text); font-weight: 500; }
+  .ag-wg-dur { color: var(--text-3); font-variant-numeric: tabular-nums; font-weight: 400; }
+  .ag-wg-chev { width: 12px; height: 12px; color: var(--text-3); flex-shrink: 0; transition: transform .16s ease, color .14s ease; }
+  details.ag-work-group[open] > summary .ag-wg-chev { transform: rotate(90deg); }
+  details.ag-work-group > summary:hover .ag-wg-chev { color: var(--text); }
+  .ag-work-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 0 4px 16px;
+  }
+
   details.step {
     border: none;
     background: transparent;
     border-radius: 8px;
-    padding: 1px 0;
-    margin: 3px 0;
-    font-size: 13px;
-    color: var(--text-3);
+    padding: 0;
+    margin: 2px 0;
+    font-size: 13.5px;
+    line-height: 1.45;
+    letter-spacing: -0.008em;
+    color: var(--text-2);
   }
   details.step summary {
     cursor: pointer;
@@ -3464,57 +3511,134 @@
     align-items: center;
     gap: 7px;
     list-style: none;
-    font-weight: 500;
-    color: var(--text-3);
-    padding: 4px 8px 4px 4px;
-    border-radius: 8px;
+    font-weight: 400;
+    color: color-mix(in srgb, var(--text) 68%, transparent);
+    padding: 3px 8px 3px 2px;
+    border-radius: 7px;
     user-select: none;
     transition: color .14s ease, background .14s ease;
     outline: none;
+    max-width: 100%;
   }
+  [data-theme="dark"] details.step summary { color: rgba(255,255,255,.68); }
   details.step summary:hover {
     color: var(--text);
-    background: var(--surface-2);
+    background: color-mix(in srgb, var(--hover) 60%, transparent);
   }
   details.step summary::-webkit-details-marker { display: none; }
-  details.step .step-ico { width: 15px; height: 15px; flex-shrink: 0; opacity: 0.85; }
-  details.step .step-chev { width: 13px; height: 13px; flex-shrink: 0; opacity: 0.65; transition: transform .16s ease, opacity .14s ease; }
-  details.step summary:hover .step-chev { opacity: 1; }
-  details.step[open] > summary .step-chev { transform: rotate(90deg); opacity: 0.9; }
-  details.step.is-thinking .step-ico-brain { color: var(--accent); opacity: 1; animation: stepPulse 1.5s ease-in-out infinite; }
-  details.step.is-thinking > summary, details.step.is-running > summary { color: var(--text-2); }
-  details.step.is-error > summary { color: var(--red); }
+  details.step .step-ico { width: 14px; height: 14px; flex-shrink: 0; opacity: 0.85; }
+  details.step .step-chev { width: 12px; height: 12px; flex-shrink: 0; opacity: 0.5; transition: transform .16s ease, opacity .14s ease; }
+  details.step summary:hover .step-chev { opacity: 0.95; }
+  details.step[open] > summary .step-chev { transform: rotate(90deg); opacity: 0.8; }
+  details.step.is-quiet-chev > summary .step-chev { opacity: 0; }
+  details.step.is-quiet-chev > summary:hover .step-chev,
+  details.step.is-quiet-chev[open] > summary .step-chev { opacity: 0.7; }
+
+  /* Active / Open Thinking Pill Bar — Exact Antigravity Surface */
+  details.step.step-think[open] > summary,
+  details.step.step-think.is-thinking > summary {
+    display: flex;
+    width: 100%;
+    padding: 7px 12px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--hover) 85%, transparent);
+    color: var(--text-2);
+  }
+  [data-theme="dark"] details.step.step-think[open] > summary,
+  [data-theme="dark"] details.step.step-think.is-thinking > summary {
+    background: rgba(255,255,255,.06);
+  }
+  [data-theme="light"] details.step.step-think[open] > summary,
+  [data-theme="light"] details.step.step-think.is-thinking > summary {
+    background: rgba(0,0,0,.045);
+  }
+  details.step.step-think .st-verb { color: inherit; font-weight: 400; }
+  details.step.step-think.is-thinking .st-verb,
+  details.step.step-think[open] .st-verb { color: var(--text); font-weight: 500; }
+  details.step.step-think .st-dur { color: inherit; font-variant-numeric: tabular-nums; }
+  details.step.step-think.is-thinking .st-dur,
+  details.step.step-think[open] .st-dur { color: var(--text-3); }
+
+  /* Activity Row Parts (Analyzed </> file.html #L10-40, Edited </> file.html +52 -58 ⊘, Ran ...) */
+  .ag-act-verb { color: color-mix(in srgb, var(--text) 64%, transparent); flex-shrink: 0; }
+  [data-theme="dark"] .ag-act-verb { color: rgba(255,255,255,.66); }
+  .ag-act-target { color: color-mix(in srgb, var(--text) 90%, transparent); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [data-theme="dark"] .ag-act-target { color: rgba(255,255,255,.9); }
+  .ag-act-range { color: color-mix(in srgb, var(--text) 56%, transparent); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  [data-theme="dark"] .ag-act-range { color: rgba(255,255,255,.56); }
+  .ag-diff-stats { display: inline-flex; align-items: center; gap: 5px; margin-left: 3px; font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 500; flex-shrink: 0; }
+  .ag-diff-add { color: #5fb878; }
+  .ag-diff-del { color: #d96b63; }
+  [data-theme="light"] .ag-diff-add { color: #1f7a3e; }
+  [data-theme="light"] .ag-diff-del { color: #b83b33; }
+  .ag-eye-ico { width: 14px; height: 14px; margin-left: 2px; flex-shrink: 0; color: var(--text-3); opacity: 0.72; transition: color .14s ease, opacity .14s ease; }
+  .ag-eye-open { display: none; }
+  details.step[open] > summary .ag-eye-closed { display: none; }
+  details.step[open] > summary .ag-eye-open { display: inline-block; color: var(--text); opacity: 0.95; }
+  details.step > summary:hover .ag-eye-ico { color: var(--text); opacity: 1; }
+  .ag-fbadge { display: inline-flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: -0.04em; flex-shrink: 0; }
+  .ag-fbadge.is-html { color: #e06c55; }
+  .ag-fbadge.is-ts { color: #58a6ff; }
+  .ag-fbadge.is-js { color: #e5c07b; }
+  .ag-fbadge.is-py { color: #56b6c2; }
+  .ag-fbadge.is-json { color: #d9a94e; }
+  .ag-fbadge.is-css { color: #a78bfa; }
+  .ag-fbadge.is-sh { color: #34d399; }
+  .ag-fbadge.is-md { color: #9aa3b2; }
+  .ag-fbadge.is-media { color: color-mix(in srgb, var(--text) 62%, transparent); }
+  .ag-fbadge.is-doc { color: var(--text-3); }
+
+  details.step.is-running.is-quiet-chev > summary { animation: agRowBreath 1.8s ease-in-out infinite; }
+  @keyframes agRowBreath { 0%, 100% { opacity: 0.56; } 50% { opacity: 0.96; } }
+
+  details.step.is-running > summary { color: var(--text); }
+  details.step.is-error > summary,
+  details.step.is-error > summary .ag-act-verb,
+  details.step.is-error > summary .ag-act-target { color: var(--red); }
   .step-spinner {
-    width: 13px;
-    height: 13px;
-    border-radius: 50%;
-    border: 1.8px solid var(--border-2);
-    border-top-color: var(--accent);
-    animation: stepSpin .75s linear infinite;
+    width: 11px;
+    height: 11px;
+    display: inline-grid;
+    grid-template-columns: repeat(2, 4px);
+    grid-template-rows: repeat(2, 4px);
+    gap: 3px;
+    place-items: center;
     flex-shrink: 0;
   }
+  .step-spinner i { display: block; width: 3.5px; height: 3.5px; border-radius: 999px; background: currentColor; opacity: 0.25; animation: agDot4 1.2s ease-in-out infinite; }
+  .step-spinner i:nth-child(1) { animation-delay: 0s; }
+  .step-spinner i:nth-child(2) { animation-delay: 0.3s; }
+  .step-spinner i:nth-child(4) { animation-delay: 0.6s; }
+  .step-spinner i:nth-child(3) { animation-delay: 0.9s; }
   @keyframes stepSpin { to { transform: rotate(360deg); } }
   @keyframes stepPulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
   .step-body {
-    margin: 5px 0 6px 10px;
-    padding: 8px 12px;
-    border-left: 2px solid var(--border-2);
-    background: var(--surface);
+    margin: 6px 0 4px 10px;
+    padding: 9px 12px;
+    border-left: 1.5px solid color-mix(in srgb, var(--border-strong) 75%, transparent);
+    background: color-mix(in srgb, var(--surface) 60%, transparent);
     border-radius: 0 8px 8px 0;
     font-family: var(--mono);
     font-size: 11.5px;
     line-height: 1.55;
     color: var(--text-2);
     white-space: pre-wrap;
-    max-height: 260px;
+    max-height: 280px;
     overflow: auto;
   }
   details.step.step-think .step-body {
-    font-family: var(--font);
-    font-size: 12.5px;
-    line-height: 1.6;
+    margin: 6px 0 2px 0;
+    padding: 6px 14px 4px 14px;
+    border-left: none;
     background: transparent;
+    border-radius: 0;
+    font-family: var(--font);
+    font-size: 13.5px;
+    line-height: 1.62;
+    color: color-mix(in srgb, var(--text) 86%, transparent);
+    max-height: 340px;
   }
+  [data-theme="dark"] details.step.step-think .step-body { color: rgba(255,255,255,.86); }
   .step-meta {
     display: flex;
     align-items: center;
@@ -5209,8 +5333,434 @@
   .slash-opt { display: flex; justify-content: flex-start; align-items: baseline; gap: 12px; padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 12.5px; }
   .slash-opt code { min-width: 92px; }
   .slash-opt > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .slash-opt:hover { background: var(--hover); }
+  .slash-opt:hover, .slash-opt.active { background: var(--hover); }
+  .slash-opt.active { outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
   .slash-opt code { font-family: var(--mono); color: var(--accent); font-weight: 600; }
+
+  /* ── Antigravity-Exact Inline Step Checklist (Lives Inline Inside Chat Flow — Never Pinned on Composer) ── */
+  .inline-task-strip { position: relative; display: flex; flex-direction: column; width: 100%; margin: 2px 0 4px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--border-strong) 72%, transparent); background: color-mix(in srgb, var(--surface) 60%, var(--bg)); overflow: hidden; transition: border-color .16s ease; }
+  [data-theme="dark"] .inline-task-strip { background: color-mix(in srgb, var(--bg) 64%, var(--surface)); border-color: color-mix(in srgb, var(--border-strong) 84%, transparent); }
+  [data-theme="light"] .inline-task-strip { background: color-mix(in srgb, #ffffff 84%, var(--surface)); border-color: rgba(0,0,0,.1); }
+  .inline-task-strip:hover { border-color: color-mix(in srgb, var(--border-strong) 95%, transparent); }
+  .inline-task-toggle { position: absolute; top: 8px; right: 10px; z-index: 2; width: 22px; height: 22px; border-radius: 6px; border: none; background: transparent; color: var(--text-3); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0; transition: opacity .15s ease, background .14s ease, color .14s ease, transform .18s ease; }
+  .inline-task-strip:hover .inline-task-toggle,
+  .inline-task-strip.collapsed .inline-task-toggle { opacity: 0.72; }
+  .inline-task-toggle:hover { opacity: 1 !important; background: var(--hover); color: var(--text); }
+  .inline-task-strip.collapsed .inline-task-toggle svg { transform: rotate(180deg); }
+  .inline-task-hdr { display: none; align-items: center; gap: 12px; padding: 11px 36px 11px 16px; cursor: pointer; font-size: 13.5px; line-height: 1.4; letter-spacing: -0.008em; color: var(--text); user-select: none; }
+  .inline-task-strip.collapsed .inline-task-hdr { display: flex; }
+  .inline-task-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-weight: 550; }
+  .inline-task-strip.all-done .inline-task-title { color: var(--text-2); font-weight: 450; }
+  .inline-task-body { display: flex; flex-direction: column; gap: 9px; padding: 13px 16px; max-height: 240px; overflow-y: auto; }
+  .inline-task-strip.collapsed .inline-task-body { display: none; }
+  .it-row { display: flex; align-items: center; gap: 12px; padding: 1px 22px 1px 0; border-radius: 6px; cursor: pointer; font-size: 13.5px; line-height: 1.42; letter-spacing: -0.008em; color: var(--text-3); transition: color .14s ease; }
+  .it-row:hover { color: var(--text); }
+  .it-row.is-done { color: color-mix(in srgb, var(--text) 68%, transparent); font-weight: 400; }
+  .it-row.is-active { color: var(--text); font-weight: 560; }
+  [data-theme="dark"] .it-row.is-done { color: rgba(255,255,255,.68); }
+  [data-theme="dark"] .it-row.is-active { color: #ffffff; }
+  .it-ico { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: currentColor; }
+  .it-row.is-done .it-ico { color: rgba(255,255,255,.72); }
+  [data-theme="light"] .it-row.is-done .it-ico { color: rgba(0,0,0,.58); }
+  .it-check-svg { width: 15px; height: 15px; display: block; }
+  .it-pending-svg { width: 15px; height: 15px; display: block; opacity: 0.42; }
+  /* Exact Antigravity 2x2 four-dot animated matrix */
+  .it-dots4 { width: 11px; height: 11px; display: grid; grid-template-columns: repeat(2, 4px); grid-template-rows: repeat(2, 4px); gap: 3px; place-items: center; }
+  .it-dots4 i { display: block; width: 4px; height: 4px; border-radius: 999px; background: currentColor; opacity: 0.26; animation: agDot4 1.2s ease-in-out infinite; }
+  .it-dots4 i:nth-child(1) { animation-delay: 0s; }
+  .it-dots4 i:nth-child(2) { animation-delay: 0.3s; }
+  .it-dots4 i:nth-child(4) { animation-delay: 0.6s; }
+  .it-dots4 i:nth-child(3) { animation-delay: 0.9s; }
+  @keyframes agDot4 {
+    0%, 100% { opacity: 0.24; }
+    25% { opacity: 0.95; }
+    55% { opacity: 0.52; }
+  }
+  .it-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ── Anti-Slop Studio Craft Layer: Grounded Surfaces, Palette Restraint, Quiet Chrome & A11y ── */
+  /* R-39: universal pointer affordance on enabled controls, not-allowed on disabled */
+  a[href], button:not(:disabled), summary, select:not(:disabled), label[for], [role="button"], [role="tab"], [role="switch"] { cursor: pointer; }
+  button:disabled, select:disabled, input:disabled { cursor: not-allowed; }
+  /* R-32: razor-sharp keyboard focus indicator on every interactive control */
+  button:focus-visible, a[href]:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible, [role="button"]:focus-visible, [role="tab"]:focus-visible {
+    outline: 2px solid var(--accent) !important;
+    outline-offset: 2px !important;
+  }
+  /* R-39 / R-19: global reduced-motion shutoff for non-essential animations */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+  }
+  /* Grounded matte inline cards (reserve shadows for floating overlays: modals, popovers, composer) */
+  [data-theme="dark"] .lm-health-pill,
+  [data-theme="dark"] .lm-disk-bar,
+  [data-theme="dark"] .ram-meter,
+  [data-theme="dark"] .lm-routing-card,
+  [data-theme="light"] .lm-health-pill,
+  [data-theme="light"] .lm-disk-bar,
+  [data-theme="light"] .ram-meter,
+  [data-theme="light"] .lm-routing-card {
+    box-shadow: none;
+  }
+  .lm-health-pill { transition: border-color .15s ease, background .15s ease; }
+  .lm-health-pill:hover { transform: none; border-color: var(--border-strong); background: color-mix(in srgb, var(--surface-2) 70%, var(--surface)); }
+  .lm-recent-chip { transition: border-color .14s ease, background .14s ease, color .14s ease; }
+  .lm-recent-chip:hover { transform: none; border-color: var(--border-strong); }
+  /* Palette-coherent matte champagne-brass RAM meter (zero neon cyan/emerald clash or infinite shimmer) */
+  .ram-meter-track { height: 5px !important; border-radius: 99px; background: color-mix(in srgb, var(--border-strong) 48%, transparent); }
+  .ram-meter-fill { position: relative; background: var(--accent) !important; box-shadow: none !important; transition: width .35s var(--ease); }
+  .ram-meter-fill.warn { background: var(--amber) !important; }
+  .ram-meter-fill.crit { background: var(--red) !important; }
+  .ram-meter-fill::after { display: none !important; }
+  /* Editorial underline tab rail for wide multi-tab workspaces (Cyber Security 13 tabs, etc.) */
+  .seg.seg-scroll {
+    background: transparent !important;
+    border: none !important;
+    border-bottom: 1px solid var(--border) !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    gap: 4px !important;
+    width: 100%;
+  }
+  .seg.seg-scroll > button {
+    border: none !important;
+    border-bottom: 2px solid transparent !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 8px 11px 9px !important;
+    font-size: 12.5px !important;
+    font-weight: 450;
+    color: var(--text-3);
+    margin-bottom: -1px;
+    transition: color .14s ease, border-color .14s ease;
+  }
+  .seg.seg-scroll > button:hover { color: var(--text); background: transparent !important; }
+  .seg.seg-scroll > button.active {
+    color: var(--text) !important;
+    font-weight: 580;
+    border-bottom-color: var(--accent) !important;
+    background: transparent !important;
+  }
+  /* Quiet topbar chrome & unobtrusive floating orb */
+  .tb-iconbtn { opacity: 0.64; transition: opacity .14s ease, background .14s ease, color .14s ease; }
+  .tb-iconbtn:hover, .tb-iconbtn.on, .tb-iconbtn.active { opacity: 1; }
+  .nav-btn { position: relative; transition: background .14s ease, color .14s ease; }
+  .nav-btn.active::before, .sb-btn.active::before { display: none !important; }
+  .scene-horizon-sun { opacity: 0.22 !important; }
+  /* Clean matte vision/status dots (no decorative glow halo) */
+  .mv-dot.is-vision { box-shadow: none; }
+  .lc-float-wrap:not(.expanded) { opacity: 0.56; transition: opacity .18s ease; }
+  .lc-float-wrap:not(.expanded):hover { opacity: 1; }
+  /* Crisp typographic tier controls in Settings (hide gimmicky sparkle/flame/lightning SVGs) */
+  .rt-mini-seg .rt-mini-btn svg { display: none; }
+  .rt-mini-seg .rt-mini-btn { font-weight: 500; letter-spacing: -0.005em; }
+  /* Calm active layout card in Settings (subtle tonal fill + hairline border, no loud glow) */
+  .st-layout-card.active { box-shadow: none !important; border-color: var(--border-strong); background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+  /* Consistent refined page header rhythm */
+  .page-head h1 { letter-spacing: -0.02em; font-weight: 500; }
+  .page-head p { color: var(--text-3); font-size: 13px; line-height: 1.5; }
+  /* Tabular numerals across all numeric tables & readouts */
+  .tbl td, .tbl th, .ram-meter-val, .lm-disk-bar { font-variant-numeric: tabular-nums; }
+
+  /* ── Atelier Obsidian × Prism Instrument Live Telemetry & Precision Layout ── */
+  /* Specular brushed-brass top light-catch on composer */
+  [data-theme="dark"] .composer-card {
+    border-top-color: rgba(223, 189, 105, 0.32);
+    box-shadow: inset 0 1px 0 rgba(223, 189, 105, 0.11), 0 14px 38px rgba(0, 0, 0, 0.44);
+  }
+  /* Editorial underline tab rail across Models, Mission Control, Cyber Security, Team & People, and Skills */
+  #modelsSecTabs.seg, #mcSubTabs.seg, #studioTopSeg.seg, #teamTabs.tm-nav-tabs {
+    background: transparent !important;
+    border: none !important;
+    border-bottom: 1px solid var(--border) !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    gap: 4px !important;
+    position: relative !important;
+  }
+  #modelsSecTabs.seg > button, #mcSubTabs.seg > button, #studioTopSeg.seg > button, #teamTabs.tm-nav-tabs > button {
+    border: none !important;
+    border-bottom: 2px solid transparent !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 7px 11px 8px !important;
+    font-size: 12.5px !important;
+    font-weight: 450;
+    color: var(--text-3);
+    margin-bottom: -1px;
+    transition: color .14s ease, border-color .14s ease;
+  }
+  #modelsSecTabs.seg > button:hover, #mcSubTabs.seg > button:hover, #studioTopSeg.seg > button:hover, #teamTabs.tm-nav-tabs > button:hover { color: var(--text); }
+  #modelsSecTabs.seg > button.active, #mcSubTabs.seg > button.active, #studioTopSeg.seg > button.active, #teamTabs.tm-nav-tabs > button.active {
+    color: var(--text) !important;
+    font-weight: 580;
+    border-bottom-color: var(--accent) !important;
+  }
+  /* Calm solid hairline borders for empty terminal/diff boxes in Git & Shell */
+  .diff-box.is-empty, .term-out.is-empty { border-style: solid !important; border-color: var(--border) !important; }
+
+  /* Models 4-Cell Precision Instrument Ledger (Sample 2 Layout + Sample 1 Brass Telemetry) */
+  .prism-ledger {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--surface) 44%, transparent);
+    margin: 4px 0 14px;
+  }
+  @media (max-width: 960px) { .prism-ledger { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .prism-cell {
+    padding: 13px 16px;
+    border-right: 1px solid var(--border);
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .prism-cell:last-child { border-right: none; }
+  .prism-k {
+    font-size: 10.5px;
+    font-weight: 550;
+    letter-spacing: 0.055em;
+    text-transform: uppercase;
+    color: var(--text-3);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .prism-k-state { font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em; color: var(--text-3); }
+  .prism-k-state.is-live { color: var(--green); }
+  .prism-k-state.is-accent { color: var(--accent); }
+  .prism-v {
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    line-height: 1.2;
+  }
+  .prism-v-trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prism-v-unit { font-size: 12px; font-weight: 450; color: var(--text-3); margin-left: -6px; }
+  .prism-sub, .prism-cell .lm-privacy-cue {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border: none !important;
+    background: transparent !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+  }
+  .prism-spark { width: 64px; height: 18px; flex-shrink: 0; display: block; overflow: visible; }
+  .prism-spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .prism-spark .spark-area { fill: color-mix(in srgb, var(--accent) 14%, transparent); stroke: none; }
+
+  /* Flat Borderless Tabular Local Runtime Rows (Sample 2 Precision List) */
+  .lm-health-strip {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0 !important;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 12px;
+  }
+  .lm-health-pill {
+    display: grid !important;
+    grid-template-columns: minmax(175px, 1.3fr) minmax(130px, 0.9fr) minmax(180px, 1.5fr) auto !important;
+    align-items: center !important;
+    gap: 12px !important;
+    padding: 9px 10px !important;
+    border: none !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 68%, transparent) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    transition: background .14s ease, padding-left .15s var(--ease) !important;
+  }
+  .lm-health-pill:last-child { border-bottom: none !important; }
+  .lm-health-pill:hover { background: color-mix(in srgb, var(--hover) 62%, transparent) !important; padding-left: 14px !important; }
+  .lm-health-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .lm-health-name { font-size: 13px; font-weight: 550; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lm-health-port { font-family: var(--mono); font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .lm-health-mid { font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lm-health-mid code { font-family: var(--mono); font-size: 11px; color: var(--text-2); background: transparent; padding: 0; }
+  .lm-health-act { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+  .lm-health-state-ok { color: var(--green); font-weight: 550; }
+  .lm-health-state-off { color: var(--text-3); opacity: 0.72; letter-spacing: 0.03em; text-transform: uppercase; font-size: 10px; }
+  @media (max-width: 820px) { .lm-health-pill { grid-template-columns: 1fr auto !important; } .lm-health-port, .lm-health-mid { display: none; } }
+
+  /* Live Chat Session Telemetry Strip (only visible on active threads — never on empty hero) */
+  .chat-telemetry-rail {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+    max-width: var(--col-max, 1040px);
+    margin: 0 auto;
+    padding: 7px 28px;
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--bg) 82%, var(--surface));
+    font-size: 11px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+  .chat-col.is-empty .chat-telemetry-rail { display: none; }
+  .ct-group { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; min-width: 0; }
+  .ct-item { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .ct-lbl { font-size: 10px; letter-spacing: 0.055em; text-transform: uppercase; color: var(--text-3); }
+  .ct-val { font-family: var(--mono); font-size: 11.5px; font-weight: 550; color: var(--text-2); }
+  .ct-val.is-hot { color: var(--accent); }
+  .ct-val.is-good { color: var(--green); }
+  .ct-spark { width: 58px; height: 15px; display: block; overflow: visible; }
+  .ct-spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Live Brushed-Brass Acoustic Waveform Bars when Mic is Recording */
+  #composerActionBtn[data-state="recording"] {
+    background: color-mix(in srgb, var(--accent) 18%, var(--surface)) !important;
+    color: var(--accent) !important;
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent) !important;
+    box-shadow: none !important;
+    animation: none !important;
+  }
+  .lc-mic-bars { display: inline-flex; align-items: center; justify-content: center; gap: 2px; height: 14px; }
+  .lc-mic-bars i { display: block; width: 2px; height: 4px; border-radius: 99px; background: currentColor; animation: lcMicBar 0.78s ease-in-out infinite; }
+  .lc-mic-bars i:nth-child(1) { animation-delay: 0s; }
+  .lc-mic-bars i:nth-child(2) { animation-delay: 0.14s; }
+  .lc-mic-bars i:nth-child(3) { animation-delay: 0.28s; }
+  .lc-mic-bars i:nth-child(4) { animation-delay: 0.18s; }
+  .lc-mic-bars i:nth-child(5) { animation-delay: 0.06s; }
+  @keyframes lcMicBar { 0%, 100% { height: 4px; opacity: 0.55; } 50% { height: 13px; opacity: 1; } }
+
+  /* Kinetic hover polish on flat hairline lists across Library & Cyber Security */
+  .pv-list { border-radius: 10px; }
+  .pv-row { transition: background .14s ease, padding-left .15s var(--ease); }
+  .pv-row:hover { background: color-mix(in srgb, var(--hover) 58%, transparent); }
+
+  /* ── Next-Level Studio Craft: Top Hairline Progress, Magnetic Tab Glide, Sidebar Groups, Drop Veil & Cost Share Bars ── */
+  /* 1. Razor-thin 1.5px brushed-brass top activity bar */
+  .lc-top-progress {
+    position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 9999;
+    pointer-events: none; opacity: 0; overflow: hidden;
+    transition: opacity .22s ease;
+  }
+  .lc-top-progress.active { opacity: 1; }
+  .lc-top-progress::after {
+    content: ""; position: absolute; top: 0; left: 0; width: 38%; height: 100%;
+    background: linear-gradient(90deg, transparent, var(--accent), color-mix(in srgb, var(--accent) 45%, #fff), transparent);
+    animation: lcTopBarSweep 1.5s cubic-bezier(.4, 0, .2, 1) infinite;
+  }
+  @keyframes lcTopBarSweep { 0% { transform: translateX(-110%); } 100% { transform: translateX(360%); } }
+
+  /* 2. Magnetic Spring-Gliding Tab Underline */
+  #modelsSecTabs.seg, #mcSubTabs.seg, #studioTopSeg.seg, #teamTabs.tm-nav-tabs, .seg.seg-scroll { position: relative !important; }
+  #modelsSecTabs.seg.has-glide > button.active,
+  #mcSubTabs.seg.has-glide > button.active,
+  #studioTopSeg.seg.has-glide > button.active,
+  #teamTabs.tm-nav-tabs.has-glide > button.active,
+  .seg.seg-scroll.has-glide > button.active { border-bottom-color: transparent !important; }
+  .lc-tab-glide {
+    position: absolute; bottom: -1px; left: 0; height: 2px;
+    background: var(--accent); border-radius: 99px; pointer-events: none;
+    transition: transform .28s cubic-bezier(.22, 1, .36, 1), width .28s cubic-bezier(.22, 1, .36, 1), opacity .18s ease;
+    will-change: transform, width;
+  }
+
+  /* 3. Whisper-Quiet 3-Group Sidebar Architecture + Hover Cmd+1-9 Hints */
+  .sb-nav-group {
+    font-size: 9.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--text-3); opacity: 0.62; padding: 9px 10px 3px; user-select: none;
+  }
+  .sb-nav-group:first-child { padding-top: 2px; }
+  .sb-btn .sb-hotkey {
+    margin-left: auto; font-family: var(--mono); font-size: 9.5px; color: var(--text-3);
+    opacity: 0; transition: opacity .14s ease; pointer-events: none; padding-left: 6px;
+  }
+  .sb-btn:hover .sb-hotkey { opacity: 0.68; }
+  .sb-btn.active .sb-hotkey { opacity: 0.48; }
+
+  /* 4. Live Oscilloscope Sparkline End-Node Dot */
+  .prism-spark .spark-dot, .ct-spark .spark-dot { fill: var(--accent); }
+  .prism-spark .spark-area, .ct-spark .spark-area { fill: color-mix(in srgb, var(--accent) 16%, transparent); stroke: none; }
+
+  /* 5. Usage By-Model Proportional Cost Share Micro-Bars */
+  .um-cost-cell { display: inline-flex; align-items: center; gap: 10px; justify-content: flex-end; min-width: 138px; }
+  .um-share-track { display: block; width: 58px; height: 4px; border-radius: 99px; background: color-mix(in srgb, var(--border-strong) 45%, transparent); overflow: hidden; flex-shrink: 0; }
+  .um-share-fill { display: block; height: 100%; border-radius: 99px; background: var(--accent); transition: width .35s var(--ease); }
+
+  /* 6. Full-Window Magnetic File Drop Veil */
+  .lc-drop-veil {
+    position: fixed; inset: 14px; z-index: 9500; pointer-events: none;
+    border-radius: 16px; border: 1.5px dashed color-mix(in srgb, var(--accent) 72%, transparent);
+    background: color-mix(in srgb, var(--bg) 78%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    opacity: 0; transform: scale(0.985); transition: opacity .16s ease, transform .2s var(--ease);
+  }
+  .lc-drop-veil.active { opacity: 1; transform: scale(1); }
+  .lc-drop-veil-title { font-family: var(--serif); font-size: 24px; font-weight: 500; color: var(--text); letter-spacing: -0.02em; }
+  .lc-drop-veil-sub { font-size: 12.5px; color: var(--text-3); }
+
+  /* 7. Clickable File Target Link Inside Antigravity Stream */
+  .ag-file-open-btn {
+    border: none; background: transparent; padding: 0 3px; margin: 0 -3px; border-radius: 4px;
+    color: inherit; font: inherit; cursor: pointer; transition: color .12s ease, background .12s ease;
+  }
+  .ag-file-open-btn:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+  /* 8. Raycast-Grade Command Palette Surface Elevation */
+  #palBg .modal {
+    border: 1px solid var(--border-strong);
+    border-top-color: color-mix(in srgb, var(--accent) 42%, var(--border-strong));
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 16%, transparent), 0 28px 72px rgba(0,0,0,.58);
+  }
+  #palInput { font-size: 14.5px !important; letter-spacing: -0.01em; padding: 12px 14px !important; }
+  .pal-row { transition: background .12s ease, color .12s ease, padding-left .14s var(--ease); }
+  .pal-row.sel { padding-left: 14px; }
+
+  /* Quiet Collapsible Tool-Chain Summary Row (Antigravity / OpenCode v2 calm transcript) */
+  details.step.step-chain { margin: 4px 0 8px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); background: color-mix(in srgb, var(--surface) 45%, transparent); }
+  details.step.step-chain > summary { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; color: var(--text-2); cursor: pointer; list-style: none; }
+  details.step.step-chain > summary::-webkit-details-marker { display: none; }
+  details.step.step-chain > summary:hover { color: var(--text); }
+  details.step.step-chain .chain-badge { font-family: var(--mono); font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: var(--hover); color: var(--text-2); }
+  details.step.step-chain .chain-tools { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); font-family: var(--mono); font-size: 11px; }
+  details.step.step-chain .chain-body { padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--border); }
+
+  /* Control Center Top-Bar Button & Floating Drawer (RC · SSH · Swarm · Trust/CUA · Plugins) */
+  .cc-wrap { position: relative; display: inline-flex; align-items: center; }
+  .cc-btn { position: relative; width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text-2); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+  .cc-btn:hover, .cc-btn[aria-expanded="true"] { background: var(--hover); color: var(--text); border-color: var(--border-strong); }
+  .cc-live-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 999px; background: var(--green); }
+  .cc-drawer { position: absolute; top: calc(100% + 8px); right: 0; width: 410px; max-width: calc(100vw - 24px); border-radius: 14px; border: 1px solid var(--border-strong); background: color-mix(in srgb, var(--surface) 96%, var(--bg)); backdrop-filter: blur(18px); box-shadow: 0 18px 44px rgba(0,0,0,.38); z-index: 95; opacity: 0; pointer-events: none; transform: translateY(-6px) scale(.98); transition: opacity .16s ease, transform .18s cubic-bezier(.16,1,.3,1); overflow: hidden; }
+  .cc-drawer.open { opacity: 1; pointer-events: auto; transform: translateY(0) scale(1); }
+  .cc-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 13px 9px; border-bottom: 1px solid var(--border); }
+  .cc-title { font-size: 13px; font-weight: 600; color: var(--text); }
+  .prism-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px; font-family: var(--mono); font-size: 10.5px; font-weight: 550; color: var(--text-2); background: var(--hover); border: 1px solid var(--border); }
+  .prism-pill-dot { width: 5px; height: 5px; border-radius: 999px; background: var(--green); }
+  .cc-tabs { display: flex; gap: 4px; padding: 7px 10px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+  .cc-tab { border: 1px solid transparent; background: transparent; color: var(--text-3); font-size: 11.5px; font-weight: 500; padding: 4px 8px; border-radius: 8px; cursor: pointer; white-space: nowrap; transition: all .14s; }
+  .cc-tab:hover { color: var(--text); background: var(--hover); }
+  .cc-tab.active { color: var(--text); background: var(--hover); border-color: var(--border-strong); }
+  .cc-body { padding: 11px 13px 13px; max-height: 360px; overflow-y: auto; font-size: 12px; color: var(--text-2); display: flex; flex-direction: column; gap: 9px; }
+  .cc-card { padding: 10px 11px; border-radius: 10px; border: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 55%, transparent); display: flex; flex-direction: column; gap: 7px; }
+  .cc-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .cc-url { font-family: var(--mono); font-size: 11px; padding: 6px 8px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); color: #34d399; word-break: break-all; }
+  .cc-in { width: 100%; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 12px; font-family: inherit; }
+  .cc-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-family: var(--mono); border: 1px solid var(--border); background: var(--hover); color: var(--text-2); }
+  .cc-chip.ok { color: #34d399; border-color: rgba(52,211,153,.35); background: rgba(52,211,153,.1); }
+  .cc-chip.deny { color: #f87171; border-color: rgba(248,113,113,.35); background: rgba(248,113,113,.1); }
+  #composerActionBtn[data-state="recording"] { background: #ef4444 !important; color: #fff !important; box-shadow: 0 0 0 0 rgba(239,68,68,.55); animation: lcMicPulse 1.3s infinite; }
+  @keyframes lcMicPulse { 0% { box-shadow: 0 0 0 0 rgba(239,68,68,.55); } 70% { box-shadow: 0 0 0 9px rgba(239,68,68,0); } 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); } }
 
   /* User Message Icon Actions (Copy, Edit, Rewind, Fork) */
   .turn.user { position: relative; }
@@ -6942,25 +7492,84 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
       </div>
     </div>
 
+    <div class="lc-top-progress" id="lcTopProgressBar" aria-hidden="true"></div>
+    <div class="lc-drop-veil" id="lcDropVeil" aria-hidden="true">
+      <div class="lc-drop-veil-title">Drop into LightCode⁴</div>
+      <div class="lc-drop-veil-sub">Images, videos, audio, PDFs, code files, archives, or entire folders</div>
+    </div>
+
     <nav class="sb-nav">
+      <div class="sb-nav-group">Workspace</div>
       <button class="sb-btn active" data-view="chat">
         <svg class="ic" viewBox="0 0 24 24"><path d="M20.5 11.5a8.5 8.5 0 0 1-9.1 8.5 9 9 0 0 1-3.6-.8L3.5 20.5l1.3-4.3A8.5 8.5 0 0 1 11.9 3a8.5 8.5 0 0 1 8.6 8.5z"/></svg>
         <span id="navThreadsLabel">Sessions</span>
+        <span class="sb-hotkey">⌘1</span>
       </button>
       <button class="sb-btn" data-view="library" style="justify-content:space-between">
         <span style="display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden">
           <svg class="ic" viewBox="0 0 24 24"><rect x="3.4" y="3.4" width="12.2" height="12.2" rx="3.2"/><path d="M8.6 20.6h8a3.4 3.4 0 0 0 3.4-3.4v-8"/></svg>
           Library
         </span>
-        <span class="tag" id="sbLibraryBadge" style="display:none;font-size:9.5px;padding:1px 6px"></span>
+        <span style="display:inline-flex;align-items:center;gap:5px">
+          <span class="tag" id="sbLibraryBadge" style="display:none;font-size:9.5px;padding:1px 6px"></span>
+          <span class="sb-hotkey">⌘2</span>
+        </span>
       </button>
       <button class="sb-btn" data-view="usage">
         <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.4v4.9l3.2 1.9"/></svg>
-        Usage Over Time
+        <span>Usage Over Time</span>
+        <span class="sb-hotkey">⌘3</span>
       </button>
+
+      <div class="sb-nav-group">Intelligence</div>
       <button class="sb-btn" data-view="models">
         <svg class="ic" viewBox="0 0 24 24"><rect x="3.4" y="3.4" width="17.2" height="17.2" rx="5"/><path d="M12 7.6l1.4 3 3.2.4-2.4 2.2.7 3.1-2.9-1.6-2.9 1.6.7-3.1-2.4-2.2 3.2-.4z"/></svg>
-        Models
+        <span>Models</span>
+        <span class="sb-hotkey">⌘4</span>
+      </button>
+      <button class="sb-btn code-only-nav" data-view="swarm" style="justify-content:space-between">
+        <span style="display:flex;align-items:center;gap:8px">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M12 3.2 3.2 7.7 12 12.2l8.8-4.5z"/><path d="M3.2 12.2 12 16.7l8.8-4.5"/><path d="M3.2 16.7 12 21.2l8.8-4.5"/></svg>
+          Mission Control
+        </span>
+        <span style="display:inline-flex;align-items:center;gap:5px">
+          <span class="tag green" id="sbMissionBadge" style="display:none;font-size:9.5px;padding:1px 6px">0</span>
+          <span class="sb-hotkey">⌘5</span>
+        </span>
+      </button>
+      <button class="sb-btn code-only-nav" data-view="auto">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M13.3 2.6 4.6 13.1a.6.6 0 0 0 .5 1H11l-1.3 8 8.7-10.5a.6.6 0 0 0-.5-1H13z"/></svg>
+        <span>Automations</span>
+        <span class="sb-hotkey">⌘6</span>
+      </button>
+      <button class="sb-btn code-only-nav" data-view="evals">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M4 20.4V13.6"/><path d="M9.4 20.4V8.6"/><path d="M14.8 20.4V11.4"/><path d="M20.2 20.4V4.6"/></svg>
+        <span>Evals &amp; Matrix</span>
+        <span class="sb-hotkey">⌘7</span>
+      </button>
+      <button class="sb-btn" data-view="skills" style="justify-content:space-between">
+        <span style="display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden">
+          <svg class="ic" viewBox="0 0 24 24"><rect x="3.4" y="3.4" width="6.6" height="6.6" rx="2.6"/><rect x="3.4" y="14" width="6.6" height="6.6" rx="2.6"/><circle cx="17.3" cy="6.7" r="3.3"/><path d="M17.3 12.6l1 2.3 2.3 1-2.3 1-1 2.3-1-2.3-2.3-1 2.3-1z"/></svg>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Skills · Connectors</span>
+        </span>
+        <span class="kbd" style="font-size:10px;opacity:.7">⇧⌘S</span>
+      </button>
+
+      <div class="sb-nav-group">Engineering &amp; Security</div>
+      <button class="sb-btn code-only-nav" data-view="git">
+        <svg class="ic" viewBox="0 0 24 24"><circle cx="6.4" cy="6.4" r="2.6"/><circle cx="6.4" cy="17.6" r="2.6"/><circle cx="17.6" cy="12" r="2.6"/><path d="M6.4 9v6"/><path d="M8.9 6.4h2.6a6.1 6.1 0 0 1 6.1 6.1v0"/></svg>
+        <span>Git &amp; Shell</span>
+        <span class="sb-hotkey">⌘8</span>
+      </button>
+      <button class="sb-btn code-only-nav" data-view="security" style="justify-content:space-between">
+        <span style="display:flex;align-items:center;gap:8px">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M12 21.4s7.6-3.8 7.6-9.5V5.6L12 2.6 4.4 5.6v6.3c0 5.7 7.6 9.5 7.6 9.5z"/><path d="m8.9 11.8 2.2 2.2 4-4.3"/></svg>
+          Cyber Security
+        </span>
+        <span style="display:inline-flex;align-items:center;gap:5px">
+          <span class="tag green" id="sbSecGuardTag" style="display:none;font-size:9.5px;padding:1px 6px">Guard</span>
+          <span class="sb-hotkey">⌘9</span>
+        </span>
       </button>
       <button class="sb-btn" data-view="team" style="justify-content:space-between">
         <span style="display:flex;align-items:center;gap:8px">
@@ -6968,39 +7577,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           Team &amp; People
         </span>
         <span class="tag" id="sbTeamCount" style="font-size:9.5px;padding:1px 6px">1</span>
-      </button>
-      <button class="sb-btn code-only-nav" data-view="swarm" style="justify-content:space-between">
-        <span style="display:flex;align-items:center;gap:8px">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M12 3.2 3.2 7.7 12 12.2l8.8-4.5z"/><path d="M3.2 12.2 12 16.7l8.8-4.5"/><path d="M3.2 16.7 12 21.2l8.8-4.5"/></svg>
-          Mission Control
-        </span>
-        <span class="tag green" id="sbMissionBadge" style="display:none;font-size:9.5px;padding:1px 6px">0</span>
-      </button>
-      <button class="sb-btn code-only-nav" data-view="evals">
-        <svg class="ic" viewBox="0 0 24 24"><path d="M4 20.4V13.6"/><path d="M9.4 20.4V8.6"/><path d="M14.8 20.4V11.4"/><path d="M20.2 20.4V4.6"/></svg>
-        Evals &amp; Matrix
-      </button>
-      <button class="sb-btn code-only-nav" data-view="git">
-        <svg class="ic" viewBox="0 0 24 24"><circle cx="6.4" cy="6.4" r="2.6"/><circle cx="6.4" cy="17.6" r="2.6"/><circle cx="17.6" cy="12" r="2.6"/><path d="M6.4 9v6"/><path d="M8.9 6.4h2.6a6.1 6.1 0 0 1 6.1 6.1v0"/></svg>
-        Git &amp; Shell
-      </button>
-      <button class="sb-btn code-only-nav" data-view="auto">
-        <svg class="ic" viewBox="0 0 24 24"><path d="M13.3 2.6 4.6 13.1a.6.6 0 0 0 .5 1H11l-1.3 8 8.7-10.5a.6.6 0 0 0-.5-1H13z"/></svg>
-        Automations
-      </button>
-      <button class="sb-btn code-only-nav" data-view="security" style="justify-content:space-between">
-        <span style="display:flex;align-items:center;gap:8px">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M12 21.4s7.6-3.8 7.6-9.5V5.6L12 2.6 4.4 5.6v6.3c0 5.7 7.6 9.5 7.6 9.5z"/><path d="m8.9 11.8 2.2 2.2 4-4.3"/></svg>
-          Cyber Security
-        </span>
-        <span class="tag green" id="sbSecGuardTag" style="display:none;font-size:9.5px;padding:1px 6px">Guard</span>
-      </button>
-      <button class="sb-btn" data-view="skills" style="justify-content:space-between">
-        <span style="display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden">
-          <svg class="ic" viewBox="0 0 24 24"><rect x="3.4" y="3.4" width="6.6" height="6.6" rx="2.6"/><rect x="3.4" y="14" width="6.6" height="6.6" rx="2.6"/><circle cx="17.3" cy="6.7" r="3.3"/><path d="M17.3 12.6l1 2.3 2.3 1-2.3 1-1 2.3-1-2.3-2.3-1 2.3-1z"/></svg>
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Skills · Connectors</span>
-        </span>
-        <span class="kbd" style="font-size:10px;opacity:.75">⇧⌘S</span>
       </button>
     </nav>
 
@@ -7142,6 +7718,30 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M15 4.5v15"/></svg>
           </button>
 
+          <!-- Control Center Popover (Mobile /rc · SSH · Swarm · Trust/CUA · Creator Plugins) -->
+          <span class="cc-wrap" id="ccWrap">
+            <button type="button" class="cc-btn" id="ccOrbBtn" title="Control Center (Remote /rc · SSH · Swarm · Trust & CUA · Plugins)" aria-label="Control Center" aria-haspopup="dialog" aria-expanded="false">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/></svg>
+              <span class="cc-live-dot" id="ccLiveDot" hidden></span>
+            </button>
+            <div class="cc-drawer" id="ccDrawerPopover" role="dialog" aria-label="Control Center">
+              <div class="cc-hdr">
+                <span class="cc-title">Control Center</span>
+                <span class="prism-pill" id="ccPrismBadge"><span class="prism-pill-dot"></span>Prism · 532nm</span>
+              </div>
+              <div class="cc-tabs" id="ccTabs">
+                <button type="button" class="cc-tab active" data-cctab="rc">Remote /rc</button>
+                <button type="button" class="cc-tab" data-cctab="ssh">SSH</button>
+                <button type="button" class="cc-tab" data-cctab="swarm">Swarm</button>
+                <button type="button" class="cc-tab" data-cctab="trust">Trust &amp; CUA</button>
+                <button type="button" class="cc-tab" data-cctab="plugins">Plugins</button>
+              </div>
+              <div class="cc-body" id="ccDrawerBody">
+                <div style="color:var(--text-3);text-align:center;padding:18px 0">Loading Control Center…</div>
+              </div>
+            </div>
+          </span>
+
           <!-- Option A: Orbital Progress Ring Downloads Button & Fluid Drawer -->
           <span class="dl-orb-wrap" id="dlOrbWrap">
             <button type="button" class="dl-orb-btn" id="dlOrbBtn" title="Model Downloads (Active · Paused · Downloaded)" aria-label="Downloads" aria-haspopup="dialog" aria-expanded="false">
@@ -7273,6 +7873,23 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <button class="btn" id="chatFindPrev" style="padding:2px 7px">↑</button>
               <button class="btn" id="chatFindNext" style="padding:2px 7px">↓</button>
               <button class="ic-btn" id="chatFindClose" style="width:24px;height:24px">×</button>
+            </div>
+
+            <!-- Live Chat Session Telemetry Rail (Atelier Obsidian × Prism Instrument — hidden on empty hero) -->
+            <div class="chat-telemetry-rail" id="chatTelemetryRail" aria-label="Session telemetry">
+              <div class="ct-group">
+                <span class="ct-item">
+                  <span class="ct-lbl">Throughput</span>
+                  <span class="ct-val is-hot" id="ctTpsVal">Ready</span>
+                  <svg class="ct-spark" id="ctTpsSpark" viewBox="0 0 58 15" aria-hidden="true"><polyline points="1,13 15,13 29,13 43,13 57,13"/></svg>
+                </span>
+                <span class="ct-item"><span class="ct-lbl">Context</span><span class="ct-val" id="ctCtxVal">0 / 200k</span></span>
+                <span class="ct-item"><span class="ct-lbl">RAM</span><span class="ct-val" id="ctRamVal">—</span></span>
+              </div>
+              <div class="ct-group">
+                <span class="ct-item"><span class="ct-lbl">Cache</span><span class="ct-val is-good" id="ctCacheVal">0%</span></span>
+                <span class="ct-item"><span class="ct-lbl">Session</span><span class="ct-val" id="ctCostVal">$0.0000</span></span>
+              </div>
             </div>
 
             <div class="chat-scroll" id="chatScroll">
@@ -7622,6 +8239,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                     <!-- Unified 3-State Circular Action Button (Mic <-> Send <-> Stop) -->
                     <button type="button" class="composer-act-btn" id="composerActionBtn" data-state="mic" title="Voice input" aria-label="Voice input">
                       <svg class="glyph glyph-mic active" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+                      <span class="glyph glyph-wave" aria-hidden="true"><span class="lc-mic-bars"><i></i><i></i><i></i><i></i><i></i></span></span>
                       <svg class="glyph glyph-send" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
                       <svg class="glyph glyph-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>
                     </button>
@@ -7991,7 +8609,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <div class="page-head">
             <div>
               <h1>Library</h1>
-              <p>Everything this workspace can read and everything it has made — artifacts, files and the search index, in one list.</p>
+              <p>Everything this workspace can read and everything it has made: artifacts, files, and the search index in one list.</p>
             </div>
             <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
               <button class="btn" id="libRefreshBtn" type="button" title="Re-read artifacts, files and the index">Refresh</button>
@@ -8076,15 +8694,30 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
           </div>
 
-          <!-- Current Active Model Banner + Privacy Cue -->
-          <div class="lm-current-banner" id="currentModelBanner">
-            <div class="lm-current-main">
-              <span class="lm-current-lbl">Current</span>
-              <span class="lm-current-name" id="curModBannerName">Mock (offline demo)</span>
-              <span style="font-family:var(--mono);font-size:11.5px;color:var(--text-2)" id="curModBannerMeta">offline demo</span>
+          <!-- Precision 4-Cell Live Telemetry Ledger (Active Model · Live RAM Sparkline · Throughput · Local Engine) -->
+          <div class="prism-ledger" id="prismModelsLedger" aria-label="Live runtime telemetry">
+            <div class="prism-cell">
+              <div class="prism-k"><span>Active Model</span><span class="prism-k-state is-live" id="prismActiveTag">● LIVE</span></div>
+              <div class="prism-v"><span class="prism-v-trunc" id="curModBannerName">Mock</span></div>
+              <div class="prism-sub" id="curModBannerMeta">offline demo</div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <span class="lm-privacy-cue is-local" id="curModPrivacyCue">On-device · never leaves this machine</span>
+            <div class="prism-cell">
+              <div class="prism-k"><span>Live Memory</span><span class="prism-k-state is-accent" id="prismRamPct">—</span></div>
+              <div class="prism-v">
+                <span class="prism-v-trunc" id="prismRamVal">—</span>
+                <svg class="prism-spark" id="prismRamSpark" viewBox="0 0 64 18" aria-hidden="true"><polyline points="1,15 16,15 32,15 48,15 63,15"/></svg>
+              </div>
+              <div class="prism-sub" id="prismRamSub">Reading system memory…</div>
+            </div>
+            <div class="prism-cell">
+              <div class="prism-k"><span>Throughput</span><span class="prism-k-state" id="prismTpsTag">SESSION</span></div>
+              <div class="prism-v"><span id="prismTpsVal">Ready</span><span class="prism-v-unit" id="prismTpsUnit"></span></div>
+              <div class="prism-sub" id="prismTpsSub">Flash Attention · Q8_0 KV</div>
+            </div>
+            <div class="prism-cell">
+              <div class="prism-k"><span>Local Engine</span><span class="prism-k-state" id="prismEngineState">CHECKING</span></div>
+              <div class="prism-v"><span class="prism-v-trunc" id="prismEngineVer">llama.cpp</span></div>
+              <div class="prism-sub" id="curModPrivacyCue">Checking managed runtime…</div>
             </div>
           </div>
 
@@ -8108,9 +8741,9 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <div class="lm-filter-bar" id="modelFilterChips">
             <button type="button" class="lm-fchip active" data-mf="all">All</button>
             <button type="button" class="lm-fchip" data-mf="local">Local</button>
-            <button type="button" class="lm-fchip" data-mf="cloud">☁️ Cloud</button>
+            <button type="button" class="lm-fchip" data-mf="cloud">Cloud</button>
             <button type="button" class="lm-fchip" data-mf="recent">Recent</button>
-            <button type="button" class="lm-fchip" data-mf="tools">Tools ✓</button>
+            <button type="button" class="lm-fchip" data-mf="tools">Tools</button>
             <button type="button" class="lm-fchip" data-mf="vision" style="display:inline-flex;align-items:center;gap:5px"><span class="mv-dot is-vision"></span>Vision</button>
             <button type="button" class="lm-fchip" data-mf="reasoning">Reasoning</button>
           </div>
@@ -8128,7 +8761,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
             <div class="ram-meter" id="ramMeter" title="Live system memory">
               <div class="ram-meter-head">
-                <span class="ram-meter-title">⚡ Live RAM</span>
+                <span class="ram-meter-title">Live RAM</span>
                 <span class="ram-meter-val" id="ramMeterVal">—</span>
               </div>
               <div class="ram-meter-track"><div class="ram-meter-fill" id="ramMeterFill" style="width:0%"></div></div>
@@ -8192,7 +8825,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                     <span>Model Relay &amp; Local GPU Share</span>
                     <span id="relayStatusTag" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">stopped</span>
                   </div>
-                  <div id="relayUrlsLine" style="font-size:11px;color:var(--text-3);margin-top:2px">Share your local GPU (<code>llama.cpp</code> / Ollama) or scoped budget-capped API access over LAN/Tailscale via one-time pairing codes — zero MITM, raw keys never leave this machine.</div>
+                  <div id="relayUrlsLine" style="font-size:11px;color:var(--text-3);margin-top:2px">Share your local GPU (<code>llama.cpp</code> / Ollama) or scoped budget-capped API access over LAN/Tailscale via one-time pairing codes. Zero MITM; raw keys never leave this machine.</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px">
                   <button type="button" class="btn primary" id="relayToggleBtn" style="padding:5px 11px;font-size:11.5px" onclick="toggleModelRelay()">Start Relay</button>
@@ -8293,8 +8926,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
             <!-- Group 2: Cloud Providers -->
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 8px;flex-wrap:wrap">
-              <div class="sec-lbl" style="margin:0">☁️ Cloud providers</div>
-              <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="setModelsSubTab('api')">Manage Keys &amp; Models →</button>
+              <div class="sec-lbl" style="margin:0">Cloud providers</div>
+              <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="setModelsSubTab('api')">Manage Keys &amp; Models</button>
             </div>
             <div class="pv-list" id="overviewCloudGrid" style="margin-bottom:16px"></div>
 
@@ -8357,7 +8990,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <details id="localPerfCard" style="margin-bottom:12px;border:1px solid var(--border);border-radius:12px;padding:10px 13px;background:var(--surface)">
               <summary style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;list-style:none;user-select:none">
                 <span style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600">
-                  <span>⚡ Local Inference Speed &amp; Engine Switches</span>
+                  <span>Local Inference Speed &amp; Engine Switches</span>
                   <span class="tag green" id="perfPresetBadge" style="font-size:10px">Auto Optimized</span>
                   <span class="tag" id="perfHwBadge" style="font-size:10px;font-family:var(--mono)">Detecting hardware…</span>
                 </span>
@@ -8923,7 +9556,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card" style="display:flex;flex-direction:column">
               <div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>Terminal</strong><div style="display:flex;gap:4px"><button class="btn" style="padding:2px 7px;font-size:11px" onclick="runCmd('bun run tests/run.ts')">Tests</button><button class="btn" style="padding:2px 7px;font-size:11px" onclick="runCmd('bun run demo')">Demo</button></div></div>
               <div style="display:flex;gap:6px;margin-bottom:6px"><input class="inp mono" id="termInput" placeholder="command..." style="flex:1" /><button class="btn primary" id="termRunBtn">Run</button></div>
-              <pre class="diff-box term-out is-empty" id="termOut">Ready — output appears here.</pre>
+              <pre class="diff-box term-out is-empty" id="termOut">Ready. Output appears here.</pre>
             </div>
           </div>
           <div class="sec-lbl">Branches, Parallel Git Worktrees &amp; Pull Requests</div>
@@ -9037,7 +9670,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <div class="page-head">
             <div>
               <h1>Cyber Security</h1>
-              <p>Audit-grade defensive workbench — finding lifecycle, git secret deep-scan, SCA/licenses, attack-surface STRIDE, LLM guardrails &amp; local REA.</p>
+              <p>Audit-grade defensive workbench: finding lifecycle, git secret deep-scan, SCA/licenses, attack-surface STRIDE, LLM guardrails, and local REA.</p>
             </div>
             <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
               <label style="display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:9px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text);cursor:pointer" title="Enforce defensive secure-coding posture across all LightCode⁴ chats">
@@ -9046,7 +9679,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </label>
               <a class="btn" id="exportSecReportBtn" href="/api/security/report.md" download="security-review-report.md" style="text-decoration:none">Export .md</a>
               <a class="btn" id="exportSecSarifBtn" href="/api/security/report.sarif" download="lightcode4-security.sarif.json" style="text-decoration:none" title="Export SARIF 2.1.0 for CI / GitHub Code Scanning">Export SARIF</a>
-              <button class="btn" type="button" onclick="switchView('chat');openDrawer('target')" title="Open Web Target Audit Workbench alongside Browser &amp; Terminal">Target Audit ↗</button>
+              <button class="btn" type="button" onclick="switchView('chat');openDrawer('target')" title="Open Web Target Audit Workbench alongside Browser &amp; Terminal">Target Audit</button>
               <button class="btn" id="saveSecBaselineBtn" type="button" onclick="saveSecurityBaseline()" title="Save current findings as baseline so future scans highlight new vs resolved">Save Baseline</button>
               <button class="btn primary" id="runSecAuditBtn" type="button">Run Audit</button>
             </div>
@@ -9082,7 +9715,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
             <!-- Baseline Delta & Posture Over Time Strip -->
             <div class="lm-disk-bar" id="secBaselineBar" style="margin-bottom:12px">
-              <span>No baseline saved yet — click <strong>Save Baseline</strong> to track new vs. resolved findings over time.</span>
+              <span>No baseline saved yet. Click <strong>Save Baseline</strong> to track new vs. resolved findings over time.</span>
               <button type="button" class="btn" style="padding:2px 9px;font-size:11px" onclick="scheduleSecRescanAutomation()">Automate Rescan…</button>
             </div>
 
@@ -10061,7 +10694,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <p class="st-sub">Configure agent execution, software-wide MAX Runtime, queued message delivery, and permissions.</p>
 
             <div class="st-sec-title">Harness Runtime &amp; Levels</div>
-            <div class="st-sec-sub">Set independent tiers for your Harness, Skills, and Model Effort — or toggle MAX Runtime to lock everything to Max at once.</div>
+            <div class="st-sec-sub">Set independent tiers for your Harness, Skills, and Model Effort, or toggle MAX Runtime to lock everything to Max at once.</div>
             <div class="st-group" style="margin-bottom:20px">
               <div class="st-row">
                 <div class="st-row-col">
@@ -13518,6 +14151,9 @@ document.addEventListener("keydown", (e) => {
   } else if (e.shiftKey && key === "r" && curId) {
     e.preventDefault();
     renameSession(curId, curSess?.title || activeTab()?.title || curId);
+  } else if (!e.shiftKey && key === "r") {
+    e.preventDefault();
+    location.reload();
   } else if (!e.shiftKey && key === "d" && !inInput && curId) {
     e.preventDefault();
     deleteSession(curId, curSess?.title || activeTab()?.title || curId);
@@ -13735,19 +14371,113 @@ function renderKatexSafe(tex, displayMode) {
   }
 }
 
-const STEP_BRAIN_SVG = '<svg class="step-ico step-ico-brain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/><path d="M17.599 6.5a3 3 0 0 0 .399-1.375"/><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"/><path d="M3.477 10.896a4 4 0 0 1 .585-.396"/><path d="M19.938 10.5a4 4 0 0 1 .585.396"/><path d="M6 18a4 4 0 0 1-1.967-.516"/><path d="M19.967 17.484A4 4 0 0 1 18 18"/></svg>';
-const STEP_CHEV_SVG = '<svg class="step-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
-const STEP_CMD_SVG = '<svg class="step-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>';
+const STEP_BRAIN_SVG = '';
+const STEP_CHEV_SVG = '<svg class="step-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+const STEP_WG_CHEV_SVG = '<svg class="ag-wg-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+const STEP_EYE_SVGS =
+  '<svg class="ag-eye-ico ag-eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>' +
+  '<svg class="ag-eye-ico ag-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const STEP_CMD_SVG = '';
+const STEP_DOTS4_HTML = '<span class="step-spinner" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
+
+function formatAgDuration(sec) {
+  const s = Math.max(1, Math.round(Number(sec) || 0));
+  if (s < 60) return s + "s";
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return r > 0 ? (m + "m " + r + "s") : (m + "m");
+}
 
 function renderThinkStepHtml(thought, isStreaming, durationSec) {
   const sec = typeof durationSec === "number" && durationSec > 0 ? Math.max(1, Math.round(durationSec)) : 0;
-  const label = isStreaming
-    ? (sec > 0 ? ("Thinking… " + sec + "s") : "Thinking…")
-    : (sec > 0 ? ("Thought for " + sec + "s") : "Thought process");
-  return '<details class="step step-think' + (isStreaming ? ' is-thinking' : '') + '">' +
-    '<summary>' + STEP_BRAIN_SVG + '<span>' + label + '</span>' + STEP_CHEV_SVG + '</summary>' +
+  const verb = isStreaming ? "Thinking" : "Thought";
+  const dur = sec > 0 ? ("for " + formatAgDuration(sec)) : (isStreaming ? "…" : "process");
+  return '<details class="step step-think' + (isStreaming ? ' is-thinking' : '') + '"' + (isStreaming ? ' open' : '') + '>' +
+    '<summary><span class="st-verb">' + verb + '</span><span class="st-dur">' + dur + '</span>' + STEP_CHEV_SVG + '</summary>' +
     '<div class="step-body">' + esc(thought || "Thinking...") + '</div>' +
     '</details>';
+}
+
+function renderFileTypeBadgeHtml(filePath) {
+  const raw = String(filePath || "").trim().toLowerCase();
+  const ext = raw.includes(".") ? raw.slice(raw.lastIndexOf(".") + 1) : "";
+  if (["png", "jpg", "jpeg", "webp", "gif", "avif", "heic", "heif", "bmp", "tiff", "ico"].includes(ext)) {
+    return '<span class="ag-fbadge is-media"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></span>';
+  }
+  if (["mp4", "mov", "webm", "mkv", "avi"].includes(ext)) {
+    return '<span class="ag-fbadge is-media"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg></span>';
+  }
+  if (["mp3", "wav", "m4a", "flac", "ogg", "aac", "opus"].includes(ext)) {
+    return '<span class="ag-fbadge is-media"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>';
+  }
+  if (ext === "html" || ext === "htm" || ext === "xml" || ext === "svg" || ext === "jsx" || ext === "tsx" || ext === "vue") {
+    return '<span class="ag-fbadge is-html">&lt;/&gt;</span>';
+  }
+  if (ext === "ts" || ext === "mts" || ext === "cts") return '<span class="ag-fbadge is-ts">TS</span>';
+  if (ext === "js" || ext === "mjs" || ext === "cjs") return '<span class="ag-fbadge is-js">JS</span>';
+  if (ext === "py") return '<span class="ag-fbadge is-py">PY</span>';
+  if (ext === "json" || ext === "jsonl") return '<span class="ag-fbadge is-json">{}</span>';
+  if (ext === "css" || ext === "scss" || ext === "less") return '<span class="ag-fbadge is-css">#</span>';
+  if (ext === "sh" || ext === "zsh" || ext === "bash") return '<span class="ag-fbadge is-sh">&gt;_</span>';
+  if (ext === "md" || ext === "mdx") return '<span class="ag-fbadge is-md">MD</span>';
+  return '<span class="ag-fbadge is-doc"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>';
+}
+
+function computeDiffLineStats(diff, args) {
+  let add = 0, del = 0;
+  if (typeof diff === "string" && diff.trim()) {
+    for (const line of diff.split(/\r?\n/)) {
+      if (line.startsWith("+") && !line.startsWith("+++")) add++;
+      else if (line.startsWith("-") && !line.startsWith("---")) del++;
+    }
+    if (add > 0 || del > 0) return { add, del };
+  }
+  const a = args && typeof args === "object" ? args : {};
+  if (Array.isArray(a.edits || a.Edits)) {
+    for (const ed of (a.edits || a.Edits)) {
+      const oldTxt = String(ed?.old_string ?? ed?.oldText ?? ed?.Target ?? "");
+      const newTxt = String(ed?.new_string ?? ed?.newText ?? ed?.Replacement ?? "");
+      if (oldTxt) del += oldTxt.split(/\r?\n/).length;
+      if (newTxt) add += newTxt.split(/\r?\n/).length;
+    }
+    if (add > 0 || del > 0) return { add, del };
+  }
+  const oldSingle = String(a.old_string ?? a.oldText ?? a.Target ?? "");
+  const newSingle = String(a.new_string ?? a.newText ?? a.Replacement ?? a.content ?? a.Content ?? "");
+  if (oldSingle || newSingle) {
+    if (oldSingle) del = oldSingle.split(/\r?\n/).length;
+    if (newSingle) add = newSingle.split(/\r?\n/).length;
+    if (add > 0 || del > 0) return { add, del };
+  }
+  return null;
+}
+
+function formatLiveFocusHeader(toolName, args) {
+  const n = String(toolName || "").trim();
+  const a = args && typeof args === "object" ? args : {};
+  const rawPath = String(a.path || a.file_path || a.file || a.dir || a.directory || "").trim();
+  const baseName = rawPath ? (rawPath.split(/[\\/]/).filter(Boolean).pop() || rawPath) : "";
+  const clip = (s, max = 42) => {
+    const t = String(s || "").replace(/\s+/g, " ").trim();
+    return t.length > max ? t.slice(0, max - 1) + "…" : t;
+  };
+  if (["read_file", "read_pdf", "read_document", "read_media", "read_archive"].includes(n)) return "Reading " + (baseName || "file");
+  if (["edit_file", "multi_edit"].includes(n)) return "Editing " + (baseName || "file");
+  if (n === "write_file") return "Writing " + (baseName || "file");
+  if (n === "delete_file") return "Removing " + (baseName || "file");
+  if (["run_shell", "run_command", "run_background", "shell"].includes(n)) return "Running " + clip(a.description || a.summary || a.command || "command", 38);
+  if (n === "grep" || n === "code_search") return "Searching " + clip(a.pattern || a.query || "codebase", 34);
+  if (n === "web_search") return "Searching " + clip(a.query || "web", 34);
+  return formatToolStepLabel("running", toolName, args);
+}
+
+function extractLineRangeTag(args) {
+  const a = args && typeof args === "object" ? args : {};
+  const s = Number(a.startLine ?? a.StartLine ?? a.start_line ?? a.offset ?? 0);
+  const e = Number(a.endLine ?? a.EndLine ?? a.end_line ?? (s > 0 && a.limit ? s + Number(a.limit) - 1 : 0));
+  if (s > 0 && e >= s) return "#L" + s + "-" + e;
+  if (s > 0) return "#L" + s;
+  return "";
 }
 
 function formatToolStepLabel(status, toolName, args) {
@@ -13759,34 +14489,34 @@ function formatToolStepLabel(status, toolName, args) {
     const s = String(p || "").trim();
     if (!s) return "";
     const parts = s.split(/[\\/]/).filter(Boolean);
-    return parts.length > 2 ? parts.slice(-2).join("/") : s;
+    return parts.length > 0 ? parts[parts.length - 1] : s;
   };
-  const clip = (s, max = 46) => {
+  const clip = (s, max = 56) => {
     const t = String(s || "").replace(/\s+/g, " ").trim();
     return t.length > max ? t.slice(0, max - 1) + "…" : t;
   };
   const f = basePath(a.path || a.file_path || a.file || a.dir || a.directory);
   if (n === "read_file" || n === "read_pdf" || n === "read_document" || n === "read_media" || n === "read_archive") {
-    return (running ? "Reading " : failed ? "Failed to read " : "Read ") + (f || "file");
+    return (running ? "Analyzing " : failed ? "Failed to analyze " : "Analyzed ") + (f || "file");
   }
-  if (n === "write_file") return (running ? "Writing " : failed ? "Failed to write " : "Wrote ") + (f || "file");
+  if (n === "write_file") return (running ? "Writing " : failed ? "Failed to write " : "Created ") + (f || "file");
   if (n === "edit_file" || n === "multi_edit") return (running ? "Editing " : failed ? "Failed to edit " : "Edited ") + (f || "file");
   if (n === "delete_file") return (running ? "Removing " : failed ? "Failed to remove " : "Removed ") + (f || "file");
   if (n === "list_dir") return (running ? "Listing " : failed ? "Failed to list " : "Listed ") + (f || "workspace");
   if (n === "grep" || n === "code_search") {
-    const q = clip(a.pattern || a.query || "", 34);
-    return (running ? "Searching " : failed ? "Search failed " : "Searched ") + (q ? '"' + q + '"' : "codebase");
+    const q = clip(a.pattern || a.query || "", 40);
+    return (running ? "Searching " : failed ? "Search failed " : "Searched ") + (q || "codebase");
   }
   if (n === "run_shell" || n === "run_command" || n === "run_background" || n === "shell") {
-    const cmd = clip(a.command || "", 44);
-    return (running ? "Running " : failed ? "Failed: " : "Ran ") + (cmd || "command");
+    const cmd = clip(a.description || a.summary || a.command || "", 56);
+    return (running ? "Running " : failed ? "Failed " : "Ran ") + (cmd || "command");
   }
   if (n === "web_search") {
-    const q = clip(a.query || "", 36);
-    return (running ? "Searching web: " : failed ? "Web search failed" : "Searched web: ") + (q || "");
+    const q = clip(a.query || "", 44);
+    return (running ? "Searching web " : failed ? "Web search failed" : "Searched web ") + (q || "");
   }
   if (n === "fetch_url") {
-    const u = clip(a.url || "", 40);
+    const u = clip(a.url || "", 44);
     return (running ? "Fetching " : failed ? "Fetch failed " : "Fetched ") + (u || "URL");
   }
   if (n === "show_media") return (running ? "Loading media " : failed ? "Failed to display " : "Displayed ") + (f || "media");
@@ -13800,21 +14530,61 @@ function formatToolStepLabel(status, toolName, args) {
   if (n === "syw_provenance") return running ? "Verifying provenance…" : failed ? "Provenance check failed" : "Verified provenance";
   if (n === "syw_tarball") return running ? "Packaging reproducible archive…" : failed ? "Tarball failed" : "Packaged ShowYourWork archive";
   if (n === "generate_image") return running ? "Generating image…" : failed ? "Image generation failed" : "Generated image";
+  if (n === "generate_video") return running ? "Generating video…" : failed ? "Video generation failed" : "Generated video";
+  if (n === "transcribe_audio") return running ? "Transcribing audio…" : failed ? "Audio transcription failed" : "Transcribed audio";
   if (n === "spawn_subagent") return running ? "Running subagent" : failed ? "Subagent failed" : "Subagent finished";
-  if (n.startsWith("browser_")) return (running ? "Browser: " : failed ? "Browser error: " : "Browser: ") + n.slice(8).replaceAll("_", " ");
-  if (n) return (running ? "Running " : failed ? "Failed: " : "Ran ") + n.replaceAll("_", " ");
-  return running ? "Running a command" : failed ? "Command failed" : "Ran a command";
+  if (n.startsWith("browser_")) return (running ? "Browser " : failed ? "Browser error " : "Browser ") + n.slice(8).replaceAll("_", " ");
+  if (n) return (running ? "Running " : failed ? "Failed " : "Ran ") + n.replaceAll("_", " ");
+  return running ? "Running command" : failed ? "Command failed" : "Ran command";
 }
 
-function renderCmdSummaryHtml(status, toolName, args) {
+function renderCmdSummaryHtml(status, toolName, args, diff) {
+  const n = String(toolName || "").trim();
+  const a = args && typeof args === "object" ? args : {};
+  const running = status === "running";
+  const failed = status === "error";
+  const rawPath = String(a.path || a.file_path || a.file || "").trim();
+  const baseName = rawPath ? (rawPath.split(/[\\/]/).filter(Boolean).pop() || rawPath) : "";
+
+  // Antigravity file-analysis & file-edit rows:
+  // `Analyzed </> dashboard.html #L7440-7470`
+  // `Edited </> dashboard.html +52 -58 ⊘`
+  if (baseName && ["read_file", "read_pdf", "read_document", "read_media", "read_archive", "edit_file", "multi_edit", "write_file", "delete_file"].includes(n)) {
+    const isRead = n.startsWith("read_");
+    const isEdit = n === "edit_file" || n === "multi_edit" || n === "write_file";
+    const verb = isRead
+      ? (failed ? "Failed reading" : "Analyzed")
+      : n === "write_file"
+        ? (running ? "Creating" : failed ? "Failed creating" : "Created")
+        : n === "delete_file"
+          ? (running ? "Deleting" : failed ? "Failed deleting" : "Deleted")
+          : (running ? "Editing" : failed ? "Failed editing" : "Edited");
+    const rangeTag = isRead ? extractLineRangeTag(a) : "";
+    const stats = isEdit && !running ? computeDiffLineStats(diff, a) : null;
+    const statsHtml = stats
+      ? '<span class="ag-diff-stats">' +
+          (stats.add > 0 ? '<span class="ag-diff-add">+' + stats.add + '</span>' : '') +
+          (stats.del > 0 ? '<span class="ag-diff-del">-' + stats.del + '</span>' : '') +
+        '</span>'
+      : '';
+    const trail = isEdit && !running ? STEP_EYE_SVGS : STEP_CHEV_SVG;
+    const lead = running && !isRead ? STEP_DOTS4_HTML : "";
+    const targetBtn = rawPath
+      ? '<button type="button" class="ag-file-open-btn ag-act-target" onclick="event.stopPropagation();window.openStreamFile && window.openStreamFile(' + jarg(rawPath) + ')" title="Open ' + esc(rawPath) + ' in editor">' + esc(baseName) + '</button>'
+      : '<span class="ag-act-target">' + esc(baseName) + '</span>';
+    return lead +
+      '<span class="ag-act-verb">' + esc(verb) + '</span>' +
+      renderFileTypeBadgeHtml(baseName) +
+      targetBtn +
+      (rangeTag ? '<span class="ag-act-range">' + esc(rangeTag) + '</span>' : '') +
+      statsHtml +
+      trail;
+  }
+
+  // Shell / command / search / general activity rows: `Ran find inline-task-strip CSS and HTML lines ›`
+  const lead = running ? STEP_DOTS4_HTML : "";
   const label = esc(formatToolStepLabel(status, toolName, args));
-  if (status === "running") {
-    return '<span class="step-spinner" aria-hidden="true"></span><span>' + label + '</span>' + STEP_CHEV_SVG;
-  }
-  if (status === "error") {
-    return STEP_CMD_SVG + '<span>' + label + '</span>' + STEP_CHEV_SVG;
-  }
-  return STEP_CMD_SVG + '<span>' + label + '</span>' + STEP_CHEV_SVG;
+  return lead + '<span class="ag-act-target" style="color:inherit;font-weight:400">' + label + '</span>' + STEP_CHEV_SVG;
 }
 
 function renderCmdBodyHtml(opts) {
@@ -14714,7 +15484,79 @@ function renderTasks(tasks) {
       }
     }
   }
+  // Keep any active inline Antigravity step checklist inside the chat stream in sync (never pinned on the composer)
+  upsertChatStepsCard(list, { liveOnly: true });
 }
+function buildChatStepsCardHtml(list, isBusy) {
+  const total = list.length;
+  const done = list.filter(t => t.status === "completed").length;
+  const allDone = total > 0 && done === total;
+  const checkSvg = '<svg class="it-check-svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="7.25"/><path d="M6.1 9.2 8.1 11.2 12.1 7.1"/></svg>';
+  const dots4 = '<span class="it-dots4" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
+  const pendingSvg = '<svg class="it-pending-svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="9" cy="9" r="7.25"/></svg>';
+  const iconFor = (st) => st === "completed" ? checkSvg : st === "in_progress" ? dots4 : pendingSvg;
+  const activeItem = list.find(t => t.status === "in_progress") || list.find(t => t.status !== "completed") || list[list.length - 1];
+  const hdrIco = allDone ? checkSvg : iconFor(activeItem?.status || "in_progress");
+  const hdrTitle = allDone ? (activeItem?.title || ("Completed " + total + " steps")) : (activeItem?.title || "Working…");
+  const rowsHtml = list.map((t, idx) => {
+    const st = t.status || "pending";
+    const cls = st === "completed" ? "is-done" : st === "in_progress" ? "is-active" : "";
+    return '<div class="it-row ' + cls + '" onclick="cycleOverviewTask(' + idx + ')" title="Click to toggle status">' +
+      '<span class="it-ico">' + iconFor(st) + '</span>' +
+      '<span class="it-txt">' + esc(t.title || "Untitled step") + '</span>' +
+    '</div>';
+  }).join("");
+  return {
+    allDone,
+    isRunning: !allDone && Boolean(isBusy),
+    html:
+      '<button type="button" class="inline-task-toggle" onclick="toggleInlineTaskStrip(this)" title="Collapse or expand steps" aria-label="Collapse or expand steps">' +
+        '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>' +
+      '</button>' +
+      '<div class="inline-task-hdr" onclick="toggleInlineTaskStrip(this)" title="Expand step checklist">' +
+        '<span class="it-ico">' + hdrIco + '</span>' +
+        '<span class="inline-task-title">' + esc(hdrTitle) + '</span>' +
+      '</div>' +
+      '<div class="inline-task-body">' + rowsHtml + '</div>'
+  };
+}
+function upsertChatStepsCard(tasks, opts) {
+  const o = opts || {};
+  const list = Array.isArray(tasks) ? tasks : [];
+  const container = o.container || document.getElementById("chatInner");
+  if (!container) return null;
+  let card = container.querySelector('.inline-task-strip[data-live-steps="1"]');
+  if (!list.length) {
+    if (card) card.remove();
+    return null;
+  }
+  const tab = activeTab();
+  const isBusy = Boolean(tab && tab.streaming);
+  // Only mount inside the scrollable chat flow when a turn is active or explicitly requested (never on empty hero screen)
+  if (!card) {
+    if (o.liveOnly && (!isBusy || document.getElementById("chatCol")?.classList.contains("is-empty"))) return null;
+    card = document.createElement("div");
+    card.className = "inline-task-strip";
+    card.dataset.liveSteps = "1";
+    card.setAttribute("aria-live", "polite");
+    if (o.anchor && o.anchor.isConnected && o.anchor.parentElement === container) {
+      o.anchor.after(card);
+    } else {
+      container.appendChild(card);
+    }
+  }
+  const built = buildChatStepsCardHtml(list, isBusy);
+  card.classList.toggle("all-done", built.allDone);
+  card.classList.toggle("is-running", built.isRunning);
+  card.innerHTML = built.html;
+  return card;
+}
+function toggleInlineTaskStrip(el) {
+  const card = el && el.closest ? el.closest(".inline-task-strip") : document.querySelector(".inline-task-strip");
+  card?.classList.toggle("collapsed");
+}
+window.toggleInlineTaskStrip = toggleInlineTaskStrip;
+window.upsertChatStepsCard = upsertChatStepsCard;
 
 document.getElementById("ovTaskCollapseBtn")?.addEventListener("click", () => {
   const body = document.getElementById("ovTaskBodyWrap");
@@ -14802,6 +15644,57 @@ function updateCostAndContext() {
   if (orbB) orbB.textContent = pct + "%";
   const ctxBar = document.getElementById("ctxBar");
   if (ctxBar) ctxBar.style.width = pct + "%";
+  // Sync live Atelier × Prism telemetry rail & Models ledger
+  const tpsNum = Math.round(tab.lastTps || 0);
+  const ctTps = document.getElementById("ctTpsVal");
+  const ctCtx = document.getElementById("ctCtxVal");
+  const ctCache = document.getElementById("ctCacheVal");
+  const ctCost = document.getElementById("ctCostVal");
+  if (ctTps) ctTps.textContent = tpsNum > 0 ? (tpsNum + " tok/s") : (tab.streaming ? "Streaming…" : "Ready");
+  if (ctCtx) ctCtx.textContent = fmtTokShort(totalTok) + " / 200k";
+  if (ctCache) {
+    const cachePct = tab.inputTokens > 0 ? Math.min(100, Math.round((tab.cacheReadTokens / tab.inputTokens) * 100)) : 0;
+    ctCache.textContent = cachePct + "%";
+  }
+  if (ctCost) ctCost.textContent = "$" + tab.costUsd.toFixed(4);
+  if (tpsNum > 0) pushTelemetrySparkSample("tps", tpsNum);
+  const pTps = document.getElementById("prismTpsVal");
+  const pUnit = document.getElementById("prismTpsUnit");
+  if (pTps) pTps.textContent = tpsNum > 0 ? String(tpsNum) : "Ready";
+  if (pUnit) pUnit.textContent = tpsNum > 0 ? " tok/s" : "";
+}
+
+const telemetrySparkHistory = { ram: [], tps: [] };
+function renderSparkPolyline(svgId, values, minVal, maxVal, w, h) {
+  const svg = document.getElementById(svgId);
+  if (!svg || !values.length) return;
+  const pts = values.length === 1 ? [values[0], values[0]] : values;
+  const lo = typeof minVal === "number" ? minVal : Math.min(...pts);
+  const hi = typeof maxVal === "number" ? maxVal : Math.max(...pts, lo + 1);
+  const span = Math.max(1, hi - lo);
+  const pairs = pts.map((v, idx) => {
+    const x = pts.length === 1 ? 1 : 1.5 + (idx / (pts.length - 1)) * (w - 4);
+    const y = (h - 2.5) - ((v - lo) / span) * (h - 5);
+    return [Number(x.toFixed(1)), Number(Math.max(2, Math.min(h - 2, y)).toFixed(1))];
+  });
+  const coords = pairs.map(([x, y]) => x + "," + y).join(" ");
+  const last = pairs[pairs.length - 1];
+  const areaPath = "M" + pairs[0][0] + "," + (h - 1) + " " + pairs.map(([x, y]) => "L" + x + "," + y).join(" ") + " L" + last[0] + "," + (h - 1) + " Z";
+  svg.innerHTML =
+    '<path class="spark-area" d="' + areaPath + '"/>' +
+    '<polyline points="' + coords + '"/>' +
+    '<circle class="spark-dot" cx="' + last[0] + '" cy="' + last[1] + '" r="2.1"/>';
+}
+function pushTelemetrySparkSample(kind, val) {
+  const arr = telemetrySparkHistory[kind];
+  if (!arr) return;
+  arr.push(Number(val) || 0);
+  if (arr.length > 16) arr.shift();
+  if (kind === "ram") {
+    renderSparkPolyline("prismRamSpark", arr, Math.max(0, Math.min(...arr) - 8), Math.min(100, Math.max(...arr) + 8), 64, 18);
+  } else if (kind === "tps") {
+    renderSparkPolyline("ctTpsSpark", arr, 0, Math.max(20, ...arr), 58, 15);
+  }
 }
 
 /* Animated LightCode⁴ Mascot Catalog (Lux · Mochi Cat · Bolt Bot · Hoot Owl · Ember Fox · Wisp Ghost + Custom Upload + Hide) */
@@ -15861,7 +16754,7 @@ function renderActiveThread() {
           const strip = document.createElement("div");
           strip.className = "user-att-strip";
           for (const a of m.attachments) {
-            const isImgType = a.kind === "image" || String(a.mimeType || "").startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(a.name || "");
+            const isImgType = a.kind === "image" || String(a.mimeType || "").startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|tiff?|svg)$/i.test(a.name || "");
             const imgSrc = a.dataBase64
               ? ("data:" + (a.mimeType || "image/png") + ";base64," + a.dataBase64)
               : a.savedPath
@@ -15936,10 +16829,17 @@ function renderActiveThread() {
         }
         if (m.artifactIdx !== undefined && state.artifacts[m.artifactIdx]) {
           const art = state.artifacts[m.artifactIdx];
-          const card = document.createElement("div"); card.className = "art-inline-card";
-          card.innerHTML = '<div><strong>' + esc(art.title) + '</strong><div style="font-size:11px;color:var(--text-3)">Click to open in Artifacts panel · ' + esc(art.kind) + '</div></div><span style="font-size:12px;color:var(--text-3);font-weight:500">Open →</span>';
-          card.onclick = () => selectArtifactIndex(m.artifactIdx);
-          d.appendChild(card);
+          const artKind = String(art.kind || "").toLowerCase();
+          const alreadyShownInline =
+            (artKind === "image" || artKind === "video" || artKind === "audio") &&
+            Array.isArray(m.media) &&
+            m.media.some(x => x && (x.path === art.mediaPath || x.id === art.id));
+          if (!alreadyShownInline) {
+            const card = document.createElement("div"); card.className = "art-inline-card";
+            card.innerHTML = '<div><strong>' + esc(art.title) + '</strong><div style="font-size:11px;color:var(--text-3)">Click to open in Artifacts panel · ' + esc(art.kind) + '</div></div><span style="font-size:12px;color:var(--text-3);font-weight:500">Open →</span>';
+            card.onclick = () => selectArtifactIndex(m.artifactIdx);
+            d.appendChild(card);
+          }
         }
         if (m.content.trim() || (Array.isArray(m.media) && m.media.length > 0)) d.appendChild(buildReplyActionsBar(m, idx));
         inner.appendChild(d);
@@ -15947,14 +16847,70 @@ function renderActiveThread() {
         // task_write updates the live Session Tasks card directly — skip noisy command row in chat
         if (m.toolName === "task_write") return;
         const d = document.createElement("details");
-        d.className = "step step-cmd" + (m.isError ? " is-error" : "");
+        const isQuietRead = ["read_file", "read_pdf", "read_document", "read_media", "read_archive"].includes(m.toolName || "");
+        d.className = "step step-cmd" + (m.isError ? " is-error" : "") + (isQuietRead ? " is-quiet-chev" : "");
         if (m.stepId) d.dataset.stepId = m.stepId;
-        d.innerHTML = '<summary>' + renderCmdSummaryHtml(m.isError ? "error" : "done", m.toolName, m.toolArgs) + '</summary><div class="step-body">' +
+        d.dataset.toolName = m.toolName || "tool";
+        d.dataset.durationMs = String(m.durationMs || 0);
+        d.innerHTML = '<summary>' + renderCmdSummaryHtml(m.isError ? "error" : "done", m.toolName, m.toolArgs, m.diff) + '</summary><div class="step-body">' +
           renderCmdBodyHtml({ toolName: m.toolName, args: m.toolArgs, durationMs: m.durationMs, content: m.content, diff: m.diff, isError: m.isError, running: false }) +
           '</div>';
         inner.appendChild(d);
       }
     });
+    // Antigravity Background Work Grouping: group consecutive tool steps (and pure-thought blocks) under one clean collapsible `Thought for Xs` / `Worked for Xs` stream
+    (() => {
+      const kids = Array.from(inner.children);
+      let run = [];
+      let totalThinkSec = 0;
+      const isPureThoughtTurn = (el) => {
+        if (!el.matches(".turn.agent")) return false;
+        const prose = el.querySelector(".prose");
+        if (!prose) return false;
+        const thinks = prose.querySelectorAll("details.step.step-think");
+        if (!thinks.length) return false;
+        const clone = prose.cloneNode(true);
+        clone.querySelectorAll("details.step.step-think").forEach(n => n.remove());
+        return !clone.textContent.trim();
+      };
+      const flushRun = () => {
+        if (run.length >= 2) {
+          const totalMs = run.reduce((s, el) => s + Number(el.dataset.durationMs || 0), 0);
+          const totalSec = Math.max(1, Math.round(totalMs / 1000) + totalThinkSec);
+          const wg = document.createElement("details");
+          wg.className = "ag-work-group";
+          const label = totalThinkSec > 0 ? "Thought for" : "Worked for";
+          wg.innerHTML =
+            '<summary><span class="ag-wg-label">' + label + '</span><span class="ag-wg-dur">' + formatAgDuration(totalSec) + '</span>' + STEP_WG_CHEV_SVG + '</summary>' +
+            '<div class="ag-work-body"></div>';
+          const body = wg.querySelector(".ag-work-body");
+          run[0].before(wg);
+          for (const el of run) {
+            if (isPureThoughtTurn(el)) {
+              const thinks = Array.from(el.querySelectorAll("details.step.step-think"));
+              thinks.forEach(t => body.appendChild(t));
+              el.remove();
+            } else {
+              body.appendChild(el);
+            }
+          }
+        }
+        run = [];
+        totalThinkSec = 0;
+      };
+      for (const el of kids) {
+        if (el.matches("details.step.step-cmd")) {
+          run.push(el);
+        } else if (isPureThoughtTurn(el)) {
+          const mSec = (el.textContent || "").match(/for\s+(\d+)s/i);
+          if (mSec) totalThinkSec += Number(mSec[1]) || 0;
+          run.push(el);
+        } else {
+          flushRun();
+        }
+      }
+      flushRun();
+    })();
     postRenderRichBlocks(inner);
     // Quiet inline recovery cue if app was closed before assistant finished replying
     const lastMsg = tab.messages[tab.messages.length - 1];
@@ -16001,10 +16957,13 @@ function updateJumpBottomBtn() {
   const btn = document.getElementById("jumpBottomBtn");
   if (!sc || !btn) return;
   const distFromBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight;
-  userScrolledUp = distFromBottom > 80;
+  userScrolledUp = distFromBottom > 48;
   btn.classList.toggle("visible", userScrolledUp);
   btn.classList.toggle("has-live", userScrolledUp && state.tabs.some(t => t.streaming));
 }
+document.getElementById("chatScroll")?.addEventListener("wheel", (e) => {
+  if (e.deltaY < 0) userScrolledUp = true;
+}, { passive: true });
 function scrollChatToLatest(force) {
   const sc = document.getElementById("chatScroll");
   if (!sc) return;
@@ -16999,7 +17958,13 @@ const BUILTIN_SLASH_CMDS = [
   { cmd: "/changelog ", desc: "Generate Keep-a-Changelog release notes from git log" },
   { cmd: "/doc ", desc: "Write concise docs, comments & runnable examples" },
   { cmd: "/explain ", desc: "Explain code architecture, data flow & trade-offs" },
-  { cmd: "/init", desc: "Scan workspace and generate HARNESS.md project instructions" },
+  { cmd: "/ship ", desc: "Run tests, logic-focused diff review, commit, push, and open/update PR" },
+  { cmd: "/swarm ", desc: "Start a shared-board multi-agent swarm with named parallel workers" },
+  { cmd: "/rc", desc: "Start Mobile Remote Control (/rc) to monitor & approve from your phone" },
+  { cmd: "/loop ", desc: "Start a 30-day persistent autonomous loop or recurring check" },
+  { cmd: "/create-plugin ", desc: "Creator Mode: build & hot-mount a live UI widget plugin" },
+  { cmd: "/reload-skills", desc: "Hot-reload workspace, global, and MCP server-bundled skills" },
+  { cmd: "/init", desc: "Scan workspace and generate AGENTS.md & lightcode4.md project instructions" },
   { cmd: "/compact", desc: "Manually compact conversation context now" },
   { cmd: "/cost", desc: "Open Cost, Cache & Token Meter" },
   { cmd: "/model ", desc: "Set active model ID (e.g. /model claude-sonnet-4-20250514)" },
@@ -17278,17 +18243,29 @@ async function handleSlashCommand(raw) {
 }
 
 const slashMenuEl = document.getElementById("slashMenu");
+let slashMenuActiveIdx = 0;
+
+function setSlashMenuActive(idx) {
+  const opts = Array.from(slashMenuEl.querySelectorAll(".slash-opt"));
+  if (!opts.length) return;
+  slashMenuActiveIdx = ((idx % opts.length) + opts.length) % opts.length;
+  opts.forEach((el, i) => el.classList.toggle("active", i === slashMenuActiveIdx));
+  opts[slashMenuActiveIdx]?.scrollIntoView({ block: "nearest" });
+}
+
 document.getElementById("promptInput").addEventListener("input", async e => {
   const val = e.target.value;
-  // 1. Slash command autocomplete (/brag, /plan, /review, /fix, custom .harness/commands/*.md)
+  // 1. Slash command autocomplete (/ship, /swarm, /rc, /loop, /brag, /plan, /review, /fix, custom .harness/commands/*.md)
   if (val.startsWith("/") && !val.includes("\n") && !val.includes(" ")) {
     const q = val.slice(1).toLowerCase();
-    const matches = getAllSlashCmds().filter(c => c.cmd.slice(1).toLowerCase().includes(q)).slice(0, 12);
+    const matches = getAllSlashCmds().filter(c => c.cmd.slice(1).toLowerCase().includes(q)).slice(0, 14);
     if (matches.length) {
-      slashMenuEl.innerHTML = matches.map(c =>
-        '<div class="slash-opt" data-c="' + esc(c.cmd) + '"><code>' + esc(c.cmd.trim()) + '</code><span style="color:var(--text-2);font-size:11.5px">' + esc(c.desc) + '</span></div>'
+      slashMenuEl.innerHTML = matches.map((c, i) =>
+        '<div class="slash-opt' + (i === 0 ? ' active' : '') + '" data-c="' + esc(c.cmd) + '"><code>' + esc(c.cmd.trim()) + '</code><span style="color:var(--text-2);font-size:11.5px">' + esc(c.desc) + '</span></div>'
       ).join("");
-      slashMenuEl.querySelectorAll(".slash-opt").forEach(el => {
+      slashMenuActiveIdx = 0;
+      slashMenuEl.querySelectorAll(".slash-opt").forEach((el, i) => {
+        el.onmouseenter = () => setSlashMenuActive(i);
         el.onclick = () => {
           const inp = document.getElementById("promptInput");
           inp.value = el.dataset.c;
@@ -17315,10 +18292,12 @@ document.getElementById("promptInput").addEventListener("input", async e => {
       : [];
     const hits = [...providerHits, ...fileHits].slice(0, 12);
     if (hits.length) {
-      slashMenuEl.innerHTML = hits.map(h =>
-        '<div class="slash-opt" data-trigger="' + esc(h.trigger) + '"><code>' + esc(h.trigger) + '</code><span style="color:var(--text-3);font-size:11px">' + esc(h.desc) + '</span></div>'
+      slashMenuEl.innerHTML = hits.map((h, i) =>
+        '<div class="slash-opt' + (i === 0 ? ' active' : '') + '" data-trigger="' + esc(h.trigger) + '"><code>' + esc(h.trigger) + '</code><span style="color:var(--text-3);font-size:11px">' + esc(h.desc) + '</span></div>'
       ).join("");
-      slashMenuEl.querySelectorAll(".slash-opt").forEach(el => {
+      slashMenuActiveIdx = 0;
+      slashMenuEl.querySelectorAll(".slash-opt").forEach((el, i) => {
+        el.onmouseenter = () => setSlashMenuActive(i);
         el.onclick = () => {
           const trig = el.dataset.trigger;
           const inp = document.getElementById("promptInput");
@@ -17346,12 +18325,11 @@ function syncComposerQueueLift() {
   const wrap = document.getElementById("queueBubbles");
   const card = document.querySelector(".composer-card");
   if (!card) return;
-  if (!wrap || !wrap.classList.contains("visible")) {
-    card.style.setProperty("--queue-lift", "0px");
-    return;
+  let lift = 0;
+  if (wrap && wrap.classList.contains("visible")) {
+    lift += Math.max(0, wrap.offsetHeight - 4);
   }
-  // Lift perched mascot smoothly so its base sits flush on the outer top border of the tucked queue dock
-  const lift = Math.max(0, wrap.offsetHeight - 10);
+  // Lift perched mascot smoothly so its base sits flush on the composer or queued tray
   card.style.setProperty("--queue-lift", lift + "px");
 }
 
@@ -17673,9 +18651,59 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
   };
 
   let activeStepEl = null;
+  let liveWorkGroup = null;
+  let liveWorkBody = null;
+  let liveWorkTimer = null;
+  let liveWorkStartedAt = 0;
+  let liveWorkUserToggled = false;
+  let liveWorkFocus = "Thinking";
   let turnCheckpointId = null;
   const turnTrail = { files: [], commands: [], approvals: [] };
   const runStartMs = Date.now();
+  const stopLiveWorkTimer = () => { if (liveWorkTimer) { clearInterval(liveWorkTimer); liveWorkTimer = null; } };
+  const updateLiveWorkHeader = (isLive) => {
+    if (!liveWorkGroup) return;
+    const sec = Math.max(1, Math.round((Date.now() - (liveWorkStartedAt || runStartMs)) / 1000));
+    const lbl = liveWorkGroup.querySelector(".ag-wg-label");
+    const dur = liveWorkGroup.querySelector(".ag-wg-dur");
+    if (lbl) lbl.textContent = isLive ? (liveWorkFocus || "Thinking") : "Thought for";
+    if (dur) dur.textContent = formatAgDuration(sec);
+  };
+  const ensureLiveWorkGroup = () => {
+    if (liveWorkGroup && liveWorkGroup.isConnected) return liveWorkBody;
+    liveWorkStartedAt = liveWorkStartedAt || runStartMs;
+    liveWorkGroup = document.createElement("details");
+    liveWorkGroup.className = "ag-work-group is-live";
+    liveWorkGroup.open = true;
+    liveWorkGroup.innerHTML = '<summary><span class="ag-wg-label">Thinking</span><span class="ag-wg-dur">1s</span>' + STEP_WG_CHEV_SVG + '</summary><div class="ag-work-body"></div>';
+    liveWorkGroup.querySelector("summary")?.addEventListener("click", () => { liveWorkUserToggled = true; });
+    liveWorkBody = liveWorkGroup.querySelector(".ag-work-body");
+    inner.appendChild(liveWorkGroup);
+    updateLiveWorkHeader(true);
+    if (!liveWorkTimer) {
+      liveWorkTimer = setInterval(() => updateLiveWorkHeader(true), 1000);
+    }
+    return liveWorkBody;
+  };
+  const settleLiveWorkGroup = () => {
+    stopLiveWorkTimer();
+    const liveCard = inner.querySelector('.inline-task-strip[data-live-steps="1"]');
+    if (liveCard) {
+      liveCard.classList.remove("is-running");
+      liveCard.dataset.liveSteps = "0";
+    }
+    if (!liveWorkGroup) return;
+    liveWorkGroup.classList.remove("is-live");
+    updateLiveWorkHeader(false);
+    // Close any open streaming thinking sub-bars cleanly once turn settles
+    liveWorkGroup.querySelectorAll("details.step.step-think.is-thinking").forEach(d => {
+      d.classList.remove("is-thinking");
+      d.open = false;
+    });
+    if (!liveWorkUserToggled && liveWorkBody && liveWorkBody.children.length > 0) {
+      liveWorkGroup.open = false;
+    }
+  };
   const clearRetryBanner = () => {
     const rb = inner.querySelector(".live-retry-banner");
     if (rb) {
@@ -17798,7 +18826,11 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
           }
         } else if (ev.type === "tasks_updated") {
           tab.tasks = Array.isArray(ev.tasks) ? ev.tasks : [];
-          if (tab.id === state.activeTabId) renderTasks(tab.tasks);
+          if (tab.id === state.activeTabId) {
+            renderTasks(tab.tasks);
+            upsertChatStepsCard(tab.tasks, { anchor: liveWorkGroup, container: inner });
+            scrollChatToLatest(false);
+          }
         } else if (ev.type === "media_output" && ev.item) {
           ensureTurnEl();
           agentMsg.media = Array.isArray(agentMsg.media) ? agentMsg.media : [];
@@ -17811,10 +18843,19 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
           ensureTurnEl();
           const artIdx = showArtifact(ev.artifact);
           agentMsg.artifactIdx = artIdx;
-          const card = document.createElement("div"); card.className = "art-inline-card";
-          card.innerHTML = '<div><strong>' + esc(ev.artifact.title) + '</strong><div style="font-size:11px;color:var(--text-3)">Running in Artifacts panel · ' + esc(ev.artifact.kind) + '</div></div><span style="font-size:12px;color:var(--text-3);font-weight:500">Open →</span>';
-          card.onclick = () => selectArtifactIndex(artIdx);
-          turnEl.appendChild(card);
+          // Avoid duplicate "Running in Artifacts panel" pills when image/video/audio is already rendered inline in chat
+          const artKind = String(ev.artifact.kind || "").toLowerCase();
+          const artMediaPath = ev.artifact.mediaPath || "";
+          const alreadyShownInline =
+            (artKind === "image" || artKind === "video" || artKind === "audio") &&
+            Array.isArray(agentMsg.media) &&
+            agentMsg.media.some(m => m && (m.path === artMediaPath || m.id === ev.artifact.id));
+          if (!alreadyShownInline) {
+            const card = document.createElement("div"); card.className = "art-inline-card";
+            card.innerHTML = '<div><strong>' + esc(ev.artifact.title) + '</strong><div style="font-size:11px;color:var(--text-3)">Running in Artifacts panel · ' + esc(ev.artifact.kind) + '</div></div><span style="font-size:12px;color:var(--text-3);font-weight:500">Open →</span>';
+            card.onclick = () => selectArtifactIndex(artIdx);
+            turnEl.appendChild(card);
+          }
         } else if (ev.type === "approval_request") {
           state.pendingApprovals++;
           state.sessionStates[tab.id] = "waiting";
@@ -17854,23 +18895,58 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         } else if (ev.type === "text_delta") {
           if (workbarState === "lost") window.showWorkingBar("working", "Back online · working…");
           clearRetryBanner();
-          if (ev.text) ensureTurnEl();
-          if (proseEl) {
+          if (ev.text) {
             agentMsg.content += ev.text;
-            const hasOpenThink = /<think>/i.test(agentMsg.content) && !/<\/think>/i.test(agentMsg.content);
+            const openThinkMatches = agentMsg.content.match(/<think>/gi) || [];
+            const closeThinkMatches = agentMsg.content.match(/<\/think>/gi) || [];
+            const hasOpenThink = openThinkMatches.length > closeThinkMatches.length;
+            const visibleOutsideThink = agentMsg.content.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").trim();
             if (hasOpenThink && !thinkStartedAt) {
               thinkStartedAt = Date.now();
               thinkTimer = setInterval(() => {
-                if (!thinkStartedAt || !proseEl) { stopThinkTimer(); return; }
+                if (!thinkStartedAt) { stopThinkTimer(); return; }
                 agentMsg.thinkSeconds = Math.max(1, Math.round((Date.now() - thinkStartedAt) / 1000));
-                renderMdPreservingOpen(proseEl, agentMsg.content, { thinkSeconds: agentMsg.thinkSeconds });
+                if (liveWorkBody && !visibleOutsideThink) {
+                  const slot = liveWorkBody.querySelector(".ag-live-think-slot");
+                  if (slot) renderMdPreservingOpen(slot, agentMsg.content, { thinkSeconds: agentMsg.thinkSeconds });
+                } else if (proseEl) {
+                  renderMdPreservingOpen(proseEl, agentMsg.content, { thinkSeconds: agentMsg.thinkSeconds });
+                }
               }, 1000);
             } else if (!hasOpenThink && thinkStartedAt) {
               agentMsg.thinkSeconds = Math.max(1, Math.round((Date.now() - thinkStartedAt) / 1000));
               thinkStartedAt = 0;
               stopThinkTimer();
             }
-            renderMdPreservingOpen(proseEl, agentMsg.content, { thinkSeconds: agentMsg.thinkSeconds });
+            if ((hasOpenThink || openThinkMatches.length > 0) && !visibleOutsideThink) {
+              liveWorkFocus = "Thinking";
+              const wgBody = ensureLiveWorkGroup();
+              updateLiveWorkHeader(true);
+              let slot = wgBody.querySelector(".ag-live-think-slot");
+              if (!slot) {
+                slot = document.createElement("div");
+                slot.className = "ag-live-think-slot";
+                wgBody.appendChild(slot);
+              }
+              renderMdPreservingOpen(slot, agentMsg.content, { thinkSeconds: agentMsg.thinkSeconds });
+            } else {
+              // Finalize any pure-thought live slot inside the work group before rendering real reply prose
+              if (liveWorkBody) {
+                const slot = liveWorkBody.querySelector(".ag-live-think-slot");
+                if (slot) {
+                  slot.classList.remove("ag-live-think-slot");
+                  slot.querySelectorAll("details.step.step-think").forEach(d => {
+                    d.classList.remove("is-thinking");
+                    d.open = false;
+                  });
+                }
+              }
+              ensureTurnEl();
+              if (proseEl) {
+                const replyOnly = liveWorkBody ? agentMsg.content.replace(/<think>[\s\S]*?<\/think>/gi, "").trimStart() : agentMsg.content;
+                renderMdPreservingOpen(proseEl, replyOnly, { thinkSeconds: agentMsg.thinkSeconds });
+              }
+            }
           }
           if (isLiveTab()) scrollChatToLatest(false);
           scheduleRealtimeOverview();
@@ -17880,17 +18956,50 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
             // Live Session Tasks card updates directly via tasks_updated — no chat clutter
             activeStepEl = null;
           } else {
+            const wgBody = ensureLiveWorkGroup();
+            // Seal any live thinking slot immediately before this tool so it collapses to `Thought for Xs ›`
+            const liveThinkSlot = wgBody.querySelector(".ag-live-think-slot");
+            if (liveThinkSlot) {
+              liveThinkSlot.classList.remove("ag-live-think-slot");
+              liveThinkSlot.querySelectorAll("details.step.step-think").forEach(t => {
+                t.classList.remove("is-thinking");
+                t.open = false;
+              });
+              if (agentMsg.content.trim()) {
+                agentMsg = { role: "assistant", content: "", ts: Date.now(), checkpointId: turnCheckpointId || undefined };
+                agentMsgIdx = tab.messages.push(agentMsg) - 1;
+              }
+            }
+            // Fold any pure-thought turn sitting immediately before this tool into the same Antigravity stream
+            if (turnEl && proseEl && agentMsg.content.trim()) {
+              const stripped = agentMsg.content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+              if (!stripped) {
+                proseEl.querySelectorAll("details.step.step-think").forEach(t => {
+                  t.classList.remove("is-thinking");
+                  t.open = false;
+                  wgBody.appendChild(t);
+                });
+                turnEl.remove();
+                turnEl = null;
+                proseEl = null;
+              }
+            }
             activeStepEl = document.createElement("details");
-            activeStepEl.className = "step step-cmd is-running";
+            const isQuietRead = ["read_file", "read_pdf", "read_document", "read_media", "read_archive"].includes(ev.call.name || "");
+            activeStepEl.className = "step step-cmd is-running" + (isQuietRead ? " is-quiet-chev" : "");
             activeStepEl.dataset.stepId = ev.call.id;
+            liveWorkFocus = formatLiveFocusHeader(ev.call.name, ev.call.arguments);
+            updateLiveWorkHeader(true);
             activeStepEl.innerHTML = '<summary>' + renderCmdSummaryHtml("running", ev.call.name, ev.call.arguments) + '</summary><div class="step-body">' +
               renderCmdBodyHtml({ toolName: ev.call.name, args: ev.call.arguments, running: true }) +
               '</div>';
-            inner.appendChild(activeStepEl);
+            wgBody.appendChild(activeStepEl);
             if (isLiveTab()) scrollChatToLatest(false);
           }
           scheduleRealtimeOverview();
         } else if (ev.type === "tool_end") {
+          liveWorkFocus = "Thinking";
+          updateLiveWorkHeader(true);
           const diff = ev.record.output.metadata?.diff;
           tab.messages.push({ role: "tool", stepId: ev.record.call.id, toolName: ev.record.call.name, toolArgs: ev.record.call.arguments, durationMs: ev.record.durationMs, content: ev.record.output.content, diff, isError: ev.record.output.isError });
           if (["write_file", "edit_file", "multi_edit", "delete_file"].includes(ev.record.call.name)) {
@@ -17907,11 +19016,12 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
           }
           scheduleRealtimeOverview();
           if (ev.record.call.name !== "task_write") {
-            const stepEl = inner.querySelector('details.step[data-step-id="' + CSS.escape(ev.record.call.id) + '"]') || activeStepEl;
+            const stepEl = (liveWorkBody || inner).querySelector('details.step[data-step-id="' + CSS.escape(ev.record.call.id) + '"]') || activeStepEl;
             if (stepEl) {
-              stepEl.className = "step step-cmd" + (ev.record.output.isError ? " is-error" : "");
+              const isQuietRead = ["read_file", "read_pdf", "read_document", "read_media", "read_archive"].includes(ev.record.call.name || "");
+              stepEl.className = "step step-cmd" + (ev.record.output.isError ? " is-error" : "") + (isQuietRead ? " is-quiet-chev" : "");
               const sum = stepEl.querySelector("summary");
-              if (sum) sum.innerHTML = renderCmdSummaryHtml(ev.record.output.isError ? "error" : "done", ev.record.call.name, ev.record.call.arguments);
+              if (sum) sum.innerHTML = renderCmdSummaryHtml(ev.record.output.isError ? "error" : "done", ev.record.call.name, ev.record.call.arguments, diff);
               const body = stepEl.querySelector(".step-body");
               if (body) {
                 body.innerHTML = renderCmdBodyHtml({
@@ -17936,6 +19046,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
             proseEl = null;
           }
         } else if (ev.type === "run_end") {
+          settleLiveWorkGroup();
           clearRetryBanner();
           if (ev.modelUsed) {
             agentMsg.modelUsed = ev.modelUsed;
@@ -18017,6 +19128,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     }
   } finally {
     stopThinkTimer();
+    settleLiveWorkGroup();
     clearRetryBanner();
     // If a newer stream preempted this one (e.g., via Send Now), do not clobber the newer run or auto-drain
     if (tab._streamToken !== myStreamToken) return;
@@ -18049,15 +19161,117 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
 
 /* Unified 3-State Circular Composer Action Button (Mic <-> Send <-> Stop + Recording) */
 let speech = null;
+let mediaRecorder = null;
+let mediaStream = null;
+let mediaChunks = [];
+let voiceTranscribing = false;
 let promptComposing = false;
 
-function toggleVoiceDictation() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) return;
+function stopActiveMediaTracks() {
+  if (mediaStream) {
+    try { mediaStream.getTracks().forEach(t => t.stop()); } catch {}
+    mediaStream = null;
+  }
+}
+
+async function toggleVoiceDictation() {
+  if (voiceTranscribing) return;
+
+  // 1. Stop active MediaRecorder recording -> send clip to /api/voice/transcribe
+  if (mediaRecorder && mediaRecorder.state === "recording") {
+    try { mediaRecorder.stop(); } catch {}
+    syncComposerActionBtn();
+    return;
+  }
+
+  // 2. Stop legacy SpeechRecognition if active
   if (speech) {
-    speech.stop();
+    try { speech.stop(); } catch {}
     speech = null;
     syncComposerActionBtn();
+    return;
+  }
+
+  // 3. Cross-platform MediaRecorder (works natively in Electron on macOS, Windows, Linux & all browsers)
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== "undefined") {
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
+      const chosenMime = candidates.find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || "";
+      mediaChunks = [];
+      mediaRecorder = chosenMime ? new MediaRecorder(mediaStream, { mimeType: chosenMime }) : new MediaRecorder(mediaStream);
+      const activeMime = mediaRecorder.mimeType || chosenMime || "audio/webm";
+
+      mediaRecorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) mediaChunks.push(ev.data);
+      };
+      mediaRecorder.onstop = async () => {
+        stopActiveMediaTracks();
+        const blob = new Blob(mediaChunks, { type: activeMime });
+        mediaRecorder = null;
+        mediaChunks = [];
+        if (blob.size < 256) {
+          syncComposerActionBtn();
+          return;
+        }
+        voiceTranscribing = true;
+        syncComposerActionBtn();
+        try {
+          const buf = await blob.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let bin = "";
+          for (let i = 0; i < bytes.length; i += 0x8000) {
+            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+          }
+          const audioBase64 = btoa(bin);
+          const res = await fetch("/api/voice/transcribe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ audioBase64, mimeType: activeMime }),
+          });
+          const data = await res.json().catch(() => ({ ok: false, error: "Invalid server response" }));
+          if (data.ok && data.text) {
+            const inp = document.getElementById("promptInput");
+            inp.value = (inp.value ? inp.value.trimEnd() + " " : "") + data.text;
+            inp.focus();
+            if (typeof showToast === "function") showToast("Transcribed via " + (data.provider || "voice"));
+          } else {
+            const msg = data.text || data.error || "Voice transcription unavailable.";
+            if (typeof showToast === "function") showToast(msg, true);
+            else console.warn("[voice]", msg);
+          }
+        } catch (err) {
+          if (typeof showToast === "function") showToast("Voice transcription failed: " + (err.message || err), true);
+        } finally {
+          voiceTranscribing = false;
+          syncComposerActionBtn();
+        }
+      };
+      mediaRecorder.onerror = () => {
+        stopActiveMediaTracks();
+        mediaRecorder = null;
+        mediaChunks = [];
+        syncComposerActionBtn();
+      };
+      mediaRecorder.start(250);
+      syncComposerActionBtn();
+      return;
+    } catch (err) {
+      stopActiveMediaTracks();
+      mediaRecorder = null;
+      const errMsg = err && err.name === "NotAllowedError"
+        ? "Microphone permission denied — allow Microphone access for LightCode⁴ in OS Settings."
+        : "Microphone unavailable (" + (err && err.message ? err.message : "no input device") + ")";
+      if (typeof showToast === "function") showToast(errMsg, true);
+      syncComposerActionBtn();
+      return;
+    }
+  }
+
+  // 4. Fallback to browser Web Speech API when MediaRecorder is unavailable
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    if (typeof showToast === "function") showToast("Voice input is not supported in this browser.", true);
     return;
   }
   speech = new SR();
@@ -18086,23 +19300,24 @@ function syncComposerActionBtn() {
   if (!btn || !inp) return;
   const tab = activeTab();
   const busy = Boolean(tab && tab.streaming);
-  const recording = Boolean(speech);
+  const recording = Boolean(speech || (mediaRecorder && mediaRecorder.state === "recording"));
   const hasPayload = inp.value.trim().length > 0 || state.attachments.length > 0;
 
   const micG = btn.querySelector(".glyph-mic");
+  const waveG = btn.querySelector(".glyph-wave");
   const sendG = btn.querySelector(".glyph-send");
   const stopG = btn.querySelector(".glyph-stop");
 
   let nextState = "mic";
   let activeGlyph = micG;
-  let label = "Voice input";
+  let label = voiceTranscribing ? "Transcribing voice..." : "Voice input";
   if (busy) {
     nextState = "stop";
     activeGlyph = stopG;
     label = "Stop generation";
   } else if (recording) {
     nextState = "recording";
-    activeGlyph = micG;
+    activeGlyph = waveG || micG;
     label = "Stop voice input";
   } else if (hasPayload) {
     nextState = "send";
@@ -18110,7 +19325,7 @@ function syncComposerActionBtn() {
     label = "Send (Enter)";
   }
 
-  [micG, sendG, stopG].forEach((g) => {
+  [micG, waveG, sendG, stopG].forEach((g) => {
     if (g) g.classList.toggle("active", g === activeGlyph);
   });
   btn.dataset.state = nextState;
@@ -18138,13 +19353,91 @@ document.getElementById("composerActionBtn")?.addEventListener("click", async ()
 });
 
 const promptEl = document.getElementById("promptInput");
+let promptHistory = (() => {
+  try { return JSON.parse(sessionStorage.getItem("lc4_prompt_history") || "[]"); } catch { return []; }
+})();
+let promptHistoryIdx = -1;
+let promptHistoryDraft = "";
+function recordPromptHistory(txt) {
+  const clean = String(txt || "").trim();
+  if (!clean) return;
+  if (promptHistory[promptHistory.length - 1] !== clean) {
+    promptHistory.push(clean);
+    if (promptHistory.length > 50) promptHistory = promptHistory.slice(-50);
+    try { sessionStorage.setItem("lc4_prompt_history", JSON.stringify(promptHistory)); } catch {}
+  }
+  promptHistoryIdx = -1;
+  promptHistoryDraft = "";
+}
+
 promptEl?.addEventListener("compositionstart", () => { promptComposing = true; });
 promptEl?.addEventListener("compositionend", () => { promptComposing = false; syncComposerActionBtn(); });
 promptEl?.addEventListener("input", () => { if (!promptComposing) syncComposerActionBtn(); });
 promptEl?.addEventListener("keydown", (e) => {
+  // 1. Full keyboard navigation for / slash & @ mention autocomplete menu
+  if (slashMenuEl && slashMenuEl.classList.contains("open")) {
+    const opts = slashMenuEl.querySelectorAll(".slash-opt");
+    if (opts.length) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSlashMenuActive(slashMenuActiveIdx + 1);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSlashMenuActive(slashMenuActiveIdx - 1);
+        return;
+      }
+      if ((e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) && !promptComposing) {
+        e.preventDefault();
+        opts[slashMenuActiveIdx]?.click();
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        slashMenuEl.classList.remove("open");
+        return;
+      }
+    }
+  }
+
+  // 2. Up/Down arrow prompt history recall on empty composer (or while stepping through history)
+  if (e.key === "ArrowUp" && !e.shiftKey && !promptComposing && promptHistory.length > 0) {
+    const atTop = promptEl.selectionStart === 0 && promptEl.selectionEnd === 0;
+    if (!promptEl.value.trim() || (promptHistoryIdx >= 0 && atTop)) {
+      e.preventDefault();
+      if (promptHistoryIdx < 0) {
+        promptHistoryDraft = promptEl.value;
+        promptHistoryIdx = promptHistory.length - 1;
+      } else if (promptHistoryIdx > 0) {
+        promptHistoryIdx -= 1;
+      }
+      promptEl.value = promptHistory[promptHistoryIdx] || "";
+      syncComposerActionBtn();
+      return;
+    }
+  }
+  if (e.key === "ArrowDown" && !e.shiftKey && !promptComposing && promptHistoryIdx >= 0) {
+    const atEnd = promptEl.selectionStart === promptEl.value.length;
+    if (atEnd) {
+      e.preventDefault();
+      if (promptHistoryIdx < promptHistory.length - 1) {
+        promptHistoryIdx += 1;
+        promptEl.value = promptHistory[promptHistoryIdx] || "";
+      } else {
+        promptHistoryIdx = -1;
+        promptEl.value = promptHistoryDraft;
+      }
+      syncComposerActionBtn();
+      return;
+    }
+  }
+
+  // 3. Enter to send
   if (e.key === "Enter" && !e.shiftKey && !promptComposing) {
     e.preventDefault();
     if (promptEl.value.trim() || state.attachments.length > 0) {
+      recordPromptHistory(promptEl.value);
       sendPrompt();
       syncComposerActionBtn();
     }
@@ -18685,6 +19978,25 @@ document.getElementById("promptInput").addEventListener("paste", e => {
   if (files.length) {
     e.preventDefault();
     ingestFiles(files);
+    return;
+  }
+  // Auto-collapse large pasted text (> 1,600 chars or > 30 lines) into a clean removable chip
+  const pasted = e.clipboardData?.getData("text/plain") || "";
+  const lineCount = pasted ? pasted.split(/\r?\n/).length : 0;
+  if (pasted.length > 1600 || lineCount > 30) {
+    e.preventDefault();
+    const kb = Math.max(1, Math.round(pasted.length / 1024));
+    state.attachments.push({
+      kind: "text",
+      mimeType: "text/plain",
+      dataBase64: "",
+      textContent: pasted,
+      sizeBytes: pasted.length,
+      name: "Pasted text · " + lineCount + " lines (" + kb + " KB)",
+    });
+    renderAttachments();
+    syncComposerActionBtn();
+    if (typeof showToast === "function") showToast("Attached large paste (" + lineCount + " lines) as chip");
   }
 });
 
@@ -19255,7 +20567,7 @@ async function loadLibrary() {
     foot.dataset.saved = "";
     foot.textContent = k.fileCount
       ? k.fileCount.toLocaleString() + " files in the search index · " + (k.chunkCount || 0).toLocaleString() + " chunks" + (k.indexedAt ? " · built " + fmtAgoShort(k.indexedAt) : "")
-      : "The index is empty — Reindex makes this workspace searchable from chat.";
+      : "The index is empty. Reindex makes this workspace searchable from chat.";
     foot.dataset.indexFoot = foot.textContent;
   }
   renderLibrary();
@@ -19435,9 +20747,11 @@ async function loadUsage() {
     }
     return segs[0] || "custom";
   };
-  document.getElementById("usageModelRows").innerHTML = (u.byModel || []).map(m =>
-    '<tr><td><div class="um-cell">' + providerLogoHtml(modelProv(m.key)) + '<code>' + esc(m.key) + '</code></div></td><td>' + m.runs + '</td><td>' + m.inputTokens.toLocaleString() + '</td><td>' + m.outputTokens.toLocaleString() + '</td><td>' + m.cacheReadTokens.toLocaleString() + '</td><td><strong>$' + m.costUsd.toFixed(4) + '</strong></td></tr>'
-  ).join("") || '<tr><td colspan="6" style="color:var(--text-3)">No runs recorded yet. Send a chat message to start tracking usage.</td></tr>';
+  const maxModelCost = Math.max(0.0001, ...(u.byModel || []).map(x => Number(x.costUsd) || 0));
+  document.getElementById("usageModelRows").innerHTML = (u.byModel || []).map(m => {
+    const sharePct = m.costUsd > 0 ? Math.max(4, Math.min(100, Math.round((m.costUsd / maxModelCost) * 100))) : 0;
+    return '<tr><td><div class="um-cell">' + providerLogoHtml(modelProv(m.key)) + '<code>' + esc(m.key) + '</code></div></td><td>' + m.runs + '</td><td>' + m.inputTokens.toLocaleString() + '</td><td>' + m.outputTokens.toLocaleString() + '</td><td>' + m.cacheReadTokens.toLocaleString() + '</td><td><div class="um-cost-cell"><span class="um-share-track"><span class="um-share-fill" style="width:' + sharePct + '%"></span></span><strong>$' + m.costUsd.toFixed(4) + '</strong></div></td></tr>';
+  }).join("") || '<tr><td colspan="6" style="color:var(--text-3)">No runs recorded yet. Send a chat message to start tracking usage.</td></tr>';
 
   /* Empty charts were drawing bare axes and a stray line at y=0. Say what is
      missing instead, and keep both charts on the app's one accent hue. */
@@ -19815,6 +21129,194 @@ document.getElementById("dlOrbBtn")?.addEventListener("click", (e) => {
   }
 });
 document.getElementById("dlDrawerPopover")?.addEventListener("click", (e) => e.stopPropagation());
+
+/* ── Control Center Popover (Mobile /rc · SSH · Swarm · Trust & CUA · Creator Plugins) ── */
+let ccActiveTab = "rc";
+
+function closeControlCenter() {
+  document.getElementById("ccDrawerPopover")?.classList.remove("open");
+  document.getElementById("ccOrbBtn")?.setAttribute("aria-expanded", "false");
+}
+
+async function renderControlCenterTab() {
+  const body = document.getElementById("ccDrawerBody");
+  if (!body) return;
+  try {
+    if (ccActiveTab === "rc") {
+      const st = await fetch("/api/rc/status").then(r => r.json());
+      const dot = document.getElementById("ccLiveDot");
+      if (dot) dot.hidden = !st.enabled;
+      if (!st.enabled) {
+        body.innerHTML =
+          '<div class="cc-card">' +
+            '<div class="cc-row"><strong style="color:var(--text)">Mobile Remote Control (/rc)</strong><span class="cc-chip">Offline</span></div>' +
+            '<div style="font-size:11.5px;color:var(--text-3)">Pair your phone over LAN or Tailscale to watch live turns, approve/deny commands, and send prompts on the go.</div>' +
+            '<button type="button" class="btn primary" style="width:100%" onclick="ccStartRc()">Start Remote Control</button>' +
+          '</div>';
+      } else {
+        const primary = st.primaryUrl || (st.urls && st.urls[0]) || "";
+        body.innerHTML =
+          '<div class="cc-card">' +
+            '<div class="cc-row"><strong style="color:var(--text)">Mobile Remote Control (/rc)</strong><span class="cc-chip ok">Live</span></div>' +
+            '<div class="cc-url">' + esc(primary) + '</div>' +
+            '<div style="display:flex;gap:6px">' +
+              '<button type="button" class="btn" style="flex:1" onclick="navigator.clipboard?.writeText(' + JSON.stringify(primary) + ');if(typeof showToast===\'function\')showToast(\'Copied /rc link\')">Copy Pairing Link</button>' +
+              '<button type="button" class="btn danger" onclick="ccStopRc()">Revoke</button>' +
+            '</div>' +
+            (st.urls && st.urls.length > 1 ? '<div style="font-size:10.5px;color:var(--text-3)">Also reachable: ' + st.urls.slice(1, 3).map(u => esc(u.split("?")[0])).join(" · ") + '</div>' : '') +
+          '</div>';
+      }
+      return;
+    }
+
+    if (ccActiveTab === "ssh") {
+      const data = await fetch("/api/ssh/targets").then(r => r.json());
+      const list = Array.isArray(data.targets) ? data.targets : [];
+      body.innerHTML =
+        '<div class="cc-card">' +
+          '<strong style="color:var(--text)">Add SSH Remote Host</strong>' +
+          '<div style="display:flex;gap:6px">' +
+            '<input class="cc-in" id="ccSshHost" placeholder="user@host (e.g. ubuntu@10.0.0.5)" />' +
+            '<button type="button" class="btn primary" style="flex-shrink:0" onclick="ccAddSsh()">Save</button>' +
+          '</div>' +
+        '</div>' +
+        (list.length
+          ? list.map(t =>
+              '<div class="cc-card"><div class="cc-row">' +
+                '<div><strong style="color:var(--text)">' + esc(t.label || t.host) + '</strong><div style="font-size:11px;color:var(--text-3);font-family:var(--mono)">' + esc((t.user ? t.user + "@" : "") + t.host + ":" + (t.port || 22) + " " + (t.remotePath || "~")) + '</div></div>' +
+                '<button type="button" class="btn danger" style="padding:3px 8px;font-size:11px" onclick="ccDelSsh(' + JSON.stringify(t.id) + ')">Remove</button>' +
+              '</div></div>'
+            ).join("")
+          : '<div style="font-size:11.5px;color:var(--text-3);text-align:center;padding:8px 0">No SSH hosts saved yet.</div>');
+      return;
+    }
+
+    if (ccActiveTab === "swarm") {
+      const data = await fetch("/api/swarm").then(r => r.json());
+      if (!data.active || !data.swarm) {
+        body.innerHTML =
+          '<div class="cc-card">' +
+            '<strong style="color:var(--text)">Shared-Board /swarm</strong>' +
+            '<div style="font-size:11.5px;color:var(--text-3)">No active swarm in this workspace. Run <code>/swarm &lt;goal&gt;</code> in chat to spin up parallel workers with file-ownership tracking.</div>' +
+            '<button type="button" class="btn primary" onclick="closeControlCenter();const i=document.getElementById(\'promptInput\');if(i){i.value=\'/swarm \';i.focus();}">Start /swarm in Chat</button>' +
+          '</div>';
+      } else {
+        const sw = data.swarm;
+        const workers = Object.values(sw.workers || {});
+        const msgs = (sw.messages || []).slice(-6);
+        body.innerHTML =
+          '<div class="cc-card">' +
+            '<div class="cc-row"><strong style="color:var(--text)">' + esc(sw.title) + '</strong><span class="cc-chip ok">' + workers.length + ' agents</span></div>' +
+            '<div style="font-size:11.5px;color:var(--text-3)">' + esc(sw.goal || "") + '</div>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:4px">' + workers.map(w => '<span class="cc-chip' + (w.state === "done" ? " ok" : "") + '">@' + esc(w.name) + ' · ' + esc(w.state) + '</span>').join("") + '</div>' +
+          '</div>' +
+          '<div class="cc-card">' +
+            '<strong style="color:var(--text);font-size:11.5px">Recent Board Feed</strong>' +
+            msgs.map(m => '<div style="font-size:11px;line-height:1.4"><strong>@' + esc(m.from) + ':</strong> ' + esc(m.body).slice(0, 140) + '</div>').join("") +
+          '</div>';
+      }
+      return;
+    }
+
+    if (ccActiveTab === "trust") {
+      const [tr, cua] = await Promise.all([
+        fetch("/api/trust").then(r => r.json()),
+        fetch("/api/cua/consent").then(r => r.json()),
+      ]);
+      const rep = tr.report || {};
+      const rules = Array.isArray(cua.rules) ? cua.rules : [];
+      const denied = Array.isArray(cua.defaultDeniedApps) ? cua.defaultDeniedApps : [];
+      body.innerHTML =
+        '<div class="cc-card">' +
+          '<div class="cc-row"><strong style="color:var(--text)">Workspace Trust</strong><span class="cc-chip ' + (rep.trusted ? "ok" : "deny") + '">' + (rep.trusted ? "Trusted" : esc(rep.reason || "Untrusted")) + '</span></div>' +
+          '<div style="font-size:11px;color:var(--text-3);font-family:var(--mono);word-break:break-all">' + esc(rep.dir || "") + '</div>' +
+          '<button type="button" class="btn ' + (rep.trusted ? "danger" : "primary") + '" onclick="ccToggleTrust(' + (!rep.trusted) + ')">' + (rep.trusted ? "Revoke Trust" : "Trust This Workspace") + '</button>' +
+        '</div>' +
+        '<div class="cc-card">' +
+          '<div class="cc-row"><strong style="color:var(--text)">Per-App Computer-Use Consent</strong><span class="cc-chip">' + rules.length + ' custom</span></div>' +
+          '<div style="font-size:11px;color:var(--text-3)">Default blocked: ' + esc(denied.slice(0, 5).join(", ")) + (denied.length > 5 ? " …" : "") + '</div>' +
+          '<div style="display:flex;gap:6px">' +
+            '<input class="cc-in" id="ccCuaApp" placeholder="App name (e.g. Google Chrome)" />' +
+            '<button type="button" class="btn" onclick="ccSetCua(\'allow\')">Allow</button>' +
+            '<button type="button" class="btn danger" onclick="ccSetCua(\'deny\')">Deny</button>' +
+          '</div>' +
+          (rules.length ? '<div style="display:flex;flex-wrap:wrap;gap:4px">' + rules.map(r => '<span class="cc-chip ' + (r.decision === "allow" ? "ok" : "deny") + '">' + esc(r.app) + ': ' + esc(r.decision) + '</span>').join("") + '</div>' : '') +
+        '</div>';
+      return;
+    }
+
+    if (ccActiveTab === "plugins") {
+      const data = await fetch("/api/plugins").then(r => r.json());
+      const list = Array.isArray(data.plugins) ? data.plugins : [];
+      body.innerHTML =
+        '<div class="cc-card">' +
+          '<div class="cc-row"><strong style="color:var(--text)">Creator Mode Plugins</strong><button type="button" class="btn primary" style="padding:3px 9px;font-size:11px" onclick="closeControlCenter();const i=document.getElementById(\'promptInput\');if(i){i.value=\'/create-plugin \';i.focus();}">+ New Widget</button></div>' +
+          '<div style="font-size:11px;color:var(--text-3)">Hot-composable widgets &amp; tools stored in <code>.harness/plugins/</code>.</div>' +
+        '</div>' +
+        (list.length
+          ? list.map(p =>
+              '<div class="cc-card"><div class="cc-row">' +
+                '<div><strong style="color:var(--text)">' + esc(p.name) + '</strong><div style="font-size:11px;color:var(--text-3)">' + esc(p.description || p.kind) + '</div></div>' +
+                '<div style="display:flex;gap:5px">' +
+                  '<button type="button" class="btn" style="padding:2px 7px;font-size:10.5px" onclick="ccTogglePlugin(' + JSON.stringify(p.id) + ',' + (!p.enabled) + ')">' + (p.enabled ? "Disable" : "Enable") + '</button>' +
+                  '<button type="button" class="btn danger" style="padding:2px 7px;font-size:10.5px" onclick="ccDelPlugin(' + JSON.stringify(p.id) + ')">×</button>' +
+                '</div>' +
+              '</div></div>'
+            ).join("")
+          : '<div style="font-size:11.5px;color:var(--text-3);text-align:center;padding:8px 0">No Creator Mode plugins yet. Click + New Widget to build one in chat!</div>');
+    }
+  } catch (err) {
+    body.innerHTML = '<div style="color:#f87171;font-size:11.5px">Failed to load: ' + esc(err && err.message || err) + '</div>';
+  }
+}
+
+window.ccStartRc = async () => { await fetch("/api/rc/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); renderControlCenterTab(); };
+window.ccStopRc = async () => { await fetch("/api/rc/stop", { method: "POST" }); renderControlCenterTab(); };
+window.ccAddSsh = async () => {
+  const raw = (document.getElementById("ccSshHost")?.value || "").trim();
+  if (!raw) return;
+  const parts = raw.includes("@") ? raw.split("@") : ["", raw];
+  await fetch("/api/ssh/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user: parts[0] || undefined, host: parts[1] }) });
+  renderControlCenterTab();
+};
+window.ccDelSsh = async (id) => { await fetch("/api/ssh/targets?id=" + encodeURIComponent(id), { method: "DELETE" }); renderControlCenterTab(); };
+window.ccToggleTrust = async (trust) => { await fetch("/api/trust", { method: trust ? "POST" : "DELETE", headers: { "Content-Type": "application/json" }, body: "{}" }); renderControlCenterTab(); };
+window.ccSetCua = async (decision) => {
+  const app = (document.getElementById("ccCuaApp")?.value || "").trim();
+  if (!app) return;
+  await fetch("/api/cua/consent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ app, decision }) });
+  renderControlCenterTab();
+};
+window.ccTogglePlugin = async (id, enabled) => { await fetch("/api/plugins/toggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, enabled }) }); renderControlCenterTab(); };
+window.ccDelPlugin = async (id) => { await fetch("/api/plugins?id=" + encodeURIComponent(id), { method: "DELETE" }); renderControlCenterTab(); };
+window.closeControlCenter = closeControlCenter;
+
+document.getElementById("ccOrbBtn")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const pop = document.getElementById("ccDrawerPopover");
+  const btn = document.getElementById("ccOrbBtn");
+  if (!pop || !btn) return;
+  const willOpen = !pop.classList.contains("open");
+  document.getElementById("dlDrawerPopover")?.classList.remove("open");
+  pop.classList.toggle("open", willOpen);
+  btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  if (willOpen) renderControlCenterTab();
+});
+document.getElementById("ccDrawerPopover")?.addEventListener("click", (e) => e.stopPropagation());
+document.getElementById("ccTabs")?.addEventListener("click", (e) => {
+  const b = e.target.closest(".cc-tab");
+  if (!b) return;
+  ccActiveTab = b.dataset.cctab || "rc";
+  document.querySelectorAll("#ccTabs .cc-tab").forEach(el => el.classList.toggle("active", el === b));
+  renderControlCenterTab();
+});
+document.addEventListener("click", () => closeControlCenter());
+fetch("/api/about").then(r => r.json()).then(info => {
+  const ccBadge = document.getElementById("ccPrismBadge");
+  if (ccBadge && info && info.codename) {
+    ccBadge.innerHTML = '<span class="prism-pill-dot"></span>' + esc("v" + info.version + " · " + info.codename + " " + (info.wavelength || ""));
+  }
+}).catch(() => {});
 document.querySelectorAll("#dlDrawerTabs .dl-dtab").forEach(btn => {
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -20598,15 +22100,16 @@ function isModelVisionCapable(providerId, modelId, meta) {
     if (found && typeof found.vision === "boolean") return found.vision;
   }
   // Explicit text-only models (excluded before broader family patterns)
-  if (/deepseek-(chat|reasoner|r1|coder)|deepseek-v[234](?!.*vl)|qwen[\d.]*-coder|codestral|devstral|o[13]-mini|gpt-3\.5|text-embedding|embedding|whisper|tts-|aqa\b|llama-3\.[013]\b|gemma-?2\b|phi-3-mini|phi-4-mini/i.test(low)) {
+  if (/deepseek-(chat|reasoner|r1|coder)|deepseek-v[23]\b|deepseek-v4-pro\b|qwen[\d.]*-coder|codestral|devstral|o[13]-mini|gpt-3\.5|text-embedding|embedding|whisper|tts-|aqa\b|llama-3\.[013]\b|gemma-?2\b|phi-3-mini|phi-4-mini/i.test(low)) {
     return false;
   }
   // Native multimodal / vision families
   if (
-    /claude-(3|4|sonnet|opus|haiku)/i.test(low) ||
-    /gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|chatgpt-4o|(?:^|[/:_-])o[134](?:$|[.-]|-pro|-high|-mini|-preview)/i.test(low) ||
+    /claude-(3|4|5|sonnet|opus|haiku)/i.test(low) ||
+    /gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|gpt-6|chatgpt-4o|(?:^|[/:_-])o[134](?:$|[.-]|-pro|-high|-mini|-preview)/i.test(low) ||
     /gemini/i.test(low) ||
-    /grok-(2-vision|3|4|vision)/i.test(low) ||
+    /grok-(2-vision|3|4|build|vision)/i.test(low) ||
+    /deepseek-(?:flash|v4-flash|v4\.1)/i.test(low) ||
     /pixtral|mistral-large-25|mistral-medium-3|mistral-small-3\.1|ministral-3/i.test(low) ||
     /llama-?3\.2.*vision|llama-?4\b/i.test(low) ||
     /qwen[\d.]*-vl|qvq|deepseek-vl/i.test(low) ||
@@ -22282,7 +23785,6 @@ function renderRecentModelsStrip() {
       const hasVis = isModelVisionCapable(r.provider, r.model);
       return '<button type="button" class="lm-recent-chip" title="Switch to ' + esc(r.displayName || r.model) + ' (' + esc(r.provider) + (hasVis ? ' · Native Vision' : ' · Text-only') + ')" onclick="selectModelChoice(' + jarg(r.provider) + ',' + jarg(r.model) + ',' + jarg(r.modelPath || "") + ')">' +
         visionDotHtml(hasVis) +
-        '<span>' + (r.isLocal ? '' : '☁️') + '</span>' +
         '<span>' + esc((r.displayName || r.model).slice(0, 28)) + '</span>' +
       '</button>';
     }).join("");
@@ -22456,16 +23958,26 @@ async function pollSystemMemory() {
     const val = document.getElementById("ramMeterVal");
     const foot = document.getElementById("ramMeterFoot");
     const meter = document.getElementById("ramMeter");
-    if (fill) { fill.style.width = pct + "%"; fill.style.background = color; }
+    if (fill) { fill.style.width = pct + "%"; fill.classList.toggle("warn", pct > 78 && pct <= 90); fill.classList.toggle("crit", pct > 90); }
     if (val) val.textContent = fmtB(m.usedBytes) + " / " + fmtB(m.totalBytes) + " (" + pct + "%)";
     if (foot) {
       const bits = [fmtB(m.availableBytes) + " available"];
       if (typeof m.loadavg1 === "number") bits.push("load " + m.loadavg1.toFixed(2) + (m.cpuCount ? (" · " + m.cpuCount + " cores") : ""));
       foot.textContent = bits.join(" · ");
     }
+    // Sync Prism 4-cell live memory ledger + rolling brass sparkline + chat telemetry rail
+    const pRamVal = document.getElementById("prismRamVal");
+    const pRamPct = document.getElementById("prismRamPct");
+    const pRamSub = document.getElementById("prismRamSub");
+    const ctRam = document.getElementById("ctRamVal");
+    if (pRamVal) pRamVal.textContent = fmtB(m.usedBytes);
+    if (pRamPct) pRamPct.textContent = pct + "%";
+    if (pRamSub) pRamSub.textContent = fmtB(m.availableBytes) + " free" + (m.cpuCount ? (" · " + m.cpuCount + " cores") : "");
+    if (ctRam) ctRam.textContent = fmtB(m.usedBytes) + " / " + fmtB(m.totalBytes);
+    pushTelemetrySparkSample("ram", pct);
     if (meter) meter.title = m.source === "vm_stat"
-      ? "Live memory via vm_stat — available = free + inactive + speculative + purgeable (Activity-Monitor style)"
-      : "Live memory via os.freemem() — free pages only; can read high on macOS";
+      ? "Live memory via vm_stat: available = free + inactive + speculative + purgeable (Activity-Monitor style)"
+      : "Live memory via os.freemem(): free pages only";
   } catch {}
 }
 function startRamMeter() {
@@ -22501,21 +24013,24 @@ function renderLocalInventory(inv) {
   };
   const healthHtml = (inv.health || []).map(h => {
     const canStart = !h.reachable && (h.runtime === "ollama" || h.runtime === "lmstudio");
+    const addr = String(h.base || "").replace(/^https?:\/\//, "");
+    const midTxt = h.reachable
+      ? (h.modelsCount + " models" + (h.loadedCount ? (" · " + h.loadedCount + " loaded") : ""))
+      : (h.startHint ? hintLine(h.startHint).replace(/^<div[^>]*>|<\/div>$/g, "") : "Local endpoint");
     return '<div class="lm-health-pill">' +
       '<div class="lm-health-top" title="' + esc(h.label) + '">' +
-        runtimeLogoHtml(h.runtime) + '<span class="pv-dot ' + (h.reachable ? 'ok' : '') + '"></span>' +
+        '<span class="pv-dot ' + (h.reachable ? 'ok' : '') + '"></span>' +
+        runtimeLogoHtml(h.runtime) +
         '<span class="lm-health-name">' + esc(h.label) + '</span>' +
       '</div>' +
-      '<div class="lm-health-foot">' +
-        '<span class="lm-health-sub" title="' + esc(h.base) + '">' + esc(String(h.base || "").replace(/^https?:\/\//, "")) + (h.reachable ? (' · ' + h.modelsCount + ' models' + (h.loadedCount ? (' · ' + h.loadedCount + ' loaded') : '')) : '') + '</span>' +
-        '<span class="lm-health-act">' +
-          (canStart ? '<button type="button" class="btn" style="padding:1px 7px;font-size:10px" onclick="startLocalRuntime(' + jarg(h.runtime) + ',this)">Start</button>' : '') +
-          (h.reachable
-            ? '<span class="tag green" style="font-size:10px">' + h.latencyMs + ' ms</span>'
-            : (canStart ? '' : '<span class="lm-health-off">offline</span>')) +
-        '</span>' +
-      '</div>' +
-      (!h.reachable && h.startHint ? hintLine(h.startHint) : '') +
+      '<span class="lm-health-port" title="' + esc(h.base) + '">' + esc(addr) + '</span>' +
+      '<span class="lm-health-mid">' + midTxt + '</span>' +
+      '<span class="lm-health-act">' +
+        (canStart ? '<button type="button" class="btn" style="padding:2px 9px;font-size:11px" onclick="startLocalRuntime(' + jarg(h.runtime) + ',this)">Start</button>' : '') +
+        (h.reachable
+          ? '<span class="lm-health-state-ok">' + h.latencyMs + ' ms · ACTIVE</span>'
+          : (canStart ? '' : '<span class="lm-health-state-off">offline</span>')) +
+      '</span>' +
     '</div>';
   }).join("");
   const strip1 = document.getElementById("lmHealthStrip");
@@ -22977,6 +24492,23 @@ async function loadLlamaCppRuntimeCard() {
         : "not installed";
       tag.style.color = st.installed ? "var(--green)" : "var(--amber)";
     }
+    const pEngState = document.getElementById("prismEngineState");
+    const pEngVer = document.getElementById("prismEngineVer");
+    const pTpsSub = document.getElementById("prismTpsSub");
+    if (pEngState) {
+      pEngState.textContent = st.installed ? "READY" : "NOT INSTALLED";
+      pEngState.className = "prism-k-state " + (st.installed ? "is-live" : "");
+    }
+    if (pEngVer) {
+      const shortVer = st.version ? String(st.version).split(" ")[0] : "";
+      pEngVer.textContent = st.installed ? ("llama.cpp " + (shortVer || "ready")).trim() : "llama.cpp";
+    }
+    if (pTpsSub) {
+      const faTxt = cfg.flashAttention ? "Flash Attention" : "Standard Attn";
+      const kvTxt = cfg.kvCacheQuant ? (String(cfg.kvCacheQuant).toUpperCase() + " KV") : "Q8_0 KV";
+      const nglTxt = typeof cfg.gpuLayers === "number" ? (cfg.gpuLayers + " GPU layers") : "";
+      pTpsSub.textContent = [faTxt, kvTxt, nglTxt].filter(Boolean).join(" · ");
+    }
     if (sub && st.binaryPath) {
       sub.innerHTML = 'Binary: <code>' + esc(st.binaryPath) + '</code>';
     }
@@ -23116,7 +24648,7 @@ async function loadModelRelayCard() {
         '<span>' + esc(u.label) + ': <code>' + esc(u.url) + '</code></span>'
       ).join(" · ");
     } else if (line && !st.running) {
-      line.innerHTML = 'Share your local GPU (<code>llama.cpp</code> / Ollama) or scoped budget-capped API access over LAN/Tailscale via one-time pairing codes — zero MITM, raw keys never leave this machine.';
+      line.innerHTML = 'Share your local GPU (<code>llama.cpp</code> / Ollama) or scoped budget-capped API access over LAN/Tailscale via one-time pairing codes. Zero MITM; raw keys never leave this machine.';
     }
     if (listEl) {
       const active = (d.guests || []).filter(g => !g.revoked);
@@ -23381,7 +24913,7 @@ function renderMcMissions() {
 
   if (!mcMissionsCache.length) {
     listEl.innerHTML = emptyPanel("No missions yet",
-      "Enter a goal above, then launch a single async agent or a 3-agent squad — each one runs in its own workspace and reports back here.",
+      "Enter a goal above, then launch a single async agent or a 3-agent squad. Each one runs in its own workspace and reports back here.",
       EP_BOLT);
     return;
   }
@@ -23718,7 +25250,7 @@ async function loadCustomEvals() {
   if (!ceList.length) {
     document.getElementById("ceGrid").innerHTML = emptyPanel(
       "No custom cases yet",
-      "Fill a case id and prompt above, then Save — it lands in <code>.harness/evals.json</code> and runs with the suite.",
+      "Fill a case id and prompt above, then click Save. It lands in <code>.harness/evals.json</code> and runs with the suite.",
       EP_FLASK,
     );
     return;
@@ -23912,7 +25444,7 @@ async function loadAuto() {
     '<div style="display:flex;gap:6px"><button class="btn primary" onclick="runAuto(' + jarg(j.id) + ')">Run</button><button class="btn" onclick="togAuto(' + jarg(j.id) + ')">Toggle</button><button class="btn danger" onclick="delAuto(' + jarg(j.id) + ')">Delete</button></div></div>'
   ).join("") || emptyPanel(
     "No automations yet",
-    "Name a job, choose what it watches and the command to run, then Add — its runs show up under Recent runs.",
+    "Name a job, choose what it watches and the command to run, then click Add. Its runs appear under Recent runs.",
     EP_BOLT,
   );
   document.getElementById("autoHistory").innerHTML = (d.history || []).map(h => '<div class="card"><strong>' + esc(h.jobName) + '</strong> (' + h.durationMs + 'ms)<pre class="diff-box" style="margin-top:6px;max-height:90px">' + esc(h.output) + '</pre></div>').join("")
@@ -23934,7 +25466,7 @@ async function loadReminders() {
           '</div>' +
         '</div>'
       ).join("")
-    : '<span style="color:var(--text-3);font-size:11.5px">No reminders scheduled yet — set one above and it lands in the chat at the time you pick.</span>';
+    : '<span style="color:var(--text-3);font-size:11.5px">No reminders scheduled yet. Set one above and it lands in the chat at the time you pick.</span>';
 }
 window.cancelReminder = async id => {
   await fetch("/api/reminders", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
@@ -24884,6 +26416,11 @@ window.addEventListener("keydown", e => {
     e.preventDefault();
     document.getElementById("chatFindBar").classList.add("open");
     document.getElementById("chatFindInput").focus();
+  }
+  else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key >= "1" && e.key <= "9") {
+    const viewMap = { "1": "chat", "2": "library", "3": "usage", "4": "models", "5": "swarm", "6": "auto", "7": "evals", "8": "git", "9": "security" };
+    const dest = viewMap[e.key];
+    if (dest) { e.preventDefault(); switchView(dest); window.playStudioTick && window.playStudioTick("nav"); }
   }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { e.preventDefault(); toggleDrawer("terminal"); }
   else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "a") { e.preventDefault(); toggleDrawer("activity"); }
@@ -28135,7 +29672,7 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
       root.style.setProperty("--accent-soft", "rgba(" + acRgb[0] + "," + acRgb[1] + "," + acRgb[2] + ",0.16)");
       root.style.setProperty("--border", "rgba(" + fgRgb[0] + "," + fgRgb[1] + "," + fgRgb[2] + "," + (isStrong ? "0.24" : "0.12") + ")");
       root.style.setProperty("--border-strong", "rgba(" + fgRgb[0] + "," + fgRgb[1] + "," + fgRgb[2] + "," + (isStrong ? "0.44" : "0.24") + ")");
-      root.style.setProperty("--sunrise-glow", "radial-gradient(ellipse 64% 38% at 50% 16%, rgba(" + acRgb[0] + "," + acRgb[1] + "," + acRgb[2] + ",0.10), transparent 70%)");
+      root.style.setProperty("--sunrise-glow", "linear-gradient(180deg, rgba(" + acRgb[0] + "," + acRgb[1] + "," + acRgb[2] + ",0.045) 0%, transparent 40%)");
     } else {
       for (const v of DARK_OVERRIDE_VARS) root.style.removeProperty(v);
     }
@@ -28793,11 +30330,15 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
       const info = await fetch("/api/about").then(r => r.json());
       if (!info) return;
       aboutLoadedOnce = true;
-      const vTxt = "Version " + (info.version || "1.0.0");
+      const vTxt = info.releaseDisplay || ("Version " + (info.version || "2026.12.21"));
       const av = document.getElementById("stAboutVersionText");
       if (av) av.textContent = vTxt + (info.commit ? (" (" + info.commit + ")") : "");
       const wnBadge = document.getElementById("stWnVersionBadge");
       if (wnBadge) wnBadge.textContent = vTxt;
+      const ccBadge = document.getElementById("ccPrismBadge");
+      if (ccBadge && info.codename) {
+        ccBadge.innerHTML = '<span class="prism-pill-dot"></span>' + esc("v" + info.version + " · " + info.codename + " " + (info.wavelength || ""));
+      }
       const ghLink = document.getElementById("stViewGithubLink");
       if (ghLink && info.repoUrl) ghLink.href = info.repoUrl;
       const meta = document.getElementById("stAboutMetaLine");
@@ -31906,6 +33447,171 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     load();
   };
   load();
+})();
+
+/* ── Atelier Obsidian × Prism Instrument Living Craft Engine ── */
+(() => {
+  // 1. Subtle Opt-In Tactile WebAudio Studio Tick (zero external audio files)
+  let tickAudioCtx = null;
+  const soundsEnabled = () => localStorage.getItem("lc4_studio_sounds") === "1";
+  window.toggleStudioSounds = () => {
+    const next = soundsEnabled() ? "0" : "1";
+    try { localStorage.setItem("lc4_studio_sounds", next); } catch {}
+    if (next === "1") window.playStudioTick("confirm");
+    return next === "1";
+  };
+  window.playStudioTick = (kind = "tab") => {
+    if (!soundsEnabled()) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!tickAudioCtx) tickAudioCtx = new AC();
+      if (tickAudioCtx.state === "suspended") tickAudioCtx.resume().catch(() => {});
+      const now = tickAudioCtx.currentTime;
+      const osc = tickAudioCtx.createOscillator();
+      const gain = tickAudioCtx.createGain();
+      osc.type = kind === "confirm" ? "sine" : "triangle";
+      osc.frequency.setValueAtTime(kind === "confirm" ? 587 : kind === "nav" ? 420 : 520, now);
+      osc.frequency.exponentialRampToValueAtTime(kind === "confirm" ? 880 : 260, now + 0.032);
+      gain.gain.setValueAtTime(0.018, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.042);
+      osc.connect(gain);
+      gain.connect(tickAudioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.045);
+    } catch {}
+  };
+
+  // 2. Magnetic Spring-Gliding Brass Tab Underlines (#modelsSecTabs, #mcTabs, #secTabs)
+  function bindMagneticGlider(container) {
+    if (!container || container.dataset.glideBound === "1") return;
+    container.dataset.glideBound = "1";
+    container.classList.add("has-glide");
+    const bar = document.createElement("span");
+    bar.className = "lc-tab-glide";
+    bar.setAttribute("aria-hidden", "true");
+    container.appendChild(bar);
+    const sync = () => {
+      const active = container.querySelector("button.active");
+      if (!active || container.offsetParent === null) {
+        bar.style.opacity = "0";
+        return;
+      }
+      const x = active.offsetLeft;
+      const w = active.offsetWidth;
+      bar.style.opacity = w > 0 ? "1" : "0";
+      bar.style.width = w + "px";
+      bar.style.transform = "translateX(" + x + "px)";
+    };
+    const mo = new MutationObserver(() => requestAnimationFrame(sync));
+    mo.observe(container, { subtree: true, attributes: true, attributeFilter: ["class"] });
+    if (typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(() => requestAnimationFrame(sync));
+      ro.observe(container);
+    }
+    container.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.closest("button")) {
+        window.playStudioTick("tab");
+        requestAnimationFrame(sync);
+      }
+    });
+    window.addEventListener("resize", () => requestAnimationFrame(sync));
+    requestAnimationFrame(sync);
+    setTimeout(sync, 250);
+  }
+  function syncAllMagneticGliders() {
+    ["modelsSecTabs", "mcSubTabs", "secTabs", "teamTabs", "studioTopSeg"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) bindMagneticGlider(el);
+    });
+  }
+  syncAllMagneticGliders();
+  // Re-sync gliders whenever view switches so newly visible tabs measure accurately
+  document.querySelectorAll(".sb-btn[data-view]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      window.playStudioTick("nav");
+      setTimeout(() => {
+        ["modelsSecTabs", "mcSubTabs", "secTabs", "teamTabs", "studioTopSeg"].forEach(id => {
+          const el = document.getElementById(id);
+          const bar = el?.querySelector(".lc-tab-glide");
+          const active = el?.querySelector("button.active");
+          if (bar && active && el.offsetParent !== null) {
+            bar.style.opacity = "1";
+            bar.style.width = active.offsetWidth + "px";
+            bar.style.transform = "translateX(" + active.offsetLeft + "px)";
+          }
+        });
+      }, 40);
+    });
+  });
+
+  // 3. 2px Top Activity Hairline Hooked Into Live Working State
+  const topProg = document.getElementById("lcTopProgressBar");
+  window.setTopActivityProgress = (on) => {
+    if (topProg) topProg.classList.toggle("active", Boolean(on));
+  };
+  const origShowWorking = window.showWorkingBar;
+  if (typeof origShowWorking === "function") {
+    window.showWorkingBar = (mode, label) => {
+      window.setTopActivityProgress(mode === "working" || mode === "lost");
+      return origShowWorking(mode, label);
+    };
+  }
+
+  // 4. Full-Window Magnetic File Drop Veil
+  const veil = document.getElementById("lcDropVeil");
+  let dragDepth = 0;
+  const hasFiles = (e) => {
+    try { return Array.from(e.dataTransfer?.types || []).includes("Files"); } catch { return false; }
+  };
+  window.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    dragDepth++;
+    if (veil) veil.classList.add("active");
+  });
+  window.addEventListener("dragleave", () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0 && veil) veil.classList.remove("active");
+  });
+  window.addEventListener("drop", () => {
+    dragDepth = 0;
+    if (veil) veil.classList.remove("active");
+  });
+
+  // 5. Clickable Filename Links Inside Antigravity Background Stream -> Opens Files Drawer
+  window.openStreamFile = async (filePath) => {
+    if (!filePath) return;
+    try {
+      if (typeof openDrawer === "function") openDrawer("files");
+      if (typeof loadFileIntoEditor === "function") {
+        await loadFileIntoEditor(filePath);
+      } else if (typeof openWorkspaceFile === "function") {
+        await openWorkspaceFile(filePath);
+      }
+    } catch {}
+  };
+
+  // 6. Enrich Command Palette (Cmd+K) with Live Studio Commands
+  try {
+    if (typeof PALETTE_CMDS !== "undefined" && Array.isArray(PALETTE_CMDS)) {
+      const extras = [
+        { l: "Toggle Tactile Studio Sounds (On / Off)", k: "SFX", run: () => {
+          const on = window.toggleStudioSounds();
+          if (typeof toast === "function") toast(on ? "Tactile studio sounds enabled" : "Tactile studio sounds muted");
+        }},
+        { l: "Open Control Center (RC · SSH · Swarm · Trust)", k: "CC", run: () => {
+          document.getElementById("ccOrbBtn")?.click();
+        }},
+        { l: "Start Voice Input (Live Mic)", k: "MIC", run: () => {
+          switchView("chat");
+          document.getElementById("composerActionBtn")?.click();
+        }},
+      ];
+      for (const ex of extras) {
+        if (!PALETTE_CMDS.some(c => c.l === ex.l)) PALETTE_CMDS.push(ex);
+      }
+    }
+  } catch {}
 })();
 
 </script>

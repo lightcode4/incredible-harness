@@ -172,3 +172,81 @@ export function shouldTryNextFallback(status: number, body: string): boolean {
   if (MODEL_RE.test(message) || CREDIT_RE.test(message) || KEY_RE.test(message)) return true;
   return false;
 }
+
+const LOCAL_HOST_RE = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|::1)$/i;
+
+function guessLocalRuntimeLabel(providerLabel: string, port: string): string {
+  const lower = providerLabel.toLowerCase();
+  if (lower.includes("ollama") || port === "11434") return "Ollama";
+  if (lower.includes("lmstudio") || lower.includes("lm studio") || port === "1234") return "LM Studio";
+  if (lower.includes("basalt")) return "Basalt";
+  if (lower.includes("vllm") || port === "8000") return "vLLM";
+  if (lower.includes("llama") || port === "8080") return "llama-server / Basalt";
+  return providerLabel || "local model server";
+}
+
+/**
+ * Turn raw fetch/Bun connection errors (e.g. `ECONNREFUSED: Unable to connect`)
+ * into an actionable message naming the exact provider, URL, and next step.
+ */
+export function formatProviderNetworkError(
+  err: unknown,
+  providerLabel: string,
+  baseUrl: string,
+  model?: string,
+): Error {
+  if (err instanceof Error && (err.name === "AbortError" || err.name === "ProviderApiError")) {
+    return err;
+  }
+  const cause = (err as { cause?: { code?: string; message?: string }; code?: string })?.cause;
+  const code = String((err as { code?: string })?.code || cause?.code || "");
+  const rawMsg = err instanceof Error ? err.message : String(err);
+  const combined = `${code} ${rawMsg} ${cause?.message || ""}`;
+
+  let origin = baseUrl;
+  let host = "";
+  let port = "";
+  try {
+    const u = new URL(baseUrl);
+    origin = u.origin;
+    host = u.hostname;
+    port = u.port;
+  } catch {
+    // keep raw baseUrl
+  }
+
+  const isRefused = /ECONNREFUSED|ConnectionRefused|Unable to connect/i.test(combined);
+  const isDns = /ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(combined);
+  const isTimeout = /ETIMEDOUT|Timeout|timed out/i.test(combined);
+  const modelNote = model ? ` (model: ${model})` : "";
+
+  if (isRefused && LOCAL_HOST_RE.test(host)) {
+    const runtime = guessLocalRuntimeLabel(providerLabel, port);
+    return new Error(
+      `Cannot reach ${runtime} at ${origin}${modelNote} — ${runtime} is not running. Start ${runtime}, or switch to a Direct GGUF / Cloud model in the composer.`,
+    );
+  }
+  if (isRefused || isDns) {
+    return new Error(
+      `Cannot reach ${providerLabel} at ${origin}${modelNote} (${code || "connection failed"}) — check your internet connection, VPN/proxy, or custom base URL in Settings → Models.`,
+    );
+  }
+  if (isTimeout) {
+    return new Error(
+      `Timed out waiting for ${providerLabel} at ${origin}${modelNote} — retry in a moment or switch models.`,
+    );
+  }
+  return new Error(`Network error calling ${providerLabel} (${origin}${modelNote}): ${rawMsg}`);
+}
+
+export async function providerFetch(
+  url: string,
+  init: RequestInit,
+  meta: { provider: string; baseUrl: string; model?: string },
+): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    throw formatProviderNetworkError(err, meta.provider, meta.baseUrl, meta.model);
+  }
+}

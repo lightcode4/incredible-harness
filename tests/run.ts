@@ -4178,7 +4178,7 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(stateAfterRun.data?.status).toBe("completed");
           expect((stateAfterRun.data?.completedSteps.length ?? 0) >= 2).toBe(true);
           const persistedTasks = await cm.readTasks();
-          expect(persistedTasks.some((t) => t.title === "Patch logic" && t.status === "in_progress")).toBe(true);
+          expect(persistedTasks.some((t) => t.title === "Patch logic" && t.status === "completed")).toBe(true);
           const wsMap = await cm.getStateDb().getWorkspaceMapping(dir);
           expect(wsMap?.active_session_id).toBe("crash_test_1");
 

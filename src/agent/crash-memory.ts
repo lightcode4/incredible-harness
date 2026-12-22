@@ -849,6 +849,21 @@ export class CrashResilientMemory {
       phase: "run_end",
       summary: `${stopReason} (${turns} turns)`,
     });
+    // When a run completes cleanly, close out any lingering [/] in_progress task left by the LLM
+    // so the next startup does not falsely claim "Previous session ended unexpectedly".
+    if (finalStatus === "completed") {
+      try {
+        const tasks = await this.readTasks();
+        if (tasks.some((t) => t.status === "in_progress")) {
+          const settled = tasks.map((t) =>
+            t.status === "in_progress" ? { ...t, status: "completed" as const } : t,
+          );
+          await this.writeTasks(settled, base.currentGoal || undefined);
+        }
+      } catch {
+        // non-fatal
+      }
+    }
   }
 
   /** Clear/acknowledge a crash state (e.g. when user clicks Dismiss). */
@@ -864,12 +879,34 @@ export class CrashResilientMemory {
       activeStep: "",
       nextSteps: [],
     });
+    // Clear every orphaned in_progress row in SQLite for this workspace
+    const interruptedRows = await this.db.getInterruptedSessions(this.workspaceDir).catch(() => []);
+    for (const row of interruptedRows) {
+      await this.db.upsertWorkspaceSession({
+        workspacePath: this.workspaceDir,
+        sessionId: row.session_id,
+        status: "completed",
+        activeStep: "",
+      });
+    }
     await this.db.upsertWorkspaceSession({
       workspacePath: this.workspaceDir,
       sessionId: sid,
       status: "completed",
       activeStep: "",
     });
+    // Clear any interrupted [/] entries in .harness/task.md so the banner stays dismissed
+    try {
+      const tasks = await this.readTasks();
+      if (tasks.some((t) => t.status === "in_progress")) {
+        const cleared = tasks.map((t) =>
+          t.status === "in_progress" ? { ...t, status: "pending" as const } : t,
+        );
+        await this.writeTasks(cleared, data?.currentGoal || undefined);
+      }
+    } catch {
+      // non-fatal
+    }
     await this.logEvent({ type: "recovery", sessionId: sid, summary: "Crash state acknowledged/cleared" });
   }
 

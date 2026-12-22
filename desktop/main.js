@@ -5,7 +5,7 @@
 // in headless UI-server mode, waits for its local URL, and renders it in a native
 // window carrying the LightCode4 icon.
 
-const { app, BrowserWindow, shell, dialog } = require("electron");
+const { app, BrowserWindow, shell, dialog, session, systemPreferences } = require("electron");
 const { spawn } = require("node:child_process");
 const net = require("node:net");
 const path = require("node:path");
@@ -280,7 +280,39 @@ function stopEngine() {
   }
 }
 
+function configureMediaPermissions() {
+  try {
+    const ses = session.defaultSession;
+    ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+      if (permission === "media" || permission === "microphone" || permission === "audioCapture") {
+        return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(requestingOrigin || "");
+      }
+      return false;
+    });
+    ses.setPermissionRequestHandler(async (_wc, permission, callback, details) => {
+      const origin = details && details.requestingUrl ? details.requestingUrl : "";
+      const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(origin);
+      if (isLocal && (permission === "media" || permission === "microphone" || permission === "audioCapture")) {
+        if (process.platform === "darwin" && typeof systemPreferences.askForMediaAccess === "function") {
+          try {
+            const granted = await systemPreferences.askForMediaAccess("microphone");
+            callback(Boolean(granted));
+            return;
+          } catch {
+            callback(false);
+            return;
+          }
+        }
+        callback(true);
+        return;
+      }
+      callback(false);
+    });
+  } catch {}
+}
+
 app.whenReady().then(() => {
+  configureMediaPermissions();
   startCursorBridge();
   createWindow();
 });

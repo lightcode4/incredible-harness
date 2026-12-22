@@ -82,14 +82,118 @@ function isInsideRoot(root: string, target: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+export const BUILT_IN_SLASH_COMMANDS: SlashCommandDef[] = [
+  {
+    name: "ship",
+    trigger: "/ship",
+    description: "Run tests/typecheck, review diff for real logic bugs, commit with LightCode⁴ attribution, push, and open/update PR",
+    scope: "global",
+    sourcePath: "builtin:/ship",
+    template: [
+      "Execute the LightCode⁴ `/ship` release pipeline for the current branch:",
+      "1. Run `git status` and `git diff` to inspect all uncommitted and unpushed changes.",
+      "2. Run the project's test suite and typecheck/build commands. Fix any failures before proceeding.",
+      "3. Perform a focused code review on the diff — skip trivial lint/compiler-caught noise and check specifically for logic bugs, race conditions, security regressions, or leaked secrets.",
+      "4. Stage relevant files (never commit secrets or `.env`), write a clear conventional commit message with the trailer `Co-authored-by: LightCode4 <56872536+lightcode4@users.noreply.github.com>`, and push the branch.",
+      "5. If on a feature branch (not main/master) and `gh` CLI is authenticated, open or update the Pull Request with a concise summary and test results.",
+      "Additional instructions: $ARGUMENTS",
+    ].join("\n"),
+  },
+  {
+    name: "init",
+    trigger: "/init",
+    description: "Analyze this repository and generate or update AGENTS.md & lightcode4.md with build, test, and architecture rules",
+    scope: "global",
+    sourcePath: "builtin:/init",
+    template: [
+      "Analyze this repository (package manifests, directory structure, test runners, linters, CI workflows, and existing docs) and create or update `AGENTS.md` (and `lightcode4.md` if absent) with concise, actionable engineering instructions:",
+      "- Project overview & tech stack",
+      "- Exact build, test, lint, and dev server commands",
+      "- Key architectural boundaries & conventions",
+      "- Files/directories that must not be modified recklessly",
+      "Additional focus: $ARGUMENTS",
+    ].join("\n"),
+  },
+  {
+    name: "swarm",
+    trigger: "/swarm",
+    description: "Start a shared-board multi-agent /swarm with named workers, file-ownership claims, and @mention handoffs",
+    scope: "global",
+    sourcePath: "builtin:/swarm",
+    template: [
+      "Coordinate a LightCode⁴ `/swarm` multi-agent execution for the goal below:",
+      "1. Call `swarm_init` with a clear title and acceptance criteria.",
+      "2. Partition the work into clean, non-overlapping file-ownership slices and call `swarm_register` for each named worker (e.g. `backend`, `frontend`, `verifier`).",
+      "3. Spawn isolated subagents (`spawn_subagent` with `worktree` when editing in parallel) and track progress via `swarm_post` / `swarm_read`.",
+      "4. Verify integration, run tests, and summarize the final result.",
+      "Goal: $ARGUMENTS",
+    ].join("\n"),
+  },
+  {
+    name: "rc",
+    trigger: "/rc",
+    description: "Enable Mobile Remote Control (/rc) to monitor live turns, approve/deny commands, and steer LightCode⁴ from your phone",
+    scope: "global",
+    sourcePath: "builtin:/rc",
+    template: [
+      "The user wants to start or inspect LightCode⁴ Mobile Remote Control (`/rc`).",
+      "Explain that Mobile Remote Control is available at `POST /api/rc/start` (returning LAN/Tailscale pairing URLs for `/rc?token=...` where their phone can monitor live turns, approve/deny pending commands, and send prompts) and `POST /api/rc/stop` to revoke the pairing token immediately.",
+      "Additional note: $ARGUMENTS",
+    ].join("\n"),
+  },
+  {
+    name: "create-plugin",
+    trigger: "/create-plugin",
+    description: "Creator Mode: build and hot-mount a live composable UI widget or custom tool plugin into .harness/plugins/ without restarting",
+    scope: "global",
+    sourcePath: "builtin:/create-plugin",
+    template: [
+      "Creator Mode — build a self-contained, polished interactive UI widget or custom plugin for the user and hot-install it immediately using `creator_install_plugin`:",
+      "- Design a clean dark-mode HTML/CSS/JS widget (zero external CDN dependencies so it works offline).",
+      "- Call `creator_install_plugin` with `name`, `description`, and `widgetHtml` (and optional `commandTemplate`) so it mounts live in the Artifacts panel right away.",
+      "User request: $ARGUMENTS",
+    ].join("\n"),
+  },
+  {
+    name: "loop",
+    trigger: "/loop",
+    description: "Start a 30-day persistent autonomous loop or recurring check (e.g. '/loop every 15m watch CI and fix failures')",
+    scope: "global",
+    sourcePath: "builtin:/loop",
+    template: [
+      "Configure or execute a persistent autonomous `/loop` task (persists up to 30 days in LightCode⁴ Automations):",
+      "- Parse the desired interval/cadence and recurring goal from the user input below.",
+      "- Register it via LightCode⁴'s automation/loop system (`POST /api/loop` or scheduled task) or run an iterative verify-and-fix loop until all checks pass.",
+      "- Report the loop schedule, expiration window (30 days), and how to pause/cancel it.",
+      "Loop request: $ARGUMENTS",
+    ].join("\n"),
+  },
+  {
+    name: "reload-skills",
+    trigger: "/reload-skills",
+    description: "Hot-reload workspace, global, and MCP server-bundled skills without restarting LightCode⁴",
+    scope: "global",
+    sourcePath: "builtin:/reload-skills",
+    template: [
+      "Hot-reload all workspace, global, and MCP server-bundled skills immediately (without restarting LightCode⁴) and report the refreshed skill count and any newly discovered `/server:skill` entries.",
+      "Additional note: $ARGUMENTS",
+    ].join("\n"),
+  },
+];
+
 /**
  * Discover custom markdown slash commands from:
  *   1. `<workspace>/.harness/commands/*.md`
  *   2. `<workspace>/.claude/commands/*.md`
  *   3. `~/.harness/commands/*.md`
  *   4. `~/.claude/commands/*.md`
+ * Built-in commands (`/ship`, `/init`, `/swarm`, `/rc`, `/create-plugin`, `/loop`, `/reload-skills`)
+ * and optional MCP server-bundled skills (`/server:skill`) are merged seamlessly.
  */
-export async function discoverSlashCommands(workspaceDir: string): Promise<SlashCommandDef[]> {
+export async function discoverSlashCommands(
+  workspaceDir: string,
+  extraCommands: SlashCommandDef[] = [],
+): Promise<SlashCommandDef[]> {
   const ws = path.resolve(workspaceDir);
   const home = os.homedir();
   const dirs: Array<{ dir: string; scope: "workspace" | "global" }> = [
@@ -100,13 +204,17 @@ export async function discoverSlashCommands(workspaceDir: string): Promise<Slash
   ];
 
   const byName = new Map<string, SlashCommandDef>();
+  for (const builtin of BUILT_IN_SLASH_COMMANDS) {
+    byName.set(builtin.name, builtin);
+  }
   for (const { dir, scope } of dirs) {
     try {
       const entries = await readdir(dir, { withFileTypes: true });
       for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
         if (!e.isFile() || !e.name.endsWith(".md")) continue;
         const name = e.name.replace(/\.md$/i, "").toLowerCase();
-        if (byName.has(name)) continue;
+        const existing = byName.get(name);
+        if (existing && !existing.sourcePath.startsWith("builtin:")) continue;
         const abs = path.join(dir, e.name);
         const raw = await readFile(abs, "utf8");
         const { meta, body } = parseFrontmatter(raw);
@@ -124,15 +232,21 @@ export async function discoverSlashCommands(workspaceDir: string): Promise<Slash
       // optional commands dir
     }
   }
+  for (const extra of extraCommands) {
+    if (extra.name && !byName.has(extra.name)) {
+      byName.set(extra.name, extra);
+    }
+  }
   return Array.from(byName.values());
 }
 
 /**
- * Expand a `/command [args]` prompt if a matching markdown template exists.
+ * Expand a `/command [args]` prompt if a matching markdown template, built-in command, or MCP `/server:skill` exists.
  */
 export async function expandSlashCommand(
   rawPrompt: string,
   workspaceDir: string,
+  extraCommands: SlashCommandDef[] = [],
 ): Promise<{
   matched: boolean;
   command?: SlashCommandDef;
@@ -143,12 +257,12 @@ export async function expandSlashCommand(
   if (!trimmed.startsWith("/")) {
     return { matched: false, args: "", expandedPrompt: rawPrompt };
   }
-  const m = trimmed.match(/^\/([a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$/);
+  const m = trimmed.match(/^\/([a-zA-Z0-9_:-]+)(?:\s+([\s\S]*))?$/);
   if (!m?.[1]) return { matched: false, args: "", expandedPrompt: rawPrompt };
 
   const cmdName = m[1].toLowerCase();
   const args = (m[2] ?? "").trim();
-  const commands = await discoverSlashCommands(workspaceDir);
+  const commands = await discoverSlashCommands(workspaceDir, extraCommands);
   const found = commands.find((c) => c.name === cmdName);
   if (!found) {
     return { matched: false, args, expandedPrompt: rawPrompt };

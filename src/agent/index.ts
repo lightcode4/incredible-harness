@@ -419,6 +419,67 @@ export {
 } from "./rag.ts";
 export { startAgentGateway, type AgentGatewayOptions } from "./gateway.ts";
 export {
+  SshSessionManager,
+  createSshTools,
+  validateSshTarget,
+  buildSshBaseArgs,
+  type SshTargetConfig,
+  type SshExecResult,
+} from "./ssh-session.ts";
+export {
+  RemoteControlManager,
+  discoverReachableHosts,
+  renderRemoteControlHtml,
+  type RemoteControlStatus,
+} from "./remote-control.ts";
+export {
+  SwarmBoardStore,
+  createSwarmTools,
+  type SwarmState,
+  type SwarmWorker,
+  type SwarmMessage,
+  type SwarmWorkerState,
+} from "./swarm-board.ts";
+export {
+  CredentialProxy,
+  createCredentialProxyTool,
+  type ProxyServiceEntry,
+  type ProxyServicePublicInfo,
+} from "./credential-proxy.ts";
+export {
+  ProjectTrustStore,
+  detectUntrustedRiskyFiles,
+  fingerprintWorkspaceConfig,
+  type TrustedProjectEntry,
+  type ProjectTrustReport,
+} from "./project-trust.ts";
+export { devPulseTool, type DevPulseItem } from "./tools/dev-pulse.ts";
+export {
+  loadMcpPrompts,
+  resolveMcpPrompt,
+  type McpBundledSkill,
+} from "./mcp.ts";
+export type { HookAttachmentSummary, PromptSubmitHookPayload } from "./diagnostics.ts";
+export {
+  AcpStdioServer,
+  type AcpJsonRpcRequest,
+  type AcpJsonRpcResponse,
+  type AcpSessionHandler,
+} from "./acp-server.ts";
+export {
+  CreatorPluginStore,
+  createCreatorPluginTools,
+  type CreatorPluginDef,
+} from "./creator-plugins.ts";
+export {
+  CuaConsentPolicy,
+  DEFAULT_DENIED_CUA_APPS,
+  getFrontmostAppName,
+  type CuaAppDecision,
+  type CuaAppRule,
+  type CuaConsentEvaluation,
+} from "./cua-consent.ts";
+export {
   fetchUrlTool,
   webSearchTool,
   deepResearchTool,

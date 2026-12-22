@@ -1,3 +1,4 @@
+import { providerFetch } from "../provider-errors.ts";
 import type {
   LLMProvider,
   Message,
@@ -55,10 +56,23 @@ function toAnthropicMessages(messages: Message[]): unknown[] {
             type: "document",
             source: { type: "base64", media_type: "application/pdf", data: att.dataBase64 },
           });
+        } else if (
+          att.kind === "audio" ||
+          att.kind === "video" ||
+          att.kind === "file" ||
+          att.kind === "folder" ||
+          (att.mimeType && !att.mimeType.startsWith("image/"))
+        ) {
+          blocks.push({
+            type: "text",
+            text: att.textContent
+              ? `\n<attached_file name="${att.name ?? "attachment"}">\n${att.textContent}\n</attached_file>`
+              : `\n[Attached ${att.kind ?? "file"}: ${att.name ?? "attachment"} (${att.mimeType || "application/octet-stream"})${att.savedPath ? ` saved at ${att.savedPath}` : ""}]`,
+          });
         } else {
           blocks.push({
             type: "image",
-            source: { type: "base64", media_type: att.mimeType, data: att.dataBase64 },
+            source: { type: "base64", media_type: att.mimeType || "image/png", data: att.dataBase64 },
           });
         }
       }
@@ -120,14 +134,17 @@ export class AnthropicProvider implements LLMProvider {
       body.temperature = request.temperature;
     }
     if (request.tools.length > 0) {
-      body.tools = request.tools.map((t) => ({
+      // Deterministic sort + optional defer_loading keeps prompt-cache prefixes byte-identical
+      const sortedTools = [...request.tools].sort((a, b) => a.name.localeCompare(b.name));
+      body.tools = sortedTools.map((t) => ({
         name: t.name,
         description: t.description,
         input_schema: t.parameters,
+        ...(t.deferLoading ? { defer_loading: true } : {}),
       }));
     }
 
-    const res = await fetch(`${this.baseUrl}/messages`, {
+    const res = await providerFetch(`${this.baseUrl}/messages`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -136,7 +153,7 @@ export class AnthropicProvider implements LLMProvider {
       },
       body: JSON.stringify(body),
       signal: request.signal,
-    });
+    }, { provider: "Anthropic", baseUrl: this.baseUrl, model: String(body.model) });
 
     if (!res.ok) {
       const errText = await res.text();

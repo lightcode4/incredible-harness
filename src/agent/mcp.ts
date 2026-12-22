@@ -1,7 +1,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { JsonSchema, ToolDefinition } from "./types.ts";
+import type { ImageAttachment, JsonSchema, MediaOutputItem, ToolDefinition } from "./types.ts";
 import { isMcpNotification, type McpNotificationHandler } from "./mcp-events.ts";
 
 interface JsonRpcResponse {
@@ -56,22 +58,133 @@ export async function loadMcpTools(
     name: `${serverName}__${mcpTool.name}`,
     description: mcpTool.description ?? `MCP tool ${mcpTool.name} from ${serverName}`,
     parameters: mcpTool.inputSchema ?? { type: "object", properties: {} },
-    execute: async (args) => {
+    execute: async (args, ctx) => {
       const result = await client.request<{
-        content?: Array<{ type: string; text?: string }>;
+        content?: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
         isError?: boolean;
       }>("tools/call", { name: mcpTool.name, arguments: args });
 
-      const text = (result.content ?? [])
-        .map((c) => (c.type === "text" ? c.text ?? "" : JSON.stringify(c)))
-        .join("\n");
+      const textParts: string[] = [];
+      let firstAttachment: ImageAttachment | undefined;
+      let firstMedia: MediaOutputItem | undefined;
+      let imgCount = 0;
 
+      for (const c of result.content ?? []) {
+        if (c.type === "text") {
+          if (c.text) textParts.push(c.text);
+        } else if (c.type === "image" && c.data) {
+          imgCount += 1;
+          const mimeType = c.mimeType || "image/png";
+          const ext = mimeType.includes("jpeg") || mimeType.includes("jpg") ? "jpg" : mimeType.includes("webp") ? "webp" : mimeType.includes("gif") ? "gif" : "png";
+          const safeSlug = `${serverName}-${mcpTool.name}`.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 48);
+          const relPath = `.harness/media/mcp-${safeSlug}-${randomUUID().slice(0, 6)}.${ext}`;
+          let sizeBytes = Math.round((c.data.length * 3) / 4);
+          if (ctx?.workspaceDir) {
+            try {
+              const absPath = path.join(ctx.workspaceDir, relPath);
+              const imgBuf = Buffer.from(c.data, "base64");
+              sizeBytes = imgBuf.byteLength;
+              await mkdir(path.dirname(absPath), { recursive: true });
+              await writeFile(absPath, imgBuf);
+              const mediaItem: MediaOutputItem = {
+                id: `mcp_img_${Date.now()}_${randomUUID().slice(0, 4)}`,
+                kind: "image",
+                path: relPath,
+                title: `${serverName}/${mcpTool.name} image ${imgCount}`,
+                mimeType,
+                sizeBytes,
+                mtimeMs: Date.now(),
+              };
+              if (!firstMedia) firstMedia = mediaItem;
+              ctx.emit?.({ type: "media_output", item: mediaItem });
+            } catch {
+              // non-fatal; still forward base64 attachment to the vision model
+            }
+          }
+          if (!firstAttachment) {
+            firstAttachment = {
+              kind: "image",
+              mimeType,
+              dataBase64: c.data,
+              name: path.basename(relPath),
+              savedPath: relPath,
+              sizeBytes,
+            };
+          }
+          textParts.push(`[MCP image returned: ${relPath} (${mimeType}, ${Math.max(1, Math.round(sizeBytes / 1024))} KB) — attached visually]`);
+        } else {
+          textParts.push(JSON.stringify(c));
+        }
+      }
+
+      const text = textParts.join("\n");
       return {
         content: text || "(empty MCP tool output)",
         isError: result.isError ?? false,
+        metadata: firstAttachment || firstMedia ? { attachment: firstAttachment, media: firstMedia } : undefined,
       };
     },
   }));
+}
+
+export interface McpBundledSkill {
+  serverName: string;
+  name: string;
+  /** Prefixed slash command name (`server:skill`) matching Claude Code's MCP-bundled skills convention. */
+  qualifiedName: string;
+  trigger: string;
+  description: string;
+  arguments?: Array<{ name: string; description?: string; required?: boolean }>;
+}
+
+/**
+ * Discover skills/prompts bundled inside a connected MCP server via `prompts/list`
+ * and prefix them as `server:skill` (`/server:skill`) for the slash-command menu.
+ */
+export async function loadMcpPrompts(
+  serverName: string,
+  client: Pick<McpClient, "request">,
+): Promise<McpBundledSkill[]> {
+  try {
+    const res = await client.request<{
+      prompts?: Array<{
+        name: string;
+        description?: string;
+        arguments?: Array<{ name: string; description?: string; required?: boolean }>;
+      }>;
+    }>("prompts/list");
+    return (res.prompts ?? []).map((p) => {
+      const cleanServer = serverName.toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+      const cleanPrompt = p.name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+      const qualifiedName = `${cleanServer}:${cleanPrompt}`;
+      return {
+        serverName,
+        name: p.name,
+        qualifiedName,
+        trigger: `/${qualifiedName}`,
+        description: p.description || `MCP skill ${p.name} from ${serverName}`,
+        arguments: p.arguments,
+      };
+    });
+  } catch {
+    // Server does not advertise prompts/list — completely fine
+    return [];
+  }
+}
+
+/** Resolve an MCP server-bundled skill's prompt body via `prompts/get`. */
+export async function resolveMcpPrompt(
+  client: Pick<McpClient, "request">,
+  promptName: string,
+  args: Record<string, string> = {},
+): Promise<string> {
+  const res = await client.request<{
+    messages?: Array<{ role?: string; content?: { type?: string; text?: string } | string }>;
+  }>("prompts/get", { name: promptName, arguments: args });
+  return (res.messages ?? [])
+    .map((m) => (typeof m.content === "string" ? m.content : m.content?.text ?? ""))
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /** Pick the right transport for a server config: remote when `url` is set, else stdio. */

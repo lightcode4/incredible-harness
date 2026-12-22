@@ -5,6 +5,7 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import {
+  AcpStdioServer,
   AgentHarness,
   AnthropicProvider,
   AutomationEngine,
@@ -1818,6 +1819,43 @@ async function main(): Promise<void> {
     case "eval":
       await runEval(positional[0], flags);
       break;
+    case "acp":
+    case "--acp": {
+      const acpWorkspace = path.resolve(flags.workspace || process.cwd());
+      const acpServer = new AcpStdioServer({
+        workspaceDir: acpWorkspace,
+        handler: {
+          runPrompt: async ({ sessionId, prompt, workspaceDir: ws, signal, onDelta, onToolStart, onToolEnd }) => {
+            const { config: wsCfg } = await loadHarnessConfig(ws);
+            const { provider, cleanup } = resolveProvider(flags, wsCfg);
+            try {
+              const tools = new ToolRegistry()
+                .registerAll(createBuiltinTools())
+                .registerAll(createRichMediaTools());
+              const harness = new AgentHarness({
+                provider,
+                tools,
+                workspaceDir: ws,
+                sessionId,
+                hooks: {
+                  onEvent: (ev) => {
+                    if (ev.type === "text_delta") onDelta(ev.text);
+                    else if (ev.type === "tool_start") onToolStart?.(ev.call.name, ev.call.arguments);
+                    else if (ev.type === "tool_end") onToolEnd?.(ev.record.call.name, ev.record.output.content, Boolean(ev.record.output.isError));
+                  },
+                },
+              });
+              const res = await harness.run(prompt, { signal });
+              return { output: res.output, stopReason: res.stopReason };
+            } finally {
+              await cleanup?.();
+            }
+          },
+        },
+      });
+      await acpServer.serve();
+      break;
+    }
     case "version":
     case "--version":
     case "-v": {

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ImageAttachment, ToolContext, ToolDefinition } from "../types.ts";
 import { loadHarnessConfig } from "../config.ts";
+import { CuaConsentPolicy, getFrontmostAppName } from "../cua-consent.ts";
 import { getCursorOverlay, type CursorOverlay } from "../cursor-overlay.ts";
 
 /** Resolved once per process: the theme rarely changes mid-session. */
@@ -394,6 +395,20 @@ export function createComputerControlTool(): ToolDefinition<ComputerControlArgs>
       const platform = detectComputerPlatform();
       const action = args.action;
       if (!action) return { content: "action is required", isError: true };
+
+      // Enforce per-app Computer-Use consent guardrail (blocks Keychain Access, 1Password, System Settings, etc.)
+      if (platform === "macos" && process.env.LIGHTCODE_SKIP_CUA_CONSENT !== "1") {
+        const frontApp = await getFrontmostAppName().catch(() => null);
+        if (frontApp) {
+          const verdict = await new CuaConsentPolicy().evaluate(frontApp);
+          if (verdict.decision === "deny") {
+            return {
+              content: `Computer Use blocked for frontmost app "${frontApp}": ${verdict.reason}`,
+              isError: true,
+            };
+          }
+        }
+      }
 
       if (action === "type") {
         if (!args.text) return { content: "text is required for action=type", isError: true };

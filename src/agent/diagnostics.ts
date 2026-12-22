@@ -1,8 +1,7 @@
-import { execFile } from "node:child_process";
+import { exec, execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { runWorkspaceCommand } from "./git.ts";
-import type { ToolDefinition } from "./types.ts";
+import type { ImageAttachment, ToolDefinition } from "./types.ts";
 
 export interface DiagnosticReport {
   file: string;
@@ -14,9 +13,23 @@ export interface DiagnosticReport {
 export type HookEventName =
   | "session_start"
   | "prompt_submit"
+  | "UserPromptSubmit"
   | "before_tool"
   | "after_edit"
   | "before_finish";
+
+export interface HookAttachmentSummary {
+  name?: string;
+  kind?: string;
+  mimeType?: string;
+  savedPath?: string;
+  sizeBytes?: number;
+}
+
+export interface PromptSubmitHookPayload {
+  prompt?: string;
+  attachments?: HookAttachmentSummary[];
+}
 
 export interface ConfiguredHook {
   event: HookEventName;
@@ -194,21 +207,79 @@ export const codeIntelTool: ToolDefinition<{
   },
 };
 
+function execHookCommand(
+  workspaceDir: string,
+  command: string,
+  extraEnv: Record<string, string>,
+  timeoutMs = 20_000,
+): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    exec(
+      command,
+      {
+        cwd: workspaceDir,
+        timeout: timeoutMs,
+        maxBuffer: 2 * 1024 * 1024,
+        env: { ...process.env, ...extraEnv },
+      },
+      (err, stdout, stderr) => {
+        const exitCode =
+          err && typeof (err as NodeJS.ErrnoException).code === "number"
+            ? Number((err as NodeJS.ErrnoException).code)
+            : err
+              ? 1
+              : 0;
+        resolve({ exitCode, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
+      },
+    );
+  });
+}
+
 /**
- * Executes configured lifecycle hooks (`session_start`, `prompt_submit`, `before_tool`,
- * `after_edit`, `before_finish`) defined in `harness.config.json`.
+ * Executes configured lifecycle hooks (`session_start`, `prompt_submit` / `UserPromptSubmit`,
+ * `before_tool`, `after_edit`, `before_finish`) defined in `harness.config.json`.
+ * For `prompt_submit` / `UserPromptSubmit`, passes attached image/file metadata via
+ * `HARNESS_HOOK_ATTACHMENTS` and `HARNESS_HOOK_PAYLOAD` (matching Claude Code v2.1.348).
  */
 export async function runConfiguredHooks(
   workspaceDir: string,
   hooks: ConfiguredHook[] | undefined,
   event: HookEventName,
   matchTarget = "",
+  payload?: PromptSubmitHookPayload & { rawAttachments?: ImageAttachment[] },
 ): Promise<Array<{ command: string; exitCode: number; output: string }>> {
   const results: Array<{ command: string; exitCode: number; output: string }> = [];
+  const isPromptSubmit = event === "prompt_submit" || event === "UserPromptSubmit";
+  const attachments: HookAttachmentSummary[] =
+    payload?.attachments ??
+    (payload?.rawAttachments ?? []).map((a) => ({
+      name: a.name,
+      kind: a.kind ?? "image",
+      mimeType: a.mimeType,
+      savedPath: a.savedPath,
+      sizeBytes: a.sizeBytes,
+    }));
+
+  const extraEnv: Record<string, string> = {
+    HARNESS_HOOK_EVENT: event,
+    HARNESS_HOOK_TARGET: matchTarget,
+  };
+  if (isPromptSubmit || attachments.length > 0) {
+    extraEnv.HARNESS_HOOK_ATTACHMENTS = JSON.stringify(attachments);
+    extraEnv.HARNESS_HOOK_PAYLOAD = JSON.stringify({
+      event,
+      prompt: payload?.prompt ?? matchTarget,
+      attachments,
+    });
+  }
+
   for (const h of hooks ?? []) {
-    if (h.event !== event) continue;
+    const matchesEvent =
+      h.event === event ||
+      (isPromptSubmit && (h.event === "prompt_submit" || h.event === "UserPromptSubmit"));
+    if (!matchesEvent) continue;
     if (h.match && !matchTarget.includes(h.match)) continue;
-    const res = await runWorkspaceCommand(workspaceDir, h.command, 20_000);
+    const res = await execHookCommand(workspaceDir, h.command, extraEnv, 20_000);
     results.push({
       command: h.command,
       exitCode: res.exitCode,

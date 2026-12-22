@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
 import { createWriteStream, existsSync } from "node:fs";
-import { access, chmod, copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, chmod, copyFile, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -188,18 +188,70 @@ export async function resolveLlamaServerBinary(explicitBinary?: string): Promise
   return { binaryPath: null, source: "none" };
 }
 
+/**
+ * Ensure major-version shared-library symlinks (e.g. `libllama-common.1.1.1.dylib` ->
+ * `libllama-common.1.dylib` & `libllama-common.dylib`) exist in `binDir` so extracted
+ * llama.cpp tarballs never fail with `dyld: Library not loaded: @rpath/lib*.1.dylib`.
+ */
+export async function ensureLlamaSharedLibSymlinks(binDir: string): Promise<void> {
+  let entries: string[];
+  try {
+    entries = await readdir(binDir);
+  } catch {
+    return;
+  }
+  const existing = new Set(entries);
+  for (const name of entries) {
+    const macMatch = /^(lib.+)\.(\d+)\.\d+\.\d+\.dylib$/.exec(name);
+    if (macMatch && macMatch[1] && macMatch[2]) {
+      const stem = macMatch[1];
+      const major = macMatch[2];
+      for (const linkName of [`${stem}.${major}.dylib`, `${stem}.dylib`]) {
+        if (!existing.has(linkName)) {
+          try {
+            await symlink(name, path.join(binDir, linkName));
+            existing.add(linkName);
+          } catch {}
+        }
+      }
+      continue;
+    }
+    const linMatch = /^(lib.+\.so)\.(\d+)\.\d+\.\d+$/.exec(name);
+    if (linMatch && linMatch[1] && linMatch[2]) {
+      const stem = linMatch[1];
+      const major = linMatch[2];
+      for (const linkName of [`${stem}.${major}`, stem]) {
+        if (!existing.has(linkName)) {
+          try {
+            await symlink(name, path.join(binDir, linkName));
+            existing.add(linkName);
+          } catch {}
+        }
+      }
+    }
+  }
+}
+
 export async function getLlamaCppRuntimeStatus(explicitBinary?: string): Promise<LlamaCppRuntimeStatus> {
   const managedDir = getManagedLlamaBinDir();
+  await ensureLlamaSharedLibSymlinks(managedDir);
   const { binaryPath, source } = await resolveLlamaServerBinary(explicitBinary);
   let version: string | null = null;
+  let healthy = Boolean(binaryPath);
   if (binaryPath) {
+    await ensureLlamaSharedLibSymlinks(path.dirname(binaryPath));
     const ver = await runCommandQuick(binaryPath, ["--version"], 5000);
     const combined = `${ver.stdout}\n${ver.stderr}`.trim();
-    const m = combined.match(/version:\s*([^\n]+)|b\d{4,6}/i);
-    version = (m?.[1] || m?.[0] || combined.split(/\r?\n/)[0] || "").trim().slice(0, 80) || null;
+    if (!ver.ok || /dyld:|Library not loaded|cannot open shared object/i.test(combined)) {
+      healthy = false;
+      version = `broken runtime (${combined.split(/\r?\n/)[0]?.slice(0, 64) || "failed to launch"})`;
+    } else {
+      const m = combined.match(/version:\s*([^\n]+)|b\d{4,6}/i);
+      version = (m?.[1] || m?.[0] || combined.split(/\r?\n/)[0] || "").trim().slice(0, 80) || null;
+    }
   }
   return {
-    installed: Boolean(binaryPath),
+    installed: healthy,
     source,
     binaryPath,
     version,

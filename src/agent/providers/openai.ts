@@ -1,4 +1,4 @@
-import { ProviderApiError } from "../provider-errors.ts";
+import { ProviderApiError, providerFetch } from "../provider-errors.ts";
 import type {
   LLMProvider,
   Message,
@@ -122,7 +122,13 @@ function toOpenAIMessages(
             : `\n[Attached PDF: ${att.name ?? "document.pdf"} (${Math.round((att.dataBase64.length * 3) / 4 / 1024)} KB)]`;
           textChunks.push(block);
           parts.push({ type: "text", text: block });
-        } else if (!att.mimeType || att.mimeType.startsWith("image/")) {
+        } else if (
+          att.kind !== "audio" &&
+          att.kind !== "video" &&
+          att.kind !== "file" &&
+          att.kind !== "folder" &&
+          (!att.mimeType || att.mimeType.startsWith("image/"))
+        ) {
           if (stripImages) {
             const note = `\n[Image attachment omitted: "${att.name ?? "image"}" (${att.mimeType || "image"}) — "${modelLabel}" does not accept image input. Switch to a vision-capable model (e.g. Claude, GPT-4o, Gemini) to inspect images visually.]`;
             textChunks.push(note);
@@ -214,8 +220,12 @@ export class OpenAIProvider implements LLMProvider {
             : "high";
     }
     if (request.tools.length > 0) {
-      body.tools = request.tools.map((t) => ({
+      // Deterministic sort preserves prompt-cache prefix across turns (98% savings on DeepSeek)
+      const isDeepSeek = this.name === "deepseek" || /deepseek/i.test(modelId) || this.baseUrl.includes("deepseek");
+      const sortedTools = [...request.tools].sort((a, b) => a.name.localeCompare(b.name));
+      body.tools = sortedTools.map((t) => ({
         type: "function",
+        ...(isDeepSeek && t.deferLoading ? { defer_loading: true } : {}),
         function: {
           name: t.name,
           description: t.description,
@@ -243,23 +253,24 @@ export class OpenAIProvider implements LLMProvider {
   async complete(request: ProviderRequest): Promise<ProviderResponse> {
     const activeModel = request.model ?? this.defaultModel;
     const stripUpfront = isKnownTextOnlyModel(activeModel);
-    let res = await fetch(`${this.baseUrl}/chat/completions`, {
+    const fetchMeta = { provider: this.name, baseUrl: this.baseUrl, model: activeModel };
+    let res = await providerFetch(`${this.baseUrl}/chat/completions`, {
       method: "POST",
       headers: this.headers(),
       body: JSON.stringify(this.buildBody(request, false, { stripImages: stripUpfront })),
       signal: request.signal,
-    });
+    }, fetchMeta);
 
     if (!res.ok) {
       const errText = await res.text();
       if (!stripUpfront && isImageInputUnsupportedError(res.status, errText) && hasImageAttachments(request.messages)) {
         LEARNED_NO_IMAGE_MODELS.add(activeModel.trim().toLowerCase());
-        res = await fetch(`${this.baseUrl}/chat/completions`, {
+        res = await providerFetch(`${this.baseUrl}/chat/completions`, {
           method: "POST",
           headers: this.headers(),
           body: JSON.stringify(this.buildBody(request, false, { stripImages: true })),
           signal: request.signal,
-        });
+        }, fetchMeta);
         if (!res.ok) {
           const retryErr = await res.text();
           throw new ProviderApiError(res.status, retryErr, "OpenAI API");
@@ -282,7 +293,13 @@ export class OpenAIProvider implements LLMProvider {
         };
         finish_reason?: string;
       }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        total_tokens?: number;
+        prompt_cache_hit_tokens?: number;
+        prompt_tokens_details?: { cached_tokens?: number };
+      };
     };
 
     const choice = data.choices?.[0];
@@ -299,6 +316,8 @@ export class OpenAIProvider implements LLMProvider {
 
     const inputTokens = data.usage?.prompt_tokens ?? 0;
     const outputTokens = data.usage?.completion_tokens ?? 0;
+    const cacheReadTokens =
+      data.usage?.prompt_cache_hit_tokens ?? data.usage?.prompt_tokens_details?.cached_tokens ?? 0;
 
     return {
       content,
@@ -307,6 +326,7 @@ export class OpenAIProvider implements LLMProvider {
         inputTokens,
         outputTokens,
         totalTokens: data.usage?.total_tokens ?? inputTokens + outputTokens,
+        ...(cacheReadTokens > 0 ? { cacheReadTokens } : {}),
       },
       stopReason: toolCalls.length > 0 ? "tool_use" : "end_turn",
       raw: data,
@@ -318,23 +338,24 @@ export class OpenAIProvider implements LLMProvider {
   ): AsyncGenerator<StreamChunk, ProviderResponse, void> {
     const activeModel = request.model ?? this.defaultModel;
     const stripUpfront = isKnownTextOnlyModel(activeModel);
-    let res = await fetch(`${this.baseUrl}/chat/completions`, {
+    const fetchMeta = { provider: this.name, baseUrl: this.baseUrl, model: activeModel };
+    let res = await providerFetch(`${this.baseUrl}/chat/completions`, {
       method: "POST",
       headers: this.headers(),
       body: JSON.stringify(this.buildBody(request, true, { stripImages: stripUpfront })),
       signal: request.signal,
-    });
+    }, fetchMeta);
 
     if (!res.ok || !res.body) {
       const errText = await res.text();
       if (!stripUpfront && isImageInputUnsupportedError(res.status, errText) && hasImageAttachments(request.messages)) {
         LEARNED_NO_IMAGE_MODELS.add(activeModel.trim().toLowerCase());
-        res = await fetch(`${this.baseUrl}/chat/completions`, {
+        res = await providerFetch(`${this.baseUrl}/chat/completions`, {
           method: "POST",
           headers: this.headers(),
           body: JSON.stringify(this.buildBody(request, true, { stripImages: true })),
           signal: request.signal,
-        });
+        }, fetchMeta);
         if (!res.ok || !res.body) {
           const retryErr = await res.text();
           throw new ProviderApiError(res.status, retryErr, "OpenAI stream");
@@ -352,6 +373,7 @@ export class OpenAIProvider implements LLMProvider {
     const partialTools = new Map<number, { id: string; name: string; args: string }>();
     let inputTokens = 0;
     let outputTokens = 0;
+    let cacheReadTokens = 0;
 
     while (true) {
       const { value, done } = await reader.read();
@@ -380,7 +402,12 @@ export class OpenAIProvider implements LLMProvider {
               }>;
             };
           }>;
-          usage?: { prompt_tokens?: number; completion_tokens?: number };
+          usage?: {
+            prompt_tokens?: number;
+            completion_tokens?: number;
+            prompt_cache_hit_tokens?: number;
+            prompt_tokens_details?: { cached_tokens?: number };
+          };
         };
         try {
           parsed = JSON.parse(payload);
@@ -391,6 +418,8 @@ export class OpenAIProvider implements LLMProvider {
         if (parsed.usage) {
           inputTokens = parsed.usage.prompt_tokens ?? inputTokens;
           outputTokens = parsed.usage.completion_tokens ?? outputTokens;
+          const hit = parsed.usage.prompt_cache_hit_tokens ?? parsed.usage.prompt_tokens_details?.cached_tokens;
+          if (typeof hit === "number" && hit > 0) cacheReadTokens = hit;
         }
 
         const delta = parsed.choices?.[0]?.delta;
@@ -455,6 +484,7 @@ export class OpenAIProvider implements LLMProvider {
       inputTokens,
       outputTokens,
       totalTokens: inputTokens + outputTokens,
+      ...(cacheReadTokens > 0 ? { cacheReadTokens } : {}),
     };
     const response: ProviderResponse = {
       content,

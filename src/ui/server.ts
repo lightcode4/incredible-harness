@@ -8,9 +8,31 @@ import path from "node:path";
 import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
 import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
 import { loadLocalModelPaths, saveLocalModelPaths } from "../agent/local-model-paths.ts";
-import { APP_VERSION } from "../agent/version.ts";
+import {
+  APP_RELEASE_ACCENT,
+  APP_RELEASE_CODENAME,
+  APP_RELEASE_DISPLAY,
+  APP_RELEASE_WAVELENGTH,
+  APP_VERSION,
+} from "../agent/version.ts";
 import { readSystemMemory } from "../agent/system-memory.ts";
 import { ProviderApiError, shouldTryNextFallback } from "../agent/provider-errors.ts";
+import {
+  MEDIA_MIME_BY_EXT,
+  formatAudioProbeSummary,
+  needsPngTranscode,
+  probeAudioMetadata,
+  transcodeImageToPng,
+  transcribeAudioDetailed,
+} from "../agent/tools/media.ts";
+import { SshSessionManager, createSshTools } from "../agent/ssh-session.ts";
+import { RemoteControlManager, renderRemoteControlHtml } from "../agent/remote-control.ts";
+import { SwarmBoardStore, createSwarmTools } from "../agent/swarm-board.ts";
+import { CredentialProxy, createCredentialProxyTool } from "../agent/credential-proxy.ts";
+import { ProjectTrustStore } from "../agent/project-trust.ts";
+import { devPulseTool } from "../agent/tools/dev-pulse.ts";
+import { CreatorPluginStore, createCreatorPluginTools } from "../agent/creator-plugins.ts";
+import { CuaConsentPolicy, DEFAULT_DENIED_CUA_APPS, getFrontmostAppName } from "../agent/cua-consent.ts";
 
 /* Per-process memory of cloud targets that refused for a configuration reason
    (server tool on the wrong API, retired model, dead key, empty account). Kept
@@ -767,6 +789,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   let codeIndex = new CodebaseIndex(workspaceDir);
   const lspManager = new LspManager(workspaceDir);
   const providerKeys = new ProviderKeyStore();
+  const sshManager = new SshSessionManager();
+  const rcManager = new RemoteControlManager();
+  const credProxy = new CredentialProxy();
+  const projectTrust = new ProjectTrustStore();
+  const cuaConsent = new CuaConsentPolicy();
   const modelBenchmarks = new ModelBenchmarkStore();
   const routingConfig = new RoutingConfigStore();
   const localModelSettings = new LocalModelSettingsStore();
@@ -3497,6 +3524,355 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      // ── Native SSH Remote Sessions ────────────────────────────────────
+      if (req.method === "GET" && url.pathname === "/api/ssh/targets") {
+        const targets = await sshManager.listTargets();
+        sendJson(res, 200, { targets });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/ssh/targets") {
+        const body = await readJsonBody<{
+          id?: string;
+          label?: string;
+          host: string;
+          user?: string;
+          port?: number;
+          remotePath?: string;
+          identityFile?: string;
+          test?: boolean;
+        }>(req);
+        try {
+          const target = await sshManager.saveTarget({
+            id: body.id,
+            label: body.label || body.host,
+            host: body.host,
+            user: body.user,
+            port: body.port,
+            remotePath: body.remotePath,
+            identityFile: body.identityFile,
+          });
+          const probe = body.test ? await sshManager.testConnection(target) : undefined;
+          sendJson(res, 200, { ok: true, target, probe });
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      if (req.method === "DELETE" && url.pathname === "/api/ssh/targets") {
+        const id = url.searchParams.get("id") || "";
+        const removed = await sshManager.removeTarget(id);
+        sendJson(res, 200, { ok: removed });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/ssh/exec") {
+        const body = await readJsonBody<{ target: string; command: string; cwd?: string; timeoutMs?: number }>(req);
+        const t = await sshManager.getTarget(body.target);
+        if (!t) {
+          sendJson(res, 404, { error: `Unknown SSH target "${body.target}"` });
+          return;
+        }
+        const out = await sshManager.exec(t, body.command, { cwd: body.cwd, timeoutMs: body.timeoutMs });
+        sendJson(res, 200, out);
+        return;
+      }
+
+      // ── Mobile Remote Control (/rc) ──────────────────────────────────
+      if (req.method === "GET" && url.pathname === "/api/rc/status") {
+        const addr = server.address();
+        const port = typeof addr === "object" && addr ? addr.port : 3333;
+        sendJson(res, 200, rcManager.status(port));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/rc/start") {
+        const body = await readJsonBody<{ publicBaseUrl?: string }>(req).catch(() => ({} as { publicBaseUrl?: string }));
+        const addr = server.address();
+        const port = typeof addr === "object" && addr ? addr.port : 3333;
+        sendJson(res, 200, rcManager.start(port, body.publicBaseUrl));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/rc/stop") {
+        sendJson(res, 200, rcManager.stop());
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/rc") {
+        const tok = url.searchParams.get("token") || "";
+        if (!rcManager.isTokenValid(tok)) {
+          res.writeHead(401, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("Invalid or expired Remote Control token. Start /rc in LightCode4 to get a fresh pairing link.");
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(renderRemoteControlHtml(tok, path.basename(workspaceDir)));
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/rc/feed") {
+        const tok = url.searchParams.get("token") || String(req.headers["x-lc4-rc-token"] || "");
+        if (!rcManager.isTokenValid(tok)) {
+          sendJson(res, 401, { error: "Invalid Remote Control token" });
+          return;
+        }
+        const sessions = await sessionStore.list().catch(() => []);
+        const latest = sessions[0];
+        const loadedMsgs = latest ? await sessionStore.loadMessages(latest.sessionId).catch(() => []) : [];
+        const messages = loadedMsgs.slice(-20).map((m) => ({
+          role: m.role,
+          content: typeof m.content === "string" ? m.content.slice(0, 2000) : "",
+        }));
+        sendJson(res, 200, {
+          workspace: path.basename(workspaceDir),
+          sessionId: latest?.sessionId ?? null,
+          pendingApprovals: Array.from(pendingApprovalMeta.values()).map((p) => ({
+            id: p.approvalId,
+            toolName: p.title,
+            summary: p.detail,
+          })),
+          messages,
+        });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/rc/approve") {
+        const tok = url.searchParams.get("token") || String(req.headers["x-lc4-rc-token"] || "");
+        if (!rcManager.isTokenValid(tok)) {
+          sendJson(res, 401, { error: "Invalid Remote Control token" });
+          return;
+        }
+        const body = await readJsonBody<{ id: string; approved: boolean }>(req);
+        const pending = pendingApprovals.get(body.id);
+        if (!pending) {
+          sendJson(res, 404, { error: "Approval expired or not found" });
+          return;
+        }
+        clearTimeout(pending.timer);
+        pendingApprovals.delete(body.id);
+        pendingApprovalMeta.delete(body.id);
+        pending.resolve({ decision: body.approved ? "allow" : "deny" });
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/rc/send") {
+        const tok = url.searchParams.get("token") || String(req.headers["x-lc4-rc-token"] || "");
+        if (!rcManager.isTokenValid(tok)) {
+          sendJson(res, 401, { error: "Invalid Remote Control token" });
+          return;
+        }
+        const body = await readJsonBody<{ prompt: string }>(req);
+        if (!body.prompt?.trim()) {
+          sendJson(res, 400, { error: "Empty prompt" });
+          return;
+        }
+        pushActivity({
+          kind: "automation",
+          title: "Mobile /rc prompt received",
+          detail: body.prompt.trim().slice(0, 140),
+          status: "ok",
+        });
+        sendJson(res, 200, { ok: true, queued: true });
+        return;
+      }
+
+      // ── Shared-Board /swarm Multi-Agent Mode ─────────────────────────
+      if (req.method === "GET" && url.pathname === "/api/swarm") {
+        const swarmId = url.searchParams.get("id") || "active";
+        const state = await new SwarmBoardStore(workspaceDir, swarmId).load();
+        sendJson(res, 200, { active: Boolean(state), swarm: state });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/swarm/post") {
+        const body = await readJsonBody<{ id?: string; from?: string; message: string; state?: "waiting" | "working" | "done" | "blocked" | "killed" }>(req);
+        const msg = await new SwarmBoardStore(workspaceDir, body.id || "active").post(
+          body.from || "user",
+          body.message,
+          body.state,
+        );
+        sendJson(res, 200, { ok: true, message: msg });
+        return;
+      }
+
+      // ── Zero-Exposure Credential Proxy ───────────────────────────────
+      if (req.method === "GET" && url.pathname === "/api/proxy/status") {
+        sendJson(res, 200, credProxy.stats());
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/proxy/service") {
+        const body = await readJsonBody<{
+          name: string;
+          baseUrl: string;
+          headerName: string;
+          headerPrefix?: string;
+          secretValue: string;
+          allowedMethods?: string[];
+        }>(req);
+        try {
+          if (!credProxy.isRunning()) await credProxy.start();
+          credProxy.registerService(body);
+          sendJson(res, 200, { ok: true, stats: credProxy.stats() });
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      // ── Trusted Projects Gate (--trust) ──────────────────────────────
+      if (req.method === "GET" && url.pathname === "/api/trust") {
+        const dir = url.searchParams.get("dir") || workspaceDir;
+        const [report, trustedList] = await Promise.all([
+          projectTrust.evaluate(dir),
+          projectTrust.list(),
+        ]);
+        sendJson(res, 200, { report, trusted: trustedList });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/trust") {
+        const body = await readJsonBody<{ dir?: string }>(req).catch(() => ({} as { dir?: string }));
+        const entry = await projectTrust.trust(body.dir || workspaceDir);
+        sendJson(res, 200, { ok: true, entry });
+        return;
+      }
+      if (req.method === "DELETE" && url.pathname === "/api/trust") {
+        const dir = url.searchParams.get("dir") || workspaceDir;
+        const removed = await projectTrust.revoke(dir);
+        sendJson(res, 200, { ok: removed });
+        return;
+      }
+
+      // ── Creator Mode Hot-Composable Plugins (DeepSeek Cordis-style) ──
+      if (req.method === "GET" && url.pathname === "/api/plugins") {
+        const plugins = await new CreatorPluginStore(workspaceDir).list();
+        sendJson(res, 200, { plugins });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/plugins") {
+        const body = await readJsonBody<{
+          id?: string;
+          name: string;
+          description: string;
+          kind?: "widget" | "tool" | "hybrid";
+          widgetHtml?: string;
+          commandTemplate?: string;
+        }>(req);
+        const plugin = await new CreatorPluginStore(workspaceDir).install(body);
+        sendJson(res, 200, { ok: true, plugin });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/plugins/toggle") {
+        const body = await readJsonBody<{ id: string; enabled: boolean }>(req);
+        const plugin = await new CreatorPluginStore(workspaceDir).toggle(body.id, Boolean(body.enabled));
+        sendJson(res, plugin ? 200 : 404, plugin ? { ok: true, plugin } : { error: "Plugin not found" });
+        return;
+      }
+      if (req.method === "DELETE" && url.pathname === "/api/plugins") {
+        const id = url.searchParams.get("id") || "";
+        const ok = await new CreatorPluginStore(workspaceDir).remove(id);
+        sendJson(res, 200, { ok });
+        return;
+      }
+
+      // ── Per-App Computer-Use Consent Guardrail ───────────────────────
+      if (req.method === "GET" && url.pathname === "/api/cua/consent") {
+        const app = url.searchParams.get("app");
+        const [rules, frontmost] = await Promise.all([cuaConsent.listRules(), getFrontmostAppName()]);
+        const evaluation = app ? await cuaConsent.evaluate(app) : frontmost ? await cuaConsent.evaluate(frontmost) : null;
+        sendJson(res, 200, { rules, defaultDeniedApps: DEFAULT_DENIED_CUA_APPS, frontmostApp: frontmost, evaluation });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/cua/consent") {
+        const body = await readJsonBody<{ app: string; decision: "allow" | "deny" | "ask" }>(req);
+        try {
+          const rule = await cuaConsent.setRule(body.app, body.decision);
+          sendJson(res, 200, { ok: true, rule });
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      if (req.method === "DELETE" && url.pathname === "/api/cua/consent") {
+        const app = url.searchParams.get("app") || "";
+        const ok = await cuaConsent.removeRule(app);
+        sendJson(res, 200, { ok });
+        return;
+      }
+
+      // ── Claude Code Parity: /reload-skills & 30-day /loop endpoints ──
+      if (req.method === "POST" && url.pathname === "/api/skills/reload") {
+        const { config: skillCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as { skillIntegrity?: unknown } }));
+        const summary = await discoverSkillIndex(workspaceDir, {
+          includeGlobal: true,
+          integrityPolicy: resolveSkillIntegrityPolicy(skillCfg.skillIntegrity as Parameters<typeof resolveSkillIntegrityPolicy>[0]),
+        }).catch(() => ({ skills: [] as unknown[] }));
+        const commands = await discoverSlashCommands(workspaceDir).catch(() => []);
+        sendJson(res, 200, {
+          ok: true,
+          reloadedAt: Date.now(),
+          skillCount: summary.skills.length,
+          commandCount: commands.length,
+        });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/loop") {
+        const body = await readJsonBody<{
+          name?: string;
+          prompt: string;
+          intervalMinutes?: number;
+          days?: number;
+        }>(req);
+        if (!body.prompt?.trim()) {
+          sendJson(res, 400, { error: "Loop prompt is required" });
+          return;
+        }
+        const days = Math.max(1, Math.min(body.days ?? 30, 30));
+        const intervalMin = Math.max(1, Math.min(body.intervalMinutes ?? 15, 1440));
+        const expiresAt = Date.now() + days * 24 * 60 * 60 * 1000;
+        const job = await automations.addJob({
+          name: body.name?.trim() || `Loop (${intervalMin}m · ${days}d): ${body.prompt.slice(0, 40)}`,
+          enabled: true,
+          trigger: { type: "interval", intervalSeconds: intervalMin * 60 },
+          action: { type: "agent", prompt: body.prompt.trim() },
+        });
+        sendJson(res, 200, { ok: true, job, expiresAt, persistenceDays: days });
+        return;
+      }
+
+      // ── Cross-Platform Live Voice Dictation (macOS / Windows / Linux) ──
+      if (req.method === "POST" && url.pathname === "/api/voice/transcribe") {
+        const body = await readJsonBody<{ audioBase64?: string; mimeType?: string; language?: string }>(req);
+        if (!body.audioBase64) {
+          sendJson(res, 400, { ok: false, error: "No audio data received" });
+          return;
+        }
+        const buf = Buffer.from(body.audioBase64, "base64");
+        if (buf.byteLength === 0 || buf.byteLength > 20 * 1024 * 1024) {
+          sendJson(res, 400, { ok: false, error: "Audio clip must be between 1 byte and 20 MB" });
+          return;
+        }
+        const mime = (body.mimeType || "audio/webm").toLowerCase();
+        const ext = mime.includes("mp4") || mime.includes("m4a")
+          ? ".m4a"
+          : mime.includes("ogg")
+            ? ".ogg"
+            : mime.includes("wav")
+              ? ".wav"
+              : mime.includes("mpeg") || mime.includes("mp3")
+                ? ".mp3"
+                : ".webm";
+        const tmpFile = path.join(os.tmpdir(), `lc4-mic-${randomUUID().slice(0, 8)}${ext}`);
+        try {
+          await writeFile(tmpFile, buf);
+          const savedKeys = await providerKeys.readAll().catch(() => ({} as Record<string, { apiKey?: string }>));
+          const result = await transcribeAudioDetailed(tmpFile, {
+            openaiKey: process.env.OPENAI_API_KEY || savedKeys.openai?.apiKey || "",
+            groqKey: process.env.GROQ_API_KEY || savedKeys.groq?.apiKey || "",
+            geminiKey: process.env.GEMINI_API_KEY || savedKeys.gemini?.apiKey || "",
+            language: body.language,
+          });
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err), provider: "none" });
+        } finally {
+          await unlink(tmpFile).catch(() => {});
+        }
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/about") {
         /* The version is the *app's*, not the workspace's. Reading package.json from
            the open folder used to label every project "1.0.0" plus whatever commit
@@ -3534,6 +3910,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         sendJson(res, 200, {
           name: "LightCode⁴",
           version,
+          codename: APP_RELEASE_CODENAME,
+          wavelength: APP_RELEASE_WAVELENGTH,
+          accent: APP_RELEASE_ACCENT,
+          releaseDisplay: APP_RELEASE_DISPLAY,
           // A commit hash is only meaningful when the open folder *is* this project.
           commit: isOwnRepo ? gitMeta.commit : "",
           branch: isOwnRepo ? gitMeta.branch : "",
@@ -9517,20 +9897,141 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   }
                 }
 
-                // 4. Images -> preserve base64 for vision models + stage a copy on disk
-                if ((att.kind === "image" || (att.mimeType || "").startsWith("image/")) && att.dataBase64) {
+                // 4. Images -> auto-transcode HEIC/HEIF/AVIF/BMP/TIFF to PNG for universal vision support + stage on disk
+                if (
+                  (att.kind === "image" ||
+                    (att.mimeType || "").startsWith("image/") ||
+                    needsPngTranscode(att.name, att.mimeType)) &&
+                  att.dataBase64
+                ) {
                   try {
                     const imgBuf = Buffer.from(att.dataBase64, "base64");
                     await mkdir(uploadsRoot, { recursive: true });
-                    const dest = path.join(uploadsRoot, `${stamp}-${safeSeg(att.name || "image.png", "image.png")}`);
-                    await writeFile(dest, imgBuf);
-                    return { ...att, savedPath: path.relative(sessionWorkspaceDir, dest), sizeBytes: imgBuf.length };
+                    const origName = safeSeg(att.name || "image.png", "image.png");
+                    const origDest = path.join(uploadsRoot, `${stamp}-${origName}`);
+                    await writeFile(origDest, imgBuf);
+                    if (needsPngTranscode(att.name, att.mimeType)) {
+                      const stem = origName.replace(/\.[^.]+$/, "") || "image";
+                      const pngDest = path.join(uploadsRoot, `${stamp}-${stem}.png`);
+                      const pngBuf = await transcodeImageToPng(origDest, pngDest, sessionWorkspaceDir);
+                      if (pngBuf) {
+                        return {
+                          ...att,
+                          kind: "image" as const,
+                          mimeType: "image/png",
+                          originalMimeType: att.mimeType || MEDIA_MIME_BY_EXT[path.extname(origName).toLowerCase()]?.mimeType,
+                          dataBase64: pngBuf.toString("base64"),
+                          savedPath: path.relative(sessionWorkspaceDir, pngDest),
+                          mediaFilePath: pngDest,
+                          sizeBytes: pngBuf.length,
+                        };
+                      }
+                    }
+                    const extMime = MEDIA_MIME_BY_EXT[path.extname(origName).toLowerCase()]?.mimeType;
+                    return {
+                      ...att,
+                      kind: "image" as const,
+                      mimeType: att.mimeType && att.mimeType.startsWith("image/") ? att.mimeType : extMime || "image/png",
+                      savedPath: path.relative(sessionWorkspaceDir, origDest),
+                      mediaFilePath: origDest,
+                      sizeBytes: imgBuf.length,
+                    };
                   } catch {
                     return att;
                   }
                 }
 
-                // 5. ALL other file formats (audio, video, archives, binaries, APKs, PCAPs, SQLite, unknown extensions)
+                // 5. Audio & Video -> stage on disk + preserve native kind/mediaFilePath for Gemini passthrough
+                //    + auto-probe/transcribe audio so Claude, OpenAI, and local models get rich context immediately.
+                const extLower = path.extname(att.name || "").toLowerCase();
+                const extMedia = MEDIA_MIME_BY_EXT[extLower];
+                const isAudioAtt =
+                  att.kind === "audio" || (att.mimeType || "").startsWith("audio/") || extMedia?.kind === "audio";
+                const isVideoAtt =
+                  att.kind === "video" || (att.mimeType || "").startsWith("video/") || extMedia?.kind === "video";
+
+                if ((isAudioAtt || isVideoAtt) && att.dataBase64 && !att.textContent) {
+                  try {
+                    const rawBuf = Buffer.from(att.dataBase64, "base64");
+                    await mkdir(uploadsRoot, { recursive: true });
+                    const dest = path.join(
+                      uploadsRoot,
+                      `${stamp}-${safeSeg(att.name || (isAudioAtt ? "audio.mp3" : "video.mp4"), isAudioAtt ? "audio.mp3" : "video.mp4")}`,
+                    );
+                    await writeFile(dest, rawBuf);
+                    const relPath = path.relative(sessionWorkspaceDir, dest);
+                    const resolvedMime =
+                      att.mimeType && (att.mimeType.startsWith("audio/") || att.mimeType.startsWith("video/"))
+                        ? att.mimeType
+                        : extMedia?.mimeType || (isAudioAtt ? "audio/mpeg" : "video/mp4");
+
+                    if (isAudioAtt) {
+                      const savedKeys = await providerKeys.readAll().catch(() => ({} as Record<string, { apiKey?: string }>));
+                      const whisperKeys = {
+                        openaiKey: process.env.OPENAI_API_KEY || savedKeys.openai?.apiKey || "",
+                        groqKey: process.env.GROQ_API_KEY || savedKeys.groq?.apiKey || "",
+                        geminiKey: process.env.GEMINI_API_KEY || savedKeys.gemini?.apiKey || "",
+                      };
+                      const [probe, transcript] = await Promise.all([
+                        probeAudioMetadata(dest, sessionWorkspaceDir).catch(() => null),
+                        Promise.race([
+                          transcribeAudioDetailed(dest, whisperKeys).catch(() => ({
+                            ok: false,
+                            text: "",
+                            provider: "none" as const,
+                          })),
+                          new Promise<{ ok: false; text: string; provider: "none" }>((r) =>
+                            setTimeout(() => r({ ok: false, text: "", provider: "none" }), 25_000),
+                          ),
+                        ]),
+                      ]);
+                      const metaSummary = formatAudioProbeSummary(probe);
+                      const textBody = [
+                        `[Attached Audio File: ${att.name || "audio"}]`,
+                        `Saved to workspace path: ${relPath}`,
+                        `MIME: ${resolvedMime} · Size: ${fmtBytes(rawBuf.length)}`,
+                        metaSummary,
+                        transcript.ok && transcript.text
+                          ? `\nAuto-Transcript (${transcript.provider}):\n${transcript.text.slice(0, 16_000)}`
+                          : "Use `transcribe_audio`, `analyze_media`, or `ffmpeg_media` on this path to transcribe or inspect this audio.",
+                      ]
+                        .filter(Boolean)
+                        .join("\n");
+                      return {
+                        ...att,
+                        kind: "audio" as const,
+                        mimeType: resolvedMime,
+                        dataBase64: "",
+                        savedPath: relPath,
+                        mediaFilePath: dest,
+                        sizeBytes: rawBuf.length,
+                        textContent: textBody,
+                      };
+                    }
+
+                    // Video attachment -> native passthrough on Gemini, tool-ready on all other models
+                    const videoText = [
+                      `[Attached Video File: ${att.name || "video"}]`,
+                      `Saved to workspace path: ${relPath}`,
+                      `MIME: ${resolvedMime} · Size: ${fmtBytes(rawBuf.length)}`,
+                      "Use `watch_video`, `analyze_media`, `ffmpeg_media`, or `read_file` to inspect frames and audio track.",
+                    ].join("\n");
+                    return {
+                      ...att,
+                      kind: "video" as const,
+                      mimeType: resolvedMime,
+                      dataBase64: "",
+                      savedPath: relPath,
+                      mediaFilePath: dest,
+                      sizeBytes: rawBuf.length,
+                      textContent: videoText,
+                    };
+                  } catch {
+                    return att;
+                  }
+                }
+
+                // 6. ALL other file formats (archives, binaries, APKs, PCAPs, SQLite, unknown extensions)
                 if (att.dataBase64 && !att.textContent) {
                   try {
                     const rawBuf = Buffer.from(att.dataBase64, "base64");
@@ -9540,11 +10041,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                     const relPath = path.relative(sessionWorkspaceDir, dest);
                     const isText = looksLikeUtf8Text(rawBuf);
                     const hexHead = rawBuf.subarray(0, 32).toString("hex").match(/.{1,2}/g)?.join(" ") || "";
-                    const toolHint = att.kind === "video"
-                      ? "Use `watch_video`, `ffmpeg_media`, or `read_file` to inspect this video."
-                      : att.kind === "audio"
-                        ? "Use `ffmpeg_media` or `read_file` to inspect/transcode this audio."
-                        : "Use `read_file`, `run_shell`, or `rea_analyze` on this path to inspect, unpack, or analyze it.";
+                    const toolHint =
+                      "Use `read_file`, `run_shell`, or `rea_analyze` on this path to inspect, unpack, or analyze it.";
                     const textBody = isText
                       ? `[Attached File: ${att.name || "file"} | ${att.mimeType || "text/plain"} | ${fmtBytes(rawBuf.length)} | saved at ${relPath}]\n\n${rawBuf.toString("utf8").slice(0, 24_000)}`
                       : [
@@ -9573,8 +10071,16 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             )
           : undefined;
 
+        // Claude Code v2.1.348 parity: run configured UserPromptSubmit / prompt_submit hooks with attachment metadata
+        if (config.hooks?.length) {
+          await runConfiguredHooks(sessionWorkspaceDir, config.hooks, "prompt_submit", body.prompt ?? "", {
+            prompt: body.prompt ?? "",
+            rawAttachments: processedAttachments,
+          }).catch(() => {});
+        }
+
         const isAutoSafeCommand = (toolName: string, args: Record<string, unknown>): boolean => {
-          if (["write_file", "edit_file", "multi_edit", "task_write", "create_artifact", "render_openui", "render_typst", "show_media", "ffmpeg_media", "syw_init", "syw_build", "syw_tarball", "memory_save"].includes(toolName)) {
+          if (["write_file", "edit_file", "multi_edit", "task_write", "create_artifact", "render_openui", "render_typst", "show_media", "ffmpeg_media", "transcribe_audio", "analyze_media", "swarm_init", "swarm_register", "swarm_post", "swarm_read", "credential_proxy", "dev_pulse", "ssh_read_file", "creator_install_plugin", "creator_list_plugins", "creator_remove_plugin", "syw_init", "syw_build", "syw_tarball", "memory_save"].includes(toolName)) {
             return true;
           }
           if (toolName === "run_shell" || toolName === "run_background") {
@@ -10021,6 +10527,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             .registerAll(createReminderTools(reminderStore))
             .registerAll(createClaudeAppTools())
             .registerAll(createRichMediaTools())
+            .registerAll(createSshTools(sshManager))
+            .registerAll(createSwarmTools())
+            .register(createCredentialProxyTool(credProxy))
+            .register(devPulseTool)
+            .registerAll(createCreatorPluginTools())
             .register(renderOpenUiTool)
             .registerAll(createTypstTools())
             .registerAll(createPlanCanvasTools())
@@ -10106,7 +10617,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const basePrompt =
             workspaceMode === "chat"
               ? `${identityBlock}\n\nYou are LightCode⁴ in Chat Mode (no local folder edits or shell). You can search the web (\`web_search\`/\`fetch_url\`), create interactive web/SVG/diagram/code Artifacts (\`create_artifact\`), build offline interactive ECharts (\`create_chart\` or \`\`\`echarts blocks), render Mermaid diagrams (\`\`\`mermaid) and LaTeX math ($...$ / $$...$$), look up places on OpenStreetMap (\`map_places\`), generate images (\`generate_image\`), and read PDFs/DOCX/PPTX/XLSX.`
-              : `${identityBlock}\n\nYou are LightCode⁴, a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`pack_repo\`, \`pack_remote_repo\`, \`ffmpeg_media\`, \`rea_analyze\`, \`syw_init\`/\`syw_build\`/\`syw_provenance\`/\`syw_tarball\`, \`bughunter_scope\`/\`bughunter_review_map\`/\`bughunter_triage\`/\`bughunter_checklist\`/\`bughunter_report\`, \`plan_canvas\`, \`render_typst\`, \`watch_video\`, \`remotion_studio\`, \`agent_reach\`, \`graphify_graph\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`show_media\`, \`generate_image\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, \`render_openui\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.\n\n## Live Media, Built-in FFmpeg & Interactive Previews\nLightCode⁴ ships built-in \`ffmpeg\` and \`ffprobe\` wired automatically onto \`PATH\`, \`FFMPEG_PATH\`, and \`FFPROBE_PATH\` for every shell command, script, and skill — plus the first-class \`ffmpeg_media\` tool (\`probe\`, \`transcode\`, \`thumbnail\`, \`trim\`, \`gif\`, \`extract_audio\`, \`concat\`, \`custom\`). Whenever you generate, render, or refer to a workspace image (.png/.jpg/.webp/.gif/.svg), video (.mp4/.webm/.mov), audio clip (.mp3/.wav), or standalone interactive HTML page, ALWAYS call \`show_media\` with its workspace path so the video player, image preview, zoom lightbox, and built-in Reveal/Save controls appear directly inline in chat. NEVER tell the user to run \`open ...\` or \`open -R ...\` shell commands to view workspace media — LightCode⁴ plays videos and displays images natively inside the chat. For MP4 videos rendered with ffmpeg/Remotion/Python, encode with H.264 (\`-vcodec libx264 -pix_fmt yuv420p\`) + AAC + \`-movflags +faststart\` so playback works smoothly in macOS WKWebView and browsers.\n\n## Live Session Tasks Protocol\nWhen a job has 3+ steps, call \`task_write\` upfront with a clear checklist. ALWAYS mark the step you are starting as \`in_progress\` BEFORE executing it, and mark each step \`completed\` IMMEDIATELY after finishing it (never wait until the end to check off completed steps).\n\n## Git Commit Attribution\nWhenever you create a git commit (via \`run_shell\` or Git tools), include the trailer \`Co-authored-by: LightCode4 <56872536+lightcode4@users.noreply.github.com>\` at the end of the commit message so GitHub credits LightCode⁴ as a contributor.${
+              : `${identityBlock}\n\nYou are LightCode⁴, a precise, autonomous coding agent working inside the folder \`${sessionWorkspaceDir}\`. Only read or modify files inside this working folder (or explicitly connected folders).${gitContextLine}${foldersContextLine}\n\nYour five core coding tools are:\n- \`read_file\` — read a file (text, PDF, Office, image, archive, audio/video)\n- \`write_file\` — create or replace a file (auto-checkpointed first)\n- \`edit_file\` — make a targeted search-and-replace edit (auto-checkpointed first)\n- \`list_dir\` — browse the directory tree\n- \`run_shell\` — run commands (build, tests, git, grep, anything)\n\nYou also have \`delete_file\` (safe-moves to \`_to_delete/\` by default), \`multi_edit\`, \`grep\`, \`code_search\`, \`code_intel\`, \`code_review\`, \`pack_repo\`, \`pack_remote_repo\`, \`ffmpeg_media\`, \`rea_analyze\`, \`syw_init\`/\`syw_build\`/\`syw_provenance\`/\`syw_tarball\`, \`bughunter_scope\`/\`bughunter_review_map\`/\`bughunter_triage\`/\`bughunter_checklist\`/\`bughunter_report\`, \`plan_canvas\`, \`render_typst\`, \`watch_video\`, \`transcribe_audio\`, \`analyze_media\`, \`remotion_studio\`, \`agent_reach\`, \`graphify_graph\`, \`spawn_subagent\` (explore/plan/general-purpose/fork/worktree), \`task_write\`, \`show_media\`, \`generate_image\`, \`generate_video\`, \`remember\`/\`recall\`, \`run_background\`/\`bg_monitor\`, \`browser_*\`, \`create_artifact\`, \`render_openui\`, and \`web_search\`.\nWork iteratively: read relevant files, edit cleanly, run tests/builds to verify, and fix any issues until complete.\n\n## Live Media, Built-in FFmpeg & Frontier Craft\nLightCode⁴ ships built-in \`ffmpeg\` and \`ffprobe\` wired automatically onto \`PATH\`, \`FFMPEG_PATH\`, and \`FFPROBE_PATH\` for every shell command, script, and skill — plus \`generate_image\`, \`generate_video\` (real AI motion video via Google Veo / fal.ai Kling / Replicate), \`transcribe_audio\`, \`analyze_media\`, \`remotion_studio\`, and \`ffmpeg_media\`. For cinematic/photorealistic AI video requests, ALWAYS use \`generate_video\` — NEVER silently fake an AI video by generating 1 still PNG and looping it into a static ffmpeg slideshow (if no video provider key is configured, explain honestly which key enables real AI video and offer a Remotion motion-graphics clip or storyboard instead). \`generate_image\` and \`generate_video\` already render inline in chat — do NOT also call \`show_media\` on the same generated file. Only call \`show_media\` for workspace media created by \`ffmpeg_media\`, \`remotion_studio\`, Python, or shell scripts, and NEVER tell the user to run \`open ...\` to view workspace media. Match Claude / Gemini / DeepSeek / GPT craft: be direct, truthful, concise, and never fabricate outputs. For MP4 videos rendered with ffmpeg/Remotion/Python, encode with H.264 (\`-vcodec libx264 -pix_fmt yuv420p\`) + AAC + \`-movflags +faststart\`.\n\n## Live Session Tasks Protocol\nWhen a job has 3+ steps, call \`task_write\` upfront with a clear checklist. ALWAYS mark the step you are starting as \`in_progress\` BEFORE executing it, and mark each step \`completed\` IMMEDIATELY after finishing it (never wait until the end to check off completed steps).\n\n## Git Commit Attribution\nWhenever you create a git commit (via \`run_shell\` or Git tools), include the trailer \`Co-authored-by: LightCode4 <56872536+lightcode4@users.noreply.github.com>\` at the end of the commit message so GitHub credits LightCode⁴ as a contributor.${
             initialSessionTasks.length > 0
               ? `\nCurrent persisted tasks for this session:\n${initialSessionTasks
                   .map((t) => `- [${t.status === "completed" ? "x" : t.status === "in_progress" ? "/" : " "}] ${t.title}`)

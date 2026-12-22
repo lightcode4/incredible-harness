@@ -81,6 +81,25 @@ const MANIFEST: ManifestEntry[] = [
     promptCaching: true,
     pricing: { input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75 },
   },
+  // ---- Anthropic (Dec 2026: Claude 5.6 + 4.x) ----
+  {
+    id: "claude-opus-5-6",
+    match: ["claude-opus-5-6", "claude-opus-5.6", "opus-5-6", "opus-5.6"],
+    contextWindowTokens: 1_000_000,
+    maxOutputTokens: 64_000,
+    vision: true,
+    promptCaching: true,
+    pricing: { input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 },
+  },
+  {
+    id: "claude-sonnet-5-6",
+    match: ["claude-sonnet-5-6", "claude-sonnet-5.6", "sonnet-5-6", "sonnet-5.6"],
+    contextWindowTokens: 1_000_000,
+    maxOutputTokens: 64_000,
+    vision: true,
+    promptCaching: true,
+    pricing: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+  },
   {
     id: "claude-sonnet-4",
     match: ["sonnet-4"],
@@ -117,7 +136,27 @@ const MANIFEST: ManifestEntry[] = [
     promptCaching: true,
     pricing: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
   },
-  // ---- OpenAI ----
+  // ---- OpenAI (Dec 2026: GPT-6.2 Sol & Astra + GPT-5) ----
+  {
+    id: "gpt-6.2-astra",
+    match: ["gpt-6.2-astra", "gpt-6-2-astra", "astra"],
+    contextWindowTokens: 1_000_000,
+    maxOutputTokens: 128_000,
+    vision: true,
+    jsonMode: true,
+    promptCaching: true,
+    pricing: { input: 5, output: 20, cacheRead: 0.5, cacheWrite: 5 },
+  },
+  {
+    id: "gpt-6.2-sol",
+    match: ["gpt-6.2-sol", "gpt-6-2-sol", "gpt-6.2"],
+    contextWindowTokens: 1_000_000,
+    maxOutputTokens: 64_000,
+    vision: true,
+    jsonMode: true,
+    promptCaching: true,
+    pricing: { input: 1.5, output: 6, cacheRead: 0.15, cacheWrite: 1.5 },
+  },
   {
     id: "gpt-5-nano",
     match: ["gpt-5-nano"],
@@ -195,7 +234,27 @@ const MANIFEST: ManifestEntry[] = [
     jsonMode: true,
     pricing: { input: 2, output: 8, cacheRead: 0.5, cacheWrite: 2 },
   },
-  // ---- Google ----
+  // ---- Google (Dec 2026: Gemini 4 Neon/Hydrogen/Helium, 3.5 Flash, 2.5) ----
+  {
+    id: "gemini-4-neon",
+    match: ["gemini-4-neon", "gemini-4-hydrogen", "gemini-neon", "gemini-hydrogen"],
+    contextWindowTokens: 2_000_000,
+    maxOutputTokens: 65_536,
+    vision: true,
+    jsonMode: true,
+    promptCaching: true,
+    pricing: { input: 1.25, output: 10, cacheRead: 0.31, cacheWrite: 1.25 },
+  },
+  {
+    id: "gemini-3.5-flash",
+    match: ["gemini-3.5-flash", "gemini-3-5-flash", "gemini-helium"],
+    contextWindowTokens: 1_000_000,
+    maxOutputTokens: 65_536,
+    vision: true,
+    jsonMode: true,
+    promptCaching: true,
+    pricing: { input: 0.25, output: 2, cacheRead: 0.06, cacheWrite: 0.25 },
+  },
   {
     id: "gemini-2.5-pro",
     match: ["gemini-2.5-pro", "gemini-2-5-pro"],
@@ -242,7 +301,7 @@ const MANIFEST: ManifestEntry[] = [
   },
   {
     id: "deepseek-flash",
-    match: ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4.1", "deepseek-v4-flash-vision-exp"],
+    match: ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4.1-flash-1214", "deepseek-v4.1", "deepseek-v4-flash-vision-exp"],
     contextWindowTokens: 1_000_000,
     maxOutputTokens: 384_000,
     vision: true,
@@ -272,6 +331,27 @@ const MANIFEST: ManifestEntry[] = [
     promptCaching: true,
     pricing: { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0.3 },
     offPeakPricing: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0.15 },
+  },
+  // ---- xAI (Dec 2026: Grok Build 0.1 & Grok 4.7) ----
+  {
+    id: "grok-build-0.1",
+    match: ["grok-build-0.1", "grok-build"],
+    contextWindowTokens: 256_000,
+    maxOutputTokens: 64_000,
+    vision: true,
+    jsonMode: true,
+    promptCaching: true,
+    pricing: { input: 1, output: 2, cacheRead: 0.25, cacheWrite: 1 },
+  },
+  {
+    id: "grok-4.7",
+    match: ["grok-4.7", "grok-4-7", "grok-4"],
+    contextWindowTokens: 1_000_000,
+    maxOutputTokens: 64_000,
+    vision: true,
+    jsonMode: true,
+    promptCaching: true,
+    pricing: { input: 3, output: 15, cacheRead: 0.75, cacheWrite: 3 },
   },
   {
     id: "grok",
@@ -377,7 +457,7 @@ export function resolveCapabilities(
     promptCaching: local ? false : (base.promptCaching ?? false),
     local,
     pricing,
-    ...(local || !base.offPeakPricing ? {} : { offPeakPricing: { ...base.offPeakPricing } }),
+    ...(local || !("offPeakPricing" in base) || !base.offPeakPricing ? {} : { offPeakPricing: { ...base.offPeakPricing } }),
     source,
   };
 }

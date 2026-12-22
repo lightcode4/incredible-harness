@@ -200,7 +200,7 @@ export class CursorOverlay {
         stdio: ["pipe", "ignore", "ignore"],
         detached: false,
         env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: "1" },
-      }) as ChildProcessWithoutNullStreams;
+      }) as unknown as ChildProcessWithoutNullStreams;
     } catch (err) {
       this.reason = `could not launch the cursor overlay: ${(err as Error).message}`;
       return false;

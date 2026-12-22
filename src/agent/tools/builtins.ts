@@ -1,5 +1,7 @@
 import { exec } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { computeUnifiedDiff } from "../checkpoint.ts";
 import { runPostEditDiagnostics } from "../diagnostics.ts";
@@ -492,12 +494,9 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
       }
     }
     const timeout = Math.min(args.timeoutMs ?? 15_000, 60_000);
-    const useSandbox =
-      process.env.HARNESS_SANDBOX_COMMANDS === "1" && process.platform === "darwin";
-    const escapedRoot = ctx.workspaceDir.replace(/"/g, '\\"');
-    const sandboxProfile = `(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath "${escapedRoot}") (subpath "/tmp") (subpath "/private/tmp") (literal "/dev/null"))`;
+    const useSandbox = process.env.HARNESS_SANDBOX_COMMANDS === "1";
     const cmdToRun = useSandbox
-      ? `/usr/bin/sandbox-exec -p ${JSON.stringify(sandboxProfile)} /bin/sh -c ${JSON.stringify(args.command)}`
+      ? buildKernelSandboxCommand(args.command, ctx.workspaceDir)
       : args.command;
     return new Promise((resolve) => {
       exec(
@@ -554,6 +553,61 @@ export const listDirTool: ToolDefinition<{ path?: string; dir?: string; maxDepth
     return listFilesTool.execute({ dir: args.path ?? args.dir ?? ".", maxDepth: args.maxDepth }, ctx);
   },
 };
+
+/**
+ * Build an OS kernel-level sandboxed shell command:
+ * - macOS: Seatbelt (`sandbox-exec`) denying network, credential dirs (~/.ssh, ~/.aws, ~/.gnupg, ~/.kube),
+ *   and writes outside workspaceDir + /tmp.
+ * - Linux: Bubblewrap (`bwrap`) when installed, with `--unshare-net`, read-only root, writable workspace,
+ *   and tmpfs masking over credential directories.
+ */
+export function buildKernelSandboxCommand(
+  command: string,
+  workspaceDir: string,
+  platform: NodeJS.Platform = process.platform,
+  homeDir: string = os.homedir(),
+): string {
+  if (platform === "darwin") {
+    const esc = (p: string) => p.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const escapedRoot = esc(workspaceDir);
+    const sensitiveSubpaths = [".ssh", ".aws", ".gnupg", ".kube"]
+      .map((d) => `(subpath "${esc(path.join(homeDir, d))}")`)
+      .join(" ");
+    const sensitiveLiterals = [".netrc", ".git-credentials"]
+      .map((f) => `(literal "${esc(path.join(homeDir, f))}")`)
+      .join(" ");
+    const sandboxProfile = [
+      "(version 1)",
+      "(allow default)",
+      "(deny network*)",
+      `(deny file-read* ${sensitiveSubpaths} ${sensitiveLiterals})`,
+      "(deny file-write*)",
+      `(allow file-write* (subpath "${escapedRoot}") (subpath "/tmp") (subpath "/private/tmp") (literal "/dev/null"))`,
+    ].join("");
+    return `/usr/bin/sandbox-exec -p ${JSON.stringify(sandboxProfile)} /bin/sh -c ${JSON.stringify(command)}`;
+  }
+  if (platform === "linux" && existsSync("/usr/bin/bwrap")) {
+    const args = [
+      "/usr/bin/bwrap",
+      "--die-with-parent",
+      "--unshare-net",
+      "--ro-bind", "/", "/",
+      "--dev", "/dev",
+      "--proc", "/proc",
+      "--tmpfs", "/tmp",
+      "--bind", workspaceDir, workspaceDir,
+    ];
+    for (const secretDir of [".ssh", ".aws", ".gnupg", ".kube"]) {
+      const full = path.join(homeDir, secretDir);
+      if (existsSync(full)) {
+        args.push("--tmpfs", full);
+      }
+    }
+    args.push("--chdir", workspaceDir, "/bin/sh", "-c", command);
+    return args.map((a) => JSON.stringify(a)).join(" ");
+  }
+  return command;
+}
 
 export const runShellTool: ToolDefinition<{ command: string; timeoutMs?: number }> = {
   name: "run_shell",
@@ -633,6 +687,6 @@ export function createBuiltinTools(): ToolDefinition[] {
     // Screen reach: look first, then act. Separate tools so a read-only capture
     // is never blocked by the same policy as a click.
     createComputerScreenshotTool() as ToolDefinition,
-    createComputerControlTool() as ToolDefinition,
+    createComputerControlTool() as unknown as ToolDefinition,
   ];
 }

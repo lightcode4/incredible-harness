@@ -1,38 +1,50 @@
 <div align="center">
-  <img src="assets/lightcode4-logo.png" alt="LightCode⁴" width="112" height="112" />
+  <img src="docs/lightcode4-logo.png" alt="LightCode⁴" width="112" height="112" />
 
   <h1>LightCode⁴</h1>
 
-  <p><strong>Local-first AI Coding Harness, Multi-Model Hub &amp; Security Workbench — Cloud + Offline GGUF in one standalone desktop app &amp; CLI</strong></p>
+  <p><strong>Local-first AI Coding Harness, Multi-Model Telemetry Hub, and Cyber Security Workbench. Cloud + offline GGUF in one standalone desktop app and CLI.</strong></p>
 
   <p>
     <a href="https://github.com/lightcode4/incredible-harness/releases">
-      <img src="https://img.shields.io/github/v/release/lightcode4/incredible-harness?include_prereleases&style=flat-square&color=e09145&label=release" alt="Release" />
+      <img src="https://img.shields.io/badge/release-v2026.12.21%20Prism%20%C2%B7%20532nm-dfbd69?style=flat-square&labelColor=15120d" alt="Release v2026.12.21 Prism 532nm" />
     </a>
     <a href="https://lightcode4.github.io/incredible-harness/">
-      <img src="https://img.shields.io/badge/website-live-34d399?style=flat-square" alt="Website" />
+      <img src="https://img.shields.io/badge/website-live-34d399?style=flat-square&labelColor=15120d" alt="Website" />
     </a>
-    <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-a78bfa?style=flat-square" alt="Platforms" />
-    <img src="https://img.shields.io/badge/runtime-Bun%20%7C%20Node%2022%2B-38bdf8?style=flat-square" alt="Runtime" />
-    <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="License" />
+    <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-c2b292?style=flat-square&labelColor=15120d" alt="Platforms" />
+    <img src="https://img.shields.io/badge/runtime-Bun%20%7C%20Node%2022%2B-8b6c35?style=flat-square&labelColor=15120d" alt="Runtime" />
+    <img src="https://img.shields.io/badge/license-MIT-7bc47f?style=flat-square&labelColor=15120d" alt="License" />
   </p>
+
+  <img src="docs/assets/jpg/models.jpg" alt="LightCode⁴ Models and Live Telemetry Hub" width="960" />
 </div>
 
 ---
 
 ## Why LightCode⁴?
 
-Most AI coding tools lock you into a single cloud vendor, choke on large local models, or scatter your security, eval, and media workflows across ten different apps. **LightCode⁴** pairs a **dual-runtime TypeScript agent engine** (`Bun` + `Node.js` + standalone compiled binary) with a **calm, standalone Electron desktop UI** that works seamlessly with **every major cloud API** and **offline local models** (`GGUF`, `llama.cpp`, `Ollama`, `LM Studio`, `vLLM`, `MLX`).
+Most AI coding tools lock you into one cloud vendor, struggle with large local models, or split your security, eval, and media workflows across separate apps. **LightCode⁴** pairs a **dual-runtime TypeScript agent engine** (`Bun` + `Node.js 22+` + compiled standalone binary) with an **Atelier Obsidian & Brushed Brass** desktop studio that runs across **every major cloud API** and **offline local engines** (`GGUF`, `llama.cpp`, `Ollama`, `LM Studio`, `vLLM`, `MLX`).
 
-## Key Features
+## What's New in `v2026.12.21` (Prism · 532nm)
 
-- **Unified Cloud & Local Model Hub**: Connect Anthropic, OpenAI, OpenRouter, Google Gemini, DeepSeek, Groq, xAI, Mistral, Together, Fireworks, or any custom OpenAI-compatible endpoint alongside local GGUF / Ollama / LM Studio / MLX models — with instant **Green (Native Vision)** & **Purple (Text-only)** color indicators and a 1-click **Vision only** filter.
-- **8× Parallel Resumable Model Downloader & Orbital Ring**: Download multiple Hugging Face GGUF models simultaneously with **8× parallel HTTP Range connections**, **byte-exact Pause & Resume** that survives app restarts, custom save folders (internal or external drives), and a sleek top-bar **Orbital Progress Ring** + **Downloads Drawer** (`All · Active · Paused · Downloaded`).
-- **Autonomous Coding Agent & Plan Canvas**: Multi-step coding loop with auto-checkpoints & 1-click undo, parallel read-only tools, git worktree isolation, visual point-and-annotate **Plan Canvas**, compact scrollable queued-messages tray with **Send all ↑**, and **Multi-Agent Swarm** orchestration.
-- **Universal All-File & Whole-Folder Attachments**: Drag-and-drop, paste, or pick *any* file extension (`.py`, code, PDFs, Office docs, archives, audio/video, binaries, images) or entire folders directly into chat — with inline zoomable image thumbnails and automatic `.harness/uploads/` staging.
-- **Built-In Cyber Security Workbench & BugHunter Engine**: Fail-closed Scope Gate, 7-Question Triage Gate, `$0` Workspace Defensive Review Map, 24-class OWASP/CWE taxonomy, live `GET/POST /api/security/scan`, 23-module Python `lightcode4/` security engine, JWT analyzer, Environment Plane, and Local REA.
-- **Built-In Media, Browser & Zero-Key Image Generation**: Bundled `ffmpeg`/`ffprobe`, headless Playwright browser automation, interactive HTML/SVG/Mermaid/KaTeX/OpenUI artifacts, and out-of-the-box `generate_image` (Auto cascade: OpenAI → Gemini → Hugging Face FLUX → Replicate → fal.ai → free zero-key Pollinations FLUX).
-- **Eval Runner & Multi-Model Benchmark Matrix**: Run multi-trial workspace evals, grade side effects, compare models side-by-side, and export HTML benchmark reports.
+- **Atelier Obsidian × Prism Instrument UI**: Warm obsidian matte chassis with brushed champagne-brass focal accents (plus full warm parchment light mode), 3-group sidebar with instant `⌘1`–`⌘9` navigation, magnetic spring-gliding tab underlines, 4-cell live telemetry ledgers with rolling RAM/throughput sparklines, flat borderless runtime rows, proportional cost share bars, full-window file drop veil, and Raycast-grade `⌘K` Command Palette.
+- **Antigravity-Style Background Work Stream & Inline Steps**: Dynamic live focus headers (`Reading file.ts 1m 14s`), borderless `Thought / Ran / Analyzed / Edited +N -M` rows with syntax-colored file badges, clickable filenames opening directly in the Files Editor drawer, and inline step checklists inside the chat transcript.
+- **Native Multimodal Pipeline & Cross-Platform Live Mic**: Automatic HEIC/AVIF/BMP/TIFF transcoding to PNG, Gemini native multimodal passthrough (`inlineData` + Files API), real AI video generation (`generate_video`: Google Veo 2, fal.ai Kling, Replicate MiniMax), 5-tier `transcribe_audio` (OpenAI Whisper, Groq Whisper, Gemini Audio, local `whisper-cpp`, Python Whisper), and cross-platform live microphone input on macOS, Windows, and Linux.
+- **December 2026 Frontier Models & Agent Parity**: Native support for Claude Opus/Sonnet 5.6, GPT-6.2 Sol/Astra, Gemini 4 Neon/Hydrogen & 3.5 Flash, Grok Build 0.1 & 4.7, DeepSeek V4.1 Flash (with prompt cache read metrics and deferred tool schemas), plus SSH ControlMaster sessions, Mobile Remote Control (`/rc`), Multi-Agent Swarm Board (`/swarm`), Credential Proxy, Project Trust fingerprinting, Computer-Use App Consent, MCP multimodal images & server-bundled skills (`/server:skill`), ACP stdio server (`lightcode4 acp`), Creator Plugins, `dev_pulse`, and hardened macOS Seatbelt / Linux `bwrap` sandboxing.
+- **Managed `llama.cpp` Self-Healing Runtime**: Automatic shared-library symlink repair (`.dylib` / `.so`) and binary health checks so local Metal/Vulkan GGUF inference starts cleanly out of the box.
+
+## Core Capabilities
+
+- **Unified Cloud & Local Model Hub**: Connect Anthropic, OpenAI, OpenRouter, Google Gemini, DeepSeek, Groq, xAI, Mistral, Together, Fireworks, or any custom OpenAI-compatible endpoint alongside local GGUF / Ollama / LM Studio / MLX models, with **Green (Native Vision)** and **Purple (Text-only)** indicators and a 1-click **Vision** filter.
+- **8× Parallel Resumable Model Downloader**: Download multiple Hugging Face GGUF models concurrently with 8× HTTP Range streams, byte-exact Pause & Resume surviving restarts, custom internal/external save directories, and a top-bar Orbital Progress Ring + Downloads Drawer.
+- **Universal All-File & Whole-Folder Attachments**: Drag, paste, or pick any file format (`.py`, code, PDFs, Office docs, archives, audio/video, binaries, images) or entire folders directly into chat.
+- **Built-In Cyber Security Workbench**: Fail-closed Scope Gate, 7-Question Triage Gate, workspace defensive review map, 24-class OWASP/CWE taxonomy, git deep-secret scan, SCA/licenses, STRIDE surface mapping, LLM guardrails, Local REA, live `GET/POST /api/security/scan`, and the 23-module Python `lightcode4/` security engine.
+- **Eval Runner & Benchmark Matrix**: Run multi-trial workspace evals, grade side effects, compare models side by side, and export HTML benchmark reports.
+
+<div align="center">
+  <img src="docs/assets/jpg/security.jpg" alt="LightCode⁴ Cyber Security Workbench" width="960" />
+</div>
 
 ---
 
@@ -59,19 +71,22 @@ git clone https://github.com/lightcode4/incredible-harness.git
 cd incredible-harness
 bun install
 
-# Launch the full Mission Control web UI
+# Launch the full web studio UI
 bun run ui
 
 # Interactive terminal chat
 bun run chat
 
-# Run the full test suite (Bun & Node.js 22+)
+# Start ACP JSON-RPC 2.0 server over stdio
+bun run src/cli.ts acp
+
+# Run the full test suite (Bun or Node.js 22+)
 bun run test
 ```
 
 ## Building Installers
 
-Installer builds need **bun** (the engine is compiled with `bun build --compile`); the test suite runs on either bun or Node 22+.
+Installer builds require **Bun** (`bun build --compile`); the test suite runs on either Bun or Node.js 22+.
 
 ```bash
 # macOS: .app + .pkg + .dmg into release/
@@ -80,32 +95,19 @@ bun run scripts/build-installer.ts
 # Windows: portable folder + NSIS installer into release/
 bun run scripts/build-windows.ts
 
-# Just the standalone engine (one self-contained file)
+# Standalone engine binary
 npm run build          # dist/harness
 ```
 
-Every build path first runs `scripts/embed-ui.mjs`, which compiles `src/ui/dashboard.html` into the binary. That is why `dist/harness ui` works from any directory with no resources next to it; on disk still wins when present, so editing the dashboard stays a browser refresh rather than a rebuild. The generated `src/ui/dashboard.embed.ts` is gitignored.
-
-The single binary carries the dashboard but not the optional vendor bundles (xterm, KaTeX, Mermaid, ECharts). Those requests answer 404 there, and the page degrades — terminal panes, math rendering and charts need the `.app`/installer build, which ships them under `Resources/`.
-
-## Updates
-
-Installed builds watch GitHub Releases for this repo (`lightcode4/incredible-harness`).
-
-- The app checks on launch (silently, cached for 6 h) and shows an **Update ready** pill in the sidebar; the About tab has the full state, *Check now*, and *Install update*.
-- `harness version` prints the build version and target. `harness update --check` reports without touching anything; `harness update -y` downloads, verifies the asset's sha256, and installs — `.dmg`/`.pkg`/`.msi`/`.exe` open the system installer, a compiled `harness` binary is swapped in place (previous build kept as `.old`).
-- Prereleases are included when the running build is itself a prerelease, or when **Receive beta updates** is on (`LIGHTCODE_BETA=1` for the CLI).
-- Point it at a fork with `LIGHTCODE_REPO=owner/name`.
-
-Release assets are matched by platform and arch: macOS `.dmg` > `.pkg`, Windows `setup.exe` > `.msi`/`.exe`/`.zip`, Linux `.AppImage` > `.deb` > `.rpm` > `.tar.gz`. A release with no matching asset still links to the release page rather than failing silently.
+Every build path runs `scripts/embed-ui.mjs`, embedding `src/ui/dashboard.html` inside the compiled binary while still preferring an on-disk `dashboard.html` when present.
 
 ## Architecture
 
-- `src/agent/` — Core agent loop, tools, checkpoints, Plan Canvas, BugHunter, swarm coordinator, and cloud/local providers (`downloader.ts`, `openai.ts`, `anthropic.ts`, `local.ts`, `llama-runtime.ts`).
-- `src/ui/` — Embedded HTTP/SSE Mission Control server (`server.ts`, `security-api.ts`) and standalone dashboard (`dashboard.html`).
-- `desktop/` — Standalone Electron desktop shell and cross-platform packaging (`macOS`, `Windows`, `Linux`).
-- `lightcode4/` — 23-module Python async security analysis & scanning framework.
-- `tests/` — Dual-runtime TypeScript test suite (`177+` tests) and Python `pytest` suite.
+- `src/agent/`: Core agent loop, tools, checkpoints, multimodal media pipeline, SSH sessions, Remote Control, Swarm Board, Credential Proxy, CUA Consent, Project Trust, ACP stdio server, Creator Plugins, and cloud/local providers (`downloader.ts`, `openai.ts`, `anthropic.ts`, `gemini.ts`, `llamacpp-runtime.ts`).
+- `src/ui/`: Embedded HTTP/SSE studio server (`server.ts`, `security-api.ts`) and standalone dashboard (`dashboard.html`).
+- `desktop/`: Standalone Electron desktop shell and cross-platform packaging (`macOS`, `Windows`, `Linux`).
+- `lightcode4/`: 23-module Python async security analysis and scanning framework.
+- `tests/`: Dual-runtime TypeScript unit test suite and Python `pytest` suite.
 
 ## License
 

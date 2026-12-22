@@ -289,7 +289,7 @@ export async function mapWithLimit<T, R>(
     while (true) {
       const index = next++;
       if (index >= items.length) return;
-      results[index] = await fn(items[index], index);
+      results[index] = await fn(items[index]!, index);
     }
   });
   await Promise.all(workers);

@@ -24,6 +24,10 @@ export interface ImageAttachment {
   name?: string;
   /** Workspace-relative path where a staged binary/media/folder attachment was saved. */
   savedPath?: string;
+  /** Absolute local path of a staged media file (used for Gemini native audio/video passthrough & Files API). */
+  mediaFilePath?: string;
+  /** Original MIME type before auto-transcoding (e.g. image/heic -> image/png). */
+  originalMimeType?: string;
   /** Original byte length of the attached file or folder. */
   sizeBytes?: number;
   /** Files included when attaching a whole folder. */
@@ -103,6 +107,8 @@ export interface ToolDefinition<TArgs extends object = Record<string, unknown>> 
   readOnly?: boolean;
   /** Hint for permission engine: tools like shell execution require explicit approval by default. */
   dangerous?: boolean;
+  /** Cache-preserving deferred tool loading (DeepSeek V4.1 & Anthropic `defer_loading`). */
+  deferLoading?: boolean;
   timeoutMs?: number;
   execute: (args: TArgs, ctx: ToolContext) => Promise<ToolOutput | string> | ToolOutput | string;
 }
@@ -119,6 +125,8 @@ export interface ProviderToolSpec {
   name: string;
   description: string;
   parameters: JsonSchema;
+  /** When true, emit `defer_loading: true` on supporting providers (Anthropic / DeepSeek) to keep prompt prefixes cache-stable. */
+  deferLoading?: boolean;
 }
 
 export interface ProviderRequest {

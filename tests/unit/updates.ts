@@ -115,16 +115,16 @@ export function register(th: TestHarness): void {
       let calls = 0;
       const fetchImpl = (async () => {
         calls += 1;
-        return releaseJson("v9.9.9", [
-          { name: "LightCode4-9.9.9-arm64.dmg", digest: "sha256:deadbeef" },
-          { name: "LightCode4-Setup-9.9.9.exe" },
+        return releaseJson("v9999.9.9", [
+          { name: "LightCode4-9999.9.9-arm64.dmg", digest: "sha256:deadbeef" },
+          { name: "LightCode4-Setup-9999.9.9.exe" },
         ]);
       }) as unknown as typeof fetch;
 
       const first = await checkForUpdate({ repo: "o/r", cacheFile, fetchImpl, platform: "darwin", arch: "arm64" });
       expect(first.ok).toBe(true);
       expect(first.available).toBe(true);
-      expect(first.latest).toBe("v9.9.9");
+      expect(first.latest).toBe("v9999.9.9");
       expect(first.asset?.name).toContain(".dmg");
       expect(first.cached).toBe(false);
 
