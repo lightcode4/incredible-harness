@@ -44,7 +44,7 @@ export function register(th: TestHarness): void {
       expect(await mgr.removeTarget(saved.id)).toBe(true);
       expect((await mgr.listTargets()).length).toBe(0);
     } finally {
-      await rm(tmp, { recursive: true, force: true });
+      await rm(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
     }
   });
 
@@ -105,7 +105,7 @@ export function register(th: TestHarness): void {
       expect(expanded.matched).toBe(true);
       expect(expanded.expandedPrompt.includes("build realtime chat")).toBe(true);
     } finally {
-      await rm(tmp, { recursive: true, force: true });
+      await rm(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
     }
   });
 
@@ -388,7 +388,7 @@ export function register(th: TestHarness): void {
       await cm.markRecoveredOrDismissed("sess-clean");
       expect((await cm.runStartupRecoveryCheck()).needsRecovery).toBe(false);
     } finally {
-      await rm(tmp, { recursive: true, force: true });
+      await rm(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
     }
   });
 }
