@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
 import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
+import { ensureCloudflaredBinary, findCloudflaredBinary } from "../agent/cloudflared-runtime.ts";
 import { loadLocalModelPaths, saveLocalModelPaths } from "../agent/local-model-paths.ts";
 import {
   APP_RELEASE_ACCENT,
@@ -976,25 +977,6 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   let liveShareError: string | null = null;
   let requestHandlerFactory: ((effectiveBoundHost: string, getEffectivePort: () => number) => (req: IncomingMessage, res: ServerResponse) => Promise<void>) | null = null;
 
-  const findCloudflaredBin = (): string | null => {
-    const candidates = [
-      "/opt/homebrew/bin/cloudflared",
-      "/usr/local/bin/cloudflared",
-      "/usr/bin/cloudflared",
-      "C:\\Program Files (x86)\\cloudflared\\cloudflared.exe",
-      "C:\\Program Files\\cloudflared\\cloudflared.exe",
-    ];
-    for (const c of candidates) {
-      if (existsSync(c)) return c;
-    }
-    const pathEntries = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
-    for (const dir of pathEntries) {
-      const bin = path.join(dir, process.platform === "win32" ? "cloudflared.exe" : "cloudflared");
-      if (existsSync(bin)) return bin;
-    }
-    return null;
-  };
-
   const getActualPort = (): number => {
     const a = server?.address?.();
     return a && typeof a === "object" ? a.port : port;
@@ -1017,7 +999,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       tailscaleUrls,
       detectedLanIps,
       tunnelUrl: liveShareTunnelUrl,
-      hasCloudflared: Boolean(findCloudflaredBin()),
+      hasCloudflared: Boolean(findCloudflaredBinary()),
+      autoInstallSupported: true,
       error: liveShareError,
     };
   };
@@ -1095,12 +1078,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     }
 
     if (opts.tunnel && !liveShareTunnelUrl) {
-      const cfBin = findCloudflaredBin();
-      if (!cfBin) {
-        liveShareError = "cloudflared is not installed. Install with `brew install cloudflared` (macOS) or `winget install Cloudflare.cloudflared` (Windows) for public internet links. LAN sharing is active now.";
+      const ensured = await ensureCloudflaredBinary();
+      if (!ensured.ok || !ensured.binPath) {
+        liveShareError = ensured.error || "Could not set up Cloudflare tunnel binary. LAN sharing is active now.";
       } else {
         try {
-          const proc = spawn(cfBin, ["tunnel", "--url", `http://127.0.0.1:${primaryPort}`, "--no-autoupdate"], {
+          const proc = spawn(ensured.binPath, ["tunnel", "--url", `http://127.0.0.1:${primaryPort}`, "--no-autoupdate"], {
             stdio: ["ignore", "pipe", "pipe"],
           });
           liveShareTunnelProc = proc;
@@ -1109,7 +1092,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             const finish = (u: string | null) => {
               if (!done) { done = true; clearTimeout(timer); resolve(u); }
             };
-            const timer = setTimeout(() => finish(null), 12_000);
+            const timer = setTimeout(() => finish(null), 18_000);
             const scan = (chunk: Buffer) => {
               const txt = chunk.toString("utf8");
               const m = txt.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);

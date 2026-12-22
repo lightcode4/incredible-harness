@@ -8008,7 +8008,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                     <div style="font-size:11.5px;font-weight:600" id="collabLiveStatusText">Private (this device only)</div>
                     <div style="font-size:10.5px;color:var(--text-3)" id="collabLiveStatusSub">Turn on Live Share so teammates can open this synced chat.</div>
                   </div>
-                  <button type="button" class="btn primary" id="collabToggleLiveBtn" style="height:26px;padding:0 9px;font-size:11px;flex-shrink:0">Go Live</button>
+                  <div style="display:flex;gap:5px;flex-shrink:0">
+                    <button type="button" class="btn primary" id="collabToggleLiveBtn" style="height:26px;padding:0 9px;font-size:11px">Go Live</button>
+                    <button type="button" class="btn" id="collabPublicTunnelBtn" style="height:26px;padding:0 9px;font-size:11px" title="Create a public HTTPS link (auto-installs tunnel on first use)">Public Link</button>
+                  </div>
                 </div>
                 <div style="display:flex;gap:6px">
                   <input class="inp mono" id="collabSessionLinkOut" readonly style="flex:1;height:30px;padding:0 9px;font-size:11px" />
@@ -29839,7 +29842,7 @@ function renderLiveShareBar() {
     startTunBtn.style.display = ls.tunnelUrl ? "none" : "inline-flex";
     startTunBtn.title = ls.hasCloudflared
       ? "Start a public HTTPS link via Cloudflare Quick Tunnel"
-      : "Requires cloudflared CLI (brew install cloudflared)";
+      : "Auto-downloads Cloudflare Tunnel on first click (~15 MB) and opens a public HTTPS link";
   }
   if (stopBtn) stopBtn.style.display = (ls.running && !ls.viaPrimary) || ls.tunnelUrl ? "inline-flex" : "none";
   if (rbacTog) rbacTog.checked = Boolean(teamDataCache.teamRbac);
@@ -31038,6 +31041,8 @@ function syncChatCollabPopoverUi() {
   if (linkOut) linkOut.value = sessionUrl;
   if (stTxt) stTxt.textContent = ls.tunnelUrl ? "Live on Internet (Tunnel)" : ls.running ? ("Live on LAN (:" + ls.port + ")") : "Private (this device only)";
   if (stSub) stSub.textContent = ls.running ? "Teammates who open this link sync with this chat live." : "Turn on Live Share so teammates can open this synced chat.";
+  const pubBtn = document.getElementById("collabPublicTunnelBtn");
+  if (pubBtn) pubBtn.style.display = ls.tunnelUrl ? "none" : "inline-flex";
   if (togBtn) {
     togBtn.textContent = ls.running ? "Stop Live" : "Go Live";
     togBtn.classList.toggle("primary", !ls.running);
@@ -31102,6 +31107,15 @@ document.getElementById("collabToggleLiveBtn")?.addEventListener("click", async 
   } else {
     await startTeamLiveShare(false);
     window.showToast && window.showToast("Live Share active on LAN", "ok");
+  }
+});
+document.getElementById("collabPublicTunnelBtn")?.addEventListener("click", async e => {
+  const b = e.currentTarget;
+  b.disabled = true; b.textContent = "Setting up...";
+  await startTeamLiveShare(true);
+  b.disabled = false; b.textContent = "Public Link";
+  if (teamDataCache.liveShare?.tunnelUrl) {
+    window.showToast && window.showToast("Public HTTPS link ready!", "ok");
   }
 });
 document.getElementById("collabCopySessionBtn")?.addEventListener("click", e => {

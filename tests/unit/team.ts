@@ -7,6 +7,7 @@ import type { TeamRole } from "../../src/agent/team.ts";
 import { checkRouteAccess, requiredRoleFor } from "../../src/ui/rbac.ts";
 import { evaluateRequestGuard } from "../../src/ui/request-guard.ts";
 import { etagFor, normalizeEtag, tryThreeWayMerge } from "../../src/ui/conflicts.ts";
+import { managedCloudflaredPath, resolveCloudflaredAsset } from "../../src/agent/cloudflared-runtime.ts";
 
 /** Sealed team state, route-level RBAC and concurrent edit conflicts. */
 export function register(th: TestHarness): void {
@@ -271,6 +272,16 @@ export function register(th: TestHarness): void {
         expect((await store.load()).sharedFiles[0]?.id).toBe(fileRec.id);
         expect((await store.deleteSharedFile(fileRec.id))?.id).toBe(fileRec.id);
       });
+    });
+
+    test("cloudflared auto-installer resolves official release assets for macOS, Windows, and Linux", () => {
+      expect(resolveCloudflaredAsset("darwin", "arm64")?.url).toContain("cloudflared-darwin-arm64.tgz");
+      expect(resolveCloudflaredAsset("darwin", "x64")?.url).toContain("cloudflared-darwin-amd64.tgz");
+      expect(resolveCloudflaredAsset("win32", "x64")?.url).toContain("cloudflared-windows-amd64.exe");
+      expect(resolveCloudflaredAsset("linux", "x64")?.url).toContain("cloudflared-linux-amd64");
+      expect(resolveCloudflaredAsset("linux", "arm64")?.url).toContain("cloudflared-linux-arm64");
+      expect(managedCloudflaredPath("win32", "C:\\Users\\demo").endsWith("cloudflared.exe")).toBe(true);
+      expect(managedCloudflaredPath("darwin", "/Users/demo")).toBe("/Users/demo/.lightcode4/bin/cloudflared");
     });
 
     test("etags normalise and a concurrent append can be merged, a real overlap cannot", () => {
