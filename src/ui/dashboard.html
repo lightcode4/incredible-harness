@@ -3292,36 +3292,75 @@
   }
   .code-block {
     max-width: 100%;
-    margin: 10px 0;
-    border-radius: 10px;
+    margin: 12px 0;
+    border-radius: 12px;
     overflow: hidden;
-    background: color-mix(in srgb, var(--text) 4.5%, var(--bg));
-    border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+    background: color-mix(in srgb, var(--surface) 78%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
     color: var(--text);
   }
   .code-hdr {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 7px 12px 0;
-    border-bottom: none;
+    gap: 8px;
+    padding: 7px 12px;
+    background: color-mix(in srgb, var(--surface-2) 65%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
     font-family: var(--mono);
     font-size: 11px;
     color: var(--text-3);
+    position: sticky;
+    top: 0;
+    z-index: 2;
   }
+  .code-hdr-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+  .code-lang-tag { color: var(--text-2); font-weight: 600; text-transform: lowercase; }
+  .code-line-cnt { font-size: 10px; color: var(--text-3); opacity: 0.85; }
   .code-btn {
     background: transparent;
-    border: none;
+    border: 1px solid transparent;
     color: var(--text-3);
     border-radius: 6px;
     padding: 2px 7px;
     font-size: 11px;
     font-family: var(--sans);
     cursor: pointer;
-    transition: background 0.12s, color 0.12s;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
   }
-  .code-btn:hover { background: var(--hover); color: var(--text); }
-  .code-block pre { margin: 0; padding: 6px 13px 11px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.52; color: var(--text); }
+  .code-btn:hover { background: var(--hover); color: var(--text); border-color: var(--border); }
+  .code-block pre { margin: 0; padding: 10px 14px 12px; overflow-x: auto; max-height: 460px; overflow-y: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.56; color: var(--text); tab-size: 2; }
+  .code-block.show-lines pre { counter-reset: code-ln; padding-left: 10px; }
+  .code-block.show-lines .cln { display: block; padding-left: 34px; position: relative; }
+  .code-block.show-lines .cln::before {
+    counter-increment: code-ln; content: counter(code-ln);
+    position: absolute; left: 0; width: 26px; text-align: right;
+    color: var(--text-3); opacity: 0.55; user-select: none; font-size: 11px;
+  }
+  /* Elevated Atelier Slash / @file Popover matching Cmd+K Palette */
+  .slash-menu {
+    background: color-mix(in srgb, var(--surface) 92%, var(--bg)) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid var(--border-strong) !important;
+    border-radius: 13px !important;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(223, 189, 105, 0.08) !important;
+  }
+  .slash-item.sel, .slash-item:hover {
+    background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  }
+  /* Drawer Drag-Resize Handle & Fullscreen State */
+  .drawer { position: relative; }
+  .drawer-resize-handle {
+    position: absolute; top: 0; left: -3px; bottom: 0; width: 7px;
+    cursor: col-resize; z-index: 30; background: transparent; transition: background 0.14s ease;
+  }
+  .drawer-resize-handle:hover, .drawer-resize-handle.dragging {
+    background: color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  .drawer.is-resizing { transition: none !important; user-select: none; }
+  .drawer.is-fullscreen.open { width: calc(100vw - 280px) !important; max-width: 100vw !important; }
+  body.sb-collapsed .drawer.is-fullscreen.open { width: 100vw !important; }
   .openui-embed {
     max-width: 100%;
     margin: 12px 0;
@@ -5272,6 +5311,147 @@
   .tm-role-pill {
     font-size: 10px; font-family: var(--mono); text-transform: uppercase; letter-spacing: .04em;
     padding: 2px 6px; border-radius: 6px; background: var(--bg-elev); border: 1px solid var(--border); color: var(--text-2);
+  }
+  /* Pillar 2: Git Split-Pane Diff Workbench, Mission & Cyber Ledgers, Cyber Group Pills */
+  .git-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .git-workbench {
+    display: grid; grid-template-columns: 260px 1fr; min-height: 220px; max-height: 460px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; margin-bottom: 14px;
+  }
+  .git-wb-files {
+    border-right: 1px solid var(--border); display: flex; flex-direction: column; min-width: 0; background: var(--bg-elev);
+  }
+  .git-wb-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 12px; border-bottom: 1px solid var(--border);
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3);
+  }
+  .git-wb-files-list { overflow-y: auto; flex: 1; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+  .git-change {
+    cursor: pointer; border-radius: 7px; padding: 5px 8px; transition: background .12s;
+  }
+  .git-change:hover { background: var(--hover); }
+  .git-change.active { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+  .git-wb-diff { display: flex; flex-direction: column; min-width: 0; }
+  .git-wb-diff .diff-box {
+    border: none; border-radius: 0; margin: 0; flex: 1; max-height: 410px !important; background: transparent;
+  }
+  .git-diff-stat { font-family: var(--mono); font-size: 11px; display: inline-flex; gap: 7px; align-items: center; }
+  .git-diff-stat .add { color: var(--green); }
+  .git-diff-stat .del { color: var(--red); }
+  /* Cyber Security 4-Category Group Switcher */
+  .sec-group-bar {
+    display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 3px;
+    margin-bottom: 10px;
+  }
+  .sec-group-bar button {
+    border: none; background: transparent; color: var(--text-3); font-size: 11.5px; font-weight: 500;
+    padding: 5px 11px; border-radius: 7px; cursor: pointer; transition: background .12s, color .12s;
+  }
+  .sec-group-bar button:hover { color: var(--text); }
+  .sec-group-bar button.active {
+    background: color-mix(in srgb, var(--accent) 16%, var(--bg-elev)); color: var(--text); font-weight: 600;
+  }
+  #secTabs button.sec-group-hidden { display: none !important; }
+  /* Shared Atelier Hairline Telemetry Ledger for Mission Control & Cyber Security */
+  .at-ledger-4 {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+    margin: 2px 0 16px; background: color-mix(in srgb, var(--surface) 45%, transparent);
+  }
+  .at-ledger-cell {
+    padding: 13px 16px; display: flex; flex-direction: column; gap: 4px; position: relative;
+  }
+  .at-ledger-cell + .at-ledger-cell { border-left: 1px solid var(--border); }
+  .at-ledger-lbl {
+    font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--text-3); display: inline-flex; align-items: center; gap: 6px;
+  }
+  .at-ledger-lbl svg { width: 12px; height: 12px; opacity: .75; }
+  .at-ledger-val {
+    font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.15;
+  }
+  /* Pillar 3 & 4: Unified Modal Craft, Global Toast Stack, Split-Screen Responsive & Light Mode Polish */
+  .modal-bg {
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+  .modal-bg .modal {
+    border-radius: 16px !important;
+    border: 1px solid var(--border-strong) !important;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(223, 189, 105, 0.06) !important;
+    transition: transform 0.16s cubic-bezier(.22,1,.36,1), opacity 0.16s ease;
+  }
+  .modal-bg:not(.open) .modal { transform: translateY(6px) scale(0.985); opacity: 0; }
+  .modal-bg.open .modal { transform: translateY(0) scale(1); opacity: 1; }
+  .lc-toast-stack {
+    position: fixed; right: 20px; bottom: 78px; z-index: 9500;
+    display: flex; flex-direction: column; gap: 8px; max-width: 360px; pointer-events: none;
+  }
+  .lc-toast {
+    pointer-events: auto; display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px; border-radius: 11px; font-size: 12.5px; line-height: 1.38;
+    background: color-mix(in srgb, var(--surface) 92%, var(--bg));
+    -webkit-backdrop-filter: blur(16px) saturate(135%);
+    backdrop-filter: blur(16px) saturate(135%);
+    border: 1px solid var(--border-strong); color: var(--text);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+    animation: lcToastIn 0.18s cubic-bezier(.22,1,.36,1);
+  }
+  .lc-toast-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--accent); }
+  .lc-toast.ok .lc-toast-dot { background: var(--green); }
+  .lc-toast.warn .lc-toast-dot { background: var(--amber); }
+  .lc-toast.err .lc-toast-dot { background: var(--red); }
+  .lc-toast-close {
+    margin-left: auto; border: none; background: transparent; color: var(--text-3);
+    cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px;
+  }
+  .lc-toast-close:hover { color: var(--text); }
+  @keyframes lcToastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  /* Warm Parchment Light-Mode Precision Overrides */
+  :root[data-theme="light"] .code-block,
+  html[data-theme="light"] .code-block {
+    background: #faf6eb;
+    border-color: rgba(139, 108, 53, 0.22);
+  }
+  :root[data-theme="light"] .code-hdr,
+  html[data-theme="light"] .code-hdr {
+    background: rgba(139, 108, 53, 0.06);
+    border-bottom-color: rgba(139, 108, 53, 0.16);
+  }
+  :root[data-theme="light"] .slash-menu,
+  html[data-theme="light"] .slash-menu,
+  :root[data-theme="light"] .lc-toast,
+  html[data-theme="light"] .lc-toast {
+    background: rgba(250, 246, 235, 0.96) !important;
+    box-shadow: 0 14px 36px rgba(64, 48, 22, 0.14) !important;
+  }
+  :root[data-theme="light"] .modal-bg .modal,
+  html[data-theme="light"] .modal-bg .modal {
+    box-shadow: 0 20px 56px rgba(64, 48, 22, 0.18) !important;
+  }
+  :root[data-theme="light"] .at-ledger-4,
+  html[data-theme="light"] .at-ledger-4,
+  :root[data-theme="light"] .git-workbench,
+  html[data-theme="light"] .git-workbench,
+  :root[data-theme="light"] .tm-share-bar,
+  html[data-theme="light"] .tm-share-bar {
+    background: rgba(255, 252, 244, 0.72);
+    border-color: rgba(139, 108, 53, 0.2);
+  }
+  /* Split-Screen & Narrow Desktop Breakpoints (900px-1120px) */
+  @media (max-width: 1120px) {
+    .git-workbench { grid-template-columns: 1fr; max-height: none; }
+    .git-wb-files { border-right: none; border-bottom: 1px solid var(--border); max-height: 180px; }
+    .git-two-col { grid-template-columns: 1fr; }
+    .at-ledger-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .at-ledger-cell:nth-child(3) { border-left: none; border-top: 1px solid var(--border); }
+    .at-ledger-cell:nth-child(4) { border-top: 1px solid var(--border); }
+    #prismModelsLedger { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    #view-team .page { padding: 18px 20px !important; }
+    .tm-hero { flex-direction: column; align-items: flex-start !important; gap: 10px; }
+    .page-head { flex-direction: column; align-items: flex-start !important; gap: 10px; }
   }
   .team-msg code {
     font-family: var(--mono); font-size: 11.5px; background: var(--surface-2);
@@ -8341,6 +8521,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
           <!-- Right Contextual Drawer: Files | Activity | Artifacts | Terminal | Browser -->
           <aside class="drawer" id="rightDrawer">
+            <div class="drawer-resize-handle" id="drawerResizeHandle" title="Drag to resize panel"></div>
             <div class="drawer-top">
               <div class="seg" style="overflow-x:auto">
                 <button class="active" data-dp="files">Files</button>
@@ -8351,7 +8532,12 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <button data-dp="preview">Browser</button>
                 <button data-dp="target" title="Web Target Audit workbench">Target</button>
               </div>
-              <button class="ic-btn" id="closeDrawerBtn">×</button>
+              <div style="display:inline-flex;align-items:center;gap:2px;flex-shrink:0">
+                <button class="ic-btn" id="expandDrawerBtn" title="Toggle fullscreen panel" aria-label="Toggle fullscreen panel" style="width:26px;height:26px">
+                  <svg class="ic ic-sm" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                </button>
+                <button class="ic-btn" id="closeDrawerBtn" aria-label="Close panel">&times;</button>
+              </div>
             </div>
 
             <!-- Pane 1: Workspace Files — Direct Inline Editor + Live LSP Diagnostics -->
@@ -9487,11 +9673,11 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
           <!-- Sub-pane 1: Async Multi-Agent & Multi-Workspace Manager -->
           <div id="mcPane-manager">
-            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px">
-              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h3l2.5-6 4 12 2.5-6h4"/></svg>Running</div><div id="mcKpiRunning" class="kpi-num" style="color:var(--green)">0</div></div>
-              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 5v14M15 5v14"/></svg>Paused</div><div id="mcKpiPaused" class="kpi-num" style="color:var(--amber)">0</div></div>
-              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9 17.5 20 6.5"/></svg>Completed</div><div id="mcKpiDone" class="kpi-num" style="color:var(--accent)">0</div></div>
-              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2.5h8.5A1.5 1.5 0 0 1 21 10v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z"/></svg>Workspaces</div><div id="mcKpiWorkspaces" class="kpi-num" style="color:var(--text)">1</div></div>
+            <div class="at-ledger-4" id="mcTelemetryLedger">
+              <div class="at-ledger-cell"><div class="at-ledger-lbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h3l2.5-6 4 12 2.5-6h4"/></svg>Running</div><div id="mcKpiRunning" class="at-ledger-val" style="color:var(--green)">0</div></div>
+              <div class="at-ledger-cell"><div class="at-ledger-lbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 5v14M15 5v14"/></svg>Paused</div><div id="mcKpiPaused" class="at-ledger-val" style="color:var(--amber)">0</div></div>
+              <div class="at-ledger-cell"><div class="at-ledger-lbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9 17.5 20 6.5"/></svg>Completed</div><div id="mcKpiDone" class="at-ledger-val" style="color:var(--accent)">0</div></div>
+              <div class="at-ledger-cell"><div class="at-ledger-lbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2.5h8.5A1.5 1.5 0 0 1 21 10v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z"/></svg>Workspaces</div><div id="mcKpiWorkspaces" class="at-ledger-val" style="color:var(--text)">1</div></div>
             </div>
 
             <div class="card mc-form">
@@ -9568,8 +9754,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="sec-lbl">Shared Board</div>
             <div id="swarmFeed" style="display:flex;flex-direction:column;gap:8px"><div id="swarmFeedEmpty"><div class="empty-panel"><span class="ep-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><div class="ep-body"><div class="ep-title">Nothing posted yet</div><div class="ep-hint">The architect opens with a plan, then each wave posts what it learned so the next one starts informed.</div></div></div></div></div>
           </div>
-
-          </div>
         </div></div>
       </section>
 
@@ -9641,14 +9825,30 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <!-- Split-Pane Diff Workbench (Changed Files Rail + Live Unified Diff) -->
+          <div class="git-workbench" id="gitWorkbench">
+            <div class="git-wb-files">
+              <div class="git-wb-head">
+                <span>Changed Files</span>
+                <span class="tm-count-pill" id="gitChangedCount" style="padding:1px 7px;font-size:10px">0</span>
+              </div>
+              <div class="git-wb-files-list" id="gitChanges"></div>
+            </div>
+            <div class="git-wb-diff">
+              <div class="git-wb-head">
+                <span class="mono" id="gitDiffSelectedFile" style="text-transform:none;letter-spacing:0;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">All uncommitted changes</span>
+                <span class="git-diff-stat" id="gitDiffStat"></span>
+              </div>
+              <pre class="diff-box is-empty" id="gitDiff">No diff.</pre>
+            </div>
+          </div>
+
+          <div class="git-two-col">
             <div class="card">
               <div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>AI Commit</strong><button class="btn" id="genCommitBtn">Generate</button></div>
               <div style="display:flex;gap:6px;margin-bottom:8px"><input class="inp mono" id="commitMsg" placeholder="feat: ..." style="flex:1" /><button class="btn primary" id="commitBtn">Commit</button></div>
               <div id="commitStatus" style="font-size:12px;color:var(--text-2);margin-bottom:8px"></div>
-              <div class="sec-sub" style="margin:2px 0 5px">Uncommitted</div>
-              <div class="git-changes" id="gitChanges"></div>
-              <div class="sec-sub" style="margin:4px 0 2px">Recent commits</div>
+              <div class="sec-sub" style="margin:4px 0 4px">Recent commits</div>
               <div class="git-log" id="gitLog"></div>
             </div>
             <div class="card" style="display:flex;flex-direction:column">
@@ -9658,7 +9858,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
           </div>
           <div class="sec-lbl">Branches, Parallel Git Worktrees &amp; Pull Requests</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+          <div class="git-two-col" style="margin-bottom:12px">
             <div class="card">
               <strong style="display:block;margin-bottom:8px">Branches &amp; PR</strong>
               <div style="display:flex;gap:6px;margin-bottom:8px">
@@ -9704,9 +9904,6 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
             <div id="gitReviewList" style="display:flex;flex-direction:column;gap:6px"></div>
           </div>
-
-          <div class="sec-lbl">Diff</div>
-          <pre class="diff-box is-empty" id="gitDiff" style="max-height:64px">No diff.</pre>
         </div></div>
       </section>
 
@@ -9783,32 +9980,42 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
           </div>
 
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
-            <div class="seg seg-scroll" id="secTabs">
-              <button class="active" data-stab="audit" title="Audit &amp; Findings">Findings</button>
-              <button data-stab="deep-secrets">Deep Secrets</button>
-              <button data-stab="sca" title="SCA &amp; Licenses">SCA</button>
-              <button data-stab="surface" title="Surface &amp; STRIDE">STRIDE</button>
-              <button data-stab="security-scan">Security Scan</button>
-              <button data-stab="attack-vectors">Cyber Labs</button>
-              <button data-stab="llm-suite">LLM Guardrails</button>
-              <button data-stab="rea">Local REA</button>
-              <button data-stab="perm-audit" title="Permission Log">Permissions</button>
-              <button data-stab="chat">Workbench Chat</button>
-              <button data-stab="scanners">Scanners</button>
-              <button data-stab="owasp">OWASP</button>
-              <button data-stab="bugbounty">Bug Bounty</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div class="sec-group-bar" id="secGroupTabs" role="tablist" aria-label="Security workbench sections">
+              <button type="button" class="active" data-sgrp="audit">Audit &amp; Code</button>
+              <button type="button" data-sgrp="recon">Recon &amp; Labs</button>
+              <button type="button" data-sgrp="ai">AI &amp; Local REA</button>
+              <button type="button" data-sgrp="gov">Governance</button>
+              <button type="button" data-sgrp="all">All (13)</button>
             </div>
             <span id="secAuditMeta" style="font-family:var(--mono);font-size:11px;color:var(--text-3)">Ready to scan workspace</span>
           </div>
 
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+            <div class="seg seg-scroll" id="secTabs">
+              <button class="active" data-stab="audit" data-sgrp="audit" title="Audit &amp; Findings">Findings</button>
+              <button data-stab="deep-secrets" data-sgrp="audit">Deep Secrets</button>
+              <button data-stab="sca" data-sgrp="audit" title="SCA &amp; Licenses">SCA</button>
+              <button data-stab="owasp" data-sgrp="audit">OWASP</button>
+              <button data-stab="surface" data-sgrp="recon" title="Surface &amp; STRIDE">STRIDE</button>
+              <button data-stab="security-scan" data-sgrp="recon">Security Scan</button>
+              <button data-stab="attack-vectors" data-sgrp="recon">Cyber Labs</button>
+              <button data-stab="scanners" data-sgrp="recon">Scanners</button>
+              <button data-stab="bugbounty" data-sgrp="recon">Bug Bounty</button>
+              <button data-stab="llm-suite" data-sgrp="ai">LLM Guardrails</button>
+              <button data-stab="rea" data-sgrp="ai">Local REA</button>
+              <button data-stab="chat" data-sgrp="ai">Workbench Chat</button>
+              <button data-stab="perm-audit" data-sgrp="gov" title="Permission Log">Permissions</button>
+            </div>
+          </div>
+
           <!-- Sub-pane 1: Static Audit & Finding Lifecycle -->
           <div id="spane-audit">
-            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:10px">
-              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v6c0 4.4 3.1 7.7 7.5 9 4.4-1.3 7.5-4.6 7.5-9V6z"/><path d="M8.8 12.2 11 14.4l4.2-4.2"/></svg>Hygiene Score</div><div class="kpi-num" id="secScore" style="color:var(--accent)">—</div></div>
-              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 4.6 6.8v5.1c0 4.3 3 7.6 7.4 8.9 4.4-1.3 7.4-4.6 7.4-8.9V6.8z"/><path d="M12 8.5v4"/><circle cx="12" cy="15.6" r=".7" fill="currentColor" stroke="none"/></svg>High Severity</div><div class="kpi-num" id="secHigh" style="color:var(--red)">0</div></div>
-              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 4.3 2.9 17.1A1.6 1.6 0 0 0 4.3 19.5h15.4a1.6 1.6 0 0 0 1.4-2.4L13.7 4.3a1.6 1.6 0 0 0-2.8 0z"/><path d="M12 9.5v4"/><circle cx="12" cy="16.6" r=".7" fill="currentColor" stroke="none"/></svg>Medium Severity</div><div class="kpi-num" id="secMed" style="color:var(--amber)">0</div></div>
-              <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".8" fill="currentColor" stroke="none"/></svg>Low Severity</div><div class="kpi-num" id="secLow" style="color:var(--text-2)">0</div></div>
+            <div class="at-ledger-4" id="secTelemetryLedger">
+              <div class="at-ledger-cell"><div class="at-ledger-lbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v6c0 4.4 3.1 7.7 7.5 9 4.4-1.3 7.5-4.6 7.5-9V6z"/><path d="M8.8 12.2 11 14.4l4.2-4.2"/></svg>Hygiene Score</div><div class="at-ledger-val" id="secScore" style="color:var(--accent)">-</div></div>
+              <div class="at-ledger-cell"><div class="at-ledger-lbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 4.6 6.8v5.1c0 4.3 3 7.6 7.4 8.9 4.4-1.3 7.4-4.6 7.4-8.9V6.8z"/><path d="M12 8.5v4"/><circle cx="12" cy="15.6" r=".7" fill="currentColor" stroke="none"/></svg>High Severity</div><div class="at-ledger-val" id="secHigh" style="color:var(--red)">0</div></div>
+              <div class="at-ledger-cell"><div class="at-ledger-lbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 4.3 2.9 17.1A1.6 1.6 0 0 0 4.3 19.5h15.4a1.6 1.6 0 0 0 1.4-2.4L13.7 4.3a1.6 1.6 0 0 0-2.8 0z"/><path d="M12 9.5v4"/><circle cx="12" cy="16.6" r=".7" fill="currentColor" stroke="none"/></svg>Medium Severity</div><div class="at-ledger-val" id="secMed" style="color:var(--amber)">0</div></div>
+              <div class="at-ledger-cell"><div class="at-ledger-lbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".8" fill="currentColor" stroke="none"/></svg>Low Severity</div><div class="at-ledger-val" id="secLow" style="color:var(--text-2)">0</div></div>
             </div>
 
             <!-- Baseline Delta & Posture Over Time Strip -->
@@ -12394,6 +12601,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
     <button type="button" class="inline-link-btn accent" id="factToastViewBtn" style="font-size:11.5px">View ledger</button>
     <button type="button" class="inline-link-btn" id="factToastCloseBtn" style="font-size:13px;padding:0 3px">×</button>
   </div>
+  <!-- Global Atelier Toast Stack -->
+  <div id="lcToastStack" class="lc-toast-stack" role="status" aria-live="polite"></div>
 
   <!-- #4 Parameterized Playbook Replay Modal -->
   <div class="modal-bg" id="playbookRunBg"><div class="modal" style="padding:18px 20px;width:520px;max-width:94vw;display:flex;flex-direction:column;gap:10px">
@@ -13063,12 +13272,61 @@ function openDrawer(pane) {
 function closeDrawer() {
   syncDrawerHost();
   activeDrawerPane = null;
-  document.getElementById("rightDrawer").classList.remove("open", "wide");
+  const d = document.getElementById("rightDrawer");
+  d.classList.remove("open", "wide", "is-fullscreen");
+  d.style.width = "";
   ["openFilesBtn","openActivityBtn","openArtifactBtn","openTerminalBtn","openPreviewBtn","openTargetAuditBtn"].forEach(id =>
     document.getElementById(id)?.classList.remove("active"),
   );
   sizeOverlayDrawer();
 }
+/* Drag-to-resize & Fullscreen toggle for the right contextual / artifact drawer */
+(function initDrawerResizeAndFullscreen() {
+  const drawer = document.getElementById("rightDrawer");
+  const handle = document.getElementById("drawerResizeHandle");
+  const expandBtn = document.getElementById("expandDrawerBtn");
+  const W_KEY = "lightcode4-drawer-width";
+  if (expandBtn && drawer) {
+    expandBtn.onclick = () => {
+      const next = !drawer.classList.contains("is-fullscreen");
+      drawer.classList.toggle("is-fullscreen", next);
+      if (!next) {
+        const saved = Number(localStorage.getItem(W_KEY) || "0");
+        drawer.style.width = saved >= 340 ? saved + "px" : "";
+      }
+      if (typeof sizeOverlayDrawer === "function") sizeOverlayDrawer();
+      if (typeof fitXterm === "function") setTimeout(fitXterm, 140);
+    };
+  }
+  if (handle && drawer) {
+    let dragging = false;
+    handle.addEventListener("mousedown", (e) => {
+      if (!drawer.classList.contains("open")) return;
+      e.preventDefault();
+      dragging = true;
+      drawer.classList.remove("is-fullscreen");
+      drawer.classList.add("is-resizing");
+      handle.classList.add("dragging");
+      document.body.style.cursor = "col-resize";
+    });
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) return;
+      const w = Math.round(Math.min(window.innerWidth * 0.78, Math.max(340, window.innerWidth - e.clientX)));
+      drawer.style.width = w + "px";
+      document.documentElement.style.setProperty("--drawer-w", w + "px");
+    });
+    window.addEventListener("mouseup", () => {
+      if (!dragging) return;
+      dragging = false;
+      drawer.classList.remove("is-resizing");
+      handle.classList.remove("dragging");
+      document.body.style.cursor = "";
+      const curW = Math.round(drawer.getBoundingClientRect().width);
+      if (curW >= 340) localStorage.setItem(W_KEY, String(curW));
+      if (typeof fitXterm === "function") setTimeout(fitXterm, 80);
+    });
+  }
+})();
 function toggleDrawer(pane) {
   const d = document.getElementById("rightDrawer");
   if (d.classList.contains("open") && activeDrawerPane === pane) {
@@ -13113,6 +13371,18 @@ function openLcDialog({ title, message = "", value = null, placeholder = "", okL
 window.lcPrompt = (opts) => openLcDialog({ ...opts, value: opts.value ?? "", okLabel: opts.okLabel || "Create" })
   .then((v) => (v === true ? document.getElementById("lcDialogInput").value : null));
 window.lcConfirm = (opts) => openLcDialog({ ...opts, value: null, okLabel: opts.okLabel || "Confirm" }).then((v) => v === true);
+window.showToast = (message, tone = "info", durationMs = 3400) => {
+  const stack = document.getElementById("lcToastStack");
+  if (!stack || !message) return;
+  const el = document.createElement("div");
+  el.className = "lc-toast " + tone;
+  el.innerHTML = '<span class="lc-toast-dot"></span><span>' + esc(String(message)) + '</span><button type="button" class="lc-toast-close" aria-label="Dismiss">&times;</button>';
+  const close = () => { el.style.opacity = "0"; setTimeout(() => el.remove(), 140); };
+  el.querySelector(".lc-toast-close").onclick = close;
+  stack.appendChild(el);
+  while (stack.children.length > 4) stack.firstElementChild?.remove();
+  if (durationMs > 0) setTimeout(close, durationMs);
+};
 document.getElementById("lcDialogCancel").onclick = () => closeLcDialog(false);
 document.getElementById("lcDialogOk").onclick = () => closeLcDialog(true);
 document.getElementById("lcDialogBg").addEventListener("click", (e) => { if (e.target.id === "lcDialogBg") closeLcDialog(false); });
@@ -13894,7 +14164,7 @@ document.getElementById("sessionSelectAllBtn")?.addEventListener("click", () => 
 document.getElementById("sessionBulkDeleteBtn")?.addEventListener("click", async () => {
   const ids = Array.from(selectedSessionIds);
   if (!ids.length) return;
-  if (!confirm("Delete " + ids.length + " selected session(s)? This cannot be undone.")) return;
+  if (!(await lcConfirm({ title: "Delete Sessions", message: "Delete " + ids.length + " selected session(s)? This cannot be undone.", okLabel: "Delete", danger: true }))) return;
   const r = await fetch("/api/sessions/bulk-delete", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -14333,7 +14603,7 @@ window.togglePinSession = async (id, pinned) => {
 };
 
 window.renameSession = async (id, curTitle) => {
-  const next = prompt("Rename chat:", curTitle || id);
+  const next = await lcPrompt({ title: "Rename Chat", value: curTitle || id, okLabel: "Save" });
   if (!next || !next.trim()) return;
   await fetch("/api/sessions/" + encodeURIComponent(id) + "/meta", {
     method: "POST",
@@ -15104,9 +15374,21 @@ function renderMd(md, opts) {
         continue;
       }
       const live = ["html", "svg", "xml"].includes(langLow);
-      html += '<div class="code-block"><div class="code-hdr"><span>' + esc(c.lang) + '</span><div style="display:flex;gap:5px">' +
-        (live ? '<button class="code-btn" onclick="openCodePreview(this,' + jarg(c.lang) + ')">Artifact</button>' : '') +
-        '<button class="code-btn" onclick="copyPre(this)">Copy</button></div></div><pre>' + esc(c.code) + '</pre></div>';
+      const rawLines = c.code.replace(/\n$/, "").split("\n");
+      const lineCount = rawLines.length;
+      const renderedBody = langLow === "diff"
+        ? formatDiffHtml(c.code)
+        : rawLines.map(ln => '<span class="cln">' + esc(ln) + '</span>').join("\n");
+      html += '<div class="code-block' + (lineCount >= 8 && langLow !== "diff" ? ' show-lines' : '') + '">' +
+        '<div class="code-hdr">' +
+          '<span class="code-hdr-left"><span class="code-lang-tag">' + esc(c.lang) + '</span><span class="code-line-cnt">' + lineCount + (lineCount === 1 ? ' line' : ' lines') + '</span></span>' +
+          '<div style="display:flex;gap:4px">' +
+            (langLow !== "diff" ? '<button type="button" class="code-btn" onclick="this.closest(\'.code-block\').classList.toggle(\'show-lines\')">Lines</button>' : '') +
+            (live ? '<button type="button" class="code-btn" onclick="openCodePreview(this,' + jarg(c.lang) + ')">Preview</button>' : '') +
+            '<button type="button" class="code-btn" onclick="copyPre(this)">Copy</button>' +
+          '</div>' +
+        '</div>' +
+        '<pre>' + renderedBody + '</pre></div>';
       continue;
     }
     if (line.startsWith("### ")) { if (inList) { html += "</ul>"; inList = false; } html += "<h3>" + fmt(line.slice(4)) + "</h3>"; }
@@ -18614,7 +18896,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
   // Capability-aware composer: warn/block image attachments on text-only local models
   const hasImageAttach = (state.attachments || []).some(a => a.kind === "image" || (a.mimeType || "").startsWith("image/"));
   if (activeLocal && !activeLocal.vision && hasImageAttach) {
-    if (!confirm((activeLocal.displayName || activeLocal.id) + " does not support vision/images. Send text only anyway?")) {
+    if (!(await lcConfirm({ title: "Text-Only Model", message: (activeLocal.displayName || activeLocal.id) + " does not support vision/images. Send text only anyway?", okLabel: "Send Text Only" }))) {
       return;
     }
   }
@@ -20976,7 +21258,7 @@ window.chooseModelDownloadFolder = async () => {
     }
     if (res && res.cancelled) return;
   } catch {}
-  const manual = prompt("Enter full folder path where downloaded models should be saved:", getModelDownloadDestDir() || "~/models");
+  const manual = await lcPrompt({ title: "Model Download Folder", message: "Enter the full folder path where downloaded models should be saved:", value: getModelDownloadDestDir() || "~/models", okLabel: "Save Path" });
   if (manual && manual.trim()) {
     try { localStorage.setItem(MODEL_DEST_STORAGE_KEY, manual.trim()); } catch {}
     syncModelDownloadDestUi();
@@ -23297,7 +23579,7 @@ window.saveNewCustomProvider = async () => {
 };
 
 window.deleteCustomProvider = async (id, name) => {
-  if (!confirm('Remove custom provider "' + (name || id) + '"?')) return;
+  if (!(await lcConfirm({ title: "Remove Provider", message: 'Remove custom provider "' + (name || id) + '"?', okLabel: "Remove", danger: true }))) return;
   const r = await fetch("/api/providers/custom/" + encodeURIComponent(id), { method: "DELETE" }).then(x => x.json());
   if (r.ok && r.providers) {
     delete pendingProviderDrafts[id];
@@ -24288,7 +24570,7 @@ window.openLocalModelFolder = async (p) => {
 
 window.importGgufToOllama = async (modelPath, btnEl, statusId) => {
   const suggested = modelPath.split("/").pop().replace(/\.gguf$/i, "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").slice(0, 42);
-  const tagName = prompt("Register this .gguf into Ollama as tag name:", suggested);
+  const tagName = await lcPrompt({ title: "Register GGUF in Ollama", message: "Choose a tag name for this model in Ollama:", value: suggested, okLabel: "Register" });
   if (tagName === null) return;
   const st = document.getElementById(statusId);
   if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Importing…"; }
@@ -24498,7 +24780,7 @@ window.compareLocalVsCloud = (localProv, localModelOrPath) => {
 
 window.deleteLocalModel = async (source, id, filePath, baseUrl) => {
   const targetName = source === "ollama" ? ("Ollama model " + id) : ("file " + (filePath || id));
-  if (!confirm("Permanently remove " + targetName + " from this machine?")) return;
+  if (!(await lcConfirm({ title: "Remove Local Model", message: "Permanently remove " + targetName + " from this machine?", okLabel: "Delete", danger: true }))) return;
   try {
     const r = await fetch("/api/local-models", {
       method: "DELETE",
@@ -25105,7 +25387,7 @@ window.mcAction = async (id, action) => {
 };
 
 window.mcGuide = async id => {
-  const note = prompt("Send live guidance to this agent (applied on next turn):");
+  const note = await lcPrompt({ title: "Send Live Guidance", message: "Guidance will be applied to this agent on its next turn:", placeholder: "e.g. Focus on fixing the failing unit test first", okLabel: "Send" });
   if (!note || !note.trim()) return;
   const r = await fetch("/api/missions/" + encodeURIComponent(id) + "/guidance", {
     method: "POST",
@@ -25366,6 +25648,47 @@ document.getElementById("runCeBtn").onclick = async () => {
   document.getElementById("evalOut").innerHTML = '<div class="card">' + (r.error || ("Custom Evals: " + r.passedCases + "/" + r.totalCases + " passed")) + '</div>';
 };
 
+let gitFullDiffCache = "";
+let gitSelectedDiffFile = "";
+
+function extractFileDiffSection(fullDiff, filePath) {
+  if (!fullDiff || !filePath) return fullDiff || "";
+  const parts = fullDiff.split(/(?=^diff --git )/m);
+  const norm = filePath.replace(/\\/g, "/");
+  const match = parts.find(p => p.includes(" b/" + norm) || p.includes(" a/" + norm));
+  return match || "";
+}
+
+function renderGitDiffView(filePath) {
+  gitSelectedDiffFile = filePath || "";
+  const diffEl = document.getElementById("gitDiff");
+  const titleEl = document.getElementById("gitDiffSelectedFile");
+  const statEl = document.getElementById("gitDiffStat");
+  document.querySelectorAll("#gitChanges .git-change").forEach(el => {
+    el.classList.toggle("active", (el.dataset.gfile || "") === gitSelectedDiffFile);
+  });
+  const text = gitSelectedDiffFile ? extractFileDiffSection(gitFullDiffCache, gitSelectedDiffFile) : gitFullDiffCache;
+  if (titleEl) titleEl.textContent = gitSelectedDiffFile || "All uncommitted changes";
+  if (statEl) {
+    if (text) {
+      let adds = 0, dels = 0;
+      for (const ln of text.split("\n")) {
+        if (ln.startsWith("+") && !ln.startsWith("+++")) adds++;
+        else if (ln.startsWith("-") && !ln.startsWith("---")) dels++;
+      }
+      statEl.innerHTML = '<span class="add">+' + adds + '</span><span class="del">-' + dels + '</span>' +
+        (gitSelectedDiffFile ? '<button type="button" class="btn" style="height:22px;padding:0 7px;font-size:10.5px" onclick="renderGitDiffView(\'\')">All</button>' : '');
+    } else {
+      statEl.innerHTML = gitSelectedDiffFile ? '<button type="button" class="btn" style="height:22px;padding:0 7px;font-size:10.5px" onclick="renderGitDiffView(\'\')">All</button>' : "";
+    }
+  }
+  if (diffEl) {
+    diffEl.innerHTML = text ? formatDiffHtml(text.slice(0, 18000)) : (gitSelectedDiffFile ? "No unstaged diff chunk for " + esc(gitSelectedDiffFile) + " (may be untracked or staged)." : "No diff.");
+    diffEl.classList.toggle("is-empty", !text);
+  }
+}
+window.renderGitDiffView = renderGitDiffView;
+
 async function loadGit() {
   const [d, br, wt] = await Promise.all([
     fetch("/api/git/status").then(r => r.json()),
@@ -25380,17 +25703,17 @@ async function loadGit() {
     ...st.modified.map(f => ["M", f]),
     ...st.untracked.map(f => ["?", f]),
   ];
+  const cntEl = document.getElementById("gitChangedCount");
+  if (cntEl) cntEl.textContent = String(touched.length);
   changesEl.innerHTML = touched.length
     ? touched.map(([k, f]) =>
-        '<div class="git-change"><span class="git-st is-' + (k === "M" ? "mod" : k === "S" ? "staged" : "new") + '">' + k + '</span>' +
+        '<div class="git-change" data-gfile="' + esc(f) + '" onclick="renderGitDiffView(' + jarg(f) + ')"><span class="git-st is-' + (k === "M" ? "mod" : k === "S" ? "staged" : "new") + '">' + k + '</span>' +
         '<span class="git-path" title="' + esc(f) + '">' + esc(f) + '</span></div>').join("")
-    : '<div class="git-clean">Nothing changed in this workspace.</div>';
+    : '<div class="git-clean" style="padding:10px 8px">Working tree clean.</div>';
   document.getElementById("gitLog").innerHTML = (st.recentCommits || []).map(c =>
     '<div class="git-commit"><span class="git-hash">' + esc(c.hash) + '</span><span class="git-subject">' + esc(c.subject) + '</span></div>').join("");
-  const diffEl = document.getElementById("gitDiff");
-  diffEl.innerHTML = d.diff ? formatDiffHtml(d.diff.slice(0, 12000)) : "No diff.";
-  diffEl.classList.toggle("is-empty", !d.diff);
-  diffEl.style.maxHeight = d.diff ? "240px" : "64px";
+  gitFullDiffCache = d.diff || "";
+  renderGitDiffView(touched.some(([, f]) => f === gitSelectedDiffFile) ? gitSelectedDiffFile : "");
 
   const sel = document.getElementById("gitBranchSelect");
   if (sel) {
@@ -27507,9 +27830,33 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 setTimeout(markScrollingSegs, 400);
 
+function applySecGroupFilter(groupKey, autoSelect = false) {
+  document.querySelectorAll("#secGroupTabs button").forEach(b =>
+    b.classList.toggle("active", b.dataset.sgrp === groupKey),
+  );
+  const allBtns = Array.from(document.querySelectorAll("#secTabs button"));
+  allBtns.forEach(b => {
+    const show = groupKey === "all" || b.dataset.sgrp === groupKey;
+    b.classList.toggle("sec-group-hidden", !show);
+  });
+  const activeBtn = document.querySelector("#secTabs button.active");
+  if (autoSelect && (!activeBtn || activeBtn.classList.contains("sec-group-hidden"))) {
+    const firstVis = allBtns.find(b => !b.classList.contains("sec-group-hidden"));
+    if (firstVis) firstVis.click();
+  }
+  if (typeof window.refreshTabGliders === "function") window.refreshTabGliders();
+}
+document.querySelectorAll("#secGroupTabs button").forEach(gbtn => {
+  gbtn.onclick = () => applySecGroupFilter(gbtn.dataset.sgrp || "all", true);
+});
+applySecGroupFilter("audit", false);
+
 document.querySelectorAll("#secTabs button").forEach(btn => {
   btn.onclick = () => {
     const t = btn.dataset.stab;
+    if (btn.classList.contains("sec-group-hidden")) {
+      applySecGroupFilter(btn.dataset.sgrp || "all", false);
+    }
     document.querySelectorAll("#secTabs button").forEach(b => b.classList.toggle("active", b === btn));
     for (const pid of SEC_PANE_IDS) {
       const el = document.getElementById("spane-" + pid);
@@ -28198,7 +28545,7 @@ window.toggleOffensiveMode = async () => {
   const btn = document.getElementById("offensiveModeBtn");
   if (!btn) return;
   const turningOn = btn.dataset.on !== "1";
-  if (turningOn && !confirm("Enable OFFENSIVE MODE?\n\nThis permits active/offensive operations (wireless deauth & evil-twin, exploit execution, password cracking, arbitrary environment exec).\n\nOnly enable this if you have explicit WRITTEN authorization for the target. The change is logged to the security audit trail.")) return;
+  if (turningOn && !(await lcConfirm({ title: "Enable Offensive Mode?", message: "This permits active/offensive operations (wireless deauth & evil-twin, exploit execution, password cracking, arbitrary environment exec). Only enable with explicit written authorization. Logged to audit trail.", okLabel: "Enable Offensive Mode", danger: true }))) return;
   try {
     const r = await fetch("/api/security/offensive-mode", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -29837,7 +30184,7 @@ window.quickCreatePresetTeam = async name => {
 };
 window.quickCreateTeamProject = async teamId => {
   const team = (teamDataCache.teams || []).find(t => t.id === teamId);
-  const name = window.prompt("New shared project name" + (team ? " for " + team.name : "") + ":");
+  const name = await lcPrompt({ title: "New Shared Project", message: team ? ("Assign directly to team " + team.name + ":") : "Create a shared workspace project:", placeholder: "e.g. Payments API", okLabel: "Create Project" });
   if (!name || !name.trim()) return;
   const r = await teamApi("/api/projects", {
     method: "POST",
@@ -31513,7 +31860,7 @@ window.toggleMemoryFactStar = async (id, starred) => {
   window.loadMemoryLedger();
 };
 window.editMemoryFact = async (id, current) => {
-  const next = prompt("Edit memory fact:", current || "");
+  const next = await lcPrompt({ title: "Edit Memory Fact", value: current || "", okLabel: "Save" });
   if (!next || !next.trim() || next.trim() === current) return;
   await fetch("/api/memory-ledger/" + encodeURIComponent(id), {
     method: "PATCH",
@@ -31671,7 +32018,7 @@ window.toggleJournalDiffMode = (uid, btn) => {
   if (btn) btn.textContent = showSbs ? "Unified" : "Side-by-Side";
 };
 window.tagJournalEntry = async (id, cur) => {
-  const tag = prompt('Tag this turn (e.g. "before", "after", "working-auth"):', cur || "before");
+  const tag = await lcPrompt({ title: "Tag Turn", message: 'Label this checkpoint (e.g. "before", "after", "working-auth"):', value: cur || "before", okLabel: "Save Tag" });
   if (tag === null) return;
   await fetch("/api/change-journal/" + encodeURIComponent(id) + "/tag", {
     method: "POST",
@@ -31753,7 +32100,7 @@ document.getElementById("auditRefreshBtn")?.addEventListener("click", loadAuditT
 /* 4. Saved Playbooks (Reusable Parameterized Workflows) */
 let activeRunPlaybook = null;
 window.saveSessionAsPlaybook = async (sessionId, defaultTitle) => {
-  const name = prompt("Save this chat as a reusable Playbook:", (defaultTitle || "Workflow").slice(0, 48));
+  const name = await lcPrompt({ title: "Save as Playbook", message: "Name this reusable workflow playbook:", value: (defaultTitle || "Workflow").slice(0, 48), okLabel: "Save" });
   if (!name || !name.trim()) return;
   const r = await fetch("/api/playbooks/from-session", {
     method: "POST",
@@ -31815,9 +32162,9 @@ async function loadAndRenderPlaybooks() {
   window._playbooksCache = list;
 }
 window.createBlankPlaybook = async () => {
-  const name = prompt("Playbook name:", "PR Release Checklist");
+  const name = await lcPrompt({ title: "New Playbook", message: "Playbook name:", value: "PR Release Checklist", okLabel: "Next" });
   if (!name?.trim()) return;
-  const tpl = prompt("Prompt template (use {{var}} for parameters):", "Review {{branch}} for regressions, run tests, and draft release notes for {{version}}.");
+  const tpl = await lcPrompt({ title: "Playbook Template", message: "Prompt template (use {{var}} for parameters):", value: "Review {{branch}} for regressions, run tests, and draft release notes for {{version}}.", okLabel: "Create" });
   if (!tpl?.trim()) return;
   await fetch("/api/playbooks", {
     method: "POST",
@@ -32304,9 +32651,9 @@ async function renderPowerHubTab(tabName) {
           : '<div style="font-size:12px;color:var(--text-3)">No ADRs logged yet. Phrases like "we chose X over Y" auto-extract to <code>.harness/ADR.md</code>.</div>') +
       '</div>';
     document.getElementById("phAddAdrBtn").onclick = async () => {
-      const title = prompt("ADR Title (e.g. Use PostgreSQL over MongoDB):");
+      const title = await lcPrompt({ title: "New Architecture Decision", message: "ADR Title (e.g. Use PostgreSQL over MongoDB):", placeholder: "ADR title", okLabel: "Next" });
       if (!title?.trim()) return;
-      const decision = prompt("Decision & rationale:", title.trim());
+      const decision = await lcPrompt({ title: "Decision & Rationale", value: title.trim(), okLabel: "Save ADR" });
       if (!decision?.trim()) return;
       await fetch("/api/adrs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, decision, sessionId: state.activeTabId, projectId: state.activeProjectId || undefined }) });
       renderPowerHubTab("adrs");
@@ -32412,19 +32759,19 @@ async function renderPowerHubTab(tabName) {
       renderPowerHubTab("budgets");
     };
     document.getElementById("phAddTrgBtn").onclick = async () => {
-      const name = prompt("Trigger name:", "Test on TypeScript save");
+      const name = await lcPrompt({ title: "New Event Trigger", message: "Trigger name:", value: "Test on TypeScript save", okLabel: "Next" });
       if (!name?.trim()) return;
-      const kind = prompt("Kind (file_change, git_commit, message):", "file_change") || "file_change";
-      const pattern = prompt("Pattern (e.g. .ts or main):", ".ts") || "*";
-      const promptTxt = prompt("Agent prompt on trigger:", "Run tests and report regressions.");
+      const kind = (await lcPrompt({ title: "Trigger Kind", message: "Kind (file_change, git_commit, message):", value: "file_change", okLabel: "Next" })) || "file_change";
+      const pattern = (await lcPrompt({ title: "Match Pattern", message: "Pattern (e.g. .ts or main):", value: ".ts", okLabel: "Next" })) || "*";
+      const promptTxt = await lcPrompt({ title: "Agent Prompt", message: "Agent prompt to run on trigger:", value: "Run tests and report regressions.", okLabel: "Create" });
       if (!promptTxt?.trim()) return;
       await fetch("/api/triggers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, kind, pattern, prompt: promptTxt }) });
       renderPowerHubTab("budgets");
     };
     document.getElementById("phAddMacBtn").onclick = async () => {
-      const name = prompt("Macro name:", "Build & Test");
+      const name = await lcPrompt({ title: "New Command Macro", message: "Macro name:", value: "Build & Test", okLabel: "Next" });
       if (!name?.trim()) return;
-      const cmd = prompt("Shell command(s) (semicolon or newline separated):", "git status -s");
+      const cmd = await lcPrompt({ title: "Macro Commands", message: "Shell command(s) (semicolon or newline separated):", value: "git status -s", okLabel: "Save Macro" });
       if (!cmd?.trim()) return;
       const steps = cmd.split(/\n|;/).map(s => s.trim()).filter(Boolean).map(c => ({ kind: "shell", command: c, label: c }));
       await fetch("/api/macros", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, steps }) });
@@ -32477,7 +32824,7 @@ async function renderPowerHubTab(tabName) {
       }
     };
     document.getElementById("phScaffoldExtBtn").onclick = async () => {
-      const name = prompt("Extension panel name:", "Release Radar");
+      const name = await lcPrompt({ title: "Scaffold Extension Panel", message: "Extension panel name:", value: "Release Radar", okLabel: "Scaffold" });
       if (!name?.trim()) return;
       await fetch("/api/extensions/scaffold", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
       renderPowerHubTab("platform");
@@ -33022,7 +33369,7 @@ window.labOpsJournal = async () => {
   } catch (e) { window.labOpsShow("Journal read failed: " + e.message, true); }
 };
 window.labOpsKill = async () => {
-  if (!confirm("Kill switch: tear down the lab stack and terminate sliver/appium/ollama/emulator/n8n processes.\n\nThis is destructive to running lab processes. Continue?")) return;
+  if (!(await lcConfirm({ title: "Engage Lab Kill Switch?", message: "Tear down the lab stack and terminate sliver/appium/ollama/emulator/n8n processes. This is destructive to running lab processes.", okLabel: "Kill Lab Stack", danger: true }))) return;
   window.labOpsShow("Engaging kill switch…");
   try {
     const d = await window.labOpsCall("/api/cyber/lab/kill", {});
@@ -33104,7 +33451,7 @@ window.wirelessEvilTwin = async () => {
 };
 
 window.wirelessKill = async () => {
-  if (!confirm("Kill all wireless attack processes (hostapd, dnsmasq, aireplay-ng) and restore monitor interfaces?")) return;
+  if (!(await lcConfirm({ title: "Kill Wireless Processes?", message: "Terminate all wireless attack processes (hostapd, dnsmasq, aireplay-ng) and restore monitor interfaces?", okLabel: "Kill & Restore", danger: true }))) return;
   wirelessShow("Killing wireless processes…");
   try {
     const d = await (await fetch("/api/cyber/wireless/kill", { method: "POST" })).json();
@@ -33215,9 +33562,9 @@ window.envHashcrack = async () => {
 };
 
 window.envExec = async () => {
-  const id = prompt("Environment id (e.g. local, gpu-box):", "local");
+  const id = await lcPrompt({ title: "Run in Environment", message: "Environment id (e.g. local, gpu-box):", value: "local", okLabel: "Next" });
   if (!id) return;
-  const cmd = prompt("Command to run:", "uname -a");
+  const cmd = await lcPrompt({ title: "Command to Run", message: "Shell command to execute on " + id + ":", value: "uname -a", okLabel: "Run" });
   if (!cmd) return;
   envShow("Executing on " + id + "…");
   try {
