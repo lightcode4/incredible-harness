@@ -8,6 +8,7 @@ import path from "node:path";
 import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
 import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
 import { ensureCloudflaredBinary, findCloudflaredBinary } from "../agent/cloudflared-runtime.ts";
+import { gitDiscardFile, gitStageFile, gitTeamSync, gitUnstageFile } from "../agent/git.ts";
 import { loadLocalModelPaths, saveLocalModelPaths } from "../agent/local-model-paths.ts";
 import {
   APP_RELEASE_ACCENT,
@@ -2915,6 +2916,32 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/team/live-share/stop") {
         await stopLiveShare();
         sendJson(res, 200, { ok: true, ...getLiveShareStatus() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/team/git-sync") {
+        const body = await readJsonBody<{ pull?: boolean; push?: boolean }>(req).catch(() => ({} as { pull?: boolean; push?: boolean }));
+        const actorHeader = Array.isArray(req.headers["x-lightcode-member"])
+          ? req.headers["x-lightcode-member"][0]
+          : req.headers["x-lightcode-member"];
+        let actorName: string | undefined;
+        if (actorHeader) {
+          const st = await teamStore.load().catch(() => null);
+          actorName = st?.members.find((m) => m.id === actorHeader)?.name;
+        }
+        const result = await gitTeamSync(workspaceDir, {
+          actorName,
+          pull: body.pull,
+          push: body.push,
+        });
+        pushActivity({
+          kind: "git",
+          title: result.ok ? "Team Git Sync complete" : "Team Git Sync failed",
+          detail: result.summary.slice(0, 140),
+          status: result.ok ? "ok" : "error",
+        });
+        if (result.ok) broadcastTeam({ type: "team_updated" });
+        sendJson(res, result.ok ? 200 : 400, result);
         return;
       }
 
@@ -9902,6 +9929,45 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "POST" && url.pathname === "/api/git/stage") {
+        const body = await readJsonBody<{ path?: string; all?: boolean }>(req);
+        const out = await gitStageFile(workspaceDir, body.path, Boolean(body.all));
+        pushActivity({
+          kind: "git",
+          title: out.ok ? (body.all ? "Staged all files" : `Staged ${body.path}`) : "Git stage failed",
+          detail: out.output.slice(0, 140),
+          status: out.ok ? "ok" : "error",
+        });
+        sendJson(res, out.ok ? 200 : 400, out);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/git/unstage") {
+        const body = await readJsonBody<{ path?: string; all?: boolean }>(req);
+        const out = await gitUnstageFile(workspaceDir, body.path, Boolean(body.all));
+        pushActivity({
+          kind: "git",
+          title: out.ok ? (body.all ? "Unstaged all files" : `Unstaged ${body.path}`) : "Git unstage failed",
+          detail: out.output.slice(0, 140),
+          status: out.ok ? "ok" : "error",
+        });
+        sendJson(res, out.ok ? 200 : 400, out);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/git/discard") {
+        const body = await readJsonBody<{ path?: string; untracked?: boolean }>(req);
+        const out = await gitDiscardFile(workspaceDir, body.path ?? "", Boolean(body.untracked));
+        pushActivity({
+          kind: "git",
+          title: out.ok ? `Discarded ${body.path}` : "Git discard failed",
+          detail: out.output.slice(0, 140),
+          status: out.ok ? "ok" : "error",
+        });
+        sendJson(res, out.ok ? 200 : 400, out);
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/git/branches") {
         sendJson(res, 200, await gitListBranches(workspaceDir));
         return;
@@ -11492,6 +11558,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               }
             };
 
+            let teamDeltaBuf = "";
+            let teamDeltaTimer: ReturnType<typeof setTimeout> | null = null;
+            const flushTeamDelta = (): void => {
+              if (teamDeltaTimer) {
+                clearTimeout(teamDeltaTimer);
+                teamDeltaTimer = null;
+              }
+              if (!teamDeltaBuf) return;
+              const chunk = teamDeltaBuf;
+              teamDeltaBuf = "";
+              broadcastTeam({ type: "session_stream_delta", sessionId, text: chunk });
+            };
+
             try {
               for await (const ev of turnHarness.stream(preprocessed.finalPrompt, {
                 signal: controller.signal,
@@ -11501,6 +11580,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   if (firstDeltaAt === undefined) firstDeltaAt = Date.now();
                   emittedText = true;
                   onFirstText?.();
+                  teamDeltaBuf += ev.text;
+                  if (!teamDeltaTimer) {
+                    teamDeltaTimer = setTimeout(flushTeamDelta, 90);
+                  }
                 }
                 if (ev.type === "checkpoint_created") {
                   turnCheckpointIdForJournal = ev.checkpointId;
@@ -11756,10 +11839,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 }
               }
             } catch (streamErr) {
+              flushTeamDelta();
               const msg = streamErr instanceof Error ? streamErr.message : String(streamErr);
               const recovered = await tryCloudFallback(msg);
               if (!recovered) throw streamErr;
               return;
+            } finally {
+              flushTeamDelta();
             }
 
             if (streamErrForFallback) {
@@ -11769,6 +11855,23 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               }
             }
           };
+
+          const streamActorHeader = Array.isArray(req.headers["x-lightcode-member"])
+            ? req.headers["x-lightcode-member"][0]
+            : req.headers["x-lightcode-member"];
+          let streamActorName: string | undefined;
+          if (streamActorHeader) {
+            const st = await teamStore.load().catch(() => null);
+            streamActorName = st?.members.find((m) => m.id === streamActorHeader)?.name;
+          }
+          broadcastTeam({
+            type: "session_stream_start",
+            sessionId,
+            prompt: body.prompt,
+            authorMemberId: streamActorHeader || undefined,
+            authorName: streamActorName,
+            startedAt: Date.now(),
+          });
 
           await runTurnStream(harness, provider, true);
         } catch (err) {

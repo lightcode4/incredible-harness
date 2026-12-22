@@ -5384,9 +5384,27 @@
   .git-wb-files-list { overflow-y: auto; flex: 1; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
   .git-change {
     cursor: pointer; border-radius: 7px; padding: 5px 8px; transition: background .12s;
+    display: flex; align-items: center; gap: 6px;
   }
   .git-change:hover { background: var(--hover); }
   .git-change.active { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+  .git-change-acts {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0;
+    opacity: 0; transition: opacity .12s;
+  }
+  .git-change:hover .git-change-acts,
+  .git-change.active .git-change-acts,
+  .git-change:focus-within .git-change-acts { opacity: 1; }
+  .git-act-btn {
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
+    border-radius: 5px; font-size: 10px; font-weight: 500; line-height: 1; padding: 3px 6px;
+    cursor: pointer; transition: background .12s, color .12s, border-color .12s;
+  }
+  .git-act-btn:hover { background: var(--bg-elev); color: var(--text); border-color: var(--border-strong); }
+  .git-act-btn.stage:hover { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--border)); }
+  .git-act-btn.discard:hover { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--border)); }
+  .git-wb-head-acts { display: inline-flex; align-items: center; gap: 4px; }
+  .git-wb-head-acts .git-act-btn { text-transform: none; letter-spacing: 0; }
   .git-wb-diff { display: flex; flex-direction: column; min-width: 0; }
   .git-wb-diff .diff-box {
     border: none; border-radius: 0; margin: 0; flex: 1; max-height: 410px !important; background: transparent;
@@ -8020,6 +8038,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
                   <button type="button" class="btn" id="collabPostFeedBtn" style="flex:1;height:30px;font-size:11.5px">Post Handoff to Feed</button>
                   <button type="button" class="btn" id="collabSaveNoteFromChatBtn" style="flex:1;height:30px;font-size:11.5px">Save Reply as Note</button>
+                  <button type="button" class="btn" id="collabGitSyncBtn" style="width:100%;height:28px;font-size:11px" title="Commit, pull, and push encrypted team state via Git for offline sync">Git Team Sync (Offline)</button>
                 </div>
               </div>
               <div class="collab-pop-body" id="collabPane-github" style="display:none">
@@ -9535,6 +9554,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <button class="btn" id="tmCopyLiveUrlBtn" type="button" style="display:none;height:28px;padding:0 10px;font-size:11.5px">Copy URL</button>
               <button class="btn primary" id="tmStartLanBtn" type="button" style="height:28px;padding:0 11px;font-size:11.5px">Start Live Share (LAN)</button>
               <button class="btn" id="tmStartTunnelBtn" type="button" style="height:28px;padding:0 10px;font-size:11.5px" title="Create a public HTTPS URL via Cloudflare Quick Tunnel">Public Link</button>
+              <button class="btn" id="tmGitSyncBtn" type="button" style="height:28px;padding:0 10px;font-size:11.5px" title="Commit, pull, and push encrypted team state (.harness/team.json) via Git while keeping team.key excluded">Git Sync</button>
               <button class="btn danger" id="tmStopShareBtn" type="button" style="display:none;height:28px;padding:0 10px;font-size:11.5px">Stop Sharing</button>
               <label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-2);cursor:pointer;padding:0 6px" title="When enabled, all workspace API requests must present a valid team member identity and role">
                 <input type="checkbox" id="tmRbacToggle" style="accent-color:var(--accent)" />
@@ -10014,8 +10034,11 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <div class="git-workbench" id="gitWorkbench">
             <div class="git-wb-files">
               <div class="git-wb-head">
-                <span>Changed Files</span>
-                <span class="tm-count-pill" id="gitChangedCount" style="padding:1px 7px;font-size:10px">0</span>
+                <span style="display:inline-flex;align-items:center;gap:6px">Changed Files <span class="tm-count-pill" id="gitChangedCount" style="padding:1px 7px;font-size:10px">0</span></span>
+                <span class="git-wb-head-acts">
+                  <button type="button" class="git-act-btn stage" id="gitStageAllBtn" title="Stage all changes">Stage All</button>
+                  <button type="button" class="git-act-btn" id="gitUnstageAllBtn" title="Unstage all staged changes">Unstage All</button>
+                </span>
               </div>
               <div class="git-wb-files-list" id="gitChanges"></div>
             </div>
@@ -17386,6 +17409,7 @@ function renderActiveThread() {
         // A re-render while this turn is still streaming hands the element to the
         // live run (see ensureTurnEl) instead of letting it append a duplicate.
         if (tab.streaming && idx === tab.messages.length - 1) d.dataset.live = "1";
+        if (m._remoteStreaming && idx === tab.messages.length - 1) d.dataset.remoteLive = "1";
         const p = document.createElement("div"); p.className = "prose"; p.innerHTML = renderMd(m.content, { thinkSeconds: m.thinkSeconds });
         d.appendChild(p);
         if (Array.isArray(m.media) && m.media.length > 0) {
@@ -19283,9 +19307,10 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
   scrollChatToLatest(true);
 
   try {
+    const _chatMemberHdr = localStorage.getItem("lightcode4-member-id") || "";
     const res = await fetch("/api/chat", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: Object.assign({ "Content-Type": "application/json" }, _chatMemberHdr ? { "X-LightCode-Member": _chatMemberHdr } : {}),
       signal: streamCtrl.signal,
       body: JSON.stringify({
         prompt,
@@ -25891,9 +25916,17 @@ async function loadGit() {
   const cntEl = document.getElementById("gitChangedCount");
   if (cntEl) cntEl.textContent = String(touched.length);
   changesEl.innerHTML = touched.length
-    ? touched.map(([k, f]) =>
-        '<div class="git-change" data-gfile="' + esc(f) + '" onclick="renderGitDiffView(' + jarg(f) + ')"><span class="git-st is-' + (k === "M" ? "mod" : k === "S" ? "staged" : "new") + '">' + k + '</span>' +
-        '<span class="git-path" title="' + esc(f) + '">' + esc(f) + '</span></div>').join("")
+    ? touched.map(([k, f]) => {
+        const isStaged = k === "S";
+        const isUntracked = k === "?";
+        const acts = isStaged
+          ? '<button type="button" class="git-act-btn" title="Unstage file" onclick="event.stopPropagation();gitUnstagePath(' + jarg(f) + ')">Unstage</button>'
+          : '<button type="button" class="git-act-btn stage" title="Stage file" onclick="event.stopPropagation();gitStagePath(' + jarg(f) + ')">Stage</button>' +
+            '<button type="button" class="git-act-btn discard" title="' + (isUntracked ? 'Delete untracked file' : 'Discard uncommitted changes') + '" onclick="event.stopPropagation();gitDiscardPath(' + jarg(f) + ',' + (isUntracked ? 'true' : 'false') + ')">Discard</button>';
+        return '<div class="git-change" data-gfile="' + esc(f) + '" onclick="renderGitDiffView(' + jarg(f) + ')"><span class="git-st is-' + (k === "M" ? "mod" : k === "S" ? "staged" : "new") + '">' + k + '</span>' +
+          '<span class="git-path" title="' + esc(f) + '">' + esc(f) + '</span>' +
+          '<span class="git-change-acts">' + acts + '</span></div>';
+      }).join("")
     : '<div class="git-clean" style="padding:10px 8px">Working tree clean.</div>';
   document.getElementById("gitLog").innerHTML = (st.recentCommits || []).map(c =>
     '<div class="git-commit"><span class="git-hash">' + esc(c.hash) + '</span><span class="git-subject">' + esc(c.subject) + '</span></div>').join("");
@@ -25958,6 +25991,42 @@ document.getElementById("pollPrWatchBtn").onclick = async () => {
   finally { btn.disabled = false; btn.textContent = "Check Activity"; }
 };
 document.getElementById("refreshGitBtn").onclick = loadGit;
+window.gitStagePath = async (filePath, all = false) => {
+  const r = await fetch("/api/git/stage", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(all ? { all: true } : { path: filePath }),
+  }).then(x => x.json()).catch(() => ({ ok: false, output: "Request failed" }));
+  window.showToast && window.showToast(r.ok ? (all ? "Staged all changes" : "Staged " + filePath) : (r.output || "Stage failed"), r.ok ? "ok" : "err");
+  await loadGit();
+};
+window.gitUnstagePath = async (filePath, all = false) => {
+  const r = await fetch("/api/git/unstage", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(all ? { all: true } : { path: filePath }),
+  }).then(x => x.json()).catch(() => ({ ok: false, output: "Request failed" }));
+  window.showToast && window.showToast(r.ok ? (all ? "Unstaged all changes" : "Unstaged " + filePath) : (r.output || "Unstage failed"), r.ok ? "ok" : "err");
+  await loadGit();
+};
+window.gitDiscardPath = async (filePath, untracked = false) => {
+  const ok = await window.lcConfirm({
+    title: untracked ? "Delete untracked file?" : "Discard changes?",
+    message: (untracked ? "Permanently delete untracked file " : "Revert all unstaged edits in ") + filePath + "? This cannot be undone.",
+    confirmText: untracked ? "Delete File" : "Discard Changes",
+    danger: true,
+  });
+  if (!ok) return;
+  const r = await fetch("/api/git/discard", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: filePath, untracked }),
+  }).then(x => x.json()).catch(() => ({ ok: false, output: "Request failed" }));
+  window.showToast && window.showToast(r.ok ? ("Discarded " + filePath) : (r.output || "Discard failed"), r.ok ? "ok" : "err");
+  await loadGit();
+};
+document.getElementById("gitStageAllBtn")?.addEventListener("click", () => window.gitStagePath("", true));
+document.getElementById("gitUnstageAllBtn")?.addEventListener("click", () => window.gitUnstagePath("", true));
 document.getElementById("reviewChangesBtn").onclick = async () => {
   const btn = document.getElementById("reviewChangesBtn");
   btn.disabled = true; btn.textContent = "Reviewing…";
@@ -30299,15 +30368,54 @@ function connectTeamEvents() {
         } else if (ev.type === "team_updated" || ev.type === "member_joined") {
           loadTeam();
           if (typeof loadProjects === "function") loadProjects();
+        } else if (ev.type === "session_stream_start" && ev.sessionId) {
+          const curTab = typeof activeTab === "function" ? activeTab() : null;
+          if (curTab && curTab.id === ev.sessionId && !curTab.streaming) {
+            curTab._remoteStreaming = true;
+            curTab.messages = Array.isArray(curTab.messages) ? curTab.messages : [];
+            const last = curTab.messages[curTab.messages.length - 1];
+            if (ev.prompt && !(last && last.role === "user" && last.content === ev.prompt)) {
+              curTab.messages.push({ role: "user", content: ev.prompt, ts: ev.startedAt || Date.now() });
+            }
+            curTab.messages.push({ role: "assistant", content: "", _remoteStreaming: true, ts: ev.startedAt || Date.now() });
+            if (typeof renderActiveThread === "function") renderActiveThread();
+            if (typeof scrollChatToLatest === "function") scrollChatToLatest(true);
+            window.showWorkingBar && window.showWorkingBar("working", (ev.authorName ? ev.authorName + " · " : "") + "Streaming live...");
+          }
+        } else if (ev.type === "session_stream_delta" && ev.sessionId && ev.text) {
+          const curTab = typeof activeTab === "function" ? activeTab() : null;
+          if (curTab && curTab.id === ev.sessionId && !curTab.streaming) {
+            curTab._remoteStreaming = true;
+            curTab.messages = Array.isArray(curTab.messages) ? curTab.messages : [];
+            let last = curTab.messages[curTab.messages.length - 1];
+            if (!last || last.role !== "assistant" || !last._remoteStreaming) {
+              last = { role: "assistant", content: "", _remoteStreaming: true, ts: Date.now() };
+              curTab.messages.push(last);
+              if (typeof renderActiveThread === "function") renderActiveThread();
+            }
+            last.content += ev.text;
+            const liveProse = document.querySelector('#chatInner .turn.agent[data-remote-live="1"] .prose');
+            if (liveProse && typeof renderMd === "function") {
+              liveProse.innerHTML = renderMd(last.content);
+            } else if (typeof renderActiveThread === "function") {
+              renderActiveThread();
+            }
+            if (typeof scrollChatToLatest === "function") scrollChatToLatest(false);
+          }
         } else if (ev.type === "session_synced" && ev.sessionId) {
           if (typeof loadSessions === "function") loadSessions();
           const curTab = typeof activeTab === "function" ? activeTab() : null;
           if (curTab && curTab.id === ev.sessionId && !curTab.streaming) {
+            const wasRemote = Boolean(curTab._remoteStreaming);
+            curTab._remoteStreaming = false;
+            if (wasRemote && window.hideWorkingBar) window.hideWorkingBar();
             fetch("/api/sessions/" + encodeURIComponent(ev.sessionId))
               .then(r => r.ok ? r.json() : null)
               .then(s => {
                 if (!s || !Array.isArray(s.messages)) return;
-                if (s.messages.length !== (curTab.messages || []).length) {
+                const prevLast = (curTab.messages || [])[(curTab.messages || []).length - 1]?.content || "";
+                const nextLast = s.messages[s.messages.length - 1]?.content || "";
+                if (wasRemote || s.messages.length !== (curTab.messages || []).length || prevLast !== nextLast) {
                   curTab.messages = s.messages;
                   if (s.title) curTab.title = s.title;
                   if (typeof renderActiveThread === "function") renderActiveThread();
@@ -30526,6 +30634,26 @@ window.startTeamLiveShare = startTeamLiveShare;
 
 document.getElementById("tmStartLanBtn")?.addEventListener("click", () => startTeamLiveShare(false));
 document.getElementById("tmStartTunnelBtn")?.addEventListener("click", () => startTeamLiveShare(true));
+async function runTeamGitSync(triggerBtn) {
+  const origText = triggerBtn ? triggerBtn.textContent : "";
+  if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "Syncing..."; }
+  try {
+    const r = await teamApi("/api/team/git-sync", { method: "POST", body: JSON.stringify({}) });
+    if (r.ok) {
+      showTeamNotice(r.summary || "Team Git Sync complete.", "ok");
+      window.showToast && window.showToast(r.summary || "Team Git Sync complete", "ok", 3200);
+      await loadTeam();
+    } else {
+      const msg = r.error || r.summary || "Team Git Sync failed.";
+      showTeamNotice(msg, "warn");
+      window.showToast && window.showToast(msg, "err", 3600);
+    }
+  } finally {
+    if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
+  }
+}
+document.getElementById("tmGitSyncBtn")?.addEventListener("click", e => runTeamGitSync(e.currentTarget));
+document.getElementById("collabGitSyncBtn")?.addEventListener("click", e => runTeamGitSync(e.currentTarget));
 document.getElementById("tmStopShareBtn")?.addEventListener("click", async () => {
   const r = await teamApi("/api/team/live-share/stop", { method: "POST" });
   if (r.ok) showTeamNotice("Stopped Live Share. Server is private to this device again.", "ok");
@@ -33550,32 +33678,40 @@ window.replaySavedMacro = async (id, btn) => {
   }
 };
 
-/* Boot */
+/* Boot: paint primary Chat surface immediately, defer secondary hydration to idle */
 const _bootParams = new URLSearchParams(location.search);
 const IS_POPOUT_WIN = location.pathname === "/popout" || _bootParams.get("popout") === "1";
 const BOOT_SESSION_ID = (_bootParams.get("session") || "").trim();
 
 applyWorkspaceMode(state.workspaceMode);
-window.hydrateAppSettingsFromServer && window.hydrateAppSettingsFromServer();
-window.checkCrashRecovery && window.checkCrashRecovery();
-loadDynamicCommands();
 renderTabs();
 renderActiveThread();
-initStatus();
 restoreLastSelectedModel();
-loadGitHubStatus();
-loadTeam().then(() => {
-  connectTeamEvents();
-  sendPresenceHeartbeat();
-  setInterval(sendPresenceHeartbeat, 20_000);
-  startRamMeter();
-});
-loadModels().then(() => {
-  const hasAnyKey = apiProvidersCache.some(p => p.hasKey);
-  if (!IS_POPOUT_WIN && !localStorage.getItem("lightcode4-welcomed-v1") && !hasAnyKey) {
-    openWelcomeWizard();
-  }
-});
+initStatus();
+
+const _runDeferredBoot = () => {
+  window.hydrateAppSettingsFromServer && window.hydrateAppSettingsFromServer();
+  window.checkCrashRecovery && window.checkCrashRecovery();
+  loadDynamicCommands();
+  loadGitHubStatus();
+  loadTeam().then(() => {
+    connectTeamEvents();
+    sendPresenceHeartbeat();
+    setInterval(sendPresenceHeartbeat, 20_000);
+    startRamMeter();
+  });
+  loadModels().then(() => {
+    const hasAnyKey = apiProvidersCache.some(p => p.hasKey);
+    if (!IS_POPOUT_WIN && !localStorage.getItem("lightcode4-welcomed-v1") && !hasAnyKey) {
+      openWelcomeWizard();
+    }
+  });
+};
+if (typeof requestIdleCallback === "function") {
+  requestIdleCallback(_runDeferredBoot, { timeout: 240 });
+} else {
+  setTimeout(_runDeferredBoot, 30);
+}
 
 if (BOOT_SESSION_ID) {
   window.openSavedInTab(BOOT_SESSION_ID).catch(() => {});

@@ -46,8 +46,13 @@ jobs:
       # prepare-engine (--platform=win) cross-compiles the Bun engine to a
       # Windows exe and stages resources, then electron-builder --win packages
       # the NSIS installer natively on the Windows runner (no wine required).
+      # Automatically Authenticode-signs when WIN_CSC_LINK is configured (see docs/SIGNING.md).
       - name: Build Electron Windows installer
         working-directory: desktop
+        env:
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.WIN_CSC_LINK != '' && 'true' || 'false' }}
         run: npm run dist:win
 
       - name: Upload Electron Windows artifacts

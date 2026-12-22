@@ -27,6 +27,8 @@ function engineName() {
 }
 
 function compileEngine() {
+  console.log("[ui] running scripts/embed-ui.mjs integrity gate...");
+  execFileSync(process.execPath, [path.join(ROOT, "scripts", "embed-ui.mjs")], { cwd: ROOT, stdio: "inherit" });
   rmSync(ENGINE_DIR, { recursive: true, force: true });
   mkdirSync(ENGINE_DIR, { recursive: true });
   const out = path.join(ENGINE_DIR, engineName());

@@ -1,4 +1,6 @@
 import { exec, execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { LLMProvider, ToolDefinition } from "./types.ts";
 
@@ -180,6 +182,249 @@ export async function gitCommit(
   return {
     ok: commitRes.ok,
     output: (commitRes.stdout || commitRes.stderr).trim(),
+  };
+}
+
+function resolveWorkspaceGitRelPath(workspaceDir: string, rawPath: string): { ok: true; rel: string; abs: string } | { ok: false; error: string } {
+  const cwd = path.resolve(workspaceDir);
+  const cleaned = String(rawPath || "").trim();
+  if (!cleaned) return { ok: false, error: "File path is required." };
+  // Handle git rename notation "old -> new" by taking the destination path
+  const effective = cleaned.includes(" -> ") ? cleaned.split(" -> ").pop()!.trim() : cleaned;
+  const abs = path.resolve(cwd, effective);
+  const rel = path.relative(cwd, abs);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    return { ok: false, error: "Path must stay inside the workspace." };
+  }
+  const normalized = rel.split(path.sep).join("/");
+  if (normalized === ".git" || normalized.startsWith(".git/")) {
+    return { ok: false, error: "Cannot modify internal .git metadata." };
+  }
+  return { ok: true, rel: normalized, abs };
+}
+
+export async function gitStageFile(
+  workspaceDir: string,
+  relPath?: string,
+  all = false,
+): Promise<{ ok: boolean; output: string }> {
+  const cwd = path.resolve(workspaceDir);
+  if (all) {
+    const res = await execGit(cwd, ["add", "-A"]);
+    return { ok: res.ok, output: (res.stdout || res.stderr || "Staged all changes.").trim() };
+  }
+  const resolved = resolveWorkspaceGitRelPath(cwd, relPath ?? "");
+  if (!resolved.ok) return { ok: false, output: resolved.error };
+  const res = await execGit(cwd, ["add", "--", resolved.rel]);
+  return { ok: res.ok, output: (res.stdout || res.stderr || `Staged ${resolved.rel}`).trim() };
+}
+
+export async function gitUnstageFile(
+  workspaceDir: string,
+  relPath?: string,
+  all = false,
+): Promise<{ ok: boolean; output: string }> {
+  const cwd = path.resolve(workspaceDir);
+  const hasHead = (await execGit(cwd, ["rev-parse", "--verify", "HEAD"])).ok;
+  if (all) {
+    const res = hasHead
+      ? await execGit(cwd, ["reset", "HEAD"])
+      : await execGit(cwd, ["rm", "-r", "--cached", "."]);
+    return { ok: res.ok, output: (res.stdout || res.stderr || "Unstaged all changes.").trim() };
+  }
+  const resolved = resolveWorkspaceGitRelPath(cwd, relPath ?? "");
+  if (!resolved.ok) return { ok: false, output: resolved.error };
+  const res = hasHead
+    ? await execGit(cwd, ["reset", "HEAD", "--", resolved.rel])
+    : await execGit(cwd, ["rm", "--cached", "--", resolved.rel]);
+  return { ok: res.ok, output: (res.stdout || res.stderr || `Unstaged ${resolved.rel}`).trim() };
+}
+
+export async function gitDiscardFile(
+  workspaceDir: string,
+  relPath: string,
+  untracked = false,
+): Promise<{ ok: boolean; output: string }> {
+  const cwd = path.resolve(workspaceDir);
+  const resolved = resolveWorkspaceGitRelPath(cwd, relPath);
+  if (!resolved.ok) return { ok: false, output: resolved.error };
+  const isUntrackedCheck = await execGit(cwd, ["ls-files", "--others", "--exclude-standard", "--", resolved.rel]);
+  const reallyUntracked = Boolean(isUntrackedCheck.stdout.trim());
+  if (untracked || reallyUntracked) {
+    if (!reallyUntracked) {
+      return { ok: false, output: `${resolved.rel} is tracked; refusing to delete as untracked.` };
+    }
+    try {
+      await rm(resolved.abs, { recursive: true, force: true });
+      return { ok: true, output: `Removed untracked file ${resolved.rel}` };
+    } catch (err) {
+      return { ok: false, output: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  const res = await execGit(cwd, ["checkout", "--", resolved.rel]);
+  return { ok: res.ok, output: (res.stdout || res.stderr || `Discarded changes in ${resolved.rel}`).trim() };
+}
+
+export interface GitTeamSyncResult {
+  ok: boolean;
+  isRepo: boolean;
+  committed: boolean;
+  pulled: boolean;
+  pushed: boolean;
+  hasUpstream: boolean;
+  files: string[];
+  summary: string;
+  error?: string;
+}
+
+export async function gitTeamSync(
+  workspaceDir: string,
+  opts?: { actorName?: string; pull?: boolean; push?: boolean },
+): Promise<GitTeamSyncResult> {
+  const cwd = path.resolve(workspaceDir);
+  const check = await execGit(cwd, ["rev-parse", "--is-inside-work-tree"]);
+  if (!check.ok || check.stdout.trim() !== "true") {
+    return {
+      ok: false,
+      isRepo: false,
+      committed: false,
+      pulled: false,
+      pushed: false,
+      hasUpstream: false,
+      files: [],
+      summary: "Workspace is not a Git repository.",
+      error: "Workspace is not a Git repository.",
+    };
+  }
+
+  // Always guarantee .harness/team.key is ignored and never staged/committed.
+  const gitignorePath = path.join(cwd, ".gitignore");
+  let gitignoreUpdated = false;
+  try {
+    const existingGi = existsSync(gitignorePath) ? await readFile(gitignorePath, "utf8") : "";
+    const hasKeyIgnore = existingGi
+      .split(/\r?\n/)
+      .some((line) => line.trim() === ".harness/team.key" || line.trim() === ".harness/*.key");
+    if (!hasKeyIgnore) {
+      const prefix = existingGi.length > 0 && !existingGi.endsWith("\n") ? "\n" : "";
+      await writeFile(
+        gitignorePath,
+        `${existingGi}${prefix}# LightCode4 local team encryption key (never commit)\n.harness/team.key\n`,
+        "utf8",
+      );
+      gitignoreUpdated = true;
+    }
+  } catch {
+    // Non-fatal if .gitignore cannot be written
+  }
+  await execGit(cwd, ["reset", "HEAD", "--", ".harness/team.key"]);
+
+  const candidatePaths: string[] = [];
+  if (existsSync(path.join(cwd, ".harness", "team.json"))) candidatePaths.push(".harness/team.json");
+  if (existsSync(path.join(cwd, ".harness", "team-projects"))) candidatePaths.push(".harness/team-projects");
+
+  if (gitignoreUpdated) {
+    await execGit(cwd, ["add", "--", ".gitignore"]);
+  }
+  if (candidatePaths.length > 0) {
+    // Force-add only encrypted team state files in case .harness/ is broadly gitignored; team.key is explicitly excluded.
+    await execGit(cwd, ["add", "-f", "--", ...candidatePaths]);
+    await execGit(cwd, ["reset", "HEAD", "--", ".harness/team.key"]);
+  }
+
+  const commitScope = [...candidatePaths, ...(gitignoreUpdated ? [".gitignore"] : [])];
+  let committed = false;
+  let files: string[] = [];
+  if (commitScope.length > 0) {
+    const stagedCheck = await execGit(cwd, ["diff", "--cached", "--name-only", "--", ...commitScope]);
+    files = stagedCheck.stdout
+      .split("\n")
+      .map((s) => s.trim())
+      .filter((s) => s && s !== ".harness/team.key");
+    if (files.length > 0) {
+      const actor = opts?.actorName ? ` (${opts.actorName})` : "";
+      const msg = withLightCodeCoAuthor(`chore(team): sync encrypted team state${actor}`);
+      const commitRes = await execGit(cwd, ["commit", "-m", msg, "--", ...files]);
+      if (!commitRes.ok) {
+        const errText = (commitRes.stderr || commitRes.stdout || "Git commit failed").trim();
+        return {
+          ok: false,
+          isRepo: true,
+          committed: false,
+          pulled: false,
+          pushed: false,
+          hasUpstream: false,
+          files,
+          summary: `Team sync commit failed: ${errText}`,
+          error: errText,
+        };
+      }
+      committed = true;
+    }
+  }
+
+  const upstreamRes = await execGit(cwd, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+  const hasUpstream = upstreamRes.ok && Boolean(upstreamRes.stdout.trim());
+  let pulled = false;
+  let pushed = false;
+
+  if (hasUpstream && opts?.pull !== false) {
+    const pullRes = await execGit(cwd, ["pull", "--rebase", "--autostash"]);
+    if (!pullRes.ok) {
+      const errText = (pullRes.stderr || pullRes.stdout || "git pull --rebase failed").trim();
+      return {
+        ok: false,
+        isRepo: true,
+        committed,
+        pulled: false,
+        pushed: false,
+        hasUpstream: true,
+        files,
+        summary: `Pull failed: ${errText}`,
+        error: errText,
+      };
+    }
+    pulled = true;
+  }
+
+  if (hasUpstream && opts?.push !== false) {
+    const pushRes = await execGit(cwd, ["push"]);
+    if (!pushRes.ok) {
+      const errText = (pushRes.stderr || pushRes.stdout || "git push failed").trim();
+      return {
+        ok: false,
+        isRepo: true,
+        committed,
+        pulled,
+        pushed: false,
+        hasUpstream: true,
+        files,
+        summary: `Push failed: ${errText}`,
+        error: errText,
+      };
+    }
+    pushed = true;
+  }
+
+  const parts: string[] = [];
+  if (committed) parts.push(`committed ${files.length} file${files.length === 1 ? "" : "s"}`);
+  else parts.push("no new local team changes");
+  if (hasUpstream) {
+    if (pulled) parts.push("pulled latest");
+    if (pushed) parts.push("pushed to remote");
+  } else {
+    parts.push("no git remote upstream configured (saved locally)");
+  }
+
+  return {
+    ok: true,
+    isRepo: true,
+    committed,
+    pulled,
+    pushed,
+    hasUpstream,
+    files,
+    summary: `Team Git Sync complete: ${parts.join(", ")}.`,
   };
 }
 

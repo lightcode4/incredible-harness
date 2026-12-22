@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { TestHarness, expect } from "../../src/testing/harness.ts";
@@ -397,6 +398,134 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       const bad = await srv.call("GET", "/api/traces/not-a-trace-id");
       expect(bad.status).toBe(400);
     } finally {
+      await srv.close();
+    }
+  });
+
+  test("POST /api/git/stage, /unstage, /discard manage per-file changes and block traversal", async () => {
+    const srv = await startTestServer({ files: { "app.txt": "v1\n" } });
+    try {
+      execFileSync("git", ["init"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["config", "user.email", "test@lightcode4.local"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["config", "user.name", "LightCode Test"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["add", "app.txt"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-m", "init"], { cwd: srv.dir, stdio: "ignore" });
+
+      await writeFile(path.join(srv.dir, "app.txt"), "v2\n", "utf8");
+      await writeFile(path.join(srv.dir, "scratch.txt"), "temp\n", "utf8");
+
+      const stageOne = await srv.call("POST", "/api/git/stage", { path: "app.txt" });
+      expect(stageOne.status).toBe(200);
+      expect(stageOne.json?.ok).toBe(true);
+
+      const stAfterStage = await srv.call("GET", "/api/git/status");
+      const status1 = stAfterStage.json?.status as { staged: string[]; modified: string[]; untracked: string[] };
+      expect(status1.staged.includes("app.txt")).toBe(true);
+      expect(status1.untracked.includes("scratch.txt")).toBe(true);
+
+      const unstageOne = await srv.call("POST", "/api/git/unstage", { path: "app.txt" });
+      expect(unstageOne.status).toBe(200);
+      expect(unstageOne.json?.ok).toBe(true);
+
+      const discardTracked = await srv.call("POST", "/api/git/discard", { path: "app.txt" });
+      expect(discardTracked.status).toBe(200);
+      expect(await readFile(path.join(srv.dir, "app.txt"), "utf8")).toBe("v1\n");
+
+      const discardUntracked = await srv.call("POST", "/api/git/discard", { path: "scratch.txt", untracked: true });
+      expect(discardUntracked.status).toBe(200);
+
+      const traversal = await srv.call("POST", "/api/git/discard", { path: "../outside.txt" });
+      expect(traversal.status).toBe(400);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("POST /api/team/git-sync commits encrypted team state and excludes .harness/team.key", async () => {
+    const srv = await startTestServer({ files: { "README.md": "# Test\n" } });
+    try {
+      execFileSync("git", ["init"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["config", "user.email", "test@lightcode4.local"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["config", "user.name", "LightCode Test"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["add", "README.md"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-m", "init"], { cwd: srv.dir, stdio: "ignore" });
+
+      const noteRes = await srv.call("POST", "/api/team/notes", {
+        title: "Offline Sync Spec",
+        content: "sealed-team-sync-secret",
+      });
+      expect(noteRes.status).toBe(200);
+
+      const syncRes = await srv.call("POST", "/api/team/git-sync", { pull: false, push: false });
+      expect(syncRes.status).toBe(200);
+      expect(syncRes.json?.ok).toBe(true);
+      expect(syncRes.json?.committed).toBe(true);
+
+      const gi = await readFile(path.join(srv.dir, ".gitignore"), "utf8");
+      expect(gi.includes(".harness/team.key")).toBe(true);
+
+      const trackedFiles = execFileSync("git", ["ls-files"], { cwd: srv.dir, encoding: "utf8" });
+      expect(trackedFiles.includes(".harness/team.json")).toBe(true);
+      expect(trackedFiles.includes(".harness/team.key")).toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("POST /api/chat broadcasts live session_stream_start, session_stream_delta, and session_synced over /api/team/events", async () => {
+    const srv = await startTestServer();
+    const ac = new AbortController();
+    try {
+      const seenTypes: string[] = [];
+      let seenDeltaText = "";
+      const sseRes = await fetch(`${srv.url}/api/team/events`, { signal: ac.signal });
+      expect(sseRes.status).toBe(200);
+      const reader = sseRes.body!.getReader();
+      const dec = new TextDecoder();
+      const readLoop = (async () => {
+        let buf = "";
+        while (true) {
+          const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
+          if (done || !value) break;
+          buf += dec.decode(value, { stream: true });
+          const frames = buf.split("\n\n");
+          buf = frames.pop() ?? "";
+          for (const frame of frames) {
+            if (!frame.startsWith("data: ")) continue;
+            const ev = JSON.parse(frame.slice(6)) as { type?: string; text?: string };
+            if (ev.type) seenTypes.push(ev.type);
+            if (ev.type === "session_stream_delta" && ev.text) seenDeltaText += ev.text;
+          }
+        }
+      })();
+
+      // Give SSE subscription a moment to attach
+      await new Promise((r) => setTimeout(r, 60));
+
+      const chatRes = await fetch(`${srv.url}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: "hello team stream",
+          sessionId: "sess_live_stream_test",
+          provider: "mock",
+          workspaceMode: "chat",
+        }),
+      });
+      expect(chatRes.status).toBe(200);
+      await chatRes.text();
+
+      // Wait briefly for final SSE flush
+      await new Promise((r) => setTimeout(r, 140));
+      ac.abort();
+      await readLoop.catch(() => {});
+
+      expect(seenTypes.includes("session_stream_start")).toBe(true);
+      expect(seenTypes.includes("session_stream_delta")).toBe(true);
+      expect(seenTypes.includes("session_synced")).toBe(true);
+      expect(seenDeltaText.length > 0).toBe(true);
+    } finally {
+      ac.abort();
       await srv.close();
     }
   });
