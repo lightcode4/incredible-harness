@@ -76,22 +76,30 @@ async function downloadParallel(url, dest, expectedSha256, conns = 8) {
           const start = i * chunk;
           const end = Math.min(total - 1, start + chunk - 1);
           if (start > end) return;
-          const r = await fetch(finalUrl, {
-            headers: { "User-Agent": "LightCode4-Strata-Bundler", Range: `bytes=${start}-${end}` },
-          });
-          if (!r.ok && r.status !== 206) throw new Error(`HTTP ${r.status} on range part ${i} of ${path.basename(dest)}`);
-          const reader = r.body.getReader();
           let offset = start;
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            writeSync(fd, value, 0, value.byteLength, offset);
-            offset += value.byteLength;
-            gotBytes += value.byteLength;
-            const now = Date.now();
-            if (now - lastLog > 2500) {
-              lastLog = now;
-              console.log(`    ${path.basename(dest)}: ${Math.min(99, Math.round((gotBytes / total) * 100))}% (${(gotBytes / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB)`);
+          for (let attempt = 1; attempt <= 5; attempt++) {
+            try {
+              const r = await fetch(finalUrl, {
+                headers: { "User-Agent": "LightCode4-Strata-Bundler", Range: `bytes=${offset}-${end}` },
+              });
+              if (!r.ok && r.status !== 206) throw new Error(`HTTP ${r.status} on range part ${i} of ${path.basename(dest)}`);
+              const reader = r.body.getReader();
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                writeSync(fd, value, 0, value.byteLength, offset);
+                offset += value.byteLength;
+                gotBytes += value.byteLength;
+                const now = Date.now();
+                if (now - lastLog > 2500) {
+                  lastLog = now;
+                  console.log(`    ${path.basename(dest)}: ${Math.min(99, Math.round((gotBytes / total) * 100))}% (${(gotBytes / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB)`);
+                }
+              }
+              break;
+            } catch (err) {
+              if (attempt >= 5) throw err;
+              await new Promise((res) => setTimeout(res, 1200 * attempt));
             }
           }
         }),
@@ -117,11 +125,18 @@ function extractArchive(archivePath, destDir) {
   mkdirSync(destDir, { recursive: true });
   if (archivePath.endsWith(".zip")) {
     if (process.platform === "win32") {
-      execFileSync(
-        "powershell.exe",
-        ["-NoProfile", "-Command", `Expand-Archive -Path '${archivePath.replace(/'/g, "''")}' -DestinationPath '${destDir.replace(/'/g, "''")}' -Force`],
-        { stdio: "inherit" },
-      );
+      // Windows bsdtar (System32\tar.exe) handles long paths inside Strata's Python tree;
+      // PowerShell 5.1 Expand-Archive silently drops deep paths.
+      const sysTar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+      if (existsSync(sysTar)) {
+        execFileSync(sysTar, ["-xf", archivePath, "-C", destDir], { stdio: "inherit" });
+      } else {
+        execFileSync(
+          "powershell.exe",
+          ["-NoProfile", "-Command", `Expand-Archive -Path '${archivePath.replace(/'/g, "''")}' -DestinationPath '${destDir.replace(/'/g, "''")}' -Force`],
+          { stdio: "inherit" },
+        );
+      }
     } else {
       execFileSync("unzip", ["-oq", archivePath, "-d", destDir], { stdio: "inherit" });
     }

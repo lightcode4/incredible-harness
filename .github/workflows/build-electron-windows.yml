@@ -50,10 +50,17 @@ jobs:
       - name: Build Electron Windows installer
         working-directory: desktop
         env:
-          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.WIN_CSC_LINK != '' && 'true' || 'false' }}
-        run: npm run dist:win
+          RAW_WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          RAW_WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if ($env:RAW_WIN_CSC_LINK) {
+            $env:CSC_LINK = $env:RAW_WIN_CSC_LINK
+            $env:CSC_KEY_PASSWORD = $env:RAW_WIN_CSC_KEY_PASSWORD
+            $env:CSC_IDENTITY_AUTO_DISCOVERY = "true"
+          } else {
+            $env:CSC_IDENTITY_AUTO_DISCOVERY = "false"
+          }
+          npm run dist:win
 
       - name: Upload Electron Windows artifacts
         uses: actions/upload-artifact@v4
