@@ -1,6 +1,6 @@
 {
   "name": "my-harness",
-  "version": "2026.12.21",
+  "version": "2026.12.22",
   "description": "A modular TypeScript AI Agent, LLM Eval, and Software Testing Harness (CLI + SDK)",
   "type": "module",
   "exports": {
