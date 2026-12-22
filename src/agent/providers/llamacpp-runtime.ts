@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { createWriteStream, existsSync } from "node:fs";
+import { createWriteStream, existsSync, statSync } from "node:fs";
 import { access, chmod, copyFile, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +14,14 @@ export interface LlamaCppRuntimeConfig {
   flashAttention: boolean;
   kvCacheQuant: LlamaKvCacheQuant;
   autoDetectMmproj: boolean;
+  /** Automatically pair sibling draft/dflash/dmtp GGUF for speculative decoding. */
+  autoDetectDraft?: boolean;
+  /** Enable Prompt Lookup n-gram speculative decoding for faster code edits. */
+  promptLookup?: boolean;
+  /** Keep KV cache in system RAM (`--no-kv-offload`) to fit 64K-128K contexts on smaller GPUs. */
+  noKvOffload?: boolean;
+  /** Automatically offload heavy MoE expert tensors to CPU when GGUF size exceeds GPU budget. */
+  autoMoeOffload?: boolean;
   extraArgs?: string[];
 }
 
@@ -23,6 +31,10 @@ export const DEFAULT_LLAMACPP_CONFIG: LlamaCppRuntimeConfig = {
   flashAttention: true,
   kvCacheQuant: "q8_0",
   autoDetectMmproj: true,
+  autoDetectDraft: true,
+  promptLookup: true,
+  noKvOffload: false,
+  autoMoeOffload: true,
 };
 
 export interface LlamaCppRuntimeStatus {
@@ -95,6 +107,10 @@ export async function loadLlamaCppConfig(): Promise<LlamaCppRuntimeConfig> {
       flashAttention: typeof parsed.flashAttention === "boolean" ? parsed.flashAttention : DEFAULT_LLAMACPP_CONFIG.flashAttention,
       kvCacheQuant: kv,
       autoDetectMmproj: typeof parsed.autoDetectMmproj === "boolean" ? parsed.autoDetectMmproj : DEFAULT_LLAMACPP_CONFIG.autoDetectMmproj,
+      autoDetectDraft: typeof parsed.autoDetectDraft === "boolean" ? parsed.autoDetectDraft : DEFAULT_LLAMACPP_CONFIG.autoDetectDraft,
+      promptLookup: typeof parsed.promptLookup === "boolean" ? parsed.promptLookup : DEFAULT_LLAMACPP_CONFIG.promptLookup,
+      noKvOffload: typeof parsed.noKvOffload === "boolean" ? parsed.noKvOffload : DEFAULT_LLAMACPP_CONFIG.noKvOffload,
+      autoMoeOffload: typeof parsed.autoMoeOffload === "boolean" ? parsed.autoMoeOffload : DEFAULT_LLAMACPP_CONFIG.autoMoeOffload,
       extraArgs: Array.isArray(parsed.extraArgs) ? parsed.extraArgs.map(String) : undefined,
     };
   } catch {
@@ -354,6 +370,34 @@ export async function findCompanionMmproj(modelPath: string): Promise<string | n
   }
 }
 
+/**
+ * Finds a companion speculative-decoding drafter GGUF (`*draft*.gguf`, `*dflash*.gguf`, `*dmtp*.gguf`)
+ * in the same folder as a heavy model.
+ */
+export async function findCompanionDraftModel(modelPath: string): Promise<string | null> {
+  try {
+    const abs = path.resolve(modelPath);
+    const dir = path.dirname(abs);
+    const modelBase = path.basename(abs, ".gguf").toLowerCase();
+    const entries = await readdir(dir, { withFileTypes: true });
+    const drafts = entries
+      .filter(
+        (e) =>
+          e.isFile() &&
+          /(?:draft|dflash|dmtp).*\.gguf$/i.test(e.name) &&
+          !/mmproj/i.test(e.name) &&
+          path.join(dir, e.name) !== abs,
+      )
+      .map((e) => e.name);
+    if (!drafts.length) return null;
+    const modelPrefix = modelBase.split(/[-_]/).slice(0, 2).join("-");
+    const matched = drafts.find((n) => n.toLowerCase().includes(modelPrefix)) ?? drafts[0]!;
+    return path.join(dir, matched);
+  } catch {
+    return null;
+  }
+}
+
 export type LocalSpeedPreset = "auto" | "max_speed" | "long_context" | "moe_hybrid" | "safe";
 
 export interface LocalEnginePerfSettings {
@@ -410,7 +454,7 @@ export function detectPerformanceCores(): number {
 /** Detect whether a GGUF filename/path belongs to a Mixture-of-Experts (MoE) architecture. */
 export function isLikelyMoEModel(modelPath: string): boolean {
   const s = path.basename(modelPath || "").toLowerCase();
-  return /\b(a3b|a4b|a14b|a22b|8x7b|8x22b|moe|mixtral)\b|deepseek[-_.]?(v[234]|r1)|qwen[34][._-]?(30b|35b|235b)|gemma[-_.]?4[-_.]?26b|glm[-_.]?(4\.5|5)|llama[-_.]?4[-_.]?(scout|maverick)/i.test(s);
+  return /\b(a2b|a3b|a4b|a7b|a14b|a22b|8x7b|8x22b|moe|mixtral|nemochonk|hy4|flash[-_.]?next|muse[-_.]?glimmer|ling[-_.]?3)\b|deepseek[-_.]?(v[234]|r1)|qwen[34](?:\.\d)?[._-]?(30b|35b|80b|122b|235b)|gemma[-_.]?4[-_.]?26b|glm[-_.]?(4\.5|5)|llama[-_.]?4[-_.]?(scout|maverick)/i.test(s);
 }
 
 export interface BuildLlamaServerArgsOptions {
@@ -431,6 +475,16 @@ export interface BuildLlamaServerArgsOptions {
   draftModelPath?: string | null;
   draftMax?: number;
   moeCpuExperts?: number;
+  /** Auto-compute safe MoE expert CPU offload and RAM headroom guard from model file size. */
+  autoMoeOffload?: boolean;
+  /** Enable Prompt Lookup n-gram speculative decoding for faster code edits. */
+  promptLookup?: boolean;
+  /** Keep KV cache in system RAM (`--no-kv-offload`) for long contexts on tight VRAM. */
+  noKvOffload?: boolean;
+  /** Optional model size override (used for pure unit tests without touching disk). */
+  modelSizeBytes?: number;
+  /** Optional total system RAM override (used for pure unit tests). */
+  totalRamBytesOverride?: number;
   extraArgs?: string[];
 }
 
@@ -444,7 +498,14 @@ export interface BuildLlamaServerArgsOptions {
 export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[] {
   const preset = opts.speedPreset;
   const isMoE = isLikelyMoEModel(opts.modelPath);
-  const totalRamGb = Math.round(os.totalmem() / (1024 ** 3));
+  const totalRamBytes = opts.totalRamBytesOverride ?? os.totalmem();
+  const totalRamGb = Math.round(totalRamBytes / (1024 ** 3));
+  let modelSizeBytes = opts.modelSizeBytes ?? 0;
+  if (!modelSizeBytes && opts.modelPath) {
+    try {
+      modelSizeBytes = statSync(opts.modelPath).size;
+    } catch {}
+  }
 
   let flashAttention = opts.flashAttention;
   let kvCacheQuant = opts.kvCacheQuant;
@@ -455,6 +516,7 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
   let mlock = opts.mlock;
   let moeCpuExperts = opts.moeCpuExperts;
   let contextSize = opts.contextSize ?? 8192;
+  let noKvOffload = opts.noKvOffload;
 
   if (preset && preset !== "safe") {
     if (flashAttention === undefined) flashAttention = true;
@@ -472,6 +534,21 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
     if (preset === "max_speed" && mlock === undefined) mlock = true;
     if (preset === "long_context" && opts.contextSize === undefined) contextSize = 32768;
     if (preset === "moe_hybrid" && isMoE && moeCpuExperts === undefined) moeCpuExperts = 16;
+  }
+
+  // Heavy-model safety guards (Strata-style RAM headroom + auto MoE expert offloading):
+  // Never mlock a model that exceeds 55% of system RAM (prevents macOS/Windows swap lockups).
+  if (modelSizeBytes > 0 && modelSizeBytes > totalRamBytes * 0.55) {
+    mlock = false;
+  }
+  // When a heavy MoE model exceeds ~62% of system RAM, automatically spill cold experts to CPU
+  // so attention, routers, shared experts, and hot layers stay fast on GPU without OOMing.
+  if (opts.autoMoeOffload !== false && isMoE && moeCpuExperts === undefined && modelSizeBytes > totalRamBytes * 0.62) {
+    const overflow = Math.min(0.85, (modelSizeBytes - totalRamBytes * 0.5) / Math.max(1, modelSizeBytes));
+    moeCpuExperts = Math.max(12, Math.min(48, Math.round(overflow * 44)));
+  }
+  if (noKvOffload === undefined && modelSizeBytes > totalRamBytes * 0.72 && contextSize >= 32768) {
+    noKvOffload = true;
   }
 
   const gpuLayers = opts.gpuLayers ?? 99;
@@ -514,6 +591,12 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
   }
   if (moeCpuExperts && moeCpuExperts > 0) {
     args.push("--n-cpu-moe", String(moeCpuExperts));
+  }
+  if (noKvOffload) {
+    args.push("--no-kv-offload");
+  }
+  if (opts.promptLookup) {
+    args.push("--lookup-cache-dynamic");
   }
   if (opts.draftModelPath && existsSync(opts.draftModelPath)) {
     args.push("-md", opts.draftModelPath, "--draft-max", String(opts.draftMax ?? 8));

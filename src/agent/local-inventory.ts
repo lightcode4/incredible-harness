@@ -4,7 +4,7 @@ import path from "node:path";
 import { discoverLocalModelFiles, type LocalModelEntry } from "./providers/local.ts";
 
 export type ToolSupportLevel = "yes" | "partial" | "no";
-export type LocalRuntimeName = "ollama" | "lmstudio" | "llamacpp" | "vllm" | "gguf";
+export type LocalRuntimeName = "ollama" | "lmstudio" | "llamacpp" | "strata" | "vllm" | "gguf";
 export type LocalModelState = "running" | "loaded" | "stopped" | "server_down" | "missing";
 
 export interface ModelCapabilities {
@@ -808,6 +808,9 @@ export async function collectLocalInventory(
   const llamaCppBase = (opts.llamaCppBaseUrl ?? process.env.LLAMACPP_BASE_URL ?? "http://127.0.0.1:8080")
     .replace(/\/v1\/?$/, "")
     .replace(/\/+$/, "");
+  const strataBase = (process.env.STRATA_BASE_URL ?? "http://127.0.0.1:18500")
+    .replace(/\/v1\/?$/, "")
+    .replace(/\/+$/, "");
   const vllmBase = (opts.vllmBaseUrl ?? process.env.VLLM_BASE_URL ?? "http://127.0.0.1:8000")
     .replace(/\/v1\/?$/, "")
     .replace(/\/+$/, "");
@@ -824,6 +827,7 @@ export async function collectLocalInventory(
     lmV0Res,
     lmV1Res,
     llamaCppRes,
+    strataRes,
     vllmRes,
     diskEntries,
     benchmarks,
@@ -850,6 +854,7 @@ export async function collectLocalInventory(
     }>(fetchImpl, `${lmStudioBase}/api/v0/models`, timeoutMs),
     fetchJsonWithTimeout<{ data?: Array<{ id: string }> }>(fetchImpl, `${lmStudioBase}/v1/models`, timeoutMs),
     fetchJsonWithTimeout<{ data?: Array<{ id: string }> }>(fetchImpl, `${llamaCppBase}/v1/models`, timeoutMs),
+    fetchJsonWithTimeout<{ data?: Array<{ id: string }> }>(fetchImpl, `${strataBase}/v1/models`, timeoutMs),
     fetchJsonWithTimeout<{ data?: Array<{ id: string }> }>(fetchImpl, `${vllmBase}/v1/models`, timeoutMs),
     opts.skipDiskScan ? Promise.resolve<LocalModelEntry[]>([]) : discoverLocalModelFiles(opts.extraDirs ?? []),
     benchmarkStore.getAll(),
@@ -1124,6 +1129,52 @@ export async function collectLocalInventory(
           sourceLabel: "llama.cpp",
           state: "running",
           baseUrl: `${llamaCppBase}/v1`,
+          tools: caps.tools,
+          vision: caps.vision,
+          reasoning: caps.reasoning,
+          languages: caps.languages,
+          chatOnly: caps.chatOnly,
+        },
+        parsed.paramsBillions,
+      ),
+    );
+  }
+
+  // 3b. Strata MoE Engine (:18500)
+  const strataList = strataRes.ok ? (strataRes.data.data ?? []) : [];
+  health.push({
+    id: "strata",
+    runtime: "strata",
+    label: "Strata MoE",
+    base: strataBase,
+    reachable: strataRes.ok,
+    latencyMs: strataRes.latencyMs,
+    modelsCount: strataList.length,
+    loadedCount: strataList.length,
+    startHint: "Run `strata launch --family qwen --model q2_0 --port 18500`",
+  });
+  for (const m of strataList) {
+    const key = makeBenchmarkKey("strata", m.id);
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    const parsed = parseModelMetadataFromName(m.id);
+    const caps = inferModelCapabilities({ name: m.id, family: parsed.family, paramsBillions: parsed.paramsBillions });
+    models.push(
+      attachBenchmarkAndRam(
+        {
+          id: m.id,
+          key,
+          name: m.id,
+          displayName: parsed.displayName,
+          family: parsed.family,
+          params: parsed.params,
+          quant: parsed.quant,
+          sizeBytes: 0,
+          context: caps.contextWindow,
+          source: "strata",
+          sourceLabel: "Strata MoE",
+          state: "running",
+          baseUrl: `${strataBase}/v1`,
           tools: caps.tools,
           vision: caps.vision,
           reasoning: caps.reasoning,

@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { TestHarness, expect } from "../../src/testing/harness.ts";
+import { evaluateModelFit } from "../../src/agent/runtime-telemetry.ts";
+import { buildLlamaServerArgs } from "../../src/agent/providers/llamacpp-runtime.ts";
 import { startTestServer } from "../lib/support.ts";
 
 /**
@@ -526,6 +528,65 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       expect(seenDeltaText.length > 0).toBe(true);
     } finally {
       ac.abort();
+      await srv.close();
+    }
+  });
+
+  test("evaluateModelFit & buildLlamaServerArgs protect heavy MoE runs and GET /api/runtime/telemetry records requests", async () => {
+    const GiB = 1024 ** 3;
+    // 1. Unified Apple Silicon 16 GB: 4 GB model fits in unified GPU fast, 35 GB model exceeds RAM
+    const smallFit = evaluateModelFit({ sizeBytes: 4 * GiB, isMoE: false }, { ramTotalBytes: 16 * GiB, isUnifiedMemory: true });
+    expect(smallFit.tier).toBe("gpu_fast");
+    const hugeFit = evaluateModelFit({ sizeBytes: 35 * GiB, isMoE: true }, { ramTotalBytes: 16 * GiB, isUnifiedMemory: true });
+    expect(hugeFit.tier).toBe("too_large");
+
+    // 2. Discrete 12 GB VRAM + 64 GB RAM: 36 GB MoE runs as hybrid_moe with auto CPU expert layers
+    const hybridFit = evaluateModelFit(
+      { sizeBytes: 36 * GiB, isMoE: true },
+      { ramTotalBytes: 64 * GiB, vramTotalBytes: 12 * GiB, isUnifiedMemory: false },
+    );
+    expect(hybridFit.tier).toBe("hybrid_moe");
+    expect(hybridFit.recommendedCpuMoeLayers >= 8).toBe(true);
+
+    // 3. buildLlamaServerArgs auto-offloads MoE experts, disables mlock on oversized model, enables prompt lookup & no-kv-offload
+    const args = buildLlamaServerArgs({
+      modelPath: "/tmp/Qwen4-35B-A3B-UD-IQ3_XXS.gguf",
+      port: 8080,
+      modelSizeBytes: 15 * GiB,
+      totalRamBytesOverride: 16 * GiB,
+      mlock: true,
+      autoMoeOffload: true,
+      promptLookup: true,
+      noKvOffload: true,
+    });
+    expect(args.includes("--mlock")).toBe(false);
+    expect(args.includes("--n-cpu-moe")).toBe(true);
+    expect(args.includes("--lookup-cache-dynamic")).toBe(true);
+    expect(args.includes("--no-kv-offload")).toBe(true);
+
+    // 4. Live HTTP contract: /api/runtime/telemetry + /api/runtime/strata/status
+    const srv = await startTestServer();
+    try {
+      const chatRes = await fetch(`${srv.url}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: "telemetry check", sessionId: "sess_tel_1", provider: "mock", workspaceMode: "chat" }),
+      });
+      expect(chatRes.status).toBe(200);
+      await chatRes.text();
+
+      const tel = await srv.call("GET", "/api/runtime/telemetry");
+      expect(tel.status).toBe(200);
+      expect(tel.json?.ok).toBe(true);
+      const tObj = tel.json?.telemetry as { hardware: { ramTotalBytes: number }; recentRequests: unknown[]; history: { cpu: number[] } };
+      expect(tObj.hardware.ramTotalBytes > 0).toBe(true);
+      expect(Array.isArray(tObj.history.cpu)).toBe(true);
+      expect(tObj.recentRequests.length >= 1).toBe(true);
+
+      const strataSt = await srv.call("GET", "/api/runtime/strata/status");
+      expect(strataSt.status).toBe(200);
+      expect((strataSt.json?.status as { officialRepo: string }).officialRepo).toBe("https://github.com/Niko1221/Strata");
+    } finally {
       await srv.close();
     }
   });

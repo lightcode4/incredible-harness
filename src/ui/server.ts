@@ -9,6 +9,13 @@ import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
 import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
 import { ensureCloudflaredBinary, findCloudflaredBinary } from "../agent/cloudflared-runtime.ts";
 import { gitDiscardFile, gitStageFile, gitTeamSync, gitUnstageFile } from "../agent/git.ts";
+import { RuntimeTelemetryTracker, collectHardwareSnapshot, evaluateModelFit } from "../agent/runtime-telemetry.ts";
+import {
+  getStrataRuntimeStatus,
+  installStrataOfficial,
+  startStrataServer,
+  stopStrataServer,
+} from "../agent/strata-runtime.ts";
 import { loadLocalModelPaths, saveLocalModelPaths } from "../agent/local-model-paths.ts";
 import {
   APP_RELEASE_ACCENT,
@@ -797,6 +804,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const projectTrust = new ProjectTrustStore();
   const cuaConsent = new CuaConsentPolicy();
   const modelBenchmarks = new ModelBenchmarkStore();
+  const runtimeTelemetry = new RuntimeTelemetryTracker();
   const routingConfig = new RoutingConfigStore();
   const localModelSettings = new LocalModelSettingsStore();
   const serviceModels = new ServiceModelsStore(options.serviceModelsFile);
@@ -1557,6 +1565,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       const wantFa = perf.speedPreset === "safe" ? false : perf.flashAttention;
       const wantKv = perf.speedPreset === "safe" ? "f16" : perf.kvCacheQuant;
       const wantMmproj = llamaCfg.autoDetectMmproj;
+      const wantAutoDraft = llamaCfg.autoDetectDraft !== false;
+      const wantPromptLookup = Boolean(llamaCfg.promptLookup);
+      const wantNoKvOffload = Boolean(llamaCfg.noKvOffload);
+      const wantAutoMoe = llamaCfg.autoMoeOffload !== false;
       const wantBatch = perf.speedPreset === "safe" || !perf.fastPrefillBatch ? undefined : (perf.speedPreset === "max_speed" ? 4096 : 2048);
       const wantUbatch = perf.speedPreset === "safe" || !perf.fastPrefillBatch ? undefined : (perf.speedPreset === "max_speed" ? 1024 : 512);
       const wantCacheReuse = perf.speedPreset === "safe" || !perf.promptCacheReuse ? undefined : 256;
@@ -1564,7 +1576,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       const wantMoeCpu = perf.moeCpuOffload && isLikelyMoEModel(resolvedPath) ? Math.max(1, perf.moeCpuLayers || 16) : undefined;
       const wantDraft = perf.draftModelPath && existsSync(perf.draftModelPath) && path.resolve(perf.draftModelPath) !== resolvedPath ? perf.draftModelPath : undefined;
       const perfSig = JSON.stringify({
-        p: perf.speedPreset, wantCtx, wantNgl, wantFa, wantKv, wantBatch, wantUbatch, wantCacheReuse, wantThreads, mlock: perf.mlock, wantMoeCpu, wantDraft, wantMmproj,
+        p: perf.speedPreset, wantCtx, wantNgl, wantFa, wantKv, wantBatch, wantUbatch, wantCacheReuse, wantThreads, mlock: perf.mlock, wantMoeCpu, wantDraft, wantMmproj, wantAutoDraft, wantPromptLookup, wantNoKvOffload, wantAutoMoe,
       });
       const warmMeta = warmGguf as { perfSig?: string } | null;
       if (
@@ -1585,6 +1597,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               flashAttention: wantFa,
               kvCacheQuant: wantKv,
               autoDetectMmproj: wantMmproj,
+              autoDetectDraft: wantAutoDraft,
+              promptLookup: wantPromptLookup,
+              noKvOffload: wantNoKvOffload,
+              autoMoeOffload: wantAutoMoe,
               speedPreset: perf.speedPreset,
               batchSize: wantBatch,
               ubatchSize: wantUbatch,
@@ -1678,6 +1694,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         });
       case "llamacpp":
         return LocalProviders.llamaCppServer({
+          baseUrl: body.baseUrl,
+          model: body.model,
+          promptToolCalling: promptTools,
+        });
+      case "strata":
+        return LocalProviders.strata({
           baseUrl: body.baseUrl,
           model: body.model,
           promptToolCalling: promptTools,
@@ -5735,6 +5757,61 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* ── Live Hardware & Local Engine Telemetry Monitor + Official Strata MoE Engine ── */
+      if (req.method === "GET" && url.pathname === "/api/runtime/telemetry") {
+        const [llamaCfg, strata, serviceState] = await Promise.all([
+          loadLlamaCppConfig().catch(() => null),
+          getStrataRuntimeStatus().catch(() => null),
+          serviceModels.load().catch(() => null),
+        ]);
+        const localEndpoints = [
+          warmGguf?.provider.getBaseUrl(),
+          strata?.running ? strata.baseUrl : undefined,
+          process.env.LLAMACPP_BASE_URL || "http://127.0.0.1:8080",
+        ].filter((u): u is string => Boolean(u));
+        const snap = await runtimeTelemetry.snapshot({
+          localEndpoints,
+          defaultModel: serviceState?.lastActive?.displayName || serviceState?.lastActive?.model || warmGguf?.provider.defaultModel,
+          defaultProvider: serviceState?.lastActive?.provider || (strata?.running ? "strata" : "llama.cpp"),
+          defaultContextMax: llamaCfg?.contextSize || 8192,
+        });
+        sendJson(res, 200, { ok: true, telemetry: snap, strata, llamaConfig: llamaCfg });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/runtime/strata/status") {
+        const status = await getStrataRuntimeStatus();
+        sendJson(res, 200, { ok: true, status });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/runtime/strata/install") {
+        try {
+          const status = await installStrataOfficial();
+          sendJson(res, 200, { ok: true, status });
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/runtime/strata/start") {
+        const body = await readJsonBody<{ family?: string; model?: string; port?: number; context?: string }>(req).catch(
+          () => ({} as { family?: string; model?: string; port?: number; context?: string }),
+        );
+        const out = await startStrataServer(body);
+        const status = await getStrataRuntimeStatus();
+        sendJson(res, out.ok ? 200 : 400, { ...out, status });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/runtime/strata/stop") {
+        const out = await stopStrataServer();
+        const status = await getStrataRuntimeStatus();
+        sendJson(res, 200, { ...out, status });
+        return;
+      }
+
       /* ── Built-in FFmpeg & FFprobe Status + 1-Click Installer ── */
       if (req.method === "GET" && url.pathname === "/api/ffmpeg/status") {
         const status = await getFfmpegRuntimeStatus();
@@ -7165,6 +7242,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const creds = await providerKeys.resolveCredentials("huggingface");
           if (creds.apiKey) hfToken = creds.apiKey;
         } catch {}
+        const hwFitProfile = await collectHardwareSnapshot().catch(() => null);
+        const curatedWithFit = CURATED_GGUF_MODELS.map((m) => ({
+          ...m,
+          fit: hwFitProfile && m.sizeBytes
+            ? evaluateModelFit({ sizeBytes: m.sizeBytes, isMoE: Boolean(m.isMoE) }, hwFitProfile)
+            : undefined,
+        }));
         try {
           const models = await searchHuggingFaceGguf({
             query,
@@ -7178,7 +7262,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             models,
             hasToken: Boolean(hfToken),
             destDir: resolveDefaultModelsDir(),
-            curatedFallback: CURATED_GGUF_MODELS,
+            curatedFallback: curatedWithFit,
           });
         } catch (err) {
           sendJson(res, 200, {
@@ -7188,7 +7272,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             models: [],
             hasToken: Boolean(hfToken),
             destDir: resolveDefaultModelsDir(),
-            curatedFallback: CURATED_GGUF_MODELS,
+            curatedFallback: curatedWithFit,
           });
         }
         return;
@@ -7203,11 +7287,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           if (creds.apiKey) hfToken = creds.apiKey;
         } catch {}
         try {
-          const files = await listHuggingFaceRepoFiles({
-            repo,
-            revision,
-            hfToken: hfToken || undefined,
-          });
+          const [rawFiles, hwSnap] = await Promise.all([
+            listHuggingFaceRepoFiles({
+              repo,
+              revision,
+              hfToken: hfToken || undefined,
+            }),
+            collectHardwareSnapshot().catch(() => null),
+          ]);
+          const files = rawFiles.map((f) => ({
+            ...f,
+            fit: !f.isMmproj && hwSnap && f.sizeBytes > 0
+              ? evaluateModelFit({ sizeBytes: f.sizeBytes, isMoE: isLikelyMoEModel(f.filename) || isLikelyMoEModel(repo) }, hwSnap)
+              : undefined,
+          }));
           sendJson(res, 200, { ok: true, repo, revision, files, hasToken: Boolean(hfToken) });
         } catch (err) {
           sendJson(res, 200, {
@@ -11571,6 +11664,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               broadcastTeam({ type: "session_stream_delta", sessionId, text: chunk });
             };
 
+            const turnTelStart = Date.now();
+            runtimeTelemetry.onTurnStart({
+              model: turnHarness.getModel() || activeModelLabel || body.model || "model",
+              provider: activeProviderId || body.provider || "local",
+              endpoint: warmGguf?.provider.getBaseUrl() || body.baseUrl || `http://127.0.0.1:${getActualPort()}`,
+              promptTokens: Math.max(1, Math.round((preprocessed.finalPrompt || body.prompt || "").length / 4)),
+            });
+
             try {
               for await (const ev of turnHarness.stream(preprocessed.finalPrompt, {
                 signal: controller.signal,
@@ -11580,6 +11681,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   if (firstDeltaAt === undefined) firstDeltaAt = Date.now();
                   emittedText = true;
                   onFirstText?.();
+                  runtimeTelemetry.onTextDelta(ev.text.length);
                   teamDeltaBuf += ev.text;
                   if (!teamDeltaTimer) {
                     teamDeltaTimer = setTimeout(flushTeamDelta, 90);
@@ -11822,6 +11924,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   if (savedAdrs.length > 0) {
                     sendEvent({ type: "adrs_saved", adrs: savedAdrs });
                   }
+                  runtimeTelemetry.onTurnEnd({
+                    id: `${sessionId}_${Date.now()}`,
+                    model: turnHarness.getModel() || activeModelLabel,
+                    provider: activeProviderId,
+                    status: "Done",
+                    promptTokens: ev.result.usage?.inputTokens,
+                    reusedTokens: ev.result.usage?.cacheReadTokens,
+                    outputTokens: ev.result.usage?.outputTokens,
+                    tokPerSec: measuredTokPerSec,
+                    durationMs: Date.now() - turnTelStart,
+                  });
                   sendEvent({
                     ...ev,
                     costUsd,
@@ -11840,6 +11953,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               }
             } catch (streamErr) {
               flushTeamDelta();
+              runtimeTelemetry.onTurnEnd({
+                id: `${sessionId}_${Date.now()}`,
+                model: turnHarness.getModel() || activeModelLabel,
+                provider: activeProviderId,
+                status: "Error",
+                durationMs: Date.now() - turnTelStart,
+              });
               const msg = streamErr instanceof Error ? streamErr.message : String(streamErr);
               const recovered = await tryCloudFallback(msg);
               if (!recovered) throw streamErr;

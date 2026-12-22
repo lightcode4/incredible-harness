@@ -5405,6 +5405,128 @@
   .git-act-btn.discard:hover { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--border)); }
   .git-wb-head-acts { display: inline-flex; align-items: center; gap: 4px; }
   .git-wb-head-acts .git-act-btn { text-transform: none; letter-spacing: 0; }
+
+  /* ── Strata-Grade Live Engine Monitor (Atelier Obsidian × Prism 532nm) ── */
+  .em-shell {
+    background: #0d0c0a;
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    padding: 13px 15px 11px;
+    margin-bottom: 14px;
+    font-family: var(--mono);
+    color: var(--text);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, .28);
+  }
+  :root[data-theme="light"] .em-shell, html[data-theme="light"] .em-shell {
+    background: #f5f2ea;
+    box-shadow: 0 6px 20px rgba(34, 28, 18, .06);
+  }
+  .em-top {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    font-size: 11.5px; padding-bottom: 7px; border-bottom: 1px solid var(--border);
+  }
+  .em-top-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+  .em-brand { color: var(--green); font-weight: 700; letter-spacing: .04em; }
+  .em-endpoint { color: var(--text-3); }
+  .em-model { color: var(--text); font-weight: 600; max-width: 310px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .em-top-right { display: flex; align-items: center; gap: 9px; flex-shrink: 0; }
+  .em-live-status { color: var(--green); display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
+  .em-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .em-live-dot.idle { background: var(--text-3); box-shadow: none; }
+  .em-live-dot.err { background: var(--red); box-shadow: 0 0 8px var(--red); }
+  .em-live-pill {
+    font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--green);
+    padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--green) 12%, transparent);
+  }
+  .em-live-pill.frozen { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
+  .em-tabs {
+    display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+    padding: 7px 0 9px; border-bottom: 1px solid var(--border);
+  }
+  .em-tab {
+    background: transparent; border: 1px solid transparent; color: var(--text-3);
+    font-family: var(--mono); font-size: 11.5px; padding: 2px 8px; border-radius: 6px; cursor: pointer;
+    transition: color .12s, background .12s, border-color .12s;
+  }
+  .em-tab:hover { color: var(--text); }
+  .em-tab.active {
+    color: var(--green); font-weight: 600;
+    background: color-mix(in srgb, var(--green) 11%, transparent);
+    border-color: color-mix(in srgb, var(--green) 32%, transparent);
+  }
+  .em-phase-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin: 9px 0 6px; font-size: 11.5px;
+  }
+  .em-phases { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text-3); }
+  .em-phases .em-ph-lbl { color: var(--green); font-weight: 600; }
+  .em-phases .em-ph.active { color: var(--green); font-weight: 700; }
+  .em-phases .em-ph.active.is-err { color: var(--red); }
+  .em-seg-bar {
+    display: grid; grid-template-columns: repeat(var(--segs, 40), minmax(0, 1fr));
+    gap: 2px; height: 11px; width: 100%;
+  }
+  .em-seg-bar.compact { height: 9px; }
+  .em-seg {
+    border-radius: 1.5px; background: color-mix(in srgb, var(--text) 9%, transparent);
+    transition: background .15s;
+  }
+  .em-seg.on { background: var(--green); }
+  .em-seg.warn { background: var(--amber); }
+  .em-seg.crit { background: var(--red); }
+  .em-grid {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin: 11px 0;
+  }
+  @media (max-width: 980px) { .em-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .em-card {
+    border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px 9px;
+    background: color-mix(in srgb, var(--surface) 60%, transparent);
+    display: flex; flex-direction: column; justify-content: space-between; min-height: 78px;
+  }
+  .em-card-k { font-size: 10.5px; color: var(--text-3); margin-bottom: 3px; }
+  .em-card-v { font-size: 14px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .em-card-sub { font-size: 10.5px; color: var(--text-3); margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .em-spark {
+    display: grid; grid-template-columns: repeat(22, minmax(0, 1fr)); align-items: end;
+    gap: 2px; height: 16px; width: 100%;
+  }
+  .em-spark i {
+    display: block; border-radius: 1px; background: var(--green); min-height: 2px;
+    opacity: .92; transition: height .18s;
+  }
+  .em-spark i.dim { background: color-mix(in srgb, var(--text) 12%, transparent); opacity: .7; }
+  .em-bottom {
+    display: grid; grid-template-columns: minmax(220px, 0.92fr) minmax(300px, 1.35fr); gap: 14px;
+    padding-top: 8px; border-top: 1px solid var(--border);
+  }
+  @media (max-width: 920px) { .em-bottom { grid-template-columns: 1fr; } }
+  .em-bars-col { display: flex; flex-direction: column; gap: 9px; }
+  .em-bar-item-head {
+    display: flex; justify-content: space-between; gap: 8px; font-size: 11px; margin-bottom: 4px;
+  }
+  .em-bar-item-head .k { color: var(--green); font-weight: 600; }
+  .em-bar-item-head .k.muted { color: var(--text-2); font-weight: 500; }
+  .em-bar-item-head .v { color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .em-req-head { font-size: 11px; color: var(--green); font-weight: 600; margin-bottom: 5px; display: flex; justify-content: space-between; align-items: center; }
+  .em-req-tbl { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .em-req-tbl th { text-align: right; color: var(--text-3); font-weight: 500; padding: 2px 5px 4px; border-bottom: 1px solid var(--border); }
+  .em-req-tbl th:first-child, .em-req-tbl th:nth-child(2), .em-req-tbl td:first-child, .em-req-tbl td:nth-child(2) { text-align: left; }
+  .em-req-tbl td { text-align: right; padding: 3px 5px; color: var(--text-2); white-space: nowrap; }
+  .em-req-tbl td.st-ok { color: var(--green); }
+  .em-req-tbl td.st-err { color: var(--red); }
+  .em-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 10.5px; color: var(--text-3);
+  }
+  .em-foot-keys { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .em-foot-keys kbd { color: var(--text-2); font-family: var(--mono); }
+  .fit-pill {
+    font-family: var(--mono); font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 5px;
+    white-space: nowrap; flex-shrink: 0; border: 1px solid transparent;
+  }
+  .fit-pill.green { color: var(--green); background: color-mix(in srgb, var(--green) 11%, transparent); border-color: color-mix(in srgb, var(--green) 32%, transparent); }
+  .fit-pill.amber { color: var(--amber); background: color-mix(in srgb, var(--amber) 12%, transparent); border-color: color-mix(in srgb, var(--amber) 34%, transparent); }
+  .fit-pill.red { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); border-color: color-mix(in srgb, var(--red) 34%, transparent); }
   .git-wb-diff { display: flex; flex-direction: column; min-width: 0; }
   .git-wb-diff .diff-box {
     border: none; border-radius: 0; margin: 0; flex: 1; max-height: 410px !important; background: transparent;
@@ -9137,16 +9259,145 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="lm-disk-bar" id="lmDiskRamBar">
               <span>Scanning local disk &amp; memory…</span>
             </div>
-            <div class="ram-meter" id="ramMeter" title="Live system memory">
-              <div class="ram-meter-head">
-                <span class="ram-meter-title">Live RAM</span>
-                <span class="ram-meter-val" id="ramMeterVal">—</span>
+
+            <!-- Strata-Grade Live Engine & Hardware Telemetry Monitor -->
+            <div class="em-shell" id="engineMonitor" aria-label="Live Engine Monitor">
+              <div class="em-top">
+                <div class="em-top-left">
+                  <span class="em-brand">ENGINE MONITOR</span>
+                  <span class="em-endpoint" id="emEndpoint">http://127.0.0.1:4333</span>
+                  <span class="em-model" id="emModelLabel">Ready · 8K ctx</span>
+                </div>
+                <div class="em-top-right">
+                  <span class="em-live-status" id="emLiveStatus"><i class="em-live-dot idle" id="emLiveDot"></i><span id="emLiveText">Idle</span></span>
+                  <span class="em-live-pill" id="emLivePill">[LIVE]</span>
+                </div>
               </div>
-              <div class="ram-meter-track"><div class="ram-meter-fill" id="ramMeterFill" style="width:0%"></div></div>
-              <div class="ram-meter-foot" id="ramMeterFoot">Reading system memory…</div>
+              <div class="em-tabs" id="emTabs">
+                <button type="button" class="em-tab active" data-emtab="overview">[1 Overview]</button>
+                <button type="button" class="em-tab" data-emtab="serving">2 Serving</button>
+                <button type="button" class="em-tab" data-emtab="requests">3 Requests</button>
+                <button type="button" class="em-tab" data-emtab="engine">4 Engine</button>
+                <button type="button" class="em-tab" data-emtab="hardware">5 Hardware</button>
+              </div>
+
+              <!-- Sub-view 1: Overview -->
+              <div id="emPane-overview">
+                <div class="em-phase-row">
+                  <div class="em-phases" id="emPhases">
+                    <span class="em-ph-lbl">Model state</span>
+                    <span class="em-ph active" data-ph="idle">[Idle]</span>
+                    <span class="em-ph" data-ph="reading">Reading</span>
+                    <span class="em-ph" data-ph="generating">Generating</span>
+                    <span class="em-ph" data-ph="queued">Queued</span>
+                    <span class="em-ph" data-ph="error">Error</span>
+                  </div>
+                  <div style="color:var(--text-2);font-variant-numeric:tabular-nums" id="emPhaseTokens">0 / 8,192 ctx · 0%</div>
+                </div>
+                <div class="em-seg-bar" id="emPhaseBar" style="--segs:48"></div>
+
+                <div class="em-grid">
+                  <div class="em-card">
+                    <div class="em-card-k">Speed</div>
+                    <div class="em-card-v" id="emSpeedVal">0.0 tok/s</div>
+                    <div class="em-card-sub" id="emSpeedSub">ready</div>
+                    <div class="em-spark" id="emSpeedSpark"></div>
+                  </div>
+                  <div class="em-card">
+                    <div class="em-card-k">GPU load</div>
+                    <div class="em-card-v" id="emGpuVal">—</div>
+                    <div class="em-card-sub" id="emGpuName">Detecting GPU…</div>
+                    <div class="em-seg-bar compact" id="emGpuBar" style="--segs:20"></div>
+                  </div>
+                  <div class="em-card">
+                    <div class="em-card-k" id="emVramLbl">VRAM / Unified</div>
+                    <div class="em-card-v" id="emVramVal">—</div>
+                    <div class="em-card-sub" id="emVramSub">GPU memory pool</div>
+                    <div class="em-seg-bar compact" id="emVramBar" style="--segs:20"></div>
+                  </div>
+                  <div class="em-card">
+                    <div class="em-card-k">Thermal</div>
+                    <div class="em-card-v" id="emTempVal">Nominal</div>
+                    <div class="em-card-sub" id="emTempSub">thermal headroom</div>
+                    <div class="em-seg-bar compact" id="emTempBar" style="--segs:20"></div>
+                  </div>
+                  <div class="em-card">
+                    <div class="em-card-k">Power</div>
+                    <div class="em-card-v" id="emPowerVal">—</div>
+                    <div class="em-card-sub" id="emPowerSub">power envelope</div>
+                    <div class="em-seg-bar compact" id="emPowerBar" style="--segs:20"></div>
+                  </div>
+                  <div class="em-card">
+                    <div class="em-card-k">Memory Bus</div>
+                    <div class="em-card-v" id="emBwVal">—</div>
+                    <div class="em-card-sub" id="emBwSub">unified / PCIe</div>
+                    <div class="em-spark" id="emBwSpark"></div>
+                  </div>
+                  <div class="em-card">
+                    <div class="em-card-k">CPU</div>
+                    <div class="em-card-v" id="emCpuVal">0 %</div>
+                    <div class="em-card-sub" id="emCpuSub">cores</div>
+                    <div class="em-seg-bar compact" id="emCpuBar" style="--segs:20"></div>
+                  </div>
+                  <div class="em-card">
+                    <div class="em-card-k">Disk I/O</div>
+                    <div class="em-card-v" id="emDiskVal">0.0 MB/s</div>
+                    <div class="em-card-sub" id="emDiskSub">write 0.0 MB/s</div>
+                    <div class="em-spark" id="emDiskSpark"></div>
+                  </div>
+                </div>
+
+                <div class="em-bottom">
+                  <div class="em-bars-col">
+                    <div>
+                      <div class="em-bar-item-head"><span class="k">Context fill</span><span class="v" id="emCtxMeta">0 / 8K · 0%</span></div>
+                      <div class="em-seg-bar compact" id="emCtxBar" style="--segs:26"></div>
+                    </div>
+                    <div>
+                      <div class="em-bar-item-head"><span class="k muted" id="emExpLbl">GPU Pool / Experts</span><span class="v" id="emExpMeta">—</span></div>
+                      <div class="em-seg-bar compact" id="emExpBar" style="--segs:26"></div>
+                    </div>
+                    <div id="ramMeter" title="Live system memory">
+                      <div class="em-bar-item-head"><span class="k">System RAM</span><span class="v" id="ramMeterVal">—</span></div>
+                      <div class="em-seg-bar compact" id="emRamBar" style="--segs:26"></div>
+                      <div style="font-size:10px;color:var(--text-3);margin-top:3px" id="ramMeterFoot">Reading system memory…</div>
+                      <div id="ramMeterFill" style="display:none"></div>
+                    </div>
+                  </div>
+                  <div>
+                    <div class="em-req-head"><span>Recent requests</span><span style="font-size:10px;color:var(--text-3)" id="emSlotsBadge">slots 0/1</span></div>
+                    <table class="em-req-tbl">
+                      <thead>
+                        <tr><th>TIME</th><th>STATUS</th><th>PROMPT</th><th>REUSED</th><th>OUTPUT</th><th>TOK/S</th><th>DURATION</th></tr>
+                      </thead>
+                      <tbody id="emRecentReqsBody">
+                        <tr><td colspan="7" style="text-align:left;color:var(--text-3);padding:8px 4px">Send a prompt in Chat to stream live token telemetry &amp; KV reuse stats.</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Sub-views 2-5 -->
+              <div id="emPane-serving" style="display:none;padding:10px 2px"></div>
+              <div id="emPane-requests" style="display:none;padding:10px 2px"></div>
+              <div id="emPane-engine" style="display:none;padding:10px 2px"></div>
+              <div id="emPane-hardware" style="display:none;padding:10px 2px"></div>
+
+              <div class="em-foot">
+                <div class="em-foot-keys">
+                  <span><kbd>1-5</kbd> views</span>
+                  <span><kbd>Space</kbd> freeze</span>
+                  <span><kbd>r</kbd> refresh</span>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <button type="button" class="btn" id="emFreezeBtn" style="height:24px;padding:0 9px;font-size:10.5px;font-family:var(--mono)" onclick="toggleEngineMonitorFreeze()">Freeze</button>
+                  <button type="button" class="btn" style="height:24px;padding:0 9px;font-size:10.5px;font-family:var(--mono)" onclick="pollEngineMonitor(true)">Refresh</button>
+                </div>
+              </div>
             </div>
 
-            <!-- Managed llama.cpp Runtime & Power Flags Card -->
+            <!-- Managed llama.cpp Runtime & Heavy-Model Flags Card -->
             <div class="lm-routing-card" id="llamaCppRuntimeCard" style="margin-bottom:12px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
                 <div>
@@ -9154,7 +9405,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                     <span>llama.cpp Local GGUF Runtime</span>
                     <span id="llamaCppStatusTag" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">checking…</span>
                   </div>
-                  <div id="llamaCppStatusSub" style="font-size:11px;color:var(--text-3);margin-top:2px">1-click managed <code>llama-server</code> with Metal/Vulkan GPU offload, Flash Attention, KV-cache quant &amp; vision <code>mmproj</code>.</div>
+                  <div id="llamaCppStatusSub" style="font-size:11px;color:var(--text-3);margin-top:2px">1-click managed <code>llama-server</code> with Metal/Vulkan GPU offload, auto MoE CPU experts, Prompt Lookup, KV quant &amp; vision <code>mmproj</code>.</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px">
                   <button type="button" class="btn primary" id="llamaCppInstallBtn" style="padding:5px 11px;font-size:11.5px" onclick="installLlamaCppFromUi()">Install llama.cpp</button>
@@ -9174,6 +9425,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                     <option value="16384">16,384</option>
                     <option value="32768">32,768</option>
                     <option value="65536">65,536</option>
+                    <option value="131072">131,072 (128K)</option>
                   </select>
                 </label>
                 <label style="display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--text-2)">
@@ -9184,7 +9436,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                     <option value="q4_0">Q4_0 (4× smaller)</option>
                   </select>
                 </label>
-                <div style="display:flex;flex-direction:column;justify-content:center;gap:5px;font-size:11.5px;color:var(--text-2);padding-top:8px">
+                <div style="display:flex;flex-direction:column;justify-content:center;gap:5px;font-size:11.5px;color:var(--text-2);padding-top:4px">
                   <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
                     <input type="checkbox" id="llamaCfgFa" checked style="accent-color:var(--accent)" onchange="saveLlamaCppRuntimeConfig()" /> Flash Attention (<code>-fa</code>)
                   </label>
@@ -9192,7 +9444,48 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                     <input type="checkbox" id="llamaCfgMmproj" checked style="accent-color:var(--accent)" onchange="saveLlamaCppRuntimeConfig()" /> Auto-pair vision <code>mmproj</code>
                   </label>
                 </div>
+                <div style="display:flex;flex-direction:column;justify-content:center;gap:5px;font-size:11.5px;color:var(--text-2);padding-top:4px">
+                  <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer" title="Automatically offload cold MoE experts to CPU when heavy 30B-120B models exceed GPU VRAM">
+                    <input type="checkbox" id="llamaCfgAutoMoe" checked style="accent-color:var(--accent)" onchange="saveLlamaCppRuntimeConfig()" /> Auto MoE CPU Offload
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer" title="Zero-VRAM n-gram prompt lookup speculative decoding for faster code edits">
+                    <input type="checkbox" id="llamaCfgLookup" checked style="accent-color:var(--accent)" onchange="saveLlamaCppRuntimeConfig()" /> Prompt Lookup Speedup
+                  </label>
+                </div>
+                <div style="display:flex;flex-direction:column;justify-content:center;gap:5px;font-size:11.5px;color:var(--text-2);padding-top:4px">
+                  <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer" title="Keep KV cache in system RAM (--no-kv-offload) for 64K-128K contexts on tight GPUs">
+                    <input type="checkbox" id="llamaCfgNoKv" style="accent-color:var(--accent)" onchange="saveLlamaCppRuntimeConfig()" /> KV Cache in RAM
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer" title="Auto-pair sibling draft / DFlash / DMTP GGUF for speculative decoding">
+                    <input type="checkbox" id="llamaCfgDraft" checked style="accent-color:var(--accent)" onchange="saveLlamaCppRuntimeConfig()" /> Auto-pair Draft GGUF
+                  </label>
+                </div>
               </div>
+            </div>
+
+            <!-- Official Strata Heavy MoE Engine Card (VRAM + RAM + SSD Tiered Offload) -->
+            <div class="lm-routing-card" id="strataRuntimeCard" style="margin-bottom:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                <div>
+                  <div style="font-size:12.5px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <span>Strata Heavy MoE Engine (VRAM + RAM + SSD)</span>
+                    <span id="strataStatusTag" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">checking…</span>
+                  </div>
+                  <div id="strataStatusSub" style="font-size:11px;color:var(--text-3);margin-top:2px">Run 35B–220B sparse MoE models (Qwen4-35B-A3B, Qwen3.8-Flash-Next, NemoChonk 95B) via official <a href="https://github.com/Niko1221/Strata" target="_blank" style="color:var(--accent)">github.com/Niko1221/Strata</a> releases only.</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <select class="inp" id="strataFamilySel" style="width:auto;padding:4px 8px;font-size:11px">
+                    <option value="qwen:q2_0">Qwen3.8-Flash-Next (Q2_0)</option>
+                    <option value="qwen:iq2_xs">Qwen3.8-Flash-Next (IQ2_XS)</option>
+                    <option value="coder:iq1_m">Qwen3.8 Coder (IQ1_M)</option>
+                    <option value="qwen36:ud-q4_k_xl">Qwen3.6-35B-A3B (UD-Q4)</option>
+                  </select>
+                  <button type="button" class="btn" id="strataInstallBtn" style="padding:5px 10px;font-size:11.5px" onclick="installStrataFromUi()">Install Official Strata</button>
+                  <button type="button" class="btn primary" id="strataLaunchBtn" style="padding:5px 11px;font-size:11.5px" onclick="launchStrataFromUi()">Start Strata</button>
+                  <button type="button" class="btn danger" id="strataStopBtn" style="display:none;padding:5px 10px;font-size:11.5px" onclick="stopStrataFromUi()">Stop</button>
+                </div>
+              </div>
+              <div id="strataActionMsg" style="display:none;margin-top:7px;font-family:var(--mono);font-size:11px;color:var(--text-2)"></div>
             </div>
 
             <!-- Model Relay & Local GPU Share Card (Zero-MITM, Expiring Scoped Tokens) -->
@@ -9494,6 +9787,12 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </select>
               <button type="button" class="btn primary" id="hfSearchBtn" style="padding:7px 14px">Search</button>
             </div>
+            <details class="step" id="hfHeavyMoeDrawer" style="margin-bottom:10px">
+              <summary>
+                <span style="font-weight:600">Heavy MoE &amp; Curated Packs (with live "Will It Fit?" badges)</span>
+              </summary>
+              <div id="hfCuratedFitList" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
+            </details>
 
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px" id="hfQuickChips">
               <button type="button" class="lc-chip" data-hfq="">Popular GGUF</button>
@@ -21463,6 +21762,33 @@ window.chooseModelDownloadFolder = async () => {
     if (res && res.ok && res.path) {
       try { localStorage.setItem(MODEL_DEST_STORAGE_KEY, res.path); } catch {}
       syncModelDownloadDestUi();
+    // Populate Heavy MoE & Curated Packs with live Will-It-Fit badges
+    const curatedFitEl = document.getElementById("hfCuratedFitList");
+    if (curatedFitEl && Array.isArray(d.curatedFallback)) {
+      curatedFitEl.innerHTML = d.curatedFallback.map(m => {
+        const existingPath = localDownloadedByName.get(m.filename.toLowerCase());
+        const fitBadge = m.fit
+          ? '<span class="fit-pill ' + esc(m.fit.badgeColor || "amber") + '" title="' + esc(m.fit.reason || "") + '">' + esc(m.fit.label) + '</span>'
+          : '';
+        const paramsLabel = m.activeParams ? (m.params + " · " + m.activeParams) : m.params;
+        return '<div class="lm-row" style="padding:8px 10px">' +
+          '<div style="min-width:0;flex:1">' +
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+              '<span class="pv-title" style="font-size:12.5px">' + esc(m.name) + '</span>' +
+              '<span class="tag' + (m.isMoE ? ' green' : '') + '" style="font-size:10px">' + esc(paramsLabel) + '</span>' +
+              fitBadge +
+              (m.engineHint ? '<span class="mono" style="font-size:10px;color:var(--text-3)">' + esc(m.engineHint) + '</span>' : '') +
+            '</div>' +
+            '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(m.description) + '</div>' +
+          '</div>' +
+          '<div class="pv-right">' +
+            (existingPath
+              ? '<button type="button" class="btn primary" style="padding:3px 10px;font-size:11px" onclick="useGguf(' + jarg(existingPath) + ')">Use</button>'
+              : '<button type="button" class="btn primary" style="padding:3px 10px;font-size:11px" onclick="pullGguf(' + jarg(m.url) + ',' + jarg(m.filename) + ')">Download (' + esc(m.sizeLabel) + ')</button>') +
+          '</div>' +
+        '</div>';
+      }).join("");
+    }
       if (typeof loadModels === "function") loadModels();
       return;
     }
@@ -21472,6 +21798,33 @@ window.chooseModelDownloadFolder = async () => {
   if (manual && manual.trim()) {
     try { localStorage.setItem(MODEL_DEST_STORAGE_KEY, manual.trim()); } catch {}
     syncModelDownloadDestUi();
+    // Populate Heavy MoE & Curated Packs with live Will-It-Fit badges
+    const curatedFitEl = document.getElementById("hfCuratedFitList");
+    if (curatedFitEl && Array.isArray(d.curatedFallback)) {
+      curatedFitEl.innerHTML = d.curatedFallback.map(m => {
+        const existingPath = localDownloadedByName.get(m.filename.toLowerCase());
+        const fitBadge = m.fit
+          ? '<span class="fit-pill ' + esc(m.fit.badgeColor || "amber") + '" title="' + esc(m.fit.reason || "") + '">' + esc(m.fit.label) + '</span>'
+          : '';
+        const paramsLabel = m.activeParams ? (m.params + " · " + m.activeParams) : m.params;
+        return '<div class="lm-row" style="padding:8px 10px">' +
+          '<div style="min-width:0;flex:1">' +
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+              '<span class="pv-title" style="font-size:12.5px">' + esc(m.name) + '</span>' +
+              '<span class="tag' + (m.isMoE ? ' green' : '') + '" style="font-size:10px">' + esc(paramsLabel) + '</span>' +
+              fitBadge +
+              (m.engineHint ? '<span class="mono" style="font-size:10px;color:var(--text-3)">' + esc(m.engineHint) + '</span>' : '') +
+            '</div>' +
+            '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(m.description) + '</div>' +
+          '</div>' +
+          '<div class="pv-right">' +
+            (existingPath
+              ? '<button type="button" class="btn primary" style="padding:3px 10px;font-size:11px" onclick="useGguf(' + jarg(existingPath) + ')">Use</button>'
+              : '<button type="button" class="btn primary" style="padding:3px 10px;font-size:11px" onclick="pullGguf(' + jarg(m.url) + ',' + jarg(m.filename) + ')">Download (' + esc(m.sizeLabel) + ')</button>') +
+          '</div>' +
+        '</div>';
+      }).join("");
+    }
   }
 };
 window.resetModelDownloadFolder = () => {
@@ -22313,6 +22666,33 @@ async function loadHuggingFaceModels(overrideQuery) {
       tokBadge.className = "tag " + (d.hasToken ? "green" : "");
     }
     syncModelDownloadDestUi();
+    // Populate Heavy MoE & Curated Packs with live Will-It-Fit badges
+    const curatedFitEl = document.getElementById("hfCuratedFitList");
+    if (curatedFitEl && Array.isArray(d.curatedFallback)) {
+      curatedFitEl.innerHTML = d.curatedFallback.map(m => {
+        const existingPath = localDownloadedByName.get(m.filename.toLowerCase());
+        const fitBadge = m.fit
+          ? '<span class="fit-pill ' + esc(m.fit.badgeColor || "amber") + '" title="' + esc(m.fit.reason || "") + '">' + esc(m.fit.label) + '</span>'
+          : '';
+        const paramsLabel = m.activeParams ? (m.params + " · " + m.activeParams) : m.params;
+        return '<div class="lm-row" style="padding:8px 10px">' +
+          '<div style="min-width:0;flex:1">' +
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+              '<span class="pv-title" style="font-size:12.5px">' + esc(m.name) + '</span>' +
+              '<span class="tag' + (m.isMoE ? ' green' : '') + '" style="font-size:10px">' + esc(paramsLabel) + '</span>' +
+              fitBadge +
+              (m.engineHint ? '<span class="mono" style="font-size:10px;color:var(--text-3)">' + esc(m.engineHint) + '</span>' : '') +
+            '</div>' +
+            '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(m.description) + '</div>' +
+          '</div>' +
+          '<div class="pv-right">' +
+            (existingPath
+              ? '<button type="button" class="btn primary" style="padding:3px 10px;font-size:11px" onclick="useGguf(' + jarg(existingPath) + ')">Use</button>'
+              : '<button type="button" class="btn primary" style="padding:3px 10px;font-size:11px" onclick="pullGguf(' + jarg(m.url) + ',' + jarg(m.filename) + ')">Download (' + esc(m.sizeLabel) + ')</button>') +
+          '</div>' +
+        '</div>';
+      }).join("");
+    }
 
     if (!d.ok && d.offline) {
       if (banner) {
@@ -22460,6 +22840,7 @@ window.toggleHfRepoFiles = async (repo, boxId, btnEl) => {
             '<span class="tag ' + (f.recommended ? 'green' : '') + '" style="font-size:10px;flex-shrink:0">' + esc(f.quantization) + (f.recommended ? ' · Rec' : '') + '</span>' +
             '<span class="mono" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(f.path) + '">' + esc(f.filename) + '</span>' +
             '<span class="mono" style="font-size:11px;color:var(--text-3);flex-shrink:0">' + (f.sizeBytes ? fmtB(f.sizeBytes) : '') + '</span>' +
+            (f.fit ? '<span class="fit-pill ' + esc(f.fit.badgeColor || "amber") + '" title="' + esc(f.fit.reason || "") + '">' + esc(f.fit.label) + '</span>' : '') +
           '</div>' +
           '<div style="display:flex;gap:5px;flex-shrink:0;align-items:center">' +
             (existingPath
@@ -23161,7 +23542,7 @@ function runtimeLogoHtml(runtime) {
     const ink = brandInk(slug);
     return '<span class="pv-logo brand rt-logo" style="color:' + ink + ';background:color-mix(in srgb, ' + ink + ' 13%, transparent)">' + brandGlyph(slug) + '</span>';
   }
-  const label = runtime === "llamacpp" ? "lc" : (runtime === "freellmapi" ? "FL" : String(runtime || "?").slice(0, 2));
+  const label = runtime === "llamacpp" ? "lc" : (runtime === "strata" ? "ST" : (runtime === "freellmapi" ? "FL" : String(runtime || "?").slice(0, 2)));
   return '<span class="pv-logo brand rt-logo" style="color:var(--text-2);background:var(--surface-2)"><span class="pv-mono" style="font-size:9px">' + esc(label) + '</span></span>';
 }
 
@@ -24570,10 +24951,322 @@ async function pollSystemMemory() {
       : "Live memory via os.freemem(): free pages only";
   } catch {}
 }
+let emFrozen = false;
+let emActiveTab = "overview";
+let emLastData = null;
+
+function renderSegBar(el, pct, count, mode) {
+  if (!el) return;
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  const lit = Math.round((clamped / 100) * count);
+  const cls = mode === "amber" ? "warn" : (clamped > 90 ? "crit" : clamped > 78 ? "warn" : "on");
+  let html = "";
+  for (let i = 0; i < count; i++) {
+    html += '<span class="em-seg' + (i < lit ? (' ' + cls) : '') + '"></span>';
+  }
+  el.innerHTML = html;
+}
+
+function renderSparkBars(el, arr, maxHint) {
+  if (!el) return;
+  const vals = Array.isArray(arr) ? arr.slice(-22) : [];
+  while (vals.length < 22) vals.unshift(0);
+  const peak = Math.max(maxHint || 1, ...vals);
+  el.innerHTML = vals.map(v => {
+    const h = v > 0 ? Math.max(14, Math.min(100, Math.round((v / peak) * 100))) : 12;
+    return '<i class="' + (v > 0 ? '' : 'dim') + '" style="height:' + h + '%"></i>';
+  }).join("");
+}
+
+function fmtKTok(n) {
+  const v = Number(n) || 0;
+  if (v >= 1000) return (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "K";
+  return String(v);
+}
+
+function renderEngineMonitorSubtabs(snap, strata, llamaCfg) {
+  const hw = snap.hardware || {};
+  const servEl = document.getElementById("emPane-serving");
+  if (servEl) {
+    const hList = (localInventoryCache?.health || []);
+    servEl.innerHTML = '<div style="font-size:11px;color:var(--green);font-weight:600;margin-bottom:6px">Local Inference Endpoints</div>' +
+      (hList.length
+        ? '<table class="em-req-tbl"><thead><tr><th>ENGINE</th><th>STATUS</th><th>ENDPOINT</th><th>MODELS</th><th>LATENCY</th></tr></thead><tbody>' +
+          hList.map(h => '<tr><td>' + esc(h.label) + '</td><td class="' + (h.reachable ? 'st-ok' : '') + '">' + (h.reachable ? 'Online' : 'Offline') + '</td><td>' + esc(h.base) + '</td><td>' + (h.modelsCount || 0) + '</td><td>' + (h.latencyMs ? h.latencyMs + 'ms' : '—') + '</td></tr>').join("") +
+          '</tbody></table>'
+        : '<div style="font-size:11px;color:var(--text-3)">No local endpoint probe cached yet. Click Refresh.</div>');
+  }
+  const reqEl = document.getElementById("emPane-requests");
+  if (reqEl) {
+    const reqs = snap.recentRequests || [];
+    reqEl.innerHTML = '<div style="font-size:11px;color:var(--green);font-weight:600;margin-bottom:6px">All Recent Inference Requests (' + reqs.length + ')</div>' +
+      '<table class="em-req-tbl"><thead><tr><th>TIME</th><th>MODEL</th><th>STATUS</th><th>PROMPT</th><th>REUSED</th><th>OUTPUT</th><th>TOK/S</th><th>DURATION</th></tr></thead><tbody>' +
+      (reqs.length
+        ? reqs.map(r => '<tr><td>' + esc(r.time) + '</td><td style="text-align:left;max-width:170px;overflow:hidden;text-overflow:ellipsis">' + esc(r.model) + '</td><td class="' + (r.status === 'Error' ? 'st-err' : 'st-ok') + '">' + esc(r.status) + '</td><td>' + r.promptTokens.toLocaleString() + '</td><td>' + r.reusedTokens.toLocaleString() + '</td><td>' + r.outputTokens.toLocaleString() + '</td><td>' + r.tokPerSec.toFixed(1) + '</td><td>' + r.durationSec.toFixed(1) + ' s</td></tr>').join("")
+        : '<tr><td colspan="8" style="text-align:left;color:var(--text-3);padding:8px 4px">No inference requests recorded yet in this session.</td></tr>') +
+      '</tbody></table>';
+  }
+  const engEl = document.getElementById("emPane-engine");
+  if (engEl) {
+    const cfg = llamaCfg || {};
+    engEl.innerHTML = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:11px">' +
+      '<div><div style="color:var(--green);font-weight:600;margin-bottom:5px">llama.cpp Heavy-Model Flags</div>' +
+        '<div style="color:var(--text-2);line-height:1.7">GPU Layers: <strong>' + (cfg.gpuLayers ?? 99) + '</strong> · Context: <strong>' + (cfg.contextSize ?? 8192).toLocaleString() + '</strong><br>' +
+        'KV Quant: <strong>' + esc(String(cfg.kvCacheQuant || 'q8_0').toUpperCase()) + '</strong> · Flash Attn: <strong>' + (cfg.flashAttention !== false ? 'ON' : 'OFF') + '</strong><br>' +
+        'Auto MoE CPU Offload: <strong>' + (cfg.autoMoeOffload !== false ? 'ON' : 'OFF') + '</strong> · Prompt Lookup: <strong>' + (cfg.promptLookup ? 'ON' : 'OFF') + '</strong><br>' +
+        'KV Cache in RAM: <strong>' + (cfg.noKvOffload ? 'ON' : 'OFF') + '</strong> · Auto-pair Draft: <strong>' + (cfg.autoDetectDraft !== false ? 'ON' : 'OFF') + '</strong></div></div>' +
+      '<div><div style="color:var(--green);font-weight:600;margin-bottom:5px">Strata MoE Engine (Official GitHub)</div>' +
+        '<div style="color:var(--text-2);line-height:1.7">CLI: <strong>' + (strata?.installed ? esc(strata.version || 'installed') : 'not installed') + '</strong><br>' +
+        'Server: <strong style="color:' + (strata?.running ? 'var(--green)' : 'var(--text-3)') + '">' + (strata?.running ? ('Running on ' + esc(strata.baseUrl)) : 'Stopped') + '</strong><br>' +
+        'Source: <code>github.com/Niko1221/Strata</code></div></div>' +
+    '</div>';
+  }
+  const hwEl = document.getElementById("emPane-hardware");
+  if (hwEl) {
+    const safePool = hw.isUnifiedMemory ? hw.ramTotalBytes : (hw.ramTotalBytes + (hw.vramTotalBytes || 0));
+    const headroom = Math.max(3.5 * 1024 ** 3, Math.min(16 * 1024 ** 3, (hw.ramTotalBytes || 0) * 0.2));
+    const safeBudget = Math.max(0, safePool - headroom);
+    hwEl.innerHTML = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:11px;color:var(--text-2);line-height:1.75">' +
+      '<div><div style="color:var(--green);font-weight:600;margin-bottom:4px">Compute &amp; Memory</div>' +
+        'GPU / SoC: <strong>' + esc(hw.gpuName || 'CPU') + '</strong> (' + (hw.isUnifiedMemory ? 'Unified Memory' : 'Discrete') + ')<br>' +
+        'CPU: <strong>' + esc(hw.cpuModel || 'CPU') + '</strong> (' + (hw.cpuCores || 0) + ' cores · ' + (hw.cpuPerfCores || 0) + ' P-cores)<br>' +
+        'Platform: <strong>' + esc((hw.platform || '') + '/' + (hw.arch || '')) + '</strong></div>' +
+      '<div><div style="color:var(--green);font-weight:600;margin-bottom:4px">Heavy-Model Memory Sizing</div>' +
+        'Total RAM: <strong>' + fmtB(hw.ramTotalBytes || 0) + '</strong> · Available: <strong>' + fmtB(hw.ramAvailableBytes || 0) + '</strong><br>' +
+        'GPU Pool: <strong>' + fmtB(hw.vramTotalBytes || 0) + '</strong> · Bus: <strong>' + esc(hw.bandwidthLabel || 'System') + '</strong><br>' +
+        'Safe GGUF Budget (with OS headroom): <strong style="color:var(--green)">' + fmtB(safeBudget) + '</strong></div>' +
+    '</div>';
+  }
+}
+
+function renderEngineMonitor(payload) {
+  const snap = payload?.telemetry;
+  if (!snap) return;
+  emLastData = payload;
+  const hw = snap.hardware || {};
+
+  const ep = document.getElementById("emEndpoint");
+  const mod = document.getElementById("emModelLabel");
+  const dot = document.getElementById("emLiveDot");
+  const txt = document.getElementById("emLiveText");
+  if (ep) ep.textContent = snap.endpoint || "http://127.0.0.1:4333";
+  if (mod) mod.textContent = (snap.activeModel || "Ready") + " · " + fmtKTok(snap.contextMax || 8192);
+  if (dot) dot.className = "em-live-dot" + (snap.phase === "error" ? " err" : snap.phase === "idle" ? " idle" : "");
+  if (txt) txt.textContent = snap.phase === "generating" ? ("Generating · " + snap.progressPct + "%") : (snap.statusText || "Idle");
+
+  // Phase indicator + 48-seg LED progress bar
+  document.querySelectorAll("#emPhases .em-ph").forEach(el => {
+    const ph = el.dataset.ph;
+    const isAct = ph === snap.phase;
+    const label = ph.charAt(0).toUpperCase() + ph.slice(1);
+    el.textContent = isAct ? ("[" + label + "]") : label;
+    el.classList.toggle("active", isAct);
+    el.classList.toggle("is-err", isAct && ph === "error");
+  });
+  const phTok = document.getElementById("emPhaseTokens");
+  if (phTok) {
+    phTok.textContent = snap.phase === "generating"
+      ? (snap.currentOutputTokens.toLocaleString() + " / " + snap.currentTargetTokens.toLocaleString() + " tokens · " + snap.progressPct + "%")
+      : (snap.contextUsed.toLocaleString() + " / " + (snap.contextMax || 8192).toLocaleString() + " ctx · " + snap.contextFillPct + "%");
+  }
+  renderSegBar(document.getElementById("emPhaseBar"), snap.phase === "generating" ? snap.progressPct : snap.contextFillPct, 48);
+
+  // 2x4 Instrument cards
+  const setT = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+  setT("emSpeedVal", (snap.speedTokPerSec || 0).toFixed(1) + " tok/s");
+  setT("emSpeedSub", snap.phase === "generating" ? "now (streaming)" : (snap.recentRequests?.length ? "last turn" : "ready"));
+  renderSparkBars(document.getElementById("emSpeedSpark"), snap.history?.speed, 25);
+
+  const gpuPct = typeof hw.gpuLoadPct === "number" ? hw.gpuLoadPct : (snap.phase === "generating" ? 65 : 4);
+  setT("emGpuVal", typeof hw.gpuLoadPct === "number" ? (hw.gpuLoadPct + " %") : (snap.phase === "generating" ? "Active" : "Idle"));
+  setT("emGpuName", hw.gpuName || "CPU Runtime");
+  renderSegBar(document.getElementById("emGpuBar"), gpuPct, 20);
+
+  const vramTot = hw.vramTotalBytes || hw.ramTotalBytes || 0;
+  const vramUsed = hw.vramUsedBytes || 0;
+  const vramPct = vramTot > 0 ? Math.min(100, Math.round((vramUsed / vramTot) * 100)) : 0;
+  setT("emVramLbl", hw.isUnifiedMemory ? "Unified GPU Pool" : "VRAM");
+  setT("emVramVal", vramTot > 0 ? ((vramUsed / (1024 ** 3)).toFixed(1) + " / " + (vramTot / (1024 ** 3)).toFixed(0) + " GB") : "CPU only");
+  setT("emVramSub", snap.expertsCached ? (snap.expertsCached.toLocaleString() + " experts cached") : (hw.isUnifiedMemory ? "Apple Metal shared pool" : "dedicated VRAM"));
+  renderSegBar(document.getElementById("emVramBar"), vramPct, 20);
+
+  const thermPct = hw.gpuTempC ? Math.min(100, Math.round((hw.gpuTempC / 95) * 100)) : (hw.thermalState === "critical" ? 95 : hw.thermalState === "serious" ? 75 : hw.thermalState === "fair" ? 50 : 28);
+  setT("emTempVal", hw.gpuTempC ? (hw.gpuTempC + " °C") : (hw.thermalState ? hw.thermalState.charAt(0).toUpperCase() + hw.thermalState.slice(1) : "Nominal"));
+  setT("emTempSub", hw.gpuTempC ? "GPU sensor" : "macOS thermal pressure");
+  renderSegBar(document.getElementById("emTempBar"), thermPct, 20, "amber");
+
+  const pwrPct = hw.powerWatts && hw.powerLimitWatts ? Math.min(100, Math.round((hw.powerWatts / hw.powerLimitWatts) * 100)) : (snap.phase === "generating" ? 55 : 18);
+  setT("emPowerVal", hw.powerWatts ? (hw.powerWatts + " W") : (hw.isUnifiedMemory ? "Eco" : "—"));
+  setT("emPowerSub", hw.powerLimitWatts ? ("of " + hw.powerLimitWatts + " W envelope") : "host power");
+  renderSegBar(document.getElementById("emPowerBar"), pwrPct, 20);
+
+  setT("emBwVal", hw.bandwidthLabel || "System Bus");
+  setT("emBwSub", hw.bandwidthMBps ? (hw.bandwidthMBps.toLocaleString() + " MB/s") : (hw.isUnifiedMemory ? "zero-copy unified" : "host interconnect"));
+  renderSparkBars(document.getElementById("emBwSpark"), snap.history?.bandwidth, 100);
+
+  setT("emCpuVal", (hw.cpuPct || 0) + " %");
+  setT("emCpuSub", (hw.cpuCores || 0) + " cores · " + (hw.cpuPerfCores || 0) + " P-cores");
+  renderSegBar(document.getElementById("emCpuBar"), hw.cpuPct || 0, 20);
+
+  setT("emDiskVal", (hw.diskReadMBps || 0).toFixed(1) + " MB/s");
+  setT("emDiskSub", "write " + (hw.diskWriteMBps || 0).toFixed(1) + " MB/s");
+  renderSparkBars(document.getElementById("emDiskSpark"), snap.history?.disk, 20);
+
+  // Bottom left bars
+  setT("emCtxMeta", fmtKTok(snap.contextUsed) + " / " + fmtKTok(snap.contextMax || 8192) + " · " + snap.contextFillPct + "%");
+  renderSegBar(document.getElementById("emCtxBar"), snap.contextFillPct, 26);
+
+  setT("emExpLbl", snap.expertsCached ? "Experts in VRAM" : (hw.isUnifiedMemory ? "Unified GPU Pool" : "VRAM Allocation"));
+  setT("emExpMeta", vramTot > 0 ? ((vramUsed / (1024 ** 3)).toFixed(1) + " / " + (vramTot / (1024 ** 3)).toFixed(0) + " GB · " + vramPct + "%") : "—");
+  renderSegBar(document.getElementById("emExpBar"), vramPct, 26);
+
+  const ramPct = Math.max(0, Math.min(100, Number(hw.ramUsedPct) || 0));
+  renderSegBar(document.getElementById("emRamBar"), ramPct, 26);
+
+  // Bottom right: Recent requests (top 5)
+  setT("emSlotsBadge", "slots " + (snap.slotsActive || 0) + "/" + (snap.slotsTotal || 1));
+  const tbody = document.getElementById("emRecentReqsBody");
+  if (tbody) {
+    const rows = (snap.recentRequests || []).slice(0, 5);
+    tbody.innerHTML = rows.length
+      ? rows.map(r => '<tr>' +
+          '<td>' + esc(r.time) + '</td>' +
+          '<td class="' + (r.status === 'Error' ? 'st-err' : 'st-ok') + '">' + esc(r.status) + '</td>' +
+          '<td>' + r.promptTokens.toLocaleString() + '</td>' +
+          '<td>' + r.reusedTokens.toLocaleString() + '</td>' +
+          '<td>' + r.outputTokens.toLocaleString() + '</td>' +
+          '<td>' + r.tokPerSec.toFixed(1) + '</td>' +
+          '<td>' + r.durationSec.toFixed(1) + ' s</td>' +
+        '</tr>').join("")
+      : '<tr><td colspan="7" style="text-align:left;color:var(--text-3);padding:8px 4px">Send a prompt in Chat to stream live token telemetry &amp; KV reuse stats.</td></tr>';
+  }
+
+  // Sync Strata card state
+  if (payload.strata) renderStrataStatusCard(payload.strata);
+  renderEngineMonitorSubtabs(snap, payload.strata, payload.llamaConfig);
+}
+
+function renderStrataStatusCard(st) {
+  const tag = document.getElementById("strataStatusTag");
+  const installBtn = document.getElementById("strataInstallBtn");
+  const launchBtn = document.getElementById("strataLaunchBtn");
+  const stopBtn = document.getElementById("strataStopBtn");
+  if (tag) {
+    tag.textContent = st.running
+      ? ("running · " + st.baseUrl + (st.models?.length ? " · " + st.models[0] : ""))
+      : st.installed
+        ? ("cli ready" + (st.version ? " · " + st.version : ""))
+        : "not installed";
+    tag.style.color = st.running ? "var(--green)" : st.installed ? "var(--accent)" : "var(--text-3)";
+  }
+  if (installBtn) installBtn.textContent = st.installed ? "Reinstall Strata" : "Install Official Strata";
+  if (launchBtn) launchBtn.style.display = st.running ? "none" : "";
+  if (stopBtn) stopBtn.style.display = st.running ? "" : "none";
+}
+
+function switchEngineMonitorTab(tabId) {
+  emActiveTab = tabId || "overview";
+  const labels = { overview: "1 Overview", serving: "2 Serving", requests: "3 Requests", engine: "4 Engine", hardware: "5 Hardware" };
+  document.querySelectorAll("#emTabs .em-tab").forEach(btn => {
+    const id = btn.dataset.emtab;
+    const isAct = id === emActiveTab;
+    btn.classList.toggle("active", isAct);
+    btn.textContent = isAct ? ("[" + labels[id] + "]") : labels[id];
+  });
+  Object.keys(labels).forEach(id => {
+    const p = document.getElementById("emPane-" + id);
+    if (p) p.style.display = id === emActiveTab ? "block" : "none";
+  });
+}
+document.querySelectorAll("#emTabs .em-tab").forEach(btn => {
+  btn.addEventListener("click", () => switchEngineMonitorTab(btn.dataset.emtab));
+});
+
+window.toggleEngineMonitorFreeze = () => {
+  emFrozen = !emFrozen;
+  const pill = document.getElementById("emLivePill");
+  const btn = document.getElementById("emFreezeBtn");
+  if (pill) { pill.textContent = emFrozen ? "[FROZEN]" : "[LIVE]"; pill.classList.toggle("frozen", emFrozen); }
+  if (btn) btn.textContent = emFrozen ? "Resume" : "Freeze";
+};
+
+async function pollEngineMonitor(force = false) {
+  if (document.hidden) return;
+  if (emFrozen && !force) return;
+  try {
+    const d = await fetch("/api/runtime/telemetry").then(r => r.json());
+    if (d && d.ok) renderEngineMonitor(d);
+  } catch {}
+}
+window.pollEngineMonitor = pollEngineMonitor;
+
+document.addEventListener("keydown", e => {
+  const modelsView = document.getElementById("view-models");
+  if (!modelsView || !modelsView.classList.contains("active")) return;
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) return;
+  const map = { "1": "overview", "2": "serving", "3": "requests", "4": "engine", "5": "hardware" };
+  if (map[e.key]) { e.preventDefault(); switchEngineMonitorTab(map[e.key]); }
+  else if (e.key === " ") { e.preventDefault(); window.toggleEngineMonitorFreeze(); }
+  else if (e.key === "r" || e.key === "R") { e.preventDefault(); pollEngineMonitor(true); }
+});
+
+window.installStrataFromUi = async () => {
+  const btn = document.getElementById("strataInstallBtn");
+  const msg = document.getElementById("strataActionMsg");
+  if (btn) { btn.disabled = true; btn.textContent = "Installing…"; }
+  if (msg) { msg.style.display = "block"; msg.style.color = "var(--accent)"; msg.textContent = "Installing official Strata CLI from github.com/Niko1221/Strata…"; }
+  try {
+    const r = await fetch("/api/runtime/strata/install", { method: "POST" }).then(x => x.json());
+    if (r.ok && r.status) {
+      renderStrataStatusCard(r.status);
+      if (msg) { msg.style.color = "var(--green)"; msg.textContent = "Strata CLI installed (" + (r.status.version || r.status.binaryPath || "ready") + ")."; }
+      window.showToast && window.showToast("Official Strata CLI installed", "ok");
+    } else {
+      if (msg) { msg.style.color = "var(--red)"; msg.textContent = r.error || "Install failed."; }
+    }
+  } catch (err) {
+    if (msg) { msg.style.color = "var(--red)"; msg.textContent = String(err); }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Install Official Strata"; }
+  }
+};
+
+window.launchStrataFromUi = async () => {
+  const btn = document.getElementById("strataLaunchBtn");
+  const msg = document.getElementById("strataActionMsg");
+  const pair = (document.getElementById("strataFamilySel")?.value || "qwen:q2_0").split(":");
+  if (btn) { btn.disabled = true; btn.textContent = "Starting…"; }
+  if (msg) { msg.style.display = "block"; msg.style.color = "var(--accent)"; msg.textContent = "Launching Strata (" + pair[0] + " / " + pair[1] + ") on port 18500…"; }
+  try {
+    const r = await fetch("/api/runtime/strata/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ family: pair[0], model: pair[1], port: 18500, context: "32k" }),
+    }).then(x => x.json());
+    if (r.status) renderStrataStatusCard(r.status);
+    if (msg) { msg.style.color = r.ok ? "var(--green)" : "var(--amber)"; msg.textContent = r.message || (r.ok ? "Strata started." : "Failed to start Strata."); }
+    if (r.ok) { window.showToast && window.showToast("Strata MoE engine started", "ok"); loadModels(); }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Start Strata"; }
+  }
+};
+
+window.stopStrataFromUi = async () => {
+  const r = await fetch("/api/runtime/strata/stop", { method: "POST" }).then(x => x.json()).catch(() => ({ ok: false }));
+  if (r.status) renderStrataStatusCard(r.status);
+  window.showToast && window.showToast("Strata engine stopped", "ok");
+  loadModels();
+};
+
 function startRamMeter() {
   if (ramMeterTimer) return;
   pollSystemMemory();
-  ramMeterTimer = setInterval(pollSystemMemory, 3500);
+  pollEngineMonitor(true);
+  ramMeterTimer = setInterval(() => {
+    pollSystemMemory();
+    pollEngineMonitor(false);
+  }, 2500);
 }
 
 function renderLocalInventory(inv) {
@@ -25110,11 +25803,19 @@ async function loadLlamaCppRuntimeCard() {
     const kvEl = document.getElementById("llamaCfgKv");
     const faEl = document.getElementById("llamaCfgFa");
     const mmEl = document.getElementById("llamaCfgMmproj");
+    const moeEl = document.getElementById("llamaCfgAutoMoe");
+    const lkpEl = document.getElementById("llamaCfgLookup");
+    const noKvEl = document.getElementById("llamaCfgNoKv");
+    const drfEl = document.getElementById("llamaCfgDraft");
     if (nglEl && typeof cfg.gpuLayers === "number") nglEl.value = String(cfg.gpuLayers);
     if (ctxEl && typeof cfg.contextSize === "number") ctxEl.value = String(cfg.contextSize);
     if (kvEl && cfg.kvCacheQuant) kvEl.value = cfg.kvCacheQuant;
     if (faEl && typeof cfg.flashAttention === "boolean") faEl.checked = cfg.flashAttention;
     if (mmEl && typeof cfg.autoDetectMmproj === "boolean") mmEl.checked = cfg.autoDetectMmproj;
+    if (moeEl && typeof cfg.autoMoeOffload === "boolean") moeEl.checked = cfg.autoMoeOffload;
+    if (lkpEl && typeof cfg.promptLookup === "boolean") lkpEl.checked = cfg.promptLookup;
+    if (noKvEl && typeof cfg.noKvOffload === "boolean") noKvEl.checked = cfg.noKvOffload;
+    if (drfEl && typeof cfg.autoDetectDraft === "boolean") drfEl.checked = cfg.autoDetectDraft;
   } catch {}
 }
 
@@ -25125,6 +25826,10 @@ window.saveLlamaCppRuntimeConfig = async () => {
     kvCacheQuant: document.getElementById("llamaCfgKv")?.value || "q8_0",
     flashAttention: Boolean(document.getElementById("llamaCfgFa")?.checked),
     autoDetectMmproj: Boolean(document.getElementById("llamaCfgMmproj")?.checked),
+    autoMoeOffload: Boolean(document.getElementById("llamaCfgAutoMoe")?.checked),
+    promptLookup: Boolean(document.getElementById("llamaCfgLookup")?.checked),
+    noKvOffload: Boolean(document.getElementById("llamaCfgNoKv")?.checked),
+    autoDetectDraft: Boolean(document.getElementById("llamaCfgDraft")?.checked),
   };
   try {
     const r = await fetch("/api/llamacpp/config", {
@@ -25136,8 +25841,9 @@ window.saveLlamaCppRuntimeConfig = async () => {
     if (prog && r.ok) {
       prog.style.display = "block";
       prog.style.color = "var(--green)";
-      prog.textContent = "Saved llama.cpp runtime flags (-ngl " + payload.gpuLayers + ", -c " + payload.contextSize + ", KV " + payload.kvCacheQuant + (payload.flashAttention ? ", -fa on" : "") + ").";
-      setTimeout(() => { if (prog.textContent.startsWith("Saved llama.cpp")) prog.style.display = "none"; }, 2800);
+      prog.textContent = "Saved llama.cpp flags (-ngl " + payload.gpuLayers + ", -c " + payload.contextSize + ", KV " + payload.kvCacheQuant + (payload.autoMoeOffload ? ", Auto MoE" : "") + (payload.promptLookup ? ", Lookup" : "") + (payload.noKvOffload ? ", RAM KV" : "") + ").";
+      setTimeout(() => { if (prog.textContent.startsWith("Saved llama.cpp")) prog.style.display = "none"; }, 3000);
+      pollEngineMonitor(true);
     }
   } catch {}
 };

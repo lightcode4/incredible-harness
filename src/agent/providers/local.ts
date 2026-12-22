@@ -20,6 +20,7 @@ import {
 } from "./openai.ts";
 import {
   buildLlamaServerArgs,
+  findCompanionDraftModel,
   findCompanionMmproj,
   resolveLlamaServerBinary,
   resolvePackagedResourcesDir,
@@ -599,8 +600,16 @@ export interface LocalGgufProviderOptions {
   mlock?: boolean;
   /** Optional tiny draft GGUF for speculative decoding (`-md`). */
   draftModelPath?: string;
+  /** Auto-pair sibling draft/dflash/dmtp GGUF in the same folder when `draftModelPath` is unset. */
+  autoDetectDraft?: boolean;
   /** Number of MoE expert layers offloaded to CPU (`--n-cpu-moe`). */
   moeCpuExperts?: number;
+  /** Auto-compute safe MoE expert CPU offload from model size vs RAM. */
+  autoMoeOffload?: boolean;
+  /** Enable Prompt Lookup n-gram speculative decoding (`--lookup-cache-dynamic`). */
+  promptLookup?: boolean;
+  /** Keep KV cache in system RAM (`--no-kv-offload`). */
+  noKvOffload?: boolean;
 }
 
 async function getFreePort(): Promise<number> {
@@ -656,6 +665,9 @@ export class LocalGgufProvider implements LLMProvider {
       const mmprojPath =
         this.options.mmprojPath ??
         (this.options.autoDetectMmproj !== false ? await findCompanionMmproj(this.modelPath) : null);
+      const draftModelPath =
+        this.options.draftModelPath ??
+        (this.options.autoDetectDraft !== false ? await findCompanionDraftModel(this.modelPath) : null);
 
       const launchWithGpuLayers = async (gpuLayers: number): Promise<string> => {
         const port = await getFreePort();
@@ -674,8 +686,11 @@ export class LocalGgufProvider implements LLMProvider {
           cacheReuse: this.options.cacheReuse,
           threads: this.options.threads,
           mlock: this.options.mlock,
-          draftModelPath: this.options.draftModelPath,
+          draftModelPath,
           moeCpuExperts: this.options.moeCpuExperts,
+          autoMoeOffload: this.options.autoMoeOffload,
+          promptLookup: this.options.promptLookup,
+          noKvOffload: this.options.noKvOffload,
           extraArgs: this.options.extraArgs,
         });
 
@@ -795,6 +810,21 @@ export const LocalProviders = {
     const base = new OpenAIProvider({
       baseUrl: opts?.baseUrl ?? process.env.LLAMACPP_BASE_URL ?? "http://127.0.0.1:8080/v1",
       apiKey: "llama-cpp",
+      defaultModel: opts?.model ?? "local-model",
+    });
+    return opts?.promptToolCalling ? new PromptToolCallingAdapter(base) : base;
+  },
+
+  /** Strata MoE engine (`github.com/Niko1221/Strata`, OpenAI-compatible local endpoint). */
+  strata(opts?: {
+    baseUrl?: string;
+    model?: string;
+    apiKey?: string;
+    promptToolCalling?: boolean;
+  }): LLMProvider {
+    const base = new OpenAIProvider({
+      baseUrl: opts?.baseUrl ?? process.env.STRATA_BASE_URL ?? "http://127.0.0.1:18500/v1",
+      apiKey: opts?.apiKey ?? process.env.STRATA_API_KEY ?? "strata-local",
       defaultModel: opts?.model ?? "local-model",
     });
     return opts?.promptToolCalling ? new PromptToolCallingAdapter(base) : base;
