@@ -5312,6 +5312,61 @@
     font-size: 10px; font-family: var(--mono); text-transform: uppercase; letter-spacing: .04em;
     padding: 2px 6px; border-radius: 6px; background: var(--bg-elev); border: 1px solid var(--border); color: var(--text-2);
   }
+  /* Chat Collab Popover & Shared Notes / Files */
+  .collab-wrap { position: relative; display: inline-flex; align-items: center; }
+  .collab-btn {
+    display: inline-flex; align-items: center; gap: 5px; height: 27px; padding: 0 9px;
+    border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-2);
+    font-size: 11.5px; font-weight: 500; cursor: pointer; transition: background .12s, color .12s, border-color .12s;
+  }
+  .collab-btn:hover, .collab-btn.open { background: var(--hover); color: var(--text); border-color: var(--border-strong); }
+  .collab-btn .collab-live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); display: none; }
+  .collab-btn.is-live .collab-live-dot { display: inline-block; }
+  .collab-pop {
+    position: absolute; top: calc(100% + 8px); right: 0; width: 390px; max-width: 92vw; z-index: 800;
+    display: none; flex-direction: column; border-radius: 14px; overflow: hidden;
+    background: color-mix(in srgb, var(--surface) 95%, var(--bg));
+    -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid var(--border-strong); box-shadow: 0 20px 52px rgba(0,0,0,0.42);
+  }
+  .collab-pop.open { display: flex; }
+  .collab-pop-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 13px; border-bottom: 1px solid var(--border);
+  }
+  .collab-pop-tabs {
+    display: flex; gap: 4px; padding: 7px 11px; border-bottom: 1px solid var(--border); background: var(--bg-elev);
+  }
+  .collab-pop-tabs button {
+    flex: 1; border: none; background: transparent; color: var(--text-3); font-size: 11px; font-weight: 500;
+    padding: 5px 8px; border-radius: 7px; cursor: pointer;
+  }
+  .collab-pop-tabs button.active { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+  .collab-pop-body { padding: 12px 13px; display: flex; flex-direction: column; gap: 9px; max-height: 440px; overflow-y: auto; }
+  .tm-notes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 11px; margin-bottom: 16px; }
+  .tm-note-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 13px;
+    padding: 13px 15px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .tm-note-card.pinned { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+  .tm-note-body { font-size: 12.5px; color: var(--text-2); white-space: pre-wrap; line-height: 1.5; max-height: 180px; overflow-y: auto; }
+  .tm-file-thumb {
+    width: 38px; height: 38px; border-radius: 8px; object-fit: cover; border: 1px solid var(--border); flex-shrink: 0;
+  }
+  .tm-file-icon {
+    width: 38px; height: 38px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+    background: var(--bg-elev); border: 1px solid var(--border); color: var(--accent); font-family: var(--mono); font-size: 10px; font-weight: 600; flex-shrink: 0;
+  }
+  .tm-msg-atts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .tm-msg-att-img { max-width: 240px; max-height: 160px; border-radius: 9px; border: 1px solid var(--border); cursor: pointer; display: block; }
+  .tm-msg-att-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 8px;
+    background: var(--bg-elev); border: 1px solid var(--border); font-size: 11.5px; color: var(--text); text-decoration: none !important;
+  }
+  .tm-msg-att-chip:hover { border-color: var(--accent); }
+  :root[data-theme="light"] .collab-pop, html[data-theme="light"] .collab-pop {
+    background: rgba(250, 246, 235, 0.97); box-shadow: 0 18px 46px rgba(64,48,22,0.18);
+  }
   /* Pillar 2: Git Split-Pane Diff Workbench, Mission & Cyber Ledgers, Cyber Group Pills */
   .git-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .git-workbench {
@@ -7928,6 +7983,66 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <span id="headerBranchTag" class="tb-branch" style="display:none"></span>
           </button>
           <div class="presence-stack" id="topbarPresence" title="Online teammates — click to open Team & People" onclick="switchView('team')"></div>
+          <div class="collab-wrap" id="chatCollabWrap">
+            <button type="button" class="collab-btn" id="chatCollabBtn" title="Share chat, add teammates from GitHub, share notes &amp; files">
+              <span class="collab-live-dot"></span>
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+              <span>Share</span>
+            </button>
+            <div class="collab-pop" id="chatCollabPopover" role="dialog" aria-label="Collaborate and Share">
+              <div class="collab-pop-hdr">
+                <strong style="font-size:12.5px">Collaborate &amp; Sync Chat</strong>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <button type="button" class="btn" style="height:24px;padding:0 8px;font-size:11px" onclick="document.getElementById('chatCollabPopover').classList.remove('open');switchView('team')">Team Hub</button>
+                  <button type="button" class="ic-btn" style="width:22px;height:22px" onclick="document.getElementById('chatCollabPopover').classList.remove('open')">&times;</button>
+                </div>
+              </div>
+              <div class="collab-pop-tabs" id="collabPopTabs">
+                <button type="button" class="active" data-ctab="sync">Sync Chat</button>
+                <button type="button" data-ctab="github">Add GitHub</button>
+                <button type="button" data-ctab="share">Notes &amp; Files</button>
+              </div>
+              <div class="collab-pop-body" id="collabPane-sync">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:9px;background:var(--bg-elev);border:1px solid var(--border)">
+                  <div style="min-width:0">
+                    <div style="font-size:11.5px;font-weight:600" id="collabLiveStatusText">Private (this device only)</div>
+                    <div style="font-size:10.5px;color:var(--text-3)" id="collabLiveStatusSub">Turn on Live Share so teammates can open this synced chat.</div>
+                  </div>
+                  <button type="button" class="btn primary" id="collabToggleLiveBtn" style="height:26px;padding:0 9px;font-size:11px;flex-shrink:0">Go Live</button>
+                </div>
+                <div style="display:flex;gap:6px">
+                  <input class="inp mono" id="collabSessionLinkOut" readonly style="flex:1;height:30px;padding:0 9px;font-size:11px" />
+                  <button type="button" class="btn primary" id="collabCopySessionBtn" style="height:30px;padding:0 10px;font-size:11px">Copy Link</button>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn" id="collabPostFeedBtn" style="flex:1;height:30px;font-size:11.5px">Post Handoff to Feed</button>
+                  <button type="button" class="btn" id="collabSaveNoteFromChatBtn" style="flex:1;height:30px;font-size:11.5px">Save Reply as Note</button>
+                </div>
+              </div>
+              <div class="collab-pop-body" id="collabPane-github" style="display:none">
+                <div style="display:flex;gap:6px">
+                  <input class="inp" id="collabGhSearchIn" placeholder="Search GitHub @username..." style="flex:1;height:32px;padding:0 10px;font-size:12px" />
+                  <button type="button" class="btn primary" id="collabGhSearchBtn" style="height:32px;padding:0 11px;font-size:11.5px">Find</button>
+                </div>
+                <div id="collabGhMsg" style="font-size:11px;color:var(--text-3);display:none"></div>
+                <div id="collabGhResults" style="display:flex;flex-direction:column;gap:5px"></div>
+              </div>
+              <div class="collab-pop-body" id="collabPane-share" style="display:none">
+                <div style="display:flex;flex-direction:column;gap:6px;padding-bottom:8px;border-bottom:1px solid var(--border)">
+                  <input class="inp" id="collabQuickNoteTitle" placeholder="Quick shared note title..." style="height:30px;padding:0 9px;font-size:12px" />
+                  <textarea class="inp" id="collabQuickNoteBody" rows="2" placeholder="Write a note, spec, or snippet for your team..." style="padding:7px 9px;font-size:12px;resize:vertical"></textarea>
+                  <div style="display:flex;gap:6px;align-items:center">
+                    <button type="button" class="btn primary" id="collabQuickNoteSaveBtn" style="height:28px;padding:0 11px;font-size:11.5px">Share Note</button>
+                    <label class="btn" style="height:28px;padding:0 11px;font-size:11.5px;display:inline-flex;align-items:center;cursor:pointer">
+                      <span>Upload File</span>
+                      <input type="file" id="collabQuickFileIn" style="display:none" />
+                    </label>
+                  </div>
+                </div>
+                <div id="collabRecentItems" style="display:flex;flex-direction:column;gap:5px;font-size:11.5px"></div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <span class="tb-divider" aria-hidden="true"></span>
@@ -9454,6 +9569,11 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <span>Shared Tasks</span>
                 <span class="tm-tab-cnt" id="tmTabCntTasks">0</span>
               </button>
+              <button data-ttab="notes">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                <span>Notes &amp; Files</span>
+                <span class="tm-tab-cnt" id="tmTabCntNotes">0</span>
+              </button>
             </div>
           </div>
 
@@ -9604,9 +9724,13 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div class="tm-feed-body" id="teamFeedList"></div>
               <div class="tm-mention-bar" id="teamMentionBar"></div>
               <div class="tm-feed-foot">
+                <label class="ic-btn" id="teamFeedAttachBtn" title="Attach &amp; share a file or image to this channel" style="width:38px;height:38px;border:1px solid var(--border);border-radius:10px;background:var(--surface);cursor:pointer;flex-shrink:0">
+                  <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                  <input type="file" id="teamFeedFileIn" style="display:none" />
+                </label>
                 <div class="tm-search-wrap" style="min-width:0">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                  <input class="inp" id="teamFeedInput" placeholder="Post a message or handoff update to your teammates..." style="height:38px;border-radius:10px" />
+                  <input class="inp" id="teamFeedInput" placeholder="Post a message, @mention, or attach a file for your teammates..." style="height:38px;border-radius:10px" />
                 </div>
                 <button class="btn primary" id="teamFeedSendBtn" type="button" style="height:38px;padding:0 16px;border-radius:10px;display:inline-flex;align-items:center;gap:6px">
                   <svg style="width:13px;height:13px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
@@ -9648,6 +9772,64 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <span style="font-size:11px;color:var(--text-3)" id="teamTaskFilterSummary"></span>
             </div>
             <div class="tm-roster-list" id="teamTasksList"></div>
+          </div>
+
+          <!-- Tab 5: Shared Notes & Shared Files -->
+          <div id="tpane-notes" style="display:none">
+            <div class="tm-add-card">
+              <div class="tm-add-head">
+                <div class="tm-add-title-wrap">
+                  <span class="tm-add-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span>
+                  <div>
+                    <strong style="font-size:13.5px;display:block">Share a Note</strong>
+                    <span style="font-size:11.5px;color:var(--text-3)">Encrypted at rest (AES-256-GCM), synced live across teammates, and insertable into any AI chat</span>
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <div class="tm-row-bar">
+                  <input class="inp" id="newTeamNoteTitle" placeholder="Note title (e.g. API Contract, Deploy Checklist, Meeting Notes)..." style="flex:1.6;min-width:180px" />
+                  <select class="inp" id="newTeamNoteProject" style="min-width:150px"></select>
+                  <button class="btn primary" id="addTeamNoteBtn" type="button">Save Note</button>
+                </div>
+                <textarea class="inp" id="newTeamNoteBody" rows="3" placeholder="Write markdown notes, code snippets, or handoff instructions..." style="padding:9px 11px;font-size:12.5px;line-height:1.5;resize:vertical"></textarea>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-2);cursor:pointer;width:fit-content">
+                  <input type="checkbox" id="newTeamNotePostFeed" checked style="accent-color:var(--accent)" />
+                  <span>Also announce in Project Feed</span>
+                </label>
+              </div>
+            </div>
+            <div class="tm-roster-head">
+              <div class="sec-lbl" style="margin:0">Shared Notes</div>
+              <span class="tm-count-pill" id="teamNotesCountLabel">0 notes</span>
+            </div>
+            <div class="tm-notes-grid" id="teamNotesList"></div>
+
+            <div class="tm-add-card" style="margin-top:6px">
+              <div class="tm-add-head">
+                <div class="tm-add-title-wrap">
+                  <span class="tm-add-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>
+                  <div>
+                    <strong style="font-size:13.5px;display:block">Share Files &amp; Media</strong>
+                    <span style="font-size:11.5px;color:var(--text-3)">Upload images, PDFs, or docs (up to 25 MB) or share any workspace file directly with teammates</span>
+                  </div>
+                </div>
+              </div>
+              <div class="tm-row-bar">
+                <label class="btn primary" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px">
+                  <span>Upload File / Image</span>
+                  <input type="file" id="teamFileUploadInput" style="display:none" />
+                </label>
+                <input class="inp mono" id="teamWsFilePathIn" placeholder="Or share workspace path (e.g. README.md)" style="flex:1.4;min-width:190px" />
+                <input class="inp" id="teamFileNoteIn" placeholder="Optional note..." style="flex:1;min-width:130px" />
+                <button class="btn" id="teamShareWsFileBtn" type="button">Share Path</button>
+              </div>
+            </div>
+            <div class="tm-roster-head">
+              <div class="sec-lbl" style="margin:0">Shared Files</div>
+              <span class="tm-count-pill" id="teamFilesCountLabel">0 files</span>
+            </div>
+            <div class="tm-roster-list" id="teamFilesList"></div>
           </div>
 
         </div></div>
@@ -29356,7 +29538,7 @@ window.toggleOwaspItem = (id, val) => {
 
 /* Multi-User Team, People, Live Share, Invites, Live Presence, Shared Feed & Collaborative Tasks */
 let teamDataCache = {
-  members: [], teams: [], invites: [], messages: [], tasks: [], online: [],
+  members: [], teams: [], invites: [], messages: [], tasks: [], notes: [], sharedFiles: [], online: [],
   lanUrls: [], localUrl: "", liveShare: null, encryption: null, teamRbac: false,
 };
 let activeMemberId = localStorage.getItem("lightcode4-member-id") || "";
@@ -29365,6 +29547,7 @@ let teamESReconnectTimer = null;
 let pendingInviteToken = null;
 let teamEditingMemberId = null;
 let teamEditingGroupId = null;
+let teamEditingNoteId = null;
 let teamTaskFilter = "all";
 let teamNoticeTimer = null;
 
@@ -29408,12 +29591,13 @@ document.querySelectorAll("#teamTabs button").forEach(btn => {
   btn.onclick = () => {
     const t = btn.dataset.ttab;
     document.querySelectorAll("#teamTabs button").forEach(b => b.classList.toggle("active", b === btn));
-    ["people", "groups", "feed", "tasks"].forEach(k => {
+    ["people", "groups", "feed", "tasks", "notes"].forEach(k => {
       const p = document.getElementById("tpane-" + k);
       if (p) p.style.display = k === t ? "block" : "none";
     });
     if (t === "feed") renderTeamFeed();
     if (t === "tasks") renderTeamTasks();
+    if (t === "notes") { renderTeamNotes(); renderTeamFiles(); }
   };
 });
 
@@ -29731,10 +29915,13 @@ function renderTeamUi() {
   if (cntLbl) cntLbl.textContent = members.length + (members.length === 1 ? " person" : " people");
 
   const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = String(v); };
+  const notes = teamDataCache.notes || [];
+  const sharedFiles = teamDataCache.sharedFiles || [];
   setTxt("tmTabCntPeople", members.length);
   setTxt("tmTabCntGroups", teams.length);
   setTxt("tmTabCntFeed", messages.length);
   setTxt("tmTabCntTasks", tasks.length);
+  setTxt("tmTabCntNotes", notes.length + sharedFiles.length);
   const tasksTabBtn = document.querySelector('#teamTabs button[data-ttab="tasks"]');
   if (tasksTabBtn) tasksTabBtn.title = openTasks + (openTasks === 1 ? " open task" : " open tasks") + " · " + tasks.length + " total";
 
@@ -29900,6 +30087,12 @@ function renderTeamUi() {
     taskProj.innerHTML = projOpts;
     if (prev && Array.from(taskProj.options).some(o => o.value === prev)) taskProj.value = prev;
   }
+  const noteProj = document.getElementById("newTeamNoteProject");
+  if (noteProj) {
+    const prev = noteProj.value;
+    noteProj.innerHTML = projOpts;
+    if (prev && Array.from(noteProj.options).some(o => o.value === prev)) noteProj.value = prev;
+  }
   const taskAss = document.getElementById("newTeamTaskAssignee");
   if (taskAss) {
     const prev = taskAss.value;
@@ -29920,6 +30113,9 @@ function renderTeamUi() {
   renderTopbarPresence(teamDataCache.online);
   renderTeamFeed();
   renderTeamTasks();
+  renderTeamNotes();
+  renderTeamFiles();
+  syncChatCollabPopoverUi();
 }
 
 window.insertFeedMention = handle => {
@@ -29963,6 +30159,19 @@ function renderTeamFeed() {
     const openBtn = m.sessionId
       ? '<button type="button" class="btn" style="height:24px;padding:0 9px;font-size:11px;margin-top:6px" onclick="openHandoffSession(' + jarg(m.sessionId) + ')">Open Thread &rarr;</button>'
       : '';
+    const attHtml = Array.isArray(m.attachments) && m.attachments.length
+      ? '<div class="tm-msg-atts">' + m.attachments.map(a => {
+          const isImg = (a.mimeType || "").startsWith("image/");
+          const dlUrl = a.url + (a.url.includes("?") ? "&" : "?") + "download=1";
+          if (isImg) {
+            return '<a href="' + esc(a.url) + '" target="_blank" rel="noopener"><img class="tm-msg-att-img" src="' + esc(a.url) + '" alt="' + esc(a.name) + '" /></a>';
+          }
+          return '<a class="tm-msg-att-chip" href="' + esc(dlUrl) + '" download="' + esc(a.name) + '">' +
+            '<span>' + esc(a.name) + '</span>' +
+            '<span style="color:var(--text-3);font-family:var(--mono);font-size:10px">' + formatBytesShort(a.sizeBytes) + '</span>' +
+          '</a>';
+        }).join("") + '</div>'
+      : '';
     const canDel = canAdmin || m.memberId === activeMemberId;
     return '<div class="team-msg ' + (m.kind === "handoff" ? "handoff" : "") + '">' +
       avHtml +
@@ -29974,6 +30183,7 @@ function renderTeamFeed() {
           (canDel ? '<button type="button" class="ic-btn" style="width:20px;height:20px;color:var(--text-3)" title="Delete message" onclick="deleteTeamMessage(' + jarg(m.id) + ')">' + ACT_TRASH_SVG + '</button>' : '') +
         '</div>' +
         '<div style="font-size:12.5px;color:var(--text-2);white-space:pre-wrap;line-height:1.5;max-width:68ch">' + feedText(m.text) + '</div>' +
+        attHtml +
         openBtn +
       '</div>' +
     '</div>';
@@ -30086,6 +30296,24 @@ function connectTeamEvents() {
         } else if (ev.type === "team_updated" || ev.type === "member_joined") {
           loadTeam();
           if (typeof loadProjects === "function") loadProjects();
+        } else if (ev.type === "session_synced" && ev.sessionId) {
+          if (typeof loadSessions === "function") loadSessions();
+          const curTab = typeof activeTab === "function" ? activeTab() : null;
+          if (curTab && curTab.id === ev.sessionId && !curTab.streaming) {
+            fetch("/api/sessions/" + encodeURIComponent(ev.sessionId))
+              .then(r => r.ok ? r.json() : null)
+              .then(s => {
+                if (!s || !Array.isArray(s.messages)) return;
+                if (s.messages.length !== (curTab.messages || []).length) {
+                  curTab.messages = s.messages;
+                  if (s.title) curTab.title = s.title;
+                  if (typeof renderActiveThread === "function") renderActiveThread();
+                  if (typeof renderTabs === "function") renderTabs();
+                  window.showToast && window.showToast("Chat synced with live update", "ok", 2400);
+                }
+              })
+              .catch(() => {});
+          }
         }
       } catch {}
     };
@@ -30507,6 +30735,452 @@ async function submitJoinTeam() {
 document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", submitJoinTeam);
 document.getElementById("joinNameIn")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitJoinTeam(); } });
 document.getElementById("joinEmailIn")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitJoinTeam(); } });
+
+/* ── Shared Notes, Shared Files & In-Chat Collaborate Popover ── */
+function formatBytesShort(n) {
+  const b = Number(n) || 0;
+  if (b < 1024) return b + " B";
+  if (b < 1024 * 1024) return (b / 1024).toFixed(1) + " KB";
+  return (b / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || ""));
+    fr.onerror = () => reject(new Error("Could not read file."));
+    fr.readAsDataURL(file);
+  });
+}
+
+function renderTeamNotes() {
+  const box = document.getElementById("teamNotesList");
+  const cnt = document.getElementById("teamNotesCountLabel");
+  if (!box) return;
+  const notes = [...(teamDataCache.notes || [])].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
+  if (cnt) cnt.textContent = notes.length + (notes.length === 1 ? " note" : " notes");
+  const projs = state.projects || [];
+  box.innerHTML = notes.map(n => {
+    const proj = projs.find(p => p.id === n.projectId);
+    const isEd = teamEditingNoteId === n.id;
+    const when = new Date(n.updatedAt || n.createdAt || Date.now()).toLocaleDateString([], { month: "short", day: "numeric" });
+    if (isEd) {
+      return '<div class="tm-note-card' + (n.pinned ? ' pinned' : '') + '">' +
+        '<input class="inp" id="editNoteTitle_' + esc(n.id) + '" value="' + esc(n.title) + '" style="height:30px;padding:0 9px;font-size:12.5px" />' +
+        '<textarea class="inp" id="editNoteBody_' + esc(n.id) + '" rows="4" style="padding:8px 9px;font-size:12px;resize:vertical">' + esc(n.content || "") + '</textarea>' +
+        '<div style="display:flex;gap:6px">' +
+          '<button type="button" class="btn primary" style="height:26px;padding:0 10px;font-size:11px" onclick="saveEditTeamNote(' + jarg(n.id) + ')">Save</button>' +
+          '<button type="button" class="btn" style="height:26px;padding:0 9px;font-size:11px" onclick="cancelEditTeamNote()">Cancel</button>' +
+        '</div>' +
+      '</div>';
+    }
+    return '<div class="tm-note-card' + (n.pinned ? ' pinned' : '') + '">' +
+      '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">' +
+        '<div style="min-width:0">' +
+          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+            '<strong style="font-size:13.5px">' + esc(n.title) + '</strong>' +
+            (n.pinned ? '<span class="tag amber" style="font-size:9.5px">Pinned</span>' : '') +
+          '</div>' +
+          '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(n.authorName || "Member") + ' · ' + esc(proj ? proj.name : "#general") + ' · ' + when + '</div>' +
+        '</div>' +
+        '<div style="display:flex;gap:4px;flex-shrink:0">' +
+          '<button type="button" class="btn" style="height:24px;padding:0 7px;font-size:10.5px" onclick="togglePinTeamNote(' + jarg(n.id) + ',' + (!n.pinned) + ')">' + (n.pinned ? 'Unpin' : 'Pin') + '</button>' +
+          '<button type="button" class="btn" style="height:24px;padding:0 7px;font-size:10.5px" onclick="startEditTeamNote(' + jarg(n.id) + ')">Edit</button>' +
+          '<button type="button" class="ic-btn" style="width:24px;height:24px;color:var(--text-3)" title="Delete note" onclick="deleteTeamNoteItem(' + jarg(n.id) + ')">' + ACT_TRASH_SVG + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="tm-note-body">' + esc(n.content || "") + '</div>' +
+      '<div style="display:flex;gap:6px;margin-top:auto;padding-top:4px;border-top:1px solid var(--border)">' +
+        '<button type="button" class="btn" style="height:26px;padding:0 9px;font-size:11px" onclick="insertTeamNoteIntoChat(' + jarg(n.id) + ')">Use in Chat</button>' +
+        '<button type="button" class="btn" style="height:26px;padding:0 9px;font-size:11px" onclick="shareTeamNoteToFeed(' + jarg(n.id) + ')">Post to Feed</button>' +
+      '</div>' +
+    '</div>';
+  }).join("") ||
+    '<div style="grid-column:1/-1">' + emptyPanel("No shared notes yet", "Create a note above to share specs, checklists, or context live with your team.", EP_LIST) + '</div>';
+}
+
+function renderTeamFiles() {
+  const box = document.getElementById("teamFilesList");
+  const cnt = document.getElementById("teamFilesCountLabel");
+  if (!box) return;
+  const files = teamDataCache.sharedFiles || [];
+  if (cnt) cnt.textContent = files.length + (files.length === 1 ? " file" : " files");
+  box.innerHTML = files.map(f => {
+    const url = "/api/team/files/" + encodeURIComponent(f.id) + "/download";
+    const isImg = (f.mimeType || "").startsWith("image/");
+    const ext = (f.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase();
+    const preview = isImg
+      ? '<img class="tm-file-thumb" src="' + esc(url) + '" alt="' + esc(f.name) + '" />'
+      : '<span class="tm-file-icon">' + esc(ext) + '</span>';
+    return '<div class="tm-member-row">' +
+      '<div class="pv-left" style="gap:11px">' +
+        preview +
+        '<div style="min-width:0">' +
+          '<div style="font-size:13px;font-weight:500;color:var(--text)">' + esc(f.name) + '</div>' +
+          '<div class="tm-member-meta">' +
+            '<span class="mono">' + formatBytesShort(f.sizeBytes) + '</span>' +
+            '<span>Shared by ' + esc(f.sharedByName || "Member") + '</span>' +
+            (f.note ? '<span>· ' + esc(f.note) + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="pv-right" style="gap:6px;flex-wrap:wrap">' +
+        '<a class="btn" href="' + esc(url) + '" target="_blank" rel="noopener" style="height:28px;padding:0 9px;font-size:11px;text-decoration:none;display:inline-flex;align-items:center">Open</a>' +
+        '<a class="btn" href="' + esc(url + "?download=1") + '" download="' + esc(f.name) + '" style="height:28px;padding:0 9px;font-size:11px;text-decoration:none;display:inline-flex;align-items:center">Download</a>' +
+        '<button type="button" class="btn primary" style="height:28px;padding:0 9px;font-size:11px" onclick="attachTeamFileToChat(' + jarg(f.id) + ')">Use in Chat</button>' +
+        '<button type="button" class="ic-btn" style="width:28px;height:28px;color:var(--text-3)" title="Remove shared file" onclick="deleteTeamFileItem(' + jarg(f.id) + ')">' + ACT_TRASH_SVG + '</button>' +
+      '</div>' +
+    '</div>';
+  }).join("") ||
+    emptyPanel("No shared files yet", "Upload an image, PDF, or document above, or share any workspace file path.", EP_LIST);
+}
+
+window.startEditTeamNote = id => { teamEditingNoteId = id; renderTeamNotes(); };
+window.cancelEditTeamNote = () => { teamEditingNoteId = null; renderTeamNotes(); };
+window.saveEditTeamNote = async id => {
+  const title = (document.getElementById("editNoteTitle_" + id)?.value || "").trim();
+  const content = document.getElementById("editNoteBody_" + id)?.value ?? "";
+  const r = await teamApi("/api/team/notes/" + encodeURIComponent(id), {
+    method: "PATCH",
+    body: JSON.stringify({ title: title || "Untitled Note", content }),
+  });
+  if (!r.ok) return;
+  teamEditingNoteId = null;
+  showTeamNotice("Saved shared note.", "ok");
+  await loadTeam();
+};
+window.togglePinTeamNote = async (id, pinned) => {
+  const r = await teamApi("/api/team/notes/" + encodeURIComponent(id), {
+    method: "PATCH",
+    body: JSON.stringify({ pinned }),
+  });
+  if (r.ok) await loadTeam();
+};
+window.deleteTeamNoteItem = async id => {
+  const r = await teamApi("/api/team/notes/" + encodeURIComponent(id), { method: "DELETE" });
+  if (r.ok) { showTeamNotice("Deleted note.", "ok"); await loadTeam(); }
+};
+window.insertTeamNoteIntoChat = id => {
+  const note = (teamDataCache.notes || []).find(n => n.id === id);
+  if (!note) return;
+  document.getElementById("chatCollabPopover")?.classList.remove("open");
+  switchView("chat");
+  const inp = document.getElementById("chatInput") || document.getElementById("promptInput");
+  if (inp) {
+    const snippet = "[Shared Note: " + note.title + "]\n" + (note.content || "").trim() + "\n\n";
+    inp.value = snippet + (inp.value || "");
+    inp.focus();
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+    window.showToast && window.showToast("Inserted note into chat composer", "ok");
+  }
+};
+window.shareTeamNoteToFeed = async id => {
+  const note = (teamDataCache.notes || []).find(n => n.id === id);
+  if (!note) return;
+  const r = await teamApi("/api/team/messages", {
+    method: "POST",
+    body: JSON.stringify({
+      projectId: note.projectId || "general",
+      memberId: activeMemberId,
+      kind: "handoff",
+      text: "Shared note **" + note.title + "**: " + (note.content || "").trim().slice(0, 260),
+    }),
+  });
+  if (r.ok) { showTeamNotice("Posted note to Project Feed.", "ok"); await loadTeam(); }
+};
+window.deleteTeamFileItem = async id => {
+  const r = await teamApi("/api/team/files/" + encodeURIComponent(id), { method: "DELETE" });
+  if (r.ok) { showTeamNotice("Removed shared file.", "ok"); await loadTeam(); }
+};
+window.attachTeamFileToChat = async id => {
+  const f = (teamDataCache.sharedFiles || []).find(x => x.id === id);
+  if (!f) return;
+  document.getElementById("chatCollabPopover")?.classList.remove("open");
+  switchView("chat");
+  try {
+    const url = "/api/team/files/" + encodeURIComponent(f.id) + "/download";
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("Download failed");
+    const blob = await res.blob();
+    const file = new File([blob], f.name, { type: f.mimeType || blob.type || "application/octet-stream" });
+    if (typeof handlePickedFiles === "function") {
+      await handlePickedFiles([file]);
+      window.showToast && window.showToast("Attached " + f.name + " to chat", "ok");
+      return;
+    }
+  } catch {}
+  const inp = document.getElementById("chatInput") || document.getElementById("promptInput");
+  if (inp) {
+    inp.value = (inp.value ? inp.value + "\n" : "") + "Shared file: " + f.storedPath + " ";
+    inp.focus();
+    window.showToast && window.showToast("Referenced " + f.name + " in chat", "ok");
+  }
+};
+
+document.getElementById("addTeamNoteBtn")?.addEventListener("click", async () => {
+  const titleEl = document.getElementById("newTeamNoteTitle");
+  const bodyEl = document.getElementById("newTeamNoteBody");
+  const projEl = document.getElementById("newTeamNoteProject");
+  const feedChk = document.getElementById("newTeamNotePostFeed");
+  if (!titleEl.value.trim() && !bodyEl.value.trim()) {
+    showTeamNotice("Enter a note title or body.", "warn");
+    titleEl.focus();
+    return;
+  }
+  const r = await teamApi("/api/team/notes", {
+    method: "POST",
+    body: JSON.stringify({
+      title: titleEl.value.trim() || "Untitled Note",
+      content: bodyEl.value,
+      projectId: projEl?.value || "general",
+      authorId: activeMemberId,
+      postToFeed: Boolean(feedChk?.checked),
+    }),
+  });
+  if (!r.ok) return;
+  titleEl.value = "";
+  bodyEl.value = "";
+  showTeamNotice("Shared note saved.", "ok");
+  await loadTeam();
+});
+
+async function uploadAndShareTeamFile(file, opts = {}) {
+  if (!file) return null;
+  if (file.size > 25 * 1024 * 1024) {
+    showTeamNotice("File exceeds 25 MB limit.", "err");
+    return null;
+  }
+  const dataBase64 = await readFileAsBase64(file);
+  const r = await teamApi("/api/team/files", {
+    method: "POST",
+    body: JSON.stringify({
+      name: file.name,
+      mimeType: file.type || "application/octet-stream",
+      dataBase64,
+      projectId: opts.projectId || document.getElementById("teamFeedChannel")?.value || "general",
+      sharedById: activeMemberId,
+      note: opts.note || "",
+      postToFeed: Boolean(opts.postToFeed),
+    }),
+  });
+  if (r.ok) {
+    window.showToast && window.showToast("Shared " + file.name, "ok");
+    await loadTeam();
+  }
+  return r;
+}
+
+document.getElementById("teamFileUploadInput")?.addEventListener("change", async e => {
+  const f = e.target.files?.[0];
+  e.target.value = "";
+  if (!f) return;
+  const note = (document.getElementById("teamFileNoteIn")?.value || "").trim();
+  const r = await uploadAndShareTeamFile(f, { note, postToFeed: true });
+  if (r?.ok) {
+    const ni = document.getElementById("teamFileNoteIn");
+    if (ni) ni.value = "";
+  }
+});
+
+document.getElementById("teamShareWsFileBtn")?.addEventListener("click", async () => {
+  const pathIn = document.getElementById("teamWsFilePathIn");
+  const noteIn = document.getElementById("teamFileNoteIn");
+  const wsPath = (pathIn?.value || "").trim();
+  if (!wsPath) { showTeamNotice("Enter a workspace file path (e.g. README.md).", "warn"); pathIn?.focus(); return; }
+  const r = await teamApi("/api/team/files", {
+    method: "POST",
+    body: JSON.stringify({
+      workspacePath: wsPath,
+      projectId: document.getElementById("teamFeedChannel")?.value || "general",
+      sharedById: activeMemberId,
+      note: (noteIn?.value || "").trim(),
+      postToFeed: true,
+    }),
+  });
+  if (!r.ok) return;
+  pathIn.value = "";
+  if (noteIn) noteIn.value = "";
+  showTeamNotice("Shared workspace file " + wsPath + ".", "ok");
+  await loadTeam();
+});
+
+document.getElementById("teamFeedFileIn")?.addEventListener("change", async e => {
+  const f = e.target.files?.[0];
+  e.target.value = "";
+  if (!f) return;
+  const note = (document.getElementById("teamFeedInput")?.value || "").trim();
+  const r = await uploadAndShareTeamFile(f, {
+    projectId: document.getElementById("teamFeedChannel")?.value || "general",
+    note,
+    postToFeed: true,
+  });
+  if (r?.ok) {
+    const inp = document.getElementById("teamFeedInput");
+    if (inp) inp.value = "";
+  }
+});
+
+/* In-Chat Collaborate & Sync Popover */
+function syncChatCollabPopoverUi() {
+  const ls = teamDataCache.liveShare || {};
+  const btn = document.getElementById("chatCollabBtn");
+  if (btn) btn.classList.toggle("is-live", Boolean(ls.running));
+  const stTxt = document.getElementById("collabLiveStatusText");
+  const stSub = document.getElementById("collabLiveStatusSub");
+  const togBtn = document.getElementById("collabToggleLiveBtn");
+  const linkOut = document.getElementById("collabSessionLinkOut");
+  const tab = typeof activeTab === "function" ? activeTab() : null;
+  const sid = tab?.id || "";
+  const base = ls.tunnelUrl
+    ? ls.tunnelUrl.replace(/\/+$/, "")
+    : (ls.running && ls.tailscaleUrls?.length ? ls.tailscaleUrls[0] : (ls.running && ls.lanUrls?.length ? ls.lanUrls[0] : (teamDataCache.localUrl || window.location.origin)));
+  const sessionUrl = sid ? (base + "/?session=" + encodeURIComponent(sid)) : base;
+  if (linkOut) linkOut.value = sessionUrl;
+  if (stTxt) stTxt.textContent = ls.tunnelUrl ? "Live on Internet (Tunnel)" : ls.running ? ("Live on LAN (:" + ls.port + ")") : "Private (this device only)";
+  if (stSub) stSub.textContent = ls.running ? "Teammates who open this link sync with this chat live." : "Turn on Live Share so teammates can open this synced chat.";
+  if (togBtn) {
+    togBtn.textContent = ls.running ? "Stop Live" : "Go Live";
+    togBtn.classList.toggle("primary", !ls.running);
+    togBtn.classList.toggle("danger", Boolean(ls.running));
+  }
+  const recBox = document.getElementById("collabRecentItems");
+  if (recBox) {
+    const notes = (teamDataCache.notes || []).slice(0, 4);
+    const files = (teamDataCache.sharedFiles || []).slice(0, 4);
+    const rows = [
+      ...notes.map(n =>
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border)">' +
+          '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Note: <strong>' + esc(n.title) + '</strong></span>' +
+          '<button type="button" class="btn" style="height:22px;padding:0 7px;font-size:10.5px;flex-shrink:0" onclick="insertTeamNoteIntoChat(' + jarg(n.id) + ')">Insert</button>' +
+        '</div>'
+      ),
+      ...files.map(f =>
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border)">' +
+          '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">File: <strong>' + esc(f.name) + '</strong></span>' +
+          '<button type="button" class="btn" style="height:22px;padding:0 7px;font-size:10.5px;flex-shrink:0" onclick="attachTeamFileToChat(' + jarg(f.id) + ')">Attach</button>' +
+        '</div>'
+      ),
+    ];
+    recBox.innerHTML = rows.length ? rows.join("") : '<div style="color:var(--text-3);font-size:11px">No shared notes or files yet.</div>';
+  }
+}
+
+document.getElementById("chatCollabBtn")?.addEventListener("click", e => {
+  e.stopPropagation();
+  const pop = document.getElementById("chatCollabPopover");
+  if (!pop) return;
+  const opening = !pop.classList.contains("open");
+  pop.classList.toggle("open", opening);
+  document.getElementById("chatCollabBtn")?.classList.toggle("open", opening);
+  if (opening) { syncChatCollabPopoverUi(); loadTeam(); }
+});
+document.addEventListener("click", e => {
+  const wrap = document.getElementById("chatCollabWrap");
+  const pop = document.getElementById("chatCollabPopover");
+  if (pop?.classList.contains("open") && wrap && !wrap.contains(e.target)) {
+    pop.classList.remove("open");
+    document.getElementById("chatCollabBtn")?.classList.remove("open");
+  }
+});
+document.querySelectorAll("#collabPopTabs button").forEach(btn => {
+  btn.onclick = () => {
+    const t = btn.dataset.ctab;
+    document.querySelectorAll("#collabPopTabs button").forEach(b => b.classList.toggle("active", b === btn));
+    ["sync", "github", "share"].forEach(k => {
+      const p = document.getElementById("collabPane-" + k);
+      if (p) p.style.display = k === t ? "flex" : "none";
+    });
+    if (t === "github") document.getElementById("collabGhSearchIn")?.focus();
+  };
+});
+document.getElementById("collabToggleLiveBtn")?.addEventListener("click", async () => {
+  const ls = teamDataCache.liveShare || {};
+  if (ls.running) {
+    await teamApi("/api/team/live-share/stop", { method: "POST" });
+    window.showToast && window.showToast("Stopped Live Share", "info");
+    await loadTeam();
+  } else {
+    await startTeamLiveShare(false);
+    window.showToast && window.showToast("Live Share active on LAN", "ok");
+  }
+});
+document.getElementById("collabCopySessionBtn")?.addEventListener("click", e => {
+  const val = document.getElementById("collabSessionLinkOut")?.value || "";
+  if (val) window.copyTextWithFeedback(val, e.currentTarget);
+});
+document.getElementById("collabPostFeedBtn")?.addEventListener("click", () => {
+  document.getElementById("shareThreadHandoffBtn")?.click();
+  window.showToast && window.showToast("Posted active thread handoff to Project Feed", "ok");
+});
+document.getElementById("collabSaveNoteFromChatBtn")?.addEventListener("click", async () => {
+  const tab = typeof activeTab === "function" ? activeTab() : null;
+  const last = [...(tab?.messages || [])].reverse().find(m => m.role === "assistant") || [...(tab?.messages || [])].reverse()[0];
+  if (!last || !last.content) {
+    window.showToast && window.showToast("Send a chat message first to save a reply as a note", "warn");
+    return;
+  }
+  const clean = String(last.content).replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const r = await teamApi("/api/team/notes", {
+    method: "POST",
+    body: JSON.stringify({
+      title: (tab?.title || "Chat Note") + " (Summary)",
+      content: clean.slice(0, 4000),
+      authorId: activeMemberId,
+      postToFeed: false,
+    }),
+  });
+  if (r.ok) {
+    window.showToast && window.showToast("Saved chat reply to Shared Notes", "ok");
+    await loadTeam();
+  }
+});
+async function runCollabGhSearch() {
+  const q = (document.getElementById("collabGhSearchIn")?.value || "").trim();
+  const msg = document.getElementById("collabGhMsg");
+  const box = document.getElementById("collabGhResults");
+  if (!q || !box) return;
+  if (msg) { msg.style.display = "block"; msg.textContent = "Searching GitHub for " + q + "..."; }
+  const r = await fetch("/api/github/search-users?q=" + encodeURIComponent(q)).then(x => x.json()).catch(() => ({ ok: false, users: [] }));
+  const users = r.users || [];
+  if (!users.length) {
+    if (msg) msg.textContent = r.error || ('No GitHub users found for "' + q + '".');
+    box.innerHTML = "";
+    return;
+  }
+  if (msg) msg.style.display = "none";
+  const existingGh = new Set((teamDataCache.members || []).map(m => (m.githubLogin || "").toLowerCase()).filter(Boolean));
+  box.innerHTML = users.slice(0, 5).map(u => {
+    const added = existingGh.has(u.login.toLowerCase());
+    return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border)">' +
+      '<div style="display:flex;align-items:center;gap:8px;min-width:0">' +
+        '<span class="team-av" style="width:24px;height:24px;font-size:10px">' + (u.avatarUrl ? '<img src="' + esc(u.avatarUrl) + '" alt="" />' : esc(u.login[0].toUpperCase())) + '</span>' +
+        '<div style="min-width:0;overflow:hidden"><div style="font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(u.name || u.login) + '</div><div class="mono" style="font-size:10px;color:var(--text-3)">@' + esc(u.login) + '</div></div>' +
+      '</div>' +
+      '<button type="button" class="btn ' + (added ? '' : 'primary') + '" style="height:24px;padding:0 8px;font-size:11px;flex-shrink:0" ' + (added ? 'disabled' : '') + ' onclick="addGitHubTeammate(' + jarg(u) + ',this)">' + (added ? 'Added' : '+ Add') + '</button>' +
+    '</div>';
+  }).join("");
+}
+document.getElementById("collabGhSearchBtn")?.addEventListener("click", runCollabGhSearch);
+document.getElementById("collabGhSearchIn")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); runCollabGhSearch(); } });
+document.getElementById("collabQuickNoteSaveBtn")?.addEventListener("click", async () => {
+  const t = document.getElementById("collabQuickNoteTitle");
+  const b = document.getElementById("collabQuickNoteBody");
+  if (!t.value.trim() && !b.value.trim()) { window.showToast && window.showToast("Enter a note title or body", "warn"); return; }
+  const r = await teamApi("/api/team/notes", {
+    method: "POST",
+    body: JSON.stringify({ title: t.value.trim() || "Quick Note", content: b.value, authorId: activeMemberId, postToFeed: true }),
+  });
+  if (r.ok) {
+    t.value = ""; b.value = "";
+    window.showToast && window.showToast("Shared note with team", "ok");
+    await loadTeam();
+  }
+});
+document.getElementById("collabQuickFileIn")?.addEventListener("change", async e => {
+  const f = e.target.files?.[0];
+  e.target.value = "";
+  if (f) await uploadAndShareTeamFile(f, { postToFeed: true });
+});
 
 /* ── Multi-Section App Settings (General · Browser · Appearance) ── */
 (function initLightCodeSettingsModule() {

@@ -40,6 +40,14 @@ export interface TeamInvite {
   usedCount: number;
 }
 
+export interface TeamMessageAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+}
+
 export interface TeamMessage {
   id: string;
   projectId: string; // "general" or project id
@@ -52,9 +60,39 @@ export interface TeamMessage {
   /** Optional linked AI chat session id/title for one-click Thread Handoffs. */
   sessionId?: string;
   sessionTitle?: string;
+  /** Optional shared file/image attachments posted with the message. */
+  attachments?: TeamMessageAttachment[];
   createdAt: number;
   /** AES-256-GCM envelope stored in team.json when encryption is on. */
   sealed?: SealedEnvelope;
+}
+
+export interface TeamNote {
+  id: string;
+  projectId: string;
+  title: string;
+  /** Empty on disk when sealed at rest; decrypted on load. */
+  content: string;
+  authorId: string;
+  authorName: string;
+  pinned?: boolean;
+  createdAt: number;
+  updatedAt: number;
+  sealed?: SealedEnvelope;
+}
+
+export interface TeamSharedFile {
+  id: string;
+  projectId: string;
+  name: string;
+  /** Relative path inside workspace (either `.harness/team-files/...` or a workspace file). */
+  storedPath: string;
+  mimeType: string;
+  sizeBytes: number;
+  sharedById: string;
+  sharedByName: string;
+  note?: string;
+  createdAt: number;
 }
 
 export interface TeamTask {
@@ -74,6 +112,8 @@ export interface TeamStateData {
   invites: TeamInvite[];
   messages: TeamMessage[];
   tasks: TeamTask[];
+  notes: TeamNote[];
+  sharedFiles: TeamSharedFile[];
 }
 
 const AVATAR_PALETTE = [
@@ -143,11 +183,16 @@ export class TeamStore {
         invites: Array.isArray(parsed.invites) ? parsed.invites : [],
         messages: Array.isArray(parsed.messages) ? parsed.messages : [],
         tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
+        notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+        sharedFiles: Array.isArray(parsed.sharedFiles) ? parsed.sharedFiles : [],
       };
       // Decrypt on the way out so every caller (UI, SSE broadcast, CLI) sees plaintext,
       // while the file on disk keeps ciphertext.
       if (data.messages.some((m) => isSealedEnvelope(m.sealed))) {
         data.messages = await Promise.all(data.messages.map((m) => this.unseal(m)));
+      }
+      if (data.notes.some((n) => isSealedEnvelope(n.sealed))) {
+        data.notes = await Promise.all(data.notes.map((n) => this.unsealNote(n)));
       }
       return data;
     } catch {
@@ -157,7 +202,20 @@ export class TeamStore {
         invites: [],
         messages: [],
         tasks: [],
+        notes: [],
+        sharedFiles: [],
       };
+    }
+  }
+
+  /** Decrypt one note if it carries an envelope; leave legacy plaintext untouched. */
+  private async unsealNote(note: TeamNote): Promise<TeamNote> {
+    if (!isSealedEnvelope(note.sealed)) return note;
+    try {
+      const content = await getTeamCrypto(this.workspaceDir).open(note.sealed);
+      return { ...note, content };
+    } catch {
+      return { ...note, content: "[sealed — key unavailable]" };
     }
   }
 
@@ -199,6 +257,7 @@ export class TeamStore {
     const onDisk: TeamStateData = {
       ...data,
       messages: data.messages.map((m) => (isSealedEnvelope(m.sealed) ? { ...m, text: "" } : m)),
+      notes: (data.notes ?? []).map((n) => (isSealedEnvelope(n.sealed) ? { ...n, content: "" } : n)),
     };
     await writeFile(this.filePath, JSON.stringify(onDisk, null, 2) + "\n", "utf8");
   }
@@ -471,6 +530,7 @@ export class TeamStore {
     kind?: TeamMessage["kind"];
     sessionId?: string;
     sessionTitle?: string;
+    attachments?: TeamMessageAttachment[];
   }): Promise<TeamMessage> {
     const data = await this.load();
     const author =
@@ -488,6 +548,7 @@ export class TeamStore {
       kind: input.kind ?? "chat",
       ...(input.sessionId?.trim() ? { sessionId: input.sessionId.trim() } : {}),
       ...(input.sessionTitle?.trim() ? { sessionTitle: input.sessionTitle.trim() } : {}),
+      ...(Array.isArray(input.attachments) && input.attachments.length ? { attachments: input.attachments } : {}),
       createdAt: Date.now(),
       ...(sealed ? { sealed } : {}),
     };
@@ -554,6 +615,110 @@ export class TeamStore {
     data.tasks = next;
     await this.save(data);
     return true;
+  }
+
+  async addNote(input: {
+    title: string;
+    content: string;
+    projectId?: string;
+    authorId?: string;
+    pinned?: boolean;
+  }): Promise<TeamNote> {
+    const data = await this.load();
+    const author = data.members.find((m) => m.id === input.authorId) ?? data.members[0] ?? this.defaultOwner();
+    const now = Date.now();
+    const plainContent = input.content ?? "";
+    const sealed = this.encrypt && plainContent
+      ? await getTeamCrypto(this.workspaceDir).seal(plainContent).catch(() => undefined)
+      : undefined;
+    const note: TeamNote = {
+      id: `note_${randomUUID().slice(0, 8)}`,
+      projectId: input.projectId?.trim() || "general",
+      title: input.title.trim() || "Untitled Note",
+      content: sealed ? "" : plainContent,
+      authorId: author.id,
+      authorName: author.name,
+      pinned: Boolean(input.pinned),
+      createdAt: now,
+      updatedAt: now,
+      ...(sealed ? { sealed } : {}),
+    };
+    data.notes.unshift(note);
+    if (data.notes.length > 200) data.notes = data.notes.slice(0, 200);
+    await this.save(data);
+    return { ...note, content: plainContent };
+  }
+
+  async updateNote(
+    id: string,
+    patch: Partial<Pick<TeamNote, "title" | "content" | "projectId" | "pinned">>,
+  ): Promise<TeamNote | undefined> {
+    const data = await this.load();
+    const target = data.notes.find((n) => n.id === id);
+    if (!target) return undefined;
+    if (patch.title !== undefined && patch.title.trim()) target.title = patch.title.trim();
+    if (patch.projectId !== undefined) target.projectId = patch.projectId.trim() || "general";
+    if (patch.pinned !== undefined) target.pinned = Boolean(patch.pinned);
+    let plainContent = target.content;
+    if (patch.content !== undefined) {
+      plainContent = patch.content;
+      const sealed = this.encrypt && plainContent
+        ? await getTeamCrypto(this.workspaceDir).seal(plainContent).catch(() => undefined)
+        : undefined;
+      target.content = sealed ? "" : plainContent;
+      if (sealed) target.sealed = sealed;
+      else delete target.sealed;
+    }
+    target.updatedAt = Date.now();
+    await this.save(data);
+    return { ...target, content: plainContent };
+  }
+
+  async deleteNote(id: string): Promise<boolean> {
+    const data = await this.load();
+    const next = data.notes.filter((n) => n.id !== id);
+    if (next.length === data.notes.length) return false;
+    data.notes = next;
+    await this.save(data);
+    return true;
+  }
+
+  async addSharedFile(input: {
+    name: string;
+    storedPath: string;
+    mimeType: string;
+    sizeBytes: number;
+    projectId?: string;
+    sharedById?: string;
+    note?: string;
+  }): Promise<TeamSharedFile> {
+    const data = await this.load();
+    const sharer = data.members.find((m) => m.id === input.sharedById) ?? data.members[0] ?? this.defaultOwner();
+    const rec: TeamSharedFile = {
+      id: `tfile_${randomUUID().slice(0, 8)}`,
+      projectId: input.projectId?.trim() || "general",
+      name: input.name.trim() || path.basename(input.storedPath),
+      storedPath: input.storedPath,
+      mimeType: input.mimeType || "application/octet-stream",
+      sizeBytes: Math.max(0, Math.round(input.sizeBytes || 0)),
+      sharedById: sharer.id,
+      sharedByName: sharer.name,
+      ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+      createdAt: Date.now(),
+    };
+    data.sharedFiles.unshift(rec);
+    if (data.sharedFiles.length > 200) data.sharedFiles = data.sharedFiles.slice(0, 200);
+    await this.save(data);
+    return rec;
+  }
+
+  async deleteSharedFile(id: string): Promise<TeamSharedFile | undefined> {
+    const data = await this.load();
+    const found = data.sharedFiles.find((f) => f.id === id);
+    if (!found) return undefined;
+    data.sharedFiles = data.sharedFiles.filter((f) => f.id !== id);
+    await this.save(data);
+    return found;
   }
 }
 

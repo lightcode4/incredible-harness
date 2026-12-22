@@ -245,6 +245,34 @@ export function register(th: TestHarness): void {
       });
     });
 
+    test("shared team notes are sealed at rest, editable, pinnable, and shared files round-trip", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const store = new TeamStore(dir);
+        const note = await store.addNote({ title: "Launch Spec", content: "confidential release plan" });
+        expect(note.content).toBe("confidential release plan");
+
+        const raw = await readFile(path.join(dir, ".harness", "team.json"), "utf8");
+        expect(raw).not.toContain("confidential release plan");
+
+        const updated = await store.updateNote(note.id, { content: "updated plan v2", pinned: true });
+        expect(updated?.content).toBe("updated plan v2");
+        expect(updated?.pinned).toBe(true);
+
+        const loaded = await store.load();
+        expect(loaded.notes[0]?.content).toBe("updated plan v2");
+        expect(await store.deleteNote(note.id)).toBe(true);
+
+        const fileRec = await store.addSharedFile({
+          name: "architecture.md",
+          storedPath: ".harness/team-files/architecture.md",
+          mimeType: "text/markdown",
+          sizeBytes: 128,
+        });
+        expect((await store.load()).sharedFiles[0]?.id).toBe(fileRec.id);
+        expect((await store.deleteSharedFile(fileRec.id))?.id).toBe(fileRec.id);
+      });
+    });
+
     test("etags normalise and a concurrent append can be merged, a real overlap cannot", () => {
       const tag = etagFor("a\nb\n");
       expect(tag.startsWith('"sha256-')).toBe(true);

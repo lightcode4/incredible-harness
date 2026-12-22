@@ -206,6 +206,35 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       expect(deleted.status).toBe(200);
       expect(deleted.json?.ok).toBe(true);
 
+      // Shared Note CRUD + encryption at rest + Shared File upload & download
+      const noteRes = await srv.call("POST", "/api/team/notes", {
+        title: "Architecture Note",
+        content: "top-secret-note-body",
+        postToFeed: true,
+      });
+      expect(noteRes.status).toBe(200);
+      const noteId = (noteRes.json?.note as { id: string }).id;
+      expect((await readFile(path.join(srv.dir, ".harness", "team.json"), "utf8")).includes("top-secret-note-body")).toBe(false);
+      const patchNote = await srv.call("PATCH", `/api/team/notes/${encodeURIComponent(noteId)}`, { pinned: true, content: "revised-note-body" });
+      expect(patchNote.status).toBe(200);
+      expect((patchNote.json?.note as { content: string }).content).toBe("revised-note-body");
+
+      const fileRes = await srv.call("POST", "/api/team/files", {
+        name: "hello-team.txt",
+        mimeType: "text/plain",
+        dataBase64: Buffer.from("Hello teammates from LightCode4!").toString("base64"),
+        postToFeed: true,
+      });
+      expect(fileRes.status).toBe(200);
+      const fileId = (fileRes.json?.file as { id: string }).id;
+      const dl = await fetch(`${srv.url}/api/team/files/${encodeURIComponent(fileId)}/download`);
+      expect(dl.status).toBe(200);
+      expect(await dl.text()).toBe("Hello teammates from LightCode4!");
+      const delFile = await srv.call("DELETE", `/api/team/files/${encodeURIComponent(fileId)}`);
+      expect(delFile.status).toBe(200);
+      const delNote = await srv.call("DELETE", `/api/team/notes/${encodeURIComponent(noteId)}`);
+      expect(delNote.status).toBe(200);
+
       const stopped = await srv.call("POST", "/api/team/live-share/stop", {});
       expect(stopped.status).toBe(200);
       expect(stopped.json?.running).toBe(false);

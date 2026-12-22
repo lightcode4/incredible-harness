@@ -3187,16 +3187,21 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const body = await readJsonBody<{
           projectId?: string;
           memberId?: string;
-          text: string;
+          text?: string;
           kind?: "chat" | "handoff" | "system";
           sessionId?: string;
           sessionTitle?: string;
+          attachments?: Array<{ id: string; name: string; mimeType: string; sizeBytes: number; url: string }>;
         }>(req);
-        if (!body.text?.trim()) {
-          sendJson(res, 400, { ok: false, error: "Message text is required" });
+        const hasAttachments = Array.isArray(body.attachments) && body.attachments.length > 0;
+        if (!body.text?.trim() && !hasAttachments) {
+          sendJson(res, 400, { ok: false, error: "Message text or attachment is required" });
           return;
         }
-        const message = await teamStore.postMessage(body);
+        const message = await teamStore.postMessage({
+          ...body,
+          text: body.text?.trim() || (hasAttachments ? `Shared ${body.attachments!.length} file(s)` : ""),
+        });
         broadcastTeam({ type: "message", message });
         sendJson(res, 200, { ok: true, message });
         return;
@@ -3256,6 +3261,212 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const deleted = await teamStore.deleteTask(id);
         broadcastTeam({ type: "team_updated" });
         sendJson(res, 200, { ok: deleted, ...(await teamStore.load()) });
+        return;
+      }
+
+      /* Shared Team Notes (encrypted at rest, live-synced over SSE) */
+      if (req.method === "POST" && url.pathname === "/api/team/notes") {
+        const body = await readJsonBody<{
+          title?: string;
+          content?: string;
+          projectId?: string;
+          authorId?: string;
+          pinned?: boolean;
+          postToFeed?: boolean;
+        }>(req);
+        if (!body.title?.trim() && !body.content?.trim()) {
+          sendJson(res, 400, { ok: false, error: "Note title or content is required." });
+          return;
+        }
+        const note = await teamStore.addNote({
+          title: body.title?.trim() || "Untitled Note",
+          content: body.content ?? "",
+          projectId: body.projectId,
+          authorId: body.authorId,
+          pinned: body.pinned,
+        });
+        if (body.postToFeed) {
+          const preview = note.content.trim().slice(0, 220);
+          const feedMsg = await teamStore.postMessage({
+            projectId: note.projectId,
+            memberId: note.authorId,
+            kind: "handoff",
+            text: `Shared note **${note.title}**${preview ? `: ${preview}` : ""}`,
+          });
+          broadcastTeam({ type: "message", message: feedMsg });
+        }
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: true, note, ...(await teamStore.load()) });
+        return;
+      }
+
+      if (req.method === "PATCH" && url.pathname.startsWith("/api/team/notes/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/team/notes/".length));
+        const body = await readJsonBody<{
+          title?: string;
+          content?: string;
+          projectId?: string;
+          pinned?: boolean;
+        }>(req);
+        const note = await teamStore.updateNote(id, body);
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: Boolean(note), note, ...(await teamStore.load()) });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/team/notes/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/team/notes/".length));
+        const deleted = await teamStore.deleteNote(id);
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: deleted, ...(await teamStore.load()) });
+        return;
+      }
+
+      /* Shared Team Files (upload any file/image or share workspace files, live-synced over SSE) */
+      if (req.method === "POST" && url.pathname === "/api/team/files") {
+        const body = await readJsonBody<{
+          name?: string;
+          mimeType?: string;
+          dataBase64?: string;
+          workspacePath?: string;
+          projectId?: string;
+          sharedById?: string;
+          note?: string;
+          postToFeed?: boolean;
+        }>(req);
+        let storedPath = "";
+        let fileName = (body.name || "").trim();
+        let mimeType = (body.mimeType || "").trim() || "application/octet-stream";
+        let sizeBytes = 0;
+
+        if (body.workspacePath?.trim()) {
+          const abs = path.resolve(workspaceDir, body.workspacePath.trim());
+          const wsRoot = path.resolve(workspaceDir);
+          if (!abs.startsWith(wsRoot + path.sep) && abs !== wsRoot) {
+            sendJson(res, 403, { ok: false, error: "File path must stay inside the active workspace." });
+            return;
+          }
+          try {
+            const st = await stat(abs);
+            if (!st.isFile()) {
+              sendJson(res, 400, { ok: false, error: "Path is not a file." });
+              return;
+            }
+            sizeBytes = st.size;
+            fileName = fileName || path.basename(abs);
+            storedPath = path.relative(wsRoot, abs).replace(/\\/g, "/");
+            const ext = path.extname(fileName).toLowerCase();
+            if (mimeType === "application/octet-stream" && MEDIA_MIME_BY_EXT[ext]) {
+              mimeType = MEDIA_MIME_BY_EXT[ext]!.mimeType;
+            }
+          } catch {
+            sendJson(res, 404, { ok: false, error: "Workspace file not found." });
+            return;
+          }
+        } else if (typeof body.dataBase64 === "string" && body.dataBase64.length > 0) {
+          const cleaned = body.dataBase64.replace(/^data:[^;]+;base64,/, "");
+          const buf = Buffer.from(cleaned, "base64");
+          if (buf.length > 25 * 1024 * 1024) {
+            sendJson(res, 413, { ok: false, error: "Shared file exceeds 25 MB limit." });
+            return;
+          }
+          fileName = fileName || "shared-file.bin";
+          const safeBase = fileName.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80) || "file.bin";
+          const relDir = path.join(".harness", "team-files");
+          const absDir = path.join(path.resolve(workspaceDir), relDir);
+          await mkdir(absDir, { recursive: true });
+          const uniqueName = `${Date.now().toString(36)}-${randomUUID().slice(0, 6)}-${safeBase}`;
+          await writeFile(path.join(absDir, uniqueName), buf);
+          storedPath = path.join(relDir, uniqueName).replace(/\\/g, "/");
+          sizeBytes = buf.length;
+        } else {
+          sendJson(res, 400, { ok: false, error: "Provide dataBase64 or workspacePath to share a file." });
+          return;
+        }
+
+        const fileRec = await teamStore.addSharedFile({
+          name: fileName,
+          storedPath,
+          mimeType,
+          sizeBytes,
+          projectId: body.projectId,
+          sharedById: body.sharedById,
+          note: body.note,
+        });
+        const downloadUrl = `/api/team/files/${encodeURIComponent(fileRec.id)}/download`;
+        let feedMessage = undefined;
+        if (body.postToFeed) {
+          feedMessage = await teamStore.postMessage({
+            projectId: fileRec.projectId,
+            memberId: fileRec.sharedById,
+            text: body.note?.trim() || `Shared file **${fileRec.name}**`,
+            attachments: [{
+              id: fileRec.id,
+              name: fileRec.name,
+              mimeType: fileRec.mimeType,
+              sizeBytes: fileRec.sizeBytes,
+              url: downloadUrl,
+            }],
+          });
+          broadcastTeam({ type: "message", message: feedMessage });
+        }
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, {
+          ok: true,
+          file: { ...fileRec, url: downloadUrl },
+          message: feedMessage,
+          ...(await teamStore.load()),
+        });
+        return;
+      }
+
+      if (
+        req.method === "GET" &&
+        url.pathname.startsWith("/api/team/files/") &&
+        url.pathname.endsWith("/download")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/team/files/".length, -"/download".length),
+        );
+        const stateData = await teamStore.load();
+        const fileRec = (stateData.sharedFiles ?? []).find((f) => f.id === id);
+        if (!fileRec) {
+          sendJson(res, 404, { error: "Shared file not found." });
+          return;
+        }
+        const wsRoot = path.resolve(workspaceDir);
+        const abs = path.resolve(wsRoot, fileRec.storedPath);
+        if (!abs.startsWith(wsRoot + path.sep) && abs !== wsRoot) {
+          sendJson(res, 403, { error: "Path outside workspace." });
+          return;
+        }
+        try {
+          const data = await readFile(abs);
+          const forceDownload = url.searchParams.get("download") === "1";
+          const safeDispName = fileRec.name.replace(/["\r\n]/g, "_");
+          res.writeHead(200, {
+            "Content-Type": fileRec.mimeType || "application/octet-stream",
+            "Content-Length": String(data.length),
+            "Content-Disposition": `${forceDownload ? "attachment" : "inline"}; filename="${safeDispName}"`,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, max-age=60",
+          });
+          res.end(data);
+        } catch {
+          sendJson(res, 404, { error: "Shared file bytes missing on disk." });
+        }
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/team/files/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/team/files/".length));
+        const removed = await teamStore.deleteSharedFile(id);
+        if (removed && removed.storedPath.startsWith(".harness/team-files/")) {
+          const abs = path.resolve(workspaceDir, removed.storedPath);
+          await unlink(abs).catch(() => {});
+        }
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: Boolean(removed), ...(await teamStore.load()) });
         return;
       }
 
@@ -11585,6 +11796,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           });
         } finally {
           if (activeRuns.get(sessionId) === controller) activeRuns.delete(sessionId);
+          broadcastTeam({ type: "session_synced", sessionId, updatedAt: Date.now() });
           res.end();
         }
         return;
