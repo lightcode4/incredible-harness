@@ -87,6 +87,27 @@ function assembleResources() {
   } else {
     console.warn("[resources] ffmpeg not found (media features will be limited)");
   }
+
+  // Pre-bundle official Strata MoE Control (+ Metal engines on macOS arm64) from github.com/Niko1221/Strata.
+  // Skips gracefully if building offline (--skip-strata) or on unsupported arch (macOS Intel x64).
+  if (!process.argv.includes("--skip-strata") && process.env.LIGHTCODE_SKIP_STRATA !== "1") {
+    try {
+      console.log(`[resources] pre-bundling official Strata engine for ${platform}...`);
+      execFileSync(
+        process.execPath,
+        [
+          path.join(ROOT, "scripts", "bundle-strata.mjs"),
+          `--platform=${platform}`,
+          `--arch=${process.arch}`,
+          `--out=${path.join(RES_DIR, "strata")}`,
+          "--optional",
+        ],
+        { cwd: ROOT, stdio: "inherit" },
+      );
+    } catch (err) {
+      console.warn(`[resources] Strata pre-bundle skipped: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
   console.log(`[resources] assembled at ${RES_DIR}`);
 }
 

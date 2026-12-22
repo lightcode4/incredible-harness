@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -10,9 +10,21 @@ export const STRATA_OFFICIAL_REPO = "https://github.com/Niko1221/Strata";
 export const STRATA_INSTALL_SH = "https://github.com/Niko1221/Strata/releases/latest/download/install.sh";
 export const STRATA_INSTALL_PS1 = "https://github.com/Niko1221/Strata/releases/latest/download/install.ps1";
 
+export interface BundledStrataManifest {
+  version?: string;
+  platform?: string;
+  controlBinary?: string;
+  enginesBundled?: string[];
+  repo?: string;
+  license?: string;
+}
+
 export interface StrataRuntimeStatus {
   installed: boolean;
+  source: "bundled" | "user" | "none";
   binaryPath: string | null;
+  bundledDir: string | null;
+  bundledEngines: string[];
   version: string | null;
   running: boolean;
   baseUrl: string;
@@ -23,10 +35,70 @@ export interface StrataRuntimeStatus {
 let managedStrataProc: ChildProcess | null = null;
 let managedStrataBaseUrl: string | null = null;
 
-export async function findStrataBinary(): Promise<string | null> {
-  const home = os.homedir();
+/**
+ * Resolves the pre-bundled Strata directory inside LightCode4's packaged app resources
+ * (`engine-resources/strata`), if present.
+ */
+export function getBundledStrataDir(): string | null {
+  const candidates: string[] = [];
+  if (process.env.LIGHTCODE_RESOURCES_DIR) {
+    candidates.push(path.join(path.resolve(process.env.LIGHTCODE_RESOURCES_DIR), "strata"));
+  }
+  const execDir = path.dirname(process.execPath);
+  candidates.push(
+    path.resolve(execDir, "..", "engine-resources", "strata"),
+    path.resolve(execDir, "..", "Resources", "engine-resources", "strata"),
+    path.resolve(execDir, "resources", "strata"),
+    path.resolve(process.cwd(), "desktop", "engine-resources", "strata"),
+  );
+  for (const dir of candidates) {
+    if (existsSync(path.join(dir, "manifest.json")) || existsSync(path.join(dir, "control"))) {
+      return dir;
+    }
+  }
+  return null;
+}
+
+export function readBundledStrataManifest(bundledDir: string): BundledStrataManifest | null {
+  const mPath = path.join(bundledDir, "manifest.json");
+  if (!existsSync(mPath)) return null;
+  try {
+    return JSON.parse(readFileSync(mPath, "utf8")) as BundledStrataManifest;
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveStrataBinary(): Promise<{
+  binaryPath: string | null;
+  source: "bundled" | "user" | "none";
+  bundledDir: string | null;
+  manifest: BundledStrataManifest | null;
+}> {
   const exe = process.platform === "win32" ? "strata.exe" : "strata";
-  const candidates = [
+
+  // 1. Prefer pre-bundled Strata shipped directly inside LightCode4's app resources
+  const bundledDir = getBundledStrataDir();
+  if (bundledDir) {
+    const manifest = readBundledStrataManifest(bundledDir);
+    const bundledCandidates = [
+      manifest?.controlBinary ? path.join(bundledDir, manifest.controlBinary) : "",
+      path.join(bundledDir, "control", "bin", exe),
+      path.join(bundledDir, "control", exe),
+      ...(process.platform === "win32"
+        ? [path.join(bundledDir, "control", "bin", "strata.cmd"), path.join(bundledDir, "control", "strata.cmd")]
+        : []),
+    ].filter(Boolean);
+    for (const c of bundledCandidates) {
+      if (existsSync(c)) {
+        return { binaryPath: c, source: "bundled", bundledDir, manifest };
+      }
+    }
+  }
+
+  // 2. Fall back to user-installed Strata CLI
+  const home = os.homedir();
+  const userCandidates = [
     path.join(home, ".strata", "bin", exe),
     path.join(home, ".local", "bin", exe),
     path.join(home, ".lightcode4", "bin", exe),
@@ -34,16 +106,25 @@ export async function findStrataBinary(): Promise<string | null> {
       ? [path.join(process.env.LOCALAPPDATA || "", "Strata", exe)]
       : ["/opt/homebrew/bin/strata", "/usr/local/bin/strata", "/usr/bin/strata"]),
   ];
-  for (const c of candidates) {
-    if (c && existsSync(c)) return c;
+  for (const c of userCandidates) {
+    if (c && existsSync(c)) {
+      return { binaryPath: c, source: "user", bundledDir: null, manifest: null };
+    }
   }
   try {
     const locator = process.platform === "win32" ? "where" : "which";
     const { stdout } = await execFileAsync(locator, [exe], { timeout: 2500 });
     const found = stdout.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
-    if (found && existsSync(found)) return found;
+    if (found && existsSync(found)) {
+      return { binaryPath: found, source: "user", bundledDir: null, manifest: null };
+    }
   } catch {}
-  return null;
+
+  return { binaryPath: null, source: "none", bundledDir: null, manifest: null };
+}
+
+export async function findStrataBinary(): Promise<string | null> {
+  return (await resolveStrataBinary()).binaryPath;
 }
 
 export async function probeStrataServer(candidateUrls?: string[]): Promise<{
@@ -80,17 +161,20 @@ export async function probeStrataServer(candidateUrls?: string[]): Promise<{
 }
 
 export async function getStrataRuntimeStatus(): Promise<StrataRuntimeStatus> {
-  const [binaryPath, probe] = await Promise.all([findStrataBinary(), probeStrataServer()]);
-  let version: string | null = null;
-  if (binaryPath) {
+  const [resolved, probe] = await Promise.all([resolveStrataBinary(), probeStrataServer()]);
+  let version: string | null = resolved.manifest?.version ? `v${resolved.manifest.version}` : null;
+  if (resolved.binaryPath && !version) {
     try {
-      const { stdout, stderr } = await execFileAsync(binaryPath, ["--version"], { timeout: 3000 });
+      const { stdout, stderr } = await execFileAsync(resolved.binaryPath, ["--version"], { timeout: 3000 });
       version = (stdout || stderr).trim().split(/\r?\n/)[0]?.slice(0, 64) || null;
     } catch {}
   }
   return {
-    installed: Boolean(binaryPath),
-    binaryPath,
+    installed: Boolean(resolved.binaryPath),
+    source: resolved.source,
+    binaryPath: resolved.binaryPath,
+    bundledDir: resolved.bundledDir,
+    bundledEngines: Array.isArray(resolved.manifest?.enginesBundled) ? resolved.manifest.enginesBundled : [],
     version,
     running: probe.running,
     baseUrl: probe.baseUrl,
@@ -131,12 +215,13 @@ export async function startStrataServer(opts?: {
   port?: number;
   context?: string;
 }): Promise<{ ok: boolean; baseUrl: string; message: string }> {
-  const bin = await findStrataBinary();
+  const resolved = await resolveStrataBinary();
+  let bin = resolved.binaryPath;
   if (!bin) {
     return {
       ok: false,
       baseUrl: "http://127.0.0.1:18500",
-      message: "Strata CLI is not installed yet. Click Install Strata (Official GitHub) first.",
+      message: "Strata binary is not bundled or installed on this architecture. Click Install Official Strata first.",
     };
   }
   const port = opts?.port ?? 18500;
@@ -165,14 +250,19 @@ export async function startStrataServer(opts?: {
     "--yes",
     "--no-tui",
   ];
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (resolved.bundledDir && existsSync(path.join(resolved.bundledDir, "engines"))) {
+    env.STRATA_BUNDLED_ENGINES_DIR = path.join(resolved.bundledDir, "engines");
+  }
   managedStrataProc = spawn(bin, args, {
+    env,
     stdio: "ignore",
     detached: true,
   });
   managedStrataProc.unref();
   managedStrataBaseUrl = baseUrl;
 
-  // Brief readiness poll (Strata may still be downloading weights on first run)
+  // Brief readiness poll (first run may still fetch model weights in the background)
   for (let i = 0; i < 6; i++) {
     await new Promise((r) => setTimeout(r, 500));
     const probe = await probeStrataServer([baseUrl]);
@@ -183,7 +273,7 @@ export async function startStrataServer(opts?: {
   return {
     ok: true,
     baseUrl,
-    message: `Strata launched (${family}/${model} on ${baseUrl}). First run may download model weights in the background.`,
+    message: `Pre-bundled Strata launched (${family}/${model} on ${baseUrl}). First run downloads model weights in the background.`,
   };
 }
 

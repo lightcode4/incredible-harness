@@ -25016,7 +25016,7 @@ function renderEngineMonitorSubtabs(snap, strata, llamaCfg) {
         'Auto MoE CPU Offload: <strong>' + (cfg.autoMoeOffload !== false ? 'ON' : 'OFF') + '</strong> · Prompt Lookup: <strong>' + (cfg.promptLookup ? 'ON' : 'OFF') + '</strong><br>' +
         'KV Cache in RAM: <strong>' + (cfg.noKvOffload ? 'ON' : 'OFF') + '</strong> · Auto-pair Draft: <strong>' + (cfg.autoDetectDraft !== false ? 'ON' : 'OFF') + '</strong></div></div>' +
       '<div><div style="color:var(--green);font-weight:600;margin-bottom:5px">Strata MoE Engine (Official GitHub)</div>' +
-        '<div style="color:var(--text-2);line-height:1.7">CLI: <strong>' + (strata?.installed ? esc(strata.version || 'installed') : 'not installed') + '</strong><br>' +
+        '<div style="color:var(--text-2);line-height:1.7">Runtime: <strong style="color:' + (strata?.source === 'bundled' ? 'var(--green)' : 'var(--text)') + '">' + (strata?.source === 'bundled' ? ('Pre-bundled ' + esc(strata.version || '') + (strata.bundledEngines?.length ? ' (' + esc(strata.bundledEngines.join(', ')) + ')' : '')) : strata?.installed ? esc(strata.version || 'installed') : 'not installed') + '</strong><br>' +
         'Server: <strong style="color:' + (strata?.running ? 'var(--green)' : 'var(--text-3)') + '">' + (strata?.running ? ('Running on ' + esc(strata.baseUrl)) : 'Stopped') + '</strong><br>' +
         'Source: <code>github.com/Niko1221/Strata</code></div></div>' +
     '</div>';
@@ -25148,18 +25148,28 @@ function renderEngineMonitor(payload) {
 
 function renderStrataStatusCard(st) {
   const tag = document.getElementById("strataStatusTag");
+  const sub = document.getElementById("strataStatusSub");
   const installBtn = document.getElementById("strataInstallBtn");
   const launchBtn = document.getElementById("strataLaunchBtn");
   const stopBtn = document.getElementById("strataStopBtn");
+  const engSuffix = st.bundledEngines?.length ? (" · +" + st.bundledEngines.join(", ")) : "";
   if (tag) {
     tag.textContent = st.running
       ? ("running · " + st.baseUrl + (st.models?.length ? " · " + st.models[0] : ""))
-      : st.installed
-        ? ("cli ready" + (st.version ? " · " + st.version : ""))
-        : "not installed";
-    tag.style.color = st.running ? "var(--green)" : st.installed ? "var(--accent)" : "var(--text-3)";
+      : st.source === "bundled"
+        ? ("pre-bundled · " + (st.version || "ready") + engSuffix)
+        : st.installed
+          ? ("cli ready" + (st.version ? " · " + st.version : ""))
+          : "not installed";
+    tag.style.color = (st.running || st.source === "bundled") ? "var(--green)" : st.installed ? "var(--accent)" : "var(--text-3)";
   }
-  if (installBtn) installBtn.textContent = st.installed ? "Reinstall Strata" : "Install Official Strata";
+  if (sub && st.source === "bundled" && st.binaryPath) {
+    sub.innerHTML = 'Pre-bundled inside LightCode⁴: <code>' + esc(st.binaryPath) + '</code> (MIT · <a href="https://github.com/Niko1221/Strata" target="_blank" style="color:var(--accent)">Niko1221/Strata</a>).';
+  }
+  if (installBtn) {
+    installBtn.style.display = st.source === "bundled" ? "none" : "";
+    installBtn.textContent = st.installed ? "Reinstall Strata" : "Install Official Strata";
+  }
   if (launchBtn) launchBtn.style.display = st.running ? "none" : "";
   if (stopBtn) stopBtn.style.display = st.running ? "" : "none";
 }
