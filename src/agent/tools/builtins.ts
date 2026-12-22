@@ -571,10 +571,10 @@ export function buildKernelSandboxCommand(
     const esc = (p: string) => p.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
     const escapedRoot = esc(workspaceDir);
     const sensitiveSubpaths = [".ssh", ".aws", ".gnupg", ".kube"]
-      .map((d) => `(subpath "${esc(path.join(homeDir, d))}")`)
+      .map((d) => `(subpath "${esc(path.posix.join(homeDir, d))}")`)
       .join(" ");
     const sensitiveLiterals = [".netrc", ".git-credentials"]
-      .map((f) => `(literal "${esc(path.join(homeDir, f))}")`)
+      .map((f) => `(literal "${esc(path.posix.join(homeDir, f))}")`)
       .join(" ");
     const sandboxProfile = [
       "(version 1)",

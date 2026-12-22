@@ -344,7 +344,7 @@ export function register(th: TestHarness): void {
       // 3. UserPromptSubmit hook receives HARNESS_HOOK_ATTACHMENTS JSON
       const hookOut = await runConfiguredHooks(
         tmp,
-        [{ event: "UserPromptSubmit", command: 'printf "%s" "$HARNESS_HOOK_ATTACHMENTS"' }],
+        [{ event: "UserPromptSubmit", command: 'node -e "process.stdout.write(process.env.HARNESS_HOOK_ATTACHMENTS || String())"' }],
         "prompt_submit",
         "inspect screenshot",
         {

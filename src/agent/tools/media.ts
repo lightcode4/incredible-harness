@@ -3,6 +3,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { deflateSync } from "node:zlib";
 import { loadHarnessConfig } from "../config.ts";
 import { ProviderKeyStore } from "../providers/registry.ts";
 import { resolveSafePath } from "./builtins.ts";
@@ -85,7 +86,89 @@ export async function transcodeImageToPng(
   } catch {
     // non-fatal
   }
+  // Pure-Node fallback for uncompressed 24/32-bit BMP when neither sips nor ffmpeg is installed
+  try {
+    const raw = await readFile(inputPath);
+    const png = transcodeBmpBufferToPng(raw);
+    if (png) {
+      await writeFile(outputPath, png);
+      return png;
+    }
+  } catch {
+    // non-fatal
+  }
   return null;
+}
+
+function pngCrc32(buf: Buffer): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    crc ^= buf[i]!;
+    for (let j = 0; j < 8; j++) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type: string, data: Buffer): Buffer {
+  const typeBuf = Buffer.from(type, "ascii");
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const crcInput = Buffer.concat([typeBuf, data]);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(pngCrc32(crcInput), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function transcodeBmpBufferToPng(bmp: Buffer): Buffer | null {
+  if (bmp.length < 54 || bmp[0] !== 0x42 || bmp[1] !== 0x4d) return null;
+  const dataOffset = bmp.readUInt32LE(10);
+  const width = bmp.readInt32LE(18);
+  const rawHeight = bmp.readInt32LE(22);
+  const height = Math.abs(rawHeight);
+  const bpp = bmp.readUInt16LE(28);
+  const compression = bmp.readUInt32LE(30);
+  if (compression !== 0 || (bpp !== 24 && bpp !== 32)) return null;
+  if (width <= 0 || height <= 0 || width > 16384 || height > 16384) return null;
+  const bytesPerPixel = bpp / 8;
+  const rowStride = Math.ceil((width * bytesPerPixel) / 4) * 4;
+  if (dataOffset + rowStride * height > bmp.length) return null;
+
+  const rawScanlines = Buffer.alloc(height * (1 + width * 4));
+  const topDown = rawHeight < 0;
+  for (let y = 0; y < height; y++) {
+    const srcRow = topDown ? y : height - 1 - y;
+    const srcBase = dataOffset + srcRow * rowStride;
+    const dstBase = y * (1 + width * 4);
+    rawScanlines[dstBase] = 0; // filter: None
+    for (let x = 0; x < width; x++) {
+      const s = srcBase + x * bytesPerPixel;
+      const d = dstBase + 1 + x * 4;
+      rawScanlines[d] = bmp[s + 2]!; // R
+      rawScanlines[d + 1] = bmp[s + 1]!; // G
+      rawScanlines[d + 2] = bmp[s]!; // B
+      rawScanlines[d + 3] = bytesPerPixel === 4 ? bmp[s + 3]! : 255; // A
+    }
+  }
+
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const idat = deflateSync(rawScanlines);
+  return Buffer.concat([
+    sig,
+    makePngChunk("IHDR", ihdr),
+    makePngChunk("IDAT", idat),
+    makePngChunk("IEND", Buffer.alloc(0)),
+  ]);
 }
 
 export function classifyMediaFile(
