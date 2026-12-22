@@ -34,7 +34,10 @@ export const ROUTE_RULES: RouteRule[] = [
   { prefix: "/api/team/members", methods: ["POST", "PATCH", "DELETE"], minRole: "admin", reason: "member management" },
   { prefix: "/api/team/invites", methods: ["POST", "DELETE"], minRole: "admin", reason: "invite issuance" },
   { prefix: "/api/team/groups", methods: ["POST", "PATCH", "DELETE"], minRole: "admin", reason: "group management" },
+  { prefix: "/api/team/live-share", methods: ["POST"], minRole: "admin", reason: "network live share control" },
+  { prefix: "/api/team/rbac", methods: ["POST"], minRole: "admin", reason: "RBAC policy control" },
   { prefix: "/api/team/encryption/migrate", methods: ["POST"], minRole: "admin", reason: "rewrites stored history" },
+  { prefix: "/api/team/presence", methods: ["POST"], minRole: "viewer", reason: "presence heartbeat" },
   { prefix: "/api/team", methods: ["GET"], minRole: "viewer" },
   { prefix: "/api/providers", methods: ["POST", "PUT", "PATCH", "DELETE"], minRole: "admin", reason: "provider credentials" },
   { prefix: "/api/providers/health/reset", minRole: "admin" },
@@ -92,6 +95,15 @@ function header(headers: AccessInput["headers"], name: string): string | undefin
 
 export function checkRouteAccess(input: AccessInput): AccessResult {
   const { method, pathname, headers, memberRoles, requireIdentity, fromLoopback } = input;
+  // Invite preview & invite acceptance authenticate via the invite token itself,
+  // before the guest has a member id in this workspace.
+  const upper = method.toUpperCase();
+  if (
+    (upper === "POST" && pathname === "/api/team/join") ||
+    (upper === "GET" && pathname === "/api/team/invite-info")
+  ) {
+    return { ok: true, role: "member", reason: "invite token flow" };
+  }
   const memberId = header(headers, "x-lightcode-member")?.trim() || undefined;
 
   let role: TeamRole | undefined;

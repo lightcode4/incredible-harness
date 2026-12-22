@@ -173,6 +173,42 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       const ghost = await srv.call("GET", "/api/team", undefined, { "X-LightCode-Member": "mem_does_not_exist" });
       expect(ghost.status).toBe(403);
       expect(ghost.json?.code).toBe("UNKNOWN_MEMBER");
+
+      // Viewer presence heartbeat works
+      const viewerPresence = await srv.call("POST", "/api/team/presence", { memberId: viewerId }, { "X-LightCode-Member": viewerId });
+      expect(viewerPresence.status).toBe(200);
+
+      // Live Share starts a real 0.0.0.0 listener, invite preview + join work, and stop closes it cleanly
+      const started = await srv.call("POST", "/api/team/live-share/start", {});
+      expect(started.status).toBe(200);
+      expect(started.json?.running).toBe(true);
+      expect(typeof started.json?.port).toBe("number");
+
+      const inv = await srv.call("POST", "/api/team/invites", { role: "member" });
+      expect(inv.status).toBe(200);
+      const token = (inv.json?.invite as { token: string }).token;
+      const preview = await srv.call("GET", `/api/team/invite-info?token=${encodeURIComponent(token)}`);
+      expect(preview.status).toBe(200);
+      expect(preview.json?.ok).toBe(true);
+
+      const joined = await srv.call("POST", "/api/team/join", { token, name: "Invited Guest" });
+      expect(joined.status).toBe(200);
+      expect(joined.json?.ok).toBe(true);
+
+      const handoff = await srv.call("POST", "/api/team/messages", {
+        text: "Picking up auth refactor",
+        kind: "handoff",
+        sessionId: "sess_demo_1",
+      });
+      expect(handoff.status).toBe(200);
+      const msgId = (handoff.json?.message as { id: string }).id;
+      const deleted = await srv.call("DELETE", `/api/team/messages/${encodeURIComponent(msgId)}`);
+      expect(deleted.status).toBe(200);
+      expect(deleted.json?.ok).toBe(true);
+
+      const stopped = await srv.call("POST", "/api/team/live-share/stop", {});
+      expect(stopped.status).toBe(200);
+      expect(stopped.json?.running).toBe(false);
     } finally {
       await srv.close();
     }

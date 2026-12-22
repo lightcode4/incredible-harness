@@ -5218,6 +5218,61 @@
      underline in a page that has no blue in it. */
   .team-msg a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
   .team-msg a:hover { color: var(--text); }
+  .tm-share-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 10px 14px; margin-bottom: 14px; border-radius: 12px;
+    background: var(--surface); border: 1px solid var(--border);
+  }
+  .tm-share-left { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; min-width: 0; }
+  .tm-share-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .tm-share-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex-shrink: 0; }
+  .tm-share-dot.live { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 22%, transparent); }
+  .tm-share-url {
+    font-family: var(--mono); font-size: 11px; color: var(--text);
+    background: var(--bg-elev); border: 1px solid var(--border); border-radius: 7px;
+    padding: 3px 8px; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .tm-notice {
+    display: none; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 13px; margin-bottom: 12px; border-radius: 10px; font-size: 12px;
+    background: var(--surface); border: 1px solid var(--border); color: var(--text);
+  }
+  .tm-notice.show { display: flex; }
+  .tm-notice.ok { border-color: color-mix(in srgb, var(--green) 42%, var(--border)); color: var(--green); }
+  .tm-notice.err { border-color: color-mix(in srgb, var(--red) 45%, var(--border)); color: var(--red); }
+  .tm-notice.warn { border-color: color-mix(in srgb, var(--amber) 45%, var(--border)); color: var(--amber); }
+  .tm-invite-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .tm-invite-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 8px 11px; border-radius: 9px; background: var(--bg-elev); border: 1px solid var(--border);
+    font-size: 11.5px;
+  }
+  .tm-edit-inline {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    padding: 10px 14px; background: var(--bg-elev); border-top: 1px solid var(--border);
+  }
+  .tm-edit-inline .inp { height: 30px; padding: 0 9px; font-size: 12px; border-radius: 7px; }
+  .tm-filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 12px 0 8px; }
+  .tm-filter-pills { display: inline-flex; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 2px; }
+  .tm-filter-pills button {
+    border: none; background: transparent; color: var(--text-3); font-size: 11px; font-weight: 500;
+    padding: 4px 10px; border-radius: 7px; cursor: pointer; transition: background .12s, color .12s;
+  }
+  .tm-filter-pills button.active { background: var(--bg-elev); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+  .tm-mention-bar { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 6px 15px 0; }
+  .tm-mention-chip {
+    border: 1px solid var(--border); background: transparent; color: var(--text-3);
+    font-size: 11px; font-family: var(--mono); padding: 2px 7px; border-radius: 999px; cursor: pointer;
+  }
+  .tm-mention-chip:hover { color: var(--text); border-color: var(--border-strong); background: var(--hover); }
+  .tm-task-assign-sel {
+    height: 26px; padding: 0 8px; font-size: 11px; border-radius: 7px;
+    background: var(--bg-elev); border: 1px solid var(--border); color: var(--text-2); cursor: pointer; outline: none;
+  }
+  .tm-role-pill {
+    font-size: 10px; font-family: var(--mono); text-transform: uppercase; letter-spacing: .04em;
+    padding: 2px 6px; border-radius: 6px; background: var(--bg-elev); border: 1px solid var(--border); color: var(--text-2);
+  }
   .team-msg code {
     font-family: var(--mono); font-size: 11.5px; background: var(--surface-2);
     border-radius: 4px; padding: 1px 4px; color: var(--text);
@@ -9149,18 +9204,46 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <span class="tm-online-pill" id="teamOnlineBadge"><span class="tm-online-pulse"></span><span>1 online</span></span>
                 <span class="presence-stack" id="teamHeroAvatars" style="cursor:default"></span>
               </div>
-              <p style="margin:6px 0 0;font-size:13px;color:var(--text-2)">Bring collaborators in from GitHub or invite links, group teams around shared projects, and coordinate live handoffs.</p>
+              <p style="margin:6px 0 0;font-size:13px;color:var(--text-2)">Share your workspace live over LAN or tunnel, bring teammates in from GitHub or invite links, and coordinate shared projects, feed handoffs, and tasks.</p>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-shrink:0">
               <div class="tm-act-pill">
                 <span class="tm-act-dot" id="tmActDot">A</span>
                 <span>Acting as</span>
                 <select id="activeMemberSelect" style="border:none;background:transparent;color:var(--text);font-size:12px;font-weight:600;outline:none;cursor:pointer"></select>
+                <span class="tm-role-pill" id="tmActRolePill">owner</span>
               </div>
               <button class="ic-btn" id="refreshTeamBtn" type="button" title="Refresh team" style="width:32px;height:32px;border:1px solid var(--border);border-radius:9px;background:var(--surface)">
                 <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
               </button>
             </div>
+          </div>
+
+          <!-- Live Share Network & Security Strip -->
+          <div class="tm-share-bar" id="tmShareBar">
+            <div class="tm-share-left">
+              <span class="tm-share-dot" id="tmShareDot"></span>
+              <strong style="font-size:12px" id="tmShareLabel">Private (this device only)</strong>
+              <span class="tm-share-url" id="tmShareUrlChip" style="display:none"></span>
+              <span style="font-size:11px;color:var(--text-3)" id="tmSecurityMeta">AES-256-GCM feed sealing active</span>
+            </div>
+            <div class="tm-share-right">
+              <button class="btn" id="tmCopyLiveUrlBtn" type="button" style="display:none;height:28px;padding:0 10px;font-size:11.5px">Copy URL</button>
+              <button class="btn primary" id="tmStartLanBtn" type="button" style="height:28px;padding:0 11px;font-size:11.5px">Start Live Share (LAN)</button>
+              <button class="btn" id="tmStartTunnelBtn" type="button" style="height:28px;padding:0 10px;font-size:11.5px" title="Create a public HTTPS URL via Cloudflare Quick Tunnel">Public Link</button>
+              <button class="btn danger" id="tmStopShareBtn" type="button" style="display:none;height:28px;padding:0 10px;font-size:11.5px">Stop Sharing</button>
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-2);cursor:pointer;padding:0 6px" title="When enabled, all workspace API requests must present a valid team member identity and role">
+                <input type="checkbox" id="tmRbacToggle" style="accent-color:var(--accent)" />
+                <span>Enforce RBAC</span>
+              </label>
+              <button class="btn" id="tmSealMigrateBtn" type="button" style="display:none;height:26px;padding:0 8px;font-size:11px" title="Encrypt legacy plaintext feed messages">Seal Legacy</button>
+            </div>
+          </div>
+
+          <!-- Inline Status / Error Feedback Banner -->
+          <div class="tm-notice" id="tmNoticeBanner">
+            <span id="tmNoticeText"></span>
+            <button type="button" class="ic-btn" style="width:20px;height:20px;font-size:12px" onclick="document.getElementById('tmNoticeBanner').classList.remove('show')">&times;</button>
           </div>
 
           <div class="tm-nav-bar">
@@ -9188,7 +9271,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             </div>
           </div>
 
-          <!-- Tab 1: People (Unified GitHub / Manual / Invite Card + Premium Roster) -->
+          <!-- Tab 1: People (Unified GitHub / Manual / Invite Card + Roster) -->
           <div id="tpane-people">
             <div class="tm-add-card">
               <div class="tm-add-head">
@@ -9196,7 +9279,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <span class="tm-add-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg></span>
                   <div>
                     <strong style="font-size:13.5px;display:block">Add Teammates</strong>
-                    <span style="font-size:11.5px;color:var(--text-3)">Invite collaborators via GitHub profile, repository, email, or shareable link</span>
+                    <span style="font-size:11.5px;color:var(--text-3)">Invite collaborators via GitHub profile, repository, email, or live shareable link</span>
                   </div>
                 </div>
                 <div class="tm-mode-seg" id="teamAddModes">
@@ -9237,7 +9320,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   </button>
                 </div>
                 <div id="ghRepoCollabRow" style="display:none;gap:7px;align-items:center">
-                  <input class="inp mono" id="ghRepoCollabIn" placeholder="owner/repo (e.g. octocat/hello-world)" style="flex:1;height:34px;padding:0 11px;font-size:12px" />
+                  <input class="inp mono" id="ghRepoCollabIn" list="ghRepoCollabDatalist" placeholder="owner/repo (e.g. lightcode4/incredible-harness)" style="flex:1;height:34px;padding:0 11px;font-size:12px" />
+                  <datalist id="ghRepoCollabDatalist"></datalist>
                   <button class="btn primary" id="ghLoadCollabBtn" type="button" style="height:34px;padding:0 13px;font-size:12px">Load Collaborators</button>
                 </div>
                 <div id="ghUserSearchMsg" style="font-size:11.5px;color:var(--text-3);display:none"></div>
@@ -9259,7 +9343,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 </div>
               </div>
 
-              <!-- Mode C: Shareable Invite Link -->
+              <!-- Mode C: Shareable Invite Link + Active Invites -->
               <div id="amode-invite" style="display:none;flex-direction:column;gap:9px">
                 <div class="tm-row-bar">
                   <select class="inp" id="invRoleSel" style="width:150px">
@@ -9276,8 +9360,13 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <div style="display:flex;gap:6px;align-items:center">
                     <input class="inp mono" id="inviteUrlOut" readonly style="flex:1;font-size:11.5px;height:32px;padding:0 10px" />
                     <button class="btn primary" id="copyInviteUrlBtn" type="button" style="height:32px;padding:0 12px;font-size:11.5px">Copy Link</button>
+                    <button class="btn" id="openInvitePreviewBtn" type="button" style="height:32px;padding:0 10px;font-size:11.5px" title="Open join screen in a new tab to test">Test Join</button>
                   </div>
-                  <div id="inviteLanNote" style="font-size:11px;color:var(--text-3)"></div>
+                  <div id="inviteLanNote" style="font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:8px;flex-wrap:wrap"></div>
+                </div>
+                <div id="teamActiveInvitesWrap" style="display:none">
+                  <div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);margin-top:4px">Active Invites</div>
+                  <div class="tm-invite-list" id="teamActiveInvitesList"></div>
                 </div>
               </div>
             </div>
@@ -9320,13 +9409,14 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <span class="tm-add-ic" style="width:28px;height:28px;border-radius:8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg></span>
                 <span style="font-size:12px;font-weight:600;color:var(--text-2)">Channel</span>
                 <select class="inp" id="teamFeedChannel" style="min-width:210px;height:32px;padding:0 10px;font-size:12px;border-radius:8px"></select>
-                <span class="tm-status-txt on" style="margin-left:4px"><i></i>Live</span>
+                <span class="tm-status-txt on" id="tmFeedLiveInd" style="margin-left:4px"><i></i>Live</span>
                 <button class="btn" id="shareThreadHandoffBtn" type="button" style="margin-left:auto;height:32px;padding:0 12px;font-size:11.5px;border-radius:8px;display:inline-flex;align-items:center;gap:6px">
                   <svg style="width:13px;height:13px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
                   <span>Share Active Thread Handoff</span>
                 </button>
               </div>
               <div class="tm-feed-body" id="teamFeedList"></div>
+              <div class="tm-mention-bar" id="teamMentionBar"></div>
               <div class="tm-feed-foot">
                 <div class="tm-search-wrap" style="min-width:0">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
@@ -9348,7 +9438,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <span class="tm-add-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
                   <div>
                     <strong style="font-size:13.5px;display:block">Shared Tasks</strong>
-                    <span style="font-size:11.5px;color:var(--text-3)">Track action items across shared projects and assign teammates</span>
+                    <span style="font-size:11.5px;color:var(--text-3)">Track action items across shared projects, assign teammates, or send straight to AI chat</span>
                   </div>
                 </div>
               </div>
@@ -9362,10 +9452,18 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 </button>
               </div>
             </div>
+            <div class="tm-filter-bar">
+              <div class="tm-filter-pills" id="teamTaskFilters">
+                <button type="button" class="active" data-tf="all">All</button>
+                <button type="button" data-tf="open">Open</button>
+                <button type="button" data-tf="mine">Assigned to Me</button>
+                <button type="button" data-tf="done">Done</button>
+              </div>
+              <span style="font-size:11px;color:var(--text-3)" id="teamTaskFilterSummary"></span>
+            </div>
             <div class="tm-roster-list" id="teamTasksList"></div>
           </div>
 
-          </div>
         </div></div>
       </section>
 
@@ -11682,9 +11780,9 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
   <div class="modal-bg" id="joinInviteBg"><div class="modal" style="padding:20px 22px;width:440px;max-width:94vw">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
       <strong style="font-size:16px">Join LightCode⁴ Team</strong>
-      <button class="ic-btn" type="button" onclick="document.getElementById('joinInviteBg').classList.remove('open')">✕</button>
+      <button class="ic-btn" type="button" onclick="document.getElementById('joinInviteBg').classList.remove('open')">&times;</button>
     </div>
-    <p style="font-size:12.5px;color:var(--text-2);margin:0 0 12px">You've been invited to collaborate on shared projects, tasks, and threads.</p>
+    <p id="joinInvitePreview" style="font-size:12.5px;color:var(--text-2);margin:0 0 12px">You've been invited to collaborate on shared projects, tasks, and threads.</p>
     <div style="display:flex;flex-direction:column;gap:8px">
       <input class="inp" id="joinNameIn" placeholder="Your name (e.g. Alex Rivera)" />
       <input class="inp" id="joinEmailIn" placeholder="Your email (optional)" />
@@ -28909,11 +29007,55 @@ window.toggleOwaspItem = (id, val) => {
   renderOwaspChecklist();
 };
 
-/* Multi-User Team, People, Invites, Live Presence, Shared Feed & Collaborative Tasks */
-let teamDataCache = { members: [], teams: [], invites: [], messages: [], tasks: [], online: [], lanUrls: [], localUrl: "" };
+/* Multi-User Team, People, Live Share, Invites, Live Presence, Shared Feed & Collaborative Tasks */
+let teamDataCache = {
+  members: [], teams: [], invites: [], messages: [], tasks: [], online: [],
+  lanUrls: [], localUrl: "", liveShare: null, encryption: null, teamRbac: false,
+};
 let activeMemberId = localStorage.getItem("lightcode4-member-id") || "";
 let teamES = null;
+let teamESReconnectTimer = null;
 let pendingInviteToken = null;
+let teamEditingMemberId = null;
+let teamEditingGroupId = null;
+let teamTaskFilter = "all";
+let teamNoticeTimer = null;
+
+function showTeamNotice(text, tone = "ok") {
+  const el = document.getElementById("tmNoticeBanner");
+  const txt = document.getElementById("tmNoticeText");
+  if (!el || !txt) return;
+  txt.textContent = text;
+  el.className = "tm-notice show " + tone;
+  clearTimeout(teamNoticeTimer);
+  if (tone === "ok") {
+    teamNoticeTimer = setTimeout(() => el.classList.remove("show"), 4200);
+  }
+}
+
+async function teamApi(url, opts = {}) {
+  const headers = Object.assign({}, opts.headers || {});
+  if (activeMemberId && !opts.omitIdentity) {
+    headers["X-LightCode-Member"] = activeMemberId;
+  }
+  if (opts.body && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+  try {
+    const res = await fetch(url, Object.assign({}, opts, { headers }));
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data.error || ("Request failed (" + res.status + ")");
+      showTeamNotice(msg, res.status === 403 ? "warn" : "err");
+      return { ok: false, status: res.status, error: msg, data };
+    }
+    return Object.assign({ ok: true, status: res.status }, data);
+  } catch (err) {
+    const msg = err?.message || "Network error talking to LightCode engine.";
+    showTeamNotice(msg, "err");
+    return { ok: false, status: 0, error: msg };
+  }
+}
 
 document.querySelectorAll("#teamTabs button").forEach(btn => {
   btn.onclick = () => {
@@ -28928,8 +29070,21 @@ document.querySelectorAll("#teamTabs button").forEach(btn => {
   };
 });
 
+document.querySelectorAll("#teamTaskFilters button").forEach(btn => {
+  btn.onclick = () => {
+    teamTaskFilter = btn.dataset.tf || "all";
+    document.querySelectorAll("#teamTaskFilters button").forEach(b => b.classList.toggle("active", b === btn));
+    renderTeamTasks();
+  };
+});
+
 function currentTeamMember() {
   return (teamDataCache.members || []).find(m => m.id === activeMemberId) || (teamDataCache.members || [])[0] || null;
+}
+
+function isTeamAdmin() {
+  const m = currentTeamMember();
+  return !m || m.role === "owner" || m.role === "admin";
 }
 
 function memberAvatarHtml(member, sizePx, showOnline) {
@@ -28941,6 +29096,27 @@ function memberAvatarHtml(member, sizePx, showOnline) {
     inner +
     (showOnline ? '<span class="online-dot" title="Online now"></span>' : '') +
   '</span>';
+}
+
+function bestInviteUrlForToken(token) {
+  const ls = teamDataCache.liveShare || {};
+  const q = "/?invite=" + encodeURIComponent(token);
+  if (ls.tunnelUrl) return ls.tunnelUrl.replace(/\/+$/, "") + q;
+  if (ls.running && ls.tailscaleUrls?.length) return ls.tailscaleUrls[0] + q;
+  if (ls.running && ls.lanUrls?.length) return ls.lanUrls[0] + q;
+  return (teamDataCache.localUrl || window.location.origin) + q;
+}
+
+function localInviteUrlForToken(token) {
+  return (teamDataCache.localUrl || window.location.origin) + "/?invite=" + encodeURIComponent(token);
+}
+
+function formatExpiryRel(ts) {
+  const diff = ts - Date.now();
+  if (diff <= 0) return "Expired";
+  const hrs = Math.round(diff / 3600000);
+  if (hrs < 24) return hrs + "h left";
+  return Math.round(hrs / 24) + "d left";
 }
 
 /* Add Teammate Mode Switcher (From GitHub | Name / Email | Invite Link) */
@@ -28983,7 +29159,7 @@ function renderGitHubUserMatches(users, emptyText) {
           (u.bio ? '<div class="pv-host">' + esc(u.bio) + '</div>' : '') +
         '</div>' +
       '</div>' +
-      '<button type="button" class="btn ' + (added ? '' : 'primary') + '" style="height:28px;padding:0 10px;font-size:11.5px;flex-shrink:0" ' + (added ? 'disabled' : '') + ' onclick="addGitHubTeammate(' + jarg(u) + ',this)">' + (added ? 'Added ✓' : '+ Add') + '</button>' +
+      '<button type="button" class="btn ' + (added ? '' : 'primary') + '" style="height:28px;padding:0 10px;font-size:11.5px;flex-shrink:0" ' + (added ? 'disabled' : '') + ' onclick="addGitHubTeammate(' + jarg(u) + ',this)">' + (added ? 'Added' : '+ Add') + '</button>' +
     '</div>';
   }).join("");
 }
@@ -28991,9 +29167,8 @@ function renderGitHubUserMatches(users, emptyText) {
 window.addGitHubTeammate = async (user, btn) => {
   const role = document.getElementById("ghAddRoleSel")?.value || "member";
   if (btn) { btn.disabled = true; btn.textContent = "Adding..."; }
-  await fetch("/api/team/members", {
+  const r = await teamApi("/api/team/members", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       name: user.name || user.login,
       handle: user.login,
@@ -29004,7 +29179,12 @@ window.addGitHubTeammate = async (user, btn) => {
       githubUrl: user.htmlUrl || ("https://github.com/" + user.login),
     }),
   });
-  if (btn) btn.textContent = "Added ✓";
+  if (!r.ok) {
+    if (btn) { btn.disabled = false; btn.textContent = "+ Add"; }
+    return;
+  }
+  if (btn) btn.textContent = "Added";
+  showTeamNotice("Added @" + user.login + " as " + role + ".", "ok");
   await loadTeam();
 };
 
@@ -29023,15 +29203,23 @@ async function searchGitHubTeammates() {
   renderGitHubUserMatches(r.users || [], 'No GitHub users found for "' + q + '".');
 }
 
-document.getElementById("ghUserSearchBtn")?.addEventListener("click", searchGitHubTeammates);
-document.getElementById("ghUserSearchIn")?.addEventListener("keydown", e => {
-  if (e.key === "Enter") { e.preventDefault(); searchGitHubTeammates(); }
-});
-document.getElementById("ghRepoCollabBtn")?.addEventListener("click", () => {
-  const row = document.getElementById("ghRepoCollabRow");
-  if (row) row.style.display = row.style.display === "flex" ? "none" : "flex";
-});
-document.getElementById("ghLoadCollabBtn")?.addEventListener("click", async () => {
+async function loadGitHubReposForCollab() {
+  const dl = document.getElementById("ghRepoCollabDatalist");
+  if (!dl || dl.dataset.loaded === "1") return;
+  try {
+    const r = await fetch("/api/github/repos").then(x => x.json());
+    const repos = r.repos || r.items || [];
+    if (Array.isArray(repos) && repos.length) {
+      dl.innerHTML = repos.map(repo => {
+        const full = repo.fullName || repo.full_name || "";
+        return full ? '<option value="' + esc(full) + '"></option>' : "";
+      }).join("");
+      dl.dataset.loaded = "1";
+    }
+  } catch {}
+}
+
+async function loadRepoCollaborators() {
   const repo = (document.getElementById("ghRepoCollabIn")?.value || "").trim();
   const msg = document.getElementById("ghUserSearchMsg");
   if (!repo) return;
@@ -29044,6 +29232,26 @@ document.getElementById("ghLoadCollabBtn")?.addEventListener("click", async () =
   }
   if (msg) msg.style.display = "none";
   renderGitHubUserMatches(r.users || [], "No collaborators returned for " + repo + ".");
+}
+
+document.getElementById("ghUserSearchBtn")?.addEventListener("click", searchGitHubTeammates);
+document.getElementById("ghUserSearchIn")?.addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); searchGitHubTeammates(); }
+});
+document.getElementById("ghRepoCollabBtn")?.addEventListener("click", () => {
+  const row = document.getElementById("ghRepoCollabRow");
+  if (row) {
+    const opening = row.style.display !== "flex";
+    row.style.display = opening ? "flex" : "none";
+    if (opening) {
+      loadGitHubReposForCollab();
+      document.getElementById("ghRepoCollabIn")?.focus();
+    }
+  }
+});
+document.getElementById("ghLoadCollabBtn")?.addEventListener("click", loadRepoCollaborators);
+document.getElementById("ghRepoCollabIn")?.addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); loadRepoCollaborators(); }
 });
 
 function renderTopbarPresence(onlineList) {
@@ -29063,6 +29271,100 @@ function renderTopbarPresence(onlineList) {
   if (heroAvs) heroAvs.innerHTML = avMarkup;
 }
 
+function renderLiveShareBar() {
+  const ls = teamDataCache.liveShare || {};
+  const enc = teamDataCache.encryption || {};
+  const dot = document.getElementById("tmShareDot");
+  const lbl = document.getElementById("tmShareLabel");
+  const chip = document.getElementById("tmShareUrlChip");
+  const copyBtn = document.getElementById("tmCopyLiveUrlBtn");
+  const startLanBtn = document.getElementById("tmStartLanBtn");
+  const startTunBtn = document.getElementById("tmStartTunnelBtn");
+  const stopBtn = document.getElementById("tmStopShareBtn");
+  const rbacTog = document.getElementById("tmRbacToggle");
+  const secMeta = document.getElementById("tmSecurityMeta");
+  const migBtn = document.getElementById("tmSealMigrateBtn");
+
+  const primaryShareUrl = ls.tunnelUrl || (ls.tailscaleUrls && ls.tailscaleUrls[0]) || (ls.lanUrls && ls.lanUrls[0]) || "";
+  if (dot) dot.classList.toggle("live", Boolean(ls.running));
+  if (lbl) {
+    lbl.textContent = ls.tunnelUrl
+      ? "Live on Internet (Tunnel)"
+      : ls.running
+        ? ("Live on LAN (:" + ls.port + ")")
+        : "Private (this device only)";
+  }
+  if (chip) {
+    chip.style.display = primaryShareUrl ? "inline-block" : "none";
+    chip.textContent = primaryShareUrl;
+    chip.title = primaryShareUrl;
+  }
+  if (copyBtn) {
+    copyBtn.style.display = primaryShareUrl ? "inline-flex" : "none";
+    copyBtn.dataset.url = primaryShareUrl;
+  }
+  if (startLanBtn) startLanBtn.style.display = ls.running ? "none" : "inline-flex";
+  if (startTunBtn) {
+    startTunBtn.style.display = ls.tunnelUrl ? "none" : "inline-flex";
+    startTunBtn.title = ls.hasCloudflared
+      ? "Start a public HTTPS link via Cloudflare Quick Tunnel"
+      : "Requires cloudflared CLI (brew install cloudflared)";
+  }
+  if (stopBtn) stopBtn.style.display = (ls.running && !ls.viaPrimary) || ls.tunnelUrl ? "inline-flex" : "none";
+  if (rbacTog) rbacTog.checked = Boolean(teamDataCache.teamRbac);
+  if (secMeta) {
+    const totalMsgs = (teamDataCache.messages || []).length;
+    const sealedCount = enc.sealedMessages || 0;
+    const unsealed = Math.max(0, totalMsgs - sealedCount);
+    secMeta.textContent = enc.enabled
+      ? ("AES-256-GCM" + (enc.keyId ? " · key " + enc.keyId.slice(0, 8) : "") + (sealedCount ? " · " + sealedCount + " sealed" : ""))
+      : "Encryption off";
+    if (migBtn) migBtn.style.display = enc.enabled && unsealed > 0 && isTeamAdmin() ? "inline-flex" : "none";
+  }
+}
+
+function renderActiveInvites() {
+  const wrap = document.getElementById("teamActiveInvitesWrap");
+  const list = document.getElementById("teamActiveInvitesList");
+  if (!wrap || !list) return;
+  const invites = (teamDataCache.invites || []).filter(i => i.expiresAt > Date.now());
+  const teams = teamDataCache.teams || [];
+  if (!invites.length) {
+    wrap.style.display = "none";
+    list.innerHTML = "";
+    return;
+  }
+  wrap.style.display = "block";
+  list.innerHTML = invites.map(inv => {
+    const team = teams.find(t => t.id === inv.teamId);
+    const url = bestInviteUrlForToken(inv.token);
+    const localUrl = localInviteUrlForToken(inv.token);
+    return '<div class="tm-invite-row">' +
+      '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0">' +
+        '<span class="tag" style="font-size:10px;text-transform:capitalize">' + esc(inv.role) + '</span>' +
+        (team ? '<span class="tm-team-chip">' + esc(team.name) + '</span>' : '<span style="color:var(--text-3)">Any team</span>') +
+        '<span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">' + esc(inv.token.slice(0, 8)) + '...</span>' +
+        '<span style="color:var(--text-3)">' + formatExpiryRel(inv.expiresAt) + ' · ' + (inv.usedCount || 0) + ' joined</span>' +
+      '</div>' +
+      '<div style="display:flex;align-items:center;gap:5px;flex-shrink:0">' +
+        '<button type="button" class="btn" style="height:26px;padding:0 8px;font-size:11px" onclick="copyTextWithFeedback(' + jarg(url) + ',this)">Copy</button>' +
+        '<button type="button" class="btn" style="height:26px;padding:0 8px;font-size:11px" onclick="window.open(' + jarg(localUrl) + ',\'_blank\')">Test</button>' +
+        (isTeamAdmin() ? '<button type="button" class="ic-btn" style="width:26px;height:26px;color:var(--text-3)" title="Revoke invite" onclick="revokeTeamInvite(' + jarg(inv.token) + ')">' + ACT_TRASH_SVG + '</button>' : '') +
+      '</div>' +
+    '</div>';
+  }).join("");
+}
+
+window.copyTextWithFeedback = (val, btn) => {
+  navigator.clipboard?.writeText(val);
+  if (btn) {
+    const orig = btn.textContent;
+    btn.textContent = "Copied";
+    setTimeout(() => { btn.textContent = orig; }, 1200);
+  }
+  showTeamNotice("Copied link to clipboard.", "ok");
+};
+
 function renderTeamUi() {
   const members = teamDataCache.members || [];
   const teams = teamDataCache.teams || [];
@@ -29081,18 +29383,15 @@ function renderTeamUi() {
   const cntLbl = document.getElementById("teamMemberCountLabel");
   if (cntLbl) cntLbl.textContent = members.length + (members.length === 1 ? " person" : " people");
 
-  // The tab pills are the single place these counts live (the old KPI strip
-  // printed the same four numbers again, 24px above them).
   const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = String(v); };
   setTxt("tmTabCntPeople", members.length);
   setTxt("tmTabCntGroups", teams.length);
   setTxt("tmTabCntFeed", messages.length);
   setTxt("tmTabCntTasks", tasks.length);
-  // "0 open" used to be a line inside a KPI card; it belongs on the tab it counts.
   const tasksTabBtn = document.querySelector('#teamTabs button[data-ttab="tasks"]');
   if (tasksTabBtn) tasksTabBtn.title = openTasks + (openTasks === 1 ? " open task" : " open tasks") + " · " + tasks.length + " total";
 
-  // Acting-as identity switcher + mini initial badge
+  // Acting-as identity switcher + role pill
   const actSel = document.getElementById("activeMemberSelect");
   if (actSel) {
     actSel.innerHTML = members.map(m =>
@@ -29107,6 +29406,11 @@ function renderTeamUi() {
     actDot.style.color = "#fff";
     actDot.textContent = (activeMem.name || "?")[0].toUpperCase();
   }
+  const rolePill = document.getElementById("tmActRolePill");
+  if (rolePill && activeMem) rolePill.textContent = activeMem.role || "member";
+
+  renderLiveShareBar();
+  renderActiveInvites();
 
   // Invite team dropdown
   const invTeamSel = document.getElementById("invTeamSel");
@@ -29117,8 +29421,9 @@ function renderTeamUi() {
     if (prev && teams.some(t => t.id === prev)) invTeamSel.value = prev;
   }
 
-  // Premium Members roster (with real GitHub avatars, team chips, live status & role controls)
+  // Members roster (with GitHub sync, inline edit, role controls, online presence)
   const memList = document.getElementById("teamMembersList");
+  const canAdmin = isTeamAdmin();
   if (memList) {
     memList.innerHTML = members.map(m => {
       const isMe = m.id === activeMemberId;
@@ -29128,7 +29433,20 @@ function renderTeamUi() {
         ? '<a class="tm-gh-badge" href="' + esc(m.githubUrl || ("https://github.com/" + m.githubLogin)) + '" target="_blank" rel="noopener" title="View GitHub profile">' + GH_OCTOCAT_SVG + '@' + esc(m.githubLogin) + '</a>'
         : '<span style="font-family:var(--mono);font-size:11px;color:var(--text-3)">@' + esc(m.handle) + '</span>';
       const roleDesc = m.role === "owner" ? "Workspace owner · Full access" : m.role === "admin" ? "Admin · Manage teams & repos" : m.role === "viewer" ? "Viewer · Read-only access" : "Member · Shared projects & chat";
-      return '<div class="tm-member-row">' +
+      const isEditing = teamEditingMemberId === m.id;
+      const syncGhBtn = isMe && !m.githubLogin
+        ? '<button type="button" class="btn" style="height:28px;padding:0 9px;font-size:11px;border-radius:8px" title="Pull your name, handle, and avatar from your signed-in GitHub account" onclick="syncMemberFromGitHub(' + jarg(m.id) + ')">Sync GitHub</button>'
+        : '';
+      const editRow = isEditing
+        ? '<div class="tm-edit-inline">' +
+            '<input class="inp" id="editMemName_' + esc(m.id) + '" value="' + esc(m.name) + '" placeholder="Display name" style="flex:1;min-width:130px" />' +
+            '<input class="inp mono" id="editMemHandle_' + esc(m.id) + '" value="' + esc(m.handle || "") + '" placeholder="handle" style="width:120px" />' +
+            '<input class="inp" id="editMemEmail_' + esc(m.id) + '" value="' + esc(m.email || "") + '" placeholder="Email (optional)" style="flex:1;min-width:150px" />' +
+            '<button type="button" class="btn primary" style="height:30px;padding:0 11px;font-size:11.5px" onclick="saveEditMember(' + jarg(m.id) + ')">Save</button>' +
+            '<button type="button" class="btn" style="height:30px;padding:0 9px;font-size:11.5px" onclick="cancelEditMember()">Cancel</button>' +
+          '</div>'
+        : '';
+      return '<div><div class="tm-member-row">' +
         '<div class="pv-left" style="gap:12px">' +
           memberAvatarHtml(m, 38, isOnline) +
           '<div style="min-width:0">' +
@@ -29143,19 +29461,21 @@ function renderTeamUi() {
             '</div>' +
           '</div>' +
         '</div>' +
-        '<div class="pv-right" style="gap:8px">' +
+        '<div class="pv-right" style="gap:7px;flex-wrap:wrap">' +
           '<span class="tm-status-txt' + (isOnline ? ' on' : '') + '"><i></i>' + (isOnline ? 'Active now' : 'Offline') + '</span>' +
-          '<select class="tm-role-sel" onchange="changeMemberRole(' + jarg(m.id) + ',this.value)">' +
+          syncGhBtn +
+          (canAdmin || isMe ? '<button type="button" class="btn" style="height:28px;padding:0 9px;font-size:11px;border-radius:8px" onclick="startEditMember(' + jarg(m.id) + ')">' + (isEditing ? 'Editing' : 'Edit') + '</button>' : '') +
+          '<select class="tm-role-sel" ' + (!canAdmin ? 'disabled title="Admin or Owner role required"' : '') + ' onchange="changeMemberRole(' + jarg(m.id) + ',this.value)">' +
             ["owner", "admin", "member", "viewer"].map(r => '<option value="' + r + '"' + (m.role === r ? ' selected' : '') + '>' + r[0].toUpperCase() + r.slice(1) + '</option>').join("") +
           '</select>' +
-          (!isMe ? '<button type="button" class="btn" style="height:30px;padding:0 10px;font-size:11px;border-radius:8px" onclick="switchActingMember(' + jarg(m.id) + ')">Act as</button>' : '') +
-          (members.length > 1 ? '<button type="button" class="ic-btn" style="width:30px;height:30px;color:var(--text-3)" title="Remove person" onclick="removeTeamMember(' + jarg(m.id) + ')">' + ACT_TRASH_SVG + '</button>' : '') +
+          (!isMe ? '<button type="button" class="btn" style="height:28px;padding:0 9px;font-size:11px;border-radius:8px" onclick="switchActingMember(' + jarg(m.id) + ')">Act as</button>' : '') +
+          (members.length > 1 && canAdmin ? '<button type="button" class="ic-btn" style="width:28px;height:28px;color:var(--text-3)" title="Remove person" onclick="removeTeamMember(' + jarg(m.id) + ')">' + ACT_TRASH_SVG + '</button>' : '') +
         '</div>' +
-      '</div>';
+      '</div>' + editRow + '</div>';
     }).join("");
   }
 
-  // Teams & Shared Projects (clean card grid with overlapping avatars & premium empty state)
+  // Teams & Shared Projects (editable team cards + inline shared project creator)
   const grpList = document.getElementById("teamGroupsList");
   if (grpList) {
     const projs = state.projects || [];
@@ -29168,13 +29488,24 @@ function renderTeamUi() {
           (m.avatarUrl ? '<img src="' + esc(m.avatarUrl) + '" alt="' + esc(m.name) + '" />' : esc(m.name[0].toUpperCase())) +
         '</span>'
       ).join("");
-      return '<div class="tm-team-card">' +
-        '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">' +
-          '<div>' +
+      const isEditing = teamEditingGroupId === t.id;
+      const headBlock = isEditing
+        ? '<div style="display:flex;flex-direction:column;gap:6px;flex:1">' +
+            '<input class="inp" id="editTeamName_' + esc(t.id) + '" value="' + esc(t.name) + '" style="height:30px;padding:0 9px;font-size:12.5px" />' +
+            '<input class="inp" id="editTeamDesc_' + esc(t.id) + '" value="' + esc(t.description || "") + '" placeholder="Description" style="height:28px;padding:0 9px;font-size:11.5px" />' +
+            '<div style="display:flex;gap:6px"><button type="button" class="btn primary" style="height:26px;padding:0 10px;font-size:11px" onclick="saveEditTeam(' + jarg(t.id) + ')">Save</button><button type="button" class="btn" style="height:26px;padding:0 8px;font-size:11px" onclick="cancelEditTeam()">Cancel</button></div>' +
+          '</div>'
+        : '<div>' +
             '<div style="display:flex;align-items:center;gap:8px"><strong style="font-size:14px">' + esc(t.name) + '</strong><span class="presence-stack" style="cursor:default">' + avStack + '</span></div>' +
             (t.description ? '<div style="font-size:11.5px;color:var(--text-3);margin-top:2px">' + esc(t.description) + '</div>' : '') +
+          '</div>';
+      return '<div class="tm-team-card">' +
+        '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">' +
+          headBlock +
+          '<div style="display:flex;gap:4px;flex-shrink:0">' +
+            (canAdmin && !isEditing ? '<button type="button" class="btn" style="height:26px;padding:0 8px;font-size:11px" onclick="startEditTeam(' + jarg(t.id) + ')">Edit</button>' : '') +
+            (canAdmin ? '<button type="button" class="ic-btn" style="width:26px;height:26px;color:var(--text-3)" title="Delete team" onclick="deleteTeamGroup(' + jarg(t.id) + ')">' + ACT_TRASH_SVG + '</button>' : '') +
           '</div>' +
-          '<button type="button" class="ic-btn" style="width:26px;height:26px;color:var(--text-3)" title="Delete team" onclick="deleteTeamGroup(' + jarg(t.id) + ')">' + ACT_TRASH_SVG + '</button>' +
         '</div>' +
         '<div><div style="font-size:10.5px;color:var(--text-3);font-weight:600;text-transform:uppercase;letter-spacing:.05em">Members (' + mSet.size + ')</div>' +
           '<div class="team-check-wrap">' +
@@ -29183,23 +29514,26 @@ function renderTeamUi() {
             ).join("") +
           '</div>' +
         '</div>' +
-        '<div><div style="font-size:10.5px;color:var(--text-3);font-weight:600;text-transform:uppercase;letter-spacing:.05em">Shared Projects (' + pSet.size + ')</div>' +
+        '<div><div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' +
+          '<div style="font-size:10.5px;color:var(--text-3);font-weight:600;text-transform:uppercase;letter-spacing:.05em">Shared Projects (' + pSet.size + ')</div>' +
+          '<button type="button" class="btn" style="height:22px;padding:0 7px;font-size:10.5px" onclick="quickCreateTeamProject(' + jarg(t.id) + ')">+ New Project</button>' +
+        '</div>' +
           (projs.length
             ? '<div class="team-check-wrap">' +
                 projs.map(p =>
                   '<label class="team-check-pill"><input type="checkbox" ' + (pSet.has(p.id) || p.teamId === t.id ? "checked" : "") + ' onchange="toggleTeamGroupProject(' + jarg(t.id) + ',' + jarg(p.id) + ',this.checked)" /><span>' + esc(p.name) + '</span></label>'
                 ).join("") +
               '</div>'
-            : '<div style="font-size:11.5px;color:var(--text-3);margin-top:4px">Create a Project in the sidebar to assign it to this team.</div>') +
+            : '<div style="font-size:11.5px;color:var(--text-3);margin-top:4px">No projects yet. Click + New Project above to create a shared project for this team.</div>') +
         '</div>' +
       '</div>';
     }).join("") ||
       '<div style="grid-column:1/-1">' + emptyPanel(
         "No teams created yet",
-        "Group people around shared repos and projects, or start with a preset.",
+        "Group people around shared repos and projects, or create one from a preset.",
         EP_GRID,
         ["Frontend", "Backend", "Core AI", "Security"].map(n =>
-          '<button type="button" class="btn" onclick="document.getElementById(\'newTeamName\').value=' + jarg(n) + ';document.getElementById(\'newTeamName\').focus()">+ ' + n + '</button>'
+          '<button type="button" class="btn" onclick="quickCreatePresetTeam(' + jarg(n) + ')">+ ' + n + '</button>'
         ).join("")
       ) + '</div>';
   }
@@ -29227,23 +29561,49 @@ function renderTeamUi() {
     if (prev && members.some(m => m.id === prev)) taskAss.value = prev;
   }
 
+  // Quick @mention chips in Project Feed
+  const mentionBar = document.getElementById("teamMentionBar");
+  if (mentionBar) {
+    mentionBar.innerHTML = members.length > 1
+      ? '<span style="font-size:10.5px;color:var(--text-3);margin-right:2px">Mention:</span>' +
+        members.map(m => '<button type="button" class="tm-mention-chip" onclick="insertFeedMention(' + jarg(m.handle || m.name) + ')">@' + esc(m.handle || m.name) + '</button>').join("")
+      : "";
+  }
+
   renderTopbarPresence(teamDataCache.online);
   renderTeamFeed();
   renderTeamTasks();
 }
 
+window.insertFeedMention = handle => {
+  const inp = document.getElementById("teamFeedInput");
+  if (!inp) return;
+  const cur = inp.value;
+  inp.value = (cur && !cur.endsWith(" ") ? cur + " " : cur) + "@" + handle + " ";
+  inp.focus();
+};
+
+window.openHandoffSession = async sessionId => {
+  if (!sessionId) return;
+  if (typeof window.openSavedInTab === "function") {
+    await window.openSavedInTab(sessionId);
+    switchView("chat");
+  } else {
+    switchView("chat");
+  }
+};
+
 function renderTeamFeed() {
   const box = document.getElementById("teamFeedList");
   const ch = document.getElementById("teamFeedChannel")?.value || "general";
   if (!box) return;
-  /* Feed notes are short, not documents: inline code, bold, links, and the
-     newlines the writer typed. They used to be escaped whole, so a handoff that
-     quoted `claude-opus-4-5` reached the reader with its backticks showing. */
   const feedText = t => esc(String(t || ""))
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|\s)(@[a-zA-Z0-9._-]+)/g, '$1<span style="color:var(--accent);font-weight:500">$2</span>')
     .replace(/(https?:\/\/[^\s<"]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
   const msgs = (teamDataCache.messages || []).filter(m => (m.projectId || "general") === ch);
+  const canAdmin = isTeamAdmin();
   box.innerHTML = msgs.map(m => {
     const tStr = new Date(m.createdAt || Date.now()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     if (m.kind === "system") {
@@ -29253,6 +29613,10 @@ function renderTeamFeed() {
     const avHtml = authorMem?.avatarUrl
       ? '<span class="team-av" style="width:26px;height:26px;font-size:11px;background:' + esc(m.authorColor || "#8b6c35") + '"><img src="' + esc(authorMem.avatarUrl) + '" alt="' + esc(m.authorName) + '" /></span>'
       : '<span class="team-av" style="width:26px;height:26px;font-size:11px;background:' + esc(m.authorColor || "#8b6c35") + '">' + esc((m.authorName || "?")[0].toUpperCase()) + '</span>';
+    const openBtn = m.sessionId
+      ? '<button type="button" class="btn" style="height:24px;padding:0 9px;font-size:11px;margin-top:6px" onclick="openHandoffSession(' + jarg(m.sessionId) + ')">Open Thread &rarr;</button>'
+      : '';
+    const canDel = canAdmin || m.memberId === activeMemberId;
     return '<div class="team-msg ' + (m.kind === "handoff" ? "handoff" : "") + '">' +
       avHtml +
       '<div style="min-width:0;flex:1">' +
@@ -29260,8 +29624,10 @@ function renderTeamFeed() {
           '<strong style="font-size:12px">' + esc(m.authorName) + '</strong>' +
           (m.kind === "handoff" ? '<span class="tag amber" style="font-size:9.5px">Handoff</span>' : '') +
           '<span style="font-size:10.5px;color:var(--text-3);margin-left:auto">' + tStr + '</span>' +
+          (canDel ? '<button type="button" class="ic-btn" style="width:20px;height:20px;color:var(--text-3)" title="Delete message" onclick="deleteTeamMessage(' + jarg(m.id) + ')">' + ACT_TRASH_SVG + '</button>' : '') +
         '</div>' +
         '<div style="font-size:12.5px;color:var(--text-2);white-space:pre-wrap;line-height:1.5;max-width:68ch">' + feedText(m.text) + '</div>' +
+        openBtn +
       '</div>' +
     '</div>';
   }).join("") ||
@@ -29269,7 +29635,7 @@ function renderTeamFeed() {
       "Start the conversation",
       "Share live updates, review notes, or hand off your active AI thread so teammates can pick right up.",
       EP_CHAT,
-      '<button type="button" class="btn" onclick="document.getElementById(\'teamFeedInput\').value=\'Hey team \u2014 workspace is live!\';document.getElementById(\'teamFeedInput\').focus()">Say hello</button>' +
+      '<button type="button" class="btn" onclick="postTeamFeedMsg(\'chat\', \'Workspace is live and ready for collaboration.\')">Say hello</button>' +
       '<button type="button" class="btn" onclick="document.getElementById(\'shareThreadHandoffBtn\').click()">Share active thread</button>'
     );
   box.scrollTop = box.scrollHeight;
@@ -29277,12 +29643,22 @@ function renderTeamFeed() {
 
 function renderTeamTasks() {
   const box = document.getElementById("teamTasksList");
+  const summary = document.getElementById("teamTaskFilterSummary");
   if (!box) return;
   const members = teamDataCache.members || [];
   const projs = state.projects || [];
-  const tasks = teamDataCache.tasks || [];
+  const allTasks = teamDataCache.tasks || [];
+  const tasks = allTasks.filter(t => {
+    if (teamTaskFilter === "open") return t.status !== "done";
+    if (teamTaskFilter === "done") return t.status === "done";
+    if (teamTaskFilter === "mine") return t.assigneeId === activeMemberId;
+    return true;
+  });
+  if (summary) {
+    const openCnt = allTasks.filter(t => t.status !== "done").length;
+    summary.textContent = tasks.length + " shown · " + openCnt + " open of " + allTasks.length;
+  }
   box.innerHTML = tasks.map(t => {
-    const assignee = members.find(m => m.id === t.assigneeId);
     const proj = projs.find(p => p.id === t.projectId);
     const nextStatus = t.status === "todo" ? "in_progress" : t.status === "in_progress" ? "done" : "todo";
     const statusLabel = t.status === "done" ? "Done" : t.status === "in_progress" ? "In Progress" : "To Do";
@@ -29294,23 +29670,37 @@ function renderTeamTasks() {
           '<div style="font-size:13px;font-weight:500;color:var(--text);' + (t.status === "done" ? "text-decoration:line-through;opacity:.6" : "") + '">' + esc(t.title) + '</div>' +
           '<div class="tm-member-meta">' +
             '<span class="tm-team-chip">' + (proj ? esc(proj.name) : "#general") + '</span>' +
-            '<span>' + (assignee ? ("Assigned to " + esc(assignee.name)) : "Unassigned") + '</span>' +
           '</div>' +
         '</div>' +
       '</div>' +
-      '<button type="button" class="ic-btn" style="width:28px;height:28px;color:var(--text-3)" title="Delete task" onclick="deleteTeamTaskItem(' + jarg(t.id) + ')">' + ACT_TRASH_SVG + '</button>' +
+      '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0">' +
+        '<select class="tm-task-assign-sel" title="Assign teammate" onchange="reassignTeamTask(' + jarg(t.id) + ',this.value)">' +
+          '<option value="">Unassigned</option>' +
+          members.map(m => '<option value="' + esc(m.id) + '"' + (t.assigneeId === m.id ? ' selected' : '') + '>@' + esc(m.name) + '</option>').join("") +
+        '</select>' +
+        '<button type="button" class="btn" style="height:26px;padding:0 9px;font-size:11px" title="Send this task to AI chat" onclick="runTeamTaskInChat(' + jarg(t.id) + ')">Run in Chat</button>' +
+        '<button type="button" class="ic-btn" style="width:26px;height:26px;color:var(--text-3)" title="Delete task" onclick="deleteTeamTaskItem(' + jarg(t.id) + ')">' + ACT_TRASH_SVG + '</button>' +
+      '</div>' +
     '</div>';
   }).join("") ||
     emptyPanel(
-      "No shared tasks yet",
-      "Add an action item above, link it to a project, and assign a teammate.",
+      allTasks.length ? "No tasks match this filter" : "No shared tasks yet",
+      allTasks.length ? "Switch filters above to see other team tasks." : "Add an action item above, assign a teammate, or send a task straight to chat.",
       EP_CHECK
     );
 }
 
 async function loadTeam() {
   try {
-    const d = await fetch("/api/team").then(r => r.json());
+    const r = await fetch("/api/team", activeMemberId ? { headers: { "X-LightCode-Member": activeMemberId } } : undefined);
+    if (!r.ok) {
+      // Fallback without stale member header if member was removed on server
+      const fallback = await fetch("/api/team").then(x => x.json());
+      teamDataCache = fallback;
+      renderTeamUi();
+      return;
+    }
+    const d = await r.json();
     teamDataCache = d;
     renderTeamUi();
   } catch {}
@@ -29320,7 +29710,7 @@ function sendPresenceHeartbeat() {
   if (!activeMemberId) return;
   fetch("/api/team/presence", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-LightCode-Member": activeMemberId },
     body: JSON.stringify({ memberId: activeMemberId, activeProjectId: state.activeProjectId || "" }),
   }).catch(() => {});
 }
@@ -29329,6 +29719,10 @@ function connectTeamEvents() {
   if (teamES) return;
   try {
     teamES = new EventSource("/api/team/events");
+    const liveInd = document.getElementById("tmFeedLiveInd");
+    teamES.onopen = () => {
+      if (liveInd) { liveInd.className = "tm-status-txt on"; liveInd.innerHTML = "<i></i>Live"; }
+    };
     teamES.onmessage = e => {
       try {
         const ev = JSON.parse(e.data);
@@ -29338,13 +29732,22 @@ function connectTeamEvents() {
         } else if (ev.type === "message" && ev.message) {
           if (!teamDataCache.messages.some(m => m.id === ev.message.id)) {
             teamDataCache.messages.push(ev.message);
+            const cnt = document.getElementById("tmTabCntFeed");
+            if (cnt) cnt.textContent = String(teamDataCache.messages.length);
             renderTeamFeed();
           }
         } else if (ev.type === "team_updated" || ev.type === "member_joined") {
           loadTeam();
-          loadProjects();
+          if (typeof loadProjects === "function") loadProjects();
         }
       } catch {}
+    };
+    teamES.onerror = () => {
+      if (liveInd) { liveInd.className = "tm-status-txt"; liveInd.innerHTML = "<i></i>Reconnecting"; }
+      try { teamES.close(); } catch {}
+      teamES = null;
+      clearTimeout(teamESReconnectTimer);
+      teamESReconnectTimer = setTimeout(connectTeamEvents, 3500);
     };
   } catch {}
 }
@@ -29354,148 +29757,340 @@ window.switchActingMember = id => {
   localStorage.setItem("lightcode4-member-id", id);
   renderTeamUi();
   sendPresenceHeartbeat();
+  const m = currentTeamMember();
+  if (m) showTeamNotice("Now acting as " + m.name + " (" + m.role + ").", "ok");
+};
+window.startEditMember = id => {
+  teamEditingMemberId = teamEditingMemberId === id ? null : id;
+  renderTeamUi();
+  if (teamEditingMemberId) setTimeout(() => document.getElementById("editMemName_" + id)?.focus(), 40);
+};
+window.cancelEditMember = () => { teamEditingMemberId = null; renderTeamUi(); };
+window.saveEditMember = async id => {
+  const name = (document.getElementById("editMemName_" + id)?.value || "").trim();
+  const handle = (document.getElementById("editMemHandle_" + id)?.value || "").trim();
+  const email = (document.getElementById("editMemEmail_" + id)?.value || "").trim();
+  if (!name) { showTeamNotice("Name cannot be empty.", "warn"); return; }
+  const r = await teamApi("/api/team/members/" + encodeURIComponent(id), {
+    method: "PATCH",
+    body: JSON.stringify({ name, handle, email }),
+  });
+  if (!r.ok) return;
+  teamEditingMemberId = null;
+  showTeamNotice("Updated profile for " + name + ".", "ok");
+  await loadTeam();
+};
+window.syncMemberFromGitHub = async id => {
+  const r = await teamApi("/api/team/members/" + encodeURIComponent(id) + "/sync-github", { method: "POST" });
+  if (!r.ok) return;
+  showTeamNotice("Synced profile from GitHub (@" + (r.member?.githubLogin || "") + ").", "ok");
+  await loadTeam();
 };
 window.changeMemberRole = async (id, role) => {
-  await fetch("/api/team/members/" + encodeURIComponent(id), {
+  const r = await teamApi("/api/team/members/" + encodeURIComponent(id), {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ role }),
   });
-  loadTeam();
+  if (!r.ok) { await loadTeam(); return; }
+  showTeamNotice("Role updated to " + role + ".", "ok");
+  await loadTeam();
 };
 window.removeTeamMember = async id => {
-  await fetch("/api/team/members/" + encodeURIComponent(id), { method: "DELETE" });
-  loadTeam();
+  const r = await teamApi("/api/team/members/" + encodeURIComponent(id), { method: "DELETE" });
+  if (!r.ok) return;
+  showTeamNotice("Removed person from workspace.", "ok");
+  await loadTeam();
+};
+window.startEditTeam = id => {
+  teamEditingGroupId = teamEditingGroupId === id ? null : id;
+  renderTeamUi();
+  if (teamEditingGroupId) setTimeout(() => document.getElementById("editTeamName_" + id)?.focus(), 40);
+};
+window.cancelEditTeam = () => { teamEditingGroupId = null; renderTeamUi(); };
+window.saveEditTeam = async id => {
+  const name = (document.getElementById("editTeamName_" + id)?.value || "").trim();
+  const description = (document.getElementById("editTeamDesc_" + id)?.value || "").trim();
+  if (!name) { showTeamNotice("Team name cannot be empty.", "warn"); return; }
+  const r = await teamApi("/api/team/groups/" + encodeURIComponent(id), {
+    method: "PATCH",
+    body: JSON.stringify({ name, description }),
+  });
+  if (!r.ok) return;
+  teamEditingGroupId = null;
+  showTeamNotice("Saved team " + name + ".", "ok");
+  await loadTeam();
 };
 window.deleteTeamGroup = async id => {
-  await fetch("/api/team/groups/" + encodeURIComponent(id), { method: "DELETE" });
-  loadTeam();
+  const r = await teamApi("/api/team/groups/" + encodeURIComponent(id), { method: "DELETE" });
+  if (!r.ok) return;
+  showTeamNotice("Deleted team.", "ok");
+  await loadTeam();
+};
+window.quickCreatePresetTeam = async name => {
+  const r = await teamApi("/api/team/groups", {
+    method: "POST",
+    body: JSON.stringify({ name, description: name + " collaboration group", memberIds: [activeMemberId].filter(Boolean) }),
+  });
+  if (!r.ok) return;
+  showTeamNotice("Created team " + name + ".", "ok");
+  await loadTeam();
+};
+window.quickCreateTeamProject = async teamId => {
+  const team = (teamDataCache.teams || []).find(t => t.id === teamId);
+  const name = window.prompt("New shared project name" + (team ? " for " + team.name : "") + ":");
+  if (!name || !name.trim()) return;
+  const r = await teamApi("/api/projects", {
+    method: "POST",
+    body: JSON.stringify({ name: name.trim(), shared: true, teamId }),
+  });
+  if (!r.ok) return;
+  const created = r.project;
+  if (created?.id && team) {
+    const nextPids = Array.from(new Set([...(team.projectIds || []), created.id]));
+    await teamApi("/api/team/groups/" + encodeURIComponent(teamId), {
+      method: "PATCH",
+      body: JSON.stringify({ projectIds: nextPids }),
+    });
+  }
+  showTeamNotice("Created shared project " + name.trim() + ".", "ok");
+  if (typeof loadProjects === "function") await loadProjects();
+  await loadTeam();
 };
 window.toggleTeamGroupMember = async (teamId, memberId, checked) => {
   const t = (teamDataCache.teams || []).find(x => x.id === teamId);
   if (!t) return;
   const set = new Set(t.memberIds || []);
   if (checked) set.add(memberId); else set.delete(memberId);
-  await fetch("/api/team/groups/" + encodeURIComponent(teamId), {
+  await teamApi("/api/team/groups/" + encodeURIComponent(teamId), {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ memberIds: Array.from(set) }),
   });
-  loadTeam();
+  await loadTeam();
 };
 window.toggleTeamGroupProject = async (teamId, projectId, checked) => {
   const t = (teamDataCache.teams || []).find(x => x.id === teamId);
   if (!t) return;
   const set = new Set(t.projectIds || []);
   if (checked) set.add(projectId); else set.delete(projectId);
-  await fetch("/api/team/groups/" + encodeURIComponent(teamId), {
+  await teamApi("/api/team/groups/" + encodeURIComponent(teamId), {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ projectIds: Array.from(set) }),
   });
-  await fetch("/api/projects/" + encodeURIComponent(projectId), {
+  await teamApi("/api/projects/" + encodeURIComponent(projectId), {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ teamId: checked ? teamId : "", shared: checked }),
   });
-  loadTeam();
-  loadProjects();
+  if (typeof loadProjects === "function") await loadProjects();
+  await loadTeam();
+};
+window.revokeTeamInvite = async token => {
+  const r = await teamApi("/api/team/invites/" + encodeURIComponent(token), { method: "DELETE" });
+  if (!r.ok) return;
+  showTeamNotice("Revoked invite link.", "ok");
+  await loadTeam();
+};
+window.deleteTeamMessage = async id => {
+  const r = await teamApi("/api/team/messages/" + encodeURIComponent(id), { method: "DELETE" });
+  if (!r.ok) return;
+  await loadTeam();
 };
 window.cycleTeamTask = async (id, status) => {
-  await fetch("/api/team/tasks/" + encodeURIComponent(id), {
+  const r = await teamApi("/api/team/tasks/" + encodeURIComponent(id), {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ status }),
   });
-  loadTeam();
+  if (!r.ok) return;
+  await loadTeam();
+};
+window.reassignTeamTask = async (id, assigneeId) => {
+  const r = await teamApi("/api/team/tasks/" + encodeURIComponent(id), {
+    method: "PATCH",
+    body: JSON.stringify({ assigneeId }),
+  });
+  if (!r.ok) return;
+  await loadTeam();
+};
+window.runTeamTaskInChat = id => {
+  const task = (teamDataCache.tasks || []).find(t => t.id === id);
+  if (!task) return;
+  switchView("chat");
+  const inp = document.getElementById("chatInput") || document.getElementById("promptInput");
+  if (inp) {
+    inp.value = "Work on shared team task: " + task.title;
+    inp.focus();
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+  }
 };
 window.deleteTeamTaskItem = async id => {
-  await fetch("/api/team/tasks/" + encodeURIComponent(id), { method: "DELETE" });
-  loadTeam();
+  const r = await teamApi("/api/team/tasks/" + encodeURIComponent(id), { method: "DELETE" });
+  if (!r.ok) return;
+  await loadTeam();
 };
+
+/* Live Share & Security bar handlers */
+async function startTeamLiveShare(tunnel = false) {
+  const btn = document.getElementById(tunnel ? "tmStartTunnelBtn" : "tmStartLanBtn");
+  if (btn) { btn.disabled = true; btn.textContent = tunnel ? "Opening tunnel..." : "Starting..."; }
+  const r = await teamApi("/api/team/live-share/start", {
+    method: "POST",
+    body: JSON.stringify({ tunnel }),
+  });
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = tunnel ? "Public Link" : "Start Live Share (LAN)";
+  }
+  if (r.error) showTeamNotice(r.error, "warn");
+  else if (r.tunnelUrl) showTeamNotice("Public tunnel live: " + r.tunnelUrl, "ok");
+  else if (r.running) showTeamNotice("Live Share active on LAN port " + r.port + ". Invite links now work across your network.", "ok");
+  await loadTeam();
+}
+window.startTeamLiveShare = startTeamLiveShare;
+
+document.getElementById("tmStartLanBtn")?.addEventListener("click", () => startTeamLiveShare(false));
+document.getElementById("tmStartTunnelBtn")?.addEventListener("click", () => startTeamLiveShare(true));
+document.getElementById("tmStopShareBtn")?.addEventListener("click", async () => {
+  const r = await teamApi("/api/team/live-share/stop", { method: "POST" });
+  if (r.ok) showTeamNotice("Stopped Live Share. Server is private to this device again.", "ok");
+  await loadTeam();
+});
+document.getElementById("tmCopyLiveUrlBtn")?.addEventListener("click", e => {
+  const u = e.currentTarget.dataset.url;
+  if (u) window.copyTextWithFeedback(u, e.currentTarget);
+});
+document.getElementById("tmRbacToggle")?.addEventListener("change", async e => {
+  const enabled = Boolean(e.target.checked);
+  const r = await teamApi("/api/team/rbac", {
+    method: "POST",
+    body: JSON.stringify({ enabled }),
+  });
+  if (!r.ok) { e.target.checked = !enabled; return; }
+  showTeamNotice(enabled ? "Team RBAC enabled: workspace APIs enforce member roles." : "Team RBAC disabled.", "ok");
+  await loadTeam();
+});
+document.getElementById("tmSealMigrateBtn")?.addEventListener("click", async () => {
+  const r = await teamApi("/api/team/encryption/migrate", { method: "POST" });
+  if (!r.ok) return;
+  showTeamNotice("Sealed " + (r.migrated || 0) + " legacy feed message(s) with AES-256-GCM.", "ok");
+  await loadTeam();
+});
 
 document.getElementById("activeMemberSelect")?.addEventListener("change", e => window.switchActingMember(e.target.value));
 document.getElementById("refreshTeamBtn")?.addEventListener("click", loadTeam);
-document.getElementById("addMemberBtn")?.addEventListener("click", async () => {
+
+async function submitManualMember() {
   const nameIn = document.getElementById("newMemName");
   const emailIn = document.getElementById("newMemEmail");
   const roleSel = document.getElementById("newMemRole");
-  if (!nameIn.value.trim()) return;
-  await fetch("/api/team/members", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: nameIn.value.trim(), email: emailIn.value.trim(), role: roleSel.value }),
-  });
+  if (!nameIn.value.trim()) { showTeamNotice("Enter a name to add a person.", "warn"); nameIn.focus(); return; }
+  const rawEmail = emailIn.value.trim();
+  const payload = {
+    name: nameIn.value.trim(),
+    email: rawEmail.includes("@") && rawEmail.includes(".") ? rawEmail : "",
+    handle: rawEmail && !rawEmail.includes(".") ? rawEmail.replace(/^@/, "") : "",
+    role: roleSel.value,
+  };
+  const r = await teamApi("/api/team/members", { method: "POST", body: JSON.stringify(payload) });
+  if (!r.ok) return;
   nameIn.value = ""; emailIn.value = "";
-  loadTeam();
-});
-document.getElementById("createTeamBtn")?.addEventListener("click", async () => {
+  showTeamNotice("Added " + payload.name + " as " + payload.role + ".", "ok");
+  await loadTeam();
+}
+document.getElementById("addMemberBtn")?.addEventListener("click", submitManualMember);
+document.getElementById("newMemName")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitManualMember(); } });
+document.getElementById("newMemEmail")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitManualMember(); } });
+
+async function submitCreateTeam() {
   const n = document.getElementById("newTeamName");
   const d = document.getElementById("newTeamDesc");
-  if (!n.value.trim()) return;
-  await fetch("/api/team/groups", {
+  if (!n.value.trim()) { showTeamNotice("Enter a team name.", "warn"); n.focus(); return; }
+  const teamName = n.value.trim();
+  const r = await teamApi("/api/team/groups", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: n.value.trim(), description: d.value.trim(), memberIds: [activeMemberId].filter(Boolean) }),
+    body: JSON.stringify({ name: teamName, description: d.value.trim(), memberIds: [activeMemberId].filter(Boolean) }),
   });
+  if (!r.ok) return;
   n.value = ""; d.value = "";
-  loadTeam();
-});
+  showTeamNotice("Created team " + teamName + ".", "ok");
+  await loadTeam();
+}
+document.getElementById("createTeamBtn")?.addEventListener("click", submitCreateTeam);
+document.getElementById("newTeamName")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitCreateTeam(); } });
+document.getElementById("newTeamDesc")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitCreateTeam(); } });
+
 document.getElementById("createInviteBtn")?.addEventListener("click", async () => {
-  const r = await fetch("/api/team/invites", {
+  const r = await teamApi("/api/team/invites", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       role: document.getElementById("invRoleSel").value,
       teamId: document.getElementById("invTeamSel").value || undefined,
       createdBy: activeMemberId,
     }),
-  }).then(x => x.json());
+  });
   if (!r.ok) return;
   const box = document.getElementById("inviteResultBox");
   box.style.display = "flex";
-  const bestUrl = (r.lanInviteUrls && r.lanInviteUrls[0]) || r.inviteUrl;
+  const bestUrl = r.tunnelInviteUrl || (r.lanInviteUrls && r.lanInviteUrls[0]) || r.inviteUrl;
   document.getElementById("inviteUrlOut").value = bestUrl;
-  document.getElementById("inviteLanNote").innerHTML =
-    'Local test URL: <code>' + esc(r.inviteUrl) + '</code>' +
-    (r.lanInviteUrls?.length ? ' · For teammates on your Wi-Fi/Tailscale, start server with <code>--host 0.0.0.0</code> and share the link above.' : '');
+  const previewBtn = document.getElementById("openInvitePreviewBtn");
+  if (previewBtn) previewBtn.onclick = () => window.open(r.inviteUrl, "_blank");
+  const live = r.liveShare && r.liveShare.running;
+  document.getElementById("inviteLanNote").innerHTML = live
+    ? '<span>Live network link ready. Teammates on your Wi-Fi/Tailscale' + (r.tunnelInviteUrl ? ' or internet' : '') + ' can open this link directly.</span>'
+    : '<span>Live Share is currently off, so this link only works on this machine.</span> <button type="button" class="btn primary" style="height:24px;padding:0 9px;font-size:11px" onclick="startTeamLiveShare(false)">Turn On Live Share</button>';
+  showTeamNotice("Generated invite link.", "ok");
+  await loadTeam();
 });
 document.getElementById("copyInviteUrlBtn")?.addEventListener("click", e => {
   const val = document.getElementById("inviteUrlOut").value;
-  navigator.clipboard?.writeText(val);
-  e.currentTarget.textContent = "Copied!";
-  setTimeout(() => { e.currentTarget.textContent = "Copy Link"; }, 1200);
+  window.copyTextWithFeedback(val, e.currentTarget);
 });
+
 document.getElementById("teamFeedChannel")?.addEventListener("change", renderTeamFeed);
-async function postTeamFeedMsg(kind = "chat", overrideText = "") {
+async function postTeamFeedMsg(kind = "chat", overrideText = "", extra = {}) {
   const inp = document.getElementById("teamFeedInput");
   const text = (overrideText || inp.value).trim();
   if (!text) return;
   if (!overrideText) inp.value = "";
   const projectId = document.getElementById("teamFeedChannel")?.value || "general";
-  await fetch("/api/team/messages", {
+  const r = await teamApi("/api/team/messages", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ projectId, memberId: activeMemberId, text, kind }),
+    body: JSON.stringify(Object.assign({ projectId, memberId: activeMemberId, text, kind }, extra)),
   });
+  if (!r.ok) {
+    if (!overrideText) inp.value = text;
+    return;
+  }
+  if (r.message && !teamDataCache.messages.some(m => m.id === r.message.id)) {
+    teamDataCache.messages.push(r.message);
+    const cnt = document.getElementById("tmTabCntFeed");
+    if (cnt) cnt.textContent = String(teamDataCache.messages.length);
+    renderTeamFeed();
+  }
 }
+window.postTeamFeedMsg = postTeamFeedMsg;
 document.getElementById("teamFeedSendBtn")?.addEventListener("click", () => postTeamFeedMsg("chat"));
 document.getElementById("teamFeedInput")?.addEventListener("keydown", e => {
   if (e.key === "Enter") { e.preventDefault(); postTeamFeedMsg("chat"); }
 });
 document.getElementById("shareThreadHandoffBtn")?.addEventListener("click", () => {
-  const tab = activeTab();
-  const lastAssistant = [...tab.messages].reverse().find(m => m.role === "assistant")?.content || "";
-  const snippet = lastAssistant.replace(/<think>[\s\S]*?<\/think>/gi, "").trim().slice(0, 320);
-  const summary = "Thread handoff (" + tab.title + "): " + (snippet || "Started a new session.");
-  postTeamFeedMsg("handoff", summary);
+  const tab = typeof activeTab === "function" ? activeTab() : null;
+  if (!tab || !tab.messages || !tab.messages.length) {
+    showTeamNotice("Open a chat thread with messages first to share a handoff.", "warn");
+    return;
+  }
+  const lastAssistant = [...tab.messages].reverse().find(m => m.role === "assistant")?.content
+    || [...tab.messages].reverse()[0]?.content || "";
+  const snippet = String(lastAssistant).replace(/<think>[\s\S]*?<\/think>/gi, "").trim().slice(0, 320);
+  const summary = "Thread handoff (" + (tab.title || "Session") + "): " + (snippet || "Ready for review.");
+  postTeamFeedMsg("handoff", summary, { sessionId: tab.id || "", sessionTitle: tab.title || "" });
+  showTeamNotice("Shared active thread handoff to Project Feed.", "ok");
 });
-document.getElementById("addTeamTaskBtn")?.addEventListener("click", async () => {
+
+async function submitTeamTask() {
   const inp = document.getElementById("newTeamTaskTitle");
-  if (!inp.value.trim()) return;
-  await fetch("/api/team/tasks", {
+  if (!inp.value.trim()) { showTeamNotice("Enter a task title.", "warn"); inp.focus(); return; }
+  const r = await teamApi("/api/team/tasks", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       title: inp.value.trim(),
       projectId: document.getElementById("newTeamTaskProject").value || "general",
@@ -29503,21 +30098,43 @@ document.getElementById("addTeamTaskBtn")?.addEventListener("click", async () =>
       createdBy: activeMemberId,
     }),
   });
+  if (!r.ok) return;
   inp.value = "";
-  loadTeam();
+  showTeamNotice("Added shared task.", "ok");
+  await loadTeam();
+}
+document.getElementById("addTeamTaskBtn")?.addEventListener("click", submitTeamTask);
+document.getElementById("newTeamTaskTitle")?.addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); submitTeamTask(); }
 });
 
-// Check URL for /?invite=<token> so teammates can join in 1 click!
-(function checkInviteInUrl() {
+// Check URL for /?invite=<token> so teammates can inspect & join in 1 click!
+(async function checkInviteInUrl() {
   const params = new URLSearchParams(window.location.search);
   const tok = params.get("invite");
-  if (tok) {
-    pendingInviteToken = tok;
-    document.getElementById("joinInviteBg")?.classList.add("open");
-    setTimeout(() => document.getElementById("joinNameIn")?.focus(), 80);
-  }
+  if (!tok) return;
+  pendingInviteToken = tok;
+  document.getElementById("joinInviteBg")?.classList.add("open");
+  const prevEl = document.getElementById("joinInvitePreview");
+  const msgEl = document.getElementById("joinInviteMsg");
+  const btnEl = document.getElementById("confirmJoinTeamBtn");
+  try {
+    const info = await fetch("/api/team/invite-info?token=" + encodeURIComponent(tok)).then(x => x.json());
+    if (!info.ok) {
+      if (msgEl) { msgEl.style.color = "var(--red)"; msgEl.textContent = info.error || "Invite is invalid or expired."; }
+      if (btnEl) btnEl.disabled = true;
+    } else if (prevEl && info.invite) {
+      prevEl.innerHTML =
+        (info.inviterName ? "<strong>" + esc(info.inviterName) + "</strong> invited you" : "You're invited") +
+        " to join as <strong>" + esc(info.invite.role) + "</strong>" +
+        (info.teamName ? " in team <strong>" + esc(info.teamName) + "</strong>" : "") +
+        " (" + formatExpiryRel(info.invite.expiresAt) + ").";
+    }
+  } catch {}
+  setTimeout(() => document.getElementById("joinNameIn")?.focus(), 80);
 })();
-document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async () => {
+
+async function submitJoinTeam() {
   const name = document.getElementById("joinNameIn").value.trim();
   const email = document.getElementById("joinEmailIn").value.trim();
   const msg = document.getElementById("joinInviteMsg");
@@ -29526,7 +30143,7 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: pendingInviteToken, name, email }),
-  }).then(x => x.json());
+  }).then(x => x.json()).catch(() => ({ ok: false, error: "Network error joining team." }));
   if (!r.ok) { msg.style.color = "var(--red)"; msg.textContent = r.error || "Could not join."; return; }
   if (r.member?.id) {
     activeMemberId = r.member.id;
@@ -29538,7 +30155,11 @@ document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", async (
   await loadTeam();
   sendPresenceHeartbeat();
   switchView("team");
-});
+  showTeamNotice("Welcome to the team, " + name + "!", "ok");
+}
+document.getElementById("confirmJoinTeamBtn")?.addEventListener("click", submitJoinTeam);
+document.getElementById("joinNameIn")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitJoinTeam(); } });
+document.getElementById("joinEmailIn")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitJoinTeam(); } });
 
 /* ── Multi-Section App Settings (General · Browser · Appearance) ── */
 (function initLightCodeSettingsModule() {

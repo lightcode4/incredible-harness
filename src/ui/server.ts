@@ -968,6 +968,177 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   await codeIndex.load();
   const host = options.host ?? "127.0.0.1";
   const port = options.port ?? 4310;
+  const LOOPBACK_BIND_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+  let liveShareServer: http.Server | null = null;
+  let liveSharePort: number | null = null;
+  let liveShareTunnelProc: ReturnType<typeof spawn> | null = null;
+  let liveShareTunnelUrl: string | null = null;
+  let liveShareError: string | null = null;
+  let requestHandlerFactory: ((effectiveBoundHost: string, getEffectivePort: () => number) => (req: IncomingMessage, res: ServerResponse) => Promise<void>) | null = null;
+
+  const findCloudflaredBin = (): string | null => {
+    const candidates = [
+      "/opt/homebrew/bin/cloudflared",
+      "/usr/local/bin/cloudflared",
+      "/usr/bin/cloudflared",
+      "C:\\Program Files (x86)\\cloudflared\\cloudflared.exe",
+      "C:\\Program Files\\cloudflared\\cloudflared.exe",
+    ];
+    for (const c of candidates) {
+      if (existsSync(c)) return c;
+    }
+    const pathEntries = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+    for (const dir of pathEntries) {
+      const bin = path.join(dir, process.platform === "win32" ? "cloudflared.exe" : "cloudflared");
+      if (existsSync(bin)) return bin;
+    }
+    return null;
+  };
+
+  const getActualPort = (): number => {
+    const a = server?.address?.();
+    return a && typeof a === "object" ? a.port : port;
+  };
+
+  const getLiveShareStatus = () => {
+    const primaryIsLan = !LOOPBACK_BIND_HOSTS.has(host);
+    const running = Boolean(liveShareServer) || primaryIsLan || Boolean(liveShareTunnelUrl);
+    const activeSharePort = liveSharePort ?? (primaryIsLan ? getActualPort() : null);
+    const detectedLanIps = getLocalLanAddresses();
+    const tailscaleIps = detectedLanIps.filter((ip) => ip.startsWith("100."));
+    const lanIps = detectedLanIps.filter((ip) => !ip.startsWith("100."));
+    const lanUrls = activeSharePort ? lanIps.map((ip) => `http://${ip}:${activeSharePort}`) : [];
+    const tailscaleUrls = activeSharePort ? tailscaleIps.map((ip) => `http://${ip}:${activeSharePort}`) : [];
+    return {
+      running,
+      viaPrimary: primaryIsLan,
+      port: activeSharePort,
+      lanUrls,
+      tailscaleUrls,
+      detectedLanIps,
+      tunnelUrl: liveShareTunnelUrl,
+      hasCloudflared: Boolean(findCloudflaredBin()),
+      error: liveShareError,
+    };
+  };
+
+  const stopLiveShare = async (): Promise<void> => {
+    liveShareError = null;
+    if (liveShareTunnelProc) {
+      try { liveShareTunnelProc.kill("SIGTERM"); } catch {}
+      liveShareTunnelProc = null;
+    }
+    liveShareTunnelUrl = null;
+    if (liveShareServer) {
+      const srv = liveShareServer;
+      liveShareServer = null;
+      liveSharePort = null;
+      await new Promise<void>((resolve) => {
+        try {
+          srv.close(() => resolve());
+          setTimeout(resolve, 600);
+        } catch {
+          resolve();
+        }
+      });
+    }
+    broadcastTeam({ type: "team_updated" });
+  };
+
+  const startLiveShare = async (opts: { port?: number; tunnel?: boolean } = {}) => {
+    liveShareError = null;
+    const primaryPort = getActualPort();
+    const primaryIsLan = !LOOPBACK_BIND_HOSTS.has(host);
+
+    if (!primaryIsLan && !liveShareServer && requestHandlerFactory) {
+      const desiredStart = typeof opts.port === "number" && opts.port >= 1024 && opts.port <= 65535
+        ? opts.port
+        : primaryPort + 1;
+      const tryListen = (p: number): Promise<http.Server> =>
+        new Promise((resolve, reject) => {
+          let boundPort = p;
+          const srv: http.Server = http.createServer(
+            requestHandlerFactory!("0.0.0.0", (): number => boundPort),
+          );
+          srv.once("error", (err: Error) => reject(err));
+          srv.listen(p, "0.0.0.0", () => {
+            const a = srv.address();
+            if (a && typeof a === "object") boundPort = a.port;
+            resolve(srv);
+          });
+        });
+
+      let bound: http.Server | null = null;
+      let lastErr: unknown = null;
+      for (let offset = 0; offset < 12; offset++) {
+        try {
+          bound = await tryListen(desiredStart + offset);
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!bound) {
+        try {
+          bound = await tryListen(0);
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!bound) {
+        liveShareError = lastErr instanceof Error ? lastErr.message : "Could not bind LAN listener on 0.0.0.0";
+        return getLiveShareStatus();
+      }
+      liveShareServer = bound;
+      const bAddr = bound.address();
+      liveSharePort = bAddr && typeof bAddr === "object" ? bAddr.port : desiredStart;
+    }
+
+    if (opts.tunnel && !liveShareTunnelUrl) {
+      const cfBin = findCloudflaredBin();
+      if (!cfBin) {
+        liveShareError = "cloudflared is not installed. Install with `brew install cloudflared` (macOS) or `winget install Cloudflare.cloudflared` (Windows) for public internet links. LAN sharing is active now.";
+      } else {
+        try {
+          const proc = spawn(cfBin, ["tunnel", "--url", `http://127.0.0.1:${primaryPort}`, "--no-autoupdate"], {
+            stdio: ["ignore", "pipe", "pipe"],
+          });
+          liveShareTunnelProc = proc;
+          const foundUrl = await new Promise<string | null>((resolve) => {
+            let done = false;
+            const finish = (u: string | null) => {
+              if (!done) { done = true; clearTimeout(timer); resolve(u); }
+            };
+            const timer = setTimeout(() => finish(null), 12_000);
+            const scan = (chunk: Buffer) => {
+              const txt = chunk.toString("utf8");
+              const m = txt.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+              if (m) finish(m[0]);
+            };
+            proc.stdout?.on("data", scan);
+            proc.stderr?.on("data", scan);
+            proc.once("exit", () => {
+              if (liveShareTunnelProc === proc) {
+                liveShareTunnelProc = null;
+                liveShareTunnelUrl = null;
+              }
+              finish(null);
+            });
+          });
+          if (foundUrl) {
+            liveShareTunnelUrl = foundUrl;
+          } else {
+            liveShareError = "Timed out waiting for Cloudflare Quick Tunnel URL. LAN Live Share is active.";
+          }
+        } catch (err) {
+          liveShareError = err instanceof Error ? err.message : "Failed to start cloudflared tunnel.";
+        }
+      }
+    }
+
+    broadcastTeam({ type: "team_updated" });
+    return getLiveShareStatus();
+  };
 
   let warmGguf: {
     modelPath: string;
@@ -1689,16 +1860,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     },
   });
 
-  const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", `http://${host}:${port}`);
+  const createHttpHandler =
+    (effectiveBoundHost: string, getEffectivePort: () => number) =>
+    async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const reqPort = getEffectivePort();
+    const url = new URL(req.url ?? "/", `http://${effectiveBoundHost === "0.0.0.0" ? "127.0.0.1" : effectiveBoundHost}:${reqPort}`);
 
     // Host / Origin / token / offensive-lab gate (fail-closed).
     const guardBlock = await evaluateRequestGuard({
       method: req.method ?? "GET",
       pathname: url.pathname,
       headers: req.headers as Record<string, string | string[] | undefined>,
-      boundHost: host,
-      port,
+      boundHost: liveShareTunnelUrl ? "0.0.0.0" : effectiveBoundHost,
+      port: reqPort,
       workspaceDir,
       apiToken: process.env.LIGHTCODE_API_TOKEN || undefined,
     }).catch(() => null);
@@ -2743,18 +2917,59 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/team/live-share") {
+        sendJson(res, 200, { ok: true, ...getLiveShareStatus() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/team/live-share/start") {
+        const body = await readJsonBody<{ port?: number; tunnel?: boolean }>(req);
+        const status = await startLiveShare(body);
+        sendJson(res, 200, { ok: status.running, ...status });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/team/live-share/stop") {
+        await stopLiveShare();
+        sendJson(res, 200, { ok: true, ...getLiveShareStatus() });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/team/rbac") {
+        const body = await readJsonBody<{ enabled?: boolean }>(req);
+        const { config: existing } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as HarnessConfig }));
+        const nextConfig: HarnessConfig = { ...existing, teamRbac: Boolean(body.enabled) };
+        const cfgPath = path.join(path.resolve(workspaceDir), CONFIG_FILENAME);
+        await writeFile(cfgPath, JSON.stringify(nextConfig, null, 2) + "\n", "utf8");
+        rbacCache = { at: Date.now(), require: Boolean(nextConfig.teamRbac) };
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: true, teamRbac: Boolean(nextConfig.teamRbac) });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/team/invite-info") {
+        const token = url.searchParams.get("token") ?? "";
+        const info = await teamStore.peekInvite(token);
+        sendJson(res, 200, info);
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/team") {
         const stateData = await teamStore.load();
         const lanIps = getLocalLanAddresses();
-        const actualPort = (() => {
-          const addr = server.address();
-          return addr && typeof addr === "object" ? addr.port : port;
-        })();
+        const actualPort = getActualPort();
+        const liveShare = getLiveShareStatus();
+        const encryption = await teamStore.encryptionInfo();
+        const { config: rbacCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as Partial<HarnessConfig> }));
+        const sharePort = liveShare.port ?? actualPort;
         sendJson(res, 200, {
           ...stateData,
           online: getOnlineMembers(),
-          lanUrls: lanIps.map((ip) => `http://${ip}:${actualPort}`),
+          lanUrls: lanIps.map((ip) => `http://${ip}:${sharePort}`),
           localUrl: `http://127.0.0.1:${actualPort}`,
+          liveShare,
+          encryption,
+          teamRbac: Boolean(rbacCfg.teamRbac),
         });
         return;
       }
@@ -2813,6 +3028,39 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "POST" && url.pathname.startsWith("/api/team/members/") && url.pathname.endsWith("/sync-github")) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/team/members/".length, -"/sync-github".length),
+        );
+        const [ghStatus, localGh] = await Promise.all([githubAuth.getStatus(), detectLocalGitHubAuth()]);
+        let user = ghStatus.connected && ghStatus.user ? ghStatus.user : undefined;
+        if (!user && localGh.gitCredentialUser) {
+          const looked = await githubAuth.lookupUser(localGh.gitCredentialUser);
+          if (looked.ok && looked.user) user = looked.user;
+        }
+        if (!user) {
+          sendJson(res, 400, { ok: false, error: "Sign in to GitHub first (bottom-left sidebar) to sync your profile." });
+          return;
+        }
+        const member = await teamStore.updateMember(id, {
+          name: user.name || user.login,
+          handle: user.login,
+          avatarUrl: user.avatarUrl || undefined,
+          githubLogin: user.login,
+          githubUrl: user.htmlUrl || `https://github.com/${user.login}`,
+          ...(user.email ? { email: user.email } : {}),
+        });
+        if (member) {
+          const existingPresence = teamPresence.get(member.id);
+          if (existingPresence) {
+            teamPresence.set(member.id, { ...existingPresence, name: member.name, avatarUrl: member.avatarUrl });
+          }
+          broadcastTeam({ type: "team_updated" });
+        }
+        sendJson(res, 200, { ok: Boolean(member), member, ...(await teamStore.load()) });
+        return;
+      }
+
       if (req.method === "PATCH" && url.pathname.startsWith("/api/team/members/")) {
         const id = decodeURIComponent(url.pathname.slice("/api/team/members/".length));
         const body = await readJsonBody<{
@@ -2820,8 +3068,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           email?: string;
           handle?: string;
           role?: "owner" | "admin" | "member" | "viewer";
+          avatarUrl?: string;
+          githubLogin?: string;
+          githubUrl?: string;
         }>(req);
         const member = await teamStore.updateMember(id, body);
+        if (member && teamPresence.has(member.id)) {
+          const p = teamPresence.get(member.id)!;
+          teamPresence.set(member.id, { ...p, name: member.name, avatarUrl: member.avatarUrl });
+        }
         broadcastTeam({ type: "team_updated" });
         sendJson(res, 200, { ok: Boolean(member), member, ...(await teamStore.load()) });
         return;
@@ -2880,21 +3135,25 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           expiresInHours?: number;
         }>(req);
         const invite = await teamStore.createInvite(body);
-        const actualPort = (() => {
-          const addr = server.address();
-          return addr && typeof addr === "object" ? addr.port : port;
-        })();
+        const actualPort = getActualPort();
+        const liveShare = getLiveShareStatus();
+        const sharePort = liveShare.port ?? actualPort;
         const lanIps = getLocalLanAddresses();
         const inviteUrl = `http://127.0.0.1:${actualPort}/?invite=${encodeURIComponent(invite.token)}`;
-        const lanInviteUrls = lanIps.map(
-          (ip) => `http://${ip}:${actualPort}/?invite=${encodeURIComponent(invite.token)}`,
-        );
+        const lanInviteUrls = liveShare.running && liveShare.port
+          ? lanIps.map((ip) => `http://${ip}:${sharePort}/?invite=${encodeURIComponent(invite.token)}`)
+          : [];
+        const tunnelInviteUrl = liveShare.tunnelUrl
+          ? `${liveShare.tunnelUrl.replace(/\/+$/, "")}/?invite=${encodeURIComponent(invite.token)}`
+          : undefined;
         broadcastTeam({ type: "team_updated" });
         sendJson(res, 200, {
           ok: true,
           invite,
           inviteUrl,
           lanInviteUrls,
+          tunnelInviteUrl,
+          liveShare,
           ...(await teamStore.load()),
         });
         return;
@@ -2930,6 +3189,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           memberId?: string;
           text: string;
           kind?: "chat" | "handoff" | "system";
+          sessionId?: string;
+          sessionTitle?: string;
         }>(req);
         if (!body.text?.trim()) {
           sendJson(res, 400, { ok: false, error: "Message text is required" });
@@ -2938,6 +3199,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const message = await teamStore.postMessage(body);
         broadcastTeam({ type: "message", message });
         sendJson(res, 200, { ok: true, message });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/team/messages/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/team/messages/".length));
+        const deleted = await teamStore.deleteMessage(id);
+        broadcastTeam({ type: "team_updated" });
+        sendJson(res, 200, { ok: deleted, ...(await teamStore.load()) });
         return;
       }
 
@@ -11325,7 +11594,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     } catch (err) {
       sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
     }
-  });
+  };
+
+  requestHandlerFactory = createHttpHandler;
+  const server = http.createServer(createHttpHandler(host, getActualPort));
 
   await new Promise<void>((resolve) => server.listen(port, host, resolve));
   // Warm Level-1 Progressive Disclosure skill index in background so Overview & Skills UI respond in <5ms
@@ -11356,6 +11628,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     crashMemory.close();
     void browser.close();
     void modelRelay.stop();
+    void stopLiveShare();
     unloadWarmGguf();
     for (const [, p] of pendingApprovals) {
       clearTimeout(p.timer);

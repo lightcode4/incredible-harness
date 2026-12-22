@@ -49,6 +49,9 @@ export interface TeamMessage {
   /** Empty when the message is sealed at rest (see `sealed`). Decrypted on read. */
   text: string;
   kind: "chat" | "handoff" | "system";
+  /** Optional linked AI chat session id/title for one-click Thread Handoffs. */
+  sessionId?: string;
+  sessionTitle?: string;
   createdAt: number;
   /** AES-256-GCM envelope stored in team.json when encryption is on. */
   sealed?: SealedEnvelope;
@@ -278,7 +281,7 @@ export class TeamStore {
 
   async updateMember(
     id: string,
-    patch: Partial<Pick<TeamMember, "name" | "email" | "role" | "handle" | "avatarUrl">>,
+    patch: Partial<Pick<TeamMember, "name" | "email" | "role" | "handle" | "avatarUrl" | "githubLogin" | "githubUrl">>,
   ): Promise<TeamMember | undefined> {
     const data = await this.load();
     const target = data.members.find((m) => m.id === id);
@@ -287,7 +290,13 @@ export class TeamStore {
     if (patch.email !== undefined) target.email = patch.email.trim() || undefined;
     if (patch.handle !== undefined && patch.handle.trim()) target.handle = patch.handle.trim().replace(/^@/, "");
     if (patch.role !== undefined) target.role = patch.role;
-    if (patch.avatarUrl !== undefined) target.avatarUrl = patch.avatarUrl;
+    if (patch.avatarUrl !== undefined) target.avatarUrl = patch.avatarUrl || undefined;
+    if (patch.githubLogin !== undefined) {
+      const gh = patch.githubLogin.trim().replace(/^@/, "");
+      target.githubLogin = gh || undefined;
+      if (gh && !patch.githubUrl) target.githubUrl = `https://github.com/${gh}`;
+    }
+    if (patch.githubUrl !== undefined) target.githubUrl = patch.githubUrl.trim() || undefined;
     await this.save(data);
     return target;
   }
@@ -425,6 +434,27 @@ export class TeamStore {
     return { ok: true, member, invite: inv };
   }
 
+  async peekInvite(token: string): Promise<{
+    ok: boolean;
+    invite?: TeamInvite;
+    teamName?: string;
+    inviterName?: string;
+    error?: string;
+  }> {
+    const data = await this.load();
+    const inv = data.invites.find((i) => i.token === token.trim());
+    if (!inv) return { ok: false, error: "Invite link not found or revoked." };
+    if (inv.expiresAt < Date.now()) return { ok: false, error: "Invite link has expired." };
+    const team = inv.teamId ? data.teams.find((t) => t.id === inv.teamId) : undefined;
+    const inviter = data.members.find((m) => m.id === inv.createdBy);
+    return {
+      ok: true,
+      invite: inv,
+      teamName: team?.name,
+      inviterName: inviter?.name,
+    };
+  }
+
   async revokeInvite(token: string): Promise<boolean> {
     const data = await this.load();
     const next = data.invites.filter((i) => i.token !== token);
@@ -439,6 +469,8 @@ export class TeamStore {
     memberId?: string;
     text: string;
     kind?: TeamMessage["kind"];
+    sessionId?: string;
+    sessionTitle?: string;
   }): Promise<TeamMessage> {
     const data = await this.load();
     const author =
@@ -454,6 +486,8 @@ export class TeamStore {
       // With sealing on, the plaintext never reaches disk.
       text: sealed ? "" : plainText,
       kind: input.kind ?? "chat",
+      ...(input.sessionId?.trim() ? { sessionId: input.sessionId.trim() } : {}),
+      ...(input.sessionTitle?.trim() ? { sessionTitle: input.sessionTitle.trim() } : {}),
       createdAt: Date.now(),
       ...(sealed ? { sealed } : {}),
     };
@@ -463,6 +497,15 @@ export class TeamStore {
     // Callers (SSE broadcast, HTTP response) must see the plaintext even though the
     // file now holds only ciphertext.
     return { ...msg, text: plainText };
+  }
+
+  async deleteMessage(id: string): Promise<boolean> {
+    const data = await this.load();
+    const next = data.messages.filter((m) => m.id !== id);
+    if (next.length === data.messages.length) return false;
+    data.messages = next;
+    await this.save(data);
+    return true;
   }
 
   async addTask(input: {

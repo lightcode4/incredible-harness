@@ -5,6 +5,7 @@ import { withTempWorkspace } from "../../src/index.ts";
 import { TeamStore, getTeamCrypto } from "../../src/agent/index.ts";
 import type { TeamRole } from "../../src/agent/team.ts";
 import { checkRouteAccess, requiredRoleFor } from "../../src/ui/rbac.ts";
+import { evaluateRequestGuard } from "../../src/ui/request-guard.ts";
 import { etagFor, normalizeEtag, tryThreeWayMerge } from "../../src/ui/conflicts.ts";
 
 /** Sealed team state, route-level RBAC and concurrent edit conflicts. */
@@ -181,6 +182,67 @@ export function register(th: TestHarness): void {
       const anonymousRequired = checkRouteAccess({ ...base, requireIdentity: true });
       expect(anonymousRequired.ok).toBe(false);
       if (!anonymousRequired.ok) expect(anonymousRequired.status).toBe(401);
+
+      // Viewers can send presence heartbeats, and invited guests can preview/join without a pre-existing member id.
+      expect(
+        checkRouteAccess({ ...base, method: "POST", pathname: "/api/team/presence", headers: { "x-lightcode-member": "mem_viewer" } }).ok,
+      ).toBe(true);
+      expect(
+        checkRouteAccess({ ...base, method: "POST", pathname: "/api/team/join", requireIdentity: true, fromLoopback: false }).ok,
+      ).toBe(true);
+      expect(
+        checkRouteAccess({ ...base, method: "GET", pathname: "/api/team/invite-info", requireIdentity: true, fromLoopback: false }).ok,
+      ).toBe(true);
+    });
+
+    test("LAN Live Share allows same-origin teammates while still blocking foreign origins", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const lanSameOrigin = await evaluateRequestGuard({
+          method: "POST",
+          pathname: "/api/team/messages",
+          headers: { host: "192.168.1.42:4334", origin: "http://192.168.1.42:4334" },
+          boundHost: "0.0.0.0",
+          port: 4334,
+          workspaceDir: dir,
+        });
+        expect(lanSameOrigin).toBe(null);
+
+        const lanForeignOrigin = await evaluateRequestGuard({
+          method: "POST",
+          pathname: "/api/team/messages",
+          headers: { host: "192.168.1.42:4334", origin: "https://evil.example" },
+          boundHost: "0.0.0.0",
+          port: 4334,
+          workspaceDir: dir,
+        });
+        expect(lanForeignOrigin?.status).toBe(403);
+        expect(lanForeignOrigin?.body.code).toBe("BAD_ORIGIN");
+      });
+    });
+
+    test("invite preview, handoff session links, and message deletion round-trip cleanly", async () => {
+      await withTempWorkspace({}, async (dir) => {
+        const store = new TeamStore(dir);
+        const grp = await store.createTeam({ name: "Core UI" });
+        const inv = await store.createInvite({ role: "member", teamId: grp.id });
+        const preview = await store.peekInvite(inv.token);
+        expect(preview.ok).toBe(true);
+        expect(preview.teamName).toBe("Core UI");
+        expect(preview.invite?.role).toBe("member");
+
+        const msg = await store.postMessage({
+          text: "Handoff ready",
+          kind: "handoff",
+          sessionId: "sess_abc123",
+          sessionTitle: "Fix checkout",
+        });
+        expect(msg.sessionId).toBe("sess_abc123");
+        const loaded = await store.load();
+        expect(loaded.messages.find((m) => m.id === msg.id)?.sessionId).toBe("sess_abc123");
+
+        expect(await store.deleteMessage(msg.id)).toBe(true);
+        expect((await store.load()).messages.length).toBe(0);
+      });
     });
 
     test("etags normalise and a concurrent append can be merged, a real overlap cannot", () => {

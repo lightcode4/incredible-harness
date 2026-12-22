@@ -115,14 +115,22 @@ export async function evaluateRequestGuard(input: GuardInput): Promise<GuardBloc
   //    can issue simple GETs at localhost, and refusing them outright is cheaper than
   //    reasoning about which handlers happen to have side effects. Non-browser clients
   //    send no Origin and are unaffected, as are <img>/link loads.
+  //    When Live Share / LAN binding (!LOOPBACK.has(boundHost)) is active, allow
+  //    strictly same-origin requests (Origin host + port match the Host header) so
+  //    teammates on LAN, Tailscale, or a tunnel can collaborate without CSRF bypass.
   {
     const origin = headerValue(headers, "origin");
     if (origin) {
       const ohost = hostnameOf(origin);
+      const rawHost = headerValue(headers, "host") ?? "";
+      const hostHeaderHost = rawHost ? hostnameOf(rawHost) : undefined;
       const hostHeaderPort = (() => {
-        const h = headerValue(headers, "host") ?? "";
-        const m = /:(\d+)$/.exec(h);
-        return m?.[1] ?? String(port);
+        const m = /:(\d+)$/.exec(rawHost);
+        if (m?.[1]) return m[1];
+        if (rawHost && !LOOPBACK.has(hostHeaderHost ?? "")) {
+          return origin.startsWith("https://") ? "443" : "80";
+        }
+        return String(port);
       })();
       const originPort = (() => {
         try {
@@ -131,7 +139,14 @@ export async function evaluateRequestGuard(input: GuardInput): Promise<GuardBloc
           return "";
         }
       })();
-      const ok = ohost !== undefined && LOOPBACK.has(ohost) && originPort === hostHeaderPort;
+      const isLoopbackOrigin = ohost !== undefined && LOOPBACK.has(ohost) && originPort === hostHeaderPort;
+      const isSameOriginNonLoopback =
+        !LOOPBACK.has(boundHost) &&
+        ohost !== undefined &&
+        hostHeaderHost !== undefined &&
+        ohost === hostHeaderHost &&
+        originPort === hostHeaderPort;
+      const ok = isLoopbackOrigin || isSameOriginNonLoopback;
       if (!ok) {
         return { status: 403, body: { error: "Cross-origin request blocked.", code: "BAD_ORIGIN" } };
       }
