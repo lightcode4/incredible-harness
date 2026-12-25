@@ -38,6 +38,7 @@ import {
   recommendedGpuLayers,
   type GgufMetadata,
 } from "./gguf-metadata.ts";
+import { detectGpu, planGpuOffload } from "./gpu-detect.ts";
 
 export interface LocalModelEntry {
   id: string;
@@ -735,6 +736,14 @@ export class LocalGgufProvider implements LLMProvider {
       const metaMoE = isMoEFromMetadata(meta);
       const trainedContextTokens = meta?.contextLength ?? undefined;
 
+      // VRAM-aware offload: on a discrete NVIDIA GPU, offload exactly as many layers
+      // as fit instead of "all" (which OOMs and drops to pure CPU). Apple unified
+      // memory and unknown-VRAM machines defer to the exact/all default below.
+      const gpu = await detectGpu().catch(() => null);
+      const offloadPlan = gpu
+        ? planGpuOffload({ modelSizeBytes, blockCount: meta?.blockCount ?? null, gpu })
+        : null;
+
       /** Spawns one `llama-server` with GPU offload and a CPU fallback; resolves when healthy. */
       const launch = async (): Promise<ResidentHandle> => {
         let proc: ChildProcess | undefined;
@@ -804,9 +813,10 @@ export class LocalGgufProvider implements LLMProvider {
           }
         };
 
-        // Offload exactly the model's layers (block_count + 1) when the header is
-        // known; fall back to 99 ("all") otherwise, and honour an explicit override.
-        const preferredGpuLayers = this.options.gpuLayers ?? recommendedGpuLayers(meta);
+        // Prefer an explicit override, then the VRAM-aware plan (partial offload when
+        // the model exceeds VRAM), then the exact layer count (all), else 99.
+        const preferredGpuLayers =
+          this.options.gpuLayers ?? offloadPlan?.gpuLayers ?? recommendedGpuLayers(meta);
         let baseUrl: string;
         try {
           baseUrl = await launchWithGpuLayers(preferredGpuLayers);

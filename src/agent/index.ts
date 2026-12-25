@@ -770,6 +770,7 @@ export {
   getLlamaCppRuntimeStatus,
   selectLlamaCppReleaseAsset,
   findLlamaCppReleaseAsset,
+  findCudartCompanionAsset,
   getBundledLlamaBinDir,
   resolvePackagedResourcesDir,
   findCompanionMmproj,
@@ -780,7 +781,21 @@ export {
   type LlamaCppRuntimeStatus,
   type GithubReleaseAssetLike,
   type LlamaCppInstallProgress,
+  type GpuSelectionHint,
 } from "./providers/llamacpp-runtime.ts";
+export {
+  detectGpu,
+  planGpuOffload,
+  classifyNvidiaArch,
+  cudaSeriesForDriver,
+  parseNvidiaSmiQuery,
+  resetGpuDetectionCache,
+  type GpuInfo,
+  type GpuVendor,
+  type NvidiaArch,
+  type GpuOffloadPlan,
+  type PlanGpuOffloadInput,
+} from "./providers/gpu-detect.ts";
 export {
   CAVEMAN_RESPONSE_STYLES,
   compressToolOutput,

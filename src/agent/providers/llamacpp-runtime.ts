@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { cudaSeriesForDriver, detectGpu } from "./gpu-detect.ts";
 
 export type LlamaKvCacheQuant = "f16" | "q8_0" | "q4_0";
 
@@ -277,18 +278,35 @@ export async function getLlamaCppRuntimeStatus(explicitBinary?: string): Promise
   };
 }
 
+/** GPU hint used to prefer a CUDA build on NVIDIA machines. */
+export interface GpuSelectionHint {
+  vendor: string;
+  driverVersion?: string | null;
+}
+
 /**
- * Selects the best official prebuilt `ggml-org/llama.cpp` GitHub Release asset for the target OS/arch.
+ * Selects the best official prebuilt `ggml-org/llama.cpp` GitHub Release asset for the
+ * target OS/arch. When `gpu` reports an NVIDIA card, a CUDA build is preferred over
+ * Vulkan/CPU — on Windows the CUDA series (13.x vs 12.x) is chosen from the driver
+ * version, with the other series and then Vulkan/CPU as fallbacks. Without an NVIDIA
+ * hint the selection is unchanged.
  */
 export function selectLlamaCppReleaseAsset(
   assets: GithubReleaseAssetLike[],
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch,
+  gpu?: GpuSelectionHint,
 ): GithubReleaseAssetLike | null {
   const isArchive = (name: string) => /\.(tar\.gz|tgz|zip)$/i.test(name);
-  const pool = assets.filter((a) => isArchive(a.name) && !/cudart|xcframework/i.test(a.name));
+  // The main server build never includes the cudart runtime archive or xcframework.
+  const pool = assets.filter((a) => isArchive(a.name) && !/^cudart|xcframework/i.test(a.name));
 
-  const patterns: RegExp[] =
+  const nvidia = gpu?.vendor === "nvidia";
+  const series = cudaSeriesForDriver(gpu?.driverVersion ?? null); // "13" | "12"
+  const cudaPref = (a: RegExp, b: RegExp, any: RegExp): RegExp[] =>
+    series === "13" ? [a, b, any] : [b, a, any];
+
+  const base: RegExp[] =
     platform === "darwin"
       ? arch === "arm64"
         ? [/bin-macos-arm64\.(tar\.gz|zip)$/i, /macos-arm64\.(tar\.gz|zip)$/i]
@@ -301,11 +319,53 @@ export function selectLlamaCppReleaseAsset(
           ? [/bin-ubuntu-.*arm64\.(tar\.gz|zip)$/i]
           : [/bin-ubuntu-x64\.(tar\.gz|zip)$/i, /ubuntu-vulkan-x64\.(tar\.gz|zip)$/i];
 
+  // On NVIDIA, prepend CUDA patterns so a CUDA build wins when the release ships one.
+  let patterns = base;
+  if (nvidia) {
+    if (platform === "win32" && arch !== "arm64") {
+      patterns = [
+        ...cudaPref(
+          /bin-win-cuda-13\.\d+-x64\.zip$/i,
+          /bin-win-cuda-12\.\d+-x64\.zip$/i,
+          /bin-win-cuda-[\d.]+-x64\.zip$/i,
+        ),
+        ...base,
+      ];
+    } else if (platform === "win32" && arch === "arm64") {
+      patterns = [/bin-win-cuda-[\d.]+-arm64\.zip$/i, ...base];
+    } else if (platform === "linux" && arch !== "arm64") {
+      // ggml-org rarely ships Linux CUDA prebuilts; prefer one if present, else Vulkan.
+      patterns = [/bin-ubuntu-cuda-[\d.]+-x64\.(tar\.gz|zip)$/i, /ubuntu-cuda.*x64\.(tar\.gz|zip)$/i, ...base];
+    }
+  }
+
   for (const re of patterns) {
     const hit = pool.find((a) => re.test(a.name));
     if (hit) return hit;
   }
   return null;
+}
+
+/**
+ * Windows CUDA builds ship the runtime DLLs in a separate `cudart-*` archive that
+ * must be extracted alongside the server. Given the chosen main asset, find its
+ * matching cudart companion (same cuda series + arch), or null when none applies.
+ */
+export function findCudartCompanionAsset(
+  mainAssetName: string,
+  assets: GithubReleaseAssetLike[],
+): GithubReleaseAssetLike | null {
+  const m = /bin-win-cuda-([\d.]+)-(x64|arm64)\.zip$/i.exec(mainAssetName);
+  if (!m) return null;
+  const [, ver, arch] = m;
+  // cudart archives are published without a build number, e.g. cudart-llama-bin-win-cuda-12.4-x64.zip
+  const exact = new RegExp(`cudart.*cuda-${ver!.replace(/\./g, "\\.")}-${arch}\\.zip$`, "i");
+  const sameSeries = new RegExp(`cudart.*cuda-${ver!.split(".")[0]}\\.\\d+-${arch}\\.zip$`, "i");
+  return (
+    assets.find((a) => exact.test(a.name)) ??
+    assets.find((a) => sameSeries.test(a.name)) ??
+    null
+  );
 }
 
 /**
@@ -318,7 +378,13 @@ export async function findLlamaCppReleaseAsset(options?: {
   arch?: string;
   releaseApiUrl?: string;
   fetchImpl?: typeof fetch;
-}): Promise<{ tag: string | undefined; asset: GithubReleaseAssetLike } | null> {
+  /** NVIDIA hint; when set, a CUDA build (and its cudart companion) is preferred. */
+  gpu?: GpuSelectionHint;
+}): Promise<{
+  tag: string | undefined;
+  asset: GithubReleaseAssetLike;
+  cudartAsset: GithubReleaseAssetLike | null;
+} | null> {
   const fetchImpl = options?.fetchImpl ?? fetch;
   const platform = options?.platform ?? process.platform;
   const arch = options?.arch ?? process.arch;
@@ -340,8 +406,11 @@ export async function findLlamaCppReleaseAsset(options?: {
     }
     const body = (await res.json()) as Rel | Rel[];
     for (const rel of Array.isArray(body) ? body : [body]) {
-      const asset = selectLlamaCppReleaseAsset(rel.assets ?? [], platform, arch);
-      if (asset) return { tag: rel.tag_name, asset };
+      const assetList = rel.assets ?? [];
+      const asset = selectLlamaCppReleaseAsset(assetList, platform, arch, options?.gpu);
+      if (asset) {
+        return { tag: rel.tag_name, asset, cudartAsset: findCudartCompanionAsset(asset.name, assetList) };
+      }
     }
   }
   if (lastStatus) throw new Error(`Failed to fetch llama.cpp release metadata (HTTP ${lastStatus})`);
@@ -655,14 +724,25 @@ async function collectRuntimeFiles(dir: string): Promise<string[]> {
 export async function installLlamaCppRuntime(options?: {
   onProgress?: (p: LlamaCppInstallProgress) => void;
   releaseApiUrl?: string;
+  /** NVIDIA hint; auto-detected via nvidia-smi when omitted. Drives CUDA build selection. */
+  gpu?: GpuSelectionHint;
 }): Promise<LlamaCppRuntimeStatus> {
   const emit = options?.onProgress ?? (() => {});
   emit({ stage: "checking", message: "Checking latest ggml-org/llama.cpp release…" });
-  const found = await findLlamaCppReleaseAsset({ releaseApiUrl: options?.releaseApiUrl });
+  // Auto-detect the GPU so NVIDIA machines install the CUDA build instead of Vulkan/CPU.
+  const gpu =
+    options?.gpu ??
+    (await detectGpu()
+      .then((g) => ({ vendor: g.vendor, driverVersion: g.driverVersion }))
+      .catch(() => undefined));
+  if (gpu?.vendor === "nvidia") {
+    emit({ stage: "checking", message: "NVIDIA GPU detected — selecting CUDA build…" });
+  }
+  const found = await findLlamaCppReleaseAsset({ releaseApiUrl: options?.releaseApiUrl, gpu });
   if (!found) {
     throw new Error(`No compatible prebuilt llama.cpp binary found for ${process.platform}/${process.arch}.`);
   }
-  const { asset } = found;
+  const { asset, cudartAsset } = found;
   const relJson = { tag_name: found.tag };
 
   const tmpRoot = path.join(os.tmpdir(), `lc4-llamacpp-${Date.now()}`);
@@ -744,6 +824,40 @@ export async function installLlamaCppRuntime(options?: {
     } else {
       const tar = await runCommandQuick("tar", ["-xzf", archivePath, "-C", extractDir], 120_000);
       if (!tar.ok) throw new Error(`Failed to extract tar.gz: ${tar.stderr}`);
+    }
+
+    // CUDA Windows builds ship their runtime DLLs in a separate cudart archive that
+    // must land alongside llama-server, or it fails to launch. Fetch and extract it
+    // into the same folder. Best-effort: a missing companion still installs the build
+    // (a system-wide CUDA runtime may satisfy it).
+    if (cudartAsset) {
+      try {
+        emit({ stage: "downloading", message: `Downloading CUDA runtime ${cudartAsset.name}…`, tag: relJson.tag_name, assetName: cudartAsset.name });
+        const cudartPath = path.join(tmpRoot, cudartAsset.name);
+        const cRes = await fetch(cudartAsset.browser_download_url, {
+          headers: { "User-Agent": "LightCode4-LlamaCpp-Installer" },
+          redirect: "follow",
+        });
+        if (cRes.ok && cRes.body) {
+          await pipeline(Readable.fromWeb(cRes.body as Parameters<typeof Readable.fromWeb>[0]), createWriteStream(cudartPath));
+          emit({ stage: "extracting", message: `Extracting CUDA runtime ${cudartAsset.name}…` });
+          if (process.platform === "win32") {
+            await runCommandQuick(
+              "powershell.exe",
+              [
+                "-NoProfile",
+                "-Command",
+                `Expand-Archive -Path '${cudartPath.replace(/'/g, "''")}' -DestinationPath '${extractDir.replace(/'/g, "''")}' -Force`,
+              ],
+              120_000,
+            );
+          } else {
+            await runCommandQuick("unzip", ["-oq", cudartPath, "-d", extractDir], 120_000);
+          }
+        }
+      } catch {
+        // Non-fatal: proceed with the main build and let verification report any gap.
+      }
     }
 
     const managedDir = getManagedLlamaBinDir();
