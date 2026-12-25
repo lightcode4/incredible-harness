@@ -11520,6 +11520,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             let firstDeltaAt: number | undefined;
             let emittedText = false;
             let streamErrForFallback: string | null = null;
+            // Captures a provider/agent error that was shown to the user this turn,
+            // so it can be persisted when the turn produced no assistant output.
+            let turnErrorSurfaced: string | null = null;
 
             const tryCloudFallback = async (reason: string): Promise<boolean> => {
               if (!allowCloudFallback || emittedText || !isLocalProvId(activeProviderId)) return false;
@@ -11755,6 +11758,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                     streamErrForFallback = ev.error;
                     break;
                   }
+                  // Surface the error to the client. Without this the provider
+                  // error was only logged to the activity rail, so the turn ended
+                  // with no visible reply and no explanation — which left the
+                  // thread showing the "Reply stopped early" recovery cue.
+                  turnErrorSurfaced = ev.error;
+                  sendEvent({ type: "error", turn: ev.turn ?? 1, error: ev.error });
                   pushActivity({
                     kind: "error",
                     title: "Agent error",
@@ -11971,7 +11980,32 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             if (streamErrForFallback) {
               const recovered = await tryCloudFallback(streamErrForFallback);
               if (!recovered) {
+                turnErrorSurfaced = streamErrForFallback;
                 sendEvent({ type: "error", turn: 1, error: streamErrForFallback });
+              }
+            }
+
+            // Durability: when a turn surfaced a provider error but produced no
+            // assistant text, the harness persisted only the user message. Record
+            // an assistant error message so a reload or the post-turn resync
+            // reflects the failure, instead of leaving the thread ending on the
+            // user's message — which renders the "Reply stopped early" recovery
+            // cue and invites a futile Continue loop into the same failing provider.
+            if (turnErrorSurfaced && !emittedText) {
+              try {
+                const persisted = await sessionStore.loadMessages(sessionId);
+                const last = persisted[persisted.length - 1];
+                if (!last || last.role !== "assistant") {
+                  persisted.push({
+                    role: "assistant",
+                    content: "**Error:** `" + turnErrorSurfaced + "`",
+                    isError: true,
+                    timestamp: Date.now(),
+                  });
+                  await sessionStore.saveMessages(sessionId, persisted);
+                }
+              } catch {
+                // non-fatal if the session store write fails
               }
             }
           };

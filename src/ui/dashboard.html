@@ -41,9 +41,12 @@
     /* #998258 measured 2.9–3.5:1 against these surfaces — below WCAG AA for body text.
        #75603c keeps the third (quietest) tier while clearing 4.5:1 on every surface. */
     --text-3: #75603c;
-    --accent: #8b6c35;
-    --accent-sun: #dfbd69;
-    --accent-soft: rgba(223, 189, 105, 0.24);
+    /* Accent neutralized: no colored accent. Accents follow the ink (text)
+       tone, so the UI is monochrome — focus rings, links, active states and
+       icons carry no distinct hue. */
+    --accent: var(--text);
+    --accent-sun: var(--text);
+    --accent-soft: color-mix(in srgb, var(--text) 14%, transparent);
     --green: #346b3b;
     --green-soft: rgba(52, 107, 59, 0.12);
     --amber: #9b6b19;
@@ -77,9 +80,10 @@
     --text-2: #c2b292;
     /* Clears WCAG AA 4.5:1 across obsidian surfaces while staying calm. */
     --text-3: #958565;
-    --accent: #dfbd69;
-    --accent-sun: #dfbd69;
-    --accent-soft: rgba(223, 189, 105, 0.14);
+    /* Accent neutralized (see light theme): accents follow the ink tone, no hue. */
+    --accent: var(--text);
+    --accent-sun: var(--text);
+    --accent-soft: color-mix(in srgb, var(--text) 14%, transparent);
     --green: #7bc47f;
     --green-soft: rgba(123, 196, 127, 0.13);
     --amber: #dfbd69;
@@ -32151,9 +32155,7 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
     if (resolved === "dark") {
       const bg = normalizeHex(appSettings.darkBg, "#14110C");
       const fg = normalizeHex(appSettings.darkFg, "#F5EFDF");
-      const ac = normalizeHex(appSettings.darkAccent, "#DFBD69");
       const isStrong = appSettings.contrast === "strong";
-      const acRgb = hexToRgb(ac) || [223, 189, 105];
       const fgRgb = hexToRgb(fg) || [245, 239, 223];
 
       root.style.setProperty("--bg", bg);
@@ -32167,12 +32169,12 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
       root.style.setProperty("--text", fg);
       root.style.setProperty("--text-2", mixHex(fg, bg, isStrong ? 0.18 : 0.30));
       root.style.setProperty("--text-3", mixHex(fg, bg, isStrong ? 0.36 : 0.52));
-      root.style.setProperty("--accent", ac);
-      root.style.setProperty("--accent-sun", ac);
-      root.style.setProperty("--accent-soft", "rgba(" + acRgb[0] + "," + acRgb[1] + "," + acRgb[2] + ",0.16)");
+      // Accent is intentionally NOT injected: --accent / --accent-sun fall back
+      // to the static CSS token (var(--text)), so no computed accent hue is set.
+      root.style.setProperty("--accent-soft", "rgba(" + fgRgb[0] + "," + fgRgb[1] + "," + fgRgb[2] + ",0.14)");
       root.style.setProperty("--border", "rgba(" + fgRgb[0] + "," + fgRgb[1] + "," + fgRgb[2] + "," + (isStrong ? "0.24" : "0.12") + ")");
       root.style.setProperty("--border-strong", "rgba(" + fgRgb[0] + "," + fgRgb[1] + "," + fgRgb[2] + "," + (isStrong ? "0.44" : "0.24") + ")");
-      root.style.setProperty("--sunrise-glow", "linear-gradient(180deg, rgba(" + acRgb[0] + "," + acRgb[1] + "," + acRgb[2] + ",0.045) 0%, transparent 40%)");
+      root.style.setProperty("--sunrise-glow", "linear-gradient(180deg, rgba(" + fgRgb[0] + "," + fgRgb[1] + "," + fgRgb[2] + ",0.045) 0%, transparent 40%)");
     } else {
       for (const v of DARK_OVERRIDE_VARS) root.style.removeProperty(v);
     }
