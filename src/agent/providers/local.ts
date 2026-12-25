@@ -26,6 +26,12 @@ import {
   resolvePackagedResourcesDir,
   type LlamaKvCacheQuant,
 } from "./llamacpp-runtime.ts";
+import {
+  getResidentModelManager,
+  type ResidentHandle,
+  type ResidentLease,
+  type ResidentModelManager,
+} from "./resident-models.ts";
 
 export interface LocalModelEntry {
   id: string;
@@ -610,6 +616,14 @@ export interface LocalGgufProviderOptions {
   promptLookup?: boolean;
   /** Keep KV cache in system RAM (`--no-kv-offload`). */
   noKvOffload?: boolean;
+  /**
+   * Share this model's `llama-server` through the process-wide resident pool so it
+   * stays warm across requests, chats, and subagents, with zero startup cost on reuse
+   * (default true). Set false to own a private, always-killed-on-close subprocess.
+   */
+  resident?: boolean;
+  /** Test seam: inject a specific resident pool instead of the process singleton. */
+  residentManager?: ResidentModelManager;
 }
 
 async function getFreePort(): Promise<number> {
@@ -636,10 +650,10 @@ export class LocalGgufProvider implements LLMProvider {
   readonly modelPath: string;
 
   private readonly options: LocalGgufProviderOptions;
-  private proc?: ChildProcess;
   private delegate?: LLMProvider;
   private starting?: Promise<LLMProvider>;
   private liveBaseUrl?: string;
+  private lease?: ResidentLease;
 
   constructor(options: LocalGgufProviderOptions) {
     this.modelPath = path.resolve(options.modelPath);
@@ -649,6 +663,32 @@ export class LocalGgufProvider implements LLMProvider {
 
   getBaseUrl(): string | undefined {
     return this.liveBaseUrl;
+  }
+
+  /** Stable pool identity: model path plus every flag that changes the launched server. */
+  private residentKey(binary: string, mmprojPath: string | null, draftModelPath: string | null): string {
+    const o = this.options;
+    return JSON.stringify({
+      m: this.modelPath,
+      bin: binary,
+      mmproj: mmprojPath ?? null,
+      draft: draftModelPath ?? null,
+      c: o.contextSize ?? 8192,
+      ngl: o.gpuLayers ?? 99,
+      fa: o.flashAttention ?? null,
+      kv: o.kvCacheQuant ?? null,
+      preset: o.speedPreset ?? null,
+      b: o.batchSize ?? null,
+      ub: o.ubatchSize ?? null,
+      cr: o.cacheReuse ?? null,
+      t: o.threads ?? null,
+      mlock: o.mlock ?? null,
+      moe: o.moeCpuExperts ?? null,
+      autoMoe: o.autoMoeOffload ?? null,
+      lookup: o.promptLookup ?? null,
+      noKv: o.noKvOffload ?? null,
+      extra: o.extraArgs ?? null,
+    });
   }
 
   private async ensureStarted(): Promise<LLMProvider> {
@@ -669,70 +709,109 @@ export class LocalGgufProvider implements LLMProvider {
         this.options.draftModelPath ??
         (this.options.autoDetectDraft !== false ? await findCompanionDraftModel(this.modelPath) : null);
 
-      const launchWithGpuLayers = async (gpuLayers: number): Promise<string> => {
-        const port = await getFreePort();
-        const args = buildLlamaServerArgs({
-          modelPath: this.modelPath,
-          port,
-          host: "127.0.0.1",
-          contextSize: this.options.contextSize ?? 8192,
-          gpuLayers,
-          flashAttention: this.options.flashAttention,
-          kvCacheQuant: this.options.kvCacheQuant,
-          mmprojPath,
-          speedPreset: this.options.speedPreset,
-          batchSize: this.options.batchSize,
-          ubatchSize: this.options.ubatchSize,
-          cacheReuse: this.options.cacheReuse,
-          threads: this.options.threads,
-          mlock: this.options.mlock,
-          draftModelPath,
-          moeCpuExperts: this.options.moeCpuExperts,
-          autoMoeOffload: this.options.autoMoeOffload,
-          promptLookup: this.options.promptLookup,
-          noKvOffload: this.options.noKvOffload,
-          extraArgs: this.options.extraArgs,
-        });
+      let modelSizeBytes = 0;
+      try {
+        modelSizeBytes = (await stat(this.modelPath)).size;
+      } catch {
+        // size unknown — the RAM budget treats it as 0
+      }
 
-        this.proc = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
-        let stderrLog = "";
-        this.proc.stderr?.on("data", (chunk: Buffer) => {
-          stderrLog = (stderrLog + chunk.toString()).slice(-2000);
-        });
+      /** Spawns one `llama-server` with GPU offload and a CPU fallback; resolves when healthy. */
+      const launch = async (): Promise<ResidentHandle> => {
+        let proc: ChildProcess | undefined;
 
-        const baseUrl = `http://127.0.0.1:${port}`;
-        const deadline = Date.now() + (this.options.startupTimeoutMs ?? 60_000);
+        const launchWithGpuLayers = async (gpuLayers: number): Promise<string> => {
+          const port = await getFreePort();
+          const args = buildLlamaServerArgs({
+            modelPath: this.modelPath,
+            port,
+            host: "127.0.0.1",
+            contextSize: this.options.contextSize ?? 8192,
+            gpuLayers,
+            flashAttention: this.options.flashAttention,
+            kvCacheQuant: this.options.kvCacheQuant,
+            mmprojPath,
+            speedPreset: this.options.speedPreset,
+            batchSize: this.options.batchSize,
+            ubatchSize: this.options.ubatchSize,
+            cacheReuse: this.options.cacheReuse,
+            threads: this.options.threads,
+            mlock: this.options.mlock,
+            draftModelPath,
+            moeCpuExperts: this.options.moeCpuExperts,
+            autoMoeOffload: this.options.autoMoeOffload,
+            promptLookup: this.options.promptLookup,
+            noKvOffload: this.options.noKvOffload,
+            extraArgs: this.options.extraArgs,
+          });
 
-        while (Date.now() < deadline) {
-          if (this.proc.exitCode !== null) {
-            throw new Error(
-              `${binary} exited early (code ${this.proc.exitCode}). Install llama.cpp in Models -> llama.cpp Runtime (1-click) or via brew install llama.cpp.\n${stderrLog}`,
-            );
+          proc = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
+          let stderrLog = "";
+          proc.stderr?.on("data", (chunk: Buffer) => {
+            stderrLog = (stderrLog + chunk.toString()).slice(-2000);
+          });
+
+          const baseUrl = `http://127.0.0.1:${port}`;
+          const deadline = Date.now() + (this.options.startupTimeoutMs ?? 60_000);
+
+          while (Date.now() < deadline) {
+            if (proc.exitCode !== null) {
+              throw new Error(
+                `${binary} exited early (code ${proc.exitCode}). Install llama.cpp in Models -> llama.cpp Runtime (1-click) or via brew install llama.cpp.\n${stderrLog}`,
+              );
+            }
+            try {
+              const res = await fetch(`${baseUrl}/health`);
+              if (res.ok) return baseUrl;
+            } catch {
+              // Server still loading model weights
+            }
+            await new Promise((r) => setTimeout(r, 250));
           }
-          try {
-            const res = await fetch(`${baseUrl}/health`);
-            if (res.ok) return baseUrl;
-          } catch {
-            // Server still loading model weights
+
+          throw new Error(`${binary} timed out waiting for /health on ${baseUrl}\n${stderrLog}`);
+        };
+
+        const killProc = () => {
+          if (proc) {
+            try {
+              proc.kill("SIGTERM");
+            } catch {
+              // already gone
+            }
+            proc = undefined;
           }
-          await new Promise((r) => setTimeout(r, 250));
+        };
+
+        const preferredGpuLayers = this.options.gpuLayers ?? 99;
+        let baseUrl: string;
+        try {
+          baseUrl = await launchWithGpuLayers(preferredGpuLayers);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (preferredGpuLayers > 0 && /metal|gpu|cuda|vulkan/i.test(msg)) {
+            killProc();
+            baseUrl = await launchWithGpuLayers(0);
+          } else {
+            killProc();
+            throw err;
+          }
         }
 
-        throw new Error(`${binary} timed out waiting for /health on ${baseUrl}\n${stderrLog}`);
+        return { baseUrl, stop: killProc };
       };
 
-      const preferredGpuLayers = this.options.gpuLayers ?? 99;
       let baseUrl: string;
-      try {
-        baseUrl = await launchWithGpuLayers(preferredGpuLayers);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (preferredGpuLayers > 0 && /metal|gpu|cuda|vulkan/i.test(msg)) {
-          this.close();
-          baseUrl = await launchWithGpuLayers(0);
-        } else {
-          throw err;
-        }
+      if (this.options.resident === false) {
+        // Private, always-owned subprocess (legacy behaviour).
+        const handle = await launch();
+        this.lease = { key: "", baseUrl: handle.baseUrl, release: () => void handle.stop() };
+        baseUrl = handle.baseUrl;
+      } else {
+        const manager = this.options.residentManager ?? getResidentModelManager();
+        const key = this.residentKey(binary, mmprojPath, draftModelPath);
+        this.lease = await manager.acquire({ key, modelSizeBytes, launch });
+        baseUrl = this.lease.baseUrl;
       }
 
       this.liveBaseUrl = baseUrl;
@@ -771,10 +850,17 @@ export class LocalGgufProvider implements LLMProvider {
     return resp;
   }
 
-  close(): void {
-    if (this.proc) {
-      this.proc.kill("SIGTERM");
-      this.proc = undefined;
+  /**
+   * Stop using this model's server.
+   * - Default (`evict: true`) frees its RAM now if no other holder remains — the
+   *   behaviour every existing caller relies on (model switch, explicit unload, shutdown).
+   * - `evict: false` parks the server warm in the resident pool for instant switch-back,
+   *   bounded by the pool's idle TTL, resident cap, and RAM budget.
+   */
+  close(opts?: { evict?: boolean }): void {
+    if (this.lease) {
+      this.lease.release({ evict: opts?.evict ?? true });
+      this.lease = undefined;
     }
     this.delegate = undefined;
     this.starting = undefined;

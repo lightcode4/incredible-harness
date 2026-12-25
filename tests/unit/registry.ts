@@ -11,6 +11,7 @@ import { register as registerComputerUse } from "./computer-use.ts";
 import { register as registerCursorOverlay } from "./cursor-overlay.ts";
 import { register as registerMultimodalPipeline } from "./multimodal-pipeline.ts";
 import { register as registerDec2026Features } from "./dec2026-features.ts";
+import { register as registerResidentModels } from "./resident-models.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -35,4 +36,5 @@ export function registerUnitSuites(th: TestHarness): void {
   registerCursorOverlay(th);
   registerMultimodalPipeline(th);
   registerDec2026Features(th);
+  registerResidentModels(th);
 }

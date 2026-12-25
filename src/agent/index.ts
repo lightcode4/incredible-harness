@@ -742,6 +742,17 @@ export {
   type LocalServerStatus,
 } from "./providers/local.ts";
 export {
+  ResidentModelManager,
+  getResidentModelManager,
+  type ResidentHandle,
+  type ResidentLease,
+  type ResidentAcquireSpec,
+  type ResidentModelManagerOptions,
+  type ResidentEntrySnapshot,
+  type ResidentEvent,
+  type EvictReason,
+} from "./providers/resident-models.ts";
+export {
   DEFAULT_LLAMACPP_CONFIG,
   getManagedLlamaBinDir,
   getLlamaCppConfigPath,

@@ -1585,7 +1585,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         warmGguf.promptTools !== promptTools ||
         warmMeta?.perfSig !== perfSig
       ) {
-        unloadWarmGguf();
+        // Switching model/config: park the previous server warm in the resident pool
+        // for instant switch-back. The pool's RAM budget, resident cap, and idle TTL
+        // reclaim it automatically. (Explicit unload endpoints still call
+        // unloadWarmGguf() -> close(), which frees the RAM immediately.)
+        if (warmGguf) {
+          warmGguf.provider.close({ evict: false });
+          warmGguf = null;
+        }
         warmGguf = Object.assign(
           {
             modelPath: resolvedPath,
