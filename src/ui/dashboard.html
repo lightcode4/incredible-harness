@@ -1832,10 +1832,11 @@
     transition: border-color 200ms ease, box-shadow 200ms ease;
   }
   .composer-card:focus-within {
-    border-color: color-mix(in srgb, var(--accent) 46%, var(--border-strong));
+    /* Neutral focus ring: ink-toned (var(--text)), never the computed --accent,
+       so a custom accent color never tints the composer's focus state. */
+    border-color: color-mix(in srgb, var(--text) 42%, var(--border-strong));
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent),
-      0 0 22px color-mix(in srgb, var(--accent) 14%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent),
       0 12px 30px rgba(0, 0, 0, 0.4);
   }
   [data-theme="light"] .composer-card {
@@ -1846,11 +1847,10 @@
       0 0 16px color-mix(in srgb, var(--accent) 7%, transparent);
   }
   [data-theme="light"] .composer-card:focus-within {
-    border-color: color-mix(in srgb, var(--accent) 44%, var(--border-strong));
+    border-color: color-mix(in srgb, var(--text) 40%, var(--border-strong));
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent),
-      0 10px 26px rgba(54, 42, 22, 0.09),
-      0 0 22px color-mix(in srgb, var(--accent) 13%, transparent);
+      0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent),
+      0 10px 26px rgba(54, 42, 22, 0.09);
   }
   .comp-sep {
     width: 1px;
@@ -1890,6 +1890,11 @@
     max-height: 180px;
   }
   .composer-card textarea::placeholder { color: var(--text-3); }
+  /* Composer focus ring stays neutral (ink-toned), never the computed --accent.
+     Scoped override of the global :focus-visible accent outline, composer only. */
+  .composer-card textarea:focus-visible {
+    outline-color: color-mix(in srgb, var(--text) 55%, transparent) !important;
+  }
   /* Nothing set placeholder colour, so every field fell back to the UA's
      built-in grey — legible on the old white cards, near-invisible on the dark
      field (the eval builder's "Ask the agent to do one thing" read as an empty
@@ -7828,7 +7833,7 @@
     border-color: var(--glass-edge);
     box-shadow: var(--glass-shadow);
   }
-  .composer-card:focus-within { border-color: color-mix(in srgb, var(--accent) 42%, var(--glass-edge)); }
+  .composer-card:focus-within { border-color: color-mix(in srgb, var(--text) 42%, var(--glass-edge)); }
 
   /* Overlays that carry their own shell rather than reusing .modal: the
      settings sheet and its rail, the docked/overlay drawer, and menus. */
