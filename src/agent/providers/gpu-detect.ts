@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import os from "node:os";
 import { promisify } from "node:util";
+import { classifyAppleChip, type AppleChipTier } from "./apple-silicon.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -25,6 +26,8 @@ export interface GpuInfo {
   computeCapability: string | null;
   /** NVIDIA microarchitecture inferred from compute capability. */
   nvidiaArch: NvidiaArch | null;
+  /** Apple Silicon chip tier (base/pro/max/ultra), or null on non-Apple. */
+  appleChipTier: AppleChipTier | null;
   /** True for Apple Silicon unified memory (no discrete VRAM budget). */
   isUnifiedMemory: boolean;
 }
@@ -109,6 +112,8 @@ export function resetGpuDetectionCache(): void {
 export interface DetectGpuOptions {
   /** Injectable command runner for tests. */
   runNvidiaSmi?: (args: string[]) => Promise<string>;
+  /** Injectable sysctl runner for tests (Apple chip brand string). */
+  runSysctl?: (args: string[]) => Promise<string>;
   /** Injectable platform/arch for tests. */
   platform?: NodeJS.Platform;
   arch?: string;
@@ -127,14 +132,29 @@ export async function detectGpu(opts: DetectGpuOptions = {}): Promise<GpuInfo> {
   const arch = opts.arch ?? process.arch;
 
   if (platform === "darwin" && arch === "arm64") {
+    const runSysctl =
+      opts.runSysctl ??
+      (async (args: string[]) => {
+        const { stdout } = await execFileAsync("sysctl", args, { timeout: 1500 });
+        return stdout;
+      });
+    let brand = "Apple Silicon";
+    try {
+      const out = (await runSysctl(["-n", "machdep.cpu.brand_string"])).trim();
+      if (out) brand = out;
+    } catch {
+      // keep the generic label
+    }
+    const { tier, label } = classifyAppleChip(brand);
     const info: GpuInfo = {
       vendor: "apple",
-      name: "Apple Silicon",
+      name: label,
       vramTotalBytes: Math.round(os.totalmem() * 0.72),
       vramFreeBytes: null,
       driverVersion: null,
       computeCapability: null,
       nvidiaArch: null,
+      appleChipTier: tier,
       isUnifiedMemory: true,
     };
     cachedGpu = info;
@@ -164,6 +184,7 @@ export async function detectGpu(opts: DetectGpuOptions = {}): Promise<GpuInfo> {
         driverVersion: parsed.driverVersion,
         computeCapability: parsed.computeCapability,
         nvidiaArch: classifyNvidiaArch(parsed.computeCapability),
+        appleChipTier: null,
         isUnifiedMemory: false,
       };
       cachedGpu = info;
@@ -182,6 +203,7 @@ export async function detectGpu(opts: DetectGpuOptions = {}): Promise<GpuInfo> {
     driverVersion: null,
     computeCapability: null,
     nvidiaArch: null,
+    appleChipTier: null,
     isUnifiedMemory: false,
   };
   cachedGpu = cpu;

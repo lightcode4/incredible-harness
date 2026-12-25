@@ -39,6 +39,7 @@ import {
   type GgufMetadata,
 } from "./gguf-metadata.ts";
 import { detectGpu, planGpuOffload } from "./gpu-detect.ts";
+import { planAppleSiliconTuning, type AppleSiliconTuning } from "./apple-silicon.ts";
 
 export interface LocalModelEntry {
   id: string;
@@ -662,6 +663,7 @@ export class LocalGgufProvider implements LLMProvider {
   private liveBaseUrl?: string;
   private lease?: ResidentLease;
   private modelMeta: GgufMetadata | null = null;
+  private appleTuning: AppleSiliconTuning | null = null;
 
   constructor(options: LocalGgufProviderOptions) {
     this.modelPath = path.resolve(options.modelPath);
@@ -676,6 +678,11 @@ export class LocalGgufProvider implements LLMProvider {
   /** GGUF header facts read on start (layer count, trained context, experts), or null. */
   getModelMetadata(): GgufMetadata | null {
     return this.modelMeta;
+  }
+
+  /** Apple Silicon tuning chosen on start (chip tier + unified-RAM scaled), or null. */
+  getAppleTuning(): AppleSiliconTuning | null {
+    return this.appleTuning;
   }
 
   /** Stable pool identity: model path plus every flag that changes the launched server. */
@@ -744,6 +751,24 @@ export class LocalGgufProvider implements LLMProvider {
         ? planGpuOffload({ modelSizeBytes, blockCount: meta?.blockCount ?? null, gpu })
         : null;
 
+      // Apple Silicon: scale batch/KV/mlock/context to the chip tier and unified RAM
+      // so a 16 GB M-series stays inside its wired budget and a Max/Ultra pushes
+      // larger prefill batches. Only fills fields the caller left unset (UI/user
+      // settings win); contextSize is set only when fit forces a reduction.
+      const appleTuning: AppleSiliconTuning | null =
+        gpu?.vendor === "apple"
+          ? planAppleSiliconTuning({
+              unifiedRamBytes: os.totalmem(),
+              modelSizeBytes,
+              blockCount: meta?.blockCount ?? null,
+              trainedContext: meta?.contextLength ?? null,
+              chipTier: gpu.appleChipTier ?? "unknown",
+              isMoE: metaMoE,
+              requestedContext: this.options.contextSize,
+            })
+          : null;
+      this.appleTuning = appleTuning;
+
       /** Spawns one `llama-server` with GPU offload and a CPU fallback; resolves when healthy. */
       const launch = async (): Promise<ResidentHandle> => {
         let proc: ChildProcess | undefined;
@@ -754,17 +779,17 @@ export class LocalGgufProvider implements LLMProvider {
             modelPath: this.modelPath,
             port,
             host: "127.0.0.1",
-            contextSize: this.options.contextSize ?? 8192,
+            contextSize: this.options.contextSize ?? appleTuning?.contextSize ?? 8192,
             gpuLayers,
-            flashAttention: this.options.flashAttention,
-            kvCacheQuant: this.options.kvCacheQuant,
+            flashAttention: this.options.flashAttention ?? appleTuning?.flashAttention,
+            kvCacheQuant: this.options.kvCacheQuant ?? appleTuning?.kvCacheQuant,
             mmprojPath,
             speedPreset: this.options.speedPreset,
-            batchSize: this.options.batchSize,
-            ubatchSize: this.options.ubatchSize,
+            batchSize: this.options.batchSize ?? appleTuning?.batchSize,
+            ubatchSize: this.options.ubatchSize ?? appleTuning?.ubatchSize,
             cacheReuse: this.options.cacheReuse,
             threads: this.options.threads,
-            mlock: this.options.mlock,
+            mlock: this.options.mlock ?? appleTuning?.mlock,
             draftModelPath,
             moeCpuExperts: this.options.moeCpuExperts,
             autoMoeOffload: this.options.autoMoeOffload,
@@ -816,7 +841,10 @@ export class LocalGgufProvider implements LLMProvider {
         // Prefer an explicit override, then the VRAM-aware plan (partial offload when
         // the model exceeds VRAM), then the exact layer count (all), else 99.
         const preferredGpuLayers =
-          this.options.gpuLayers ?? offloadPlan?.gpuLayers ?? recommendedGpuLayers(meta);
+          this.options.gpuLayers ??
+          offloadPlan?.gpuLayers ??
+          appleTuning?.gpuLayers ??
+          recommendedGpuLayers(meta);
         let baseUrl: string;
         try {
           baseUrl = await launchWithGpuLayers(preferredGpuLayers);

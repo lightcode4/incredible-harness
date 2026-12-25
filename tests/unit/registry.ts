@@ -14,6 +14,7 @@ import { register as registerDec2026Features } from "./dec2026-features.ts";
 import { register as registerResidentModels } from "./resident-models.ts";
 import { register as registerGgufMetadata } from "./gguf-metadata.ts";
 import { register as registerGpuRuntime } from "./gpu-runtime.ts";
+import { register as registerAppleSilicon } from "./apple-silicon.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -41,4 +42,5 @@ export function registerUnitSuites(th: TestHarness): void {
   registerResidentModels(th);
   registerGgufMetadata(th);
   registerGpuRuntime(th);
+  registerAppleSilicon(th);
 }

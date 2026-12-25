@@ -797,6 +797,14 @@ export {
   type PlanGpuOffloadInput,
 } from "./providers/gpu-detect.ts";
 export {
+  classifyAppleChip,
+  planAppleSiliconTuning,
+  type AppleChipTier,
+  type AppleKvQuant,
+  type AppleSiliconTuning,
+  type PlanAppleSiliconInput,
+} from "./providers/apple-silicon.ts";
+export {
   CAVEMAN_RESPONSE_STYLES,
   compressToolOutput,
   type ToolCompressionMode,
