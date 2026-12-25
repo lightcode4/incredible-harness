@@ -41,12 +41,9 @@
     /* #998258 measured 2.9–3.5:1 against these surfaces — below WCAG AA for body text.
        #75603c keeps the third (quietest) tier while clearing 4.5:1 on every surface. */
     --text-3: #75603c;
-    /* Accent neutralized: no colored accent. Accents follow the ink (text)
-       tone, so the UI is monochrome — focus rings, links, active states and
-       icons carry no distinct hue. */
-    --accent: var(--text);
-    --accent-sun: var(--text);
-    --accent-soft: color-mix(in srgb, var(--text) 14%, transparent);
+    --accent: #8b6c35;
+    --accent-sun: #dfbd69;
+    --accent-soft: rgba(223, 189, 105, 0.24);
     --green: #346b3b;
     --green-soft: rgba(52, 107, 59, 0.12);
     --amber: #9b6b19;
@@ -80,10 +77,9 @@
     --text-2: #c2b292;
     /* Clears WCAG AA 4.5:1 across obsidian surfaces while staying calm. */
     --text-3: #958565;
-    /* Accent neutralized (see light theme): accents follow the ink tone, no hue. */
-    --accent: var(--text);
-    --accent-sun: var(--text);
-    --accent-soft: color-mix(in srgb, var(--text) 14%, transparent);
+    --accent: #dfbd69;
+    --accent-sun: #dfbd69;
+    --accent-soft: rgba(223, 189, 105, 0.14);
     --green: #7bc47f;
     --green-soft: rgba(123, 196, 127, 0.13);
     --amber: #dfbd69;
@@ -1832,12 +1828,9 @@
     transition: border-color 200ms ease, box-shadow 200ms ease;
   }
   .composer-card:focus-within {
-    /* Neutral focus ring: ink-toned (var(--text)), never the computed --accent,
-       so a custom accent color never tints the composer's focus state. */
-    border-color: color-mix(in srgb, var(--text) 42%, var(--border-strong));
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent),
-      0 12px 30px rgba(0, 0, 0, 0.4);
+    /* No focus ring: the focus state keeps the card's base border and shadow
+       unchanged — no colored or neutral ring, glow, or outline is added. */
+    border-color: var(--cb-border);
   }
   [data-theme="light"] .composer-card {
     --cb-border: color-mix(in srgb, var(--border-strong) 82%, var(--text-3));
@@ -1847,10 +1840,7 @@
       0 0 16px color-mix(in srgb, var(--accent) 7%, transparent);
   }
   [data-theme="light"] .composer-card:focus-within {
-    border-color: color-mix(in srgb, var(--text) 40%, var(--border-strong));
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent),
-      0 10px 26px rgba(54, 42, 22, 0.09);
+    border-color: var(--cb-border);
   }
   .comp-sep {
     width: 1px;
@@ -1890,10 +1880,10 @@
     max-height: 180px;
   }
   .composer-card textarea::placeholder { color: var(--text-3); }
-  /* Composer focus ring stays neutral (ink-toned), never the computed --accent.
-     Scoped override of the global :focus-visible accent outline, composer only. */
+  /* Composer focus adds no ring at all: suppress the global :focus-visible accent
+     outline on the composer input (composer only; other controls keep theirs). */
   .composer-card textarea:focus-visible {
-    outline-color: color-mix(in srgb, var(--text) 55%, transparent) !important;
+    outline: none !important;
   }
   /* Nothing set placeholder colour, so every field fell back to the UA's
      built-in grey — legible on the old white cards, near-invisible on the dark
@@ -7833,7 +7823,7 @@
     border-color: var(--glass-edge);
     box-shadow: var(--glass-shadow);
   }
-  .composer-card:focus-within { border-color: color-mix(in srgb, var(--text) 42%, var(--glass-edge)); }
+  .composer-card:focus-within { border-color: var(--glass-edge); }
 
   /* Overlays that carry their own shell rather than reusing .modal: the
      settings sheet and its rail, the docked/overlay drawer, and menus. */
@@ -32160,7 +32150,9 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
     if (resolved === "dark") {
       const bg = normalizeHex(appSettings.darkBg, "#14110C");
       const fg = normalizeHex(appSettings.darkFg, "#F5EFDF");
+      const ac = normalizeHex(appSettings.darkAccent, "#DFBD69");
       const isStrong = appSettings.contrast === "strong";
+      const acRgb = hexToRgb(ac) || [223, 189, 105];
       const fgRgb = hexToRgb(fg) || [245, 239, 223];
 
       root.style.setProperty("--bg", bg);
@@ -32174,12 +32166,12 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
       root.style.setProperty("--text", fg);
       root.style.setProperty("--text-2", mixHex(fg, bg, isStrong ? 0.18 : 0.30));
       root.style.setProperty("--text-3", mixHex(fg, bg, isStrong ? 0.36 : 0.52));
-      // Accent is intentionally NOT injected: --accent / --accent-sun fall back
-      // to the static CSS token (var(--text)), so no computed accent hue is set.
-      root.style.setProperty("--accent-soft", "rgba(" + fgRgb[0] + "," + fgRgb[1] + "," + fgRgb[2] + ",0.14)");
+      root.style.setProperty("--accent", ac);
+      root.style.setProperty("--accent-sun", ac);
+      root.style.setProperty("--accent-soft", "rgba(" + acRgb[0] + "," + acRgb[1] + "," + acRgb[2] + ",0.16)");
       root.style.setProperty("--border", "rgba(" + fgRgb[0] + "," + fgRgb[1] + "," + fgRgb[2] + "," + (isStrong ? "0.24" : "0.12") + ")");
       root.style.setProperty("--border-strong", "rgba(" + fgRgb[0] + "," + fgRgb[1] + "," + fgRgb[2] + "," + (isStrong ? "0.44" : "0.24") + ")");
-      root.style.setProperty("--sunrise-glow", "linear-gradient(180deg, rgba(" + fgRgb[0] + "," + fgRgb[1] + "," + fgRgb[2] + ",0.045) 0%, transparent 40%)");
+      root.style.setProperty("--sunrise-glow", "linear-gradient(180deg, rgba(" + acRgb[0] + "," + acRgb[1] + "," + acRgb[2] + ",0.045) 0%, transparent 40%)");
     } else {
       for (const v of DARK_OVERRIDE_VARS) root.style.removeProperty(v);
     }
