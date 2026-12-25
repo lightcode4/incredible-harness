@@ -742,6 +742,14 @@ export {
   type LocalServerStatus,
 } from "./providers/local.ts";
 export {
+  parseGgufMetadata,
+  readGgufMetadata,
+  recommendedGpuLayers,
+  isMoEFromMetadata,
+  clampContextToTrained,
+  type GgufMetadata,
+} from "./providers/gguf-metadata.ts";
+export {
   ResidentModelManager,
   getResidentModelManager,
   type ResidentHandle,

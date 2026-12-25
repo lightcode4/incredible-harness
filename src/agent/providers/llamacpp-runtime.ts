@@ -481,6 +481,17 @@ export interface BuildLlamaServerArgsOptions {
   promptLookup?: boolean;
   /** Keep KV cache in system RAM (`--no-kv-offload`) for long contexts on tight VRAM. */
   noKvOffload?: boolean;
+  /**
+   * Authoritative MoE flag from the GGUF header (`expert_count > 1`). When set it
+   * overrides the filename-regex guess in {@link isLikelyMoEModel}.
+   */
+  isMoEOverride?: boolean;
+  /**
+   * The context length the model was trained for (GGUF `{arch}.context_length`).
+   * The resolved context is clamped to this so KV cache is never sized for a window
+   * the weights cannot use.
+   */
+  trainedContextTokens?: number;
   /** Optional model size override (used for pure unit tests without touching disk). */
   modelSizeBytes?: number;
   /** Optional total system RAM override (used for pure unit tests). */
@@ -497,7 +508,8 @@ export interface BuildLlamaServerArgsOptions {
  */
 export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[] {
   const preset = opts.speedPreset;
-  const isMoE = isLikelyMoEModel(opts.modelPath);
+  // Prefer the GGUF header's expert_count over the filename heuristic when available.
+  const isMoE = opts.isMoEOverride ?? isLikelyMoEModel(opts.modelPath);
   const totalRamBytes = opts.totalRamBytesOverride ?? os.totalmem();
   const totalRamGb = Math.round(totalRamBytes / (1024 ** 3));
   let modelSizeBytes = opts.modelSizeBytes ?? 0;
@@ -549,6 +561,11 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
   }
   if (noKvOffload === undefined && modelSizeBytes > totalRamBytes * 0.72 && contextSize >= 32768) {
     noKvOffload = true;
+  }
+
+  // Never request a context the weights were not trained for.
+  if (opts.trainedContextTokens && opts.trainedContextTokens > 0 && contextSize > opts.trainedContextTokens) {
+    contextSize = opts.trainedContextTokens;
   }
 
   const gpuLayers = opts.gpuLayers ?? 99;

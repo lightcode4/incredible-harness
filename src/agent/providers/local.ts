@@ -32,6 +32,12 @@ import {
   type ResidentLease,
   type ResidentModelManager,
 } from "./resident-models.ts";
+import {
+  isMoEFromMetadata,
+  readGgufMetadata,
+  recommendedGpuLayers,
+  type GgufMetadata,
+} from "./gguf-metadata.ts";
 
 export interface LocalModelEntry {
   id: string;
@@ -654,6 +660,7 @@ export class LocalGgufProvider implements LLMProvider {
   private starting?: Promise<LLMProvider>;
   private liveBaseUrl?: string;
   private lease?: ResidentLease;
+  private modelMeta: GgufMetadata | null = null;
 
   constructor(options: LocalGgufProviderOptions) {
     this.modelPath = path.resolve(options.modelPath);
@@ -663,6 +670,11 @@ export class LocalGgufProvider implements LLMProvider {
 
   getBaseUrl(): string | undefined {
     return this.liveBaseUrl;
+  }
+
+  /** GGUF header facts read on start (layer count, trained context, experts), or null. */
+  getModelMetadata(): GgufMetadata | null {
+    return this.modelMeta;
   }
 
   /** Stable pool identity: model path plus every flag that changes the launched server. */
@@ -716,6 +728,13 @@ export class LocalGgufProvider implements LLMProvider {
         // size unknown — the RAM budget treats it as 0
       }
 
+      // Read the GGUF header once so the runtime configures itself from the model's
+      // real layer count, trained context, and expert count instead of guessing.
+      const meta = await readGgufMetadata(this.modelPath);
+      this.modelMeta = meta;
+      const metaMoE = isMoEFromMetadata(meta);
+      const trainedContextTokens = meta?.contextLength ?? undefined;
+
       /** Spawns one `llama-server` with GPU offload and a CPU fallback; resolves when healthy. */
       const launch = async (): Promise<ResidentHandle> => {
         let proc: ChildProcess | undefined;
@@ -742,6 +761,8 @@ export class LocalGgufProvider implements LLMProvider {
             autoMoeOffload: this.options.autoMoeOffload,
             promptLookup: this.options.promptLookup,
             noKvOffload: this.options.noKvOffload,
+            isMoEOverride: metaMoE,
+            trainedContextTokens,
             extraArgs: this.options.extraArgs,
           });
 
@@ -783,7 +804,9 @@ export class LocalGgufProvider implements LLMProvider {
           }
         };
 
-        const preferredGpuLayers = this.options.gpuLayers ?? 99;
+        // Offload exactly the model's layers (block_count + 1) when the header is
+        // known; fall back to 99 ("all") otherwise, and honour an explicit override.
+        const preferredGpuLayers = this.options.gpuLayers ?? recommendedGpuLayers(meta);
         let baseUrl: string;
         try {
           baseUrl = await launchWithGpuLayers(preferredGpuLayers);
