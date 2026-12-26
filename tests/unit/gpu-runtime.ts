@@ -3,6 +3,7 @@ import {
   classifyNvidiaArch,
   cudaSeriesForDriver,
   detectGpu,
+  parseAmdVramBytes,
   parseNvidiaSmiQuery,
   planGpuOffload,
   resetGpuDetectionCache,
@@ -142,6 +143,72 @@ export function register(th: TestHarness): void {
       gpu: { vendor: "nvidia", vramTotalBytes: 1 * GiB, vramFreeBytes: 1 * GiB, isUnifiedMemory: false },
     });
     expect(belowReserve.gpuLayers).toBe(0); // below the reserve headroom -> CPU
+  });
+
+  // ---- AMD: Vulkan backend + the same VRAM-aware offload -----------------------
+  th.test("amd — amdgpu sysfs VRAM counters parse into total/free", async () => {
+    const p = parseAmdVramBytes(String(16 * GiB), String(2 * GiB))!;
+    expect(p.vramTotalBytes).toBe(16 * GiB);
+    expect(p.vramFreeBytes).toBe(14 * GiB);
+    expect(parseAmdVramBytes(String(8 * GiB))!.vramFreeBytes).toBe(null); // no "used" counter
+    expect(parseAmdVramBytes("", "x")).toBe(null);
+    expect(parseAmdVramBytes("0")).toBe(null);
+  });
+
+  th.test("amd — detectGpu reports an AMD card via the injected probe", async () => {
+    resetGpuDetectionCache();
+    const g = await detectGpu({
+      platform: "linux",
+      arch: "x64",
+      force: true,
+      runNvidiaSmi: async () => {
+        throw new Error("no nvidia");
+      },
+      detectAmd: async () => ({ name: "AMD Radeon RX 7900 XTX", vramTotalBytes: 24 * GiB, vramFreeBytes: 23 * GiB }),
+    });
+    expect(g.vendor).toBe("amd");
+    expect(g.vramTotalBytes).toBe(24 * GiB);
+    expect(g.isUnifiedMemory).toBe(false);
+    resetGpuDetectionCache();
+  });
+
+  th.test("amd — offload planning is vendor-neutral: full fit and partial split", async () => {
+    const fits = planGpuOffload({
+      modelSizeBytes: 8 * GiB,
+      blockCount: 32,
+      gpu: { vendor: "amd", vramTotalBytes: 24 * GiB, vramFreeBytes: 23 * GiB, isUnifiedMemory: false },
+    });
+    expect(fits.fitsInVram).toBe(true);
+    expect(fits.gpuLayers).toBe(33);
+
+    const partial = planGpuOffload({
+      modelSizeBytes: 20 * GiB,
+      blockCount: 40,
+      gpu: { vendor: "amd", vramTotalBytes: 8 * GiB, vramFreeBytes: 8 * GiB, isUnifiedMemory: false },
+    });
+    expect(partial.fitsInVram).toBe(false);
+    expect(partial.gpuLayers !== undefined && partial.gpuLayers > 0 && partial.gpuLayers < 40).toBe(true);
+  });
+
+  th.test("amd — selects the Vulkan build ahead of the CPU build (Linux) and on Windows", async () => {
+    const linux: GithubReleaseAssetLike[] = [
+      { name: "llama-b6123-bin-ubuntu-x64.zip", browser_download_url: "cpu" },
+      { name: "llama-b6123-bin-ubuntu-vulkan-x64.zip", browser_download_url: "vk" },
+    ];
+    // Without a hint the Linux default would pick the CPU build first...
+    expect(selectLlamaCppReleaseAsset(linux, "linux", "x64")!.name).toBe("llama-b6123-bin-ubuntu-x64.zip");
+    // ...but an AMD hint must prefer Vulkan.
+    expect(selectLlamaCppReleaseAsset(linux, "linux", "x64", { vendor: "amd" })!.name).toBe(
+      "llama-b6123-bin-ubuntu-vulkan-x64.zip",
+    );
+
+    const win: GithubReleaseAssetLike[] = [
+      { name: "llama-b6123-bin-win-vulkan-x64.zip", browser_download_url: "vk" },
+      { name: "llama-b6123-bin-win-cpu-x64.zip", browser_download_url: "cpu" },
+    ];
+    expect(selectLlamaCppReleaseAsset(win, "win32", "x64", { vendor: "amd" })!.name).toBe(
+      "llama-b6123-bin-win-vulkan-x64.zip",
+    );
   });
 
   // ---- CUDA-aware asset selection --------------------------------------------

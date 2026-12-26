@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import os from "node:os";
 import { promisify } from "node:util";
 import { classifyAppleChip, type AppleChipTier } from "./apple-silicon.ts";
@@ -100,6 +101,54 @@ export function parseNvidiaSmiQuery(stdout: string): {
   };
 }
 
+/** A detected AMD GPU's memory, from amdgpu sysfs or rocm-smi. */
+export interface AmdProbe {
+  name: string;
+  vramTotalBytes: number;
+  vramFreeBytes: number | null;
+}
+
+/**
+ * Parse amdgpu sysfs VRAM counters (`mem_info_vram_total` / `mem_info_vram_used`,
+ * both in bytes). Returns null when the total is missing or unparseable.
+ */
+export function parseAmdVramBytes(totalStr: string, usedStr?: string | null): AmdProbe | null {
+  const total = Number(String(totalStr).trim());
+  if (!Number.isFinite(total) || total <= 0) return null;
+  const usedTrim = String(usedStr ?? "").trim();
+  const used = usedTrim === "" ? NaN : Number(usedTrim); // Number("") is 0, not NaN — guard it
+  const free = Number.isFinite(used) && used >= 0 && used <= total ? total - used : null;
+  return { name: "AMD Radeon (amdgpu)", vramTotalBytes: Math.round(total), vramFreeBytes: free };
+}
+
+/**
+ * Default AMD probe: scan Linux amdgpu sysfs for the first AMD card (PCI vendor
+ * 0x1002) and read its VRAM counters. Non-Linux returns null (no universal query);
+ * such a machine still gets the Vulkan build, just without VRAM-aware offload.
+ */
+async function defaultDetectAmd(platform: NodeJS.Platform): Promise<AmdProbe | null> {
+  if (platform !== "linux") return null;
+  for (let i = 0; i < 8; i++) {
+    const dev = `/sys/class/drm/card${i}/device`;
+    try {
+      const vendor = (await readFile(`${dev}/vendor`, "utf8")).trim();
+      if (vendor.toLowerCase() !== "0x1002") continue; // 0x1002 = AMD/ATI
+      const total = await readFile(`${dev}/mem_info_vram_total`, "utf8");
+      let used: string | null = null;
+      try {
+        used = await readFile(`${dev}/mem_info_vram_used`, "utf8");
+      } catch {
+        // used counter is optional
+      }
+      const probe = parseAmdVramBytes(total, used);
+      if (probe) return probe;
+    } catch {
+      // card index absent or not readable; try the next
+    }
+  }
+  return null;
+}
+
 let cachedGpu: GpuInfo | null = null;
 let gpuProbed = false;
 
@@ -114,6 +163,8 @@ export interface DetectGpuOptions {
   runNvidiaSmi?: (args: string[]) => Promise<string>;
   /** Injectable sysctl runner for tests (Apple chip brand string). */
   runSysctl?: (args: string[]) => Promise<string>;
+  /** Injectable AMD probe for tests; defaults to a Linux amdgpu-sysfs scan. */
+  detectAmd?: (platform: NodeJS.Platform) => Promise<AmdProbe | null>;
   /** Injectable platform/arch for tests. */
   platform?: NodeJS.Platform;
   arch?: string;
@@ -195,6 +246,31 @@ export async function detectGpu(opts: DetectGpuOptions = {}): Promise<GpuInfo> {
     // no NVIDIA GPU / nvidia-smi not installed
   }
 
+  // AMD: no universal query like nvidia-smi, so read amdgpu sysfs on Linux. A card
+  // with known VRAM gets the same VRAM-aware partial offload as NVIDIA; elsewhere it
+  // still runs the Vulkan build (just with the runtime's default layer count).
+  try {
+    const amd = await (opts.detectAmd ?? defaultDetectAmd)(platform);
+    if (amd) {
+      const info: GpuInfo = {
+        vendor: "amd",
+        name: amd.name,
+        vramTotalBytes: amd.vramTotalBytes,
+        vramFreeBytes: amd.vramFreeBytes,
+        driverVersion: null,
+        computeCapability: null,
+        nvidiaArch: null,
+        appleChipTier: null,
+        isUnifiedMemory: false,
+      };
+      cachedGpu = info;
+      gpuProbed = true;
+      return info;
+    }
+  } catch {
+    // no AMD GPU / sysfs unreadable
+  }
+
   const cpu: GpuInfo = {
     vendor: "cpu",
     name: os.cpus()[0]?.model?.slice(0, 40) || "CPU",
@@ -226,7 +302,7 @@ export interface PlanGpuOffloadInput {
   /** Transformer layer count from the GGUF header; null disables partial planning. */
   blockCount: number | null;
   gpu: Pick<GpuInfo, "vendor" | "vramTotalBytes" | "vramFreeBytes" | "isUnifiedMemory">;
-  /** VRAM to hold back for the CUDA context, KV cache, and the OS (default 1.6 GiB). */
+  /** VRAM to hold back for the GPU context, KV cache, and the OS (default 1.6 GiB). */
   reserveBytes?: number;
   /** Fraction of the model's bytes added for KV/scratch when checking fit (default 0.12). */
   overheadFactor?: number;
@@ -247,7 +323,10 @@ export function planGpuOffload(input: PlanGpuOffloadInput): GpuOffloadPlan {
   if (gpu.isUnifiedMemory) {
     return { gpuLayers: undefined, fitsInVram: true, offloadedLayers: null, reason: "Unified memory: offload all layers." };
   }
-  if (gpu.vendor !== "nvidia" || gpu.vramTotalBytes <= 0) {
+  // Any discrete GPU with a known VRAM budget (NVIDIA/CUDA, AMD/Vulkan, …) gets the
+  // same fit math; the split is vendor-neutral once VRAM is known. Unknown VRAM
+  // defers to the runtime default.
+  if (gpu.vramTotalBytes <= 0) {
     return { gpuLayers: undefined, fitsInVram: false, offloadedLayers: null, reason: "No discrete GPU VRAM detected." };
   }
 

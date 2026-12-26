@@ -337,6 +337,19 @@ export function selectLlamaCppReleaseAsset(
       // ggml-org rarely ships Linux CUDA prebuilts; prefer one if present, else Vulkan.
       patterns = [/bin-ubuntu-cuda-[\d.]+-x64\.(tar\.gz|zip)$/i, /ubuntu-cuda.*x64\.(tar\.gz|zip)$/i, ...base];
     }
+  } else if (gpu?.vendor === "amd") {
+    // AMD runs via Vulkan across RDNA/Vega on Linux and Windows (ROCm/HIP prebuilts
+    // are rarely published, so prefer one if present, then Vulkan). Crucially this
+    // puts Vulkan ahead of the plain CPU build, which the Linux default lists first.
+    const rocm =
+      platform === "win32"
+        ? [/bin-win-(?:hip|rocm)[-\w.]*x64\.zip$/i]
+        : [/ubuntu-(?:hip|rocm)[-\w.]*x64\.(tar\.gz|zip)$/i];
+    const vulkan =
+      platform === "win32"
+        ? [/bin-win-vulkan-x64\.zip$/i]
+        : [/ubuntu-vulkan-x64\.(tar\.gz|zip)$/i, /bin-ubuntu-vulkan.*x64\.(tar\.gz|zip)$/i];
+    patterns = [...rocm, ...vulkan, ...base];
   }
 
   for (const re of patterns) {
@@ -737,6 +750,8 @@ export async function installLlamaCppRuntime(options?: {
       .catch(() => undefined));
   if (gpu?.vendor === "nvidia") {
     emit({ stage: "checking", message: "NVIDIA GPU detected — selecting CUDA build…" });
+  } else if (gpu?.vendor === "amd") {
+    emit({ stage: "checking", message: "AMD GPU detected — selecting Vulkan build…" });
   }
   const found = await findLlamaCppReleaseAsset({ releaseApiUrl: options?.releaseApiUrl, gpu });
   if (!found) {

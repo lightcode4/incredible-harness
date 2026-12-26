@@ -789,12 +789,14 @@ export {
   classifyNvidiaArch,
   cudaSeriesForDriver,
   parseNvidiaSmiQuery,
+  parseAmdVramBytes,
   resetGpuDetectionCache,
   type GpuInfo,
   type GpuVendor,
   type NvidiaArch,
   type GpuOffloadPlan,
   type PlanGpuOffloadInput,
+  type AmdProbe,
 } from "./providers/gpu-detect.ts";
 export {
   classifyAppleChip,
