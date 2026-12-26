@@ -211,6 +211,71 @@ export function register(th: TestHarness): void {
     );
   });
 
+  // ---- Intel Arc: Vulkan backend, discrete-only, same offload ------------------
+  th.test("intel — detectGpu reports a discrete Arc via the injected probe", async () => {
+    resetGpuDetectionCache();
+    const g = await detectGpu({
+      platform: "linux",
+      arch: "x64",
+      force: true,
+      runNvidiaSmi: async () => {
+        throw new Error("no nvidia");
+      },
+      detectAmd: async () => null,
+      detectIntel: async () => ({ name: "Intel Arc A770", vramTotalBytes: 16 * GiB, vramFreeBytes: 15 * GiB }),
+    });
+    expect(g.vendor).toBe("intel");
+    expect(g.vramTotalBytes).toBe(16 * GiB);
+    expect(g.isUnifiedMemory).toBe(false);
+    resetGpuDetectionCache();
+  });
+
+  th.test("intel — an integrated iGPU (no probe) falls through to the CPU profile", async () => {
+    resetGpuDetectionCache();
+    const g = await detectGpu({
+      platform: "linux",
+      arch: "x64",
+      force: true,
+      runNvidiaSmi: async () => {
+        throw new Error("no nvidia");
+      },
+      detectAmd: async () => null,
+      detectIntel: async () => null, // iGPU: no dedicated VRAM -> not an offload target
+    });
+    expect(g.vendor).toBe("cpu");
+    resetGpuDetectionCache();
+  });
+
+  th.test("intel — offload planning is vendor-neutral (partial split on a 16 GB Arc)", async () => {
+    const partial = planGpuOffload({
+      modelSizeBytes: 30 * GiB,
+      blockCount: 60,
+      gpu: { vendor: "intel", vramTotalBytes: 16 * GiB, vramFreeBytes: 16 * GiB, isUnifiedMemory: false },
+    });
+    expect(partial.fitsInVram).toBe(false);
+    expect(partial.gpuLayers !== undefined && partial.gpuLayers > 0 && partial.gpuLayers < 60).toBe(true);
+  });
+
+  th.test("intel — selects Vulkan over CPU (never SYCL, which needs oneAPI)", async () => {
+    const linux: GithubReleaseAssetLike[] = [
+      { name: "llama-b6123-bin-ubuntu-x64.zip", browser_download_url: "cpu" },
+      { name: "llama-b6123-bin-ubuntu-vulkan-x64.zip", browser_download_url: "vk" },
+    ];
+    expect(selectLlamaCppReleaseAsset(linux, "linux", "x64", { vendor: "intel" })!.name).toBe(
+      "llama-b6123-bin-ubuntu-vulkan-x64.zip",
+    );
+
+    // A SYCL build present must NOT be chosen over Vulkan (it would fail without oneAPI).
+    const win: GithubReleaseAssetLike[] = [
+      { name: "llama-b6123-bin-win-sycl-x64.zip", browser_download_url: "sycl" },
+      { name: "llama-b6123-bin-win-vulkan-x64.zip", browser_download_url: "vk" },
+      { name: "llama-b6123-bin-win-cpu-x64.zip", browser_download_url: "cpu" },
+    ];
+    expect(selectLlamaCppReleaseAsset(win, "win32", "x64", { vendor: "intel" })!.name).toBe(
+      "llama-b6123-bin-win-vulkan-x64.zip",
+    );
+  });
+
   // ---- CUDA-aware asset selection --------------------------------------------
   const winAssets = (): GithubReleaseAssetLike[] => [
     { name: "llama-b6123-bin-win-cuda-13.4-x64.zip", browser_download_url: "c13" },

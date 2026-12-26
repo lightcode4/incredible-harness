@@ -790,6 +790,7 @@ export {
   cudaSeriesForDriver,
   parseNvidiaSmiQuery,
   parseAmdVramBytes,
+  parseVramSysfs,
   resetGpuDetectionCache,
   type GpuInfo,
   type GpuVendor,
@@ -797,6 +798,7 @@ export {
   type GpuOffloadPlan,
   type PlanGpuOffloadInput,
   type AmdProbe,
+  type GpuMemProbe,
 } from "./providers/gpu-detect.ts";
 export {
   classifyAppleChip,

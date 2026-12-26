@@ -101,53 +101,70 @@ export function parseNvidiaSmiQuery(stdout: string): {
   };
 }
 
-/** A detected AMD GPU's memory, from amdgpu sysfs or rocm-smi. */
-export interface AmdProbe {
+/** A detected discrete GPU's memory, from DRM sysfs (amdgpu / xe), rocm-smi, etc. */
+export interface GpuMemProbe {
   name: string;
   vramTotalBytes: number;
   vramFreeBytes: number | null;
 }
+/** @deprecated use GpuMemProbe */
+export type AmdProbe = GpuMemProbe;
 
 /**
- * Parse amdgpu sysfs VRAM counters (`mem_info_vram_total` / `mem_info_vram_used`,
- * both in bytes). Returns null when the total is missing or unparseable.
+ * Parse DRM sysfs VRAM counters (`mem_info_vram_total` / `mem_info_vram_used`, both
+ * in bytes), as exposed by amdgpu and Intel's xe driver for discrete cards. Returns
+ * null when the total is missing or unparseable.
  */
-export function parseAmdVramBytes(totalStr: string, usedStr?: string | null): AmdProbe | null {
+export function parseVramSysfs(totalStr: string, usedStr?: string | null): { vramTotalBytes: number; vramFreeBytes: number | null } | null {
   const total = Number(String(totalStr).trim());
   if (!Number.isFinite(total) || total <= 0) return null;
   const usedTrim = String(usedStr ?? "").trim();
   const used = usedTrim === "" ? NaN : Number(usedTrim); // Number("") is 0, not NaN — guard it
   const free = Number.isFinite(used) && used >= 0 && used <= total ? total - used : null;
-  return { name: "AMD Radeon (amdgpu)", vramTotalBytes: Math.round(total), vramFreeBytes: free };
+  return { vramTotalBytes: Math.round(total), vramFreeBytes: free };
+}
+/** @deprecated use parseVramSysfs (name kept for the AMD-only call site). */
+export function parseAmdVramBytes(totalStr: string, usedStr?: string | null): GpuMemProbe | null {
+  const mem = parseVramSysfs(totalStr, usedStr);
+  return mem ? { name: "AMD Radeon (amdgpu)", ...mem } : null;
 }
 
 /**
- * Default AMD probe: scan Linux amdgpu sysfs for the first AMD card (PCI vendor
- * 0x1002) and read its VRAM counters. Non-Linux returns null (no universal query);
- * such a machine still gets the Vulkan build, just without VRAM-aware offload.
+ * Scan Linux DRM sysfs for the first *discrete* card of a given PCI vendor and read
+ * its VRAM. Integrated GPUs (shared system RAM, no `mem_info_vram_total`) return
+ * null, so an Intel iGPU is not treated as a VRAM offload target. Non-Linux returns
+ * null — there is no universal cross-OS query; such a machine still gets the Vulkan
+ * build, just without VRAM-aware offload.
  */
-async function defaultDetectAmd(platform: NodeJS.Platform): Promise<AmdProbe | null> {
+async function scanDrmForVendor(
+  platform: NodeJS.Platform,
+  pciVendor: string,
+  label: string,
+): Promise<GpuMemProbe | null> {
   if (platform !== "linux") return null;
   for (let i = 0; i < 8; i++) {
     const dev = `/sys/class/drm/card${i}/device`;
     try {
       const vendor = (await readFile(`${dev}/vendor`, "utf8")).trim();
-      if (vendor.toLowerCase() !== "0x1002") continue; // 0x1002 = AMD/ATI
-      const total = await readFile(`${dev}/mem_info_vram_total`, "utf8");
+      if (vendor.toLowerCase() !== pciVendor) continue;
+      const total = await readFile(`${dev}/mem_info_vram_total`, "utf8"); // discrete only
       let used: string | null = null;
       try {
         used = await readFile(`${dev}/mem_info_vram_used`, "utf8");
       } catch {
         // used counter is optional
       }
-      const probe = parseAmdVramBytes(total, used);
-      if (probe) return probe;
+      const mem = parseVramSysfs(total, used);
+      if (mem) return { name: label, ...mem };
     } catch {
-      // card index absent or not readable; try the next
+      // card index absent or not readable (e.g. integrated GPU); try the next
     }
   }
   return null;
 }
+
+const defaultDetectAmd = (p: NodeJS.Platform) => scanDrmForVendor(p, "0x1002", "AMD Radeon (amdgpu)"); // 0x1002 = AMD/ATI
+const defaultDetectIntel = (p: NodeJS.Platform) => scanDrmForVendor(p, "0x8086", "Intel Arc (xe)"); // 0x8086 = Intel
 
 let cachedGpu: GpuInfo | null = null;
 let gpuProbed = false;
@@ -164,7 +181,9 @@ export interface DetectGpuOptions {
   /** Injectable sysctl runner for tests (Apple chip brand string). */
   runSysctl?: (args: string[]) => Promise<string>;
   /** Injectable AMD probe for tests; defaults to a Linux amdgpu-sysfs scan. */
-  detectAmd?: (platform: NodeJS.Platform) => Promise<AmdProbe | null>;
+  detectAmd?: (platform: NodeJS.Platform) => Promise<GpuMemProbe | null>;
+  /** Injectable Intel probe for tests; defaults to a Linux xe-sysfs scan (discrete Arc only). */
+  detectIntel?: (platform: NodeJS.Platform) => Promise<GpuMemProbe | null>;
   /** Injectable platform/arch for tests. */
   platform?: NodeJS.Platform;
   arch?: string;
@@ -269,6 +288,31 @@ export async function detectGpu(opts: DetectGpuOptions = {}): Promise<GpuInfo> {
     }
   } catch {
     // no AMD GPU / sysfs unreadable
+  }
+
+  // Intel discrete Arc: same DRM-sysfs path (xe driver exposes VRAM). Integrated
+  // Intel iGPUs have no dedicated VRAM and are intentionally skipped — forcing
+  // Vulkan offload onto shared-memory graphics is usually slower than CPU.
+  try {
+    const intel = await (opts.detectIntel ?? defaultDetectIntel)(platform);
+    if (intel) {
+      const info: GpuInfo = {
+        vendor: "intel",
+        name: intel.name,
+        vramTotalBytes: intel.vramTotalBytes,
+        vramFreeBytes: intel.vramFreeBytes,
+        driverVersion: null,
+        computeCapability: null,
+        nvidiaArch: null,
+        appleChipTier: null,
+        isUnifiedMemory: false,
+      };
+      cachedGpu = info;
+      gpuProbed = true;
+      return info;
+    }
+  } catch {
+    // no Intel discrete GPU / sysfs unreadable
   }
 
   const cpu: GpuInfo = {

@@ -350,6 +350,16 @@ export function selectLlamaCppReleaseAsset(
         ? [/bin-win-vulkan-x64\.zip$/i]
         : [/ubuntu-vulkan-x64\.(tar\.gz|zip)$/i, /bin-ubuntu-vulkan.*x64\.(tar\.gz|zip)$/i];
     patterns = [...rocm, ...vulkan, ...base];
+  } else if (gpu?.vendor === "intel") {
+    // Intel Arc runs via Vulkan on Linux and Windows. We deliberately do NOT prefer
+    // the SYCL build: it needs the Intel oneAPI runtime, which we don't bundle, so it
+    // would fail to launch out of the box — Vulkan is self-contained. As with AMD,
+    // put Vulkan ahead of the plain CPU build that the Linux default lists first.
+    const vulkan =
+      platform === "win32"
+        ? [/bin-win-vulkan-x64\.zip$/i]
+        : [/ubuntu-vulkan-x64\.(tar\.gz|zip)$/i, /bin-ubuntu-vulkan.*x64\.(tar\.gz|zip)$/i];
+    patterns = [...vulkan, ...base];
   }
 
   for (const re of patterns) {
@@ -752,6 +762,8 @@ export async function installLlamaCppRuntime(options?: {
     emit({ stage: "checking", message: "NVIDIA GPU detected — selecting CUDA build…" });
   } else if (gpu?.vendor === "amd") {
     emit({ stage: "checking", message: "AMD GPU detected — selecting Vulkan build…" });
+  } else if (gpu?.vendor === "intel") {
+    emit({ stage: "checking", message: "Intel Arc GPU detected — selecting Vulkan build…" });
   }
   const found = await findLlamaCppReleaseAsset({ releaseApiUrl: options?.releaseApiUrl, gpu });
   if (!found) {
