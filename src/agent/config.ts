@@ -173,6 +173,14 @@ export interface EffectiveRuntimeProfile {
   maxTurns: number;
   autoLocalRag: boolean;
   localContextSize: number;
+  /**
+   * How many concurrent sequences local sessions may fan out to one resident
+   * llama-server (subagents, swarm waves, Mission Control squads). Becomes the
+   * server's `--parallel` slot count so continuous batching serves them together
+   * instead of queueing; also unlocks the fan-out `-c` headroom (bounded by RAM
+   * and trained context). 1 = serialize.
+   */
+  localFanoutSlots: number;
   subagentMaxTurns: number;
   swarmMaxTurns: number;
   securityReadWriteTurns: number;
@@ -221,6 +229,7 @@ export function resolveRuntimeProfile(config?: HarnessConfig): EffectiveRuntimeP
       parallelTools: boolean;
       autoLocalRag: boolean;
       localContextSize: number;
+      localFanoutSlots: number;
       subagentMaxTurns: number;
       swarmMaxTurns: number;
       securityReadWriteTurns: number;
@@ -234,6 +243,7 @@ export function resolveRuntimeProfile(config?: HarnessConfig): EffectiveRuntimeP
       parallelTools: false,
       autoLocalRag: false,
       localContextSize: 8192,
+      localFanoutSlots: 1,
       subagentMaxTurns: 8,
       swarmMaxTurns: 6,
       securityReadWriteTurns: 8,
@@ -246,6 +256,7 @@ export function resolveRuntimeProfile(config?: HarnessConfig): EffectiveRuntimeP
       parallelTools: true,
       autoLocalRag: false,
       localContextSize: 16384,
+      localFanoutSlots: 2,
       subagentMaxTurns: 14,
       swarmMaxTurns: 10,
       securityReadWriteTurns: 12,
@@ -258,6 +269,7 @@ export function resolveRuntimeProfile(config?: HarnessConfig): EffectiveRuntimeP
       parallelTools: true,
       autoLocalRag: true,
       localContextSize: 16384,
+      localFanoutSlots: 3,
       subagentMaxTurns: 20,
       swarmMaxTurns: 14,
       securityReadWriteTurns: 16,
@@ -270,6 +282,7 @@ export function resolveRuntimeProfile(config?: HarnessConfig): EffectiveRuntimeP
       parallelTools: true,
       autoLocalRag: true,
       localContextSize: 32768,
+      localFanoutSlots: 4,
       subagentMaxTurns: 24,
       swarmMaxTurns: 16,
       securityReadWriteTurns: 20,
@@ -282,6 +295,7 @@ export function resolveRuntimeProfile(config?: HarnessConfig): EffectiveRuntimeP
       parallelTools: true,
       autoLocalRag: true,
       localContextSize: 32768,
+      localFanoutSlots: 4,
       subagentMaxTurns: 28,
       swarmMaxTurns: 20,
       securityReadWriteTurns: 24,
@@ -310,6 +324,7 @@ export function resolveRuntimeProfile(config?: HarnessConfig): EffectiveRuntimeP
     maxTurns: hs.maxTurns,
     autoLocalRag: hs.autoLocalRag,
     localContextSize: hs.localContextSize,
+    localFanoutSlots: hs.localFanoutSlots,
     subagentMaxTurns: hs.subagentMaxTurns,
     swarmMaxTurns: hs.swarmMaxTurns,
     securityReadWriteTurns: hs.securityReadWriteTurns,

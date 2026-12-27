@@ -1575,8 +1575,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       const wantThreads = perf.speedPreset === "safe" ? undefined : detectPerformanceCores();
       const wantMoeCpu = perf.moeCpuOffload && isLikelyMoEModel(resolvedPath) ? Math.max(1, perf.moeCpuLayers || 16) : undefined;
       const wantDraft = perf.draftModelPath && existsSync(perf.draftModelPath) && path.resolve(perf.draftModelPath) !== resolvedPath ? perf.draftModelPath : undefined;
+      // Fan-out slots for the shared resident server: subagents, swarm waves and
+      // Mission Control squads all resolve to this one warm provider, so launch it
+      // with enough `--parallel` slots for the tier's concurrency instead of letting
+      // them queue behind a single slot. `safe` stays serial (one slot).
+      const wantSlots = perf.speedPreset === "safe" ? 1 : ggufRt.localFanoutSlots;
       const perfSig = JSON.stringify({
-        p: perf.speedPreset, wantCtx, wantNgl, wantFa, wantKv, wantBatch, wantUbatch, wantCacheReuse, wantThreads, mlock: perf.mlock, wantMoeCpu, wantDraft, wantMmproj, wantAutoDraft, wantPromptLookup, wantNoKvOffload, wantAutoMoe,
+        p: perf.speedPreset, wantCtx, wantNgl, wantFa, wantKv, wantBatch, wantUbatch, wantCacheReuse, wantThreads, mlock: perf.mlock, wantMoeCpu, wantDraft, wantMmproj, wantAutoDraft, wantPromptLookup, wantNoKvOffload, wantAutoMoe, wantSlots,
       });
       const warmMeta = warmGguf as { perfSig?: string } | null;
       if (
@@ -1616,6 +1621,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               mlock: perf.mlock,
               draftModelPath: wantDraft,
               moeCpuExperts: wantMoeCpu,
+              parallelSlots: wantSlots,
               extraArgs: llamaCfg.extraArgs,
               promptToolCalling: promptTools,
             }),

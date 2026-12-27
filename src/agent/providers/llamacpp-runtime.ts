@@ -695,6 +695,12 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
     const modelTight = modelSizeBytes > 0 && modelSizeBytes > totalRamBytes * 0.5;
     const factor = modelTight ? 1 : totalRamGb >= 64 ? 2 : totalRamGb >= 32 ? 1.5 : 1;
     contextForArgs = Math.round(contextSize * factor);
+    // The clamp above bounded the pre-widen size; widening can push back above the
+    // trained window, so re-clamp. Fan-out only grows `-c` into trained headroom we
+    // conservatively left on the table, never past what the weights support.
+    if (opts.trainedContextTokens && opts.trainedContextTokens > 0 && contextForArgs > opts.trainedContextTokens) {
+      contextForArgs = opts.trainedContextTokens;
+    }
   }
 
   const gpuLayers = opts.gpuLayers ?? 99;

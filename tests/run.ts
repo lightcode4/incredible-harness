@@ -2093,6 +2093,7 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(maxOn.effort).toBe("max");
         expect(maxOn.maxTurns).toBe(40);
         expect(maxOn.autoLocalRag).toBe(true);
+        expect(maxOn.localFanoutSlots).toBe(4);
 
         // Mixed independent tiers: Skills=Max (all 95 L3), Model=High, Harness=Extra (32 turns, 32K ctx)
         const mixed = resolveRuntimeProfile({
@@ -2108,6 +2109,7 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(mixed.harnessLevel).toBe("extra");
         expect(mixed.maxTurns).toBe(32);
         expect(mixed.localContextSize).toBe(32768);
+        expect(mixed.localFanoutSlots).toBe(4); // harness=extra
 
         // Low Harness & Low Skills tier
         const lean = resolveRuntimeProfile({
@@ -2122,6 +2124,7 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(lean.parallelTools).toBe(false);
         expect(lean.autoLocalRag).toBe(false);
         expect(lean.localContextSize).toBe(8192);
+        expect(lean.localFanoutSlots).toBe(1); // harness=low serializes fan-out
 
         const banner = renderBanner({
           provider: "ollama",

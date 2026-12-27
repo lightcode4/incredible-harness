@@ -220,8 +220,11 @@ function resolveProvider(
     cleanup,
   });
 
+  // Fan-out slots for subagents/swarm sharing one resident server (tier-scaled).
+  const fanoutSlots = resolveRuntimeProfile(config).localFanoutSlots;
+
   if (modelPath) {
-    const gguf = new LocalGgufProvider({ modelPath, promptToolCalling: promptTools });
+    const gguf = new LocalGgufProvider({ modelPath, promptToolCalling: promptTools, parallelSlots: fanoutSlots });
     cleanup = () => gguf.close();
     return { provider: gguf, cleanup };
   }
@@ -272,7 +275,7 @@ function resolveProvider(
       .filter((n) => n.toLowerCase().endsWith(".gguf") && !/mmproj/i.test(n))
       .sort()[0];
     if (bundledModel) {
-      const gguf = new LocalGgufProvider({ modelPath: path.join(bundledDir, bundledModel), promptToolCalling: true });
+      const gguf = new LocalGgufProvider({ modelPath: path.join(bundledDir, bundledModel), promptToolCalling: true, parallelSlots: fanoutSlots });
       cleanup = () => gguf.close();
       return { provider: gguf, cleanup };
     }

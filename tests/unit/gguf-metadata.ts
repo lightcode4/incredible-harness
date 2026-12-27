@@ -288,5 +288,28 @@ export function register(th: TestHarness): void {
     expect(
       valueOf(buildLlamaServerArgs({ modelPath: base.modelPath, port: 9090, contextSize: 8192, totalRamBytesOverride: 64 * GiB }), "-c"),
     ).toBe("8192");
+
+    // Widening must re-clamp to the trained window. 64 GB doubles 32,768 to 65,536,
+    // but a model trained for 32,768 stays pinned at its ceiling (no untrained KV).
+    expect(
+      valueOf(
+        buildLlamaServerArgs({ ...base, contextSize: 32768, trainedContextTokens: 32768, totalRamBytesOverride: 64 * GiB }),
+        "-c",
+      ),
+    ).toBe("32768");
+    // Overshooting the ceiling clamps: 20,000 * 2 = 40,000 -> 32,768.
+    expect(
+      valueOf(
+        buildLlamaServerArgs({ ...base, contextSize: 20000, trainedContextTokens: 32768, totalRamBytesOverride: 64 * GiB }),
+        "-c",
+      ),
+    ).toBe("32768");
+    // Within the ceiling, fan-out still grows into the trained headroom we left free.
+    expect(
+      valueOf(
+        buildLlamaServerArgs({ ...base, contextSize: 12000, trainedContextTokens: 32768, totalRamBytesOverride: 64 * GiB }),
+        "-c",
+      ),
+    ).toBe("24000");
   });
 }
