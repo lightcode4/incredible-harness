@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
 import { createWriteStream, existsSync, statSync } from "node:fs";
-import { access, chmod, copyFile, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { access, chmod, copyFile, lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -206,10 +206,22 @@ export async function resolveLlamaServerBinary(explicitBinary?: string): Promise
   return { binaryPath: null, source: "none" };
 }
 
+/** Compares two `[major, minor, patch]` tuples; >0 when `a` is newer. */
+function compareLibVersion(a: number[], b: number[]): number {
+  for (let i = 0; i < 3; i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
 /**
  * Ensure major-version shared-library symlinks (e.g. `libllama-common.1.1.1.dylib` ->
- * `libllama-common.1.dylib` & `libllama-common.dylib`) exist in `binDir` so extracted
- * llama.cpp tarballs never fail with `dyld: Library not loaded: @rpath/lib*.1.dylib`.
+ * `libllama-common.1.dylib` & `libllama-common.dylib`) point at the NEWEST extracted
+ * build in `binDir`, so llama.cpp tarballs never fail with
+ * `dyld: Library not loaded: @rpath/lib*.1.dylib` — and, critically, an upgrade that
+ * drops a newer versioned dylib next to a stale symlink repoints the link instead of
+ * leaving the fresh server bound to the old, ABI-mismatched library.
  */
 export async function ensureLlamaSharedLibSymlinks(binDir: string): Promise<void> {
   let entries: string[];
@@ -218,35 +230,60 @@ export async function ensureLlamaSharedLibSymlinks(binDir: string): Promise<void
   } catch {
     return;
   }
-  const existing = new Set(entries);
+  // Pick the highest version per stem so the links always track the latest install.
+  const best = new Map<string, { file: string; ver: number[]; links: string[] }>();
+  const consider = (key: string, file: string, ver: number[], links: string[]): void => {
+    const cur = best.get(key);
+    if (!cur || compareLibVersion(ver, cur.ver) > 0) best.set(key, { file, ver, links });
+  };
   for (const name of entries) {
-    const macMatch = /^(lib.+)\.(\d+)\.\d+\.\d+\.dylib$/.exec(name);
-    if (macMatch && macMatch[1] && macMatch[2]) {
-      const stem = macMatch[1];
-      const major = macMatch[2];
-      for (const linkName of [`${stem}.${major}.dylib`, `${stem}.dylib`]) {
-        if (!existing.has(linkName)) {
-          try {
-            await symlink(name, path.join(binDir, linkName));
-            existing.add(linkName);
-          } catch {}
-        }
-      }
+    const macMatch = /^(lib.+)\.(\d+)\.(\d+)\.(\d+)\.dylib$/.exec(name);
+    if (macMatch) {
+      const [, stem, a, b, c] = macMatch;
+      consider(`mac:${stem}`, name, [+a!, +b!, +c!], [`${stem}.${a}.dylib`, `${stem}.dylib`]);
       continue;
     }
-    const linMatch = /^(lib.+\.so)\.(\d+)\.\d+\.\d+$/.exec(name);
-    if (linMatch && linMatch[1] && linMatch[2]) {
-      const stem = linMatch[1];
-      const major = linMatch[2];
-      for (const linkName of [`${stem}.${major}`, stem]) {
-        if (!existing.has(linkName)) {
-          try {
-            await symlink(name, path.join(binDir, linkName));
-            existing.add(linkName);
-          } catch {}
-        }
-      }
+    const linMatch = /^(lib.+\.so)\.(\d+)\.(\d+)\.(\d+)$/.exec(name);
+    if (linMatch) {
+      const [, stem, a, b, c] = linMatch;
+      consider(`lin:${stem}`, name, [+a!, +b!, +c!], [`${stem}.${a}`, stem!]);
     }
+  }
+  for (const { file, links } of best.values()) {
+    for (const linkName of links) {
+      const linkPath = path.join(binDir, linkName);
+      try {
+        const st = await lstat(linkPath).catch(() => null);
+        if (st && !st.isSymbolicLink()) continue; // never clobber a real file
+        if (st) await rm(linkPath, { force: true }); // refresh a stale/old-target symlink
+        await symlink(file, linkPath);
+      } catch {}
+    }
+  }
+}
+
+/**
+ * ggml-org's prebuilt macOS binaries are *linker-signed* ad-hoc (`flags=0x20002`).
+ * Once relocated into the managed dir, taskgated rejects a linker-signed Mach-O at
+ * launch with SIGKILL "Code Signature Invalid" — even though `codesign -v` passes.
+ * Re-signing with a plain ad-hoc signature drops the linker-signed flag and lets the
+ * server launch. Best-effort and macOS-only; dependencies are signed before the
+ * binaries that load them.
+ */
+export async function resignLlamaBinariesAdhoc(binDir: string): Promise<void> {
+  if (process.platform !== "darwin") return;
+  let dirents;
+  try {
+    dirents = await readdir(binDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  const files = dirents.filter((e) => e.isFile()).map((e) => e.name); // isFile() excludes symlinks
+  // Sign dylibs first, then the llama-* executables that depend on them.
+  const dylibs = files.filter((n) => n.endsWith(".dylib"));
+  const bins = files.filter((n) => /^llama-/.test(n) && !n.endsWith(".dylib"));
+  for (const name of [...dylibs, ...bins]) {
+    await runCommandQuick("codesign", ["-f", "-s", "-", path.join(binDir, name)], 10_000).catch(() => {});
   }
 }
 
@@ -258,8 +295,16 @@ export async function getLlamaCppRuntimeStatus(explicitBinary?: string): Promise
   let healthy = Boolean(binaryPath);
   if (binaryPath) {
     await ensureLlamaSharedLibSymlinks(path.dirname(binaryPath));
-    const ver = await runCommandQuick(binaryPath, ["--version"], 5000);
-    const combined = `${ver.stdout}\n${ver.stderr}`.trim();
+    let ver = await runCommandQuick(binaryPath, ["--version"], 5000);
+    let combined = `${ver.stdout}\n${ver.stderr}`.trim();
+    // Self-heal a managed install that won't launch: a linker-signed binary that
+    // taskgated SIGKILLs (Code Signature Invalid) exits non-zero with no output.
+    // Re-sign ad-hoc + refresh symlinks once, then retry before reporting broken.
+    if (!ver.ok && process.platform === "darwin" && path.dirname(binaryPath) === managedDir) {
+      await resignLlamaBinariesAdhoc(managedDir);
+      ver = await runCommandQuick(binaryPath, ["--version"], 5000);
+      combined = `${ver.stdout}\n${ver.stderr}`.trim();
+    }
     if (!ver.ok || /dyld:|Library not loaded|cannot open shared object/i.test(combined)) {
       healthy = false;
       version = `broken runtime (${combined.split(/\r?\n/)[0]?.slice(0, 64) || "failed to launch"})`;
@@ -1007,6 +1052,12 @@ export async function installLlamaCppRuntime(options?: {
         await chmod(dst, 0o755);
       }
     }
+
+    // Point version symlinks at the files just extracted, then re-sign on macOS so
+    // taskgated accepts the linker-signed binaries — both must happen before verify,
+    // or the fresh install fails to launch exactly as a stale one would.
+    await ensureLlamaSharedLibSymlinks(managedDir);
+    await resignLlamaBinariesAdhoc(managedDir);
 
     emit({ stage: "verifying", message: "Verifying llama-server binary…" });
     const status = await getLlamaCppRuntimeStatus();

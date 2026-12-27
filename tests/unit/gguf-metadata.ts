@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { expect, type TestHarness } from "../../src/testing/harness.ts";
@@ -9,7 +9,11 @@ import {
   readGgufMetadata,
   recommendedGpuLayers,
 } from "../../src/agent/providers/gguf-metadata.ts";
-import { buildLlamaServerArgs, findCompanionDraftModel } from "../../src/agent/providers/llamacpp-runtime.ts";
+import {
+  buildLlamaServerArgs,
+  ensureLlamaSharedLibSymlinks,
+  findCompanionDraftModel,
+} from "../../src/agent/providers/llamacpp-runtime.ts";
 
 // --- Minimal GGUF v3 writer, little-endian, mirroring the on-disk layout. ---
 const T = { U32: 4, F32: 6, BOOL: 7, STRING: 8, ARRAY: 9, U64: 10 } as const;
@@ -382,6 +386,32 @@ export function register(th: TestHarness): void {
       // A lone cross-family drafter is refused rather than crashing the launch.
       await rm(qwenDraft, { force: true });
       expect(await findCompanionDraftModel(target)).toBe(null);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  th.test("gguf — version symlinks are repointed to the newest extracted lib on upgrade", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "llama-syms-"));
+    try {
+      // Simulate a prior install (1.2.0) with its symlinks, then a 1.3.0 drop on top.
+      await writeFile(path.join(dir, "libggml-base.1.2.0.dylib"), "old");
+      await writeFile(path.join(dir, "libggml-base.1.3.0.dylib"), "new");
+      await symlink("libggml-base.1.2.0.dylib", path.join(dir, "libggml-base.1.dylib"));
+      await symlink("libggml-base.1.2.0.dylib", path.join(dir, "libggml-base.dylib"));
+
+      await ensureLlamaSharedLibSymlinks(dir);
+
+      // Both links must now track the newest version, not the stale one.
+      expect(await readlink(path.join(dir, "libggml-base.1.dylib"))).toBe("libggml-base.1.3.0.dylib");
+      expect(await readlink(path.join(dir, "libggml-base.dylib"))).toBe("libggml-base.1.3.0.dylib");
+
+      // A real (non-symlink) file of the same name is never clobbered.
+      await rm(path.join(dir, "libggml-base.dylib"));
+      await writeFile(path.join(dir, "libggml-base.dylib"), "handwritten");
+      await ensureLlamaSharedLibSymlinks(dir);
+      const { readFile } = await import("node:fs/promises");
+      expect(await readFile(path.join(dir, "libggml-base.dylib"), "utf8")).toBe("handwritten");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
