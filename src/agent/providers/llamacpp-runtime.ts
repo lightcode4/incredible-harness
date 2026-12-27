@@ -657,7 +657,18 @@ export interface BuildLlamaServerArgsOptions {
   threads?: number;
   mlock?: boolean;
   draftModelPath?: string | null;
+  /** Max tokens drafted per speculation step (`--spec-draft-n-max`). Defaults to 8. */
   draftMax?: number;
+  /** Minimum drafted tokens per step (`--spec-draft-n-min`). Emitted only when set. */
+  draftMin?: number;
+  /**
+   * Greedy probability floor for speculation (`--spec-draft-p-min`): the drafter
+   * won't propose a token it's less than this confident about, so low-confidence
+   * guesses don't cost a wasted verify pass. Defaults to 0.75 when a draft model is
+   * active (the build default is 0.00 = always speculate); 0 restores that. The
+   * `safe` preset opts out.
+   */
+  draftPMin?: number;
   /**
    * GPU layers for the speculative draft model (`-ngld`). Undefined mirrors the
    * target: when the target is on the GPU the tiny drafter is fully offloaded too,
@@ -851,7 +862,19 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
     args.push("--lookup-cache-dynamic");
   }
   if (hasDraftModel) {
-    args.push("-md", opts.draftModelPath!, "--draft-max", String(opts.draftMax ?? 8));
+    // NB: build 13729 renamed the draft knobs to `--spec-draft-*`; the old
+    // `--draft-max` is a *removed* argument and makes the server error at startup.
+    args.push("-md", opts.draftModelPath!, "--spec-draft-n-max", String(opts.draftMax ?? 8));
+    // Skip drafting tokens the drafter isn't confident about. The build default
+    // (0.00) speculates unconditionally, burning a verify pass on every low-prob
+    // guess; a 0.75 greedy floor cuts those. `safe` and an explicit value opt out.
+    const draftPMin = opts.draftPMin ?? (preset === "safe" ? 0 : 0.75);
+    if (draftPMin > 0) {
+      args.push("--spec-draft-p-min", String(draftPMin));
+    }
+    if (opts.draftMin !== undefined && opts.draftMin >= 0) {
+      args.push("--spec-draft-n-min", String(opts.draftMin));
+    }
     // Offload the (tiny) drafter to the same accelerator as the target. Left on the
     // CPU while the target runs on GPU, the extra draft pass can cancel out — or
     // reverse — the speculative speedup. Mirror the target's placement by default.

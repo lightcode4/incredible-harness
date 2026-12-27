@@ -337,9 +337,13 @@ export function register(th: TestHarness): void {
         promptLookup: true,
       });
       expect(valueOf(onGpu, "-md")).toBe(draft);
-      expect(valueOf(onGpu, "--draft-max")).toBe("8");
+      expect(valueOf(onGpu, "--spec-draft-n-max")).toBe("8");
       expect(valueOf(onGpu, "-ngld")).toBe("99");
+      // Low-confidence speculation is skipped by default (0.75 greedy floor).
+      expect(valueOf(onGpu, "--spec-draft-p-min")).toBe("0.75");
       expect(onGpu).not.toContain("--lookup-cache-dynamic");
+      // The removed llama.cpp spelling must never be emitted (it errors at startup).
+      expect(onGpu).not.toContain("--draft-max");
 
       // Target on CPU: no draft GPU offload is emitted.
       const onCpu = buildLlamaServerArgs({
@@ -350,6 +354,31 @@ export function register(th: TestHarness): void {
       });
       expect(onCpu).toContain("-md");
       expect(onCpu).not.toContain("-ngld");
+
+      // Explicit acceptance-tuning overrides, and n-min emitted only when set.
+      const tuned = buildLlamaServerArgs({
+        modelPath: "/models/qwen3-32b.gguf",
+        port: 9090,
+        gpuLayers: 99,
+        draftModelPath: draft,
+        draftMax: 16,
+        draftMin: 2,
+        draftPMin: 0.9,
+      });
+      expect(valueOf(tuned, "--spec-draft-n-max")).toBe("16");
+      expect(valueOf(tuned, "--spec-draft-n-min")).toBe("2");
+      expect(valueOf(tuned, "--spec-draft-p-min")).toBe("0.9");
+
+      // The `safe` preset opts out of the confidence floor (speculate conservatively off).
+      const safe = buildLlamaServerArgs({
+        modelPath: "/models/qwen3-32b.gguf",
+        port: 9090,
+        gpuLayers: 99,
+        draftModelPath: draft,
+        speedPreset: "safe",
+      });
+      expect(safe).not.toContain("--spec-draft-p-min");
+      expect(safe).not.toContain("--spec-draft-n-min"); // never auto-emitted
 
       // Without a draft, prompt-lookup is still emitted (suppression is draft-only).
       const lookupOnly = buildLlamaServerArgs({
