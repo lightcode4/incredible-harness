@@ -378,9 +378,17 @@ export function buildProgressiveSkillPromptSection(
   const workspaceSkills = skills.filter((s) => s.scope === "workspace");
   const builtinSkills = skills.filter((s) => s.scope === "builtin");
   const globalSkills = skills.filter((s) => s.scope === "global");
-  const prioritySkills = [...workspaceSkills, ...builtinSkills];
-  const remainingSlots = Math.max(0, maxInPrompt - prioritySkills.length);
-  const shown = [...prioritySkills, ...globalSkills.slice(0, remainingSlots)];
+  // `maxInPrompt` is a TRUE cap on the upfront index. Order by priority
+  // (the user's own workspace skills first, then built-ins, then globals) and
+  // keep the user's workspace skills even if they alone exceed the budget, but
+  // never let built-in/global catalogs blow past it. Previously only globals
+  // were capped while all workspace+builtin skills rendered uncapped, so a large
+  // catalog (e.g. thousands of installed skills -> ~90 built-ins shown) dumped
+  // 5-9k tokens into every prompt — ruinous for local-model context and prefill.
+  // Everything hidden stays discoverable via `search_skills`/`expand_skill`.
+  const ordered = [...workspaceSkills, ...builtinSkills, ...globalSkills];
+  const budget = Math.max(maxInPrompt, workspaceSkills.length);
+  const shown = ordered.slice(0, budget);
   const hiddenCount = Math.max(0, skills.length - shown.length);
 
   const lines = shown.map((s) => {
@@ -388,7 +396,7 @@ export function buildProgressiveSkillPromptSection(
     if (s.hasReferences) badges.push(`refs:${s.referenceFiles.length}`);
     if (s.hasScripts) badges.push(`scripts:${s.scriptFiles.length}`);
     const tag = badges.length ? ` [${badges.join(", ")}]` : "";
-    const shortDesc = s.description.length > 160 ? s.description.slice(0, 157) + "..." : s.description;
+    const shortDesc = s.description.length > 110 ? s.description.slice(0, 107) + "..." : s.description;
     return `- **${s.name}**${tag}: ${shortDesc}`;
   });
   if (hiddenCount > 0) {
