@@ -409,6 +409,40 @@ export function makeBenchmarkKey(provider: string, modelOrPath: string): string 
   return `${p}:${modelOrPath.trim().toLowerCase()}`;
 }
 
+/**
+ * Canonical check for a provider id that runs the model on this machine.
+ * Used by chat routing to decide whether a cloud fallback is even meaningful.
+ */
+export function isLocalProviderId(p?: string): boolean {
+  const low = (p || "").toLowerCase();
+  return (
+    low === "ollama" ||
+    low === "lmstudio" ||
+    low === "llamacpp" ||
+    low === "mlx" ||
+    low === "vllm" ||
+    low === "gguf" ||
+    low === "local-gguf"
+  );
+}
+
+/**
+ * True when the request is a direct instruction to use a specific local model —
+ * a gguf path, or a local provider id chosen directly rather than via hybrid/auto
+ * routing. On such a request a local failure must surface the real local error
+ * instead of silently falling back to the cloud (which cannot honor the request
+ * and, when unreachable, hides the true cause behind a network error). Hybrid
+ * routing is explicitly NOT a pin: there, cloud fallback is the intended behavior.
+ */
+export function isExplicitLocalPin(opts: {
+  provider?: string;
+  modelPath?: string;
+  hybridRouting?: boolean;
+}): boolean {
+  if (opts.hybridRouting) return false;
+  return Boolean(opts.modelPath) || isLocalProviderId(opts.provider);
+}
+
 export class ModelBenchmarkStore {
   private readonly filePath: string;
 

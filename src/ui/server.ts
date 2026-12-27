@@ -130,6 +130,8 @@ import {
   LocalModelSettingsStore,
   ServiceModelsStore,
   makeBenchmarkKey,
+  isLocalProviderId,
+  isExplicitLocalPin,
   SecurityTriageStore,
   SecurityBaselineStore,
   SecurityScopeStore,
@@ -10960,18 +10962,21 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             sendEvent(pendingFallbackNote);
             pendingFallbackNote = null;
           };
-          const isLocalProvId = (p?: string): boolean => {
-            const low = (p || "").toLowerCase();
-            return (
-              low === "ollama" ||
-              low === "lmstudio" ||
-              low === "llamacpp" ||
-              low === "mlx" ||
-              low === "vllm" ||
-              low === "gguf" ||
-              low === "local-gguf"
-            );
-          };
+          const isLocalProvId = isLocalProviderId;
+
+          // An explicit local pin — a gguf path, or a local provider id chosen
+          // directly (not via hybrid/auto routing) — is a direct instruction to use
+          // THAT local model. If it fails we surface the real local error (e.g.
+          // "context too small", "llama-server failed to start") instead of silently
+          // hopping to the cloud, which can't honor the request and, when the cloud
+          // is unreachable, masks the true cause behind a misleading ENOTFOUND.
+          // Users who want local-with-cloud-fallback use hybrid routing, which is
+          // left untouched below.
+          const explicitLocalPin = isExplicitLocalPin({
+            provider: body.provider,
+            modelPath: body.modelPath,
+            hybridRouting: body.hybridRouting,
+          });
 
           const offlineLocked = Boolean(savedRouting.offlineLock || body.offline);
           const requestedProv = body.modelPath ? "gguf" : (body.provider || "mock");
@@ -11064,7 +11069,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           try {
             provider = await resolveChatProvider(effectiveBody);
           } catch (primaryErr) {
-            const fbSpec = isLocalProvId(activeProviderId) ? await pickFallbackCloudSpec() : null;
+            const fbSpec = isLocalProvId(activeProviderId) && !explicitLocalPin ? await pickFallbackCloudSpec() : null;
             if (!fbSpec) throw primaryErr;
             const fromProv = activeProviderId;
             const fromMod = activeModelLabel || "local";
@@ -11538,7 +11543,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             let turnErrorSurfaced: string | null = null;
 
             const tryCloudFallback = async (reason: string): Promise<boolean> => {
-              if (!allowCloudFallback || emittedText || !isLocalProvId(activeProviderId)) return false;
+              if (!allowCloudFallback || emittedText || !isLocalProvId(activeProviderId) || explicitLocalPin) return false;
               const specs = await pickFallbackCloudSpecs();
               if (specs.length === 0) return false;
               const originProvider = activeProviderId;

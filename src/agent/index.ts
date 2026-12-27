@@ -1014,6 +1014,8 @@ export {
   estimateRamBytes,
   inferModelCapabilities,
   makeBenchmarkKey,
+  isLocalProviderId,
+  isExplicitLocalPin,
   ModelBenchmarkStore,
   RoutingConfigStore,
   LocalModelSettingsStore,

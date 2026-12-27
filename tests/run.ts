@@ -167,6 +167,8 @@ import {
   LocalModelSettingsStore,
   ServiceModelsStore,
   makeBenchmarkKey,
+  isLocalProviderId,
+  isExplicitLocalPin,
   collectLocalInventory,
   SecurityTriageStore,
   SecurityBaselineStore,
@@ -1824,6 +1826,28 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(match?.sizeBytes).toBeGreaterThan(0);
         },
       );
+    });
+
+    test("explicit local pin vs hybrid routing governs whether cloud fallback is allowed", () => {
+      // Local provider ids are recognized; cloud ids and junk are not.
+      for (const p of ["ollama", "lmstudio", "llamacpp", "mlx", "vllm", "gguf", "local-gguf", "GGUF"]) {
+        expect(isLocalProviderId(p)).toBe(true);
+      }
+      for (const p of ["openrouter", "anthropic", "openai", "mock", "", undefined]) {
+        expect(isLocalProviderId(p)).toBe(false);
+      }
+
+      // A gguf path pins local — a local failure must surface, not fall back to cloud.
+      expect(isExplicitLocalPin({ provider: "gguf", modelPath: "/models/q8_0.gguf" })).toBe(true);
+      // A local provider chosen directly is also a pin.
+      expect(isExplicitLocalPin({ provider: "ollama" })).toBe(true);
+      // Hybrid/auto routing is NEVER a pin, even when it resolves to a local model —
+      // there, cloud fallback is the intended behavior.
+      expect(isExplicitLocalPin({ provider: "gguf", modelPath: "/models/q8_0.gguf", hybridRouting: true })).toBe(false);
+      expect(isExplicitLocalPin({ provider: "ollama", hybridRouting: true })).toBe(false);
+      // A cloud request is not a local pin (its own fallback chain still applies).
+      expect(isExplicitLocalPin({ provider: "openrouter" })).toBe(false);
+      expect(isExplicitLocalPin({ provider: "", modelPath: "" })).toBe(false);
     });
 
     test("downloadGgufModel resolves curated presets and streams atomic .gguf downloads", async () => {
