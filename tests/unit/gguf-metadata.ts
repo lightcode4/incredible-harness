@@ -233,6 +233,10 @@ export function register(th: TestHarness): void {
     expect(small).toContain("--cont-batching");
     expect(valueOf(small, "--parallel")).toBe("2"); // < 32 GB
     expect(valueOf(small, "--cache-reuse")).toBe("256");
+    // Multi-slot MUST unify the KV cache, or `-c` is split per slot (n_ctx_slot =
+    // c / parallel) and the agent's system prompt overflows -> HTTP 400 -> cloud
+    // fallback. This is the core "local model unusable" bug.
+    expect(small).toContain("--kv-unified");
 
     const big = buildLlamaServerArgs({
       modelPath: "/models/plain-7b.gguf",
@@ -240,6 +244,17 @@ export function register(th: TestHarness): void {
       totalRamBytesOverride: 64 * GiB,
     });
     expect(valueOf(big, "--parallel")).toBe("4"); // >= 32 GB
+    expect(big).toContain("--kv-unified");
+
+    // A single slot needs no unified buffer (it already owns the whole -c).
+    const oneSlot = buildLlamaServerArgs({
+      modelPath: "/models/plain-7b.gguf",
+      port: 9090,
+      parallelSlots: 1,
+      totalRamBytesOverride: 16 * GiB,
+    });
+    expect(valueOf(oneSlot, "--parallel")).toBe("1");
+    expect(oneSlot).not.toContain("--kv-unified");
 
     // Explicit overrides win; cont-batching can be turned off.
     const explicit = buildLlamaServerArgs({

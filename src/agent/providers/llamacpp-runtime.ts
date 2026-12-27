@@ -782,10 +782,17 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
   // llama.cpp can still default `--parallel` to 1 with cont-batching off, which
   // silently serializes concurrent subagent/swarm requests; pinning both makes the
   // managed and system binaries behave identically. The default is small and
-  // RAM-scaled — recent builds share one unified KV buffer across slots, so a lone
-  // request still uses the whole context and slots only matter under real fan-out.
+  // RAM-scaled.
   const parallelSlots = opts.parallelSlots ?? (totalRamGb >= 32 ? 4 : 2);
   const contBatching = opts.contBatching ?? true;
+  // CRITICAL: with `--parallel N` llama.cpp splits `-c` into N isolated per-slot
+  // buffers (n_ctx_slot = c / N) UNLESS the KV cache is unified. Without this flag a
+  // 4-slot server launched with `-c 8192` gives each conversation only 2048 tokens,
+  // so the agent's system prompt overflows and the server returns HTTP 400 — which
+  // used to trip the cloud fallback and make local models look broken. `--kv-unified`
+  // makes all slots share one `-c`-sized buffer, so a lone request uses the whole
+  // window and concurrent fan-out shares it (queuing only past the budget).
+  const kvUnified = parallelSlots > 1;
 
   // Concurrency headroom for the shared unified KV buffer. When a caller declares
   // real fan-out (explicit parallelSlots > 1) and the machine has RAM to spare,
@@ -824,6 +831,11 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
   }
   if (parallelSlots > 0) {
     args.push("--parallel", String(parallelSlots));
+  }
+  if (kvUnified) {
+    // Share one `-c`-sized KV buffer across all slots (see note above) so each
+    // conversation can use the full context instead of `-c / parallelSlots`.
+    args.push("--kv-unified");
   }
   if (contBatching) {
     args.push("--cont-batching");
