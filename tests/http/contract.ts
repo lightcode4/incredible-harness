@@ -561,7 +561,7 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
     });
     expect(args.includes("--mlock")).toBe(false);
     expect(args.includes("--n-cpu-moe")).toBe(true);
-    expect(args.includes("--lookup-cache-dynamic")).toBe(true);
+    expect(args.includes("--spec-type") && args[args.indexOf("--spec-type") + 1] === "ngram-cache").toBe(true);
     expect(args.includes("--no-kv-offload")).toBe(true);
 
     // 4. Live HTTP contract: /api/runtime/telemetry + /api/runtime/strata/status

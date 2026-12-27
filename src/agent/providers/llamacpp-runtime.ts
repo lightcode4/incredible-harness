@@ -859,7 +859,12 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
   // A paired draft model is the stronger speculator, so don't also run n-gram
   // prompt-lookup — the two are redundant and lookup would just add overhead.
   if (opts.promptLookup && !hasDraftModel) {
-    args.push("--lookup-cache-dynamic");
+    // Enable dynamic n-gram (prompt-lookup) speculation. In build 13729 this is
+    // `--spec-type ngram-cache`; the old `--lookup-cache-dynamic` is now only the
+    // *path* to persist that cache (it takes a FNAME) and does NOT enable lookup.
+    // Pushing it bare silently swallowed the next arg (e.g. `--jinja`) as the
+    // filename and left speculation off, so emit the spec-type switch instead.
+    args.push("--spec-type", "ngram-cache");
   }
   if (hasDraftModel) {
     // NB: build 13729 renamed the draft knobs to `--spec-draft-*`; the old

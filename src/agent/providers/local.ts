@@ -624,7 +624,7 @@ export interface LocalGgufProviderOptions {
   moeCpuExperts?: number;
   /** Auto-compute safe MoE expert CPU offload from model size vs RAM. */
   autoMoeOffload?: boolean;
-  /** Enable Prompt Lookup n-gram speculative decoding (`--lookup-cache-dynamic`). */
+  /** Enable Prompt Lookup n-gram speculative decoding (`--spec-type ngram-cache`). */
   promptLookup?: boolean;
   /** Keep KV cache in system RAM (`--no-kv-offload`). */
   noKvOffload?: boolean;

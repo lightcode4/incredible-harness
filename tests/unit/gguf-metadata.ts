@@ -341,9 +341,11 @@ export function register(th: TestHarness): void {
       expect(valueOf(onGpu, "-ngld")).toBe("99");
       // Low-confidence speculation is skipped by default (0.75 greedy floor).
       expect(valueOf(onGpu, "--spec-draft-p-min")).toBe("0.75");
-      expect(onGpu).not.toContain("--lookup-cache-dynamic");
-      // The removed llama.cpp spelling must never be emitted (it errors at startup).
+      // A draft model supersedes n-gram prompt-lookup; don't also run ngram-cache.
+      expect(onGpu).not.toContain("ngram-cache");
+      // The removed llama.cpp spellings must never be emitted (they error / mis-parse).
       expect(onGpu).not.toContain("--draft-max");
+      expect(onGpu).not.toContain("--lookup-cache-dynamic");
 
       // Target on CPU: no draft GPU offload is emitted.
       const onCpu = buildLlamaServerArgs({
@@ -380,14 +382,17 @@ export function register(th: TestHarness): void {
       expect(safe).not.toContain("--spec-draft-p-min");
       expect(safe).not.toContain("--spec-draft-n-min"); // never auto-emitted
 
-      // Without a draft, prompt-lookup is still emitted (suppression is draft-only).
+      // Without a draft, prompt-lookup is still emitted (suppression is draft-only),
+      // as `--spec-type ngram-cache` — never the bare `--lookup-cache-dynamic`, which
+      // in build 13729 needs a FNAME and silently swallows the following arg.
       const lookupOnly = buildLlamaServerArgs({
         modelPath: "/models/qwen3-32b.gguf",
         port: 9090,
         gpuLayers: 99,
         promptLookup: true,
       });
-      expect(lookupOnly).toContain("--lookup-cache-dynamic");
+      expect(valueOf(lookupOnly, "--spec-type")).toBe("ngram-cache");
+      expect(lookupOnly).not.toContain("--lookup-cache-dynamic");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
