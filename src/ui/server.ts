@@ -11292,13 +11292,22 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               ? `\n\n${buildOpenUiPromptSection({ forceMode: true })}`
               : "";
 
-          // Automatic Small-Context Local Model Guard: if a local model is explicitly capped at <= 16K context,
-          // step skill preloading down to Level 1 for that turn so conversation history never overflows.
+          // Lean-Skills Guard for local models: always use the Level-1 skill index
+          // (names + one-line triggers, with on-demand `expand_skill`) and skip the
+          // full SKILL.md body preload, regardless of context size. Local prefill is
+          // slow and context is precious, so paying 5–14k tokens up front to inline
+          // every skill body is a bad trade — the router still surfaces the relevant
+          // skill per turn, and `expand_skill` loads any full workflow on demand.
+          // (The old guard only kicked in at ≤16K; once local context is sized to the
+          // model's trained window, that must not silently re-enable heavyweight
+          // preload.) Cloud models keep their skills-tier depth.
+          const localModel = isLocalProvId(activeProviderId);
           const isSmallLocalCtx =
             typeof activeLocalCfg?.contextSize === "number" &&
             activeLocalCfg.contextSize > 0 &&
             activeLocalCfg.contextSize <= 16_384;
-          const effectiveSkillDepth: 1 | 2 | 3 = isSmallLocalCtx ? 1 : rtProfile.skillLoadDepth;
+          const effectiveSkillDepth: 1 | 2 | 3 =
+            localModel || isSmallLocalCtx ? 1 : rtProfile.skillLoadDepth;
           const localRagBlock =
             ragHits.length > 0
               ? "\n\n## LOCAL RAG RETRIEVED CONTEXT (100% offline vector search)\n" +
