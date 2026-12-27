@@ -561,6 +561,14 @@ export interface BuildLlamaServerArgsOptions {
   speedPreset?: LocalSpeedPreset;
   batchSize?: number;
   ubatchSize?: number;
+  /**
+   * Number of `llama-server` slots (`-np`). Undefined picks a deterministic small
+   * default from system RAM so concurrent subagent/swarm fan-out behaves the same no
+   * matter which `llama-server` binary resolves (older/system builds default to 1).
+   */
+  parallelSlots?: number;
+  /** Pin continuous (dynamic) batching `--cont-batching` on (default true). */
+  contBatching?: boolean;
   cacheReuse?: number;
   threads?: number;
   mlock?: boolean;
@@ -640,6 +648,14 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
     if (preset === "moe_hybrid" && isMoE && moeCpuExperts === undefined) moeCpuExperts = 16;
   }
 
+  // Prompt KV-cache reuse on by default for the agent path, not only under a preset.
+  // Multi-turn agents resend a growing shared prefix (system prompt + history); reusing
+  // it via KV shifting saves a full prefill every turn. `safe` opts out; an explicit
+  // value — including 0 to disable — always wins.
+  if (cacheReuse === undefined && preset !== "safe") {
+    cacheReuse = 256;
+  }
+
   // Heavy-model safety guards (Strata-style RAM headroom + auto MoE expert offloading):
   // Never mlock a model that exceeds 55% of system RAM (prevents macOS/Windows swap lockups).
   if (modelSizeBytes > 0 && modelSizeBytes > totalRamBytes * 0.55) {
@@ -660,6 +676,27 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
     contextSize = opts.trainedContextTokens;
   }
 
+  // Deterministic server slots + continuous batching. A fallback system/Homebrew
+  // llama.cpp can still default `--parallel` to 1 with cont-batching off, which
+  // silently serializes concurrent subagent/swarm requests; pinning both makes the
+  // managed and system binaries behave identically. The default is small and
+  // RAM-scaled — recent builds share one unified KV buffer across slots, so a lone
+  // request still uses the whole context and slots only matter under real fan-out.
+  const parallelSlots = opts.parallelSlots ?? (totalRamGb >= 32 ? 4 : 2);
+  const contBatching = opts.contBatching ?? true;
+
+  // Concurrency headroom for the shared unified KV buffer. When a caller declares
+  // real fan-out (explicit parallelSlots > 1) and the machine has RAM to spare,
+  // widen the shared `-c` so concurrent sequences don't queue for KV cells. Gated
+  // off on tight RAM and for heavy models (weights already near the RAM budget) to
+  // avoid a KV-cache OOM — on a 16 GB unified-memory Mac the factor stays 1.
+  let contextForArgs = contextSize;
+  if (opts.parallelSlots !== undefined && opts.parallelSlots > 1) {
+    const modelTight = modelSizeBytes > 0 && modelSizeBytes > totalRamBytes * 0.5;
+    const factor = modelTight ? 1 : totalRamGb >= 64 ? 2 : totalRamGb >= 32 ? 1.5 : 1;
+    contextForArgs = Math.round(contextSize * factor);
+  }
+
   const gpuLayers = opts.gpuLayers ?? 99;
   const args: string[] = [
     "-m",
@@ -669,13 +706,19 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
     "--port",
     String(opts.port),
     "-c",
-    String(contextSize),
+    String(contextForArgs),
     "-ngl",
     String(gpuLayers),
   ];
 
   if (gpuLayers === 0) {
     args.push("--device", "none");
+  }
+  if (parallelSlots > 0) {
+    args.push("--parallel", String(parallelSlots));
+  }
+  if (contBatching) {
+    args.push("--cont-batching");
   }
   if (flashAttention) {
     args.push("--flash-attn", "on");

@@ -606,6 +606,10 @@ export interface LocalGgufProviderOptions {
   batchSize?: number;
   /** Micro-batch size `-ub`. */
   ubatchSize?: number;
+  /** `llama-server` slot count `-np` (undefined → RAM-scaled deterministic default). */
+  parallelSlots?: number;
+  /** Pin continuous batching `--cont-batching` (default true). */
+  contBatching?: boolean;
   /** Prompt KV-cache reuse threshold `--cache-reuse`. */
   cacheReuse?: number;
   /** Generation thread count `-t`. */
@@ -700,6 +704,8 @@ export class LocalGgufProvider implements LLMProvider {
       preset: o.speedPreset ?? null,
       b: o.batchSize ?? null,
       ub: o.ubatchSize ?? null,
+      np: o.parallelSlots ?? null,
+      cb: o.contBatching ?? null,
       cr: o.cacheReuse ?? null,
       t: o.threads ?? null,
       mlock: o.mlock ?? null,
@@ -787,6 +793,8 @@ export class LocalGgufProvider implements LLMProvider {
             speedPreset: this.options.speedPreset,
             batchSize: this.options.batchSize ?? appleTuning?.batchSize,
             ubatchSize: this.options.ubatchSize ?? appleTuning?.ubatchSize,
+            parallelSlots: this.options.parallelSlots,
+            contBatching: this.options.contBatching,
             cacheReuse: this.options.cacheReuse,
             threads: this.options.threads,
             mlock: this.options.mlock ?? appleTuning?.mlock,

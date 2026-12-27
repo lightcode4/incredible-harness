@@ -211,4 +211,82 @@ export function register(th: TestHarness): void {
     });
     expect(forcedDense).not.toContain("--n-cpu-moe");
   });
+
+  th.test("gguf — the arg builder pins continuous batching, slots, and prompt-cache reuse", () => {
+    const valueOf = (args: string[], flag: string): string | undefined => {
+      const i = args.indexOf(flag);
+      return i >= 0 ? args[i + 1] : undefined;
+    };
+    const GiB = 1024 ** 3;
+
+    // Default agent path: deterministic slots + cont-batching + cache-reuse on,
+    // independent of whichever llama-server binary resolves. Slots scale with RAM.
+    const small = buildLlamaServerArgs({
+      modelPath: "/models/plain-7b.gguf",
+      port: 9090,
+      totalRamBytesOverride: 16 * GiB,
+    });
+    expect(small).toContain("--cont-batching");
+    expect(valueOf(small, "--parallel")).toBe("2"); // < 32 GB
+    expect(valueOf(small, "--cache-reuse")).toBe("256");
+
+    const big = buildLlamaServerArgs({
+      modelPath: "/models/plain-7b.gguf",
+      port: 9090,
+      totalRamBytesOverride: 64 * GiB,
+    });
+    expect(valueOf(big, "--parallel")).toBe("4"); // >= 32 GB
+
+    // Explicit overrides win; cont-batching can be turned off.
+    const explicit = buildLlamaServerArgs({
+      modelPath: "/models/plain-7b.gguf",
+      port: 9090,
+      parallelSlots: 6,
+      contBatching: false,
+      totalRamBytesOverride: 16 * GiB,
+    });
+    expect(valueOf(explicit, "--parallel")).toBe("6");
+    expect(explicit).not.toContain("--cont-batching");
+
+    // The `safe` preset opts out of prompt-cache reuse; an explicit 0 also disables it.
+    const safe = buildLlamaServerArgs({
+      modelPath: "/models/plain-7b.gguf",
+      port: 9090,
+      speedPreset: "safe",
+      totalRamBytesOverride: 16 * GiB,
+    });
+    expect(safe).not.toContain("--cache-reuse");
+    const noReuse = buildLlamaServerArgs({
+      modelPath: "/models/plain-7b.gguf",
+      port: 9090,
+      cacheReuse: 0,
+      totalRamBytesOverride: 16 * GiB,
+    });
+    expect(noReuse).not.toContain("--cache-reuse");
+  });
+
+  th.test("gguf — explicit fan-out widens the shared -c only when RAM allows", () => {
+    const valueOf = (args: string[], flag: string): string => {
+      const i = args.indexOf(flag);
+      return args[i + 1]!;
+    };
+    const GiB = 1024 ** 3;
+    const base = { modelPath: "/models/plain-7b.gguf", port: 9090, contextSize: 8192, parallelSlots: 4 };
+
+    // 16 GB unified memory: no headroom multiplier — never risk a KV-cache OOM.
+    expect(valueOf(buildLlamaServerArgs({ ...base, totalRamBytesOverride: 16 * GiB }), "-c")).toBe("8192");
+    // 64 GB: double the shared context so four concurrent sequences don't queue.
+    expect(valueOf(buildLlamaServerArgs({ ...base, totalRamBytesOverride: 64 * GiB }), "-c")).toBe("16384");
+    // A heavy model (weights > 50% of RAM) suppresses the bump even on a big box.
+    expect(
+      valueOf(
+        buildLlamaServerArgs({ ...base, totalRamBytesOverride: 64 * GiB, modelSizeBytes: 40 * GiB }),
+        "-c",
+      ),
+    ).toBe("8192");
+    // Headroom is opt-in: the RAM-scaled default slot count must not inflate -c.
+    expect(
+      valueOf(buildLlamaServerArgs({ modelPath: base.modelPath, port: 9090, contextSize: 8192, totalRamBytesOverride: 64 * GiB }), "-c"),
+    ).toBe("8192");
+  });
 }
