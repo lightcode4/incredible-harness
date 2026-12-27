@@ -12,7 +12,13 @@ export type LlamaKvCacheQuant = "f16" | "q8_0" | "q4_0";
 
 export interface LlamaCppRuntimeConfig {
   gpuLayers: number;
-  contextSize: number;
+  /**
+   * Explicit context window the user pinned in Settings, or undefined when unset.
+   * Left undefined so callers fall through to the harness tier's context
+   * (e.g. 32768 on the Max tier) instead of a hardcoded default that would
+   * shadow the tier and starve the agent's large system prompt.
+   */
+  contextSize?: number;
   flashAttention: boolean;
   kvCacheQuant: LlamaKvCacheQuant;
   autoDetectMmproj: boolean;
@@ -29,7 +35,7 @@ export interface LlamaCppRuntimeConfig {
 
 export const DEFAULT_LLAMACPP_CONFIG: LlamaCppRuntimeConfig = {
   gpuLayers: 99,
-  contextSize: 8192,
+  // contextSize intentionally omitted: unset means "use the harness tier's context".
   flashAttention: true,
   kvCacheQuant: "q8_0",
   autoDetectMmproj: true,
@@ -105,7 +111,7 @@ export async function loadLlamaCppConfig(): Promise<LlamaCppRuntimeConfig> {
     const kv = parsed.kvCacheQuant === "f16" || parsed.kvCacheQuant === "q4_0" ? parsed.kvCacheQuant : "q8_0";
     return {
       gpuLayers: typeof parsed.gpuLayers === "number" && Number.isFinite(parsed.gpuLayers) ? Math.max(0, Math.round(parsed.gpuLayers)) : DEFAULT_LLAMACPP_CONFIG.gpuLayers,
-      contextSize: typeof parsed.contextSize === "number" && Number.isFinite(parsed.contextSize) ? Math.max(1024, Math.round(parsed.contextSize)) : DEFAULT_LLAMACPP_CONFIG.contextSize,
+      contextSize: typeof parsed.contextSize === "number" && Number.isFinite(parsed.contextSize) ? Math.max(1024, Math.round(parsed.contextSize)) : undefined,
       flashAttention: typeof parsed.flashAttention === "boolean" ? parsed.flashAttention : DEFAULT_LLAMACPP_CONFIG.flashAttention,
       kvCacheQuant: kv,
       autoDetectMmproj: typeof parsed.autoDetectMmproj === "boolean" ? parsed.autoDetectMmproj : DEFAULT_LLAMACPP_CONFIG.autoDetectMmproj,
