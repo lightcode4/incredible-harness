@@ -6,6 +6,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { cudaSeriesForDriver, detectGpu } from "./gpu-detect.ts";
+import { readGgufMetadata } from "./gguf-metadata.ts";
 
 export type LlamaKvCacheQuant = "f16" | "q8_0" | "q4_0";
 
@@ -463,8 +464,25 @@ export async function findCompanionMmproj(modelPath: string): Promise<string | n
 }
 
 /**
+ * Collapses a GGUF `general.architecture` to its vocabulary family: drops a MoE
+ * suffix and a trailing version number so dense/MoE siblings of one family match
+ * (`qwen3moe` ↔ `qwen3` → `qwen`) while distinct families stay apart
+ * (`llama` vs `qwen`). A proxy for llama.cpp's exact draft-vocab check, tuned to
+ * never reject a legitimate same-family pairing.
+ */
+function architectureFamily(arch: string | null | undefined): string | null {
+  if (!arch) return null;
+  const lowered = arch.toLowerCase();
+  const family = lowered.replace(/moe$/, "").replace(/\d+$/, "");
+  return family || lowered;
+}
+
+/**
  * Finds a companion speculative-decoding drafter GGUF (`*draft*.gguf`, `*dflash*.gguf`, `*dmtp*.gguf`)
- * in the same folder as a heavy model.
+ * in the same folder as a heavy model. llama.cpp's `-md` requires the drafter to
+ * share the target's vocabulary, so pairing is gated on a matching architecture
+ * family — a cross-family drafter would make the server refuse to start. When the
+ * architectures can't be read, the name heuristic stands so existing setups keep working.
  */
 export async function findCompanionDraftModel(modelPath: string): Promise<string | null> {
   try {
@@ -482,9 +500,30 @@ export async function findCompanionDraftModel(modelPath: string): Promise<string
       )
       .map((e) => e.name);
     if (!drafts.length) return null;
+
+    // Rank candidates by name affinity first (keeps the previous preference order).
     const modelPrefix = modelBase.split(/[-_]/).slice(0, 2).join("-");
-    const matched = drafts.find((n) => n.toLowerCase().includes(modelPrefix)) ?? drafts[0]!;
-    return path.join(dir, matched);
+    const ranked = [...drafts].sort((a, b) => {
+      const am = a.toLowerCase().includes(modelPrefix) ? 0 : 1;
+      const bm = b.toLowerCase().includes(modelPrefix) ? 0 : 1;
+      return am - bm;
+    });
+
+    const targetFamily = architectureFamily((await readGgufMetadata(abs).catch(() => null))?.architecture);
+    // No readable target architecture: stay lenient and keep the name-ranked pick.
+    if (!targetFamily) return path.join(dir, ranked[0]!);
+
+    let sawReadableCandidate = false;
+    for (const name of ranked) {
+      const cand = path.join(dir, name);
+      const candFamily = architectureFamily((await readGgufMetadata(cand).catch(() => null))?.architecture);
+      if (!candFamily) continue; // unreadable drafter — can't vet, skip for the family gate
+      sawReadableCandidate = true;
+      if (candFamily === targetFamily) return cand;
+    }
+    // Every readable drafter was a different family → refuse rather than crash launch.
+    // If none were readable, fall back to the name heuristic (don't regress working setups).
+    return sawReadableCandidate ? null : path.join(dir, ranked[0]!);
   } catch {
     return null;
   }
@@ -574,6 +613,13 @@ export interface BuildLlamaServerArgsOptions {
   mlock?: boolean;
   draftModelPath?: string | null;
   draftMax?: number;
+  /**
+   * GPU layers for the speculative draft model (`-ngld`). Undefined mirrors the
+   * target: when the target is on the GPU the tiny drafter is fully offloaded too,
+   * so it doesn't run on CPU and eat the speculative speedup. Pass 0 to force the
+   * drafter onto the CPU.
+   */
+  draftGpuLayers?: number;
   moeCpuExperts?: number;
   /** Auto-compute safe MoE expert CPU offload and RAM headroom guard from model file size. */
   autoMoeOffload?: boolean;
@@ -753,11 +799,21 @@ export function buildLlamaServerArgs(opts: BuildLlamaServerArgsOptions): string[
   if (noKvOffload) {
     args.push("--no-kv-offload");
   }
-  if (opts.promptLookup) {
+  const hasDraftModel = Boolean(opts.draftModelPath && existsSync(opts.draftModelPath));
+  // A paired draft model is the stronger speculator, so don't also run n-gram
+  // prompt-lookup — the two are redundant and lookup would just add overhead.
+  if (opts.promptLookup && !hasDraftModel) {
     args.push("--lookup-cache-dynamic");
   }
-  if (opts.draftModelPath && existsSync(opts.draftModelPath)) {
-    args.push("-md", opts.draftModelPath, "--draft-max", String(opts.draftMax ?? 8));
+  if (hasDraftModel) {
+    args.push("-md", opts.draftModelPath!, "--draft-max", String(opts.draftMax ?? 8));
+    // Offload the (tiny) drafter to the same accelerator as the target. Left on the
+    // CPU while the target runs on GPU, the extra draft pass can cancel out — or
+    // reverse — the speculative speedup. Mirror the target's placement by default.
+    const draftGpuLayers = opts.draftGpuLayers ?? (gpuLayers > 0 ? 99 : 0);
+    if (draftGpuLayers > 0) {
+      args.push("-ngld", String(draftGpuLayers));
+    }
   }
   if (opts.mmprojPath) {
     args.push("--mmproj", opts.mmprojPath);

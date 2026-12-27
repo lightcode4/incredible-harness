@@ -9,7 +9,7 @@ import {
   readGgufMetadata,
   recommendedGpuLayers,
 } from "../../src/agent/providers/gguf-metadata.ts";
-import { buildLlamaServerArgs } from "../../src/agent/providers/llamacpp-runtime.ts";
+import { buildLlamaServerArgs, findCompanionDraftModel } from "../../src/agent/providers/llamacpp-runtime.ts";
 
 // --- Minimal GGUF v3 writer, little-endian, mirroring the on-disk layout. ---
 const T = { U32: 4, F32: 6, BOOL: 7, STRING: 8, ARRAY: 9, U64: 10 } as const;
@@ -311,5 +311,79 @@ export function register(th: TestHarness): void {
         "-c",
       ),
     ).toBe("24000");
+  });
+
+  th.test("gguf — a paired draft model offloads to GPU and supersedes prompt-lookup", async () => {
+    const valueOf = (args: string[], flag: string): string | undefined => {
+      const i = args.indexOf(flag);
+      return i >= 0 ? args[i + 1] : undefined;
+    };
+    const dir = await mkdtemp(path.join(os.tmpdir(), "draft-args-"));
+    try {
+      const draft = path.join(dir, "qwen3-0.5b-draft.gguf");
+      await writeFile(draft, Buffer.from("not-a-real-gguf")); // existsSync is all the builder checks
+
+      // Target on GPU: the tiny drafter must ride the same accelerator (-ngld), and
+      // the draft model supersedes n-gram prompt-lookup (don't run both).
+      const onGpu = buildLlamaServerArgs({
+        modelPath: "/models/qwen3-32b.gguf",
+        port: 9090,
+        gpuLayers: 99,
+        draftModelPath: draft,
+        promptLookup: true,
+      });
+      expect(valueOf(onGpu, "-md")).toBe(draft);
+      expect(valueOf(onGpu, "--draft-max")).toBe("8");
+      expect(valueOf(onGpu, "-ngld")).toBe("99");
+      expect(onGpu).not.toContain("--lookup-cache-dynamic");
+
+      // Target on CPU: no draft GPU offload is emitted.
+      const onCpu = buildLlamaServerArgs({
+        modelPath: "/models/qwen3-32b.gguf",
+        port: 9090,
+        gpuLayers: 0,
+        draftModelPath: draft,
+      });
+      expect(onCpu).toContain("-md");
+      expect(onCpu).not.toContain("-ngld");
+
+      // Without a draft, prompt-lookup is still emitted (suppression is draft-only).
+      const lookupOnly = buildLlamaServerArgs({
+        modelPath: "/models/qwen3-32b.gguf",
+        port: 9090,
+        gpuLayers: 99,
+        promptLookup: true,
+      });
+      expect(lookupOnly).toContain("--lookup-cache-dynamic");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  th.test("gguf — draft auto-pairing is gated on a matching architecture family", async () => {
+    const archGguf = (arch: string): Buffer =>
+      buildGguf([
+        kvStr("general.architecture", arch),
+        kvU32(`${arch}.block_count`, 4),
+        kvU32(`${arch}.context_length`, 4096),
+      ]);
+    const dir = await mkdtemp(path.join(os.tmpdir(), "draft-pair-"));
+    try {
+      const target = path.join(dir, "qwen3-32b.gguf");
+      const qwenDraft = path.join(dir, "qwen3-0.5b-draft.gguf"); // dense sibling of a MoE target
+      const llamaDraft = path.join(dir, "tinyllama-draft.gguf"); // wrong family
+      await writeFile(target, archGguf("qwen3moe"));
+      await writeFile(qwenDraft, archGguf("qwen3"));
+      await writeFile(llamaDraft, archGguf("llama"));
+
+      // Same family (qwen3moe target ↔ qwen3 draft) pairs even across MoE/dense.
+      expect(await findCompanionDraftModel(target)).toBe(qwenDraft);
+
+      // A lone cross-family drafter is refused rather than crashing the launch.
+      await rm(qwenDraft, { force: true });
+      expect(await findCompanionDraftModel(target)).toBe(null);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 }
