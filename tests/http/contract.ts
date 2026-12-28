@@ -590,6 +590,82 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("Chat and Code sessions stay strictly isolated (immutable mode, filtered list/search, separate boot-state)", async () => {
+    const srv = await startTestServer();
+    try {
+      // 1. Create one chat session and one code session
+      const rChat = await fetch(`${srv.url}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: "alpha-chat-only-token",
+          sessionId: "chat_iso_1",
+          provider: "mock",
+          workspaceMode: "chat",
+        }),
+      });
+      expect(rChat.status).toBe(200);
+      await rChat.text();
+
+      const rCode = await fetch(`${srv.url}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: "beta-code-only-token",
+          sessionId: "code_iso_1",
+          provider: "mock",
+          workspaceMode: "code",
+        }),
+      });
+      expect(rCode.status).toBe(200);
+      await rCode.text();
+
+      // 2. Attempt to mutate chat_iso_1 into code — server MUST preserve immutable mode "chat"
+      const rMutate = await fetch(`${srv.url}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: "follow up still in chat",
+          sessionId: "chat_iso_1",
+          provider: "mock",
+          workspaceMode: "code",
+        }),
+      });
+      expect(rMutate.status).toBe(200);
+      await rMutate.text();
+
+      const chatDetail = await srv.call("GET", "/api/sessions/chat_iso_1");
+      expect(chatDetail.json?.mode).toBe("chat");
+      const codeDetail = await srv.call("GET", "/api/sessions/code_iso_1");
+      expect(codeDetail.json?.mode).toBe("code");
+
+      // 3. Mode-filtered session lists never cross-bleed
+      const chatList = await srv.call("GET", "/api/sessions?mode=chat");
+      const chatIds = ((chatList.json?.sessions as Array<{ sessionId: string }>) || []).map((s) => s.sessionId);
+      expect(chatIds.includes("chat_iso_1")).toBe(true);
+      expect(chatIds.includes("code_iso_1")).toBe(false);
+
+      const codeList = await srv.call("GET", "/api/sessions?mode=code");
+      const codeIds = ((codeList.json?.sessions as Array<{ sessionId: string }>) || []).map((s) => s.sessionId);
+      expect(codeIds.includes("code_iso_1")).toBe(true);
+      expect(codeIds.includes("chat_iso_1")).toBe(false);
+
+      // 4. Mode-filtered search never leaks messages from the opposite realm
+      const chatSearchForCode = await srv.call("GET", "/api/sessions/search?mode=chat&q=beta-code-only-token");
+      expect(((chatSearchForCode.json?.hits as unknown[]) || []).length).toBe(0);
+      const codeSearchForChat = await srv.call("GET", "/api/sessions/search?mode=code&q=alpha-chat-only-token");
+      expect(((codeSearchForChat.json?.hits as unknown[]) || []).length).toBe(0);
+
+      // 5. Boot-state tracks chatSessionId and codeSessionId separately
+      const boot = await srv.call("GET", "/api/boot-state");
+      expect(boot.status).toBe(200);
+      expect(boot.json?.chatSessionId).toBe("chat_iso_1");
+      expect(boot.json?.codeSessionId).toBe("code_iso_1");
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

@@ -132,6 +132,13 @@ export class SessionStore {
   async fork(sourceSessionId: string, newSessionId: string): Promise<Message[]> {
     const messages = await this.loadMessages(sourceSessionId);
     await this.saveMessages(newSessionId, messages);
+    const srcMeta = await this.getMeta(sourceSessionId);
+    if (srcMeta?.mode || srcMeta?.projectId) {
+      await this.updateMeta(newSessionId, {
+        ...(srcMeta.mode ? { mode: srcMeta.mode } : {}),
+        ...(srcMeta.projectId ? { projectId: srcMeta.projectId } : {}),
+      });
+    }
     return messages;
   }
 
@@ -156,6 +163,11 @@ export class SessionStore {
     } catch {
       return {};
     }
+  }
+
+  async getMeta(sessionId: string): Promise<SessionMetaRecord | undefined> {
+    const all = await this.readAllMeta();
+    return all[sessionId];
   }
 
   async updateMeta(

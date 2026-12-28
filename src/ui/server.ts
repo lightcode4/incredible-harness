@@ -8637,14 +8637,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sessionId = undefined;
         }
         const summaries = await sessionStore.list().catch(() => [] as SessionSummary[]);
+        const activeVisible = [...summaries]
+          .filter((s) => !s.archived && !s.dismissed)
+          .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+        const chatSessionId = activeVisible.find((s) => s.mode === "chat")?.sessionId ?? null;
+        const codeSessionId = activeVisible.find((s) => (s.mode ?? "code") === "code")?.sessionId ?? null;
         const known = Boolean(sessionId && summaries.some((s) => s.sessionId === sessionId));
         if (!known) {
-          const latest = [...summaries].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
-          sessionId = latest?.sessionId;
+          sessionId = activeVisible[0]?.sessionId;
         }
         sendJson(res, 200, {
           workspaceDir,
           sessionId: sessionId ?? null,
+          chatSessionId,
+          codeSessionId,
           recentWorkspaces: Array.from(recentWorkspaces),
         });
         return;
@@ -8685,7 +8691,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (req.method === "GET" && url.pathname === "/api/sessions") {
-        sendJson(res, 200, { sessions: await sessionStore.list() });
+        const modeFilter = url.searchParams.get("mode");
+        let sessions = await sessionStore.list();
+        if (modeFilter === "chat" || modeFilter === "code") {
+          sessions = sessions.filter((s) => (s.mode ?? "code") === modeFilter);
+        }
+        sendJson(res, 200, { sessions });
         return;
       }
 
@@ -8762,8 +8773,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "GET" && url.pathname === "/api/sessions/search") {
         const q = url.searchParams.get("q") ?? "";
         const all = url.searchParams.get("all") === "1";
+        const modeFilter = url.searchParams.get("mode");
+        const matchesMode = (h: SessionSearchHit): boolean =>
+          modeFilter !== "chat" && modeFilter !== "code" ? true : (h.mode ?? "code") === modeFilter;
         if (!all) {
-          sendJson(res, 200, { hits: await sessionStore.search(q) });
+          const rawHits = await sessionStore.search(q);
+          sendJson(res, 200, { hits: rawHits.filter(matchesMode) });
           return;
         }
         type TaggedHit = SessionSearchHit & { workspaceDir: string; folderName: string };
@@ -8780,6 +8795,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             continue;
           }
           for (const h of found) {
+            if (!matchesMode(h)) continue;
             hits.push({ ...h, workspaceDir: dir, folderName: path.basename(dir) });
           }
         }
@@ -9789,8 +9805,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             /* state bookkeeping must not block reading the session */
           }
         }
+        const meta = await sessionStore.getMeta(id);
         sendJson(res, 200, {
           sessionId: id,
+          mode: meta?.mode ?? "code",
+          title: meta?.title,
           messages,
           tasks,
           estimatedTokens: estimateTokens(messages),
@@ -10369,7 +10388,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         };
 
         const sessionId = body.sessionId || `thread_${randomUUID().slice(0, 6)}`;
-        const workspaceMode = body.workspaceMode === "chat" ? "chat" : "code";
+        const requestedMode = body.workspaceMode === "chat" ? "chat" : "code";
+        const existingMeta = await sessionStore.getMeta(sessionId);
+        // Claude-style realm isolation: once a session is created as "chat" or "code",
+        // its mode is immutable so a toggle can never silently migrate messages across realms.
+        const workspaceMode: "chat" | "code" =
+          existingMeta?.mode === "chat" || existingMeta?.mode === "code"
+            ? existingMeta.mode
+            : requestedMode;
         const mode =
           workspaceMode === "chat"
             ? "allow"
@@ -10377,7 +10403,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const isPlanMode = workspaceMode === "code" && mode === "plan";
 
         await sessionStore.updateMeta(sessionId, {
-          mode: workspaceMode,
+          ...(existingMeta?.mode ? {} : { mode: workspaceMode }),
           ...(body.projectId ? { projectId: body.projectId } : {}),
         });
         if (body.projectId) {

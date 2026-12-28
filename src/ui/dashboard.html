@@ -13164,11 +13164,19 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 const esc = s => String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 const jarg = v => esc(JSON.stringify(v));
 
-/* Multi-Tab Thread Manager (Browser-style curved tabs!) */
-function makeNewTab(id, title = "New thread", opts = {}) {
+/* Multi-Tab Thread Manager (Browser-style curved tabs, strictly isolated per Chat vs. Code realm) */
+function makeNewTab(id, title, opts = {}) {
+  const mode =
+    opts.mode === "chat"
+      ? "chat"
+      : opts.mode === "code"
+        ? "code"
+        : (typeof state !== "undefined" && state.workspaceMode === "chat" ? "chat" : "code");
+  const defaultTitle = mode === "chat" ? "New chat" : "New thread";
   return {
-    id: id || ("thread_" + Math.random().toString(36).slice(2, 8)),
-    title,
+    id: id || ((mode === "chat" ? "chat_" : "thread_") + Math.random().toString(36).slice(2, 8)),
+    title: title || defaultTitle,
+    mode,
     worktreeDir: opts.worktreeDir || "",
     worktreeBranch: opts.worktreeBranch || "",
     messages: [], // { role, content, toolName?, status?, diff?, isError?, checkpointId? }
@@ -13187,10 +13195,13 @@ function makeNewTab(id, title = "New thread", opts = {}) {
   };
 }
 
+const _initWMode = localStorage.getItem("harness-wmode") === "chat" ? "chat" : "code";
+const _initFirstTab = makeNewTab(null, _initWMode === "chat" ? "New chat" : "New thread", { mode: _initWMode });
 const state = {
-  tabs: [makeNewTab(null, "New thread")],
-  activeTabId: "",
-  workspaceMode: localStorage.getItem("harness-wmode") || "code",
+  tabs: [_initFirstTab],
+  activeTabId: _initFirstTab.id,
+  activeTabByMode: { chat: _initWMode === "chat" ? _initFirstTab.id : "", code: _initWMode === "code" ? _initFirstTab.id : "" },
+  workspaceMode: _initWMode,
   projects: [],
   activeProjectId: "",
   /* Projects whose full session list is expanded in the rail. */
@@ -13216,8 +13227,33 @@ const state = {
   openuiMode: localStorage.getItem("lc4-openui-mode") === "1",
   ggufPath: "",
 };
-state.activeTabId = state.tabs[0].id;
-const activeTab = () => state.tabs.find(t => t.id === state.activeTabId) || state.tabs[0];
+function tabsForMode(mode = state.workspaceMode) {
+  const m = mode === "chat" ? "chat" : "code";
+  return state.tabs.filter(t => (t.mode || "code") === m);
+}
+function ensureTabForMode(mode = state.workspaceMode) {
+  const m = mode === "chat" ? "chat" : "code";
+  const rememberedId = state.activeTabByMode[m];
+  const remembered = rememberedId ? state.tabs.find(t => t.id === rememberedId && (t.mode || "code") === m) : null;
+  if (remembered) return remembered;
+  const existing = state.tabs.find(t => (t.mode || "code") === m);
+  if (existing) {
+    state.activeTabByMode[m] = existing.id;
+    return existing;
+  }
+  const fresh = makeNewTab(null, m === "chat" ? "New chat" : "New thread", { mode: m });
+  state.tabs.push(fresh);
+  state.activeTabByMode[m] = fresh.id;
+  return fresh;
+}
+const activeTab = () => {
+  const m = state.workspaceMode === "chat" ? "chat" : "code";
+  const direct = state.tabs.find(t => t.id === state.activeTabId && (t.mode || "code") === m);
+  if (direct) return direct;
+  const fallback = ensureTabForMode(m);
+  state.activeTabId = fallback.id;
+  return fallback;
+};
 /** The follow-up queue of one tab. Queued prompts must never cross sessions. */
 function tabQueue(tab = activeTab()) {
   if (!tab) return [];
@@ -13314,10 +13350,23 @@ function notifyAttention(sessionId, title, body, forceOs = false) {
   }
 }
 
-/* Chat / Code Mode Switch (Claude App Style) */
+/* Chat / Code Mode Switch (Claude App Style — strictly isolated session realms) */
 function applyWorkspaceMode(mode) {
-  state.workspaceMode = mode === "chat" ? "chat" : "code";
+  const prevMode = state.workspaceMode === "chat" ? "chat" : "code";
+  const nextMode = mode === "chat" ? "chat" : "code";
+  if (prevMode !== nextMode) {
+    const prevTab = state.tabs.find(t => t.id === state.activeTabId && (t.mode || "code") === prevMode);
+    if (prevTab) {
+      captureComposer(prevTab);
+      state.activeTabByMode[prevMode] = prevTab.id;
+    }
+  }
+  state.workspaceMode = nextMode;
   localStorage.setItem("harness-wmode", state.workspaceMode);
+  const nextTab = ensureTabForMode(nextMode);
+  state.activeTabId = nextTab.id;
+  state.activeTabByMode[nextMode] = nextTab.id;
+
   document.querySelectorAll("#workspaceModeSwitch button").forEach(b =>
     b.classList.toggle("active", b.dataset.wmode === state.workspaceMode),
   );
@@ -13332,7 +13381,10 @@ function applyWorkspaceMode(mode) {
   if (typeof window.syncLayoutSettingsCards === "function") {
     window.syncLayoutSettingsCards(isChat ? "knowledge" : "engineering");
   }
+  renderTabs();
   renderActiveThread();
+  restoreComposer(nextTab);
+  renderQueueBar();
   loadSavedHistory();
   if (typeof updateChatOnlyGuardrail === "function") updateChatOnlyGuardrail();
 }
@@ -13438,12 +13490,13 @@ document.getElementById("resetLogoBtn").onclick = async () => {
 let dragTabId = null;
 function renderTabs() {
   const strip = document.getElementById("tabsStrip");
-  strip.innerHTML = state.tabs.map(t =>
+  const modeTabs = tabsForMode(state.workspaceMode);
+  strip.innerHTML = modeTabs.map(t =>
     '<div class="thread-tab ' + (t.id === state.activeTabId ? "active" : "") + '" draggable="true" data-tid="' + esc(t.id) + '" onclick="selectTab(' + jarg(t.id) + ')">' +
       '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' +
       '<span class="tab-title">' + esc(t.title) + '</span>' +
       (t.worktreeBranch ? '<span class="tag green" style="font-size:9.5px;padding:0 5px;margin-left:3px;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="Parallel worktree: ' + esc(t.worktreeDir || t.worktreeBranch) + '">⎇ ' + esc(t.worktreeBranch) + '</span>' : '') +
-      (state.tabs.length > 1 ? '<button class="tab-close" onclick="event.stopPropagation();closeTab(' + jarg(t.id) + ')">×</button>' : '') +
+      (modeTabs.length > 1 ? '<button class="tab-close" onclick="event.stopPropagation();closeTab(' + jarg(t.id) + ')">×</button>' : '') +
     '</div>'
   ).join("");
   strip.querySelectorAll(".thread-tab").forEach(el => {
@@ -13466,9 +13519,19 @@ function renderTabs() {
 }
 
 window.selectTab = id => {
+  const target = state.tabs.find(t => t.id === id);
+  if (!target) return;
+  const targetMode = target.mode === "chat" ? "chat" : "code";
+  if (targetMode !== state.workspaceMode) {
+    state.activeTabByMode[targetMode] = id;
+    applyWorkspaceMode(targetMode);
+    switchView("chat");
+    return;
+  }
   if (id === state.activeTabId) { switchView("chat"); return; }
   captureComposer(activeTab());
   state.activeTabId = id;
+  state.activeTabByMode[targetMode] = id;
   switchView("chat");
   renderTabs();
   renderActiveThread();
@@ -13477,31 +13540,42 @@ window.selectTab = id => {
 };
 
 window.closeTab = id => {
-  if (state.tabs.length <= 1) return;
   const idx = state.tabs.findIndex(t => t.id === id);
   if (idx < 0) return;
   const closing = state.tabs[idx];
+  const m = closing.mode === "chat" ? "chat" : "code";
+  const siblings = tabsForMode(m);
+  if (siblings.length <= 1) return;
   // A closed tab takes its run with it: otherwise the server keeps streaming
   // into a thread nobody can see and still bills tokens.
   if (closing.streaming) stopActiveStream(closing, { notifyServer: true });
   const wasActive = state.activeTabId === id;
+  const sibIdx = siblings.findIndex(t => t.id === id);
   state.tabs.splice(idx, 1);
+  const remainingSibs = tabsForMode(m);
   if (wasActive) {
-    state.activeTabId = state.tabs[Math.max(0, idx - 1)].id;
+    const nextTab = remainingSibs[Math.max(0, sibIdx - 1)] || ensureTabForMode(m);
+    state.activeTabId = nextTab.id;
+    state.activeTabByMode[m] = nextTab.id;
     renderTabs();
     renderActiveThread();
-    restoreComposer(activeTab());
+    restoreComposer(nextTab);
     renderQueueBar();
   } else {
+    if (state.activeTabByMode[m] === id) {
+      state.activeTabByMode[m] = remainingSibs[0]?.id || "";
+    }
     renderTabs();
   }
 };
 
 function openNewThreadTab() {
   captureComposer(activeTab());
-  const t = makeNewTab(null, "New thread");
+  const m = state.workspaceMode === "chat" ? "chat" : "code";
+  const t = makeNewTab(null, m === "chat" ? "New chat" : "New thread", { mode: m });
   state.tabs.push(t);
   state.activeTabId = t.id;
+  state.activeTabByMode[m] = t.id;
   switchView("chat");
   renderTabs();
   renderActiveThread();
@@ -13510,15 +13584,18 @@ function openNewThreadTab() {
   document.getElementById("promptInput").focus();
 }
 window.openWorktreeAgentTab = (wtPath, branch) => {
+  if (state.workspaceMode !== "code") applyWorkspaceMode("code");
   captureComposer(activeTab());
-  const existing = state.tabs.find(t => t.worktreeDir && t.worktreeDir === wtPath);
+  const existing = state.tabs.find(t => (t.mode || "code") === "code" && t.worktreeDir && t.worktreeDir === wtPath);
   if (existing) {
     state.activeTabId = existing.id;
+    state.activeTabByMode.code = existing.id;
   } else {
     const label = branch ? ("Worktree: " + branch) : (wtPath.split("/").pop() || "Worktree");
-    const t = makeNewTab(null, label, { worktreeDir: wtPath, worktreeBranch: branch || wtPath.split("/").pop() || "wt" });
+    const t = makeNewTab(null, label, { mode: "code", worktreeDir: wtPath, worktreeBranch: branch || wtPath.split("/").pop() || "wt" });
     state.tabs.push(t);
     state.activeTabId = t.id;
+    state.activeTabByMode.code = t.id;
   }
   switchView("chat");
   renderTabs();
@@ -14680,12 +14757,11 @@ document.getElementById("sessionBulkDeleteBtn")?.addEventListener("click", async
     const removed = new Set(ids);
     for (const id of ids) delete state.sessionStates[id];
     state.tabs = state.tabs.filter(t => !removed.has(t.id));
-    if (state.tabs.length === 0) {
-      const fresh = makeNewTab();
-      state.tabs.push(fresh);
-      state.activeTabId = fresh.id;
-    } else if (removed.has(state.activeTabId)) {
-      state.activeTabId = state.tabs[0].id;
+    if (removed.has(state.activeTabByMode.chat)) state.activeTabByMode.chat = "";
+    if (removed.has(state.activeTabByMode.code)) state.activeTabByMode.code = "";
+    const curModeTab = ensureTabForMode(state.workspaceMode);
+    if (removed.has(state.activeTabId) || !state.tabs.some(t => t.id === state.activeTabId)) {
+      state.activeTabId = curModeTab.id;
     }
     selectedSessionIds.clear();
     sessionDirMap.clear();
@@ -14813,7 +14889,7 @@ async function loadSavedHistory() {
   const q = (document.getElementById("sessionSearchInput")?.value || "").trim();
   const list = document.getElementById("savedChatsList");
   if (q) {
-    const d = await fetch("/api/sessions/search?all=1&q=" + encodeURIComponent(q)).then(r => r.json());
+    const d = await fetch("/api/sessions/search?all=1&mode=" + encodeURIComponent(state.workspaceMode) + "&q=" + encodeURIComponent(q)).then(r => r.json());
     const hits = d.hits || [];
     list.innerHTML = hits.map(h => {
       const openCall = h.workspaceDir
@@ -15046,13 +15122,12 @@ window.deleteSession = async (id, title) => {
   delete state.sessionStates[id];
   const openIdx = state.tabs.findIndex(t => t.id === id);
   if (openIdx >= 0) {
+    const delMode = state.tabs[openIdx].mode === "chat" ? "chat" : "code";
     state.tabs.splice(openIdx, 1);
-    if (state.tabs.length === 0) {
-      const fresh = makeNewTab();
-      state.tabs.push(fresh);
-      state.activeTabId = fresh.id;
-    } else if (state.activeTabId === id) {
-      state.activeTabId = state.tabs[Math.max(0, openIdx - 1)].id;
+    if (state.activeTabByMode[delMode] === id) state.activeTabByMode[delMode] = "";
+    if (state.activeTabId === id) {
+      const next = ensureTabForMode(state.workspaceMode);
+      state.activeTabId = next.id;
     }
     renderTabs();
     renderActiveThread();
@@ -15127,8 +15202,12 @@ window.openSavedInTab = async id => {
   if (existing) { window.selectTab(id); return; }
   captureComposer(activeTab());
   const d = await fetch("/api/sessions/" + encodeURIComponent(id)).then(r => r.json());
-  const firstUser = (d.messages || []).find(m => m.role === "user")?.content || id;
-  const tab = makeNewTab(id, firstUser.slice(0, 26));
+  const sessMode = d.mode === "chat" ? "chat" : "code";
+  if (sessMode !== state.workspaceMode) {
+    applyWorkspaceMode(sessMode);
+  }
+  const firstUser = d.title || (d.messages || []).find(m => m.role === "user")?.content || id;
+  const tab = makeNewTab(id, String(firstUser).slice(0, 26), { mode: sessMode });
   tab.messages = (d.messages || []).map(m => ({
     role: m.role,
     content: m.content || "",
@@ -15139,15 +15218,16 @@ window.openSavedInTab = async id => {
   }));
   tab.tasks = Array.isArray(d.tasks) ? d.tasks : [];
   tab.inputTokens = d.estimatedTokens || 0;
-  // Replace empty initial tab if untouched, else open as a new tab!
+  // Replace empty initial tab of the same mode if untouched, else open as a new tab!
   const cur = activeTab();
-  if (cur.messages.length === 0 && cur.title === "New thread") {
+  if (cur && (cur.mode || "code") === sessMode && cur.messages.length === 0 && (cur.title === "New thread" || cur.title === "New chat")) {
     const idx = state.tabs.indexOf(cur);
     state.tabs[idx] = tab;
   } else {
     state.tabs.push(tab);
   }
   state.activeTabId = tab.id;
+  state.activeTabByMode[sessMode] = tab.id;
   switchView("chat");
   renderTabs();
   renderActiveThread();
@@ -19616,7 +19696,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         sessionId: tab.id,
         workspaceDir: tab.worktreeDir || undefined,
         projectId: state.activeProjectId || undefined,
-        workspaceMode: state.workspaceMode,
+        workspaceMode: tab.mode || state.workspaceMode,
         effort,
         responseStyle,
         provider: isGguf ? "gguf" : prov,
@@ -34434,7 +34514,9 @@ if (BOOT_SESSION_ID) {
   fetch("/api/boot-state")
     .then((r) => r.json())
     .then((b) => {
-      if (b && b.sessionId) window.openSavedInTab(b.sessionId).catch(() => {});
+      if (!b) return;
+      const modeSid = state.workspaceMode === "chat" ? b.chatSessionId : b.codeSessionId;
+      if (modeSid) window.openSavedInTab(modeSid).catch(() => {});
     })
     .catch(() => {});
 }
