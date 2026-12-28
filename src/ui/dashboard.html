@@ -3794,6 +3794,29 @@
   .edit-review-file-tab.is-reverted { opacity: .65; text-decoration: line-through; }
   .edit-review-body { overflow: auto; padding: 8px 10px; max-height: 255px; }
 
+  /* Non-intrusive Topbar Auto-Update Pill & Release Notes Popover */
+  .tb-update-wrap { position: relative; display: none; align-items: center; }
+  .tb-update-wrap.visible { display: inline-flex; }
+  .tb-update-pill {
+    display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px;
+    border-radius: 999px; border: 1px solid color-mix(in srgb, var(--green) 42%, var(--border));
+    background: color-mix(in srgb, var(--green) 11%, var(--surface)); color: var(--green);
+    font-family: var(--mono); font-size: 11px; font-weight: 600; cursor: pointer;
+  }
+  .tb-update-pill:hover { background: color-mix(in srgb, var(--green) 18%, var(--surface)); }
+  .tb-update-pop {
+    display: none; position: absolute; top: calc(100% + 8px); right: 0; width: 320px;
+    padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border-strong);
+    background: var(--surface); box-shadow: 0 14px 36px rgba(0, 0, 0, .28); z-index: 60;
+    flex-direction: column; gap: 8px;
+  }
+  .tb-update-pop.open { display: flex; }
+  .tb-update-notes {
+    max-height: 150px; overflow: auto; font-size: 11.5px; line-height: 1.5; color: var(--text-2);
+    padding: 7px 9px; border-radius: 8px; background: var(--bg-elev); border: 1px solid var(--border);
+    white-space: pre-wrap;
+  }
+
   /* Antigravity-Style Allow Card & Split Options Menu */
   .approval-card {
     border: 1px solid var(--amber-border);
@@ -8246,6 +8269,24 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <svg class="ic ic-sm" viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
             <span id="tabWorktreeBtnLabel">Worktree</span>
           </button>
+          <div class="tb-update-wrap" id="topbarUpdateWrap">
+            <button type="button" class="tb-update-pill" id="topbarUpdatePillBtn" title="Update available — view release notes &amp; install" onclick="toggleTopbarUpdatePopover()">
+              <span>&uarr;</span>
+              <span id="topbarUpdateVer">Update</span>
+            </button>
+            <div class="tb-update-pop" id="topbarUpdatePop" role="dialog" aria-label="LightCode4 Update Available">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                <strong style="font-size:12.5px" id="tbUpTitle">Update Available</strong>
+                <button type="button" class="ic-btn" style="width:22px;height:22px" onclick="toggleTopbarUpdatePopover(false)">&times;</button>
+              </div>
+              <div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)" id="tbUpMeta"></div>
+              <div class="tb-update-notes" id="tbUpNotes">A newer LightCode⁴ release is ready to install.</div>
+              <div style="display:flex;align-items:center;gap:6px;margin-top:2px">
+                <button type="button" class="btn primary" id="tbUpInstallBtn" style="flex:1;height:28px;font-size:11.5px" onclick="installFromTopbarUpdate()">Install Update</button>
+                <a class="btn" id="tbUpReleaseLink" href="https://github.com/lightcode4/incredible-harness/releases" target="_blank" rel="noopener" style="height:28px;padding:0 10px;font-size:11.5px;display:inline-flex;align-items:center;text-decoration:none">Notes &nearr;</a>
+              </div>
+            </div>
+          </div>
           <div class="presence-stack" id="topbarPresence" title="Online teammates — click to open Team & People" onclick="switchView('team')"></div>
           <button type="button" class="tb-ghost" id="chatHandoffCodeBtn" style="display:none" title="Fork this Chat into a new Code session in your active workspace (keeps original Chat untouched)" onclick="handoffChatToCode()">
             <svg class="ic ic-sm" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
@@ -25549,7 +25590,7 @@ function fmtAgoShort(ts) {
 
 function isLocalProviderSelection(prov) {
   const p = String(prov || "").toLowerCase();
-  return p === "ollama" || p === "lmstudio" || p === "llamacpp" || p === "mlx" || p === "vllm" || p === "gguf";
+  return p === "strata" || p === "ollama" || p === "lmstudio" || p === "llamacpp" || p === "mlx" || p === "vllm" || p === "gguf";
 }
 
 function findActiveLocalModel() {
@@ -28832,6 +28873,15 @@ document.getElementById("wsBg").onclick = e => { if (e.target.id === "wsBg") e.t
 
 const palCmds = [
   { l: "New Thread Tab", k: "⌘T", run: openNewThreadTab },
+  { l: "Switch Realm: Chat / Code", k: "C", run: () => applyWorkspaceMode(state.workspaceMode === "chat" ? "code" : "chat") },
+  { l: "Continue Active Chat in Code", k: "→", run: () => window.handoffChatToCode && window.handoffChatToCode() },
+  { l: "Isolate Tab in Git Worktree", k: "⎇", run: () => { switchView("chat"); if (state.workspaceMode === "chat") applyWorkspaceMode("code"); window.isolateActiveTabWorktree && window.isolateActiveTabWorktree(); } },
+  { l: "Review Worktree Diff vs Main", k: "D", run: () => { switchView("chat"); window.toggleWorktreeReviewDiff && window.toggleWorktreeReviewDiff(true); } },
+  { l: "Merge Active Worktree to Main", k: "M", run: () => { switchView("chat"); window.mergeActiveWorktree && window.mergeActiveWorktree(); } },
+  { l: "Review All Edited Files (Multi-File Diff Dock)", k: "R", run: () => { switchView("chat"); if (state.workspaceMode === "chat") applyWorkspaceMode("code"); window.toggleEditReviewDrawer && window.toggleEditReviewDrawer(true); } },
+  { l: "Use Pre-Bundled Strata MoE Engine", k: "S", run: () => { switchView("models"); window.usePreBundledStrata && window.usePreBundledStrata(); } },
+  { l: "Open Strata Live Logs & Download Console", k: "L", run: () => { switchView("models"); window.toggleStrataLogDrawer && window.toggleStrataLogDrawer(true); } },
+  { l: "Toggle Voice Mode (Hold ⌥Space PTT & Auto-Read)", k: "⌥␣", run: () => window.toggleVoiceMode && window.toggleVoiceMode() },
   { l: "Open Activity Panel (Steps & Checks)", k: "⌘⇧A", run: () => { switchView("chat"); openDrawer("activity"); } },
   { l: "Open Real xterm.js Terminal", k: "⌘J", run: () => { switchView("chat"); openDrawer("terminal"); } },
   { l: "Open Playwright Browser & Preview", k: "V", run: () => { switchView("chat"); openDrawer("preview"); } },
@@ -28899,7 +28949,7 @@ document.getElementById("palBg").onclick = e => { if (e.target.id === "palBg") e
 window.addEventListener("keydown", e => {
   const tag = (e.target?.tagName || "").toUpperCase();
   const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable;
-  if (e.altKey && e.code === "Space") { e.preventDefault(); openQuickChat(); }
+  if (e.altKey && e.shiftKey && e.code === "Space") { e.preventDefault(); openQuickChat(); }
   else if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); window.openAppSettings && window.openAppSettings(); }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); }
   else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "t") { e.preventDefault(); openNewThreadTab(); }
@@ -33542,8 +33592,59 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
     return "Last checked: " + pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear() + ", " + pad(d.getHours()) + ":" + pad(d.getMinutes());
   }
 
+  function syncTopbarUpdatePill(info) {
+    const wrap = document.getElementById("topbarUpdateWrap");
+    if (!wrap) return;
+    const show = Boolean(info && info.ok && info.available && info.latest);
+    wrap.classList.toggle("visible", show);
+    if (!show) {
+      document.getElementById("topbarUpdatePop")?.classList.remove("open");
+      return;
+    }
+    const shortVer = String(info.latest).replace(/^v/, "");
+    const verEl = document.getElementById("topbarUpdateVer");
+    const titleEl = document.getElementById("tbUpTitle");
+    const metaEl = document.getElementById("tbUpMeta");
+    const notesEl = document.getElementById("tbUpNotes");
+    const instBtn = document.getElementById("tbUpInstallBtn");
+    const linkEl = document.getElementById("tbUpReleaseLink");
+    if (verEl) verEl.textContent = "v" + shortVer;
+    if (titleEl) titleEl.textContent = "LightCode⁴ v" + shortVer + " ready";
+    if (metaEl) {
+      const assetBit = info.asset ? (" · " + info.asset.name + " (" + Math.max(1, Math.round(info.asset.size / 1024 / 1024)) + " MB)") : "";
+      metaEl.textContent = "Current: " + (info.current || "local") + " → v" + shortVer + assetBit;
+    }
+    if (notesEl) {
+      const rawNotes = String(info.notes || info.body || info.summary || "").trim();
+      notesEl.textContent = rawNotes ? rawNotes.slice(0, 900) : "New release available on GitHub with pre-bundled Strata, stability fixes, and platform updates.";
+    }
+    if (instBtn) {
+      instBtn.style.display = info.asset ? "" : "none";
+    }
+    if (linkEl && info.releaseUrl) linkEl.href = info.releaseUrl;
+  }
+  window.syncTopbarUpdatePill = syncTopbarUpdatePill;
+  window.toggleTopbarUpdatePopover = (force) => {
+    const pop = document.getElementById("topbarUpdatePop");
+    if (!pop) return;
+    const open = typeof force === "boolean" ? force : !pop.classList.contains("open");
+    pop.classList.toggle("open", open);
+  };
+  window.installFromTopbarUpdate = async () => {
+    window.toggleTopbarUpdatePopover(false);
+    await installUpdateNow();
+    window.openAppSettings && window.openAppSettings("about");
+  };
+  document.addEventListener("click", (ev) => {
+    const wrap = document.getElementById("topbarUpdateWrap");
+    if (wrap && !wrap.contains(ev.target)) {
+      document.getElementById("topbarUpdatePop")?.classList.remove("open");
+    }
+  });
+
   function renderUpdate(info) {
     updateState = info || null;
+    syncTopbarUpdatePill(info);
     const el = updateEls();
     if (!info) return;
     if (el.versionText && info.current) el.versionText.textContent = "Version " + info.current;
