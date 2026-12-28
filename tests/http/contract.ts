@@ -1034,6 +1034,28 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
     const hy4Args = buildStrataLaunchArgs({ family: "hy4-flash", model: "q2_0", port: 18500, enginePath: "/tmp/metal/strata" });
     expect(hy4Args.includes("--engine-path")).toBe(true);
   });
+
+  test("POST /api/models/benchmarks/run records TTFT + tok/s and populates GET /api/models/benchmarks leaderboard", async () => {
+    const srv = await startTestServer();
+    try {
+      const run = await srv.call("POST", "/api/models/benchmarks/run", {
+        provider: "mock",
+        model: "mock-bench-1",
+      });
+      expect(run.status).toBe(200);
+      expect(run.json?.ok).toBe(true);
+      expect(Number(run.json?.benchmark?.tokensPerSec) > 0).toBe(true);
+      expect(Number(run.json?.benchmark?.ttftMs) >= 1).toBe(true);
+
+      const list = await srv.call("GET", "/api/models/benchmarks");
+      expect(list.status).toBe(200);
+      expect(list.json?.ok).toBe(true);
+      const rows = (list.json?.benchmarks as Array<{ provider: string; model: string; tokensPerSec: number }>) || [];
+      expect(rows.some((r) => r.provider === "mock" && r.tokensPerSec > 0)).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

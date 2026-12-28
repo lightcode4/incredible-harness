@@ -1250,7 +1250,15 @@
     ];
 
     function detectOS() { var ua = navigator.userAgent.toLowerCase(); if (ua.indexOf("mac") > -1) return "darwin"; if (ua.indexOf("win") > -1) return "win32"; if (ua.indexOf("linux") > -1 && ua.indexOf("android") === -1) return "linux"; return "unknown"; }
-    function detectArch() { return /arm64|aarch64/.test(navigator.userAgent.toLowerCase()) ? "arm64" : "x64"; }
+    function detectArch() {
+      var ua = navigator.userAgent.toLowerCase();
+      if (/arm64|aarch64/.test(ua)) return "arm64";
+      var uad = navigator.userAgentData;
+      if (uad && typeof uad.architecture === "string" && /arm/i.test(uad.architecture)) return "arm64";
+      // Modern macOS browsers freeze UA to "Intel Mac OS X"; prefer arm64 on macOS (pick() falls back to x64/universal if absent).
+      if (ua.indexOf("mac") > -1) return "arm64";
+      return "x64";
+    }
     function fmtMB(b) { return b ? Math.round(b / 1048576) + " MB" : ""; }
     function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
     function meta(name) { var p = pick.platformOf(name); if (p === "unknown") return null; var c = pick.copyFor(name); if (!c) return null; return { osKey: OSKEY[p], label: c.label, ext: c.ext, arch: pick.archOf(name) }; }

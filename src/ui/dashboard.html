@@ -3793,6 +3793,18 @@
   .edit-review-file-tab.is-kept { opacity: .65; }
   .edit-review-file-tab.is-reverted { opacity: .65; text-decoration: line-through; }
   .edit-review-body { overflow: auto; padding: 8px 10px; max-height: 255px; }
+  /* Side-by-Side Split Diff Table inside Review All Edited Files Dock */
+  .lc-split-diff-tbl { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 10.5px; line-height: 1.45; table-layout: fixed; }
+  .lc-split-diff-tbl td { padding: 1px 6px; vertical-align: top; white-space: pre-wrap; word-break: break-word; border-right: 1px solid var(--border); }
+  .lc-split-diff-tbl td:last-child { border-right: none; }
+  .lc-split-diff-tbl td.sp-del { background: color-mix(in srgb, var(--red) 11%, transparent); color: var(--red); }
+  .lc-split-diff-tbl td.sp-add { background: color-mix(in srgb, var(--green) 11%, transparent); color: var(--green); }
+  .lc-split-diff-tbl td.sp-ctx { color: var(--text-2); }
+  .lc-split-diff-tbl td.sp-empty { background: color-mix(in srgb, var(--bg-elev) 60%, transparent); }
+  .lc-bench-tbl { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11px; margin-top: 8px; }
+  .lc-bench-tbl th { text-align: left; font-size: 10px; color: var(--text-3); font-weight: 500; padding: 5px 6px; border-bottom: 1px solid var(--border); }
+  .lc-bench-tbl td { padding: 6px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); color: var(--text-2); }
+  .lc-bench-bar { display: inline-block; height: 5px; border-radius: 99px; background: var(--green); vertical-align: middle; margin-left: 6px; }
 
   /* Non-intrusive Topbar Auto-Update Pill & Release Notes Popover */
   .tb-update-wrap { position: relative; display: none; align-items: center; }
@@ -8950,6 +8962,9 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <div class="edit-review-nav">
                     <div class="edit-review-tabs" id="editReviewTabs"></div>
                     <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">
+                      <button type="button" class="btn active" id="editReviewModeUnified" style="height:22px;padding:0 7px;font-size:10px" onclick="setEditReviewDiffMode('unified')">Unified</button>
+                      <button type="button" class="btn" id="editReviewModeSplit" style="height:22px;padding:0 7px;font-size:10px" onclick="setEditReviewDiffMode('split')">Split</button>
+                      <button type="button" class="btn" id="editReviewOpenFileBtn" style="height:22px;padding:0 7px;font-size:10px" onclick="openActiveReviewFileInEditor()" title="Open this file in the Files editor drawer">Open in Editor</button>
                       <button type="button" class="btn" style="height:22px;padding:0 6px;font-size:10.5px" onclick="stepEditReviewFile(-1)" title="Previous edited file">&larr;</button>
                       <span id="editReviewPos" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">1/1</span>
                       <button type="button" class="btn" style="height:22px;padding:0 6px;font-size:10.5px" onclick="stepEditReviewFile(1)" title="Next edited file">&rarr;</button>
@@ -9733,6 +9748,37 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <div id="strataProgFill" style="height:100%;width:0%;background:var(--green);transition:width .22s ease"></div>
                 </div>
                 <pre id="strataLogPre" style="margin:0;max-height:150px;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);font-family:var(--mono);font-size:10.5px;line-height:1.45;color:var(--text-2);white-space:pre-wrap">No Strata logs yet. Click Use Pre-Bundled Strata or Start Only to stream live progress.</pre>
+              </div>
+            </div>
+
+            <!-- Local Runtime Benchmark & Speed Leaderboard Card -->
+            <div class="lm-routing-card" id="localBenchCard" style="margin-bottom:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                <div>
+                  <div style="font-size:12.5px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <span>Local Runtime Benchmark &amp; Leaderboard</span>
+                    <span id="localBenchSummaryTag" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">ready</span>
+                  </div>
+                  <div style="font-size:11px;color:var(--text-3);margin-top:2px">Compare decode speed (<code>tok/s</code>), time-to-first-token (<code>TTFT</code>), and latency across Strata, <code>llama.cpp</code>, Ollama, LM Studio, and cloud models.</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <select class="inp" id="benchSortSel" style="width:auto;padding:4px 8px;font-size:11px" onchange="renderLocalBenchTable()">
+                    <option value="speed">Sort: tok/s</option>
+                    <option value="ttft">Sort: Fastest TTFT</option>
+                    <option value="recent">Sort: Most Recent</option>
+                  </select>
+                  <button type="button" class="btn primary" id="runLocalBenchBtn" style="padding:5px 11px;font-size:11.5px" onclick="runActiveModelBenchmark()">Run Benchmark</button>
+                </div>
+              </div>
+              <div style="overflow-x:auto">
+                <table class="lc-bench-tbl">
+                  <thead>
+                    <tr><th>#</th><th>Runtime</th><th>Model</th><th>Decode</th><th>TTFT</th><th>Latency</th><th>Status</th></tr>
+                  </thead>
+                  <tbody id="localBenchTableBody">
+                    <tr><td colspan="7" style="color:var(--text-3);padding:8px 4px">Click Run Benchmark to measure your active model or send a local prompt to populate the leaderboard.</td></tr>
+                  </tbody>
+                </table>
               </div>
             </div>
 
@@ -13761,12 +13807,97 @@ function renderEditReviewDock() {
     }).join("");
   }
 
+let editReviewDiffMode = localStorage.getItem("lightcode4-diff-mode") === "split" ? "split" : "unified";
+
+function renderSplitHunkTable(lines) {
+  const rows = [];
+  let i = 0;
+  while (i < lines.length) {
+    const ln = lines[i];
+    if (ln.startsWith("-")) {
+      const dels = [];
+      const adds = [];
+      while (i < lines.length && lines[i].startsWith("-")) dels.push(lines[i++].slice(1));
+      while (i < lines.length && lines[i].startsWith("+")) adds.push(lines[i++].slice(1));
+      const n = Math.max(dels.length, adds.length);
+      for (let k = 0; k < n; k++) {
+        const lTxt = dels[k];
+        const rTxt = adds[k];
+        rows.push(
+          '<tr>' +
+            '<td class="' + (lTxt !== undefined ? 'sp-del' : 'sp-empty') + '">' + (lTxt !== undefined ? ('- ' + esc(lTxt)) : '') + '</td>' +
+            '<td class="' + (rTxt !== undefined ? 'sp-add' : 'sp-empty') + '">' + (rTxt !== undefined ? ('+ ' + esc(rTxt)) : '') + '</td>' +
+          '</tr>'
+        );
+      }
+    } else if (ln.startsWith("+")) {
+      rows.push('<tr><td class="sp-empty"></td><td class="sp-add">+ ' + esc(ln.slice(1)) + '</td></tr>');
+      i++;
+    } else {
+      const txt = esc(ln.startsWith(" ") ? ln.slice(1) : ln);
+      rows.push('<tr><td class="sp-ctx">  ' + txt + '</td><td class="sp-ctx">  ' + txt + '</td></tr>');
+      i++;
+    }
+  }
+  return '<table class="lc-split-diff-tbl"><tbody>' + rows.join("") + '</tbody></table>';
+}
+
+function renderSplitDiffHtml(diff, filePath) {
+  const hunks = parseUiDiffHunks(diff);
+  if (!filePath || hunks.length === 0) return formatDiffHtml(diff);
+  const storeId = "diff_" + (++_diffActionSeq);
+  window._diffActionStore.set(storeId, { path: String(filePath), diff: String(diff) });
+  const toolbar =
+    '<div class="lc-diff-toolbar" data-diff-id="' + esc(storeId) + '">' +
+      '<span class="lc-diff-path">' + esc(filePath) + ' <span style="color:var(--text-3);font-weight:400">&middot; ' + hunks.length + ' hunk' + (hunks.length === 1 ? '' : 's') + ' (Split)</span></span>' +
+      '<span class="lc-hunk-actions">' +
+        '<button type="button" class="lc-hunk-btn keep" onclick="runDiffHunkAction(\'' + storeId + '\',-1,\'accept_all\',this)">Keep All</button>' +
+        '<button type="button" class="lc-hunk-btn revert" onclick="runDiffHunkAction(\'' + storeId + '\',-1,\'revert_file\',this)">Revert File</button>' +
+      '</span>' +
+    '</div>';
+  const cards = hunks.map(h =>
+    '<div class="lc-hunk-card" data-diff-id="' + esc(storeId) + '" data-hunk-idx="' + h.index + '">' +
+      '<div class="lc-hunk-head">' +
+        '<span>' + esc(h.header) + '</span>' +
+        '<span class="lc-hunk-actions">' +
+          '<button type="button" class="lc-hunk-btn keep" onclick="runDiffHunkAction(\'' + storeId + '\',' + h.index + ',\'accept_hunk\',this)">Keep</button>' +
+          '<button type="button" class="lc-hunk-btn revert" onclick="runDiffHunkAction(\'' + storeId + '\',' + h.index + ',\'revert_hunk\',this)">Revert</button>' +
+        '</span>' +
+      '</div>' +
+      renderSplitHunkTable(h.lines) +
+    '</div>'
+  ).join("");
+  return '<div class="lc-diff-interactive is-split" data-diff-root="' + esc(storeId) + '">' + toolbar + cards + '</div>';
+}
+
+window.setEditReviewDiffMode = (mode) => {
+  editReviewDiffMode = mode === "split" ? "split" : "unified";
+  try { localStorage.setItem("lightcode4-diff-mode", editReviewDiffMode); } catch {}
+  document.getElementById("editReviewModeUnified")?.classList.toggle("active", editReviewDiffMode === "unified");
+  document.getElementById("editReviewModeSplit")?.classList.toggle("active", editReviewDiffMode === "split");
+  renderEditReviewDock();
+};
+
+window.openActiveReviewFileInEditor = async () => {
+  const tab = activeTab();
+  const files = (tab && Array.isArray(tab.editedFiles)) ? tab.editedFiles.filter(f => f.status !== "dismissed") : [];
+  const idx = Math.max(0, Math.min(files.length - 1, Number(tab?._editReviewIdx) || 0));
+  const cur = files[idx];
+  if (!cur || !cur.path) return;
+  if (typeof openDrawer === "function") openDrawer("files");
+  if (typeof loadFileIntoEditor === "function") await loadFileIntoEditor(cur.path);
+};
+
   const drawer = document.getElementById("editReviewDrawer");
   const bodyEl = document.getElementById("editReviewBody");
   if (drawer && drawer.classList.contains("open") && bodyEl) {
     const cur = files[idx];
-    bodyEl.innerHTML = cur ? renderInteractiveDiffHtml(cur.diff, cur.path) : "";
+    bodyEl.innerHTML = cur
+      ? (editReviewDiffMode === "split" ? renderSplitDiffHtml(cur.diff, cur.path) : renderInteractiveDiffHtml(cur.diff, cur.path))
+      : "";
   }
+  document.getElementById("editReviewModeUnified")?.classList.toggle("active", editReviewDiffMode === "unified");
+  document.getElementById("editReviewModeSplit")?.classList.toggle("active", editReviewDiffMode === "split");
 }
 
 window.toggleEditReviewDrawer = (forceOpen) => {
@@ -26410,10 +26541,99 @@ window.usePreBundledStrata = async () => {
   }
 };
 
+let localBenchRows = [];
+
+function renderLocalBenchTable() {
+  const tbody = document.getElementById("localBenchTableBody");
+  const tag = document.getElementById("localBenchSummaryTag");
+  if (!tbody) return;
+  const sortBy = document.getElementById("benchSortSel")?.value || "speed";
+  const rows = [...localBenchRows];
+  if (sortBy === "ttft") {
+    rows.sort((a, b) => (Number(a.ttftMs) || 9e9) - (Number(b.ttftMs) || 9e9));
+  } else if (sortBy === "recent") {
+    rows.sort((a, b) => (Number(b.testedAt) || 0) - (Number(a.testedAt) || 0));
+  } else {
+    rows.sort((a, b) => (Number(b.tokensPerSec) || 0) - (Number(a.tokensPerSec) || 0));
+  }
+  if (tag) {
+    tag.textContent = rows.length ? (rows.length + " model" + (rows.length === 1 ? "" : "s") + " benchmarked") : "ready";
+  }
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="color:var(--text-3);padding:8px 4px">Click Run Benchmark to measure your active model or send a local prompt to populate the leaderboard.</td></tr>';
+    return;
+  }
+  const maxTps = Math.max(1, ...rows.map(r => Number(r.tokensPerSec) || 0));
+  tbody.innerHTML = rows.slice(0, 12).map((r, i) => {
+    const tps = Number(r.tokensPerSec) || 0;
+    const barW = Math.max(4, Math.round((tps / maxTps) * 64));
+    const ttft = r.ttftMs ? (r.ttftMs + " ms") : "—";
+    const lat = r.latencyMs ? ((r.latencyMs / 1000).toFixed(2) + " s") : "—";
+    const ok = r.ok !== false;
+    return '<tr>' +
+      '<td>#' + (i + 1) + '</td>' +
+      '<td>' + esc(r.provider || "local") + '</td>' +
+      '<td style="color:var(--text);font-weight:500">' + esc(r.model || r.key || "model") + '</td>' +
+      '<td style="color:var(--green)">' + tps.toFixed(1) + ' tok/s<span class="lc-bench-bar" style="width:' + barW + 'px"></span></td>' +
+      '<td>' + esc(ttft) + '</td>' +
+      '<td>' + esc(lat) + '</td>' +
+      '<td style="color:' + (ok ? 'var(--green)' : 'var(--red)') + '">' + (ok ? 'OK' : esc((r.error || 'Error').slice(0, 28))) + '</td>' +
+    '</tr>';
+  }).join("");
+}
+window.renderLocalBenchTable = renderLocalBenchTable;
+
+async function loadLocalBenchmarks() {
+  try {
+    const d = await fetch("/api/models/benchmarks").then(r => r.json());
+    if (d && d.ok && Array.isArray(d.benchmarks)) {
+      localBenchRows = d.benchmarks;
+      renderLocalBenchTable();
+    }
+  } catch {}
+}
+window.loadLocalBenchmarks = loadLocalBenchmarks;
+
+window.runActiveModelBenchmark = async () => {
+  const btn = document.getElementById("runLocalBenchBtn");
+  const tag = document.getElementById("localBenchSummaryTag");
+  const provider = document.getElementById("provider")?.value || "mock";
+  const model = document.getElementById("modelInput")?.value?.trim() || "";
+  const modelPath = provider === "gguf" ? (state.ggufPath || model) : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Benchmarking…"; }
+  if (tag) { tag.textContent = "running on " + provider + "…"; tag.style.color = "var(--accent)"; }
+  try {
+    const r = await fetch("/api/models/benchmarks/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider, model, modelPath }),
+    }).then(x => x.json());
+    if (r && Array.isArray(r.benchmarks)) {
+      localBenchRows = r.benchmarks;
+      renderLocalBenchTable();
+    } else {
+      await loadLocalBenchmarks();
+    }
+    if (r && r.ok && r.benchmark) {
+      if (tag) { tag.style.color = "var(--green)"; tag.textContent = r.benchmark.tokensPerSec.toFixed(1) + " tok/s · TTFT " + (r.benchmark.ttftMs || 0) + "ms"; }
+      window.showToast && window.showToast("Benchmark: " + r.benchmark.model + " → " + r.benchmark.tokensPerSec.toFixed(1) + " tok/s", "ok");
+    } else {
+      if (tag) { tag.style.color = "var(--amber)"; tag.textContent = r?.error || "benchmark failed"; }
+      window.showToast && window.showToast(r?.error || "Benchmark failed", "warn");
+    }
+    if (typeof pollEngineMonitor === "function") pollEngineMonitor(true);
+  } catch (err) {
+    if (tag) { tag.style.color = "var(--red)"; tag.textContent = String(err); }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Run Benchmark"; }
+  }
+};
+
 function startRamMeter() {
   if (ramMeterTimer) return;
   pollSystemMemory();
   pollEngineMonitor(true);
+  loadLocalBenchmarks();
   ramMeterTimer = setInterval(() => {
     pollSystemMemory();
     pollEngineMonitor(false);

@@ -7357,6 +7357,131 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/models/benchmarks") {
+        const all = await modelBenchmarks.getAll().catch(() => ({} as Record<string, unknown>));
+        const list = Object.values(all)
+          .filter((v): v is Record<string, unknown> => Boolean(v && typeof v === "object"))
+          .sort((a, b) => Number(b.tokensPerSec || 0) - Number(a.tokensPerSec || 0));
+        sendJson(res, 200, { ok: true, benchmarks: list });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/benchmarks/run") {
+        const body = await readJsonBody<{
+          provider?: string;
+          model?: string;
+          modelPath?: string;
+          baseUrl?: string;
+        }>(req);
+        const provId = String(body.provider || "mock").trim().toLowerCase();
+        const modelTarget = String(body.modelPath || body.model || provId).trim();
+        const started = Date.now();
+        try {
+          const prov = await resolveChatProvider({
+            provider: provId,
+            model: body.model,
+            modelPath: body.modelPath,
+            baseUrl: body.baseUrl,
+            promptTools: false,
+          });
+          const benchPrompt =
+            "Write a concise TypeScript function `debounce(fn, ms)` with full types in 8 lines. Return only code.";
+          let firstTokenAt = 0;
+          let content = "";
+          let usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, totalTokens: 0 };
+          if (typeof prov.stream === "function") {
+            for await (const chunk of prov.stream({
+              systemPrompt: "You are a concise coding benchmark assistant.",
+              messages: [{ role: "user", content: benchPrompt }],
+              tools: [],
+              maxTokens: 160,
+              temperature: 0.1,
+            })) {
+              if (chunk.type === "text_delta" && chunk.text) {
+                if (!firstTokenAt) firstTokenAt = Date.now();
+                content += chunk.text;
+              } else if (chunk.type === "done" && chunk.response) {
+                content = content || chunk.response.content || "";
+                usage = {
+                  inputTokens: chunk.response.usage?.inputTokens || 0,
+                  outputTokens: chunk.response.usage?.outputTokens || 0,
+                  cacheReadTokens: chunk.response.usage?.cacheReadTokens || 0,
+                  totalTokens: chunk.response.usage?.totalTokens || 0,
+                };
+              }
+            }
+          } else {
+            const resp = await prov.complete({
+              systemPrompt: "You are a concise coding benchmark assistant.",
+              messages: [{ role: "user", content: benchPrompt }],
+              tools: [],
+              maxTokens: 160,
+              temperature: 0.1,
+            });
+            firstTokenAt = Date.now();
+            content = resp.content || "";
+            usage = {
+              inputTokens: resp.usage?.inputTokens || 0,
+              outputTokens: resp.usage?.outputTokens || 0,
+              cacheReadTokens: resp.usage?.cacheReadTokens || 0,
+              totalTokens: resp.usage?.totalTokens || 0,
+            };
+          }
+          const latencyMs = Math.max(1, Date.now() - started);
+          const ttftMs = firstTokenAt ? Math.max(1, firstTokenAt - started) : latencyMs;
+          const outTok = usage.outputTokens || Math.max(8, Math.ceil(content.length / 4));
+          const decodeMs = Math.max(1, latencyMs - (ttftMs < latencyMs ? ttftMs : 0));
+          const tokensPerSec = Number((outTok / (decodeMs / 1000)).toFixed(1));
+          const modelDisplay = body.modelPath ? path.basename(body.modelPath) : (body.model || prov.defaultModel || provId);
+          const record = {
+            key: makeBenchmarkKey(provId, modelTarget),
+            provider: provId,
+            model: modelDisplay,
+            ok: true,
+            tokensPerSec,
+            ttftMs,
+            latencyMs,
+            outputTokens: outTok,
+            source: "test" as const,
+            testedAt: Date.now(),
+          };
+          await modelBenchmarks.record(record).catch(() => {});
+          runtimeTelemetry.onTurnEnd({
+            id: `bench_${Date.now()}`,
+            model: modelDisplay,
+            provider: provId,
+            status: "Done",
+            promptTokens: usage.inputTokens || 32,
+            reusedTokens: usage.cacheReadTokens || 0,
+            outputTokens: outTok,
+            tokPerSec: tokensPerSec,
+            durationMs: latencyMs,
+          });
+          const all = await modelBenchmarks.getAll().catch(() => ({} as Record<string, unknown>));
+          const list = Object.values(all)
+            .filter((v): v is Record<string, unknown> => Boolean(v && typeof v === "object"))
+            .sort((a, b) => Number(b.tokensPerSec || 0) - Number(a.tokensPerSec || 0));
+          sendJson(res, 200, { ok: true, benchmark: record, benchmarks: list });
+        } catch (err) {
+          const latencyMs = Math.max(1, Date.now() - started);
+          const errMsg = err instanceof Error ? err.message : String(err);
+          const failRec = {
+            key: makeBenchmarkKey(provId, modelTarget),
+            provider: provId,
+            model: body.modelPath ? path.basename(body.modelPath) : modelTarget,
+            ok: false,
+            tokensPerSec: 0,
+            latencyMs,
+            source: "test" as const,
+            testedAt: Date.now(),
+            error: errMsg,
+          };
+          await modelBenchmarks.record(failRec).catch(() => {});
+          sendJson(res, 200, { ok: false, benchmark: failRec, error: errMsg });
+        }
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/models/hf/search") {
         const query = url.searchParams.get("q") ?? "";
         const rawSort = url.searchParams.get("sort") ?? "downloads";
