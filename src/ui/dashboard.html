@@ -8941,6 +8941,9 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 </div>
                 <div class="tray-group">
                   <span class="tray-mono" id="costPreviewHint" style="font-size:10.5px;color:var(--text-3)" title="Estimated tokens, cost &amp; latency before send"></span>
+                  <button class="tray-btn tray-mono" id="localTelChip" style="display:none;color:var(--green)" title="Live local inference telemetry — click to open Engine Monitor" onclick="switchView('models')">
+                    <span id="localTelChipText">0.0 tok/s</span>
+                  </button>
                   <button class="tray-btn tray-mono" id="costTrayBtn" title="Open Cost, Cache & Spending Cap">
                     <span id="costMeter">$0.000 · 0 tok</span>
                   </button>
@@ -9662,7 +9665,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <div id="strataStatusSub" style="font-size:11px;color:var(--text-3);margin-top:2px">Run 35B–220B sparse MoE models (Qwen4-35B-A3B, Qwen3.8-Flash-Next, NemoChonk 95B) via official <a href="https://github.com/Niko1221/Strata" target="_blank" style="color:var(--accent)">github.com/Niko1221/Strata</a> releases only.</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                  <select class="inp" id="strataFamilySel" style="width:auto;padding:4px 8px;font-size:11px">
+                  <select class="inp" id="strataFamilySel" style="width:auto;padding:4px 8px;font-size:11px" onchange="previewStrataPlan()">
                     <option value="qwen:q2_0">Qwen3.8-Flash-Next (Q2_0)</option>
                     <option value="qwen:iq2_xs">Qwen3.8-Flash-Next (IQ2_XS)</option>
                     <option value="coder:iq1_m">Qwen3.8 Coder (IQ1_M)</option>
@@ -9675,6 +9678,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <button type="button" class="btn danger" id="strataStopBtn" style="display:none;padding:5px 10px;font-size:11.5px" onclick="stopStrataFromUi()">Stop</button>
                 </div>
               </div>
+              <div id="strataPlanLine" style="display:none;margin-top:6px;font-family:var(--mono);font-size:10.5px;color:var(--text-3)"></div>
               <div id="strataActionMsg" style="display:none;margin-top:7px;font-family:var(--mono);font-size:11px;color:var(--text-2)"></div>
               <div id="strataLogDrawer" style="display:none;margin-top:9px;padding-top:9px;border-top:1px solid var(--border)">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-family:var(--mono);font-size:10.5px">
@@ -26041,7 +26045,64 @@ function renderEngineMonitor(payload) {
   // Sync Strata card state
   if (payload.strata) renderStrataStatusCard(payload.strata);
   renderEngineMonitorSubtabs(snap, payload.strata, payload.llamaConfig);
+  syncComposerLocalTelChip(snap, payload.strata);
 }
+
+function syncComposerLocalTelChip(snap, strata) {
+  const chip = document.getElementById("localTelChip");
+  const txt = document.getElementById("localTelChipText");
+  if (!chip || !txt || !snap) return;
+  const prov = String(document.getElementById("provider")?.value || snap.activeProvider || "").toLowerCase();
+  const isLocal = ["strata", "gguf", "ollama", "lmstudio", "llamacpp", "llama.cpp", "mlx", "vllm"].includes(prov) || Boolean(strata && strata.running);
+  const lastReq = Array.isArray(snap.recentRequests) && snap.recentRequests.length ? snap.recentRequests[0] : null;
+  const tps = Number(snap.speedTokPerSec || lastReq?.tokPerSec || 0);
+  const exp = Number(snap.expertsCached || 0);
+  const reused = Number(lastReq?.reusedTokens || 0);
+  if (!isLocal && tps <= 0 && exp <= 0) {
+    chip.style.display = "none";
+    return;
+  }
+  const bits = [];
+  if (tps > 0) bits.push(tps.toFixed(1) + " tok/s");
+  else if (strata && strata.running) bits.push("Strata live");
+  else bits.push(prov || "local");
+  if (exp > 0) bits.push(exp.toLocaleString() + " exp");
+  if (reused > 0) bits.push(reused.toLocaleString() + " KV");
+  txt.textContent = bits.join(" · ");
+  chip.style.display = "inline-flex";
+}
+
+let _strataPlanPreviewLoaded = false;
+window.previewStrataPlan = async () => {
+  const line = document.getElementById("strataPlanLine");
+  const sel = document.getElementById("strataFamilySel");
+  if (!line || !sel) return;
+  const pair = (sel.value || "qwen:q2_0").split(":");
+  line.style.display = "block";
+  line.style.color = "var(--text-3)";
+  line.textContent = "Checking Strata launch plan…";
+  try {
+    const r = await fetch("/api/runtime/strata/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ family: pair[0], model: pair[1], port: 18500 }),
+    }).then(x => x.json());
+    if (r && r.ok && r.plan) {
+      const m = r.plan.model || {};
+      const dl = r.plan.download || {};
+      const gbStr = typeof m.model_gb === "number" ? (" (" + m.model_gb.toFixed(1) + " GB)") : "";
+      const dlStr = dl.gb > 0 ? ("Download ~" + Number(dl.gb).toFixed(1) + " GB") : "Cached on disk (0 GB to download)";
+      const engStr = dl.engine_usable ? "Engine ready ✓" : "Engine required";
+      line.style.color = dl.gb === 0 && dl.engine_usable ? "var(--green)" : "var(--text-2)";
+      line.textContent = "Plan: " + (m.title || sel.value) + gbStr + " · " + dlStr + " · " + engStr;
+    } else {
+      line.style.color = "var(--amber)";
+      line.textContent = "Plan check: " + (r?.error?.message || r?.error || "unavailable");
+    }
+  } catch {
+    line.style.display = "none";
+  }
+};
 
 function renderStrataStatusCard(st) {
   const tag = document.getElementById("strataStatusTag");
@@ -26076,6 +26137,10 @@ function renderStrataStatusCard(st) {
       : st.source === "bundled"
         ? "Use Pre-Bundled Strata"
         : "Launch & Use Strata";
+  }
+  if (!_strataPlanPreviewLoaded && st && st.installed && typeof window.previewStrataPlan === "function") {
+    _strataPlanPreviewLoaded = true;
+    window.previewStrataPlan();
   }
 }
 

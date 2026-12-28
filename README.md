@@ -7,7 +7,7 @@
 
   <p>
     <a href="https://github.com/lightcode4/incredible-harness/releases">
-      <img src="https://img.shields.io/badge/release-v2026.12.22%20Prism%20%C2%B7%20532nm-dfbd69?style=flat-square&labelColor=15120d" alt="Release v2026.12.22 Prism 532nm" />
+      <img src="https://img.shields.io/badge/release-v2026.12.28%20Prism%20%C2%B7%20532nm-dfbd69?style=flat-square&labelColor=15120d" alt="Release v2026.12.28 Prism 532nm" />
     </a>
     <a href="https://lightcode4.github.io/incredible-harness/">
       <img src="https://img.shields.io/badge/website-live-34d399?style=flat-square&labelColor=15120d" alt="Website" />
@@ -26,13 +26,13 @@
 
 Most AI coding tools lock you into one cloud vendor, struggle with large local models, or split your security, eval, and media workflows across separate apps. **LightCode⁴** pairs a **dual-runtime TypeScript agent engine** (`Bun` + `Node.js 22+` + compiled standalone binary) with an **Atelier Obsidian & Brushed Brass** desktop studio that runs across **every major cloud API** and **offline local engines** (`GGUF`, `llama.cpp`, `Ollama`, `LM Studio`, `vLLM`, `MLX`).
 
-## What's New in `v2026.12.22` (Prism · 532nm)
+## What's New in `v2026.12.28` (Prism · 532nm)
 
-- **Strata-Grade Live Engine Monitor & Pre-Bundled Strata MoE Engine**: Real-time hardware & inference instrument console in **Models** (`1–5` views, `Space` freeze, `r` refresh) with 48-segment state bar (`Idle / Reading / Generating / Queued / Error`), 2×4 live telemetry cards (Speed tok/s, GPU load, Unified GPU Pool/VRAM, Thermal, Power, Memory Bus, CPU cores/P-cores, Disk I/O), Context & RAM segmented bars, and a live `Recent requests` ledger with KV cache `REUSED` counts. Official MIT-licensed **Strata v0.1.90** (`Niko1221/Strata`, plus Apple Silicon Metal engines on macOS) is SHA-256 verified and pre-bundled right inside desktop installers.
-- **Heavy-Model `llama.cpp` Auto-Tuning & "Will It Fit?" Badges**: Automatic MoE CPU expert offloading (`--n-cpu-moe`), safe RAM headroom `--mlock` guards, Prompt Lookup coding speedup (`--lookup-cache-dynamic`), KV Cache in RAM (`--no-kv-offload`), 128K context option, auto-pair companion draft GGUFs, and hardware-aware **Will It Fit?** badges on Hugging Face Hub & Heavy MoE curated packs (`Qwen4-35B-A3B`, `Qwen3-30B-A3B`, `Qwen3.8-Flash-Next`, `Meta Muse-Glimmer 30B`).
-- **Multiplayer Live Streaming Sync, Zero-Setup Public Tunnels & Offline Git Team Sync**: Word-by-word live AI streaming sync for teammates over `/api/team/events`, 1-click **Public Link** via cross-platform auto-installed `cloudflared`, AES-256-GCM encrypted Shared Notes & Files, in-chat GitHub collaborator lookup, and 1-click **Git Sync** (commits encrypted team state while guaranteeing `.harness/team.key` stays gitignored).
-- **Split-Pane Git Diff Workbench & Per-File Staging**: Resizable diff workbench with `Stage All`, `Unstage All`, and inline per-file `Stage`, `Unstage`, and themed-confirm `Discard`, plus drag-resizable/fullscreen right drawer, Studio Code Blocks, unified global toast stack, and fast idle-hydrated boot with automated UI syntax & tag balance build checks.
-- **Native Multimodal Pipeline, Frontier Models & Cyber Security Workbench**: Full Atelier Obsidian × Prism UI (dark + warm parchment light mode), Antigravity-style background work stream, cross-platform live mic, 8× parallel resumable model downloader, and full 23-module Cyber Security Workbench.
+- **Claude-Style Isolated Chat vs. Code Realms, Global Chats & "Continue in Code →"**: Chat and Code maintain separate tab strips, immutable session modes, and separate search/boot state. Personal Chats persist globally in `~/.lightcode4/chats/` across repository switches while Code sessions stay repo-scoped, with a 1-click **Continue in Code →** handoff that forks a Chat transcript into a fresh Code session without mutating the original Chat.
+- **Sticky "Review All Edited Files" Dock, Per-Hunk Diff Revert & Git Worktree Merge**: Review every modified file right above the composer with file tabs, `← / →` switching, inline per-hunk **Keep / Revert**, and atomic **Keep All / Revert All**. Isolate any Code tab in its own **Git Worktree** (`Worktree` pill) with an inline **Review Diff**, conflict-safe **Merge to Main**, and **Discard** bar.
+- **Pre-Bundled Strata MoE Engine, Live `/metrics` Telemetry & Startup Log Console**: Official MIT-licensed **Strata v0.1.90** (`Niko1221/Strata`, plus native Apple Silicon Metal engines on macOS) is SHA-256 verified and pre-bundled inside desktop installers. Features 1-click **Use Pre-Bundled Strata**, instant dry-run launch plans, live SSE download/startup console logs, nested `/metrics` telemetry (Apple Silicon GPU load, VRAM, NVMe streaming MB/s, expert cache, live `tok/s` + KV reuse chip in the composer), and the 5-tab **Live Engine Monitor** (`1–5` views, `Space` freeze, `r` refresh).
+- **Desktop Push-to-Talk Voice Mode (`⌥Space`)**: Hold `Option+Space` for live Web Audio metered dictation with an expandable Voice HUD, optional auto-send, and auto-read assistant replies with instant **Stop Speaking**.
+- **Heavy-Model `llama.cpp` Auto-Tuning, Multiplayer Sync & Cyber Security Workbench**: Automatic MoE CPU expert offloading (`--n-cpu-moe`), safe `--mlock` guards, Prompt Lookup (`--lookup-cache-dynamic`), **Will It Fit?** badges, word-by-word live team SSE streaming + AES-256-GCM encrypted notes/files + 1-click **Public Link** (`cloudflared`) + offline **Git Sync**, and the 23-module Cyber Security Workbench.
 
 ## Core Capabilities
 

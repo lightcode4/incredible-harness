@@ -1155,13 +1155,13 @@ export async function runAllTests(filter?: string): Promise<number> {
         { type: "llm" }, // no key → dropped
       ]);
       expect(rows.length).toBe(2);
-      expect(rows[0].id).toBe("openai/gpt-oss-20b");
-      expect(rows[0].state).toBe("loaded");
-      expect(rows[0].arch).toBe("gptoss");
-      expect(rows[0].max_context_length).toBe(131072);
-      expect(rows[0].quantization).toBe("MXFP4");
+      expect(rows[0]!.id).toBe("openai/gpt-oss-20b");
+      expect(rows[0]!.state).toBe("loaded");
+      expect(rows[0]!.arch).toBe("gptoss");
+      expect(rows[0]!.max_context_length).toBe(131072);
+      expect(rows[0]!.quantization).toBe("MXFP4");
       // Not loaded when loaded_instances is empty.
-      expect(rows[1].state).toBe("not-loaded");
+      expect(rows[1]!.state).toBe("not-loaded");
       expect(rows.filter((r) => r.state === "loaded").length).toBe(1);
     });
 
@@ -1195,8 +1195,8 @@ export async function runAllTests(filter?: string): Promise<number> {
       expect(out.content).toContain("2 input(s)");
       expect(out.content).toContain("2-dim");
       const vectors = (out.metadata as { vectors: number[][] }).vectors;
-      expect(vectors[0][0]).toBe(0.1); // index 0 first after sort
-      expect(vectors[1][0]).toBe(0.3);
+      expect(vectors[0]![0]).toBe(0.1); // index 0 first after sort
+      expect(vectors[1]![0]).toBe(0.3);
       expect((out.metadata as { dimensions: number }).dimensions).toBe(2);
     });
 
@@ -1234,8 +1234,8 @@ export async function runAllTests(filter?: string): Promise<number> {
       const search = await reg.execute("rag_search", { query: "tell me about a cat", topK: 2 }, ctx);
       expect(search.isError).toBeFalsy();
       const hits = (search.metadata as { hits: Array<{ docId: string; score: number }> }).hits;
-      expect(hits[0].docId).toBe("cats"); // cat query ranks the cat doc first
-      expect(hits[0].score).toBeGreaterThan(0);
+      expect(hits[0]!.docId).toBe("cats"); // cat query ranks the cat doc first
+      expect(hits[0]!.score).toBeGreaterThan(0);
 
       const list = await reg.execute("rag_list", {}, ctx);
       expect((list.metadata as { docs: unknown[] }).docs.length).toBe(2);
@@ -1361,7 +1361,7 @@ export async function runAllTests(filter?: string): Promise<number> {
       // Indexed docs are searchable; the dog doc wins a dog query.
       const search = await reg.execute("rag_search", { query: "dog kennel" }, ctx);
       const hits = (search.metadata as { hits: Array<{ source?: string }> }).hits;
-      expect(hits[0].source).toContain("guide.md");
+      expect(hits[0]!.source).toContain("guide.md");
     });
 
     test("system-memory: parseVmStat computes Activity-Monitor-style available/used", () => {

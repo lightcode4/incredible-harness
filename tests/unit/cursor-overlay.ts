@@ -50,8 +50,8 @@ export function register(th: TestHarness): void {
     expect(resolveCursorTheme(undefined).id).toBe("glow-arrow");
     const listed = listCursorThemes();
     expect(listed.length).toBe(CURSOR_THEMES.length);
-    expect(typeof listed[0].label).toBe("string");
-    expect(typeof listed[0].size).toBe("number");
+    expect(typeof listed[0]!.label).toBe("string");
+    expect(typeof listed[0]!.size).toBe("number");
   });
 
   th.test("Cursor themes — one pointer per app mascot, drawn in the mascot palette", async () => {
@@ -137,7 +137,7 @@ export function register(th: TestHarness): void {
 
     const url = toDataUrl("<html>hi</html>");
     expect(url.startsWith("data:text/html;base64,")).toBe(true);
-    expect(Buffer.from(url.split(",")[1], "base64").toString("utf8")).toBe("<html>hi</html>");
+    expect(Buffer.from(url.split(",")[1] ?? "", "base64").toString("utf8")).toBe("<html>hi</html>");
 
     // The socket path is per-user and stable across calls.
     expect(cursorSocketPath()).toBe(cursorSocketPath());
@@ -173,9 +173,9 @@ export function register(th: TestHarness): void {
       await new Promise((r) => setTimeout(r, 150));
 
       // First message must be the page, so the window exists before clicks land.
-      expect(seen[0].type).toBe("show");
-      expect(String(seen[0].dataUrl).startsWith("data:text/html;base64,")).toBe(true);
-      expect(seen[0].box).toBe(resolveCursorTheme("mascot-luna").size * 4);
+      expect(seen[0]!.type).toBe("show");
+      expect(String(seen[0]!.dataUrl).startsWith("data:text/html;base64,")).toBe(true);
+      expect(seen[0]!.box).toBe(resolveCursorTheme("mascot-luna").size * 4);
       expect(seen.some((m) => m.type === "press" && m.down === true)).toBe(true);
       expect(seen.some((m) => m.type === "pulse" && m.button === "right")).toBe(true);
 

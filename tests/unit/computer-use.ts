@@ -52,17 +52,17 @@ export function register(th: TestHarness): void {
   th.test("Computer use — a click is move, down, up; a double click repeats the pair", async () => {
     const single = planMouseAction("click", { x: 0, y: 0 }, { x: 120, y: 340 });
     expect(single.events.map((e) => e.type)).toEqual(["move", "down", "up"]);
-    expect(single.events[1].x).toBe(120);
+    expect(single.events[1]!.x).toBe(120);
 
     const double = planMouseAction("double_click", { x: 0, y: 0 }, { x: 10, y: 20 });
     expect(double.events.some((e) => e.clicks === 2)).toBe(true);
 
     const drag = planMouseAction("drag", { x: 5, y: 6 }, { x: 50, y: 60 });
     expect(drag.events.map((e) => e.type)).toEqual(["move", "down", "move", "up"]);
-    expect(drag.events[3].x).toBe(50);
+    expect(drag.events[3]!.x).toBe(50);
 
     const right = planMouseAction("right_click", { x: 0, y: 0 }, { x: 1, y: 1 }, { button: 1 });
-    expect(right.events[1].button).toBe(1);
+    expect(right.events[1]!.button).toBe(1);
 
     const script = buildMacMouseScript(single);
     expect(script).toContain("kCGEventLeftMouseDown");

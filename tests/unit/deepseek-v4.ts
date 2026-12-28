@@ -88,7 +88,7 @@ export function register(th: TestHarness): void {
           tools: [],
           effort,
         });
-        return sent[sent.length - 1].reasoning_effort;
+        return sent[sent.length - 1]!.reasoning_effort;
       };
 
       // `medium` has no DeepSeek equivalent and must not fall through to a
@@ -107,13 +107,13 @@ export function register(th: TestHarness): void {
 
   th.test("DeepSeek V4 — the ledger charges the off-peak rate outside peak hours", async () => {
     const caps = resolveCapabilities("deepseek", "deepseek-flash");
-    const usage = { inputTokens: 1_000_000, outputTokens: 1_000_000 };
+    const usage = { inputTokens: 1_000_000, outputTokens: 1_000_000, totalTokens: 2_000_000 };
     // 1M in + 1M out at peak = 0.3 + 1.2.
     expect(costFromCapabilities(caps, usage, { now: new Date("2026-12-14T02:00:00Z") })).toBe(1.5);
     // The same call at 12:00 UTC costs exactly half.
     expect(costFromCapabilities(caps, usage, { now: new Date("2026-12-14T12:00:00Z") })).toBe(0.75);
     // Cache reads are priced from the same window, not the peak table.
-    const cached = { inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 1_000_000 };
+    const cached = { inputTokens: 1_000_000, outputTokens: 0, totalTokens: 1_000_000, cacheReadTokens: 1_000_000 };
     expect(costFromCapabilities(caps, cached, { now: new Date("2026-12-14T12:00:00Z") })).toBe(0.003);
   });
 
