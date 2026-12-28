@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { TestHarness, expect } from "../../src/testing/harness.ts";
 import { evaluateModelFit, parseStrataMetrics } from "../../src/agent/runtime-telemetry.ts";
-import { parseStrataLogLine } from "../../src/agent/strata-runtime.ts";
+import { buildStrataLaunchArgs, parseStrataLogLine } from "../../src/agent/strata-runtime.ts";
 import { buildLlamaServerArgs } from "../../src/agent/providers/llamacpp-runtime.ts";
 import { revertDiffHunk } from "../../src/agent/tools/builtins.ts";
 import { startTestServer } from "../lib/support.ts";
@@ -940,6 +940,99 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
     } finally {
       await srv.close();
     }
+  });
+
+  test("POST /api/diff/batch-action keeps/reverts multi-file edits atomically and blocks traversal", async () => {
+    const aBefore = "one\ntwo\nthree\n";
+    const aAfter = "one\ntwo-edited\nthree\n";
+    const aDiff = "--- a/a.ts\n+++ b/a.ts\n@@ -1,3 +1,3 @@\n one\n-two\n+two-edited\n three";
+    const bBefore = "x = 1\ny = 2\n";
+    const bAfter = "x = 99\ny = 2\n";
+    const bDiff = "--- a/b.ts\n+++ b/b.ts\n@@ -1,2 +1,2 @@\n-x = 1\n+x = 99\n y = 2";
+
+    const srv = await startTestServer({ files: { "a.ts": aAfter, "b.ts": bAfter } });
+    try {
+      // Traversal in any item aborts before touching any valid file
+      const bad = await srv.call("POST", "/api/diff/batch-action", {
+        action: "revert_all",
+        items: [{ path: "a.ts", diff: aDiff }, { path: "../../evil.ts", diff: bDiff }],
+      });
+      expect(bad.status).toBe(403);
+      expect(await readFile(path.join(srv.dir, "a.ts"), "utf8")).toBe(aAfter);
+
+      // Accept all succeeds cleanly
+      const keep = await srv.call("POST", "/api/diff/batch-action", {
+        sessionId: "sess_batch_1",
+        action: "accept_all",
+        items: [{ path: "a.ts", diff: aDiff }, { path: "b.ts", diff: bDiff }],
+      });
+      expect(keep.status).toBe(200);
+      expect(keep.json?.count).toBe(2);
+
+      // Revert all restores both files back to original content
+      const rev = await srv.call("POST", "/api/diff/batch-action", {
+        sessionId: "sess_batch_1",
+        action: "revert_all",
+        items: [{ path: "a.ts", diff: aDiff }, { path: "b.ts", diff: bDiff }],
+      });
+      expect(rev.status).toBe(200);
+      expect(rev.json?.ok).toBe(true);
+      expect((rev.json?.reverted as string[]).length).toBe(2);
+      expect(await readFile(path.join(srv.dir, "a.ts"), "utf8")).toBe(aBefore);
+      expect(await readFile(path.join(srv.dir, "b.ts"), "utf8")).toBe(bBefore);
+
+      // Edited-diffs endpoint returns a clean JSON shape
+      const ed = await srv.call("GET", "/api/sessions/sess_batch_1/edited-diffs");
+      expect(ed.status).toBe(200);
+      expect(ed.json?.ok).toBe(true);
+      expect(Array.isArray(ed.json?.files)).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("parseStrataMetrics parses official Strata v0.1.90 nested /metrics JSON & buildStrataLaunchArgs sets safe flags", async () => {
+    const realStrataJson = JSON.stringify({
+      engine: {
+        model: "qwen3.8-flash-next-q2_0",
+        max_context: 8192,
+        expert_slots: 64,
+        expert_cache_mib: 84,
+      },
+      live: { state: "generating", prompt_tokens: 512, generated: 128, tok_s: 28.4, reused: 400 },
+      conversation_cache: { slots: 4, reused_tokens: 400 },
+      hardware: {
+        gpu_util: 67,
+        gpu_mem_used: 6092079104,
+        gpu_mem_total: 12713115648,
+        disk_read_mb: 3115.97,
+        disk_write_mb: 0.0,
+        tok_s: 4.0,
+      },
+    });
+    const parsed = parseStrataMetrics(realStrataJson);
+    expect(parsed.activeModel).toBe("qwen3.8-flash-next-q2_0");
+    expect(parsed.expertsCached).toBe(64);
+    expect(parsed.expertsCachedGb).toBe(0.08);
+    expect(parsed.gpuLoadPct).toBe(67);
+    expect(parsed.vramUsedBytes).toBe(6092079104);
+    expect(parsed.vramTotalBytes).toBe(12713115648);
+    expect(parsed.diskReadMBps).toBe(3116);
+    expect(parsed.tokPerSec).toBe(28.4);
+    expect(parsed.contextUsed).toBe(640);
+    expect(parsed.contextMax).toBe(8192);
+    expect(parsed.slotsActive).toBe(1);
+    expect(parsed.slotsTotal).toBe(4);
+    expect(parsed.kvReusedTokens).toBe(400);
+
+    // Ensure --engine-path is NOT passed for qwen (Strata v0.1.90 restricts it to hy4-flash), while --restart & --no-tui are set
+    const qwenArgs = buildStrataLaunchArgs({ family: "qwen", model: "q2_0", port: 18500, enginePath: "/tmp/metal/strata" });
+    expect(qwenArgs.includes("--engine-path")).toBe(false);
+    expect(qwenArgs.includes("--restart")).toBe(true);
+    expect(qwenArgs.includes("--no-tui")).toBe(true);
+
+    const hy4Args = buildStrataLaunchArgs({ family: "hy4-flash", model: "q2_0", port: 18500, enginePath: "/tmp/metal/strata" });
+    expect(hy4Args.includes("--engine-path")).toBe(true);
   });
 });
 

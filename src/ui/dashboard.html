@@ -3757,6 +3757,43 @@
     border: 1px solid var(--border); background: var(--bg-elev); color: var(--text-2);
   }
 
+  /* Sticky "Review All Edited Files" Composer Dock (Cursor Composer Parity) */
+  .edit-review-dock {
+    display: none; flex-direction: column; margin-bottom: 7px; border-radius: 11px;
+    border: 1px solid var(--border-strong); background: var(--surface);
+    overflow: hidden; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  }
+  .edit-review-dock.open { display: flex; }
+  .edit-review-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 7px 10px; background: var(--bg-elev); font-size: 11.5px;
+  }
+  .edit-review-meta { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-weight: 500; }
+  .edit-review-counts { font-family: var(--mono); font-size: 10.5px; display: inline-flex; gap: 5px; }
+  .edit-review-actions { display: inline-flex; align-items: center; gap: 5px; }
+  .edit-review-drawer {
+    display: none; flex-direction: column; border-top: 1px solid var(--border);
+    max-height: 310px; overflow: hidden;
+  }
+  .edit-review-drawer.open { display: flex; }
+  .edit-review-nav {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--surface);
+  }
+  .edit-review-tabs { display: flex; align-items: center; gap: 5px; overflow-x: auto; flex: 1; min-width: 0; }
+  .edit-review-file-tab {
+    border: 1px solid var(--border); background: var(--bg-elev); color: var(--text-2);
+    border-radius: 6px; padding: 3px 8px; font-family: var(--mono); font-size: 10.5px;
+    cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .edit-review-file-tab.active {
+    color: var(--text); border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  }
+  .edit-review-file-tab.is-kept { opacity: .65; }
+  .edit-review-file-tab.is-reverted { opacity: .65; text-decoration: line-through; }
+  .edit-review-body { overflow: auto; padding: 8px 10px; max-height: 255px; }
+
   /* Antigravity-Style Allow Card & Split Options Menu */
   .approval-card {
     border: 1px solid var(--amber-border);
@@ -8852,6 +8889,35 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 </div>
               </div>
 
+              <!-- Sticky Multi-File "Review All Edited Files" Dock (Cursor Composer Parity) -->
+              <div class="edit-review-dock code-only-tool" id="editReviewDock" role="region" aria-label="Review edited files">
+                <div class="edit-review-bar">
+                  <div class="edit-review-meta">
+                    <span id="editReviewSummary">0 files edited</span>
+                    <span class="edit-review-counts">
+                      <span id="editReviewAdd" style="color:var(--green)">+0</span>
+                      <span id="editReviewDel" style="color:var(--red)">-0</span>
+                    </span>
+                  </div>
+                  <div class="edit-review-actions">
+                    <button type="button" class="btn" id="editReviewToggleBtn" style="height:24px;padding:0 9px;font-size:11px" onclick="toggleEditReviewDrawer()">Review Changes &#9662;</button>
+                    <button type="button" class="btn" id="editReviewKeepAllBtn" style="height:24px;padding:0 9px;font-size:11px;color:var(--green)" onclick="runBatchEditReview('accept_all')">Keep All</button>
+                    <button type="button" class="btn danger" id="editReviewRevertAllBtn" style="height:24px;padding:0 9px;font-size:11px" onclick="runBatchEditReview('revert_all')">Revert All</button>
+                  </div>
+                </div>
+                <div class="edit-review-drawer" id="editReviewDrawer">
+                  <div class="edit-review-nav">
+                    <div class="edit-review-tabs" id="editReviewTabs"></div>
+                    <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">
+                      <button type="button" class="btn" style="height:22px;padding:0 6px;font-size:10.5px" onclick="stepEditReviewFile(-1)" title="Previous edited file">&larr;</button>
+                      <span id="editReviewPos" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">1/1</span>
+                      <button type="button" class="btn" style="height:22px;padding:0 6px;font-size:10.5px" onclick="stepEditReviewFile(1)" title="Next edited file">&rarr;</button>
+                    </div>
+                  </div>
+                  <div class="edit-review-body" id="editReviewBody"></div>
+                </div>
+              </div>
+
               <!-- Tucked-under Sub-tray (Matches "Current checkout v" from screenshot!) -->
               <div class="voice-hud-bar" id="voiceHudBar" role="status" aria-live="polite">
                 <div class="voice-hud-left">
@@ -13549,11 +13615,15 @@ function syncWorktreeReviewBar() {
     topBtn.classList.toggle("active", hasWt);
     if (topLbl) topLbl.textContent = hasWt ? ("⎇ " + (tab.worktreeBranch || "worktree")) : "Worktree";
   }
-  if (!bar) return;
+  if (!bar) {
+    if (typeof renderEditReviewDock === "function") renderEditReviewDock();
+    return;
+  }
   bar.classList.toggle("open", hasWt);
   if (!hasWt) {
     const panel = document.getElementById("worktreeDiffPanel");
     if (panel) panel.classList.remove("open");
+    if (typeof renderEditReviewDock === "function") renderEditReviewDock();
     return;
   }
   const brEl = document.getElementById("wtBarBranch");
@@ -13561,7 +13631,164 @@ function syncWorktreeReviewBar() {
   if (brEl) brEl.textContent = "⎇ " + (tab.worktreeBranch || "worktree");
   if (sumEl && !tab._wtDiffSummary) sumEl.textContent = "Isolated worktree · " + (tab.worktreeDir || "");
   else if (sumEl && tab._wtDiffSummary) sumEl.textContent = tab._wtDiffSummary;
+  if (typeof renderEditReviewDock === "function") renderEditReviewDock();
 }
+
+function countUiDiffLines(diffText) {
+  let additions = 0, deletions = 0;
+  for (const l of String(diffText || "").split("\n")) {
+    if (l.startsWith("+") && !l.startsWith("+++")) additions++;
+    else if (l.startsWith("-") && !l.startsWith("---")) deletions++;
+  }
+  return { additions, deletions };
+}
+
+window.recordEditedFileDiff = (filePath, diffText, tabOverride) => {
+  const tab = tabOverride || activeTab();
+  if (!tab || !filePath || !diffText) return;
+  if (!Array.isArray(tab.editedFiles)) tab.editedFiles = [];
+  const counts = countUiDiffLines(diffText);
+  const idx = tab.editedFiles.findIndex(f => f.path === filePath);
+  const rec = {
+    path: String(filePath),
+    diff: String(diffText),
+    additions: counts.additions,
+    deletions: counts.deletions,
+    status: "pending",
+    updatedAt: Date.now(),
+  };
+  if (idx >= 0) tab.editedFiles[idx] = rec;
+  else tab.editedFiles.push(rec);
+  if (typeof tab._editReviewIdx !== "number") tab._editReviewIdx = 0;
+  if (tab === activeTab()) renderEditReviewDock();
+};
+
+window.hydrateSessionEditedDiffs = async (tab) => {
+  if (!tab || !tab.id || (tab.mode || state.workspaceMode) === "chat") return;
+  try {
+    const r = await fetch("/api/sessions/" + encodeURIComponent(tab.id) + "/edited-diffs").then(x => x.json());
+    if (r && r.ok && Array.isArray(r.files) && r.files.length > 0) {
+      tab.editedFiles = r.files.filter(f => f && f.path && f.diff);
+      if (tab === activeTab()) renderEditReviewDock();
+    }
+  } catch {}
+};
+
+function renderEditReviewDock() {
+  const dock = document.getElementById("editReviewDock");
+  if (!dock) return;
+  const tab = activeTab();
+  const files = (state.workspaceMode !== "chat" && tab && Array.isArray(tab.editedFiles))
+    ? tab.editedFiles.filter(f => f.status !== "dismissed")
+    : [];
+  const pending = files.filter(f => f.status !== "kept" && f.status !== "reverted");
+  const show = files.length > 0 && pending.length > 0;
+  dock.classList.toggle("open", show);
+  if (!show) {
+    const dr = document.getElementById("editReviewDrawer");
+    if (dr) dr.classList.remove("open");
+    return;
+  }
+  const totalAdd = files.reduce((s, f) => s + (f.additions || 0), 0);
+  const totalDel = files.reduce((s, f) => s + (f.deletions || 0), 0);
+  const sumEl = document.getElementById("editReviewSummary");
+  const addEl = document.getElementById("editReviewAdd");
+  const delEl = document.getElementById("editReviewDel");
+  if (sumEl) sumEl.textContent = pending.length + " file" + (pending.length === 1 ? "" : "s") + " to review";
+  if (addEl) addEl.textContent = "+" + totalAdd;
+  if (delEl) delEl.textContent = "-" + totalDel;
+
+  const idx = Math.max(0, Math.min(files.length - 1, Number(tab._editReviewIdx) || 0));
+  tab._editReviewIdx = idx;
+  const posEl = document.getElementById("editReviewPos");
+  if (posEl) posEl.textContent = (idx + 1) + "/" + files.length;
+
+  const tabsEl = document.getElementById("editReviewTabs");
+  if (tabsEl) {
+    tabsEl.innerHTML = files.map((f, i) => {
+      const base = f.path.split("/").pop() || f.path;
+      const cls = "edit-review-file-tab" + (i === idx ? " active" : "") + (f.status === "kept" ? " is-kept" : f.status === "reverted" ? " is-reverted" : "");
+      return '<button type="button" class="' + cls + '" title="' + esc(f.path) + '" onclick="selectEditReviewFile(' + i + ')">' +
+        '<span>' + esc(base) + '</span>' +
+        '<span style="color:var(--green)">+' + (f.additions || 0) + '</span>' +
+        '<span style="color:var(--red)">-' + (f.deletions || 0) + '</span>' +
+      '</button>';
+    }).join("");
+  }
+
+  const drawer = document.getElementById("editReviewDrawer");
+  const bodyEl = document.getElementById("editReviewBody");
+  if (drawer && drawer.classList.contains("open") && bodyEl) {
+    const cur = files[idx];
+    bodyEl.innerHTML = cur ? renderInteractiveDiffHtml(cur.diff, cur.path) : "";
+  }
+}
+
+window.toggleEditReviewDrawer = (forceOpen) => {
+  const drawer = document.getElementById("editReviewDrawer");
+  const btn = document.getElementById("editReviewToggleBtn");
+  if (!drawer) return;
+  const open = typeof forceOpen === "boolean" ? forceOpen : !drawer.classList.contains("open");
+  drawer.classList.toggle("open", open);
+  if (btn) btn.innerHTML = open ? "Hide Diff &#9652;" : "Review Changes &#9662;";
+  renderEditReviewDock();
+};
+
+window.selectEditReviewFile = (index) => {
+  const tab = activeTab();
+  if (!tab) return;
+  tab._editReviewIdx = Number(index) || 0;
+  renderEditReviewDock();
+};
+
+window.stepEditReviewFile = (delta) => {
+  const tab = activeTab();
+  if (!tab || !Array.isArray(tab.editedFiles) || !tab.editedFiles.length) return;
+  const len = tab.editedFiles.length;
+  tab._editReviewIdx = ((Number(tab._editReviewIdx) || 0) + delta + len) % len;
+  renderEditReviewDock();
+};
+
+window.runBatchEditReview = async (action) => {
+  const tab = activeTab();
+  if (!tab || !Array.isArray(tab.editedFiles) || !tab.editedFiles.length) return;
+  const pending = tab.editedFiles.filter(f => f.status !== "kept" && f.status !== "reverted");
+  if (!pending.length) return;
+  if (action === "revert_all" && typeof lcConfirm === "function") {
+    const ok = await lcConfirm("Revert edits across " + pending.length + " file(s) in this session?", {
+      title: "Revert All Session Edits",
+      confirmText: "Revert All",
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  try {
+    const r = await fetch("/api/diff/batch-action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: tab.id,
+        action,
+        items: pending.map(f => ({ path: f.path, diff: f.diff })),
+      }),
+    }).then(x => x.json());
+    if (!r || (!r.ok && !(r.reverted && r.reverted.length))) {
+      window.showToast && window.showToast(r?.error || "Batch diff action failed", "warn");
+      return;
+    }
+    const nextState = action === "accept_all" ? "kept" : "reverted";
+    pending.forEach(f => { f.status = nextState; });
+    renderEditReviewDock();
+    window.showToast && window.showToast(
+      action === "accept_all"
+        ? ("Kept changes across " + pending.length + " file(s)")
+        : ("Reverted " + (r.reverted?.length || pending.length) + " file(s)"),
+      "ok",
+    );
+  } catch (err) {
+    window.showToast && window.showToast("Batch diff error: " + String(err), "warn");
+  }
+};
 
 window.isolateActiveTabWorktree = async () => {
   const tab = activeTab();
@@ -15546,6 +15773,9 @@ window.openSavedInTab = async id => {
   }));
   tab.tasks = Array.isArray(d.tasks) ? d.tasks : [];
   tab.inputTokens = d.estimatedTokens || 0;
+  if (sessMode === "code" && typeof window.hydrateSessionEditedDiffs === "function") {
+    window.hydrateSessionEditedDiffs(tab);
+  }
   // Replace empty initial tab of the same mode if untouched, else open as a new tab!
   const cur = activeTab();
   if (cur && (cur.mode || "code") === sessMode && cur.messages.length === 0 && (cur.title === "New thread" || cur.title === "New chat")) {
@@ -20401,6 +20631,9 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
             if (p) {
               recordLiveChangedFile(p);
               turnTrail.files.push({ path: p, tool: ev.record.call.name, isError: Boolean(ev.record.output.isError) });
+              if (!ev.record.output.isError && diff && typeof window.recordEditedFileDiff === "function") {
+                window.recordEditedFileDiff(p, diff, tab);
+              }
             }
           } else if (["shell", "run_shell", "run_command", "run_background"].includes(ev.record.call.name)) {
             const c = ev.record.call.arguments?.command;

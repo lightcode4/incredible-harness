@@ -14,6 +14,7 @@ import {
   getStrataLogs,
   getStrataRuntimeStatus,
   installStrataOfficial,
+  planStrataLaunch,
   startStrataServer,
   stopStrataServer,
   subscribeStrataLogs,
@@ -1011,6 +1012,25 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     return active;
   };
   const sessionChangedFiles = new Map<string, Set<string>>();
+  interface SessionEditedDiffRecord {
+    path: string;
+    diff: string;
+    action: "add" | "modify" | "delete" | "rename";
+    additions: number;
+    deletions: number;
+    status: "pending" | "kept" | "reverted";
+    updatedAt: number;
+  }
+  const sessionEditedDiffs = new Map<string, Map<string, SessionEditedDiffRecord>>();
+  const countDiffAddDel = (diffText: string): { additions: number; deletions: number } => {
+    let additions = 0;
+    let deletions = 0;
+    for (const line of String(diffText || "").split("\n")) {
+      if (line.startsWith("+") && !line.startsWith("+++")) additions++;
+      else if (line.startsWith("-") && !line.startsWith("---")) deletions++;
+    }
+    return { additions, deletions };
+  };
   let artifactStore = new ArtifactStore(workspaceDir);
   await artifactStore.load();
   let shareStore = new ShareStore(workspaceDir);
@@ -5863,9 +5883,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "POST" && url.pathname === "/api/runtime/strata/plan") {
+        const body = await readJsonBody<{ family?: string; model?: string; modelPath?: string; port?: number; context?: string }>(req).catch(
+          () => ({} as { family?: string; model?: string; modelPath?: string; port?: number; context?: string }),
+        );
+        const out = await planStrataLaunch(body);
+        sendJson(res, out.ok ? 200 : 400, out);
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/runtime/strata/start") {
-        const body = await readJsonBody<{ family?: string; model?: string; port?: number; context?: string }>(req).catch(
-          () => ({} as { family?: string; model?: string; port?: number; context?: string }),
+        const body = await readJsonBody<{ family?: string; model?: string; modelPath?: string; port?: number; context?: string }>(req).catch(
+          () => ({} as { family?: string; model?: string; modelPath?: string; port?: number; context?: string }),
         );
         const out = await startStrataServer(body);
         const status = await getStrataRuntimeStatus();
@@ -9762,6 +9791,41 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (
         req.method === "GET" &&
         url.pathname.startsWith("/api/sessions/") &&
+        url.pathname.endsWith("/edited-diffs")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/sessions/".length, -"/edited-diffs".length),
+        );
+        const liveMap = sessionEditedDiffs.get(id);
+        let files: SessionEditedDiffRecord[] = liveMap ? Array.from(liveMap.values()) : [];
+        if (files.length === 0) {
+          const journalEntries = await changeJournal.list(id).catch(() => []);
+          const byPath = new Map<string, SessionEditedDiffRecord>();
+          for (const entry of journalEntries) {
+            for (const f of entry.files ?? []) {
+              if (!f?.path) continue;
+              const counts = countDiffAddDel(f.diff || "");
+              byPath.set(f.path, {
+                path: f.path,
+                diff: f.diff || "",
+                action: f.action || "modify",
+                additions: typeof f.linesAdded === "number" ? f.linesAdded : counts.additions,
+                deletions: typeof f.linesRemoved === "number" ? f.linesRemoved : counts.deletions,
+                status: "pending",
+                updatedAt: typeof entry.ts === "number" ? entry.ts : Date.now(),
+              });
+            }
+          }
+          files = Array.from(byPath.values());
+        }
+        files.sort((a, b) => b.updatedAt - a.updatedAt);
+        sendJson(res, 200, { ok: true, sessionId: id, files });
+        return;
+      }
+
+      if (
+        req.method === "GET" &&
+        url.pathname.startsWith("/api/sessions/") &&
         url.pathname.endsWith("/context-overview")
       ) {
         const id = decodeURIComponent(
@@ -10191,6 +10255,97 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       /* Live Git & Terminal Workbench */
+      if (req.method === "POST" && url.pathname === "/api/diff/batch-action") {
+        const body = await readJsonBody<{
+          sessionId?: string;
+          action?: "accept_all" | "revert_all";
+          items?: Array<{ path: string; diff?: string }>;
+        }>(req);
+        const action = body.action;
+        const items = Array.isArray(body.items) ? body.items : [];
+        if ((action !== "accept_all" && action !== "revert_all") || items.length === 0) {
+          sendJson(res, 400, { ok: false, error: "action ('accept_all' | 'revert_all') and non-empty items are required." });
+          return;
+        }
+        const resolvedItems: Array<{ path: string; absPath: string; diff: string }> = [];
+        for (const it of items) {
+          const rel = String(it?.path || "").trim();
+          if (!rel) continue;
+          try {
+            resolvedItems.push({
+              path: rel,
+              absPath: resolveSafePath(workspaceDir, rel),
+              diff: String(it?.diff || ""),
+            });
+          } catch (err) {
+            sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : String(err) });
+            return;
+          }
+        }
+        const sessMap = body.sessionId ? sessionEditedDiffs.get(body.sessionId) : undefined;
+        if (action === "accept_all") {
+          const kept: string[] = [];
+          for (const it of resolvedItems) {
+            kept.push(it.path);
+            const rec = sessMap?.get(it.path);
+            if (rec) rec.status = "kept";
+          }
+          sendJson(res, 200, { ok: true, action, count: kept.length, paths: kept });
+          return;
+        }
+        const reverted: string[] = [];
+        const failed: Array<{ path: string; error: string }> = [];
+        for (const it of resolvedItems) {
+          let done = false;
+          if (it.diff) {
+            try {
+              let current = await readFile(it.absPath, "utf8");
+              const hunks = parseDiffHunks(it.diff);
+              if (hunks.length > 0) {
+                let appliedAny = false;
+                for (let i = hunks.length - 1; i >= 0; i--) {
+                  const r = revertDiffHunk(current, it.diff, hunks[i]!.index);
+                  if (r.ok) {
+                    current = r.content;
+                    appliedAny = true;
+                  }
+                }
+                if (appliedAny) {
+                  await writeFile(it.absPath, current, "utf8");
+                  done = true;
+                }
+              }
+            } catch {}
+          }
+          if (!done) {
+            const gitRes = await gitDiscardFile(workspaceDir, it.path, false);
+            if (gitRes.ok) done = true;
+            else failed.push({ path: it.path, error: gitRes.output || "Could not revert file." });
+          }
+          if (done) {
+            reverted.push(it.path);
+            const rec = sessMap?.get(it.path);
+            if (rec) rec.status = "reverted";
+          }
+        }
+        if (reverted.length > 0) {
+          pushActivity({
+            kind: "edit",
+            title: `Reverted ${reverted.length} edited file(s)`,
+            detail: reverted.slice(0, 4).join(", "),
+            status: "ok",
+            sessionId: body.sessionId,
+          });
+        }
+        sendJson(res, failed.length === 0 ? 200 : 207, {
+          ok: failed.length === 0,
+          action,
+          reverted,
+          failed,
+        });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/diff/hunk-action") {
         const body = await readJsonBody<{
           path?: string;
@@ -11773,13 +11928,26 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                           ? "add"
                           : "modify";
                     const diffStr = typeof record.output.metadata?.diff === "string" ? record.output.metadata.diff : "";
+                    const effectiveDiff = diffStr || `--- a/${filePath}\n+++ b/${filePath}\n(${action})`;
                     turnJournalFiles.push({
                       path: filePath,
                       action,
-                      diff: diffStr || `--- a/${filePath}\n+++ b/${filePath}\n(${action})`,
+                      diff: effectiveDiff,
                       beforeContent,
                       afterContent,
                     });
+                    const diffMap = sessionEditedDiffs.get(sessionId) ?? new Map<string, SessionEditedDiffRecord>();
+                    const counts = countDiffAddDel(effectiveDiff);
+                    diffMap.set(filePath, {
+                      path: filePath,
+                      diff: effectiveDiff,
+                      action,
+                      additions: counts.additions,
+                      deletions: counts.deletions,
+                      status: "pending",
+                      updatedAt: Date.now(),
+                    });
+                    sessionEditedDiffs.set(sessionId, diffMap);
                   }
                   await auditStore
                     .append({

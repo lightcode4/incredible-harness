@@ -505,57 +505,108 @@ export interface ParsedStrataMetrics {
   expertsCached?: number;
   expertsCachedGb?: number;
   vramUsedBytes?: number;
+  vramTotalBytes?: number;
+  gpuLoadPct?: number;
+  diskReadMBps?: number;
+  diskWriteMBps?: number;
   tokPerSec?: number;
   slotsActive?: number;
   slotsTotal?: number;
   kvReusedTokens?: number;
   contextUsed?: number;
   contextMax?: number;
+  activeModel?: string;
 }
 
 /**
- * Pure parser for Strata `/metrics` telemetry (supports both Prometheus text format
- * and JSON status/metrics objects) so live expert cache, VRAM, and throughput feed
- * directly into the Live Engine Monitor.
+ * Pure parser for Strata `/metrics` telemetry.
+ * Supports:
+ *   1. Official Strata v0.1.90 nested JSON (`/metrics`: `engine`, `live`, `hardware`, `conversation_cache`, `totals`)
+ *   2. Flat JSON metrics objects
+ *   3. Prometheus text exposition format
  */
 export function parseStrataMetrics(raw: string): ParsedStrataMetrics {
   const out: ParsedStrataMetrics = {};
   const trimmed = String(raw || "").trim();
   if (!trimmed) return out;
 
-  // 1. JSON payload support
+  // 1. JSON payload support (both real Strata nested schema + flat JSON)
   if (trimmed.startsWith("{")) {
     try {
       const obj = JSON.parse(trimmed) as Record<string, unknown>;
-      const num = (...keys: string[]): number | undefined => {
+      const numFrom = (src: Record<string, unknown> | undefined, ...keys: string[]): number | undefined => {
+        if (!src) return undefined;
         for (const k of keys) {
-          const v = obj[k];
+          const v = src[k];
           if (typeof v === "number" && Number.isFinite(v)) return v;
           if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
         }
         return undefined;
       };
-      const exp = num("experts_cached", "expertsCached", "cached_experts");
+      const eng = (obj.engine && typeof obj.engine === "object" ? obj.engine : undefined) as Record<string, unknown> | undefined;
+      const live = (obj.live && typeof obj.live === "object" ? obj.live : undefined) as Record<string, unknown> | undefined;
+      const hw = (obj.hardware && typeof obj.hardware === "object" ? obj.hardware : undefined) as Record<string, unknown> | undefined;
+      const conv = (obj.conversation_cache && typeof obj.conversation_cache === "object" ? obj.conversation_cache : undefined) as Record<string, unknown> | undefined;
+
+      if (eng && typeof eng.model === "string" && eng.model.trim()) {
+        out.activeModel = eng.model.trim();
+      }
+
+      const exp =
+        numFrom(obj, "experts_cached", "expertsCached", "cached_experts") ??
+        numFrom(eng, "experts_cached", "expert_slots", "expert_slots_primary");
       if (exp !== undefined) out.expertsCached = Math.max(0, Math.round(exp));
-      const expGb = num("experts_vram_gb", "expertsCachedGb", "experts_gb");
-      const expBytes = num("experts_vram_bytes", "expertsBytes");
+
+      const expGb = numFrom(obj, "experts_vram_gb", "expertsCachedGb", "experts_gb");
+      const expBytes = numFrom(obj, "experts_vram_bytes", "expertsBytes");
+      const expMib = numFrom(eng, "expert_cache_mib", "expert_cache_primary_mib");
       if (expGb !== undefined) out.expertsCachedGb = Number(expGb.toFixed(2));
       else if (expBytes !== undefined) out.expertsCachedGb = Number((expBytes / 1024 ** 3).toFixed(2));
-      const vramBytes = num("vram_used_bytes", "vramUsedBytes");
-      const vramGb = num("vram_used_gb", "vramUsedGb");
+      else if (expMib !== undefined) out.expertsCachedGb = Number((expMib / 1024).toFixed(2));
+
+      const vramBytes = numFrom(obj, "vram_used_bytes", "vramUsedBytes") ?? numFrom(hw, "gpu_mem_used");
+      const vramGb = numFrom(obj, "vram_used_gb", "vramUsedGb");
       if (vramBytes !== undefined) out.vramUsedBytes = Math.max(0, Math.round(vramBytes));
       else if (vramGb !== undefined) out.vramUsedBytes = Math.max(0, Math.round(vramGb * 1024 ** 3));
-      const tps = num("tok_per_sec", "decode_tok_s", "speed_tok_s", "tokens_per_second");
+
+      const vramTotal = numFrom(hw, "gpu_mem_total");
+      if (vramTotal !== undefined && vramTotal > 0) out.vramTotalBytes = Math.round(vramTotal);
+
+      const gpuUtil = numFrom(hw, "gpu_util");
+      if (gpuUtil !== undefined) out.gpuLoadPct = Math.max(0, Math.min(100, Math.round(gpuUtil)));
+
+      const diskR = numFrom(hw, "disk_read_mb");
+      if (diskR !== undefined) out.diskReadMBps = Number(diskR.toFixed(1));
+      const diskW = numFrom(hw, "disk_write_mb");
+      if (diskW !== undefined) out.diskWriteMBps = Number(diskW.toFixed(1));
+
+      const tps =
+        numFrom(live, "tok_s", "tok_s_mean") ??
+        numFrom(obj, "tok_per_sec", "decode_tok_s", "speed_tok_s", "tokens_per_second") ??
+        numFrom(hw, "tok_s");
       if (tps !== undefined) out.tokPerSec = Number(tps.toFixed(1));
-      const sa = num("slots_active", "active_slots", "busy_slots");
+
+      const liveBusy = live && typeof live.state === "string" && live.state !== "idle" ? 1 : undefined;
+      const sa = numFrom(obj, "slots_active", "active_slots", "busy_slots") ?? liveBusy;
       if (sa !== undefined) out.slotsActive = Math.max(0, Math.round(sa));
-      const st = num("slots_total", "total_slots", "max_slots");
+
+      const st = numFrom(obj, "slots_total", "total_slots", "max_slots") ?? numFrom(conv, "slots") ?? (eng ? 1 : undefined);
       if (st !== undefined) out.slotsTotal = Math.max(1, Math.round(st));
-      const kv = num("kv_reused_tokens", "prompt_cache_reused_tokens", "reused_tokens");
+
+      const kv =
+        numFrom(live, "reused") ??
+        numFrom(obj, "kv_reused_tokens", "prompt_cache_reused_tokens", "reused_tokens") ??
+        numFrom(conv, "reused_tokens", "last_reused");
       if (kv !== undefined) out.kvReusedTokens = Math.max(0, Math.round(kv));
-      const cu = num("context_used", "kv_tokens_used", "n_past");
+
+      const livePrompt = numFrom(live, "prompt_tokens") ?? 0;
+      const liveGen = numFrom(live, "generated") ?? 0;
+      const cu =
+        numFrom(obj, "context_used", "kv_tokens_used", "n_past") ??
+        (livePrompt + liveGen > 0 ? livePrompt + liveGen : undefined);
       if (cu !== undefined) out.contextUsed = Math.max(0, Math.round(cu));
-      const cm = num("context_max", "n_ctx", "max_context");
+
+      const cm = numFrom(obj, "context_max", "n_ctx", "max_context") ?? numFrom(eng, "max_context", "context");
       if (cm !== undefined) out.contextMax = Math.max(1, Math.round(cm));
       return out;
     } catch {
@@ -778,8 +829,20 @@ export class RuntimeTelemetryTracker {
       this.probeStrataMetrics(opts?.strataEndpoint),
     ]);
 
-    if (strataMetrics.vramUsedBytes && (!hardware.vramUsedBytes || hardware.vramUsedBytes === 0)) {
+    if (strataMetrics.vramUsedBytes && strataMetrics.vramUsedBytes > 0) {
       hardware.vramUsedBytes = strataMetrics.vramUsedBytes;
+    }
+    if (strataMetrics.vramTotalBytes && strataMetrics.vramTotalBytes > 0) {
+      hardware.vramTotalBytes = strataMetrics.vramTotalBytes;
+    }
+    if (typeof strataMetrics.gpuLoadPct === "number") {
+      hardware.gpuLoadPct = strataMetrics.gpuLoadPct;
+    }
+    if (typeof strataMetrics.diskReadMBps === "number" && strataMetrics.diskReadMBps > 0) {
+      hardware.diskReadMBps = strataMetrics.diskReadMBps;
+    }
+    if (typeof strataMetrics.diskWriteMBps === "number" && strataMetrics.diskWriteMBps > 0) {
+      hardware.diskWriteMBps = strataMetrics.diskWriteMBps;
     }
 
     const ctxMax = strataMetrics.contextMax ?? slotInfo.contextMax ?? opts?.defaultContextMax ?? this.contextMax ?? 8192;
@@ -806,7 +869,7 @@ export class RuntimeTelemetryTracker {
       ts: Date.now(),
       phase: this.phase,
       statusText: this.statusText,
-      activeModel: this.activeModel || opts?.defaultModel || "No active model",
+      activeModel: this.activeModel || strataMetrics.activeModel || opts?.defaultModel || "No active model",
       activeProvider: this.activeProvider || opts?.defaultProvider || "local",
       endpoint: opts?.strataEndpoint || slotInfo.endpoint || this.endpoint,
       contextUsed: ctxUsed,

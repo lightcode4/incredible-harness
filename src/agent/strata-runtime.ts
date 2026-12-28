@@ -305,9 +305,90 @@ export async function installStrataOfficial(
   return getStrataRuntimeStatus();
 }
 
+export function resolveBundledEngineBinary(bundledDir: string | null): string | null {
+  if (!bundledDir) return null;
+  const enginesDir = path.join(bundledDir, "engines");
+  if (!existsSync(enginesDir)) return null;
+  const exe = process.platform === "win32" ? "strata.exe" : "strata";
+  const preferredOrder =
+    process.platform === "darwin"
+      ? ["metal", "glimmer-metal", "cpu"]
+      : ["cuda", "vulkan", "rocm", "cpu"];
+  for (const name of preferredOrder) {
+    const candidate = path.join(enginesDir, name, exe);
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+export interface StrataLaunchOptions {
+  family?: string;
+  model?: string;
+  modelPath?: string;
+  port?: number;
+  context?: string;
+  enginePath?: string | null;
+  planOnly?: boolean;
+  restart?: boolean;
+}
+
+/**
+ * Pure CLI argument builder verified against official Strata 0.2.38 (build 0.1.90).
+ * Supports both curated family/model launches and direct local `--model-path` GGUF runs,
+ * wires `--engine-path` to pre-bundled Metal/CUDA/Vulkan engines, and passes `--restart`
+ * so switching models under `--no-tui` never refuses on a busy port.
+ */
+export function buildStrataLaunchArgs(opts: StrataLaunchOptions): string[] {
+  const port = opts.port ?? 18500;
+  const context = opts.context?.trim() || "32k";
+  const args = ["launch"];
+  if (opts.planOnly) {
+    args.push("--plan", "--output", "json");
+  }
+  if (opts.modelPath?.trim()) {
+    args.push("--model-path", opts.modelPath.trim());
+  } else {
+    const family = opts.family?.trim() || "qwen";
+    const model = opts.model?.trim() || "q2_0";
+    args.push("--family", family, "--model", model);
+    // In Strata v0.1.90, --engine-path is restricted to hy4-flash; other families auto-discover bundled Metal/CUDA engines.
+    if (family === "hy4-flash" && opts.enginePath?.trim()) {
+      args.push("--engine-path", opts.enginePath.trim());
+    }
+  }
+  args.push("--context", context, "--access", "local", "--port", String(port));
+  if (!opts.planOnly) {
+    if (opts.restart !== false) args.push("--restart");
+    args.push("--yes", "--no-tui");
+  }
+  return args;
+}
+
+export async function planStrataLaunch(opts?: Omit<StrataLaunchOptions, "planOnly">): Promise<{
+  ok: boolean;
+  plan?: Record<string, unknown>;
+  error?: string;
+}> {
+  const resolved = await resolveStrataBinary();
+  if (!resolved.binaryPath) {
+    return { ok: false, error: "Strata binary is not bundled or installed." };
+  }
+  const enginePath = opts?.enginePath ?? resolveBundledEngineBinary(resolved.bundledDir);
+  const args = buildStrataLaunchArgs({ ...opts, enginePath, planOnly: true });
+  try {
+    const { stdout, stderr } = await execFileAsync(resolved.binaryPath, args, { timeout: 10_000 });
+    const text = (stdout || stderr || "").trim();
+    const parsed = JSON.parse(text) as { ok?: boolean; plan?: Record<string, unknown>; error?: string };
+    return { ok: Boolean(parsed.ok), plan: parsed.plan, error: parsed.error };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function startStrataServer(opts?: {
   family?: string;
   model?: string;
+  modelPath?: string;
   port?: number;
   context?: string;
 }): Promise<{ ok: boolean; baseUrl: string; message: string }> {
@@ -325,6 +406,7 @@ export async function startStrataServer(opts?: {
   const model = opts?.model?.trim() || "q2_0";
   const context = opts?.context?.trim() || "32k";
   const baseUrl = `http://127.0.0.1:${port}`;
+  const enginePath = resolveBundledEngineBinary(resolved.bundledDir);
 
   if (managedStrataProc && !managedStrataProc.killed) {
     try {
@@ -333,19 +415,15 @@ export async function startStrataServer(opts?: {
     managedStrataProc = null;
   }
 
-  const args = [
-    "launch",
-    "--family",
+  const args = buildStrataLaunchArgs({
     family,
-    "--model",
     model,
-    "--context",
+    modelPath: opts?.modelPath,
+    port,
     context,
-    "--port",
-    String(port),
-    "--yes",
-    "--no-tui",
-  ];
+    enginePath,
+    restart: true,
+  });
   const env: NodeJS.ProcessEnv = { ...process.env };
   if (resolved.bundledDir && existsSync(path.join(resolved.bundledDir, "engines"))) {
     env.STRATA_BUNDLED_ENGINES_DIR = path.join(resolved.bundledDir, "engines");
