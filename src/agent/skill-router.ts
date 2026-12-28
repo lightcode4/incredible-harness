@@ -9,6 +9,13 @@ import {
 } from "./skills-loader.ts";
 import type { ToolRegistry } from "./tools/registry.ts";
 import type { ToolDefinition } from "./types.ts";
+import { fileURLToPath } from "node:url";
+import {
+  buildRetrievalIndex,
+  searchRetrieval,
+  type RetrievalEntry,
+  type RetrievalCandidate,
+} from "./skill-retrieval.ts";
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * A & C. Harness-Level Skill System Prompt & Routing Decision Rules
@@ -959,6 +966,109 @@ export async function promoteCandidateToSkill(
  * 3. On match: read manifest -> load declared tools/schemas -> build playbook directive
  * 4. On no match: mark path as `un-skillified` and record request as candidate new skill
  */
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Hybrid retrieval routing (ported from ECC, MIT — github.com/affaan-m/ECC)
+ *
+ * A BM25F + hashed-n-gram retrieval engine (skill-retrieval.ts) plus ECC's
+ * calibrated admission tiers, offered as an alternative to the hand-tuned
+ * additive scorer. Enabled per-call via `engine: "hybrid"`; the default stays
+ * "heuristic" so behavior is unchanged until the routing eval flips it.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/** Admission bars, ported verbatim from ECC's context-selection.js. */
+export const HYBRID_ADMISSION = {
+  autoMinBm25: 20,
+  autoMinTerms: 3,
+  autoMargin: 1.5,
+  fallbackMinBm25: 12,
+  fallbackMinTerms: 2,
+  fallbackMargin: 1.1,
+  minAnchorTerms: 1,
+} as const;
+
+let eccTriggersCache: Map<string, string[]> | null = null;
+
+/** Load ECC's vendored trigger packs (skill id → curated phrases), cached.
+ * A missing or invalid pack is non-fatal — routing falls back to name + description. */
+export async function loadEccSkillTriggers(): Promise<Map<string, string[]>> {
+  if (eccTriggersCache) return eccTriggersCache;
+  const map = new Map<string, string[]>();
+  try {
+    const file = fileURLToPath(new URL("./data/skill-triggers.json", import.meta.url));
+    const parsed = JSON.parse(await readFile(file, "utf8")) as { triggers?: Record<string, unknown> };
+    for (const [id, list] of Object.entries(parsed.triggers ?? {})) {
+      if (!Array.isArray(list)) continue;
+      const phrases = list.map((p) => String(p).trim().toLowerCase()).filter(Boolean);
+      if (phrases.length) map.set(id, phrases);
+    }
+  } catch {
+    // ignore — engine works on name + description alone
+  }
+  eccTriggersCache = map;
+  return map;
+}
+
+/** Map a loaded skill manifest to a retrieval-shaped entry, enriching triggers
+ * from the manifest's own keywords/intents and ECC's vendored packs. */
+export function manifestToRetrievalEntry(
+  manifest: SkillManifest,
+  eccTriggers: Map<string, string[]>,
+): RetrievalEntry {
+  const prefixedId = `skill:${manifest.id}`;
+  const own = [...(manifest.triggers?.keywords ?? []), ...(manifest.triggers?.intents ?? [])]
+    .map((t) => t.toLowerCase().trim())
+    .filter(Boolean);
+  const vendored = eccTriggers.get(prefixedId) ?? [];
+  const triggers = [...new Set([...own, ...vendored])];
+  return {
+    id: prefixedId,
+    name: manifest.name,
+    description: manifest.description,
+    triggers: triggers.length ? triggers : undefined,
+    ownerModuleId: manifest.sourceKind,
+    packId: manifest.sourceKind,
+  };
+}
+
+export interface HybridAdmission {
+  decision: "auto" | "pending" | "none";
+  selected?: RetrievalCandidate;
+  fallback?: RetrievalCandidate;
+}
+
+/** ECC's tiered admission: auto-load the top skill only on unambiguous evidence
+ * (a single exact name citation, or a dominant scored match), otherwise defer to
+ * the model — offering a tier-2 fallback when evidence is strong but not dominant. */
+export function admitHybridCandidates(candidates: RetrievalCandidate[]): HybridAdmission {
+  if (!candidates.length) return { decision: "none" };
+  const A = HYBRID_ADMISSION;
+  const exact = candidates.filter((c) => c.exact);
+  const top = candidates[0]!;
+  const second = candidates[1];
+  // A single exact name citation anchors that skill ("use the X skill").
+  if (exact.length === 1) return { decision: "auto", selected: exact[0]! };
+  // Multiple exact citations are ambiguous and never auto-admit.
+  if (exact.length === 0) {
+    if (
+      top.bm25 >= A.autoMinBm25 &&
+      top.matchedTerms.length >= A.autoMinTerms &&
+      top.anchorTerms.length >= A.minAnchorTerms &&
+      (!second || top.bm25 >= A.autoMargin * (second.bm25 || 0))
+    ) {
+      return { decision: "auto", selected: top };
+    }
+    if (
+      top.bm25 >= A.fallbackMinBm25 &&
+      top.matchedTerms.length >= A.fallbackMinTerms &&
+      top.anchorTerms.length >= A.minAnchorTerms &&
+      (!second || top.bm25 >= A.fallbackMargin * (second.bm25 || 0))
+    ) {
+      return { decision: "pending", fallback: top };
+    }
+  }
+  return { decision: "pending" };
+}
+
 export async function routeUserPrompt(
   workspaceDir: string,
   prompt: string,
@@ -969,57 +1079,114 @@ export async function routeUserPrompt(
     homeDir?: string;
     toolRegistry?: ToolRegistry;
     recordCandidate?: boolean;
+    /** Scoring engine. "heuristic" (default) = legacy additive scorer; "hybrid"
+     * = ECC-derived BM25F + n-gram retrieval with calibrated admission tiers. */
+    engine?: "heuristic" | "hybrid";
   },
 ): Promise<SkillRouteResult> {
   const ws = path.resolve(workspaceDir);
   const threshold = options?.threshold ?? 2.4;
+  const engine = options?.engine ?? "heuristic";
   const manifests = await loadSkillRegistry(ws, {
     includeGlobal: options?.includeGlobal ?? false,
     includeSkillMd: options?.includeSkillMd ?? true,
     homeDir: options?.homeDir,
   });
 
-  const index = buildSearchableSkillIndex(manifests);
-  const scored = index
-    .map((entry) => scoreSkillEntry(prompt, entry))
-    .sort((a, b) => b.score - a.score || b.coreObjectiveBoost - a.coreObjectiveBoost);
+  let ranked: SkillRouteResult["ranked"] = [];
+  let topManifest: SkillManifest | undefined;
+  let topScore = 0;
+  let matched = false;
+  let effectiveThreshold = threshold;
+  let secondarySkills: Array<{ id: string; name: string; score: number }> = [];
+  let hybridFallbackId: string | undefined;
 
-  const ranked = scored.slice(0, 8).map((s) => ({
-    id: s.manifest.id,
-    name: s.manifest.name,
-    score: s.score,
-    matchedKeywords: s.matchedKeywords,
-    matchedIntents: s.matchedIntents,
-    coreObjectiveBoost: s.coreObjectiveBoost,
-  }));
+  if (engine === "hybrid") {
+    const eccTriggers = await loadEccSkillTriggers();
+    const byPrefixed = new Map<string, SkillManifest>(manifests.map((m) => [`skill:${m.id}`, m]));
+    const entries = manifests.map((m) => manifestToRetrievalEntry(m, eccTriggers));
+    const candidates = searchRetrieval(buildRetrievalIndex(entries), prompt, { limit: 8 });
+    ranked = candidates.map((c) => ({
+      id: c.id.slice("skill:".length),
+      name: byPrefixed.get(c.id)?.name ?? c.id,
+      score: c.bm25,
+      matchedKeywords: c.matchedTerms,
+      matchedIntents: c.anchorTerms,
+      coreObjectiveBoost: c.exact ? 1 : 0,
+    }));
+    effectiveThreshold = HYBRID_ADMISSION.autoMinBm25;
+    topScore = candidates[0]?.bm25 ?? 0;
+    const admission = admitHybridCandidates(candidates);
+    if (admission.decision === "auto" && admission.selected) {
+      const sel = admission.selected;
+      topManifest = byPrefixed.get(sel.id);
+      matched = Boolean(topManifest);
+      topScore = sel.bm25;
+      secondarySkills = candidates
+        .filter((c) => c.id !== sel.id && c.bm25 >= HYBRID_ADMISSION.fallbackMinBm25)
+        .slice(0, 2)
+        .map((c) => ({ id: c.id.slice("skill:".length), name: byPrefixed.get(c.id)?.name ?? c.id, score: c.bm25 }));
+    } else if (admission.fallback) {
+      hybridFallbackId = admission.fallback.id.slice("skill:".length);
+    }
+  } else {
+    const index = buildSearchableSkillIndex(manifests);
+    const scored = index
+      .map((entry) => scoreSkillEntry(prompt, entry))
+      .sort((a, b) => b.score - a.score || b.coreObjectiveBoost - a.coreObjectiveBoost);
+    ranked = scored.slice(0, 8).map((s) => ({
+      id: s.manifest.id,
+      name: s.manifest.name,
+      score: s.score,
+      matchedKeywords: s.matchedKeywords,
+      matchedIntents: s.matchedIntents,
+      coreObjectiveBoost: s.coreObjectiveBoost,
+    }));
+    const topScored = scored[0];
+    topScore = topScored?.score ?? 0;
+    matched = Boolean(topScored && topScored.score >= threshold);
+    if (matched && topScored) {
+      topManifest = topScored.manifest;
+      secondarySkills = scored
+        .slice(1, 3)
+        .filter((s) => s.score >= threshold && s.score >= topScored.score * 0.75)
+        .map((s) => ({ id: s.manifest.id, name: s.manifest.name, score: s.score }));
+    }
+  }
 
-  const top = scored[0];
-  if (!top || top.score < threshold) {
+  if (!matched || !topManifest) {
     let candidateRecorded: CandidateSkillEntry | undefined;
     if (options?.recordCandidate && prompt.trim().length >= 8) {
       candidateRecorded = await recordCandidateSkill(ws, prompt).catch(() => undefined);
     }
+    const statusLines = [
+      "<skill_route_status path=\"un-skillified\">",
+      "No registered skill matched this request above threshold.",
+    ];
+    if (engine === "hybrid" && ranked.length) {
+      const ordered = hybridFallbackId
+        ? [hybridFallbackId, ...ranked.map((r) => r.id).filter((id) => id !== hybridFallbackId)]
+        : ranked.map((r) => r.id);
+      statusLines.push(
+        `Closest skills (load one explicitly via skill tools only if it fits): ${ordered.slice(0, 3).join(", ")}.`,
+      );
+    }
+    statusLines.push(
+      "Proceed with generic reasoning, verify intermediate results, and keep path marked as un-skillified.",
+      "</skill_route_status>",
+    );
     return {
       matched: false,
       path: "un-skillified",
-      threshold,
-      score: top?.score ?? 0,
+      threshold: effectiveThreshold,
+      score: topScore,
       ranked,
-      promptDirective: [
-        "<skill_route_status path=\"un-skillified\">",
-        "No registered skill matched this request above threshold.",
-        "Proceed with generic reasoning, verify intermediate results, and keep path marked as un-skillified.",
-        "</skill_route_status>",
-      ].join("\n"),
+      promptDirective: statusLines.join("\n"),
       candidateRecorded,
     };
   }
 
-  // Secondary boundary skills (only if score is strong and within 80% of top)
-  const secondarySkills = scored
-    .slice(1, 3)
-    .filter((s) => s.score >= threshold && s.score >= top.score * 0.75)
-    .map((s) => ({ id: s.manifest.id, name: s.manifest.name, score: s.score }));
+  const top = { manifest: topManifest, score: topScore };
 
   // Step 3: Read skill body + verify reference files + lazily load declared tool schemas
   let skillBody: string | undefined;
@@ -1088,7 +1255,7 @@ export async function routeUserPrompt(
   return {
     matched: true,
     path: "skillified",
-    threshold,
+    threshold: effectiveThreshold,
     score: top.score,
     manifest: top.manifest,
     secondarySkills,
