@@ -11,10 +11,12 @@ import { ensureCloudflaredBinary, findCloudflaredBinary } from "../agent/cloudfl
 import { gitDiscardFile, gitStageFile, gitTeamSync, gitUnstageFile } from "../agent/git.ts";
 import { RuntimeTelemetryTracker, collectHardwareSnapshot, evaluateModelFit } from "../agent/runtime-telemetry.ts";
 import {
+  getStrataLogs,
   getStrataRuntimeStatus,
   installStrataOfficial,
   startStrataServer,
   stopStrataServer,
+  subscribeStrataLogs,
 } from "../agent/strata-runtime.ts";
 import { loadLocalModelPaths, saveLocalModelPaths } from "../agent/local-model-paths.ts";
 import {
@@ -291,6 +293,8 @@ import {
   gitListBranches,
   gitListWorktrees,
   gitRemoveWorktree,
+  gitWorktreeDiff,
+  gitMergeWorktree,
   reviewGitChanges,
   gitSwitchBranch,
   installEcosystemIntegration,
@@ -5876,6 +5880,38 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/runtime/strata/logs") {
+        const [{ logs, progress }, status] = await Promise.all([
+          Promise.resolve(getStrataLogs()),
+          getStrataRuntimeStatus().catch(() => null),
+        ]);
+        sendJson(res, 200, { ok: true, logs, progress, status });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/runtime/strata/stream") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const writeEv = (payload: unknown) => {
+          try { res.write(`data: ${JSON.stringify(payload)}\n\n`); } catch {}
+        };
+        const snap = getStrataLogs();
+        const status = await getStrataRuntimeStatus().catch(() => null);
+        writeEv({ type: "init", logs: snap.logs, progress: snap.progress, status });
+        const unsub = subscribeStrataLogs((ev) => writeEv(ev));
+        const ping = setInterval(() => {
+          try { res.write(": keepalive\n\n"); } catch {}
+        }, 15_000);
+        req.on("close", () => {
+          clearInterval(ping);
+          unsub();
+        });
+        return;
+      }
+
       /* ── Built-in FFmpeg & FFprobe Status + 1-Click Installer ── */
       if (req.method === "GET" && url.pathname === "/api/ffmpeg/status") {
         const status = await getFfmpegRuntimeStatus();
@@ -10378,6 +10414,41 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const body = await readJsonBody<{ path: string }>(req);
         const out = await gitRemoveWorktree(workspaceDir, body.path ?? "");
         sendJson(res, 200, { ...out, worktrees: await gitListWorktrees(workspaceDir) });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/git/worktrees/diff") {
+        const wtPath = (url.searchParams.get("path") || "").trim();
+        if (!wtPath) {
+          sendJson(res, 400, { ok: false, error: "Worktree path query parameter is required." });
+          return;
+        }
+        const diffRes = await gitWorktreeDiff(workspaceDir, wtPath);
+        sendJson(res, diffRes.ok ? 200 : 400, diffRes);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/git/worktrees/merge") {
+        const body = await readJsonBody<{ path?: string; commitMessage?: string; removeAfter?: boolean }>(req);
+        const wtPath = String(body.path || "").trim();
+        if (!wtPath) {
+          sendJson(res, 400, { ok: false, error: "Worktree path is required." });
+          return;
+        }
+        const out = await gitMergeWorktree(workspaceDir, wtPath, {
+          commitMessage: body.commitMessage,
+          removeAfter: body.removeAfter,
+        });
+        pushActivity({
+          kind: "git",
+          title: out.ok ? `Merged worktree ${out.branch} → ${out.baseBranch}` : `Worktree merge failed (${out.branch || "wt"})`,
+          detail: out.output.slice(0, 140),
+          status: out.ok ? "ok" : "error",
+        });
+        sendJson(res, out.ok ? 200 : (out.conflicts ? 409 : 400), {
+          ...out,
+          worktrees: await gitListWorktrees(workspaceDir),
+        });
         return;
       }
 

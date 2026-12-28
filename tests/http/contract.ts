@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { TestHarness, expect } from "../../src/testing/harness.ts";
 import { evaluateModelFit, parseStrataMetrics } from "../../src/agent/runtime-telemetry.ts";
+import { parseStrataLogLine } from "../../src/agent/strata-runtime.ts";
 import { buildLlamaServerArgs } from "../../src/agent/providers/llamacpp-runtime.ts";
 import { revertDiffHunk } from "../../src/agent/tools/builtins.ts";
 import { startTestServer } from "../lib/support.ts";
@@ -859,6 +860,86 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
     expect(p2.tokPerSec).toBe(38.4);
     expect(p2.slotsActive).toBe(2);
     expect(p2.slotsTotal).toBe(8);
+  });
+
+  test("Git worktree isolation diffs tracked+untracked edits and merges back cleanly with cleanup", async () => {
+    const srv = await startTestServer({ files: { "README.md": "# Base\n" } });
+    let wtPath = "";
+    try {
+      execFileSync("git", ["init"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["config", "user.email", "test@lightcode4.local"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["config", "user.name", "LightCode Test"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["add", "README.md"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-m", "init"], { cwd: srv.dir, stdio: "ignore" });
+
+      const create = await srv.call("POST", "/api/git/worktrees", { branch: "lc-wt-feature" });
+      expect(create.status).toBe(200);
+      expect(create.json?.ok).toBe(true);
+      wtPath = String(create.json?.path || "");
+      expect(wtPath.length > 0).toBe(true);
+
+      // Edit tracked file + create untracked file strictly inside the isolated worktree
+      await writeFile(path.join(wtPath, "README.md"), "# Base\n+ worktree feature\n", "utf8");
+      await writeFile(path.join(wtPath, "feature.ts"), "export const wtOk = true;\n", "utf8");
+
+      // Main workspace MUST remain untouched before merge
+      expect(await readFile(path.join(srv.dir, "README.md"), "utf8")).toBe("# Base\n");
+
+      // Review diff endpoint sees both tracked modification and untracked addition
+      const diffRes = await srv.call("GET", `/api/git/worktrees/diff?path=${encodeURIComponent(wtPath)}`);
+      expect(diffRes.status).toBe(200);
+      expect(diffRes.json?.ok).toBe(true);
+      const changedPaths = ((diffRes.json?.files as Array<{ path: string }>) || []).map((f) => f.path);
+      expect(changedPaths.includes("README.md")).toBe(true);
+      expect(changedPaths.includes("feature.ts")).toBe(true);
+      expect(String(diffRes.json?.diff || "").includes("wtOk")).toBe(true);
+
+      // Reject unregistered arbitrary directory
+      const badDiff = await srv.call("GET", `/api/git/worktrees/diff?path=${encodeURIComponent(os.tmpdir())}`);
+      expect(badDiff.status).toBe(400);
+
+      // Merge back into main branch and clean up temp worktree
+      const mergeRes = await srv.call("POST", "/api/git/worktrees/merge", {
+        path: wtPath,
+        removeAfter: true,
+      });
+      expect(mergeRes.status).toBe(200);
+      expect(mergeRes.json?.ok).toBe(true);
+      expect(mergeRes.json?.merged).toBe(true);
+      expect(mergeRes.json?.removed).toBe(true);
+      wtPath = "";
+
+      expect((await readFile(path.join(srv.dir, "README.md"), "utf8")).includes("worktree feature")).toBe(true);
+      expect((await readFile(path.join(srv.dir, "feature.ts"), "utf8")).includes("wtOk")).toBe(true);
+    } finally {
+      if (wtPath) await rm(wtPath, { recursive: true, force: true }).catch(() => {});
+      await srv.close();
+    }
+  });
+
+  test("parseStrataLogLine parses ANSI progress/phases and GET /api/runtime/strata/logs responds cleanly", async () => {
+    const dl = parseStrataLogLine("\u001b[32mDownloading Qwen3.8-Flash-Next.gguf 42.6% (18.4 MB/s)\u001b[0m");
+    expect(dl.phase).toBe("downloading");
+    expect(dl.percent).toBe(43);
+    expect(dl.speedText).toBe("18.4 MB/s");
+    expect(dl.cleanLine.includes("\u001b")).toBe(false);
+
+    const ld = parseStrataLogLine("Loading Metal engine & warming expert cache...");
+    expect(ld.phase).toBe("loading");
+
+    const rd = parseStrataLogLine("Server listening on http://127.0.0.1:18500");
+    expect(rd.phase).toBe("ready");
+
+    const srv = await startTestServer();
+    try {
+      const logsRes = await srv.call("GET", "/api/runtime/strata/logs");
+      expect(logsRes.status).toBe(200);
+      expect(logsRes.json?.ok).toBe(true);
+      expect(Array.isArray(logsRes.json?.logs)).toBe(true);
+      expect(typeof logsRes.json?.progress?.phase).toBe("string");
+    } finally {
+      await srv.close();
+    }
   });
 });
 

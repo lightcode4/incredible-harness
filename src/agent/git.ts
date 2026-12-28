@@ -1,6 +1,6 @@
 import { exec, execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { LLMProvider, ToolDefinition } from "./types.ts";
 
@@ -534,6 +534,236 @@ export async function gitRemoveWorktree(
 ): Promise<{ ok: boolean; output: string }> {
   const res = await execGit(path.resolve(workspaceDir), ["worktree", "remove", "--force", worktreePath]);
   return { ok: res.ok, output: (res.stdout || res.stderr).trim() };
+}
+
+export interface GitWorktreeDiffResult {
+  ok: boolean;
+  path: string;
+  branch: string;
+  baseBranch: string;
+  aheadCount: number;
+  dirtyCount: number;
+  files: Array<{ path: string; status: string; additions: number; deletions: number }>;
+  stat: string;
+  diff: string;
+  error?: string;
+}
+
+async function resolveRegisteredWorktree(
+  workspaceDir: string,
+  worktreePath: string,
+): Promise<{ rootReal: string; entry: GitWorktreeEntry } | null> {
+  const rootReal = await realpath(path.resolve(workspaceDir)).catch(() => path.resolve(workspaceDir));
+  const targetReal = await realpath(path.resolve(worktreePath)).catch(() => path.resolve(worktreePath));
+  const list = await gitListWorktrees(rootReal);
+  for (const entry of list) {
+    const entryReal = await realpath(path.resolve(entry.path)).catch(() => path.resolve(entry.path));
+    if (entryReal === targetReal) {
+      return { rootReal, entry: { ...entry, path: entryReal } };
+    }
+  }
+  return null;
+}
+
+/**
+ * Computes a complete review diff of an isolated worktree (committed + uncommitted + untracked)
+ * relative to the main workspace's current HEAD so the user can review before merging back.
+ */
+export async function gitWorktreeDiff(
+  workspaceDir: string,
+  worktreePath: string,
+): Promise<GitWorktreeDiffResult> {
+  const matched = await resolveRegisteredWorktree(workspaceDir, worktreePath);
+  if (!matched) {
+    return {
+      ok: false,
+      path: worktreePath,
+      branch: "",
+      baseBranch: "",
+      aheadCount: 0,
+      dirtyCount: 0,
+      files: [],
+      stat: "",
+      diff: "",
+      error: "Path is not a registered git worktree of the active workspace.",
+    };
+  }
+  const { rootReal, entry } = matched;
+  const [baseBranchRes, baseHeadRes, aheadRes, statusRes] = await Promise.all([
+    execGit(rootReal, ["rev-parse", "--abbrev-ref", "HEAD"]),
+    execGit(rootReal, ["rev-parse", "HEAD"]),
+    execGit(entry.path, ["rev-list", "--count", `${(await execGit(rootReal, ["rev-parse", "HEAD"])).stdout.trim() || "HEAD"}..HEAD`]),
+    execGit(entry.path, ["status", "--porcelain"]),
+  ]);
+  const baseBranch = baseBranchRes.ok ? baseBranchRes.stdout.trim() : "main";
+  const baseRef = baseHeadRes.ok && baseHeadRes.stdout.trim() ? baseHeadRes.stdout.trim() : "HEAD";
+  const aheadCount = aheadRes.ok ? Number(aheadRes.stdout.trim()) || 0 : 0;
+
+  const porcelainLines = statusRes.ok
+    ? statusRes.stdout.split(/\r?\n/).filter((l) => l.trim().length > 0)
+    : [];
+  const dirtyCount = porcelainLines.length;
+  const untrackedFiles = porcelainLines
+    .filter((l) => l.startsWith("?? "))
+    .map((l) => l.slice(3).trim())
+    .filter(Boolean);
+
+  const [numstatRes, statRes, diffRes] = await Promise.all([
+    execGit(entry.path, ["diff", "--numstat", baseRef]),
+    execGit(entry.path, ["diff", "--stat", baseRef]),
+    execGit(entry.path, ["diff", baseRef]),
+  ]);
+
+  const files: Array<{ path: string; status: string; additions: number; deletions: number }> = [];
+  const seen = new Set<string>();
+  if (numstatRes.ok) {
+    for (const line of numstatRes.stdout.split(/\r?\n/)) {
+      const parts = line.split("\t");
+      if (parts.length >= 3) {
+        const additions = parts[0] === "-" ? 0 : Number(parts[0]) || 0;
+        const deletions = parts[1] === "-" ? 0 : Number(parts[1]) || 0;
+        const fpath = parts.slice(2).join("\t");
+        seen.add(fpath);
+        files.push({ path: fpath, status: "modified", additions, deletions });
+      }
+    }
+  }
+  const extraDiffs: string[] = [];
+  for (const uf of untrackedFiles) {
+    if (!seen.has(uf)) {
+      const abs = path.join(entry.path, uf);
+      const text = await readFile(abs, "utf8").catch(() => "");
+      const lines = text ? text.split("\n") : [];
+      files.push({ path: uf, status: "added", additions: lines.length, deletions: 0 });
+      const preview = lines.slice(0, 80).map((l) => `+${l}`).join("\n");
+      extraDiffs.push(`--- /dev/null\n+++ b/${uf}\n@@ -0,0 +1,${Math.min(lines.length, 80)} @@\n${preview}`);
+    }
+  }
+
+  const combinedDiff = [diffRes.ok ? diffRes.stdout.trim() : "", ...extraDiffs]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 48_000);
+
+  return {
+    ok: true,
+    path: entry.path,
+    branch: entry.branch,
+    baseBranch,
+    aheadCount,
+    dirtyCount,
+    files,
+    stat: statRes.ok ? statRes.stdout.trim() : "",
+    diff: combinedDiff,
+  };
+}
+
+/**
+ * Commits any dirty changes in the worktree (with LightCode4 attribution), merges the
+ * worktree branch cleanly into the main workspace's current branch, aborts safely on
+ * conflict, and optionally removes the worktree + temp branch after a clean merge.
+ */
+export async function gitMergeWorktree(
+  workspaceDir: string,
+  worktreePath: string,
+  opts?: { commitMessage?: string; removeAfter?: boolean },
+): Promise<{
+  ok: boolean;
+  branch: string;
+  baseBranch: string;
+  merged: boolean;
+  removed: boolean;
+  conflicts?: boolean;
+  output: string;
+}> {
+  const matched = await resolveRegisteredWorktree(workspaceDir, worktreePath);
+  if (!matched) {
+    return {
+      ok: false,
+      branch: "",
+      baseBranch: "",
+      merged: false,
+      removed: false,
+      output: "Path is not a registered git worktree of the active workspace.",
+    };
+  }
+  const { rootReal, entry } = matched;
+  if (entry.path === rootReal) {
+    return {
+      ok: false,
+      branch: entry.branch,
+      baseBranch: entry.branch,
+      merged: false,
+      removed: false,
+      output: "Cannot merge the main workspace into itself.",
+    };
+  }
+  const baseBranchRes = await execGit(rootReal, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  const baseBranch = baseBranchRes.ok ? baseBranchRes.stdout.trim() : "main";
+
+  // Auto-commit dirty changes inside the worktree so nothing is left behind
+  const stRes = await execGit(entry.path, ["status", "--porcelain"]);
+  if (stRes.ok && stRes.stdout.trim().length > 0) {
+    const addRes = await execGit(entry.path, ["add", "-A"]);
+    if (!addRes.ok) {
+      return {
+        ok: false,
+        branch: entry.branch,
+        baseBranch,
+        merged: false,
+        removed: false,
+        output: `Failed to stage worktree edits: ${addRes.stderr || addRes.stdout}`.trim(),
+      };
+    }
+    const baseMsg = (opts?.commitMessage || `Merge worktree ${entry.branch}`).trim();
+    const fullMsg = baseMsg.includes("Co-authored-by:")
+      ? baseMsg
+      : `${baseMsg}\n\nCo-authored-by: LightCode4 <56872536+lightcode4@users.noreply.github.com>`;
+    const commitRes = await execGit(entry.path, ["commit", "-m", fullMsg]);
+    if (!commitRes.ok) {
+      return {
+        ok: false,
+        branch: entry.branch,
+        baseBranch,
+        merged: false,
+        removed: false,
+        output: `Failed to commit worktree edits: ${commitRes.stderr || commitRes.stdout}`.trim(),
+      };
+    }
+  }
+
+  const mergeRes = await execGit(rootReal, ["merge", "--no-edit", entry.branch]);
+  if (!mergeRes.ok) {
+    // Keep main workspace clean if there are conflicts
+    await execGit(rootReal, ["merge", "--abort"]).catch(() => {});
+    return {
+      ok: false,
+      branch: entry.branch,
+      baseBranch,
+      merged: false,
+      removed: false,
+      conflicts: true,
+      output: (mergeRes.stderr || mergeRes.stdout || "Merge conflict detected; merge aborted cleanly.").trim(),
+    };
+  }
+
+  let removed = false;
+  if (opts?.removeAfter !== false) {
+    const rmRes = await gitRemoveWorktree(rootReal, entry.path);
+    removed = rmRes.ok;
+    if (removed && entry.branch && entry.branch !== baseBranch && entry.branch !== "detached") {
+      await execGit(rootReal, ["branch", "-d", entry.branch]).catch(() => {});
+    }
+  }
+
+  return {
+    ok: true,
+    branch: entry.branch,
+    baseBranch,
+    merged: true,
+    removed,
+    output: (mergeRes.stdout || mergeRes.stderr || `Merged ${entry.branch} into ${baseBranch}`).trim(),
+  };
 }
 
 export async function gitCreatePr(

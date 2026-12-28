@@ -3731,6 +3731,32 @@
   .lc-hunk-badge.reverted { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
   .lc-hunk-body { margin: 0; padding: 6px 8px; font-family: var(--mono); font-size: 11px; line-height: 1.48; overflow-x: auto; white-space: pre; }
 
+  /* Isolated Git Worktree Review & Merge Bar */
+  .wt-review-bar {
+    display: none; flex-direction: column; gap: 8px; margin: 10px auto 0; width: min(860px, calc(100% - 28px));
+    padding: 9px 12px; border-radius: 11px; border: 1px solid color-mix(in srgb, var(--green) 36%, var(--border));
+    background: color-mix(in srgb, var(--green) 6%, var(--surface)); z-index: 4;
+  }
+  .wt-review-bar.open { display: flex; }
+  .wt-review-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .wt-review-meta { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-2); min-width: 0; }
+  .wt-review-pill {
+    font-family: var(--mono); font-size: 10.5px; font-weight: 600; color: var(--green);
+    padding: 2px 7px; border-radius: 99px; background: color-mix(in srgb, var(--green) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--green) 32%, transparent);
+  }
+  .wt-review-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .wt-diff-panel {
+    display: none; border-top: 1px solid var(--border); padding-top: 8px; max-height: 280px; overflow: auto;
+    font-family: var(--mono); font-size: 11px;
+  }
+  .wt-diff-panel.open { display: block; }
+  .wt-file-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
+  .wt-file-chip {
+    font-family: var(--mono); font-size: 10.5px; padding: 2px 7px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--bg-elev); color: var(--text-2);
+  }
+
   /* Antigravity-Style Allow Card & Split Options Menu */
   .approval-card {
     border: 1px solid var(--amber-border);
@@ -6101,6 +6127,31 @@
   .lc-mic-bars i:nth-child(3) { animation-delay: 0.28s; }
   .lc-mic-bars i:nth-child(4) { animation-delay: 0.18s; }
   .lc-mic-bars i:nth-child(5) { animation-delay: 0.06s; }
+  /* Push-to-Talk Voice Mode HUD + Live Audio Level Meter */
+  .voice-hud-bar {
+    display: none; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 6px 11px; margin-bottom: 6px; border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+    font-size: 11.5px; color: var(--text-2);
+  }
+  .voice-hud-bar.open { display: flex; }
+  .voice-hud-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+  .voice-hud-meter { display: inline-flex; align-items: center; gap: 2px; height: 14px; }
+  .voice-hud-meter span {
+    display: block; width: 2.5px; height: 4px; border-radius: 99px;
+    background: var(--accent); transition: height 70ms linear;
+  }
+  .voice-mode-btn {
+    width: 30px; height: 30px; border-radius: 999px; border: 1px solid var(--border);
+    background: transparent; color: var(--text-3); display: inline-flex; align-items: center;
+    justify-content: center; cursor: pointer; transition: all .15s ease; flex-shrink: 0;
+  }
+  .voice-mode-btn:hover { color: var(--text); border-color: var(--border-strong); background: var(--bg-elev); }
+  .voice-mode-btn.active {
+    color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    background: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  }
   @keyframes lcMicBar { 0%, 100% { height: 4px; opacity: 0.55; } 50% { height: 13px; opacity: 1; } }
 
   /* Kinetic hover polish on flat hairline lists across Library & Cyber Security */
@@ -8154,6 +8205,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <span id="headerFolderName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">workspace</span>
             <span id="headerBranchTag" class="tb-branch" style="display:none"></span>
           </button>
+          <button class="tb-ghost code-only-tool" id="tabWorktreeBtn" type="button" title="Run this Code tab in an isolated Git worktree so parallel edits never collide" onclick="isolateActiveTabWorktree()">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+            <span id="tabWorktreeBtnLabel">Worktree</span>
+          </button>
           <div class="presence-stack" id="topbarPresence" title="Online teammates — click to open Team & People" onclick="switchView('team')"></div>
           <button type="button" class="tb-ghost" id="chatHandoffCodeBtn" style="display:none" title="Fork this Chat into a new Code session in your active workspace (keeps original Chat untouched)" onclick="handoffChatToCode()">
             <svg class="ic ic-sm" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
@@ -8373,6 +8428,21 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         <div class="chat-split">
           <div class="chat-col is-empty" id="chatCol">
             <div class="hero-scene-layer" id="heroSceneLayer" aria-hidden="true"></div>
+            <!-- Isolated Git Worktree Review & Merge Bar (Claude Code / Codex App Parity) -->
+            <div class="wt-review-bar" id="worktreeReviewBar" role="region" aria-label="Isolated Git Worktree">
+              <div class="wt-review-top">
+                <div class="wt-review-meta">
+                  <span class="wt-review-pill" id="wtBarBranch">&#9095; worktree</span>
+                  <span id="wtBarSummary">Isolated worktree active</span>
+                </div>
+                <div class="wt-review-actions">
+                  <button type="button" class="btn" id="wtReviewDiffBtn" style="height:26px;padding:0 9px;font-size:11px" onclick="toggleWorktreeReviewDiff()">Review Diff</button>
+                  <button type="button" class="btn primary" id="wtMergeBtn" style="height:26px;padding:0 10px;font-size:11px" onclick="mergeActiveWorktree()">Merge to Main</button>
+                  <button type="button" class="btn danger" id="wtDiscardBtn" style="height:26px;padding:0 9px;font-size:11px" onclick="discardActiveWorktree()">Discard</button>
+                </div>
+              </div>
+              <div class="wt-diff-panel" id="worktreeDiffPanel"></div>
+            </div>
             <!-- Optional subtle provider/status alert banner (matches screenshot style) -->
             <div class="notice-banner" id="noticeBanner">
               <svg class="ic" style="color:var(--amber);margin-top:2px" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
@@ -8766,8 +8836,13 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                       </div>
                     </div>
 
+                    <!-- Voice Mode Toggle (Auto-Read + Hands-Free Push-to-Talk ⌥Space) -->
+                    <button type="button" class="voice-mode-btn" id="voiceModeBtn" title="Voice Mode: Hold ⌥Space for Push-to-Talk &amp; auto-read assistant replies" aria-label="Toggle Voice Mode" aria-pressed="false" onclick="toggleVoiceMode()">
+                      <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                    </button>
+
                     <!-- Unified 3-State Circular Action Button (Mic <-> Send <-> Stop) -->
-                    <button type="button" class="composer-act-btn" id="composerActionBtn" data-state="mic" title="Voice input" aria-label="Voice input">
+                    <button type="button" class="composer-act-btn" id="composerActionBtn" data-state="mic" title="Voice input (or hold ⌥Space)" aria-label="Voice input">
                       <svg class="glyph glyph-mic active" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
                       <span class="glyph glyph-wave" aria-hidden="true"><span class="lc-mic-bars"><i></i><i></i><i></i><i></i><i></i></span></span>
                       <svg class="glyph glyph-send" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
@@ -8778,6 +8853,17 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
 
               <!-- Tucked-under Sub-tray (Matches "Current checkout v" from screenshot!) -->
+              <div class="voice-hud-bar" id="voiceHudBar" role="status" aria-live="polite">
+                <div class="voice-hud-left">
+                  <span class="voice-hud-meter" id="voiceHudMeter" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></span>
+                  <strong id="voiceHudStatus" style="font-size:11.5px;color:var(--text)">Voice Mode</strong>
+                  <span id="voiceHudSub" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">Hold ⌥Space to talk · Auto-read ON</span>
+                </div>
+                <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0">
+                  <button type="button" class="btn" id="voiceStopSpeakBtn" style="display:none;height:24px;padding:0 8px;font-size:10.5px" onclick="stopVoicePlayback()">Stop Speaking</button>
+                  <button type="button" class="btn" id="voiceModeOffBtn" style="height:24px;padding:0 8px;font-size:10.5px" onclick="toggleVoiceMode(false)">Exit Voice</button>
+                </div>
+              </div>
               <div class="composer-subtray">
                 <div class="tray-group">
                   <button class="tray-btn" id="checkoutBtn" title="Switch folder or view git status">
@@ -9519,10 +9605,24 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <button type="button" class="btn" id="strataInstallBtn" style="padding:5px 10px;font-size:11.5px" onclick="installStrataFromUi()">Install Official Strata</button>
                   <button type="button" class="btn primary" id="strataUseNowBtn" style="padding:5px 11px;font-size:11.5px" onclick="usePreBundledStrata()" title="Start pre-bundled Strata (if stopped), activate it as your model provider, and jump straight to Chat/Code">Use Pre-Bundled Strata</button>
                   <button type="button" class="btn" id="strataLaunchBtn" style="padding:5px 10px;font-size:11.5px" onclick="launchStrataFromUi()">Start Only</button>
+                  <button type="button" class="btn" id="strataLogsToggleBtn" style="padding:5px 9px;font-size:11px" onclick="toggleStrataLogDrawer()">Logs</button>
                   <button type="button" class="btn danger" id="strataStopBtn" style="display:none;padding:5px 10px;font-size:11.5px" onclick="stopStrataFromUi()">Stop</button>
                 </div>
               </div>
               <div id="strataActionMsg" style="display:none;margin-top:7px;font-family:var(--mono);font-size:11px;color:var(--text-2)"></div>
+              <div id="strataLogDrawer" style="display:none;margin-top:9px;padding-top:9px;border-top:1px solid var(--border)">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-family:var(--mono);font-size:10.5px">
+                  <span style="display:inline-flex;align-items:center;gap:6px">
+                    <span id="strataProgBadge" style="padding:1px 6px;border-radius:4px;background:var(--bg-elev);border:1px solid var(--border);color:var(--text-2);font-weight:600">idle</span>
+                    <span id="strataProgDetail" style="color:var(--text-2)">Waiting for Strata output…</span>
+                  </span>
+                  <span id="strataProgMeta" style="color:var(--text-3)"></span>
+                </div>
+                <div style="height:4px;border-radius:99px;background:var(--bg-elev);overflow:hidden;margin-bottom:7px">
+                  <div id="strataProgFill" style="height:100%;width:0%;background:var(--green);transition:width .22s ease"></div>
+                </div>
+                <pre id="strataLogPre" style="margin:0;max-height:150px;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);font-family:var(--mono);font-size:10.5px;line-height:1.45;color:var(--text-2);white-space:pre-wrap">No Strata logs yet. Click Use Pre-Bundled Strata or Start Only to stream live progress.</pre>
+              </div>
             </div>
 
             <!-- Model Relay & Local GPU Share Card (Zero-MITM, Expiring Scoped Tokens) -->
@@ -13434,7 +13534,161 @@ function syncChatHandoffBtn() {
   const tab = activeTab();
   const visible = state.workspaceMode === "chat" && Boolean(tab && Array.isArray(tab.messages) && tab.messages.length > 0);
   btn.style.display = visible ? "inline-flex" : "none";
+  if (typeof syncWorktreeReviewBar === "function") syncWorktreeReviewBar();
 }
+
+function syncWorktreeReviewBar() {
+  const bar = document.getElementById("worktreeReviewBar");
+  const topBtn = document.getElementById("tabWorktreeBtn");
+  const topLbl = document.getElementById("tabWorktreeBtnLabel");
+  const tab = activeTab();
+  const isCode = state.workspaceMode !== "chat";
+  const hasWt = Boolean(isCode && tab && tab.worktreeDir);
+  if (topBtn) {
+    topBtn.style.display = isCode ? "" : "none";
+    topBtn.classList.toggle("active", hasWt);
+    if (topLbl) topLbl.textContent = hasWt ? ("⎇ " + (tab.worktreeBranch || "worktree")) : "Worktree";
+  }
+  if (!bar) return;
+  bar.classList.toggle("open", hasWt);
+  if (!hasWt) {
+    const panel = document.getElementById("worktreeDiffPanel");
+    if (panel) panel.classList.remove("open");
+    return;
+  }
+  const brEl = document.getElementById("wtBarBranch");
+  const sumEl = document.getElementById("wtBarSummary");
+  if (brEl) brEl.textContent = "⎇ " + (tab.worktreeBranch || "worktree");
+  if (sumEl && !tab._wtDiffSummary) sumEl.textContent = "Isolated worktree · " + (tab.worktreeDir || "");
+  else if (sumEl && tab._wtDiffSummary) sumEl.textContent = tab._wtDiffSummary;
+}
+
+window.isolateActiveTabWorktree = async () => {
+  const tab = activeTab();
+  if (!tab || state.workspaceMode === "chat") return;
+  if (tab.worktreeDir) {
+    window.toggleWorktreeReviewDiff();
+    return;
+  }
+  const btn = document.getElementById("tabWorktreeBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const slug = ("lc-" + String(tab.id || Date.now().toString(36)).replace(/[^a-zA-Z0-9_-]+/g, "-")).slice(0, 36);
+    const r = await fetch("/api/git/worktrees", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ branch: slug }),
+    }).then(x => x.json());
+    if (!r || !r.ok || !r.path) {
+      window.showToast && window.showToast(r?.output || r?.error || "Could not create git worktree (is this folder a git repo?)", "warn");
+      return;
+    }
+    tab.worktreeDir = r.path;
+    tab.worktreeBranch = r.branch || slug;
+    tab._wtDiffSummary = "Clean isolated worktree ready";
+    renderTabs();
+    syncWorktreeReviewBar();
+    window.showToast && window.showToast("Tab isolated in git worktree: " + tab.worktreeBranch, "ok");
+  } catch (err) {
+    window.showToast && window.showToast("Worktree error: " + String(err), "warn");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+
+window.toggleWorktreeReviewDiff = async (forceOpen = false) => {
+  const tab = activeTab();
+  const panel = document.getElementById("worktreeDiffPanel");
+  if (!tab || !tab.worktreeDir || !panel) return;
+  if (!forceOpen && panel.classList.contains("open")) {
+    panel.classList.remove("open");
+    return;
+  }
+  panel.classList.add("open");
+  panel.innerHTML = '<div style="color:var(--text-3);padding:4px 0">Loading worktree diff…</div>';
+  try {
+    const d = await fetch("/api/git/worktrees/diff?path=" + encodeURIComponent(tab.worktreeDir)).then(x => x.json());
+    if (!d || !d.ok) {
+      panel.innerHTML = '<div style="color:var(--red)">' + esc(d?.error || "Could not load diff.") + '</div>';
+      return;
+    }
+    const count = (d.files || []).length;
+    tab._wtDiffSummary = count
+      ? (count + " file" + (count === 1 ? "" : "s") + " changed vs " + d.baseBranch)
+      : ("Up to date with " + d.baseBranch);
+    syncWorktreeReviewBar();
+    const mergeBtn = document.getElementById("wtMergeBtn");
+    if (mergeBtn && d.baseBranch) mergeBtn.textContent = "Merge to " + d.baseBranch;
+    const chips = (d.files || []).map(f =>
+      '<span class="wt-file-chip">' + esc(f.path) + ' <span style="color:var(--green)">+' + f.additions + '</span> <span style="color:var(--red)">-' + f.deletions + '</span></span>'
+    ).join("");
+    panel.innerHTML =
+      (chips ? '<div class="wt-file-chips">' + chips + '</div>' : '') +
+      (d.diff
+        ? '<div class="diff-box" style="margin:0;max-height:210px;overflow:auto">' + formatDiffHtml(d.diff) + '</div>'
+        : '<div style="color:var(--text-3)">No changes in this worktree yet.</div>');
+  } catch (err) {
+    panel.innerHTML = '<div style="color:var(--red)">' + esc(String(err)) + '</div>';
+  }
+};
+
+window.mergeActiveWorktree = async () => {
+  const tab = activeTab();
+  if (!tab || !tab.worktreeDir) return;
+  const ok = typeof lcConfirm === "function"
+    ? await lcConfirm("Merge worktree " + (tab.worktreeBranch || "") + " back into your main branch and remove the temporary worktree?", { title: "Merge Worktree", confirmText: "Merge & Clean Up" })
+    : true;
+  if (!ok) return;
+  const btn = document.getElementById("wtMergeBtn");
+  if (btn) { btn.disabled = true; btn.textContent = "Merging…"; }
+  try {
+    const r = await fetch("/api/git/worktrees/merge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: tab.worktreeDir, removeAfter: true }),
+    }).then(x => x.json());
+    if (!r || !r.ok) {
+      window.showToast && window.showToast(r?.output || r?.error || "Worktree merge failed", "warn");
+      return;
+    }
+    const mergedBranch = r.branch || tab.worktreeBranch;
+    tab.worktreeDir = "";
+    tab.worktreeBranch = "";
+    tab._wtDiffSummary = "";
+    renderTabs();
+    syncWorktreeReviewBar();
+    if (typeof loadRunOverview === "function") loadRunOverview();
+    window.showToast && window.showToast("Merged " + mergedBranch + " → " + (r.baseBranch || "main"), "ok");
+  } catch (err) {
+    window.showToast && window.showToast("Merge error: " + String(err), "warn");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Merge to Main"; }
+  }
+};
+
+window.discardActiveWorktree = async () => {
+  const tab = activeTab();
+  if (!tab || !tab.worktreeDir) return;
+  const ok = typeof lcConfirm === "function"
+    ? await lcConfirm("Discard isolated worktree " + (tab.worktreeBranch || "") + " and delete its uncommitted edits?", { title: "Discard Worktree", confirmText: "Discard", danger: true })
+    : true;
+  if (!ok) return;
+  const r = await fetch("/api/git/worktrees", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: tab.worktreeDir }),
+  }).then(x => x.json()).catch(() => ({ ok: false }));
+  if (r && r.ok) {
+    tab.worktreeDir = "";
+    tab.worktreeBranch = "";
+    tab._wtDiffSummary = "";
+    renderTabs();
+    syncWorktreeReviewBar();
+    window.showToast && window.showToast("Worktree discarded cleanly", "ok");
+  } else {
+    window.showToast && window.showToast(r?.output || "Could not remove worktree", "warn");
+  }
+};
 
 window.handoffChatToCode = async () => {
   const tab = activeTab();
@@ -20278,6 +20532,9 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     syncMascotWorkingState();
     renderTasks(activeTab()?.tasks || []);
     window.showWorkingBar && window.showWorkingBar(runHadError ? "idle" : "back", "Done!");
+    if (!runHadError && typeof window.maybeAutoReadVoiceReply === "function" && agentMsg && agentMsg.content) {
+      window.maybeAutoReadVoiceReply(agentMsg.content);
+    }
     syncOverviewRealtime();
     if (window.syncComposerActionBtn) window.syncComposerActionBtn();
     updateJumpBottomBtn();
@@ -20306,8 +20563,153 @@ let mediaStream = null;
 let mediaChunks = [];
 let voiceTranscribing = false;
 let promptComposing = false;
+let voiceModeEnabled = localStorage.getItem("lightcode4-voice-mode") === "1";
+let voiceAudioCtx = null;
+let voiceAnalyser = null;
+let voiceMeterRaf = 0;
+let voiceRecStartedAt = 0;
+let pttKeyHeld = false;
+
+function stopVoiceMeter() {
+  if (voiceMeterRaf) { cancelAnimationFrame(voiceMeterRaf); voiceMeterRaf = 0; }
+  if (voiceAudioCtx) { try { voiceAudioCtx.close(); } catch {} voiceAudioCtx = null; }
+  voiceAnalyser = null;
+  document.querySelectorAll("#voiceHudMeter span").forEach(el => { el.style.height = "4px"; });
+}
+
+function startVoiceMeter(stream) {
+  stopVoiceMeter();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC || !stream) return;
+  try {
+    voiceAudioCtx = new AC();
+    const src = voiceAudioCtx.createMediaStreamSource(stream);
+    voiceAnalyser = voiceAudioCtx.createAnalyser();
+    voiceAnalyser.fftSize = 64;
+    src.connect(voiceAnalyser);
+    const data = new Uint8Array(voiceAnalyser.frequencyBinCount);
+    voiceRecStartedAt = Date.now();
+    const tick = () => {
+      if (!voiceAnalyser || !mediaRecorder || mediaRecorder.state !== "recording") {
+        stopVoiceMeter();
+        return;
+      }
+      voiceAnalyser.getByteFrequencyData(data);
+      const bars = document.querySelectorAll("#voiceHudMeter span");
+      const micBars = document.querySelectorAll("#composerActionBtn .lc-mic-bars i");
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i];
+      const avg = sum / Math.max(1, data.length);
+      const elapsedSec = Math.floor((Date.now() - voiceRecStartedAt) / 1000);
+      const mm = Math.floor(elapsedSec / 60);
+      const ss = String(elapsedSec % 60).padStart(2, "0");
+      const sub = document.getElementById("voiceHudSub");
+      if (sub) sub.textContent = "Listening " + mm + ":" + ss + " · Release ⌥Space or click Stop";
+      bars.forEach((b, idx) => {
+        const sample = data[Math.min(data.length - 1, idx * 3 + 1)] || avg;
+        const h = Math.max(3, Math.min(14, Math.round((sample / 255) * 14 + 2)));
+        b.style.height = h + "px";
+      });
+      micBars.forEach((b, idx) => {
+        const sample = data[Math.min(data.length - 1, idx * 4 + 1)] || avg;
+        const h = Math.max(3, Math.min(14, Math.round((sample / 255) * 14 + 2)));
+        b.style.height = h + "px";
+      });
+      voiceMeterRaf = requestAnimationFrame(tick);
+    };
+    voiceMeterRaf = requestAnimationFrame(tick);
+  } catch {}
+}
+
+function syncVoiceModeUi() {
+  const btn = document.getElementById("voiceModeBtn");
+  const hud = document.getElementById("voiceHudBar");
+  const stEl = document.getElementById("voiceHudStatus");
+  const subEl = document.getElementById("voiceHudSub");
+  const stopSpeakBtn = document.getElementById("voiceStopSpeakBtn");
+  const isRec = Boolean(speech || (mediaRecorder && mediaRecorder.state === "recording"));
+  const isSpeaking = Boolean("speechSynthesis" in window && window.speechSynthesis.speaking);
+  if (btn) {
+    btn.classList.toggle("active", voiceModeEnabled);
+    btn.setAttribute("aria-pressed", String(voiceModeEnabled));
+  }
+  if (hud) hud.classList.toggle("open", voiceModeEnabled || isRec || voiceTranscribing || isSpeaking);
+  if (stopSpeakBtn) stopSpeakBtn.style.display = isSpeaking ? "" : "none";
+  if (stEl) {
+    stEl.textContent = isRec ? "Listening…" : voiceTranscribing ? "Transcribing…" : isSpeaking ? "Speaking reply…" : "Voice Mode";
+  }
+  if (subEl && !isRec) {
+    subEl.textContent = voiceTranscribing
+      ? "Converting speech to text…"
+      : isSpeaking
+        ? "Auto-reading assistant response"
+        : "Hold ⌥Space to talk · Auto-send & Auto-read ON";
+  }
+}
+
+window.toggleVoiceMode = (force) => {
+  voiceModeEnabled = typeof force === "boolean" ? force : !voiceModeEnabled;
+  try { localStorage.setItem("lightcode4-voice-mode", voiceModeEnabled ? "1" : "0"); } catch {}
+  if (!voiceModeEnabled) window.stopVoicePlayback();
+  syncVoiceModeUi();
+  window.showToast && window.showToast(voiceModeEnabled ? "Voice Mode ON (hold ⌥Space to talk, replies read aloud)" : "Voice Mode OFF", "ok");
+};
+
+window.stopVoicePlayback = () => {
+  if ("speechSynthesis" in window) {
+    try { window.speechSynthesis.cancel(); } catch {}
+  }
+  if (speakingBtn) { speakingBtn.classList.remove("speaking"); speakingBtn = null; }
+  syncVoiceModeUi();
+};
+
+window.maybeAutoReadVoiceReply = (text) => {
+  if (!voiceModeEnabled || !("speechSynthesis" in window)) return;
+  const clean = String(text || "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/```[\s\S]*?```/g, "code block omitted")
+    .replace(/[#*_`>\[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 1200);
+  if (!clean) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utt = new SpeechSynthesisUtterance(clean);
+    if (typeof window.applyVoicePrefsToUtterance === "function") {
+      window.applyVoicePrefsToUtterance(utt);
+    }
+    utt.onstart = () => syncVoiceModeUi();
+    utt.onend = utt.onerror = () => syncVoiceModeUi();
+    window.speechSynthesis.speak(utt);
+    syncVoiceModeUi();
+  } catch {}
+};
+
+// Hold Option+Space (Alt+Space) anywhere for Push-to-Talk dictation
+document.addEventListener("keydown", (e) => {
+  if (e.code === "Space" && e.altKey && !e.metaKey && !e.ctrlKey && !e.repeat) {
+    const active = document.activeElement;
+    const isOtherInput = active && active.id !== "promptInput" && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+    if (isOtherInput) return;
+    e.preventDefault();
+    if (!pttKeyHeld && !voiceTranscribing && !(mediaRecorder && mediaRecorder.state === "recording") && !speech) {
+      pttKeyHeld = true;
+      toggleVoiceDictation();
+    }
+  }
+});
+document.addEventListener("keyup", (e) => {
+  if ((e.code === "Space" || e.key === "Alt") && pttKeyHeld) {
+    pttKeyHeld = false;
+    if ((mediaRecorder && mediaRecorder.state === "recording") || speech) {
+      toggleVoiceDictation();
+    }
+  }
+});
 
 function stopActiveMediaTracks() {
+  stopVoiceMeter();
   if (mediaStream) {
     try { mediaStream.getTracks().forEach(t => t.stop()); } catch {}
     mediaStream = null;
@@ -20375,6 +20777,9 @@ async function toggleVoiceDictation() {
             inp.value = (inp.value ? inp.value.trimEnd() + " " : "") + data.text;
             inp.focus();
             if (typeof showToast === "function") showToast("Transcribed via " + (data.provider || "voice"));
+            if (voiceModeEnabled && inp.value.trim() && !activeTab()?.streaming) {
+              setTimeout(() => sendPrompt(), 80);
+            }
           } else {
             const msg = data.text || data.error || "Voice transcription unavailable.";
             if (typeof showToast === "function") showToast(msg, true);
@@ -20394,6 +20799,7 @@ async function toggleVoiceDictation() {
         syncComposerActionBtn();
       };
       mediaRecorder.start(250);
+      startVoiceMeter(mediaStream);
       syncComposerActionBtn();
       return;
     } catch (err) {
@@ -20475,6 +20881,7 @@ function syncComposerActionBtn() {
   // Keep the live region honest: assistive tech should not queue every token, but it
   // should know a turn is in flight and when it settles.
   document.getElementById("chatInner")?.setAttribute("aria-busy", String(busy));
+  if (typeof syncVoiceModeUi === "function") syncVoiceModeUi();
 }
 window.syncComposerActionBtn = syncComposerActionBtn;
 
@@ -25507,12 +25914,102 @@ window.installStrataFromUi = async () => {
   }
 };
 
+let strataLogES = null;
+let strataLogLines = [];
+
+function renderStrataProgressUi(progress) {
+  if (!progress) return;
+  const badge = document.getElementById("strataProgBadge");
+  const detail = document.getElementById("strataProgDetail");
+  const meta = document.getElementById("strataProgMeta");
+  const fill = document.getElementById("strataProgFill");
+  const ph = progress.phase || "idle";
+  if (badge) {
+    badge.textContent = ph;
+    badge.style.color = ph === "ready" ? "var(--green)" : ph === "error" ? "var(--red)" : (ph === "downloading" || ph === "loading" || ph === "starting") ? "var(--accent)" : "var(--text-2)";
+  }
+  if (detail && progress.detail) detail.textContent = progress.detail;
+  if (meta) {
+    const bits = [];
+    if (typeof progress.percent === "number") bits.push(progress.percent + "%");
+    if (progress.speedText) bits.push(progress.speedText);
+    meta.textContent = bits.join(" · ");
+  }
+  if (fill) {
+    const pct = typeof progress.percent === "number" ? progress.percent : (ph === "ready" ? 100 : ph === "loading" ? 72 : ph === "starting" ? 15 : 0);
+    fill.style.width = pct + "%";
+    fill.style.background = ph === "error" ? "var(--red)" : ph === "ready" ? "var(--green)" : "var(--accent)";
+  }
+}
+
+function renderStrataLogLines() {
+  const pre = document.getElementById("strataLogPre");
+  if (!pre) return;
+  if (!strataLogLines.length) {
+    pre.textContent = "No Strata logs yet. Click Use Pre-Bundled Strata or Start Only to stream live progress.";
+    return;
+  }
+  pre.textContent = strataLogLines.slice(-160).map(e => {
+    const t = new Date(e.ts || Date.now()).toTimeString().slice(0, 8);
+    return "[" + t + "] " + e.line;
+  }).join("\n");
+  pre.scrollTop = pre.scrollHeight;
+}
+
+function connectStrataLogStream() {
+  if (strataLogES) return;
+  try {
+    const es = new EventSource("/api/runtime/strata/stream");
+    strataLogES = es;
+    es.onmessage = (ev) => {
+      try {
+        const d = JSON.parse(ev.data);
+        if (d.type === "init") {
+          strataLogLines = Array.isArray(d.logs) ? d.logs.slice(-160) : [];
+          if (d.progress) renderStrataProgressUi(d.progress);
+          if (d.status) renderStrataStatusCard(d.status);
+          renderStrataLogLines();
+        } else if (d.type === "log") {
+          if (d.entry) {
+            strataLogLines.push(d.entry);
+            if (strataLogLines.length > 200) strataLogLines.splice(0, strataLogLines.length - 200);
+          }
+          if (d.progress) renderStrataProgressUi(d.progress);
+          renderStrataLogLines();
+        }
+      } catch {}
+    };
+    es.onerror = () => {
+      try { es.close(); } catch {}
+      if (strataLogES === es) strataLogES = null;
+    };
+  } catch {}
+}
+
+window.toggleStrataLogDrawer = (forceOpen) => {
+  const drawer = document.getElementById("strataLogDrawer");
+  if (!drawer) return;
+  const open = typeof forceOpen === "boolean" ? forceOpen : (drawer.style.display === "none" || !drawer.style.display);
+  drawer.style.display = open ? "block" : "none";
+  if (open) {
+    connectStrataLogStream();
+    fetch("/api/runtime/strata/logs").then(r => r.json()).then(d => {
+      if (d?.ok) {
+        strataLogLines = Array.isArray(d.logs) ? d.logs.slice(-160) : [];
+        if (d.progress) renderStrataProgressUi(d.progress);
+        renderStrataLogLines();
+      }
+    }).catch(() => {});
+  }
+};
+
 window.launchStrataFromUi = async () => {
   const btn = document.getElementById("strataLaunchBtn");
   const msg = document.getElementById("strataActionMsg");
   const pair = (document.getElementById("strataFamilySel")?.value || "qwen:q2_0").split(":");
   if (btn) { btn.disabled = true; btn.textContent = "Starting…"; }
   if (msg) { msg.style.display = "block"; msg.style.color = "var(--accent)"; msg.textContent = "Launching Strata (" + pair[0] + " / " + pair[1] + ") on port 18500…"; }
+  window.toggleStrataLogDrawer(true);
   try {
     const r = await fetch("/api/runtime/strata/start", {
       method: "POST",
@@ -25544,6 +26041,7 @@ window.usePreBundledStrata = async () => {
   try {
     let st = await fetch("/api/runtime/strata/status").then(x => x.json()).catch(() => null);
     if (!st || !st.running) {
+      window.toggleStrataLogDrawer(true);
       if (msg) msg.textContent = "Starting pre-bundled Strata (" + pair[0] + " / " + pair[1] + ") on port 18500…";
       const startRes = await fetch("/api/runtime/strata/start", {
         method: "POST",
