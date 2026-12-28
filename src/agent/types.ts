@@ -139,6 +139,18 @@ export interface ProviderRequest {
   /** Reasoning/thinking effort hint: low, medium, high, extra, or max. */
   effort?: "low" | "medium" | "high" | "extra" | "max";
   signal?: AbortSignal;
+  /**
+   * Stable per-conversation key (typically the session id). Local engines use it to
+   * pin a llama.cpp slot so the conversation's KV-cache prefix is reused across turns.
+   * Ignored by cloud providers.
+   */
+  slotKey?: string;
+  /**
+   * Extra provider-specific request-body fields merged verbatim into the outgoing
+   * payload (e.g. llama.cpp `id_slot` / `cache_prompt`). Set only by local engines;
+   * cloud providers never populate it.
+   */
+  providerParams?: Record<string, unknown>;
 }
 
 export interface ProviderResponse {

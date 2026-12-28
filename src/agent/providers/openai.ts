@@ -236,6 +236,11 @@ export class OpenAIProvider implements LLMProvider {
     if (stream) {
       body.stream_options = { include_usage: true };
     }
+    // Provider-specific passthrough (e.g. llama.cpp `id_slot` / `cache_prompt`),
+    // merged last so local engines can steer slot/caching. Only local engines set it.
+    if (request.providerParams) {
+      Object.assign(body, request.providerParams);
+    }
     return body;
   }
 

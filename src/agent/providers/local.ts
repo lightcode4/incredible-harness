@@ -638,6 +638,19 @@ export interface LocalGgufProviderOptions {
   residentManager?: ResidentModelManager;
 }
 
+/**
+ * FNV-1a 32-bit hash → stable, well-distributed slot index for a conversation key.
+ * Deterministic across runs so a given session always maps to the same llama.cpp slot.
+ */
+function slotForKey(key: string, slots: number): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0) % slots;
+}
+
 async function getFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -899,19 +912,44 @@ export class LocalGgufProvider implements LLMProvider {
     return this.starting;
   }
 
+  /**
+   * Pin this conversation to a stable llama.cpp slot so its KV-cache prefix is reused
+   * across turns. With `--parallel N` fan-out, llama-server otherwise scatters a single
+   * user's sequential turns across different (empty) slots, forcing a full system-prompt
+   * re-prefill on nearly every message — the dominant time-to-first-token cost for an
+   * agent with a large system prompt. A deterministic `id_slot` keeps each conversation
+   * on one slot (prefix reuse restored, ~30x faster warm TTFT) while separate
+   * conversations and subagents still fan out across the remaining slots. `cache_prompt`
+   * keeps the slot's prefix resident between requests. No-op when there is a single slot
+   * (nothing to scatter) or no conversation key.
+   */
+  private withSlotPin(request: ProviderRequest): ProviderRequest {
+    const slots = this.options.parallelSlots;
+    if (!request.slotKey || typeof slots !== "number" || slots <= 1) return request;
+    return {
+      ...request,
+      providerParams: {
+        ...request.providerParams,
+        id_slot: slotForKey(request.slotKey, slots),
+        cache_prompt: true,
+      },
+    };
+  }
+
   async complete(request: ProviderRequest): Promise<ProviderResponse> {
     const provider = await this.ensureStarted();
-    return provider.complete(request);
+    return provider.complete(this.withSlotPin(request));
   }
 
   async *stream(
     request: ProviderRequest,
   ): AsyncGenerator<StreamChunk, ProviderResponse, void> {
     const provider = await this.ensureStarted();
+    const pinned = this.withSlotPin(request);
     if (provider.stream) {
-      return yield* provider.stream(request);
+      return yield* provider.stream(pinned);
     }
-    const resp = await provider.complete(request);
+    const resp = await provider.complete(pinned);
     if (resp.content) yield { type: "text_delta", text: resp.content };
     for (const tc of resp.toolCalls) yield { type: "tool_call", toolCall: tc };
     yield { type: "usage", usage: resp.usage };

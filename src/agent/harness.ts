@@ -806,6 +806,10 @@ export class AgentHarness {
             maxTokens: this.maxTokens,
             effort: this.effort,
             signal,
+            // Stable conversation key: lets a local engine pin this session to one
+            // llama.cpp slot so its KV-cache prefix is reused across turns instead of
+            // being scattered across fan-out slots (full system-prompt re-prefill).
+            slotKey: this.sessionId,
           };
 
           if (this.provider.stream) {
