@@ -596,6 +596,7 @@ export {
   previewToolEditDiff,
   parseDiffHunks,
   applySelectedDiffHunks,
+  revertDiffHunk,
   type DiffHunkInfo,
 } from "./tools/builtins.ts";
 export {

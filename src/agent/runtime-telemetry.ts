@@ -501,6 +501,105 @@ function fmtClockTime(ts: number): string {
   return `${hh}:${mm}:${ss}`;
 }
 
+export interface ParsedStrataMetrics {
+  expertsCached?: number;
+  expertsCachedGb?: number;
+  vramUsedBytes?: number;
+  tokPerSec?: number;
+  slotsActive?: number;
+  slotsTotal?: number;
+  kvReusedTokens?: number;
+  contextUsed?: number;
+  contextMax?: number;
+}
+
+/**
+ * Pure parser for Strata `/metrics` telemetry (supports both Prometheus text format
+ * and JSON status/metrics objects) so live expert cache, VRAM, and throughput feed
+ * directly into the Live Engine Monitor.
+ */
+export function parseStrataMetrics(raw: string): ParsedStrataMetrics {
+  const out: ParsedStrataMetrics = {};
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return out;
+
+  // 1. JSON payload support
+  if (trimmed.startsWith("{")) {
+    try {
+      const obj = JSON.parse(trimmed) as Record<string, unknown>;
+      const num = (...keys: string[]): number | undefined => {
+        for (const k of keys) {
+          const v = obj[k];
+          if (typeof v === "number" && Number.isFinite(v)) return v;
+          if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
+        }
+        return undefined;
+      };
+      const exp = num("experts_cached", "expertsCached", "cached_experts");
+      if (exp !== undefined) out.expertsCached = Math.max(0, Math.round(exp));
+      const expGb = num("experts_vram_gb", "expertsCachedGb", "experts_gb");
+      const expBytes = num("experts_vram_bytes", "expertsBytes");
+      if (expGb !== undefined) out.expertsCachedGb = Number(expGb.toFixed(2));
+      else if (expBytes !== undefined) out.expertsCachedGb = Number((expBytes / 1024 ** 3).toFixed(2));
+      const vramBytes = num("vram_used_bytes", "vramUsedBytes");
+      const vramGb = num("vram_used_gb", "vramUsedGb");
+      if (vramBytes !== undefined) out.vramUsedBytes = Math.max(0, Math.round(vramBytes));
+      else if (vramGb !== undefined) out.vramUsedBytes = Math.max(0, Math.round(vramGb * 1024 ** 3));
+      const tps = num("tok_per_sec", "decode_tok_s", "speed_tok_s", "tokens_per_second");
+      if (tps !== undefined) out.tokPerSec = Number(tps.toFixed(1));
+      const sa = num("slots_active", "active_slots", "busy_slots");
+      if (sa !== undefined) out.slotsActive = Math.max(0, Math.round(sa));
+      const st = num("slots_total", "total_slots", "max_slots");
+      if (st !== undefined) out.slotsTotal = Math.max(1, Math.round(st));
+      const kv = num("kv_reused_tokens", "prompt_cache_reused_tokens", "reused_tokens");
+      if (kv !== undefined) out.kvReusedTokens = Math.max(0, Math.round(kv));
+      const cu = num("context_used", "kv_tokens_used", "n_past");
+      if (cu !== undefined) out.contextUsed = Math.max(0, Math.round(cu));
+      const cm = num("context_max", "n_ctx", "max_context");
+      if (cm !== undefined) out.contextMax = Math.max(1, Math.round(cm));
+      return out;
+    } catch {
+      // fall through to Prometheus text parsing
+    }
+  }
+
+  // 2. Prometheus text exposition format (`metric_name{labels} value`)
+  for (const line of trimmed.split(/\r?\n/)) {
+    const clean = line.trim();
+    if (!clean || clean.startsWith("#")) continue;
+    const match = clean.match(/^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{[^}]*\})?\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/);
+    if (!match) continue;
+    const name = match[1]!.toLowerCase();
+    const val = Number(match[2]);
+    if (!Number.isFinite(val)) continue;
+
+    if (name.includes("experts_cached") || name.includes("cached_experts")) {
+      out.expertsCached = Math.max(0, Math.round(val));
+    } else if (name.includes("experts_vram_gb") || name.includes("experts_cache_gb")) {
+      out.expertsCachedGb = Number(val.toFixed(2));
+    } else if (name.includes("experts_vram_bytes") || name.includes("experts_cache_bytes")) {
+      out.expertsCachedGb = Number((val / 1024 ** 3).toFixed(2));
+    } else if (name.includes("vram_used_bytes")) {
+      out.vramUsedBytes = Math.max(0, Math.round(val));
+    } else if (name.includes("vram_used_gb")) {
+      out.vramUsedBytes = Math.max(0, Math.round(val * 1024 ** 3));
+    } else if (name.includes("decode_tok_s") || name.includes("tok_per_sec") || name.includes("predicted_tokens_seconds")) {
+      out.tokPerSec = Number(val.toFixed(1));
+    } else if (name.includes("slots_active") || name.includes("requests_processing")) {
+      out.slotsActive = Math.max(0, Math.round(val));
+    } else if (name.includes("slots_total") || name.includes("slots_max")) {
+      out.slotsTotal = Math.max(1, Math.round(val));
+    } else if (name.includes("kv_reused_tokens") || name.includes("prompt_cache_reused")) {
+      out.kvReusedTokens = Math.max(0, Math.round(val));
+    } else if (name.includes("kv_cache_tokens") || name.includes("context_used")) {
+      out.contextUsed = Math.max(0, Math.round(val));
+    } else if (name.includes("context_max") || name.includes("n_ctx")) {
+      out.contextMax = Math.max(1, Math.round(val));
+    }
+  }
+  return out;
+}
+
 export class RuntimeTelemetryTracker {
   private phase: EnginePhase = "idle";
   private statusText = "Ready";
@@ -612,6 +711,23 @@ export class RuntimeTelemetryTracker {
     if (tps > 0) this.speedTokPerSec = tps;
   }
 
+  private async probeStrataMetrics(strataBaseUrl?: string): Promise<ParsedStrataMetrics> {
+    if (!strataBaseUrl) return {};
+    const clean = strataBaseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
+    for (const suffix of ["/metrics", "/v1/metrics", "/stats"]) {
+      try {
+        const res = await fetch(`${clean}${suffix}`, { signal: AbortSignal.timeout(600) });
+        if (!res.ok) continue;
+        const text = await res.text();
+        const parsed = parseStrataMetrics(text);
+        if (Object.keys(parsed).length > 0) return parsed;
+      } catch {
+        // try next endpoint
+      }
+    }
+    return {};
+  }
+
   private async probeLocalSlots(endpointUrls: string[]): Promise<{
     slotsActive: number;
     slotsTotal: number;
@@ -651,17 +767,23 @@ export class RuntimeTelemetryTracker {
 
   async snapshot(opts?: {
     localEndpoints?: string[];
+    strataEndpoint?: string;
     defaultModel?: string;
     defaultProvider?: string;
     defaultContextMax?: number;
   }): Promise<LiveTelemetrySnapshot> {
-    const [hardware, slotInfo] = await Promise.all([
+    const [hardware, slotInfo, strataMetrics] = await Promise.all([
       collectHardwareSnapshot(),
       this.probeLocalSlots(opts?.localEndpoints ?? ["http://127.0.0.1:8080"]),
+      this.probeStrataMetrics(opts?.strataEndpoint),
     ]);
 
-    const ctxMax = slotInfo.contextMax ?? opts?.defaultContextMax ?? this.contextMax ?? 8192;
-    const ctxUsed = slotInfo.contextUsed ?? this.contextUsed;
+    if (strataMetrics.vramUsedBytes && (!hardware.vramUsedBytes || hardware.vramUsedBytes === 0)) {
+      hardware.vramUsedBytes = strataMetrics.vramUsedBytes;
+    }
+
+    const ctxMax = strataMetrics.contextMax ?? slotInfo.contextMax ?? opts?.defaultContextMax ?? this.contextMax ?? 8192;
+    const ctxUsed = strataMetrics.contextUsed ?? slotInfo.contextUsed ?? this.contextUsed;
     const contextFillPct = ctxMax > 0 ? Math.min(100, Math.round((ctxUsed / ctxMax) * 100)) : 0;
 
     const progressPct =
@@ -671,8 +793,9 @@ export class RuntimeTelemetryTracker {
           ? 12
           : 0;
 
-    const liveSpeed = this.phase === "generating" ? this.speedTokPerSec : 0;
-    this.pushHist(this.history.speed, liveSpeed > 0 ? liveSpeed : this.speedTokPerSec);
+    const reportedSpeed = this.speedTokPerSec > 0 ? this.speedTokPerSec : (strataMetrics.tokPerSec ?? 0);
+    const liveSpeed = this.phase === "generating" ? reportedSpeed : 0;
+    this.pushHist(this.history.speed, liveSpeed > 0 ? liveSpeed : reportedSpeed);
     this.pushHist(this.history.gpu, hardware.gpuLoadPct ?? (this.phase === "generating" ? 65 : 8));
     this.pushHist(this.history.cpu, hardware.cpuPct);
     this.pushHist(this.history.disk, hardware.diskReadMBps + hardware.diskWriteMBps);
@@ -685,7 +808,7 @@ export class RuntimeTelemetryTracker {
       statusText: this.statusText,
       activeModel: this.activeModel || opts?.defaultModel || "No active model",
       activeProvider: this.activeProvider || opts?.defaultProvider || "local",
-      endpoint: slotInfo.endpoint || this.endpoint,
+      endpoint: opts?.strataEndpoint || slotInfo.endpoint || this.endpoint,
       contextUsed: ctxUsed,
       contextMax: ctxMax,
       contextFillPct,
@@ -693,11 +816,11 @@ export class RuntimeTelemetryTracker {
       currentOutputTokens: this.currentOutputTokens,
       currentTargetTokens: this.currentTargetTokens,
       progressPct,
-      speedTokPerSec: this.speedTokPerSec,
-      expertsCached: slotInfo.expertsCached ?? null,
-      expertsCachedGb: null,
-      slotsActive: slotInfo.slotsActive,
-      slotsTotal: slotInfo.slotsTotal,
+      speedTokPerSec: reportedSpeed,
+      expertsCached: strataMetrics.expertsCached ?? slotInfo.expertsCached ?? null,
+      expertsCachedGb: strataMetrics.expertsCachedGb ?? null,
+      slotsActive: strataMetrics.slotsActive ?? slotInfo.slotsActive,
+      slotsTotal: strataMetrics.slotsTotal ?? slotInfo.slotsTotal,
       hardware,
       history: {
         speed: [...this.history.speed],

@@ -371,6 +371,81 @@ export function applySelectedDiffHunks(
   return out.join("\n");
 }
 
+/**
+ * Reverts a single hunk from an already-applied unified diff on current disk content.
+ * Uses the hunk's new-side lines as anchor with a fuzzy +/-60-line window (falling back
+ * to a full-file scan) so reverting hunk #2 still works cleanly after hunk #1 was reverted.
+ */
+export function revertDiffHunk(
+  currentContent: string,
+  unifiedDiff: string,
+  hunkIndex: number,
+): { ok: boolean; content: string; error?: string } {
+  const hunks = parseDiffHunks(unifiedDiff);
+  const hunk = hunks.find((h) => h.index === hunkIndex);
+  if (!hunk) {
+    return { ok: false, content: currentContent, error: `Hunk #${hunkIndex} not found in diff.` };
+  }
+  const m = hunk.header.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+  if (!m) {
+    return { ok: false, content: currentContent, error: `Invalid hunk header: ${hunk.header}` };
+  }
+  const newStart = Math.max(0, Number(m[3]) - 1);
+  const afterLines: string[] = [];
+  const beforeLines: string[] = [];
+  for (const hl of hunk.lines) {
+    if (hl.startsWith(" ")) {
+      afterLines.push(hl.slice(1));
+      beforeLines.push(hl.slice(1));
+    } else if (hl.startsWith("+")) {
+      afterLines.push(hl.slice(1));
+    } else if (hl.startsWith("-")) {
+      beforeLines.push(hl.slice(1));
+    }
+  }
+
+  const fileLines = currentContent.split("\n");
+  if (afterLines.length === 0) {
+    const insertAt = Math.max(0, Math.min(fileLines.length, newStart));
+    const next = [...fileLines.slice(0, insertAt), ...beforeLines, ...fileLines.slice(insertAt)];
+    return { ok: true, content: next.join("\n") };
+  }
+
+  const matchesAt = (start: number): boolean => {
+    if (start < 0 || start + afterLines.length > fileLines.length) return false;
+    for (let i = 0; i < afterLines.length; i++) {
+      if (fileLines[start + i] !== afterLines[i]) return false;
+    }
+    return true;
+  };
+
+  let matchIdx = -1;
+  const maxOffset = Math.min(60, fileLines.length);
+  for (let delta = 0; delta <= maxOffset; delta++) {
+    if (matchesAt(newStart + delta)) { matchIdx = newStart + delta; break; }
+    if (delta > 0 && matchesAt(newStart - delta)) { matchIdx = newStart - delta; break; }
+  }
+  if (matchIdx === -1) {
+    for (let i = 0; i <= fileLines.length - afterLines.length; i++) {
+      if (matchesAt(i)) { matchIdx = i; break; }
+    }
+  }
+  if (matchIdx === -1) {
+    return {
+      ok: false,
+      content: currentContent,
+      error: "Hunk no longer matches file on disk (already reverted or modified).",
+    };
+  }
+
+  const next = [
+    ...fileLines.slice(0, matchIdx),
+    ...beforeLines,
+    ...fileLines.slice(matchIdx + afterLines.length),
+  ];
+  return { ok: true, content: next.join("\n") };
+}
+
 const SKIP_DIRS = new Set([".git", "node_modules", ".next", "dist", ".harness"]);
 
 export const listFilesTool: ToolDefinition<{ dir?: string; maxDepth?: number }> = {

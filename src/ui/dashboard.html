@@ -3698,6 +3698,39 @@
   .diff-box .diff-add { color: #7bc47f; }
   .diff-box .diff-del { color: #e57368; }
 
+  /* Cursor / Claude Code style per-hunk inline diff controls */
+  .lc-diff-interactive { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .lc-diff-toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--bg-elev); font-size: 11px; color: var(--text-2);
+  }
+  .lc-diff-toolbar .lc-diff-path { font-family: var(--mono); font-size: 11px; color: var(--text); font-weight: 500; }
+  .lc-hunk-card {
+    border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+    background: var(--surface); transition: border-color .15s ease, opacity .15s ease;
+  }
+  .lc-hunk-card.is-kept { border-color: color-mix(in srgb, var(--green) 50%, var(--border)); }
+  .lc-hunk-card.is-reverted { border-color: color-mix(in srgb, var(--amber) 50%, var(--border)); opacity: .72; }
+  .lc-hunk-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 4px 8px; background: var(--bg-elev); border-bottom: 1px solid var(--border);
+    font-family: var(--mono); font-size: 10.5px; color: var(--text-3);
+  }
+  .lc-hunk-actions { display: inline-flex; align-items: center; gap: 5px; }
+  .lc-hunk-btn {
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
+    border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 500;
+    cursor: pointer; font-family: var(--sans); line-height: 1.4;
+  }
+  .lc-hunk-btn:hover { color: var(--text); border-color: var(--border-strong); }
+  .lc-hunk-btn.keep:hover { color: var(--green); border-color: color-mix(in srgb, var(--green) 55%, var(--border)); }
+  .lc-hunk-btn.revert:hover { color: var(--red); border-color: color-mix(in srgb, var(--red) 55%, var(--border)); }
+  .lc-hunk-badge { font-family: var(--mono); font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 4px; }
+  .lc-hunk-badge.kept { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
+  .lc-hunk-badge.reverted { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
+  .lc-hunk-body { margin: 0; padding: 6px 8px; font-family: var(--mono); font-size: 11px; line-height: 1.48; overflow-x: auto; white-space: pre; }
+
   /* Antigravity-Style Allow Card & Split Options Menu */
   .approval-card {
     border: 1px solid var(--amber-border);
@@ -8122,6 +8155,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <span id="headerBranchTag" class="tb-branch" style="display:none"></span>
           </button>
           <div class="presence-stack" id="topbarPresence" title="Online teammates — click to open Team & People" onclick="switchView('team')"></div>
+          <button type="button" class="tb-ghost" id="chatHandoffCodeBtn" style="display:none" title="Fork this Chat into a new Code session in your active workspace (keeps original Chat untouched)" onclick="handoffChatToCode()">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            <span>Continue in Code &rarr;</span>
+          </button>
           <div class="collab-wrap" id="chatCollabWrap">
             <button type="button" class="collab-btn" id="chatCollabBtn" title="Share chat, add teammates from GitHub, share notes &amp; files">
               <span class="collab-live-dot"></span>
@@ -9480,7 +9517,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                     <option value="qwen36:ud-q4_k_xl">Qwen3.6-35B-A3B (UD-Q4)</option>
                   </select>
                   <button type="button" class="btn" id="strataInstallBtn" style="padding:5px 10px;font-size:11.5px" onclick="installStrataFromUi()">Install Official Strata</button>
-                  <button type="button" class="btn primary" id="strataLaunchBtn" style="padding:5px 11px;font-size:11.5px" onclick="launchStrataFromUi()">Start Strata</button>
+                  <button type="button" class="btn primary" id="strataUseNowBtn" style="padding:5px 11px;font-size:11.5px" onclick="usePreBundledStrata()" title="Start pre-bundled Strata (if stopped), activate it as your model provider, and jump straight to Chat/Code">Use Pre-Bundled Strata</button>
+                  <button type="button" class="btn" id="strataLaunchBtn" style="padding:5px 10px;font-size:11.5px" onclick="launchStrataFromUi()">Start Only</button>
                   <button type="button" class="btn danger" id="strataStopBtn" style="display:none;padding:5px 10px;font-size:11.5px" onclick="stopStrataFromUi()">Stop</button>
                 </div>
               </div>
@@ -13386,8 +13424,44 @@ function applyWorkspaceMode(mode) {
   restoreComposer(nextTab);
   renderQueueBar();
   loadSavedHistory();
+  if (typeof syncChatHandoffBtn === "function") syncChatHandoffBtn();
   if (typeof updateChatOnlyGuardrail === "function") updateChatOnlyGuardrail();
 }
+
+function syncChatHandoffBtn() {
+  const btn = document.getElementById("chatHandoffCodeBtn");
+  if (!btn) return;
+  const tab = activeTab();
+  const visible = state.workspaceMode === "chat" && Boolean(tab && Array.isArray(tab.messages) && tab.messages.length > 0);
+  btn.style.display = visible ? "inline-flex" : "none";
+}
+
+window.handoffChatToCode = async () => {
+  const tab = activeTab();
+  if (!tab || !tab.messages || tab.messages.length === 0) return;
+  const btn = document.getElementById("chatHandoffCodeBtn");
+  const prevHtml = btn ? btn.innerHTML : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Handing off…"; }
+  try {
+    const res = await fetch("/api/sessions/" + encodeURIComponent(tab.id) + "/handoff-to-code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    }).then(r => r.json());
+    if (!res || !res.ok || !res.sessionId) {
+      window.showToast && window.showToast(res?.error || "Could not hand off chat to Code", "warn");
+      return;
+    }
+    if (typeof window.openSavedInTab === "function") {
+      await window.openSavedInTab(res.sessionId);
+    }
+    window.showToast && window.showToast("Continued in Code session (original Chat untouched)", "ok");
+  } catch (err) {
+    window.showToast && window.showToast("Handoff failed: " + String(err), "warn");
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = prevHtml; syncChatHandoffBtn(); }
+  }
+};
 document.querySelectorAll("#workspaceModeSwitch button").forEach(b => {
   b.onclick = () => {
     applyWorkspaceMode(b.dataset.wmode);
@@ -15541,6 +15615,102 @@ function renderCmdSummaryHtml(status, toolName, args, diff) {
   return lead + '<span class="ag-act-target" style="color:inherit;font-weight:400">' + label + '</span>' + STEP_CHEV_SVG;
 }
 
+window._diffActionStore = window._diffActionStore || new Map();
+let _diffActionSeq = 0;
+
+function parseUiDiffHunks(unifiedDiff) {
+  const lines = String(unifiedDiff || "").split("\n");
+  const hunks = [];
+  let cur = null;
+  for (const line of lines) {
+    if (line.startsWith("@@ ")) {
+      if (cur) hunks.push(cur);
+      cur = { index: hunks.length, header: line, lines: [] };
+    } else if (cur && !line.startsWith("--- ") && !line.startsWith("+++ ")) {
+      cur.lines.push(line);
+    }
+  }
+  if (cur) hunks.push(cur);
+  return hunks;
+}
+
+function renderInteractiveDiffHtml(diff, filePath) {
+  const hunks = parseUiDiffHunks(diff);
+  if (!filePath || hunks.length === 0) return formatDiffHtml(diff);
+  const storeId = "diff_" + (++_diffActionSeq);
+  window._diffActionStore.set(storeId, { path: String(filePath), diff: String(diff) });
+  if (window._diffActionStore.size > 120) {
+    const oldest = window._diffActionStore.keys().next().value;
+    if (oldest) window._diffActionStore.delete(oldest);
+  }
+  const toolbar =
+    '<div class="lc-diff-toolbar" data-diff-id="' + esc(storeId) + '">' +
+      '<span class="lc-diff-path">' + esc(filePath) + ' <span style="color:var(--text-3);font-weight:400">&middot; ' + hunks.length + ' hunk' + (hunks.length === 1 ? '' : 's') + '</span></span>' +
+      '<span class="lc-hunk-actions">' +
+        '<button type="button" class="lc-hunk-btn keep" onclick="runDiffHunkAction(\'' + storeId + '\',-1,\'accept_all\',this)">Keep All</button>' +
+        '<button type="button" class="lc-hunk-btn revert" onclick="runDiffHunkAction(\'' + storeId + '\',-1,\'revert_file\',this)">Revert File</button>' +
+      '</span>' +
+    '</div>';
+  const cards = hunks.map(h =>
+    '<div class="lc-hunk-card" data-diff-id="' + esc(storeId) + '" data-hunk-idx="' + h.index + '">' +
+      '<div class="lc-hunk-head">' +
+        '<span>' + esc(h.header) + '</span>' +
+        '<span class="lc-hunk-actions">' +
+          '<button type="button" class="lc-hunk-btn keep" onclick="runDiffHunkAction(\'' + storeId + '\',' + h.index + ',\'accept_hunk\',this)">Keep</button>' +
+          '<button type="button" class="lc-hunk-btn revert" onclick="runDiffHunkAction(\'' + storeId + '\',' + h.index + ',\'revert_hunk\',this)">Revert</button>' +
+        '</span>' +
+      '</div>' +
+      '<div class="lc-hunk-body">' + formatDiffHtml(h.lines.join("\n")) + '</div>' +
+    '</div>'
+  ).join("");
+  return '<div class="lc-diff-interactive" data-diff-root="' + esc(storeId) + '">' + toolbar + cards + '</div>';
+}
+
+window.runDiffHunkAction = async (storeId, hunkIndex, action, btnEl) => {
+  const rec = window._diffActionStore?.get(storeId);
+  if (!rec) return;
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const r = await fetch("/api/diff/hunk-action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: rec.path, diff: rec.diff, hunkIndex, action }),
+    }).then(x => x.json());
+    if (!r || !r.ok) {
+      window.showToast && window.showToast(r?.error || "Diff action failed", "warn");
+      if (btnEl) btnEl.disabled = false;
+      return;
+    }
+    const root = document.querySelector('[data-diff-root="' + storeId + '"]');
+    const markCard = (card, stateKind) => {
+      if (!card) return;
+      card.classList.remove("is-kept", "is-reverted");
+      card.classList.add(stateKind === "kept" ? "is-kept" : "is-reverted");
+      const act = card.querySelector(".lc-hunk-actions");
+      if (act) {
+        act.innerHTML = stateKind === "kept"
+          ? '<span class="lc-hunk-badge kept">Kept &#10003;</span>'
+          : '<span class="lc-hunk-badge reverted">Reverted</span>';
+      }
+    };
+    if (action === "accept_all" && root) {
+      root.querySelectorAll(".lc-hunk-card").forEach(c => markCard(c, "kept"));
+      window.showToast && window.showToast("Kept all changes in " + rec.path, "ok");
+    } else if (action === "revert_file" && root) {
+      root.querySelectorAll(".lc-hunk-card").forEach(c => markCard(c, "reverted"));
+      window.showToast && window.showToast("Reverted " + rec.path, "ok");
+    } else if (action === "accept_hunk" && root) {
+      markCard(root.querySelector('.lc-hunk-card[data-hunk-idx="' + hunkIndex + '"]'), "kept");
+    } else if (action === "revert_hunk" && root) {
+      markCard(root.querySelector('.lc-hunk-card[data-hunk-idx="' + hunkIndex + '"]'), "reverted");
+      window.showToast && window.showToast("Reverted hunk #" + (hunkIndex + 1) + " in " + rec.path, "ok");
+    }
+  } catch (err) {
+    window.showToast && window.showToast("Diff action error: " + String(err), "warn");
+    if (btnEl) btnEl.disabled = false;
+  }
+};
+
 function renderCmdBodyHtml(opts) {
   const statusLabel = opts.running
     ? "running..."
@@ -15549,7 +15719,8 @@ function renderCmdBodyHtml(opts) {
   if (opts.args && Object.keys(opts.args).length > 0 && opts.running) {
     out += esc(JSON.stringify(opts.args, null, 2));
   } else if (opts.diff) {
-    out += formatDiffHtml(opts.diff);
+    const filePath = opts.args && typeof opts.args.path === "string" ? opts.args.path : "";
+    out += filePath ? renderInteractiveDiffHtml(opts.diff, filePath) : formatDiffHtml(opts.diff);
   } else {
     if (opts.args && Object.keys(opts.args).length > 0) {
       const cmdPreview = opts.args.command || opts.args.path || opts.args.query || opts.args.url;
@@ -17678,6 +17849,7 @@ function renderActiveThread() {
   const inner = document.getElementById("chatInner");
   const isEmpty = tab.messages.length === 0;
   col.classList.toggle("is-empty", isEmpty);
+  if (typeof syncChatHandoffBtn === "function") syncChatHandoffBtn();
 
   if (isEmpty) {
     const isChat = state.workspaceMode === "chat";
@@ -25196,8 +25368,14 @@ function renderEngineMonitor(payload) {
   renderSegBar(document.getElementById("emCtxBar"), snap.contextFillPct, 26);
 
   setT("emExpLbl", snap.expertsCached ? "Experts in VRAM" : (hw.isUnifiedMemory ? "Unified GPU Pool" : "VRAM Allocation"));
-  setT("emExpMeta", vramTot > 0 ? ((vramUsed / (1024 ** 3)).toFixed(1) + " / " + (vramTot / (1024 ** 3)).toFixed(0) + " GB · " + vramPct + "%") : "—");
-  renderSegBar(document.getElementById("emExpBar"), vramPct, 26);
+  const expMetaStr = snap.expertsCached
+    ? (snap.expertsCached.toLocaleString() + (snap.expertsCachedGb ? (" · " + snap.expertsCachedGb.toFixed(1) + " GB") : " cached"))
+    : (vramTot > 0 ? ((vramUsed / (1024 ** 3)).toFixed(1) + " / " + (vramTot / (1024 ** 3)).toFixed(0) + " GB · " + vramPct + "%") : "—");
+  setT("emExpMeta", expMetaStr);
+  const expBarPct = (snap.expertsCached && snap.expertsCachedGb && vramTot > 0)
+    ? Math.min(100, Math.round(((snap.expertsCachedGb * (1024 ** 3)) / vramTot) * 100))
+    : vramPct;
+  renderSegBar(document.getElementById("emExpBar"), expBarPct, 26);
 
   const ramPct = Math.max(0, Math.min(100, Number(hw.ramUsedPct) || 0));
   renderSegBar(document.getElementById("emRamBar"), ramPct, 26);
@@ -25251,6 +25429,14 @@ function renderStrataStatusCard(st) {
   }
   if (launchBtn) launchBtn.style.display = st.running ? "none" : "";
   if (stopBtn) stopBtn.style.display = st.running ? "" : "none";
+  const useBtn = document.getElementById("strataUseNowBtn");
+  if (useBtn) {
+    useBtn.textContent = st.running
+      ? "Use Active Strata"
+      : st.source === "bundled"
+        ? "Use Pre-Bundled Strata"
+        : "Launch & Use Strata";
+  }
 }
 
 function switchEngineMonitorTab(tabId) {
@@ -25346,6 +25532,45 @@ window.stopStrataFromUi = async () => {
   if (r.status) renderStrataStatusCard(r.status);
   window.showToast && window.showToast("Strata engine stopped", "ok");
   loadModels();
+};
+
+window.usePreBundledStrata = async () => {
+  const btn = document.getElementById("strataUseNowBtn");
+  const msg = document.getElementById("strataActionMsg");
+  const pair = (document.getElementById("strataFamilySel")?.value || "qwen:q2_0").split(":");
+  const prevLabel = btn ? btn.textContent : "Use Pre-Bundled Strata";
+  if (btn) { btn.disabled = true; btn.textContent = "Launching Strata…"; }
+  if (msg) { msg.style.display = "block"; msg.style.color = "var(--accent)"; msg.textContent = "Checking pre-bundled Strata engine…"; }
+  try {
+    let st = await fetch("/api/runtime/strata/status").then(x => x.json()).catch(() => null);
+    if (!st || !st.running) {
+      if (msg) msg.textContent = "Starting pre-bundled Strata (" + pair[0] + " / " + pair[1] + ") on port 18500…";
+      const startRes = await fetch("/api/runtime/strata/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ family: pair[0], model: pair[1], port: 18500, context: "32k" }),
+      }).then(x => x.json());
+      if (startRes?.status) { st = startRes.status; renderStrataStatusCard(st); }
+      if (!startRes?.ok) {
+        if (msg) { msg.style.color = "var(--amber)"; msg.textContent = startRes?.message || "Could not launch Strata."; }
+        window.showToast && window.showToast(startRes?.message || "Could not launch Strata", "warn");
+        return;
+      }
+    }
+    const chosenModel = (Array.isArray(st?.models) && st.models[0]) ? st.models[0] : (pair[0] + ":" + pair[1]);
+    if (msg) { msg.style.color = "var(--green)"; msg.textContent = "Strata active (" + chosenModel + ") · ready to prompt."; }
+    if (typeof loadModels === "function") await loadModels();
+    if (typeof pollEngineMonitor === "function") pollEngineMonitor(true);
+    if (typeof window.selectModelChoice === "function") {
+      window.selectModelChoice("strata", chosenModel, "");
+    }
+    window.showToast && window.showToast("Switched to Pre-Bundled Strata (" + chosenModel + ")", "ok");
+  } catch (err) {
+    if (msg) { msg.style.color = "var(--red)"; msg.textContent = String(err); }
+    window.showToast && window.showToast("Strata launch error: " + String(err), "warn");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevLabel; }
+  }
 };
 
 function startRamMeter() {

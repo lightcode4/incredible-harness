@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { TestHarness, expect } from "../../src/testing/harness.ts";
-import { evaluateModelFit } from "../../src/agent/runtime-telemetry.ts";
+import { evaluateModelFit, parseStrataMetrics } from "../../src/agent/runtime-telemetry.ts";
 import { buildLlamaServerArgs } from "../../src/agent/providers/llamacpp-runtime.ts";
+import { revertDiffHunk } from "../../src/agent/tools/builtins.ts";
 import { startTestServer } from "../lib/support.ts";
 
 /**
@@ -665,6 +667,198 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
     } finally {
       await srv.close();
     }
+  });
+
+  test("Global Chat history survives workspace switches & Continue-in-Code handoff forks cleanly", async () => {
+    const srv = await startTestServer();
+    const ws2 = await mkdtemp(path.join(os.tmpdir(), "lc4-ws2-"));
+    try {
+      // Create a global Chat session and a repo-scoped Code session in workspace 1
+      await (await fetch(`${srv.url}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: "global-chat-brainstorm-note",
+          sessionId: "chat_global_1",
+          provider: "mock",
+          workspaceMode: "chat",
+        }),
+      })).text();
+
+      await (await fetch(`${srv.url}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: "repo1-only-code-task",
+          sessionId: "code_repo_1",
+          provider: "mock",
+          workspaceMode: "code",
+        }),
+      })).text();
+
+      // Switch to a brand-new coding workspace (ws2)
+      const sw = await srv.call("POST", "/api/workspace", { dir: ws2 });
+      expect(sw.status).toBe(200);
+
+      // Personal Chat history MUST still be present after switching repos
+      const chatsInWs2 = await srv.call("GET", "/api/sessions?mode=chat");
+      const chatIds = ((chatsInWs2.json?.sessions as Array<{ sessionId: string }>) || []).map((s) => s.sessionId);
+      expect(chatIds.includes("chat_global_1")).toBe(true);
+
+      // Code sessions from ws1 MUST NOT leak into ws2
+      const codesInWs2 = await srv.call("GET", "/api/sessions?mode=code");
+      const codeIdsBefore = ((codesInWs2.json?.sessions as Array<{ sessionId: string }>) || []).map((s) => s.sessionId);
+      expect(codeIdsBefore.includes("code_repo_1")).toBe(false);
+
+      // Explicit "Continue in Code" handoff copies Chat transcript into a new Code session in ws2
+      const handoff = await srv.call("POST", "/api/sessions/chat_global_1/handoff-to-code", {});
+      expect(handoff.status).toBe(200);
+      expect(handoff.json?.ok).toBe(true);
+      expect(handoff.json?.mode).toBe("code");
+      expect(Number(handoff.json?.messageCount) >= 2).toBe(true);
+      const newCodeId = String(handoff.json?.sessionId);
+
+      const newCodeDetail = await srv.call("GET", `/api/sessions/${encodeURIComponent(newCodeId)}`);
+      expect(newCodeDetail.status).toBe(200);
+      expect(newCodeDetail.json?.mode).toBe("code");
+      expect((newCodeDetail.json?.messages as unknown[]).length >= 2).toBe(true);
+
+      // Original Chat session remains untouched in Chat realm
+      const origChat = await srv.call("GET", "/api/sessions/chat_global_1");
+      expect(origChat.status).toBe(200);
+      expect(origChat.json?.mode).toBe("chat");
+    } finally {
+      await srv.close();
+      await rm(ws2, { recursive: true, force: true }).catch(() => {});
+    }
+  });
+
+  test("POST /api/diff/hunk-action reverts individual hunks independently and blocks traversal", async () => {
+    const before = [
+      "line 1",
+      "alpha = 1",
+      "line 3",
+      "line 4",
+      "line 5",
+      "line 6",
+      "line 7",
+      "line 8",
+      "line 9",
+      "beta = 2",
+      "line 11",
+    ].join("\n");
+    const after = [
+      "line 1",
+      "alpha = 100",
+      "alphaExtra = true",
+      "line 3",
+      "line 4",
+      "line 5",
+      "line 6",
+      "line 7",
+      "line 8",
+      "line 9",
+      "beta = 200",
+      "line 11",
+    ].join("\n");
+    const diff = [
+      "--- a/demo.ts",
+      "+++ b/demo.ts",
+      "@@ -1,3 +1,4 @@",
+      " line 1",
+      "-alpha = 1",
+      "+alpha = 100",
+      "+alphaExtra = true",
+      " line 3",
+      "@@ -9,3 +10,3 @@",
+      " line 9",
+      "-beta = 2",
+      "+beta = 200",
+      " line 11",
+    ].join("\n");
+
+    const srv = await startTestServer({ files: { "demo.ts": after } });
+    try {
+      // Revert only hunk 0: alpha restores, beta stays edited
+      const r0 = await srv.call("POST", "/api/diff/hunk-action", {
+        path: "demo.ts",
+        diff,
+        hunkIndex: 0,
+        action: "revert_hunk",
+      });
+      expect(r0.status).toBe(200);
+      expect(r0.json?.ok).toBe(true);
+      const mid = await readFile(path.join(srv.dir, "demo.ts"), "utf8");
+      expect(mid.includes("alpha = 1\n")).toBe(true);
+      expect(mid.includes("alphaExtra")).toBe(false);
+      expect(mid.includes("beta = 200")).toBe(true);
+
+      // Revert hunk 1 even though line numbers shifted after hunk 0 reverted
+      const r1 = await srv.call("POST", "/api/diff/hunk-action", {
+        path: "demo.ts",
+        diff,
+        hunkIndex: 1,
+        action: "revert_hunk",
+      });
+      expect(r1.status).toBe(200);
+      expect(await readFile(path.join(srv.dir, "demo.ts"), "utf8")).toBe(before);
+
+      // Accept action succeeds cleanly
+      const acc = await srv.call("POST", "/api/diff/hunk-action", {
+        path: "demo.ts",
+        hunkIndex: 0,
+        action: "accept_hunk",
+      });
+      expect(acc.status).toBe(200);
+      expect(acc.json?.ok).toBe(true);
+
+      // Pure unit check on revertDiffHunk mismatch returns ok: false
+      const alreadyReverted = revertDiffHunk(before, diff, 0);
+      expect(alreadyReverted.ok).toBe(false);
+
+      // Path traversal blocked
+      const bad = await srv.call("POST", "/api/diff/hunk-action", {
+        path: "../../outside.ts",
+        diff,
+        hunkIndex: 0,
+        action: "revert_hunk",
+      });
+      expect(bad.status).toBe(403);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("parseStrataMetrics parses both Prometheus and JSON Strata telemetry", async () => {
+    const prom = [
+      "# HELP strata_experts_cached Experts currently resident in VRAM",
+      "strata_experts_cached 3099",
+      'strata_experts_vram_bytes{device="0"} 3221225472',
+      "strata_decode_tok_s 45.1",
+      "strata_slots_active 1",
+      "strata_slots_total 4",
+      "strata_kv_reused_tokens 17593",
+    ].join("\n");
+    const p1 = parseStrataMetrics(prom);
+    expect(p1.expertsCached).toBe(3099);
+    expect(p1.expertsCachedGb).toBe(3);
+    expect(p1.tokPerSec).toBe(45.1);
+    expect(p1.slotsActive).toBe(1);
+    expect(p1.slotsTotal).toBe(4);
+    expect(p1.kvReusedTokens).toBe(17593);
+
+    const p2 = parseStrataMetrics(JSON.stringify({
+      experts_cached: 1200,
+      experts_vram_gb: 2.5,
+      tok_per_sec: 38.4,
+      slots_active: 2,
+      slots_total: 8,
+    }));
+    expect(p2.expertsCached).toBe(1200);
+    expect(p2.expertsCachedGb).toBe(2.5);
+    expect(p2.tokPerSec).toBe(38.4);
+    expect(p2.slotsActive).toBe(2);
+    expect(p2.slotsTotal).toBe(8);
   });
 });
 

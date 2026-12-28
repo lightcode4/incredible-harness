@@ -308,6 +308,7 @@ import {
   loadWorkspaceRules,
   loadWorkspaceSkills,
   parseDiffHunks,
+  revertDiffHunk,
   previewToolEditDiff,
   probeLocalServers,
   readArchiveTool,
@@ -335,6 +336,7 @@ import {
   type MarketplacePlugin,
   type McpServerConfig,
   type SessionSummary,
+  type SessionMetaRecord,
   type SessionSearchHit,
   type TaskItem,
   type MediaOutputItem,
@@ -479,6 +481,8 @@ export interface DashboardServerOptions {
   recentWorkspacesFile?: string;
   /** Optional custom path for persisted service/last-active models state file (primarily for tests). */
   serviceModelsFile?: string;
+  /** Optional custom directory for global Chat sessions (defaults to ~/.lightcode4/chats). */
+  globalChatSessionsDir?: string;
 }
 
 type ApproveDecision =
@@ -768,6 +772,50 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     void recordRecentWorkspace(workspaceDir, options.recentWorkspacesFile).catch(() => {});
   }
   let sessionStore = new SessionStore(path.join(workspaceDir, ".harness", "sessions"));
+  // Claude-style global Chat history: personal Chats live in ~/.lightcode4/chats/ so switching
+  // coding repositories never hides or loses Chat threads, while Code sessions stay scoped per repo.
+  const globalChatStore = new SessionStore(
+    options.globalChatSessionsDir ?? path.join(os.homedir(), ".lightcode4", "chats"),
+  );
+
+  const listMergedSessions = async (): Promise<SessionSummary[]> => {
+    const [globalChats, wsSessions] = await Promise.all([
+      globalChatStore.list().catch(() => [] as SessionSummary[]),
+      sessionStore.list().catch(() => [] as SessionSummary[]),
+    ]);
+    const byId = new Map<string, SessionSummary>();
+    for (const s of wsSessions) byId.set(s.sessionId, s);
+    for (const c of globalChats) byId.set(c.sessionId, { ...c, mode: "chat" });
+    return Array.from(byId.values()).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  };
+
+  const resolveStoreForSessionId = async (
+    id: string,
+    preferredMode?: "chat" | "code",
+  ): Promise<{ store: SessionStore; isGlobalChat: boolean; meta: SessionMetaRecord | undefined; exists: boolean }> => {
+    const [gMeta, wMeta] = await Promise.all([
+      globalChatStore.getMeta(id).catch(() => undefined),
+      sessionStore.getMeta(id).catch(() => undefined),
+    ]);
+    if (gMeta) {
+      return { store: globalChatStore, isGlobalChat: true, meta: { ...gMeta, mode: "chat" }, exists: true };
+    }
+    const gMsgs = await globalChatStore.loadMessages(id).catch(() => []);
+    if (gMsgs.length > 0) {
+      return { store: globalChatStore, isGlobalChat: true, meta: { mode: "chat" }, exists: true };
+    }
+    if (wMeta) {
+      return { store: sessionStore, isGlobalChat: false, meta: wMeta, exists: true };
+    }
+    const wMsgs = await sessionStore.loadMessages(id).catch(() => []);
+    if (wMsgs.length > 0) {
+      return { store: sessionStore, isGlobalChat: false, meta: undefined, exists: true };
+    }
+    if (preferredMode === "chat") {
+      return { store: globalChatStore, isGlobalChat: true, meta: undefined, exists: false };
+    }
+    return { store: sessionStore, isGlobalChat: false, meta: undefined, exists: false };
+  };
   let checkpoints = new CheckpointManager(workspaceDir);
   let crashMemory = new CrashResilientMemory(workspaceDir);
   let memoryStore = new MemoryStore(workspaceDir);
@@ -5786,6 +5834,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         ].filter((u): u is string => Boolean(u));
         const snap = await runtimeTelemetry.snapshot({
           localEndpoints,
+          strataEndpoint: strata?.running ? strata.baseUrl : undefined,
           defaultModel: serviceState?.lastActive?.displayName || serviceState?.lastActive?.model || warmGguf?.provider.defaultModel,
           defaultProvider: serviceState?.lastActive?.provider || (strata?.running ? "strata" : "llama.cpp"),
           defaultContextMax: llamaCfg?.contextSize || 8192,
@@ -8636,7 +8685,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         } catch {
           sessionId = undefined;
         }
-        const summaries = await sessionStore.list().catch(() => [] as SessionSummary[]);
+        const summaries = await listMergedSessions();
         const activeVisible = [...summaries]
           .filter((s) => !s.archived && !s.dismissed)
           .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
@@ -8692,7 +8741,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (req.method === "GET" && url.pathname === "/api/sessions") {
         const modeFilter = url.searchParams.get("mode");
-        let sessions = await sessionStore.list();
+        let sessions = await listMergedSessions();
         if (modeFilter === "chat" || modeFilter === "code") {
           sessions = sessions.filter((s) => (s.mode ?? "code") === modeFilter);
         }
@@ -8777,12 +8826,33 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const matchesMode = (h: SessionSearchHit): boolean =>
           modeFilter !== "chat" && modeFilter !== "code" ? true : (h.mode ?? "code") === modeFilter;
         if (!all) {
-          const rawHits = await sessionStore.search(q);
-          sendJson(res, 200, { hits: rawHits.filter(matchesMode) });
+          const [gHits, wHits] = await Promise.all([
+            globalChatStore.search(q).catch(() => [] as SessionSearchHit[]),
+            sessionStore.search(q).catch(() => [] as SessionSearchHit[]),
+          ]);
+          const seen = new Set<string>();
+          const merged: SessionSearchHit[] = [];
+          for (const h of gHits) {
+            const tagged: SessionSearchHit = { ...h, mode: "chat" };
+            const k = `${tagged.sessionId}:${tagged.timestamp}:${tagged.snippet}`;
+            if (!seen.has(k)) { seen.add(k); merged.push(tagged); }
+          }
+          for (const h of wHits) {
+            const k = `${h.sessionId}:${h.timestamp}:${h.snippet}`;
+            if (!seen.has(k)) { seen.add(k); merged.push(h); }
+          }
+          merged.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
+          sendJson(res, 200, { hits: merged.filter(matchesMode) });
           return;
         }
         type TaggedHit = SessionSearchHit & { workspaceDir: string; folderName: string };
         const hits: TaggedHit[] = [];
+        const gHitsAll = await globalChatStore.search(q).catch(() => [] as SessionSearchHit[]);
+        for (const h of gHitsAll) {
+          const tagged: SessionSearchHit = { ...h, mode: "chat" };
+          if (!matchesMode(tagged)) continue;
+          hits.push({ ...tagged, workspaceDir: "global", folderName: "Chats" });
+        }
         for (const dir of await candidateWorkspaceDirs()) {
           const store =
             path.resolve(dir) === path.resolve(workspaceDir)
@@ -9644,8 +9714,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           mode?: "chat" | "code";
           projectId?: string;
         }>(req);
-        const meta = await sessionStore.updateMeta(id, body);
-        sendJson(res, 200, { sessionId: id, meta, sessions: await sessionStore.list() });
+        const resolved = await resolveStoreForSessionId(id, body.mode);
+        const meta = await resolved.store.updateMeta(id, {
+          ...body,
+          ...(resolved.isGlobalChat ? { mode: "chat" as const } : {}),
+        });
+        sendJson(res, 200, { sessionId: id, meta, sessions: await listMergedSessions() });
         return;
       }
 
@@ -9659,8 +9733,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         );
         const qProvider = (url.searchParams.get("provider") || "").trim();
         const qModel = (url.searchParams.get("model") || "").trim();
+        const resolved = await resolveStoreForSessionId(id);
         const [messages, rules, skillIndex, memories, { config }, git] = await Promise.all([
-          sessionStore.loadMessages(id),
+          resolved.store.loadMessages(id),
           loadWorkspaceRules(workspaceDir),
           discoverSkillIndex(workspaceDir, { includeGlobal: true }),
           memoryStore.list(),
@@ -9756,10 +9831,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           url.pathname.slice("/api/sessions/".length, -"/rewind".length),
         );
         const body = await readJsonBody<{ messageIndex: number }>(req);
-        const existing = await sessionStore.loadMessages(id);
+        const resolved = await resolveStoreForSessionId(id);
+        const existing = await resolved.store.loadMessages(id);
         const idx = Math.max(0, Math.min(existing.length, Number(body.messageIndex ?? 0)));
         const sliced = existing.slice(0, idx);
-        await sessionStore.saveMessages(id, sliced);
+        await resolved.store.saveMessages(id, sliced);
         pushActivity({
           kind: "session",
           title: `Rewound thread ${id}`,
@@ -9773,7 +9849,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (req.method === "GET" && url.pathname.startsWith("/api/sessions/")) {
         const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
-        const rawMessages = await sessionStore.loadMessages(id);
+        const resolved = await resolveStoreForSessionId(id);
+        const rawMessages = await resolved.store.loadMessages(id);
         const { config: sessCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({
           config: { connectedFolders: [] as string[] },
         }));
@@ -9805,10 +9882,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             /* state bookkeeping must not block reading the session */
           }
         }
-        const meta = await sessionStore.getMeta(id);
+        const meta = resolved.meta ?? (await resolved.store.getMeta(id));
         sendJson(res, 200, {
           sessionId: id,
-          mode: meta?.mode ?? "code",
+          mode: resolved.isGlobalChat ? "chat" : (meta?.mode ?? "code"),
           title: meta?.title,
           messages,
           tasks,
@@ -9970,8 +10047,63 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (req.method === "DELETE" && url.pathname.startsWith("/api/sessions/")) {
         const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
-        await sessionStore.delete(id);
+        await Promise.all([
+          globalChatStore.delete(id).catch(() => {}),
+          sessionStore.delete(id).catch(() => {}),
+        ]);
         sendJson(res, 200, { ok: true, deleted: id });
+        return;
+      }
+
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/sessions/") &&
+        url.pathname.endsWith("/handoff-to-code")
+      ) {
+        const sourceId = decodeURIComponent(
+          url.pathname.slice("/api/sessions/".length, -"/handoff-to-code".length),
+        );
+        const resolved = await resolveStoreForSessionId(sourceId);
+        const messages = await resolved.store.loadMessages(sourceId).catch(() => []);
+        if (!resolved.exists && messages.length === 0) {
+          sendJson(res, 404, { ok: false, error: `Session not found: ${sourceId}` });
+          return;
+        }
+        const newId = `code_handoff_${randomUUID().slice(0, 6)}`;
+        const baseTitle = String(resolved.meta?.title || sourceId).replace(/\s*\(Code\)\s*$/i, "").trim() || "Chat Handoff";
+        const title = `${baseTitle} (Code)`;
+        await sessionStore.init(newId, {
+          handoffFrom: sourceId,
+          handoffFromMode: resolved.isGlobalChat ? "chat" : (resolved.meta?.mode ?? "chat"),
+          workspaceDir,
+        });
+        await sessionStore.updateMeta(newId, { title, mode: "code" });
+        await sessionStore.saveMessages(newId, messages);
+        await branchGraph
+          .recordBranch({
+            sessionId: newId,
+            parentId: sourceId,
+            forkAtMsgIdx: Math.max(0, messages.length - 1),
+            kind: "fork",
+            title,
+          })
+          .catch(() => {});
+        pushActivity({
+          kind: "session",
+          title: `Continued chat in Code: ${title}`,
+          detail: `${messages.length} message(s) copied to ${path.basename(workspaceDir)}`,
+          status: "ok",
+          sessionId: newId,
+        });
+        sendJson(res, 200, {
+          ok: true,
+          sessionId: newId,
+          sourceSessionId: sourceId,
+          title,
+          mode: "code",
+          messageCount: messages.length,
+          workspaceDir,
+        });
         return;
       }
 
@@ -9983,9 +10115,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const sourceId = decodeURIComponent(
           url.pathname.slice("/api/sessions/".length, -"/fork".length),
         );
+        const resolved = await resolveStoreForSessionId(sourceId);
         const newId = `${sourceId}_fork_${randomUUID().slice(0, 4)}`;
-        const messages = await sessionStore.fork(sourceId, newId);
-        const allSess = await sessionStore.list();
+        const messages = await resolved.store.fork(sourceId, newId);
+        const allSess = await resolved.store.list();
         const srcMeta = allSess.find((s) => s.sessionId === sourceId);
         await branchGraph
           .recordBranch({
@@ -9996,7 +10129,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             title: `${srcMeta?.title || sourceId} (Fork)`,
           })
           .catch(() => {});
-        sendJson(res, 200, { sessionId: newId, messageCount: messages.length });
+        sendJson(res, 200, {
+          sessionId: newId,
+          messageCount: messages.length,
+          mode: resolved.isGlobalChat ? "chat" : (resolved.meta?.mode ?? "code"),
+        });
         return;
       }
 
@@ -10008,15 +10145,108 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const id = decodeURIComponent(
           url.pathname.slice("/api/sessions/".length, -"/compact".length),
         );
+        const resolved = await resolveStoreForSessionId(id);
         const ctx = new ContextManager({ preserveRecent: 4 });
-        ctx.setMessages(await sessionStore.loadMessages(id));
+        ctx.setMessages(await resolved.store.loadMessages(id));
         const info = await ctx.compact(true);
-        await sessionStore.saveMessages(id, ctx.getMessages());
+        await resolved.store.saveMessages(id, ctx.getMessages());
         sendJson(res, 200, info);
         return;
       }
 
       /* Live Git & Terminal Workbench */
+      if (req.method === "POST" && url.pathname === "/api/diff/hunk-action") {
+        const body = await readJsonBody<{
+          path?: string;
+          diff?: string;
+          hunkIndex?: number;
+          action?: "revert_hunk" | "revert_file" | "accept_hunk" | "accept_all";
+        }>(req);
+        const relPath = String(body.path || "").trim();
+        const action = body.action;
+        if (!relPath || !action) {
+          sendJson(res, 400, { ok: false, error: "path and action are required." });
+          return;
+        }
+        let absPath: string;
+        try {
+          absPath = resolveSafePath(workspaceDir, relPath);
+        } catch (err) {
+          sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : String(err) });
+          return;
+        }
+        if (action === "accept_hunk" || action === "accept_all") {
+          sendJson(res, 200, { ok: true, action, path: relPath, hunkIndex: body.hunkIndex });
+          return;
+        }
+        if (action === "revert_hunk") {
+          const diff = String(body.diff || "");
+          const hunkIndex = Number(body.hunkIndex);
+          if (!diff || !Number.isInteger(hunkIndex) || hunkIndex < 0) {
+            sendJson(res, 400, { ok: false, error: "diff and non-negative integer hunkIndex are required." });
+            return;
+          }
+          let current: string;
+          try {
+            current = await readFile(absPath, "utf8");
+          } catch (err) {
+            sendJson(res, 404, { ok: false, error: `Could not read ${relPath}: ${err instanceof Error ? err.message : String(err)}` });
+            return;
+          }
+          const reverted = revertDiffHunk(current, diff, hunkIndex);
+          if (!reverted.ok) {
+            sendJson(res, 409, { ok: false, error: reverted.error || "Could not revert hunk." });
+            return;
+          }
+          await writeFile(absPath, reverted.content, "utf8");
+          pushActivity({
+            kind: "edit",
+            title: `Reverted hunk #${hunkIndex + 1} in ${relPath}`,
+            detail: "Inline per-hunk diff revert",
+            status: "ok",
+          });
+          sendJson(res, 200, { ok: true, action, path: relPath, hunkIndex, content: reverted.content });
+          return;
+        }
+        if (action === "revert_file") {
+          const diff = String(body.diff || "");
+          if (diff) {
+            try {
+              let current = await readFile(absPath, "utf8");
+              const hunks = parseDiffHunks(diff);
+              if (hunks.length > 0) {
+                let appliedAny = false;
+                for (let i = hunks.length - 1; i >= 0; i--) {
+                  const r = revertDiffHunk(current, diff, hunks[i]!.index);
+                  if (r.ok) {
+                    current = r.content;
+                    appliedAny = true;
+                  }
+                }
+                if (appliedAny) {
+                  await writeFile(absPath, current, "utf8");
+                  pushActivity({
+                    kind: "edit",
+                    title: `Reverted ${relPath}`,
+                    detail: `Reverted ${hunks.length} hunk(s)`,
+                    status: "ok",
+                  });
+                  sendJson(res, 200, { ok: true, action, path: relPath, hunksReverted: hunks.length });
+                  return;
+                }
+              }
+            } catch {
+              // fall back to git discard below
+            }
+          }
+          const discardRes = await gitDiscardFile(workspaceDir, relPath, false);
+          sendJson(res, discardRes.ok ? 200 : 409, { ok: discardRes.ok, action, path: relPath, output: discardRes.output });
+          return;
+        }
+        sendJson(res, 400, { ok: false, error: `Unsupported diff action: ${String(action)}` });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/git/status") {
         const [status, unstaged, staged] = await Promise.all([
           getGitStatus(workspaceDir),
@@ -10389,20 +10619,29 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
         const sessionId = body.sessionId || `thread_${randomUUID().slice(0, 6)}`;
         const requestedMode = body.workspaceMode === "chat" ? "chat" : "code";
-        const existingMeta = await sessionStore.getMeta(sessionId);
+        const resolvedExisting = await resolveStoreForSessionId(sessionId, requestedMode);
+        const existingMeta = resolvedExisting.meta;
         // Claude-style realm isolation: once a session is created as "chat" or "code",
         // its mode is immutable so a toggle can never silently migrate messages across realms.
-        const workspaceMode: "chat" | "code" =
-          existingMeta?.mode === "chat" || existingMeta?.mode === "code"
+        // Brand-new Chat sessions write to the global ~/.lightcode4/chats/ store so switching
+        // repos never hides Chat history; legacy workspace Chats stay in place without duplicating.
+        const workspaceMode: "chat" | "code" = resolvedExisting.isGlobalChat
+          ? "chat"
+          : existingMeta?.mode === "chat" || existingMeta?.mode === "code"
             ? existingMeta.mode
             : requestedMode;
+        const activeSessionStore = resolvedExisting.exists
+          ? resolvedExisting.store
+          : workspaceMode === "chat"
+            ? globalChatStore
+            : sessionStore;
         const mode =
           workspaceMode === "chat"
             ? "allow"
             : (body.approvalMode ?? (body.readOnly ? "readonly" : "ask"));
         const isPlanMode = workspaceMode === "code" && mode === "plan";
 
-        await sessionStore.updateMeta(sessionId, {
+        await activeSessionStore.updateMeta(sessionId, {
           ...(existingMeta?.mode ? {} : { mode: workspaceMode }),
           ...(body.projectId ? { projectId: body.projectId } : {}),
         });
@@ -11388,7 +11627,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               otelEndpoint: config.otelEndpoint,
               replayRecorder: config.replayRecord ? new ReplayRecorder(sessionWorkspaceDir, sessionId) : undefined,
               tools,
-              sessionStore,
+              sessionStore: activeSessionStore,
               sessionId,
               maxTurns: rtProfile.maxTurns,
               parallelTools: rtProfile.parallelTools,
@@ -11856,7 +12095,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                       }
                     }
                     try {
-                      const persisted = await sessionStore.loadMessages(sessionId);
+                      const persisted = await activeSessionStore.loadMessages(sessionId);
                       const items = Array.from(turnMediaMap.values());
                       let attached = false;
                       for (let i = persisted.length - 1; i >= 0; i--) {
@@ -11870,7 +12109,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                         }
                       }
                       if (attached) {
-                        await sessionStore.saveMessages(sessionId, persisted);
+                        await activeSessionStore.saveMessages(sessionId, persisted);
                       }
                     } catch {
                       // non-fatal if session store write fails
@@ -12046,7 +12285,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             // cue and invites a futile Continue loop into the same failing provider.
             if (turnErrorSurfaced && !emittedText) {
               try {
-                const persisted = await sessionStore.loadMessages(sessionId);
+                const persisted = await activeSessionStore.loadMessages(sessionId);
                 const last = persisted[persisted.length - 1];
                 if (!last || last.role !== "assistant") {
                   persisted.push({
@@ -12055,7 +12294,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                     isError: true,
                     timestamp: Date.now(),
                   });
-                  await sessionStore.saveMessages(sessionId, persisted);
+                  await activeSessionStore.saveMessages(sessionId, persisted);
                 }
               } catch {
                 // non-fatal if the session store write fails

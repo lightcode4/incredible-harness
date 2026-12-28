@@ -61,6 +61,7 @@ export async function startTestServer(options: StartServerOptions = {}): Promise
     lastWorkspaceFile: path.join(dir, ".harness", "test-last-workspace.json"),
     recentWorkspacesFile: path.join(dir, ".harness", "test-recent-workspaces.json"),
     serviceModelsFile: path.join(dir, ".harness", "test-service-models.json"),
+    globalChatSessionsDir: path.join(dir, ".harness", "test-global-chats"),
     ...(options.serverOptions ?? {}),
   } as Parameters<typeof startDashboardServer>[0]);
 
