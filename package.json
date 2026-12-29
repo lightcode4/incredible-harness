@@ -29,6 +29,8 @@
     "build:windows": "bun run scripts/build-windows.ts",
     "test": "node --experimental-strip-types tests/run.ts",
     "ui:audit": "node scripts/ui-audit.mjs",
+    "security:preflight": "node scripts/security-preflight.mjs",
+    "security:image": "node --experimental-strip-types scripts/security-image.mjs",
     "test:node": "node tests/run.ts",
     "test:golden": "node --experimental-strip-types tests/golden.ts",
     "gate": "node scripts/eval-gate.mjs",

@@ -17,6 +17,7 @@ import { register as registerGpuRuntime } from "./gpu-runtime.ts";
 import { register as registerAppleSilicon } from "./apple-silicon.ts";
 import { register as registerSkillRetrieval } from "./skill-retrieval.ts";
 import { register as registerLocalOpenAIShim } from "./local-openai-shim.ts";
+import { register as registerSecurityRuntime } from "./security-runtime.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -47,4 +48,5 @@ export function registerUnitSuites(th: TestHarness): void {
   registerAppleSilicon(th);
   registerSkillRetrieval(th);
   registerLocalOpenAIShim(th);
+  registerSecurityRuntime(th);
 }

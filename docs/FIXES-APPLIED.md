@@ -2744,3 +2744,33 @@ hosted URL).
   URLs; kept in the repo so the page can be regenerated without editing baked URLs.
 - `site/index.html` — the same file with placeholders resolved (the deliverable).
 - `site/landing.template.html` — kept identical to `index.html` for continuity with §99.
+
+## §101 — Authorized Cyber Security container runtime (SEC-101)
+
+The Cyber Security backend gained a fixed-profile container execution path for
+authorized engagements rather than an unrestricted shell or arbitrary-code runner.
+
+- Added `src/agent/security-runtime.ts` with the tool/content manifest, target and
+  engagement validation, offensive-mode gating, bounded approval tokens, hash-chained
+  audit events, hardened Docker argv generation, Kali image generation and official
+  content provisioning.
+- High-risk credential, exploit, persistence and provisioning actions consume an
+  approval bound to engagement, tool, risk tier, target and optional argument hash.
+- Containers use a read-only root filesystem, non-root UID, dropped capabilities, no-new
+  privileges, resource limits and no Docker socket/host network by default. `NET_RAW` is
+  available only for explicit scanner profiles that require it.
+- Added cross-platform preflight and one-command image build scripts:
+  `npm run security:preflight` and `npm run security:image`.
+- Added `docs/SECURITY-RUNTIME.md` covering the execution model, approval/audit storage,
+  Linux/macOS/Windows-WSL2 matrix, local model endpoint networking and remaining egress,
+  specialist-container, SBOM and UI wiring work.
+- Added `tests/unit/security-runtime.ts`; the targeted suite is 10/10 passing.
+
+The runtime deliberately does not expose a shell command, host Docker socket, host
+network, `NET_ADMIN`, or arbitrary downloaded payload execution path. Container isolation
+is not a substitute for an egress firewall/proxy; high-risk runs currently require an
+explicit unfiltered-egress acknowledgement until network policy enforcement is wired.
+
+Full suite at this point was 420 passed, 2 failed. The two failures are unrelated WIP:
+`docs/index.html` is stale relative to `site/index.html`, and `tests/unit/toolchain.ts`
+has an incomplete recipe assertion against the uncommitted `toolchain.ts`.

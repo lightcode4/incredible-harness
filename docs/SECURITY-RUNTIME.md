@@ -1,0 +1,194 @@
+# Authorized Security Tool Runtime (SEC-101)
+
+The Cyber Security section can now execute a fixed, versioned set of offensive-security
+tools inside an ephemeral Linux container, provision a Kali image and official content
+bundles, require engagement-scoped approvals for high-risk actions, and record a
+hash-chained audit trail.
+
+This is an **authorized engagement runtime**, not an unrestricted arbitrary-code runner.
+The harness does not provide a shell escape, `docker.sock` mount, host networking, privileged
+container, `NET_ADMIN`, or automatic execution of downloaded payloads. Active exploitation,
+credential testing, persistence, package/image provisioning, and content installation still
+require the existing offensive-mode gate and a bound human approval.
+
+## What was added
+
+- `src/agent/security-runtime.ts`
+  - `SECURITY_TOOL_MANIFEST`: nmap, ffuf, feroxbuster, nuclei, sqlmap, hydra, Metasploit,
+    Impacket, Responder, Evil-WinRM, BloodHound tooling, Sliver and Ghidra profiles.
+  - `SECURITY_CONTENT_BUNDLES`: SecLists, Nuclei templates, PayloadsAllTheThings and
+    Exploit-DB sources.
+  - `SecurityToolRuntime.execute()`: target validation, scope check, offensive gate,
+    approval consumption, container creation, execution and audit completion.
+  - `SecurityApprovalStore`: expiring, single-use or bounded-use approvals tied to
+    engagement, tool, risk tier, target and optional argument hash.
+  - `SecurityRuntimeAudit`: append-only JSONL with SHA-256 chain verification.
+  - Kali image generation from a pinned base image and fixed package list.
+  - Fixed `git clone` provisioning for official content repositories.
+- `scripts/security-preflight.mjs` (`npm run security:preflight`)
+  - Checks Docker, Compose, WSL2, GPU runtime, state-directory write access and local model
+    endpoint configuration.
+- `tests/unit/security-runtime.ts`
+  - 10 tests for manifests, target parsing, Docker hardening, approvals, scope/offensive
+    denials, audit tamper detection and argument validation.
+
+The older host-side package manager/installer work in `src/agent/toolchain.ts` and the
+existing `SecurityScopeStore` remain the host-install and URL-scope authorities. The new
+container path is the isolation boundary for external security binaries.
+
+## Execution model
+
+A tool call has the form:
+
+```ts
+await runtime.execute({
+  workspaceDir,
+  engagementId: "eng-2026-001",
+  toolId: "nmap",
+  target: "10.0.0.20",
+  args: ["-sS", "-p", "1-1024", "10.0.0.20"],
+  approvalId: "apr_...",
+  approvalToken: "...",
+  environment: {
+    // Only safe uppercase environment names and values are accepted.
+    OPENAI_BASE_URL: "http://host.docker.internal:31415/v1",
+  },
+});
+```
+
+The generated container has:
+
+- a random name and `--rm`;
+- read-only root filesystem and a size-limited `/tmp`;
+- non-root UID `1000:1000`;
+- dropped capabilities (`ALL`), with only explicit `NET_RAW` for scanner profiles such as
+  nmap/Responder;
+- `no-new-privileges`;
+- CPU, memory, PID and timeout limits;
+- the workspace mounted at `/workspace`;
+- verified content mounted read-only at `/opt/security-content`;
+- bridge networking for target tools and `none` for offline analysis tools;
+- `host.docker.internal:host-gateway` on native Linux so the local model endpoint is reachable.
+
+## Approvals and audit
+
+High-risk tiers are:
+
+- `credential` — Hydra, Responder, Evil-WinRM, Impacket and BloodHound collection;
+- `exploit` — sqlmap, Metasploit, Evil-WinRM and similar active exploitation;
+- `persistence` — Sliver and related C2/agent operations;
+- `provision` — image builds, package installation and content cloning.
+
+Approvals are issued through `SecurityToolRuntime.issueApproval()` and stored in
+`.harness/security-approvals.json`. The raw token is returned once and only its SHA-256 hash
+is persisted. An approval can be bound to:
+
+- one engagement;
+- one tool id and risk tier;
+- one target host;
+- one exact argument digest;
+- an expiry and usage count.
+
+Execution events are appended to:
+
+```text
+.harness/security-runtime-audit.jsonl
+```
+
+Each record contains sequence number, timestamp, engagement/tool/target metadata, redacted
+argv, approval reference, result bytes/exit code and a hash chain. The chain can be checked
+with `SecurityRuntimeAudit.verify()`.
+
+## Provisioning
+
+The phase-one Kali image is built from a **digest-pinned** base image and a fixed package set:
+
+```ts
+const dockerfile = buildKaliDockerfile({
+  baseImage: "kalilinux/kali-rolling@sha256:<digest>",
+  packages: ["nmap", "ffuf", "feroxbuster", "nuclei", "sqlmap", "hydra"],
+});
+```
+
+The runtime refuses mutable `latest` tags unless an explicit local-build acknowledgement is
+passed. Package installation happens at image build time, not at every tool invocation.
+
+Content bundles are cloned into:
+
+```text
+.harness/security-content/<bundle>/
+```
+
+Only the four fixed official HTTPS sources in `SECURITY_CONTENT_BUNDLES` are accepted by the
+clone builder. Pinned revisions should be added to the manifest and verified after checkout in
+a later hardening pass.
+
+Sliver, BloodHound CE and Ghidra/REA are marked `specialist`; Sliver is also marked
+`interactiveOnly` because its C2 workflow is not a safe fixed argv command. The intended
+next step is a dedicated dynamic container profile/API for each specialist rather than a
+generic shell.
+
+## Platform matrix
+
+| Host | Container runtime | Local model endpoint | GPU note |
+| --- | --- | --- | --- |
+| Linux | Docker Engine/Compose; native `host-gateway` is injected for `host.docker.internal` | `http://host.docker.internal:<port>/v1` or `http://172.17.0.1:<port>/v1` | NVIDIA Container Toolkit for CUDA model workloads; security tools are CPU-only in phase one |
+| macOS | Docker Desktop for Mac; `host.docker.internal` is provided automatically | `http://host.docker.internal:<port>/v1` | No NVIDIA/CUDA/4090 passthrough. Use CPU/Metal or a remote NVIDIA host |
+| Windows | WSL2 + Docker Desktop integration with the chosen distro | Use `host.docker.internal` from containers; ensure the model server listens on `0.0.0.0`/WSL reachable interface | NVIDIA GPU passthrough requires WSL2, NVIDIA Windows driver and the WSL NVIDIA runtime |
+
+Run the read-only preflight with:
+
+```bash
+npm run security:preflight
+# machine-readable:
+node scripts/security-preflight.mjs --json
+```
+
+Build the runtime-derived Kali image with:
+
+```bash
+# Resolves the current mutable Kali tag to a local digest when Docker is available.
+npm run security:image
+
+# Or supply an explicit reviewed digest:
+npm run security:image -- --base-image kalilinux/kali-rolling@sha256:<digest>
+
+# Only for an explicitly audited local build when digest resolution is unavailable:
+npm run security:image -- --allow-mutable-base --no-cache
+```
+
+The generated Dockerfile is written to `.harness/security-image/Dockerfile` and uses the same
+package set as `SECURITY_TOOL_MANIFEST`.
+
+## Important remaining limits
+
+1. **Network egress is not yet firewall-enforced.** Container isolation and target parsing
+   do not prevent a tool from connecting to an address embedded in its arguments or output.
+   For high-risk engagements, deploy an egress proxy/firewall, dedicated target network,
+   DNS allowlist and rate limits. The runtime currently requires an explicit
+   `allowUnfilteredEgress` acknowledgement for high-risk work until that enforcement is
+   wired.
+2. **Approval tokens are local operator controls, not a remote authorization system.**
+   Production multi-user deployments should authenticate approvers, persist approvals in the
+   team database, add signatures and enforce separation of duties.
+3. **The manifest is not a vulnerability database.** Versions and package names must be
+   refreshed from official sources and image digests; the first phase intentionally does not
+   fabricate current version numbers or hashes.
+4. **Content repositories are references, not executable payloads.** They should be
+   checksummed, scanned and mounted read-only; template updates should be reviewed before
+   activation.
+5. **No arbitrary shell path is exposed.** The runner uses fixed argv arrays, rejects common
+   shell entrypoints and does not execute caller-supplied command strings.
+
+## Suggested next implementation slices
+
+- `SEC-102`: HTTP/UI endpoints and approval cards for container execution, provisioning and
+  audit verification.
+- `SEC-103`: egress proxy/DNS policy and per-engagement firewall rules; host-network tools use
+  explicit capability/network exceptions.
+- `SEC-104`: specialist profiles for Sliver, BloodHound CE and Ghidra with health checks,
+  ports, volumes, teardown and resource limits.
+- `SEC-105`: signed image/content manifests, SBOM generation, vulnerability scanning and
+  reproducible builds.
+- `SEC-106`: WSL2/macOS/Linux compose profiles plus one-command model-endpoint and security
+  image bring-up.
