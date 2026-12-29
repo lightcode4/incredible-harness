@@ -269,6 +269,260 @@ async function buildGeminiContents(
   return contents;
 }
 
+const GEMINI_VALID_TYPES = new Set(["string", "number", "integer", "boolean", "array", "object"]);
+
+function resolveLocalRef(
+  ref: string,
+  root: Record<string, unknown>,
+): Record<string, unknown> | null {
+  if (!ref.startsWith("#/")) return null;
+  const parts = ref
+    .slice(2)
+    .split("/")
+    .map((p) => p.replace(/~1/g, "/").replace(/~0/g, "~"));
+  let cur: unknown = root;
+  for (const part of parts) {
+    if (!cur || typeof cur !== "object" || !(part in (cur as Record<string, unknown>))) {
+      return null;
+    }
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return cur && typeof cur === "object" && !Array.isArray(cur)
+    ? (cur as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * Recursively sanitize a JSON Schema (e.g. from MCP / Zod) into the strict
+ * subset accepted by Google Gemini's `functionDeclarations[].parameters` proto.
+ *
+ * Strips unsupported Draft-7+ keywords ($schema, additionalProperties, const,
+ * exclusiveMinimum, propertyNames, uniqueItems, if/then/else, $defs, etc.)
+ * and normalizes union `type: [...]` arrays and tuple `items: [...]` arrays.
+ */
+export function sanitizeGeminiSchema(
+  schema: unknown,
+  root?: Record<string, unknown>,
+  seenRefs: Set<string> = new Set(),
+): Record<string, unknown> {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
+    return { type: "string" };
+  }
+  const raw = schema as Record<string, unknown>;
+  const rootObj = root ?? raw;
+
+  // Resolve local $ref (#/$defs/... or #/definitions/...)
+  if (typeof raw.$ref === "string") {
+    if (seenRefs.has(raw.$ref)) {
+      return { type: "object" };
+    }
+    const target = resolveLocalRef(raw.$ref, rootObj);
+    if (target) {
+      const nextSeen = new Set(seenRefs);
+      nextSeen.add(raw.$ref);
+      const merged: Record<string, unknown> = { ...target };
+      if (typeof raw.description === "string" && !merged.description) {
+        merged.description = raw.description;
+      }
+      return sanitizeGeminiSchema(merged, rootObj, nextSeen);
+    }
+    return { type: "object" };
+  }
+
+  // Handle allOf by merging object branches
+  if (Array.isArray(raw.allOf) && raw.allOf.length > 0) {
+    const mergedProps: Record<string, unknown> = {};
+    const mergedReq = new Set<string>();
+    let firstDesc = typeof raw.description === "string" ? raw.description : undefined;
+    for (const branch of raw.allOf) {
+      const clean = sanitizeGeminiSchema(branch, rootObj, seenRefs);
+      if (!firstDesc && typeof clean.description === "string") firstDesc = clean.description;
+      if (clean.properties && typeof clean.properties === "object") {
+        Object.assign(mergedProps, clean.properties);
+      }
+      if (Array.isArray(clean.required)) {
+        for (const r of clean.required) if (typeof r === "string") mergedReq.add(r);
+      }
+    }
+    if (Object.keys(mergedProps).length > 0) {
+      const out: Record<string, unknown> = { type: "object", properties: mergedProps };
+      if (mergedReq.size > 0) out.required = Array.from(mergedReq);
+      if (firstDesc) out.description = firstDesc;
+      return out;
+    }
+    return sanitizeGeminiSchema(raw.allOf[0], rootObj, seenRefs);
+  }
+
+  // Handle anyOf / oneOf
+  const unionBranches = Array.isArray(raw.anyOf)
+    ? raw.anyOf
+    : Array.isArray(raw.oneOf)
+      ? raw.oneOf
+      : null;
+  if (unionBranches && unionBranches.length > 0) {
+    const nonNull: Record<string, unknown>[] = [];
+    let hasNull = false;
+    for (const branch of unionBranches) {
+      if (branch && typeof branch === "object" && !Array.isArray(branch)) {
+        const b = branch as Record<string, unknown>;
+        if (b.type === "null" || (b.const === null && "const" in b)) {
+          hasNull = true;
+          continue;
+        }
+      }
+      nonNull.push(sanitizeGeminiSchema(branch, rootObj, seenRefs));
+    }
+    if (nonNull.length === 1) {
+      const single = { ...nonNull[0]! };
+      if (hasNull) single.nullable = true;
+      if (typeof raw.description === "string" && !single.description) {
+        single.description = raw.description;
+      }
+      return single;
+    }
+    if (nonNull.length > 1) {
+      const out: Record<string, unknown> = { anyOf: nonNull };
+      if (hasNull) out.nullable = true;
+      if (typeof raw.description === "string") out.description = raw.description;
+      return out;
+    }
+    return { type: "string", nullable: true };
+  }
+
+  const out: Record<string, unknown> = {};
+  if (typeof raw.description === "string" && raw.description.length > 0) {
+    out.description = raw.description;
+  }
+  if (raw.nullable === true) {
+    out.nullable = true;
+  }
+
+  // Handle `const` (unsupported by Gemini proto)
+  if ("const" in raw) {
+    const val = raw.const;
+    if (typeof val === "string") {
+      out.type = "string";
+      out.enum = [val];
+    } else if (typeof val === "number") {
+      out.type = Number.isInteger(val) ? "integer" : "number";
+      out.description = out.description ? `${out.description} (must be ${val})` : `Must be ${val}`;
+    } else if (typeof val === "boolean") {
+      out.type = "boolean";
+      out.description = out.description ? `${out.description} (must be ${val})` : `Must be ${val}`;
+    } else if (val === null) {
+      out.type = "string";
+      out.nullable = true;
+    } else {
+      out.type = "string";
+    }
+    return out;
+  }
+
+  // Normalize `type` (Gemini rejects array-valued `type: ["string", "null"]`)
+  let resolvedType: string | undefined;
+  if (typeof raw.type === "string") {
+    const lower = raw.type.toLowerCase();
+    if (lower === "null") {
+      out.nullable = true;
+      resolvedType = "string";
+    } else if (GEMINI_VALID_TYPES.has(lower)) {
+      resolvedType = lower;
+    }
+  } else if (Array.isArray(raw.type)) {
+    const nonNullTypes: string[] = [];
+    for (const entry of raw.type) {
+      if (typeof entry !== "string") continue;
+      const lower = entry.toLowerCase();
+      if (lower === "null") {
+        out.nullable = true;
+      } else if (GEMINI_VALID_TYPES.has(lower)) {
+        nonNullTypes.push(lower);
+      }
+    }
+    resolvedType = nonNullTypes[0] ?? "string";
+  }
+
+  // Infer type if omitted
+  if (!resolvedType) {
+    if (raw.properties && typeof raw.properties === "object") {
+      resolvedType = "object";
+    } else if (raw.items !== undefined) {
+      resolvedType = "array";
+    } else if (Array.isArray(raw.enum)) {
+      resolvedType = "string";
+    } else {
+      resolvedType = "string";
+    }
+  }
+  out.type = resolvedType;
+
+  // Handle `enum` (Gemini requires string[] with type: "string")
+  if (Array.isArray(raw.enum) && raw.enum.length > 0) {
+    const strValues = raw.enum
+      .filter((v) => v !== null && v !== undefined)
+      .map((v) => String(v));
+    if (strValues.length > 0 && resolvedType === "string") {
+      out.enum = Array.from(new Set(strValues));
+    }
+  }
+
+  // Supported type-specific constraints
+  if (resolvedType === "string") {
+    if (typeof raw.format === "string" && ["enum", "date-time"].includes(raw.format)) {
+      out.format = raw.format;
+    }
+    if (typeof raw.minLength === "number" && Number.isFinite(raw.minLength)) {
+      out.minLength = String(Math.max(0, Math.trunc(raw.minLength)));
+    }
+    if (typeof raw.maxLength === "number" && Number.isFinite(raw.maxLength)) {
+      out.maxLength = String(Math.max(0, Math.trunc(raw.maxLength)));
+    }
+    if (typeof raw.pattern === "string") {
+      out.pattern = raw.pattern;
+    }
+  } else if (resolvedType === "number" || resolvedType === "integer") {
+    if (typeof raw.minimum === "number" && Number.isFinite(raw.minimum)) {
+      out.minimum = raw.minimum;
+    }
+    if (typeof raw.maximum === "number" && Number.isFinite(raw.maximum)) {
+      out.maximum = raw.maximum;
+    }
+  } else if (resolvedType === "array") {
+    if (Array.isArray(raw.items)) {
+      // Tuple schema -> Gemini only accepts a single Schema object for `items`
+      out.items = raw.items.length > 0
+        ? sanitizeGeminiSchema(raw.items[0], rootObj, seenRefs)
+        : { type: "string" };
+    } else if (raw.items && typeof raw.items === "object") {
+      out.items = sanitizeGeminiSchema(raw.items, rootObj, seenRefs);
+    } else {
+      out.items = { type: "string" };
+    }
+    if (typeof raw.minItems === "number" && Number.isFinite(raw.minItems)) {
+      out.minItems = String(Math.max(0, Math.trunc(raw.minItems)));
+    }
+    if (typeof raw.maxItems === "number" && Number.isFinite(raw.maxItems)) {
+      out.maxItems = String(Math.max(0, Math.trunc(raw.maxItems)));
+    }
+  } else if (resolvedType === "object") {
+    const cleanProps: Record<string, unknown> = {};
+    if (raw.properties && typeof raw.properties === "object" && !Array.isArray(raw.properties)) {
+      for (const [k, v] of Object.entries(raw.properties as Record<string, unknown>)) {
+        cleanProps[k] = sanitizeGeminiSchema(v, rootObj, seenRefs);
+      }
+    }
+    out.properties = cleanProps;
+    if (Array.isArray(raw.required)) {
+      const validReq = raw.required.filter(
+        (r): r is string => typeof r === "string" && r in cleanProps,
+      );
+      if (validReq.length > 0) out.required = validReq;
+    }
+  }
+
+  return out;
+}
+
 /**
  * Google Gemini REST API provider (zero-dependency fetch implementation).
  */
@@ -297,11 +551,21 @@ export class GeminiProvider implements LLMProvider {
     if (request.tools.length > 0) {
       body.tools = [
         {
-          functionDeclarations: request.tools.map((t) => ({
-            name: t.name,
-            description: t.description,
-            parameters: t.parameters,
-          })),
+          functionDeclarations: request.tools.map((t) => {
+            const sanitized = sanitizeGeminiSchema(t.parameters);
+            const props =
+              sanitized.properties && typeof sanitized.properties === "object"
+                ? (sanitized.properties as Record<string, unknown>)
+                : {};
+            const decl: Record<string, unknown> = {
+              name: t.name,
+              description: t.description,
+            };
+            if (Object.keys(props).length > 0 || sanitized.type !== "object") {
+              decl.parameters = sanitized;
+            }
+            return decl;
+          }),
         },
       ];
     }
