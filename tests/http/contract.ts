@@ -1406,6 +1406,54 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("POST /api/checkpoints/diff compares two snapshots and GET /api/analytics/export serves CSV & JSON", async () => {
+    const srv = await startTestServer({ files: { "calc.ts": "export const x = 1;\n" } });
+    try {
+      // Trigger two checkpointed writes via POST /api/file
+      const w1 = await srv.call("POST", "/api/file", { path: "calc.ts", content: "export const x = 2;\n", force: true });
+      expect(w1.status).toBe(200);
+      const cp1 = String(w1.json?.checkpointId || "");
+      expect(cp1.startsWith("cp_")).toBe(true);
+
+      const w2 = await srv.call("POST", "/api/file", { path: "calc.ts", content: "export const x = 3;\nexport const y = 4;\n", force: true });
+      expect(w2.status).toBe(200);
+      const cp2 = String(w2.json?.checkpointId || "");
+      expect(cp2.startsWith("cp_")).toBe(true);
+
+      // Invalid checkpoint id -> 400
+      const badCp = await srv.call("POST", "/api/checkpoints/diff", { fromId: "../evil" });
+      expect(badCp.status).toBe(400);
+
+      // Compare cp1 (x=1) -> cp2 (x=2)
+      const diff12 = await srv.call("POST", "/api/checkpoints/diff", { fromId: cp1, toId: cp2 });
+      expect(diff12.status).toBe(200);
+      expect(diff12.json?.ok).toBe(true);
+      const files12 = (diff12.json?.files as Array<{ path: string; diff: string }>) || [];
+      expect(files12.some((f) => f.path === "calc.ts" && f.diff.includes("+export const x = 2;"))).toBe(true);
+
+      // Compare cp1 (x=1) -> live workspace (x=3, y=4)
+      const diffLive = await srv.call("POST", "/api/checkpoints/diff", { fromId: cp1, toId: "current" });
+      expect(diffLive.status).toBe(200);
+      const filesLive = (diffLive.json?.files as Array<{ path: string; diff: string }>) || [];
+      expect(filesLive.some((f) => f.path === "calc.ts" && f.diff.includes("+export const y = 4;"))).toBe(true);
+
+      // Analytics CSV & JSON export
+      const badFmt = await srv.call("GET", "/api/analytics/export?format=xml");
+      expect(badFmt.status).toBe(400);
+
+      const csv = await srv.call("GET", "/api/analytics/export?format=csv");
+      expect(csv.status).toBe(200);
+      expect(csv.text.startsWith("section,key,runs_or_calls,")).toBe(true);
+
+      const js = await srv.call("GET", "/api/analytics/export?format=json");
+      expect(js.status).toBe(200);
+      expect(typeof js.json?.exportedAt).toBe("string");
+      expect(Array.isArray(js.json?.tools)).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

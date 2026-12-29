@@ -3984,6 +3984,91 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Export Usage & Tool Analytics as CSV or JSON Report */
+      if (req.method === "GET" && url.pathname === "/api/analytics/export") {
+        const format = (url.searchParams.get("format") || "csv").toLowerCase();
+        if (format !== "csv" && format !== "json") {
+          sendJson(res, 400, { ok: false, error: "format must be 'csv' or 'json'" });
+          return;
+        }
+        const [summary, traceMeta] = await Promise.all([
+          usageTracker.getSummary(),
+          Tracer.listTraces(workspaceDir).catch(() => []),
+        ]);
+        const spansByTrace = await Promise.all(
+          traceMeta.slice(0, 40).map((t) => Tracer.readTrace(workspaceDir, t.traceId).catch(() => [])),
+        );
+        const toolAgg = new Map<string, { calls: number; errors: number; totalMs: number; maxMs: number }>();
+        for (const spans of spansByTrace) {
+          for (const sp of spans) {
+            const isTool =
+              sp.name.startsWith("tool.") ||
+              sp.name.startsWith("tool:") ||
+              typeof sp.attributes?.["tool.name"] === "string";
+            if (!isTool) continue;
+            const tName = String(sp.attributes?.["tool.name"] || sp.name.replace(/^tool[.:]/, "") || "tool");
+            const dur = Math.max(0, Number(sp.durationMs) || 0);
+            const rec = toolAgg.get(tName) ?? { calls: 0, errors: 0, totalMs: 0, maxMs: 0 };
+            rec.calls += 1;
+            if (sp.status === "error") rec.errors += 1;
+            rec.totalMs += dur;
+            if (dur > rec.maxMs) rec.maxMs = dur;
+            toolAgg.set(tName, rec);
+          }
+        }
+        const tools = Array.from(toolAgg.entries())
+          .map(([name, st]) => ({
+            name,
+            calls: st.calls,
+            errors: st.errors,
+            errorRatePct: st.calls > 0 ? Number(((st.errors / st.calls) * 100).toFixed(1)) : 0,
+            avgMs: st.calls > 0 ? Math.round(st.totalMs / st.calls) : 0,
+            maxMs: Math.round(st.maxMs),
+          }))
+          .sort((a, b) => b.calls - a.calls);
+
+        const dateTag = new Date().toISOString().slice(0, 10);
+        if (format === "json") {
+          const payload = {
+            exportedAt: new Date().toISOString(),
+            version: APP_VERSION,
+            workspace: path.basename(workspaceDir),
+            usage: summary,
+            tools,
+          };
+          res.writeHead(200, {
+            "Content-Type": "application/json; charset=utf-8",
+            "Content-Disposition": `attachment; filename="lightcode4-analytics-${dateTag}.json"`,
+            "Cache-Control": "no-store",
+          });
+          res.end(JSON.stringify(payload, null, 2));
+          return;
+        }
+        const csvCell = (v: unknown) => {
+          const s = String(v ?? "");
+          return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
+        const rows: string[] = [
+          "section,key,runs_or_calls,input_or_errors,output_or_avg_ms,cached_or_max_ms,cost_usd_or_error_pct",
+          ...summary.byDay.map((d) =>
+            ["daily", d.key, d.runs, d.inputTokens, d.outputTokens, d.cacheReadTokens, d.costUsd.toFixed(6)].map(csvCell).join(","),
+          ),
+          ...summary.byModel.map((m) =>
+            ["model", m.key, m.runs, m.inputTokens, m.outputTokens, m.cacheReadTokens, m.costUsd.toFixed(6)].map(csvCell).join(","),
+          ),
+          ...tools.map((t) =>
+            ["tool", t.name, t.calls, t.errors, t.avgMs, t.maxMs, t.errorRatePct].map(csvCell).join(","),
+          ),
+        ];
+        res.writeHead(200, {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="lightcode4-analytics-${dateTag}.csv"`,
+          "Cache-Control": "no-store",
+        });
+        res.end(rows.join("\n") + "\n");
+        return;
+      }
+
       /* Full LSP Code Intelligence & One-Click Language Server Installer */
       if (req.method === "GET" && url.pathname === "/api/lsp/status") {
         sendJson(res, 200, { servers: await getLspStatus(workspaceDir) });
@@ -11892,6 +11977,37 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           }),
         );
         sendJson(res, 200, { ok: true, timeline });
+        return;
+      }
+
+      /* Interactive Checkpoint Diff Compare (compare any two snapshots or snapshot vs live workspace) */
+      if (req.method === "POST" && url.pathname === "/api/checkpoints/diff") {
+        const body = await readJsonBody<{ fromId?: string; toId?: string; workspaceDir?: string }>(req);
+        const fromId = String(body.fromId ?? "").trim();
+        const toId = String(body.toId ?? "current").trim() || "current";
+        if (!fromId) {
+          sendJson(res, 400, { ok: false, error: "fromId is required" });
+          return;
+        }
+        try {
+          const { cp } = await resolveSessionWorkspace(body.workspaceDir);
+          const rawDiffs = await cp.diffBetween(fromId, toId);
+          const files = rawDiffs.map((d) => {
+            const c = countDiffAddDel(d.diff || "");
+            return {
+              path: d.path,
+              status: d.status,
+              additions: c.additions,
+              deletions: c.deletions,
+              diff: d.diff,
+            };
+          });
+          sendJson(res, 200, { ok: true, fromId, toId, files, totalFiles: files.length });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          const code = msg.includes("Invalid checkpoint") ? 400 : 404;
+          sendJson(res, code, { ok: false, error: msg });
+        }
         return;
       }
 

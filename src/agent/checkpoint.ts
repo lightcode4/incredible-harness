@@ -165,6 +165,30 @@ export class CheckpointManager {
     return diffs;
   }
 
+  /** Compare any two checkpoints (or a checkpoint against the live workspace when `toId === "current"`). */
+  async diffBetween(fromId: string, toId: string = "current"): Promise<FileDiffEntry[]> {
+    const validId = (v: string) => /^cp_[a-zA-Z0-9_-]+$/.test(v);
+    if (!validId(fromId)) throw new Error(`Invalid checkpoint id: ${fromId}`);
+    if (toId !== "current" && !validId(toId)) throw new Error(`Invalid target checkpoint id: ${toId}`);
+    const fromSnap = (await this.load(fromId)).files;
+    const toSnap = toId === "current" ? await this.snapshotWorkspace() : (await this.load(toId)).files;
+    const allPaths = new Set([...Object.keys(fromSnap), ...Object.keys(toSnap)]);
+    const diffs: FileDiffEntry[] = [];
+    for (const rel of Array.from(allPaths).sort()) {
+      const prev = fromSnap[rel];
+      const curr = toSnap[rel];
+      if (prev === curr) continue;
+      if (prev === undefined && curr !== undefined) {
+        diffs.push({ path: rel, status: "added", diff: computeUnifiedDiff(rel, "", curr) });
+      } else if (prev !== undefined && curr === undefined) {
+        diffs.push({ path: rel, status: "deleted", diff: computeUnifiedDiff(rel, prev, "") });
+      } else if (prev !== undefined && curr !== undefined) {
+        diffs.push({ path: rel, status: "modified", diff: computeUnifiedDiff(rel, prev, curr) });
+      }
+    }
+    return diffs;
+  }
+
   /** Restore workspace files back to the specified checkpoint (or latest). */
   async restore(checkpointId?: string): Promise<{
     checkpointId: string;

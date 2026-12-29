@@ -9638,7 +9638,11 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         <div class="page"><div class="page-wrap">
           <div class="page-head">
             <div><h1>Usage Over Time</h1><p>Cost and token usage per day, week, and model across all chats and coding sessions.</p></div>
-            <button class="btn" id="refreshUsageBtn">Refresh</button>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <button class="btn" type="button" id="exportUsageCsvBtn" onclick="exportAnalyticsReport('csv')" title="Download daily spend, model totals &amp; tool latency as CSV">Export CSV</button>
+              <button class="btn" type="button" id="exportUsageJsonBtn" onclick="exportAnalyticsReport('json')" title="Download full usage &amp; tool analytics as JSON">Export JSON</button>
+              <button class="btn" id="refreshUsageBtn">Refresh</button>
+            </div>
           </div>
           <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:14px">
             <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>TODAY</div><div class="kpi-num" id="uTodayCost">$0.0000</div><div class="kpi-sub" id="uTodayTok">0 tokens</div></div>
@@ -13713,6 +13717,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
       <div>
         <div class="sec-lbl help-sec">Navigation</div>
         <div class="pal-row help-row"><span>Command Palette</span><span class="kbd">⌘K</span></div>
+        <div class="pal-row help-row"><span>Quick Open file or thread</span><span class="kbd">⌘P</span></div>
         <div class="pal-row help-row"><span>Settings &amp; System Doctor</span><span class="kbd">⌘,</span></div>
         <div class="pal-row help-row"><span>Switch primary views (1–9)</span><span class="kbd">⌘1–9</span></div>
         <div class="pal-row help-row"><span>Collapse / expand sidebar</span><span class="kbd">⌘B</span></div>
@@ -13917,6 +13922,21 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <button type="button" class="btn" onclick="closeSlashCmdManager()">Close</button>
           <button type="button" class="btn primary" id="scSaveBtn" onclick="saveCustomSlashCmd()">Save Slash Command</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Fuzzy File & Thread Quick-Open Modal (⌘P) -->
+  <div class="modal-bg" id="quickOpenBg" role="dialog" aria-modal="true" aria-label="Quick Open File or Thread">
+    <div class="modal" style="width:600px;max-width:94vw;padding:14px 16px;display:flex;flex-direction:column;gap:10px;max-height:78vh">
+      <div style="display:flex;align-items:center;gap:8px">
+        <input class="inp mono" id="quickOpenInput" placeholder="Jump to workspace file or thread… (fuzzy search)" autocomplete="off" spellcheck="false" style="flex:1;font-size:13px;padding:8px 10px" />
+        <button type="button" class="ic-btn" onclick="closeQuickOpen()">&times;</button>
+      </div>
+      <div id="quickOpenList" style="flex:1;overflow:auto;display:flex;flex-direction:column;gap:3px;max-height:360px"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--text-3);border-top:1px solid var(--border);padding-top:7px">
+        <span id="quickOpenMeta">Type to filter files &amp; threads</span>
+        <span><code>Enter</code> open &middot; <code>⇧Enter</code> @mention file &middot; <code>Esc</code> close</span>
       </div>
     </div>
   </div>
@@ -24283,6 +24303,148 @@ async function loadUsage() {
 document.getElementById("refreshUsageBtn").onclick = loadUsage;
 
 /* ── Tool Latency & Cache Savings Analytics (Track 4) + Branch Tree (Track 2) + PR Review Mode (Track 3) ── */
+window.exportAnalyticsReport = (fmt = "csv") => {
+  const clean = fmt === "json" ? "json" : "csv";
+  const a = document.createElement("a");
+  a.href = "/api/analytics/export?format=" + clean;
+  a.download = "lightcode4-analytics." + clean;
+  a.click();
+  if (typeof showToast === "function") showToast("Downloading analytics " + clean.toUpperCase() + " report", "ok");
+  return true;
+};
+
+/* ── Global Fuzzy File & Thread Quick-Open (⌘P) ── */
+let qoItems = [];
+let qoFiltered = [];
+let qoSel = 0;
+
+function fuzzyScore(query, target) {
+  const q = String(query || "").toLowerCase().trim();
+  const t = String(target || "").toLowerCase();
+  if (!q) return 1;
+  const idx = t.indexOf(q);
+  if (idx >= 0) return 100 - idx * 0.25 - (t.length - q.length) * 0.05;
+  let qi = 0, score = 0, streak = 0;
+  for (let i = 0; i < t.length && qi < q.length; i++) {
+    if (t[i] === q[qi]) {
+      qi++;
+      streak++;
+      score += 5 + streak * 3;
+    } else {
+      streak = 0;
+    }
+  }
+  return qi === q.length ? score : -1;
+}
+
+function paintQuickOpenSel() {
+  document.querySelectorAll("#quickOpenList .pal-row").forEach((el, i) => {
+    el.classList.toggle("sel", i === qoSel);
+    if (i === qoSel) el.scrollIntoView({ block: "nearest" });
+  });
+}
+
+function renderQuickOpen(q) {
+  const listEl = document.getElementById("quickOpenList");
+  const metaEl = document.getElementById("quickOpenMeta");
+  if (!listEl) return;
+  const scored = qoItems
+    .map(it => ({ it, sc: fuzzyScore(q, it.search) }))
+    .filter(x => x.sc > 0)
+    .sort((a, b) => b.sc - a.sc)
+    .slice(0, 40);
+  qoFiltered = scored.map(x => x.it);
+  qoSel = 0;
+  if (metaEl) metaEl.textContent = qoFiltered.length + " match" + (qoFiltered.length === 1 ? "" : "es") + " (" + qoItems.length + " indexed)";
+  if (!qoFiltered.length) {
+    listEl.innerHTML = '<div class="pal-row" style="color:var(--text-3);cursor:default">No matching files or threads</div>';
+    return;
+  }
+  listEl.innerHTML = qoFiltered.map((it, i) =>
+    '<div class="pal-row' + (i === 0 ? ' sel' : '') + '" data-qoi="' + i + '">' +
+      '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+        '<span class="mono" style="font-size:10px;color:var(--accent);margin-right:7px">' + esc(it.badge) + '</span>' +
+        '<span class="' + (it.kind === 'file' ? 'mono' : '') + '">' + esc(it.label) + '</span>' +
+      '</span>' +
+      '<span class="kbd">' + esc(it.hint) + '</span>' +
+    '</div>'
+  ).join("");
+  listEl.querySelectorAll(".pal-row").forEach((el, i) => {
+    el.onclick = (ev) => executeQuickOpenItem(qoFiltered[i], Boolean(ev.shiftKey));
+    el.onmouseenter = () => { qoSel = i; paintQuickOpenSel(); };
+  });
+}
+
+async function executeQuickOpenItem(it, asMention) {
+  if (!it) return;
+  window.closeQuickOpen();
+  if (it.kind === "file") {
+    if (asMention) {
+      const inp = document.getElementById("promptInput");
+      if (inp) {
+        const prefix = inp.value && !inp.value.endsWith(" ") ? " " : "";
+        inp.value += prefix + "@" + it.path + " ";
+        inp.focus();
+        if (typeof syncComposerActionBtn === "function") syncComposerActionBtn();
+      }
+      return;
+    }
+    switchView("chat");
+    if (typeof openDrawer === "function") openDrawer("files");
+    if (typeof loadFileIntoEditor === "function") await loadFileIntoEditor(it.path);
+  } else if (it.kind === "thread") {
+    switchView("chat");
+    if (typeof openSaved === "function") await openSaved(it.sessionId);
+  }
+}
+
+window.closeQuickOpen = () => {
+  document.getElementById("quickOpenBg")?.classList.remove("open");
+};
+
+window.openQuickOpen = async () => {
+  const bg = document.getElementById("quickOpenBg");
+  const inp = document.getElementById("quickOpenInput");
+  if (!bg || !inp) return;
+  bg.classList.add("open");
+  inp.value = "";
+  let fileList = Array.isArray(state.files) && state.files.length ? state.files : [];
+  if (!fileList.length) {
+    try {
+      const r = await fetch("/api/files", { cache: "no-store" }).then(x => x.json());
+      if (Array.isArray(r?.files)) {
+        fileList = r.files;
+        state.files = fileList;
+      }
+    } catch {}
+  }
+  const sessions = Array.isArray(state.savedSessionsCache) ? state.savedSessionsCache : [];
+  qoItems = [
+    ...fileList.map(f => {
+      const p = typeof f === "string" ? f : (f.path || "");
+      return { kind: "file", path: p, label: p, badge: "FILE", hint: "Edit", search: p };
+    }).filter(x => x.path),
+    ...sessions.slice(0, 40).map(s => ({
+      kind: "thread",
+      sessionId: s.sessionId,
+      label: s.title || s.sessionId,
+      badge: s.mode === "chat" ? "CHAT" : "CODE",
+      hint: "Open",
+      search: (s.title || "") + " " + s.sessionId,
+    })),
+  ];
+  renderQuickOpen("");
+  inp.focus();
+};
+
+document.getElementById("quickOpenInput")?.addEventListener("input", e => renderQuickOpen(e.target.value));
+document.getElementById("quickOpenInput")?.addEventListener("keydown", e => {
+  if (!qoFiltered.length) return;
+  if (e.key === "ArrowDown") { e.preventDefault(); qoSel = (qoSel + 1) % qoFiltered.length; paintQuickOpenSel(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); qoSel = (qoSel - 1 + qoFiltered.length) % qoFiltered.length; paintQuickOpenSel(); }
+  else if (e.key === "Enter") { e.preventDefault(); executeQuickOpenItem(qoFiltered[qoSel], Boolean(e.shiftKey)); }
+});
+
 window.loadToolAnalytics = async () => {
   try {
     const d = await fetch("/api/analytics/tools", { cache: "no-store" }).then(x => x.json());
@@ -30911,7 +31073,22 @@ async function loadCheckpointTimeMachine() {
       el.innerHTML = '<div style="font-size:12px;color:var(--text-3);padding:8px 0">No workspace checkpoints recorded yet. File edits automatically snapshot here before modifying disk.</div>';
       return;
     }
-    el.innerHTML = items.map((c, idx) => {
+    const optsHtml = items.map((c, idx) =>
+      '<option value="' + esc(c.id) + '">#' + (idx + 1) + ' ' + esc((c.label || c.id).slice(0, 34)) + '</option>'
+    ).join("");
+    const compareBar =
+      '<div id="cpCompareBar" style="border:1px solid var(--border);border-radius:9px;padding:8px 10px;background:var(--tray);display:flex;flex-direction:column;gap:6px">' +
+        '<div style="font-size:11px;font-weight:600;color:var(--text-2)">Compare Any Two Checkpoints</div>' +
+        '<div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">' +
+          '<select class="inp mono" id="cpCmpFrom" style="flex:1;min-width:110px;padding:4px 6px;font-size:11px">' + optsHtml + '</select>' +
+          '<span style="font-size:11px;color:var(--text-3)">&rarr;</span>' +
+          '<select class="inp mono" id="cpCmpTo" style="flex:1;min-width:110px;padding:4px 6px;font-size:11px">' +
+            '<option value="current">Live Workspace</option>' + optsHtml +
+          '</select>' +
+          '<button type="button" class="btn primary" id="cpCmpRunBtn" style="height:26px;padding:0 9px;font-size:11px" onclick="compareSelectedCheckpoints()">Diff &rarr;</button>' +
+        '</div>' +
+      '</div>';
+    el.innerHTML = compareBar + items.map((c, idx) => {
       const when = c.createdAt ? new Date(c.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
       const diffHtml = (c.diffs || []).length
         ? '<details style="margin-top:4px"><summary style="cursor:pointer;font-size:11px;color:var(--accent)">Preview ' + c.diffs.length + ' file diff(s)</summary>' +
@@ -30932,6 +31109,44 @@ async function loadCheckpointTimeMachine() {
   }
 }
 window.loadCheckpointTimeMachine = loadCheckpointTimeMachine;
+window.compareSelectedCheckpoints = async (explicitFrom, explicitTo) => {
+  const fromId = explicitFrom || document.getElementById("cpCmpFrom")?.value || "";
+  const toId = explicitTo || document.getElementById("cpCmpTo")?.value || "current";
+  if (!fromId) return false;
+  const tab = activeTab();
+  try {
+    const r = await fetch("/api/checkpoints/diff", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fromId, toId, workspaceDir: tab?.worktreeDir || undefined }),
+    }).then(x => x.json());
+    if (!r || !r.ok) {
+      window.showToast && window.showToast(r?.error || "Checkpoint diff failed", "warn");
+      return false;
+    }
+    const files = Array.isArray(r.files) ? r.files : [];
+    if (!files.length) {
+      window.showToast && window.showToast("No differences between selected checkpoints", "ok");
+      return true;
+    }
+    switchView("chat");
+    if (state.workspaceMode === "chat") applyWorkspaceMode("code");
+    tab.editedFiles = files.map(f => ({
+      path: f.path,
+      additions: f.additions || 0,
+      deletions: f.deletions || 0,
+      diff: f.diff,
+      status: "pending",
+    }));
+    tab._editReviewIdx = 0;
+    window.toggleEditReviewDrawer && window.toggleEditReviewDrawer(true);
+    window.showToast && window.showToast("Loaded " + files.length + " changed file(s) from checkpoint diff", "ok");
+    return true;
+  } catch (err) {
+    window.showToast && window.showToast("Compare failed: " + (err?.message || err), "warn");
+    return false;
+  }
+};
 window.restoreCheckpointFromTimeline = async (cpId, label) => {
   const ok = typeof lcConfirm === "function"
     ? await lcConfirm("Restore workspace files to checkpoint \"" + label + "\"?", { title: "Checkpoint Time-Machine", confirmText: "Restore Workspace", danger: true })
@@ -31219,6 +31434,8 @@ const palCmds = [
   { l: "Save Current Setup as Workspace Profile", k: "P", run: () => { openWsModal(); } },
   { l: "Open Thread Branch Tree Visualizer", k: "⎇", run: () => window.openBranchTreeModal && window.openBranchTreeModal() },
   { l: "Review GitHub PR in Multi-File Diff Dock (/pr-review)", k: "PR", run: () => window.openPrReviewInDock && window.openPrReviewInDock(undefined) },
+  { l: "Quick Open File or Thread (Fuzzy Search)", k: "⌘P", run: () => window.openQuickOpen && window.openQuickOpen() },
+  { l: "Export Usage & Tool Analytics (CSV)", k: "CSV", run: () => window.exportAnalyticsReport && window.exportAnalyticsReport("csv") },
   { l: "Generate HARNESS.md (/init)", k: "H", run: () => handleSlashCommand("/init") },
   { l: "Local Models & GGUF Downloader", k: "M", run: () => switchView("models") },
   { l: "Open Settings (General, Browser, Appearance)", k: "⌘,", run: () => window.openAppSettings("general") },
@@ -31307,6 +31524,7 @@ window.addEventListener("keydown", e => {
     window.switchJournalDrawerTab && window.switchJournalDrawerTab("timeline");
   }
   else if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); window.openAppSettings && window.openAppSettings(); }
+  else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "p") { e.preventDefault(); window.openQuickOpen && window.openQuickOpen(); }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); }
   else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "t") { e.preventDefault(); openNewThreadTab(); }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
