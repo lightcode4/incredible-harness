@@ -563,6 +563,10 @@ export class SecurityApprovalStore {
     }
   }
 
+  async list(): Promise<SecurityApprovalRecord[]> {
+    return await this.readAll();
+  }
+
   private async readAll(): Promise<SecurityApprovalRecord[]> {
     try {
       const raw = await readFile(this.filePath, "utf8");
@@ -1002,9 +1006,18 @@ export class SecurityToolRuntime {
     baseImage: string;
     packages?: readonly string[];
     timeoutMs?: number;
+    allowMutableBase?: boolean;
   }): Promise<{ image: string; dockerfile: string; result: DockerProcessResult }> {
+    const offensive = await this.scope.assertOffensiveAllowed("security-provision:image");
+    if (!offensive.allowed) {
+      throw new SecurityPolicyError("offensive_mode_disabled", offensive.reason ?? "Offensive mode is disabled.");
+    }
     const packages = input.packages?.length ? input.packages : kaliPackagesFromManifest();
-    const dockerfile = buildKaliDockerfile({ baseImage: input.baseImage, packages, allowMutableBase: this.allowMutableImages });
+    const dockerfile = buildKaliDockerfile({
+      baseImage: input.baseImage,
+      packages,
+      allowMutableBase: input.allowMutableBase ?? this.allowMutableImages,
+    });
     const image = this.defaultImage;
     const approval = await this.approvals.issue({
       engagementId: input.engagementId,
@@ -1070,6 +1083,10 @@ export class SecurityToolRuntime {
     reason: string;
     timeoutMs?: number;
   }): Promise<{ bundle: SecurityContentBundle; targetDir: string; result: DockerProcessResult }> {
+    const offensive = await this.scope.assertOffensiveAllowed("security-provision:content");
+    if (!offensive.allowed) {
+      throw new SecurityPolicyError("offensive_mode_disabled", offensive.reason ?? "Offensive mode is disabled.");
+    }
     const bundle = contentBundle(input.bundleId);
     if (!bundle) throw new SecurityPolicyError("unknown_tool", `Unknown content bundle: ${input.bundleId}`);
     const targetDir = path.join(this.contentDir, bundle.relativePath);

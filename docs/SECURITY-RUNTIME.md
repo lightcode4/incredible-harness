@@ -28,9 +28,17 @@ require the existing offensive-mode gate and a bound human approval.
 - `scripts/security-preflight.mjs` (`npm run security:preflight`)
   - Checks Docker, Compose, WSL2, GPU runtime, state-directory write access and local model
     endpoint configuration.
+- `scripts/security-image.mjs` (`npm run security:image`)
+  - Resolves a Kali digest when possible and builds the same package manifest used by the
+    runtime.
+- `src/ui/routes/security-runtime.ts`
+  - Local HTTP API for catalog, approvals, execution, provisioning, content and audit.
+- `src/ui/dashboard.html`
+  - Cyber Security → **Container Arsenal** tab for engagement/target/arguments, approval
+    creation, execution output, image/content provisioning and audit verification.
 - `tests/unit/security-runtime.ts`
-  - 10 tests for manifests, target parsing, Docker hardening, approvals, scope/offensive
-    denials, audit tamper detection and argument validation.
+  - 11 tests for manifests, target parsing, Docker hardening, approvals, scope/offensive
+    denials, audit tamper detection, argument validation and HTTP request validation.
 
 The older host-side package manager/installer work in `src/agent/toolchain.ts` and the
 existing `SecurityScopeStore` remain the host-install and URL-scope authorities. The new
@@ -98,6 +106,24 @@ Execution events are appended to:
 Each record contains sequence number, timestamp, engagement/tool/target metadata, redacted
 argv, approval reference, result bytes/exit code and a hash chain. The chain can be checked
 with `SecurityRuntimeAudit.verify()`.
+
+## HTTP and UI
+
+The dashboard exposes the runtime under `/api/security-runtime`:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/catalog` | Tool/content manifest, risk tiers and offensive-mode status |
+| `POST` | `/approvals` | Create a bound one-use approval; raw token is returned once |
+| `POST` | `/run` | Execute a fixed tool profile with optional approval token and egress acknowledgement |
+| `POST` | `/provision/image` | Build the Kali image after an explicit local provisioning request |
+| `POST` | `/provision/content` | Clone a fixed official content bundle |
+| `GET` | `/audit?limit=200` | Return recent events and hash-chain verification |
+| `GET` | `/approvals` | List approval metadata; raw tokens are never stored |
+
+The **Container Arsenal** tab is in Cyber Security → Recon. High-risk tool runs require an
+approval created with the same engagement, target and parsed argument list. The UI keeps the
+issued token only in page memory and clears it after consumption.
 
 ## Provisioning
 
@@ -182,13 +208,14 @@ package set as `SECURITY_TOOL_MANIFEST`.
 
 ## Suggested next implementation slices
 
-- `SEC-102`: HTTP/UI endpoints and approval cards for container execution, provisioning and
-  audit verification.
 - `SEC-103`: egress proxy/DNS policy and per-engagement firewall rules; host-network tools use
-  explicit capability/network exceptions.
+  explicit capability/network exceptions. The current UI acknowledgement is an interim
+  control, not enforcement.
 - `SEC-104`: specialist profiles for Sliver, BloodHound CE and Ghidra with health checks,
   ports, volumes, teardown and resource limits.
 - `SEC-105`: signed image/content manifests, SBOM generation, vulnerability scanning and
   reproducible builds.
 - `SEC-106`: WSL2/macOS/Linux compose profiles plus one-command model-endpoint and security
   image bring-up.
+- `SEC-107`: HTTP route tests, WebSocket/streaming output for long-running scans, approval
+  delegation/remote multi-user authorization and richer engagement reports.

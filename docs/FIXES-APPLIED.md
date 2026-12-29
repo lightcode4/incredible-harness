@@ -2764,7 +2764,12 @@ authorized engagements rather than an unrestricted shell or arbitrary-code runne
 - Added `docs/SECURITY-RUNTIME.md` covering the execution model, approval/audit storage,
   Linux/macOS/Windows-WSL2 matrix, local model endpoint networking and remaining egress,
   specialist-container, SBOM and UI wiring work.
-- Added `tests/unit/security-runtime.ts`; the targeted suite is 10/10 passing.
+- Added `tests/unit/security-runtime.ts`; the targeted suite is 11/11 passing, and the HTTP
+  contract suite passes 37/37.
+- Added the local HTTP API in `src/ui/routes/security-runtime.ts` and a **Container Arsenal**
+  tab in Cyber Security for catalog browsing, bound approval creation, execution, image/content
+  provisioning and audit verification. The dashboard JavaScript passes `node --check`.
+- Image/content provisioning also fails closed unless offensive mode is enabled.
 
 The runtime deliberately does not expose a shell command, host Docker socket, host
 network, `NET_ADMIN`, or arbitrary downloaded payload execution path. Container isolation

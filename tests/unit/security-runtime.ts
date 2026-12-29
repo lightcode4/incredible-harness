@@ -19,6 +19,7 @@ import {
   type ContainerSpec,
   type SecurityPolicyCode,
 } from "../../src/agent/security-runtime.ts";
+import { handleSecurityRuntimeRoutes } from "../../src/ui/routes/security-runtime.ts";
 
 const PINNED_KALI = "kalilinux/kali-rolling@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -306,6 +307,50 @@ export function register(th: TestHarness): void {
         invalidTargetCode = error instanceof SecurityPolicyError ? error.code : "";
       }
       expect(invalidTargetCode).toBe("invalid_target");
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  th.test("Security runtime HTTP API validates catalog and request bodies", async () => {
+    const workspace = await tempWorkspace();
+    try {
+      const runtime = new SecurityToolRuntime(workspace);
+      const call = async (method: "GET" | "POST", path: string, body?: unknown) => {
+        const req = { method, url: path } as unknown as import("node:http").IncomingMessage;
+        const res = {
+          statusCode: 0,
+          body: undefined as unknown,
+        } as unknown as import("node:http").ServerResponse;
+        const handled = await handleSecurityRuntimeRoutes(req, res, new URL(`http://127.0.0.1${path}`), {
+          workspaceDir: workspace,
+          runtime,
+          sendJson: (response, status, payload) => {
+            response.statusCode = status;
+            response.body = payload;
+          },
+          readJsonBody: async () => body,
+        });
+        return { handled, status: res.statusCode, body: res.body as { code?: string; tools?: unknown[] } };
+      };
+
+      const catalog = await call("GET", "/api/security-runtime/catalog");
+      expect(catalog.handled).toBe(true);
+      expect(catalog.status).toBe(200);
+      expect(catalog.body.tools?.length).toBe(13);
+
+      const missingEngagement = await call("POST", "/api/security-runtime/run", { toolId: "nmap" });
+      expect(missingEngagement.status).toBe(400);
+      expect(missingEngagement.body.code).toBe("invalid_arguments");
+
+      const missingReason = await call("POST", "/api/security-runtime/approvals", {
+        engagementId: "eng",
+        toolId: "nmap",
+        risk: "active",
+        approvedBy: "operator",
+      });
+      expect(missingReason.status).toBe(400);
+      expect(missingReason.body.code).toBe("invalid_arguments");
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }

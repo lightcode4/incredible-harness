@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
 import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
+import { handleSecurityRuntimeRoutes } from "./routes/security-runtime.ts";
 import { SUPPORTED_TEMPLATE_VARIABLES, expandTemplateVariables } from "../agent/command-context.ts";
 import {
   SECURITY_TOOL_PACKS,
@@ -9382,6 +9383,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       /* Cyber / bughunter / plan-canvas routes — extracted to src/ui/routes/attack-surface.ts */
       if (await handleAttackSurfaceRoutes(req, res, url, { workspaceDir, sendJson, readJsonBody })) return;
+
+      if (await handleSecurityRuntimeRoutes(req, res, url, { workspaceDir, sendJson, readJsonBody })) return;
 
       if (req.method === "GET" && url.pathname === "/api/security/offensive-mode") {
         const scopeStore = new SecurityScopeStore(workspaceDir);

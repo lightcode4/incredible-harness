@@ -11063,7 +11063,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <div class="page-head">
             <div>
               <h1>Cyber Security</h1>
-              <p>Audit-grade defensive workbench: finding lifecycle, git secret deep-scan, SCA/licenses, attack-surface STRIDE, LLM guardrails, and local REA.</p>
+              <p>Audit-grade defensive workbench: findings, git secret deep-scan, SCA/licenses, attack-surface STRIDE, isolated container tooling, official security content, approvals and audit evidence.</p>
             </div>
             <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
               <label style="display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:9px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text);cursor:pointer" title="Enforce defensive secure-coding posture across all LightCode⁴ chats">
@@ -11085,7 +11085,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <button type="button" data-sgrp="recon">Recon &amp; Labs</button>
               <button type="button" data-sgrp="ai">AI &amp; Local REA</button>
               <button type="button" data-sgrp="gov">Governance</button>
-              <button type="button" data-sgrp="all">All (13)</button>
+              <button type="button" data-sgrp="all">All (14)</button>
             </div>
             <span id="secAuditMeta" style="font-family:var(--mono);font-size:11px;color:var(--text-3)">Ready to scan workspace</span>
           </div>
@@ -11100,11 +11100,108 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <button data-stab="security-scan" data-sgrp="recon">Security Scan</button>
               <button data-stab="attack-vectors" data-sgrp="recon">Cyber Labs</button>
               <button data-stab="scanners" data-sgrp="recon">Scanners</button>
+              <button data-stab="container-runtime" data-sgrp="recon" title="Isolated Kali containers, official content and bound approvals">Containers</button>
               <button data-stab="bugbounty" data-sgrp="recon">Bug Bounty</button>
               <button data-stab="llm-suite" data-sgrp="ai">LLM Guardrails</button>
               <button data-stab="rea" data-sgrp="ai">Local REA</button>
               <button data-stab="chat" data-sgrp="ai">Workbench Chat</button>
               <button data-stab="perm-audit" data-sgrp="gov" title="Permission Log">Permissions</button>
+            </div>
+          </div>
+
+          <!-- Sub-pane 0: Authorized Container Security Runtime -->
+          <div id="spane-container-runtime" style="display:none">
+            <div class="card" style="padding:14px;margin-bottom:12px;border-color:color-mix(in srgb,var(--accent) 32%,var(--border))">
+              <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;margin-bottom:10px">
+                <div>
+                  <div class="sec-intro-t">Container Arsenal · authorized engagements only</div>
+                  <div class="sec-intro-d">Fixed Kali profiles run as non-root containers with read-only roots, resource limits, no Docker socket and no host network. High-risk credential, exploit, persistence and provisioning actions require a target/argument-bound approval.</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <span class="tag" id="secRuntimeOffensive">Offensive mode unknown</span>
+                  <button type="button" class="btn" style="padding:4px 9px;font-size:11px" onclick="refreshSecRuntimeAudit()">Verify audit chain</button>
+                </div>
+              </div>
+
+              <div style="display:grid;grid-template-columns:minmax(320px,1.05fr) minmax(360px,.95fr);gap:12px;align-items:start">
+                <div style="display:flex;flex-direction:column;gap:9px">
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                    <label class="sec-lbl" style="margin:0">Engagement ID
+                      <input class="inp mono" id="secEngagement" placeholder="eng-2026-001" style="margin-top:4px" />
+                    </label>
+                    <label class="sec-lbl" style="margin:0">Target / scope URL
+                      <input class="inp mono" id="secContainerTarget" placeholder="10.0.0.20 or https://target.example" style="margin-top:4px" />
+                    </label>
+                  </div>
+                  <label class="sec-lbl" style="margin:0">Tool profile
+                    <select class="inp" id="secContainerTool" style="margin-top:4px" onchange="onSecContainerToolChange()"></select>
+                  </label>
+                  <div id="secContainerToolMeta" style="font-size:11.5px;color:var(--text-3);line-height:1.5"></div>
+                  <label class="sec-lbl" style="margin:0">Arguments <span style="color:var(--text-3);font-weight:400">(quote values containing spaces)</span>
+                    <textarea class="inp mono" id="secContainerArgs" rows="3" placeholder="-sV -p 22,80,443 10.0.0.20" style="margin-top:4px;resize:vertical"></textarea>
+                  </label>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                    <label class="sec-lbl" style="margin:0">Timeout ms
+                      <input class="inp mono" id="secContainerTimeout" type="number" min="1000" max="600000" value="120000" style="margin-top:4px" />
+                    </label>
+                    <label class="sec-lbl" style="margin:0">Network mode
+                      <select class="inp" id="secContainerNetwork" style="margin-top:4px">
+                        <option value="">Tool default</option>
+                        <option value="target">Target network</option>
+                        <option value="none">No network</option>
+                        <option value="egress">Explicit egress</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label style="display:flex;gap:8px;align-items:flex-start;font-size:11.5px;color:var(--text-2);cursor:pointer">
+                    <input type="checkbox" id="secEgressAck" style="margin-top:2px" />
+                    <span>I understand container isolation is not an egress firewall. This run may reach destinations not represented by the parsed target.</span>
+                  </label>
+
+                  <div style="border:1px solid var(--border);border-radius:10px;padding:10px;background:color-mix(in srgb,var(--bg-elev) 55%,transparent);display:flex;flex-direction:column;gap:8px">
+                    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+                      <strong style="font-size:12px">Bound approval</strong>
+                      <span class="tag" id="secApprovalState">Not requested</span>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                      <input class="inp" id="secApprover" placeholder="Approver name" />
+                      <input class="inp" id="secApprovalReason" placeholder="Reason / ticket" />
+                    </div>
+                    <div style="display:flex;gap:7px;flex-wrap:wrap">
+                      <button type="button" class="btn" id="secRequestApprovalBtn" onclick="requestSecContainerApproval()">Create approval token</button>
+                      <button type="button" class="btn primary" id="secRunContainerBtn" onclick="runSecContainer()">Run in container</button>
+                    </div>
+                    <div id="secApprovalDetail" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);word-break:break-all"></div>
+                  </div>
+                </div>
+
+                <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                    <div style="border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:7px">
+                      <strong style="font-size:12px">Kali image</strong>
+                      <input class="inp mono" id="secKaliBase" value="kalilinux/kali-rolling" placeholder="image@sha256:..." />
+                      <input class="inp" id="secKaliApprover" placeholder="Approver" />
+                      <input class="inp" id="secKaliReason" placeholder="Build reason / ticket" />
+                      <label style="display:flex;gap:7px;align-items:center;font-size:10.5px;color:var(--text-3)"><input type="checkbox" id="secKaliMutable" /> Explicit mutable/local build acknowledgement</label>
+                      <button type="button" class="btn" onclick="provisionSecKaliImage()">Build / provision image</button>
+                    </div>
+                    <div style="border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:7px">
+                      <strong style="font-size:12px">Official content</strong>
+                      <select class="inp" id="secContentBundle"></select>
+                      <input class="inp" id="secContentApprover" placeholder="Approver" />
+                      <input class="inp" id="secContentReason" placeholder="Clone reason / ticket" />
+                      <button type="button" class="btn" onclick="provisionSecContent()">Clone content bundle</button>
+                    </div>
+                  </div>
+                  <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;min-height:260px;display:flex;flex-direction:column">
+                    <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--surface)">
+                      <strong style="font-size:12px">Execution / audit output</strong>
+                      <button type="button" class="btn" style="padding:2px 8px;font-size:10.5px" onclick="loadSecRuntimeAudit()">Reload audit</button>
+                    </div>
+                    <pre id="secContainerOutput" style="margin:0;padding:10px;max-height:430px;overflow:auto;font-family:var(--mono);font-size:10.5px;line-height:1.5;color:var(--text-2);white-space:pre-wrap;word-break:break-word;background:transparent">No container run yet. The output is redacted and capped; approval and audit records are stored under .harness/.</pre>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -32618,6 +32715,7 @@ const SEC_PANE_IDS = [
   "surface",
   "security-scan",
   "attack-vectors",
+  "container-runtime",
   "llm-suite",
   "rea",
   "perm-audit",
@@ -32692,6 +32790,7 @@ document.querySelectorAll("#secTabs button").forEach(btn => {
        in the switcher itself, after the pane is made visible. */
     if (t === "surface") { loadSecScope(); window.syncSurfaceSections && window.syncSurfaceSections(); }
     if (t === "attack-vectors") { showCyberLabPane(); loadSecAttackScope(); refreshOffensiveMode(); }
+    if (t === "container-runtime") loadSecContainerCatalog();
     if (t === "bugbounty") { loadBugHunterState(); window.bbRenderFindings && bbRenderFindings(); window.bbLoadToolchain && bbLoadToolchain(); }
   };
 });
@@ -32699,6 +32798,267 @@ window.useSecStarter = text => {
   const inp = document.getElementById("secChatInput");
   if (inp) { inp.value = text; inp.focus(); }
 };
+
+// ── Authorized container security runtime ───────────────────────────────
+const SEC_CONTAINER_HIGH_RISK = new Set(["credential", "exploit", "persistence", "provision"]);
+let secContainerCatalog = { tools: [], content: [], offensiveMode: false };
+let secContainerApproval = null;
+
+function secContainerOutput(text, kind = "info") {
+  const el = document.getElementById("secContainerOutput");
+  if (!el) return;
+  el.textContent = text;
+  el.style.color = kind === "error" ? "var(--red)" : kind === "ok" ? "var(--green)" : "var(--text-2)";
+}
+
+function secContainerParseArgs(raw) {
+  const tokens = [];
+  let current = "";
+  let quote = "";
+  let escaped = false;
+  for (const ch of raw) {
+    if (escaped) { current += ch; escaped = false; continue; }
+    if (ch === "\\") { escaped = true; continue; }
+    if (quote) {
+      if (ch === quote) quote = "";
+      else current += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') { quote = ch; continue; }
+    if (/\s/.test(ch)) {
+      if (current) { tokens.push(current); current = ""; }
+    } else current += ch;
+  }
+  if (current) tokens.push(current);
+  return tokens;
+}
+
+function secContainerSelectedTool() {
+  const id = document.getElementById("secContainerTool")?.value;
+  return secContainerCatalog.tools.find(t => t.id === id) || null;
+}
+
+function onSecContainerToolChange() {
+  secContainerApproval = null;
+  const tool = secContainerSelectedTool();
+  const meta = document.getElementById("secContainerToolMeta");
+  const state = document.getElementById("secApprovalState");
+  const detail = document.getElementById("secApprovalDetail");
+  if (!tool) {
+    if (meta) meta.textContent = "";
+    if (state) state.textContent = "Not requested";
+    if (detail) detail.textContent = "";
+    return;
+  }
+  const high = SEC_CONTAINER_HIGH_RISK.has(tool.risk);
+  if (meta) {
+    meta.innerHTML = "";
+    const bits = [
+      `<span class="tag">${esc(tool.risk)}</span>`,
+      `<span class="tag">${esc(tool.network)}</span>`,
+      ...(tool.capabilities || []).map(c => `<span class="tag amber">${esc(c)}</span>`),
+      ...(tool.interactiveOnly ? ['<span class="tag amber">Interactive specialist</span>'] : []),
+    ];
+    meta.innerHTML = bits.join(" ") + `<div style="margin-top:5px">${esc(tool.purpose || "")}</div>`;
+  }
+  if (state) {
+    state.textContent = high ? "Approval required" : "No approval required";
+    state.className = "tag " + (high ? "amber" : "green");
+  }
+  if (detail) detail.textContent = high ? "Create a token after confirming engagement, target and exact arguments." : "This profile is not in a high-risk approval tier.";
+}
+
+async function secContainerApi(path, options = {}) {
+  const response = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+  return data;
+}
+
+async function loadSecContainerCatalog() {
+  const toolSel = document.getElementById("secContainerTool");
+  const contentSel = document.getElementById("secContentBundle");
+  if (!toolSel || !contentSel) return;
+  try {
+    const data = await secContainerApi("/api/security-runtime/catalog");
+    secContainerCatalog = data;
+    toolSel.innerHTML = data.tools.map(t =>
+      `<option value="${esc(t.id)}">${esc(t.label)} · ${esc(t.risk)}</option>`
+    ).join("");
+    contentSel.innerHTML = data.content.map(b =>
+      `<option value="${esc(b.id)}">${esc(b.label)}</option>`
+    ).join("");
+    const off = document.getElementById("secRuntimeOffensive");
+    if (off) {
+      off.textContent = data.offensiveMode ? "Offensive mode enabled" : "Offensive mode disabled";
+      off.className = "tag " + (data.offensiveMode ? "amber" : "");
+    }
+    onSecContainerToolChange();
+  } catch (error) {
+    secContainerOutput("Catalog unavailable: " + error.message, "error");
+  }
+}
+
+async function requestSecContainerApproval() {
+  const tool = secContainerSelectedTool();
+  if (!tool) return;
+  const engagementId = document.getElementById("secEngagement").value.trim();
+  const targetHost = document.getElementById("secContainerTarget").value.trim();
+  const approvedBy = document.getElementById("secApprover").value.trim();
+  const reason = document.getElementById("secApprovalReason").value.trim();
+  const args = secContainerParseArgs(document.getElementById("secContainerArgs").value);
+  if (!engagementId || !approvedBy || !reason) {
+    secContainerOutput("Approval needs engagement ID, approver and reason.", "error");
+    return;
+  }
+  try {
+    const issued = await secContainerApi("/api/security-runtime/approvals", {
+      method: "POST",
+      body: JSON.stringify({
+        engagementId,
+        toolId: tool.id,
+        risk: tool.risk,
+        targetHost: targetHost || undefined,
+        approvedBy,
+        reason,
+        args,
+        expiresInMs: 60 * 60 * 1000,
+        maxUses: 1,
+      }),
+    });
+    secContainerApproval = { id: issued.approvalId, token: issued.token };
+    document.getElementById("secApprovalState").textContent = "Ready · one use";
+    document.getElementById("secApprovalState").className = "tag green";
+    document.getElementById("secApprovalDetail").textContent =
+      `${issued.approvalId} expires at ${new Date(issued.expiresAt).toLocaleTimeString()}. Token is held in memory only and is consumed by the next matching run.`;
+    secContainerOutput("Approval created. Run the exact approved arguments; changing them invalidates the token.", "ok");
+  } catch (error) {
+    secContainerOutput("Approval denied: " + error.message, "error");
+  }
+}
+
+async function runSecContainer() {
+  const tool = secContainerSelectedTool();
+  if (!tool) return;
+  const engagementId = document.getElementById("secEngagement").value.trim();
+  const target = document.getElementById("secContainerTarget").value.trim();
+  const args = secContainerParseArgs(document.getElementById("secContainerArgs").value);
+  const timeoutRaw = Number(document.getElementById("secContainerTimeout").value);
+  const network = document.getElementById("secContainerNetwork").value;
+  const egressAck = document.getElementById("secEgressAck").checked;
+  if (!engagementId) {
+    secContainerOutput("An engagement ID is required.", "error");
+    return;
+  }
+  if (!target && tool.network !== "none" && !["passive", "analysis"].includes(tool.risk)) {
+    secContainerOutput("This active/network tool requires a target or in-scope URL.", "error");
+    return;
+  }
+  if (SEC_CONTAINER_HIGH_RISK.has(tool.risk) && !secContainerApproval) {
+    secContainerOutput("Create and consume a bound approval before running this high-risk profile.", "error");
+    return;
+  }
+  secContainerOutput(`Starting ${tool.label}…`);
+  try {
+    const result = await secContainerApi("/api/security-runtime/run", {
+      method: "POST",
+      body: JSON.stringify({
+        engagementId,
+        toolId: tool.id,
+        target: target || undefined,
+        args,
+        timeoutMs: Number.isFinite(timeoutRaw) ? timeoutRaw : undefined,
+        network: network || undefined,
+        allowUnfilteredEgress: egressAck,
+        approvalId: secContainerApproval?.id,
+        approvalToken: secContainerApproval?.token,
+      }),
+    });
+    secContainerApproval = null;
+    document.getElementById("secApprovalState").textContent = "Consumed";
+    document.getElementById("secApprovalState").className = "tag";
+    document.getElementById("secApprovalDetail").textContent = "";
+    const text = [
+      `exit=${result.exitCode} timedOut=${result.timedOut} duration=${result.durationMs}ms`,
+      result.containerName ? `container=${result.containerName}` : "",
+      result.approvalUsed ? "approval=consumed" : "",
+      "\n--- stdout ---\n" + (result.stdout || "(empty)"),
+      "\n--- stderr ---\n" + (result.stderr || "(empty)"),
+    ].filter(Boolean).join("\n");
+    secContainerOutput(text, result.ok ? "ok" : "error");
+    loadSecRuntimeAudit(false);
+  } catch (error) {
+    secContainerOutput(error.message, "error");
+  }
+}
+
+async function provisionSecKaliImage() {
+  const engagementId = document.getElementById("secEngagement").value.trim();
+  const approvedBy = document.getElementById("secKaliApprover").value.trim();
+  const reason = document.getElementById("secKaliReason").value.trim();
+  const baseImage = document.getElementById("secKaliBase").value.trim();
+  const allowMutableBase = document.getElementById("secKaliMutable").checked;
+  if (!engagementId || !approvedBy || !reason || !baseImage) {
+    secContainerOutput("Image provisioning needs engagement, approver, reason and base image.", "error");
+    return;
+  }
+  secContainerOutput("Building Kali image. This can take several minutes…");
+  try {
+    const result = await secContainerApi("/api/security-runtime/provision/image", {
+      method: "POST",
+      body: JSON.stringify({ engagementId, approvedBy, reason, baseImage, allowMutableBase }),
+    });
+    secContainerOutput(`Image ready: ${result.image}\n\n${result.result?.stdout || ""}\n${result.result?.stderr || ""}`, result.result?.exitCode === 0 ? "ok" : "error");
+  } catch (error) {
+    secContainerOutput("Image build failed: " + error.message, "error");
+  }
+}
+
+async function provisionSecContent() {
+  const engagementId = document.getElementById("secEngagement").value.trim();
+  const bundleId = document.getElementById("secContentBundle").value;
+  const approvedBy = document.getElementById("secContentApprover").value.trim();
+  const reason = document.getElementById("secContentReason").value.trim();
+  if (!engagementId || !approvedBy || !reason) {
+    secContainerOutput("Content provisioning needs engagement, approver and reason.", "error");
+    return;
+  }
+  secContainerOutput(`Cloning ${bundleId} into the local content store…`);
+  try {
+    const result = await secContainerApi("/api/security-runtime/provision/content", {
+      method: "POST",
+      body: JSON.stringify({ engagementId, bundleId, approvedBy, reason }),
+    });
+    secContainerOutput(`Content ready: ${result.bundle?.label || bundleId}\n${result.targetDir}\n\n${result.result?.stdout || ""}`, result.result?.exitCode === 0 ? "ok" : "error");
+  } catch (error) {
+    secContainerOutput("Content clone failed: " + error.message, "error");
+  }
+}
+
+async function loadSecRuntimeAudit(verbose = true) {
+  try {
+    const data = await secContainerApi("/api/security-runtime/audit?limit=80");
+    const v = data.verification || {};
+    const lines = [
+      `audit chain: ${v.ok ? "valid" : "BROKEN"} (${data.total} events)`,
+      `path: ${data.auditPath}`,
+      ...data.events.slice(-20).map(e =>
+        `${e.seq} ${new Date(e.ts).toISOString()} ${e.type} ${e.toolId || e.provisionKind || ""} ${e.decision || ""} ${e.exitCode ?? ""}`.trim()
+      ),
+    ];
+    if (verbose) secContainerOutput(lines.join("\n"), v.ok ? "ok" : "error");
+  } catch (error) {
+    if (verbose) secContainerOutput("Audit unavailable: " + error.message, "error");
+  }
+}
+
+async function refreshSecRuntimeAudit() {
+  await loadSecRuntimeAudit(true);
+}
+
 async function loadSecScanners() {
   const grid = document.getElementById("secScannersGrid");
   if (!grid) return;
