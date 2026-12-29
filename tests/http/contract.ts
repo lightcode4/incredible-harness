@@ -1056,6 +1056,61 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("POST & DELETE /api/commands manage .harness/commands/*.md templates safely", async () => {
+    const srv = await startTestServer();
+    try {
+      const created = await srv.call("POST", "/api/commands", {
+        name: "/ship-check",
+        description: "Verify tests and diff before shipping",
+        content: "Run tests and review $ARGUMENTS",
+      });
+      expect(created.status).toBe(200);
+      expect(created.json?.ok).toBe(true);
+      expect(created.json?.command?.name).toBe("ship-check");
+
+      const list = await srv.call("GET", "/api/commands");
+      const names = ((list.json?.commands as Array<{ name: string }>) || []).map((c) => c.name);
+      expect(names.includes("ship-check")).toBe(true);
+
+      const badDel = await srv.call("DELETE", "/api/commands/..%2Fescape");
+      expect(badDel.status).toBe(400);
+
+      const del = await srv.call("DELETE", "/api/commands/ship-check");
+      expect(del.status).toBe(200);
+      expect(del.json?.deleted).toBe("ship-check");
+      const after = ((del.json?.commands as Array<{ name: string }>) || []).map((c) => c.name);
+      expect(after.includes("ship-check")).toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("GET /api/memory/rules lists workspace rules & facts and DELETE /api/memory/rules-md removes safely", async () => {
+    const srv = await startTestServer();
+    try {
+      const save = await srv.call("POST", "/api/memory/rules-md", {
+        name: "style-guide",
+        content: "Always keep functions focused and pure.",
+      });
+      expect(save.status).toBe(200);
+
+      const res = await srv.call("GET", "/api/memory/rules");
+      expect(res.status).toBe(200);
+      expect(res.json?.ok).toBe(true);
+      const rules = (res.json?.rules as Array<{ path: string; deletable: boolean }>) || [];
+      expect(rules.some((r) => r.path === ".harness/rules/style-guide.md" && r.deletable)).toBe(true);
+
+      const bad = await srv.call("DELETE", "/api/memory/rules-md/..%2Foutside");
+      expect(bad.status).toBe(400);
+
+      const del = await srv.call("DELETE", "/api/memory/rules-md/style-guide");
+      expect(del.status).toBe(200);
+      expect(del.json?.ok).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

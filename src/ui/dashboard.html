@@ -3805,6 +3805,34 @@
   .lc-bench-tbl th { text-align: left; font-size: 10px; color: var(--text-3); font-weight: 500; padding: 5px 6px; border-bottom: 1px solid var(--border); }
   .lc-bench-tbl td { padding: 6px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); color: var(--text-2); }
   .lc-bench-bar { display: inline-block; height: 5px; border-radius: 99px; background: var(--green); vertical-align: middle; margin-left: 6px; }
+  /* Composer Memory & Rules Quick Popover + Screenshot Annotator Canvas + Slash Manager */
+  .mem-rules-wrap { position: relative; display: inline-flex; align-items: center; }
+  .mem-rules-pop {
+    display: none; position: absolute; bottom: calc(100% + 8px); left: 0; width: 390px; max-width: 90vw;
+    padding: 12px 13px; border-radius: 12px; border: 1px solid var(--border-strong);
+    background: var(--surface); box-shadow: 0 14px 36px rgba(0, 0, 0, .28); z-index: 55;
+    flex-direction: column; gap: 9px;
+  }
+  .mem-rules-pop.open { display: flex; }
+  .mem-rules-list { display: flex; flex-direction: column; gap: 6px; max-height: 185px; overflow: auto; }
+  .mem-rule-row {
+    padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-elev);
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; font-size: 11.5px;
+  }
+  .att-ann-btn {
+    border: none; background: transparent; color: var(--accent); cursor: pointer;
+    font-size: 10.5px; padding: 0 4px; font-family: var(--sans); font-weight: 500;
+  }
+  .att-ann-btn:hover { text-decoration: underline; }
+  .img-ann-stage {
+    position: relative; background: #0c0a08; border: 1px solid var(--border); border-radius: 10px;
+    overflow: auto; max-height: 58vh; display: flex; align-items: center; justify-content: center;
+  }
+  .img-ann-stage canvas { max-width: 100%; height: auto; cursor: crosshair; display: block; }
+  .ann-swatch {
+    width: 18px; height: 18px; border-radius: 999px; border: 2px solid transparent; cursor: pointer;
+  }
+  .ann-swatch.active { border-color: #fff; box-shadow: 0 0 0 1px var(--border-strong); }
 
   /* Non-intrusive Topbar Auto-Update Pill & Release Notes Popover */
   .tb-update-wrap { position: relative; display: none; align-items: center; }
@@ -8993,7 +9021,33 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                     <span id="checkoutLabel">Current checkout</span>
                     <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                   </button>
-                  <span class="tray-mono" id="rulesIndicator"></span>
+                  <div class="mem-rules-wrap" id="memRulesWrap">
+                    <button type="button" class="tray-btn tray-mono" id="rulesIndicator" title="Inspect, add, or remove workspace rules &amp; learned memory facts" onclick="toggleMemRulesPop()">Memory &amp; Rules</button>
+                    <div class="mem-rules-pop" id="memRulesPop" role="dialog" aria-label="Workspace Rules and Memory Ledger">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                        <div style="display:inline-flex;gap:5px">
+                          <button type="button" class="btn active" id="mrTabRules" style="height:24px;padding:0 9px;font-size:11px" onclick="switchMemRulesTab('rules')">Rules</button>
+                          <button type="button" class="btn" id="mrTabFacts" style="height:24px;padding:0 9px;font-size:11px" onclick="switchMemRulesTab('facts')">Memory Facts</button>
+                        </div>
+                        <button type="button" class="ic-btn" style="width:22px;height:22px" onclick="toggleMemRulesPop(false)">&times;</button>
+                      </div>
+                      <div id="mrPaneRules" style="display:flex;flex-direction:column;gap:7px">
+                        <div class="mem-rules-list" id="mrRulesList"></div>
+                        <div style="display:flex;gap:5px">
+                          <input class="inp mono" id="mrNewRuleName" placeholder="rule name (e.g. style)" style="width:125px;height:28px;padding:0 8px;font-size:11px" />
+                          <input class="inp" id="mrNewRuleBody" placeholder="Rule instruction…" style="flex:1;height:28px;padding:0 8px;font-size:11px" />
+                          <button type="button" class="btn primary" style="height:28px;padding:0 9px;font-size:11px" onclick="saveQuickRuleFromPop()">Add</button>
+                        </div>
+                      </div>
+                      <div id="mrPaneFacts" style="display:none;flex-direction:column;gap:7px">
+                        <div class="mem-rules-list" id="mrFactsList"></div>
+                        <div style="display:flex;gap:5px">
+                          <input class="inp" id="mrNewFactInput" placeholder="Remember a fact across sessions…" style="flex:1;height:28px;padding:0 8px;font-size:11px" />
+                          <button type="button" class="btn primary" style="height:28px;padding:0 9px;font-size:11px" onclick="saveQuickFactFromPop()">Save</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
                 <div class="tray-group">
                   <span class="tray-mono" id="costPreviewHint" style="font-size:10.5px;color:var(--text-3)" title="Estimated tokens, cost &amp; latency before send"></span>
@@ -13379,6 +13433,63 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
   </div></div>
 
   <!-- Reusable in-app prompt / confirm (replaces native prompt() and confirm()) -->
+  <!-- Screenshot Annotation Canvas Modal (Vision UI Debugging) -->
+  <div class="modal-bg" id="imgAnnotateBg" role="dialog" aria-modal="true" aria-label="Annotate Screenshot">
+    <div class="modal" style="width:760px;max-width:94vw;padding:16px 18px;display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <strong style="font-size:14px">Annotate Screenshot</strong>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn active" id="annToolBox" style="height:26px;padding:0 9px;font-size:11px" onclick="setAnnTool('box')">Box</button>
+          <button type="button" class="btn" id="annToolArrow" style="height:26px;padding:0 9px;font-size:11px" onclick="setAnnTool('arrow')">Arrow</button>
+          <button type="button" class="btn" id="annToolPen" style="height:26px;padding:0 9px;font-size:11px" onclick="setAnnTool('pen')">Pen</button>
+          <span style="display:inline-flex;align-items:center;gap:4px;margin:0 4px">
+            <button type="button" class="ann-swatch active" data-ann-color="#ef4444" style="background:#ef4444" onclick="setAnnColor('#ef4444',this)" title="Red"></button>
+            <button type="button" class="ann-swatch" data-ann-color="#f59e0b" style="background:#f59e0b" onclick="setAnnColor('#f59e0b',this)" title="Amber"></button>
+            <button type="button" class="ann-swatch" data-ann-color="#34d399" style="background:#34d399" onclick="setAnnColor('#34d399',this)" title="Green"></button>
+            <button type="button" class="ann-swatch" data-ann-color="#38bdf8" style="background:#38bdf8" onclick="setAnnColor('#38bdf8',this)" title="Blue"></button>
+          </span>
+          <button type="button" class="btn" style="height:26px;padding:0 9px;font-size:11px" onclick="undoAnnStroke()">Undo</button>
+          <button type="button" class="btn" style="height:26px;padding:0 9px;font-size:11px" onclick="clearAnnStrokes()">Clear</button>
+        </div>
+      </div>
+      <div class="img-ann-stage">
+        <canvas id="imgAnnCanvas"></canvas>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span style="font-size:11px;color:var(--text-3)">Draw boxes, arrows, or freehand callouts directly on the screenshot before sending.</span>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn" onclick="closeImageAnnotator()">Cancel</button>
+          <button type="button" class="btn primary" id="annApplyBtn" onclick="applyImageAnnotation()">Apply Markup</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Slash Command Creator & Manager Modal (.harness/commands/*.md) -->
+  <div class="modal-bg" id="slashCmdMgrBg" role="dialog" aria-modal="true" aria-label="Custom Slash Commands">
+    <div class="modal" style="width:620px;max-width:94vw;padding:18px 20px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <div>
+          <strong style="font-size:14.5px">Custom Slash Commands</strong>
+          <div style="font-size:11.5px;color:var(--text-3)">Saved in <code>.harness/commands/*.md</code> — immediately available in composer <code>/</code> autocomplete.</div>
+        </div>
+        <button type="button" class="ic-btn" onclick="closeSlashCmdManager()">&times;</button>
+      </div>
+      <div id="slashCmdMgrList" style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow:auto"></div>
+      <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;gap:8px">
+          <input class="inp mono" id="scNameIn" placeholder="command name (e.g. review-pr)" style="width:190px" />
+          <input class="inp" id="scDescIn" placeholder="Short description for / menu" style="flex:1" />
+        </div>
+        <textarea class="inp mono" id="scBodyIn" rows="4" placeholder="Prompt template… Use $ARGUMENTS where the user's text after /command should appear." style="width:100%;resize:vertical;font-size:12px"></textarea>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" class="btn" onclick="closeSlashCmdManager()">Close</button>
+          <button type="button" class="btn primary" id="scSaveBtn" onclick="saveCustomSlashCmd()">Save Slash Command</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-bg" id="lcDialogBg" role="dialog" aria-modal="true" aria-labelledby="lcDialogTitle" aria-describedby="lcDialogMsg">
     <div class="modal" style="width:420px;max-width:92vw;padding:18px 20px">
       <div id="lcDialogTitle" style="font-weight:600;font-size:14px"></div>
@@ -15084,7 +15195,8 @@ async function initStatus() {
   const hfpBtn = document.getElementById("headerFolderPill");
   if (hfpBtn) hfpBtn.title = "Workspace: " + state.workspaceDir + " — click to switch folder";
   document.getElementById("checkoutLabel").textContent = state.branch ? ("Current checkout · " + state.branch) : "Current checkout";
-  document.getElementById("rulesIndicator").textContent = d.instructionFiles?.length ? ("Rules: " + d.instructionFiles.join(", ")) : "";
+  const rBtn = document.getElementById("rulesIndicator");
+  if (rBtn) rBtn.textContent = d.instructionFiles?.length ? ("Rules: " + d.instructionFiles.join(", ")) : "Memory & Rules";
   const bgRun = d.bgRunning || 0;
   const bgMeterEl = document.getElementById("bgMeter");
   const bgTrayEl = document.getElementById("bgTrayBtn");
@@ -19767,6 +19879,7 @@ const BUILTIN_SLASH_CMDS = [
   { cmd: "/compact", desc: "Manually compact conversation context now" },
   { cmd: "/cost", desc: "Open Cost, Cache & Token Meter" },
   { cmd: "/model ", desc: "Set active model ID (e.g. /model claude-sonnet-4-20250514)" },
+  { cmd: "/commands", desc: "Create, edit, or delete custom /slash command templates" },
   { cmd: "/export", desc: "Export this chat thread as Markdown (.md)" },
   { cmd: "/clear", desc: "Clear messages in the current thread tab" },
   { cmd: "/help", desc: "Show keyboard shortcuts & slash commands" },
@@ -19831,6 +19944,10 @@ async function handleSlashCommand(raw) {
   const arg = parts.slice(1).join(" ");
   const tab = activeTab();
 
+  if (cmd === "/commands") {
+    if (typeof window.openSlashCmdManager === "function") window.openSlashCmdManager();
+    return true;
+  }
   if (cmd === "/clear") {
     tab.messages = []; tab.tasks = []; tab.title = "New thread";
     renderTabs(); renderActiveThread();
@@ -21720,10 +21837,13 @@ function renderAttachments() {
     const sizeNote = a.kind === "folder"
       ? " (" + (a.folderFiles?.length || 0) + " files" + (a.sizeBytes ? " · " + fmtAttachSize(a.sizeBytes) : "") + ")"
       : (a.sizeBytes && a.kind !== "image" ? " (" + fmtAttachSize(a.sizeBytes) + ")" : "");
+    const isImg = a.kind === "image" && a.dataBase64;
     chips.push(
       '<div class="attach-chip">' +
-        (a.kind === "image" && a.dataBase64 ? '<img src="data:' + esc(a.mimeType) + ';base64,' + a.dataBase64 + '" />' : '<span class="tag">' + esc(extLabel) + '</span>') +
-        '<span>' + esc(a.name) + esc(sizeNote) + '</span><button type="button" title="Remove attachment" onclick="rmAtt(' + i + ')">×</button></div>'
+        (isImg ? '<img src="data:' + esc(a.mimeType) + ';base64,' + a.dataBase64 + '" />' : '<span class="tag">' + esc(extLabel) + '</span>') +
+        '<span>' + esc(a.name) + esc(sizeNote) + '</span>' +
+        (isImg ? '<button type="button" class="att-ann-btn" title="Draw callout boxes or arrows on screenshot" onclick="openImageAnnotator(' + i + ')">Annotate</button>' : '') +
+        '<button type="button" title="Remove attachment" onclick="rmAtt(' + i + ')">×</button></div>'
     );
   });
   row.innerHTML = chips.join("");
@@ -21735,6 +21855,298 @@ function fmtAttachSize(bytes) {
   return (bytes / (1024 * 1024)).toFixed(1) + " MB";
 }
 window.rmAtt = i => { state.attachments.splice(i, 1); renderAttachments(); };
+
+/* ── Screenshot Annotation Canvas (Track 2) ── */
+let annTargetIdx = -1;
+let annBaseImg = null;
+let annTool = "box";
+let annColor = "#ef4444";
+let annStrokes = [];
+let annDraft = null;
+
+function redrawAnnCanvas() {
+  const cvs = document.getElementById("imgAnnCanvas");
+  if (!cvs || !annBaseImg) return;
+  const ctx = cvs.getContext("2d");
+  if (!ctx) return;
+  ctx.clearRect(0, 0, cvs.width, cvs.height);
+  ctx.drawImage(annBaseImg, 0, 0, cvs.width, cvs.height);
+  const drawOne = (s) => {
+    ctx.save();
+    ctx.strokeStyle = s.color || "#ef4444";
+    ctx.fillStyle = s.color || "#ef4444";
+    ctx.lineWidth = Math.max(3, Math.round(cvs.width / 260));
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    if (s.tool === "box") {
+      ctx.strokeRect(s.x0, s.y0, s.x1 - s.x0, s.y1 - s.y0);
+    } else if (s.tool === "arrow") {
+      ctx.beginPath();
+      ctx.moveTo(s.x0, s.y0);
+      ctx.lineTo(s.x1, s.y1);
+      ctx.stroke();
+      const ang = Math.atan2(s.y1 - s.y0, s.x1 - s.x0);
+      const head = Math.max(12, Math.round(cvs.width / 65));
+      ctx.beginPath();
+      ctx.moveTo(s.x1, s.y1);
+      ctx.lineTo(s.x1 - head * Math.cos(ang - Math.PI / 6), s.y1 - head * Math.sin(ang - Math.PI / 6));
+      ctx.lineTo(s.x1 - head * Math.cos(ang + Math.PI / 6), s.y1 - head * Math.sin(ang + Math.PI / 6));
+      ctx.closePath();
+      ctx.fill();
+    } else if (s.tool === "pen" && Array.isArray(s.pts) && s.pts.length > 1) {
+      ctx.beginPath();
+      ctx.moveTo(s.pts[0][0], s.pts[0][1]);
+      for (let k = 1; k < s.pts.length; k++) ctx.lineTo(s.pts[k][0], s.pts[k][1]);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  annStrokes.forEach(drawOne);
+  if (annDraft) drawOne(annDraft);
+}
+
+window.setAnnTool = (t) => {
+  annTool = t;
+  ["box", "arrow", "pen"].forEach(k => {
+    document.getElementById("annTool" + k.charAt(0).toUpperCase() + k.slice(1))?.classList.toggle("active", k === t);
+  });
+};
+window.setAnnColor = (c, el) => {
+  annColor = c;
+  document.querySelectorAll(".ann-swatch").forEach(b => b.classList.toggle("active", b === el));
+};
+window.undoAnnStroke = () => { annStrokes.pop(); redrawAnnCanvas(); };
+window.clearAnnStrokes = () => { annStrokes = []; annDraft = null; redrawAnnCanvas(); };
+window.closeImageAnnotator = () => {
+  document.getElementById("imgAnnotateBg")?.classList.remove("open");
+  annTargetIdx = -1;
+};
+
+window.openImageAnnotator = (idx) => {
+  const att = state.attachments[idx];
+  if (!att || !att.dataBase64) return;
+  annTargetIdx = idx;
+  annStrokes = [];
+  annDraft = null;
+  const img = new Image();
+  img.onload = () => {
+    annBaseImg = img;
+    const cvs = document.getElementById("imgAnnCanvas");
+    if (cvs) {
+      cvs.width = img.naturalWidth || 800;
+      cvs.height = img.naturalHeight || 500;
+      redrawAnnCanvas();
+    }
+    document.getElementById("imgAnnotateBg")?.classList.add("open");
+  };
+  img.src = "data:" + (att.mimeType || "image/png") + ";base64," + att.dataBase64;
+};
+
+window.applyImageAnnotation = () => {
+  const cvs = document.getElementById("imgAnnCanvas");
+  const att = state.attachments[annTargetIdx];
+  if (!cvs || !att) return;
+  const dataUrl = cvs.toDataURL("image/png");
+  const b64 = dataUrl.split(",")[1] || "";
+  if (b64) {
+    att.dataBase64 = b64;
+    att.mimeType = "image/png";
+    renderAttachments();
+    window.showToast && window.showToast("Annotation applied to " + att.name, "ok");
+  }
+  window.closeImageAnnotator();
+};
+
+(function bindAnnCanvasEvents() {
+  const cvs = document.getElementById("imgAnnCanvas");
+  if (!cvs) return;
+  const ptOf = (ev) => {
+    const r = cvs.getBoundingClientRect();
+    return [(ev.clientX - r.left) * (cvs.width / Math.max(1, r.width)), (ev.clientY - r.top) * (cvs.height / Math.max(1, r.height))];
+  };
+  cvs.addEventListener("pointerdown", (ev) => {
+    const [x, y] = ptOf(ev);
+    annDraft = annTool === "pen" ? { tool: "pen", color: annColor, pts: [[x, y]] } : { tool: annTool, color: annColor, x0: x, y0: y, x1: x, y1: y };
+    cvs.setPointerCapture?.(ev.pointerId);
+    redrawAnnCanvas();
+  });
+  cvs.addEventListener("pointermove", (ev) => {
+    if (!annDraft) return;
+    const [x, y] = ptOf(ev);
+    if (annDraft.tool === "pen") annDraft.pts.push([x, y]);
+    else { annDraft.x1 = x; annDraft.y1 = y; }
+    redrawAnnCanvas();
+  });
+  const finish = () => {
+    if (!annDraft) return;
+    annStrokes.push(annDraft);
+    annDraft = null;
+    redrawAnnCanvas();
+  };
+  cvs.addEventListener("pointerup", finish);
+  cvs.addEventListener("pointercancel", finish);
+})();
+
+/* ── Custom Slash Command Creator & Manager (Track 3) ── */
+window.openSlashCmdManager = async () => {
+  document.getElementById("slashCmdMgrBg")?.classList.add("open");
+  await renderSlashCmdMgrList();
+};
+window.closeSlashCmdManager = () => {
+  document.getElementById("slashCmdMgrBg")?.classList.remove("open");
+};
+async function renderSlashCmdMgrList() {
+  const listEl = document.getElementById("slashCmdMgrList");
+  if (!listEl) return;
+  listEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-3)">Loading commands…</div>';
+  try {
+    const r = await fetch("/api/commands").then(x => x.json());
+    const cmds = Array.isArray(r.commands) ? r.commands : [];
+    if (!cmds.length) {
+      listEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:6px 0">No custom slash commands yet. Create one below.</div>';
+      return;
+    }
+    listEl.innerHTML = cmds.map(c =>
+      '<div class="mem-rule-row">' +
+        '<div style="min-width:0"><strong class="mono">/' + esc(c.name) + '</strong> <span style="color:var(--text-3)">' + esc(c.description || "") + '</span></div>' +
+        '<div style="display:inline-flex;gap:5px;flex-shrink:0">' +
+          '<button type="button" class="btn" style="height:22px;padding:0 7px;font-size:10.5px" onclick="useCustomSlashCmd(' + jarg(c.name) + ')">Use</button>' +
+          '<button type="button" class="btn danger" style="height:22px;padding:0 7px;font-size:10.5px" onclick="deleteCustomSlashCmd(' + jarg(c.name) + ')">Delete</button>' +
+        '</div>' +
+      '</div>'
+    ).join("");
+  } catch {
+    listEl.innerHTML = '<div style="color:var(--red);font-size:11.5px">Failed to load commands.</div>';
+  }
+}
+window.useCustomSlashCmd = (name) => {
+  window.closeSlashCmdManager();
+  const inp = document.getElementById("promptInput");
+  if (inp) { inp.value = "/" + name + " "; inp.focus(); syncComposerActionBtn(); }
+};
+window.saveCustomSlashCmd = async () => {
+  const name = document.getElementById("scNameIn")?.value?.trim() || "";
+  const description = document.getElementById("scDescIn")?.value?.trim() || "";
+  const content = document.getElementById("scBodyIn")?.value?.trim() || "";
+  if (!name || !content) {
+    window.showToast && window.showToast("Enter a command name and prompt template", "warn");
+    return;
+  }
+  const r = await fetch("/api/commands", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, description, content }),
+  }).then(x => x.json());
+  if (!r || !r.ok) {
+    window.showToast && window.showToast(r?.error || "Could not save command", "warn");
+    return;
+  }
+  document.getElementById("scNameIn").value = "";
+  document.getElementById("scDescIn").value = "";
+  document.getElementById("scBodyIn").value = "";
+  await loadDynamicCommands();
+  await renderSlashCmdMgrList();
+  window.showToast && window.showToast("Saved /" + r.command.name + " command", "ok");
+};
+window.deleteCustomSlashCmd = async (name) => {
+  const r = await fetch("/api/commands/" + encodeURIComponent(name), { method: "DELETE" }).then(x => x.json());
+  if (r && r.ok) {
+    await loadDynamicCommands();
+    await renderSlashCmdMgrList();
+    window.showToast && window.showToast("Deleted /" + name, "ok");
+  }
+};
+
+/* ── Composer Memory & Rules Quick Popover (Track 4) ── */
+let mrActiveTab = "rules";
+window.toggleMemRulesPop = async (force) => {
+  const pop = document.getElementById("memRulesPop");
+  if (!pop) return;
+  const open = typeof force === "boolean" ? force : !pop.classList.contains("open");
+  pop.classList.toggle("open", open);
+  if (open) await refreshMemRulesPop();
+};
+window.switchMemRulesTab = (tab) => {
+  mrActiveTab = tab === "facts" ? "facts" : "rules";
+  document.getElementById("mrTabRules")?.classList.toggle("active", mrActiveTab === "rules");
+  document.getElementById("mrTabFacts")?.classList.toggle("active", mrActiveTab === "facts");
+  const rP = document.getElementById("mrPaneRules");
+  const fP = document.getElementById("mrPaneFacts");
+  if (rP) rP.style.display = mrActiveTab === "rules" ? "flex" : "none";
+  if (fP) fP.style.display = mrActiveTab === "facts" ? "flex" : "none";
+};
+async function refreshMemRulesPop() {
+  try {
+    const d = await fetch("/api/memory/rules").then(x => x.json());
+    const rules = Array.isArray(d.rules) ? d.rules : [];
+    const facts = Array.isArray(d.facts) ? d.facts : [];
+    const rList = document.getElementById("mrRulesList");
+    const fList = document.getElementById("mrFactsList");
+    if (rList) {
+      rList.innerHTML = rules.length
+        ? rules.map(r => {
+            const slug = r.path.split("/").pop() || "";
+            return '<div class="mem-rule-row">' +
+              '<div style="min-width:0"><strong class="mono">' + esc(r.path) + '</strong><div style="color:var(--text-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px">' + esc(r.preview.replace(/\s+/g, " ")) + '</div></div>' +
+              (r.deletable ? '<button type="button" class="btn danger" style="height:22px;padding:0 7px;font-size:10px;flex-shrink:0" onclick="deleteQuickRuleFromPop(' + jarg(slug) + ')">Remove</button>' : '<span class="tag" style="font-size:9.5px">repo</span>') +
+            '</div>';
+          }).join("")
+        : '<div style="font-size:11.5px;color:var(--text-3)">No workspace rules yet. Add one below.</div>';
+    }
+    if (fList) {
+      fList.innerHTML = facts.length
+        ? facts.slice(0, 20).map(f =>
+            '<div class="mem-rule-row">' +
+              '<div style="min-width:0;color:var(--text-2)">' + esc(f.text || f.fact || "") + '</div>' +
+              '<button type="button" class="btn danger" style="height:22px;padding:0 7px;font-size:10px;flex-shrink:0" onclick="deleteQuickFactFromPop(' + jarg(f.id) + ')">×</button>' +
+            '</div>'
+          ).join("")
+        : '<div style="font-size:11.5px;color:var(--text-3)">No saved memory facts yet.</div>';
+    }
+  } catch {}
+}
+window.saveQuickRuleFromPop = async () => {
+  const name = document.getElementById("mrNewRuleName")?.value?.trim() || "";
+  const content = document.getElementById("mrNewRuleBody")?.value?.trim() || "";
+  if (!name || !content) return;
+  const r = await fetch("/api/memory/rules-md", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, content, overwrite: true }),
+  }).then(x => x.json());
+  if (r && !r.error) {
+    document.getElementById("mrNewRuleName").value = "";
+    document.getElementById("mrNewRuleBody").value = "";
+    await refreshMemRulesPop();
+    window.showToast && window.showToast("Saved rule " + (r.path || name), "ok");
+  }
+};
+window.deleteQuickRuleFromPop = async (slug) => {
+  await fetch("/api/memory/rules-md/" + encodeURIComponent(slug), { method: "DELETE" });
+  await refreshMemRulesPop();
+};
+window.saveQuickFactFromPop = async () => {
+  const text = document.getElementById("mrNewFactInput")?.value?.trim() || "";
+  if (!text) return;
+  await fetch("/api/memory-ledger", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, category: "preference" }),
+  });
+  document.getElementById("mrNewFactInput").value = "";
+  await refreshMemRulesPop();
+  window.showToast && window.showToast("Saved memory fact", "ok");
+};
+window.deleteQuickFactFromPop = async (id) => {
+  await fetch("/api/memory-ledger/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshMemRulesPop();
+};
+document.addEventListener("click", (ev) => {
+  const wrap = document.getElementById("memRulesWrap");
+  if (wrap && !wrap.contains(ev.target)) {
+    document.getElementById("memRulesPop")?.classList.remove("open");
+  }
+});
 window.rmCtxSkill = id => {
   state.attachedSkills.delete(id);
   if (typeof renderComposerSkillMenu === "function" && document.getElementById("skillMenuPopover")?.classList.contains("open")) {
@@ -29102,6 +29514,8 @@ const palCmds = [
   { l: "Use Pre-Bundled Strata MoE Engine", k: "S", run: () => { switchView("models"); window.usePreBundledStrata && window.usePreBundledStrata(); } },
   { l: "Open Strata Live Logs & Download Console", k: "L", run: () => { switchView("models"); window.toggleStrataLogDrawer && window.toggleStrataLogDrawer(true); } },
   { l: "Toggle Voice Mode (Hold ⌥Space PTT & Auto-Read)", k: "⌥␣", run: () => window.toggleVoiceMode && window.toggleVoiceMode() },
+  { l: "Manage Custom Slash Commands (.harness/commands)", k: "/", run: () => window.openSlashCmdManager && window.openSlashCmdManager() },
+  { l: "Open Memory & Workspace Rules Popover", k: "R", run: () => { switchView("chat"); window.toggleMemRulesPop && window.toggleMemRulesPop(true); } },
   { l: "Open Activity Panel (Steps & Checks)", k: "⌘⇧A", run: () => { switchView("chat"); openDrawer("activity"); } },
   { l: "Open Real xterm.js Terminal", k: "⌘J", run: () => { switchView("chat"); openDrawer("terminal"); } },
   { l: "Open Playwright Browser & Preview", k: "V", run: () => { switchView("chat"); openDrawer("preview"); } },

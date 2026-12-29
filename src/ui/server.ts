@@ -4016,6 +4016,64 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "POST" && url.pathname === "/api/commands") {
+        const body = await readJsonBody<{ name?: string; description?: string; content?: string }>(req);
+        const rawName = String(body.name ?? "").trim().replace(/^\/+/, "");
+        const content = String(body.content ?? "").trim();
+        const description = String(body.description ?? "").trim();
+        if (!rawName || !content) {
+          sendJson(res, 400, { ok: false, error: "Command name and prompt template content are required." });
+          return;
+        }
+        const slug = rawName
+          .replace(/\.md$/i, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, "-")
+          .replace(/-{2,}/g, "-")
+          .replace(/^-+|-+$/g, "");
+        if (!slug || slug.includes("..")) {
+          sendJson(res, 400, { ok: false, error: "Command name must contain letters, digits, - or _." });
+          return;
+        }
+        const rel = `.harness/commands/${slug}.md`;
+        let abs: string;
+        try {
+          abs = resolveSafePath(workspaceDir, rel);
+        } catch {
+          sendJson(res, 403, { ok: false, error: "Path outside workspace." });
+          return;
+        }
+        await mkdir(path.dirname(abs), { recursive: true });
+        const bodyOut = description
+          ? `---\ndescription: ${description.replace(/\r?\n/g, " ")}\n---\n\n${content}\n`
+          : `${content}\n`;
+        await writeFile(abs, bodyOut, "utf8");
+        const commands = await discoverSlashCommands(workspaceDir);
+        sendJson(res, 200, { ok: true, command: { name: slug, path: rel, description }, commands });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/commands/")) {
+        const raw = decodeURIComponent(url.pathname.slice("/api/commands/".length)).replace(/^\/+/, "");
+        const slug = raw.replace(/\.md$/i, "").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+        if (!slug || slug.includes("..") || raw.includes("/") || raw.includes("\\")) {
+          sendJson(res, 400, { ok: false, error: "Invalid command name." });
+          return;
+        }
+        const rel = `.harness/commands/${slug}.md`;
+        let abs: string;
+        try {
+          abs = resolveSafePath(workspaceDir, rel);
+        } catch {
+          sendJson(res, 403, { ok: false, error: "Path outside workspace." });
+          return;
+        }
+        await unlink(abs).catch(() => {});
+        const commands = await discoverSlashCommands(workspaceDir);
+        sendJson(res, 200, { ok: true, deleted: slug, commands });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/commands/preview") {
         const body = await readJsonBody<{ prompt?: string }>(req);
         const pre = await preprocessPromptWithCommandsAndMentions(body.prompt ?? "", workspaceDir);
@@ -8227,7 +8285,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      if (req.method === "DELETE" && url.pathname.startsWith("/api/memory/")) {
+      if (
+        req.method === "DELETE" &&
+        url.pathname.startsWith("/api/memory/") &&
+        !url.pathname.startsWith("/api/memory/rules-md/")
+      ) {
         const key = decodeURIComponent(url.pathname.slice("/api/memory/".length));
         await memoryStore.delete(key);
         sendJson(res, 200, { memories: await memoryStore.list() });
@@ -8239,6 +8301,45 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
          than trusted: one file per name, no traversal, no ".md.md". An existing
          file is a 409 unless the caller opts in, so a paste never silently
          replaces instructions the agent is already following. */
+      if (req.method === "GET" && url.pathname === "/api/memory/rules") {
+        const [rules, facts] = await Promise.all([
+          loadWorkspaceRules(workspaceDir).catch(() => []),
+          memoryLedger.list().catch(() => []),
+        ]);
+        sendJson(res, 200, {
+          ok: true,
+          rules: rules.map((r) => ({
+            source: path.basename(r.path),
+            path: path.relative(workspaceDir, r.path).replaceAll("\\", "/"),
+            preview: r.content.slice(0, 320),
+            bytes: Buffer.byteLength(r.content, "utf8"),
+            deletable: path.relative(workspaceDir, r.path).replaceAll("\\", "/").startsWith(".harness/rules/"),
+          })),
+          facts,
+        });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/memory/rules-md/")) {
+        const raw = decodeURIComponent(url.pathname.slice("/api/memory/rules-md/".length));
+        if (!raw || raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
+          sendJson(res, 400, { ok: false, error: "Invalid rule filename." });
+          return;
+        }
+        const slug = raw.replace(/\.md$/i, "");
+        const rel = `.harness/rules/${slug}.md`;
+        let abs: string;
+        try {
+          abs = resolveSafePath(workspaceDir, rel);
+        } catch {
+          sendJson(res, 403, { ok: false, error: "Path outside workspace." });
+          return;
+        }
+        await unlink(abs).catch(() => {});
+        sendJson(res, 200, { ok: true, deleted: rel });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/memory/rules-md") {
         const body = await readJsonBody<{ name?: string; content?: string; overwrite?: boolean }>(req);
         const rawName = String(body.name ?? "").trim();
