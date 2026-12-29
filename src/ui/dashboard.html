@@ -41301,6 +41301,182 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   } catch {}
 })();
 
+// ── Live Dev Preview, ⌘⇧O Jump-to-Symbol & Context Cost Inspector ──
+(function initPreviewSymbolsAndContextInspector() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // 1. Live Dev Preview Modal
+  window.openLiveDevPreview = async function openLiveDevPreview() {
+    let bg = document.getElementById("livePreviewBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "livePreviewBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:960px;width:94vw;height:82vh;padding:14px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong style="font-size:14px">Live Dev Preview</strong>
+            <input class="inp mono" id="livePreviewUrl" value="http://127.0.0.1:3000" style="flex:1;min-width:220px" />
+            <button type="button" class="btn primary" id="livePreviewLoadBtn">Load</button>
+            <button type="button" class="btn" id="livePreviewCloseBtn">Close</button>
+          </div>
+          <div id="livePreviewCmds" style="display:flex;gap:6px;flex-wrap:wrap;font-size:11.5px"></div>
+          <iframe id="livePreviewFrame" style="flex:1;width:100%;border:1px solid var(--border);border-radius:10px;background:#fff"></iframe>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#livePreviewCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#livePreviewLoadBtn")?.addEventListener("click", () => {
+        const u = bg.querySelector("#livePreviewUrl")?.value?.trim();
+        const f = bg.querySelector("#livePreviewFrame");
+        if (u && f) f.src = u;
+      });
+    }
+    bg.classList.add("open");
+    try {
+      const r = await fetch("/api/devserver/detect");
+      const d = await r.json();
+      const bar = bg.querySelector("#livePreviewCmds");
+      if (bar && d.candidates?.length) {
+        bar.innerHTML = d.candidates.map((c) =>
+          `<button type="button" class="btn" data-prev-url="${esc(c.url)}" style="font-size:11px;padding:3px 9px">${esc(c.label)} → ${esc(c.url)}</button>`
+        ).join("");
+        bar.querySelectorAll("[data-prev-url]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const u = btn.getAttribute("data-prev-url");
+            const inp = bg.querySelector("#livePreviewUrl");
+            const f = bg.querySelector("#livePreviewFrame");
+            if (inp) inp.value = u;
+            if (f) f.src = u;
+          });
+        });
+      }
+    } catch {}
+  };
+
+  // 2. ⌘⇧O Jump-to-Symbol Modal
+  window.openSymbolJumpModal = async function openSymbolJumpModal() {
+    let bg = document.getElementById("symbolJumpBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "symbolJumpBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:600px;width:92vw;padding:14px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14px">Jump to Symbol (⌘⇧O)</strong>
+            <button type="button" class="btn" id="symCloseBtn">Close</button>
+          </div>
+          <input class="inp mono" id="symSearchInp" placeholder="Type symbol name (function, class, interface, def, fn)..." />
+          <div id="symResultsList" style="max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:4px"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#symCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      let timer = null;
+      bg.querySelector("#symSearchInp")?.addEventListener("input", (e) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => fetchSymbols(e.target.value || ""), 140);
+      });
+    }
+    async function fetchSymbols(q) {
+      const list = bg.querySelector("#symResultsList");
+      if (!list) return;
+      const r = await fetch(`/api/symbols?q=${encodeURIComponent(q)}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      if (!d.symbols?.length) {
+        list.innerHTML = `<div style="font-size:12px;color:var(--text-3);padding:8px">No matching symbols.</div>`;
+        return;
+      }
+      list.innerHTML = d.symbols.slice(0, 60).map((s) => `
+        <button type="button" data-sym-file="${esc(s.file)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--border);background:var(--surface-2);border-radius:8px;cursor:pointer;color:var(--text);text-align:left">
+          <span><span class="mono" style="font-size:10.5px;color:var(--accent);margin-right:6px">${esc(s.kind)}</span><strong>${esc(s.name)}</strong></span>
+          <span class="mono" style="font-size:11px;color:var(--text-3)">${esc(s.file)}:${s.line}</span>
+        </button>
+      `).join("");
+      list.querySelectorAll("[data-sym-file]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const f = btn.getAttribute("data-sym-file");
+          bg.classList.remove("open");
+          if (typeof window.openFile === "function") window.openFile(f);
+        });
+      });
+    }
+    bg.classList.add("open");
+    const inp = bg.querySelector("#symSearchInp");
+    if (inp) { inp.value = ""; inp.focus(); }
+    fetchSymbols("");
+  };
+
+  // 3. Prompt & Context Cost Inspector
+  window.openContextBreakdownModal = async function openContextBreakdownModal() {
+    let bg = document.getElementById("ctxBreakdownBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "ctxBreakdownBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:520px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Prompt &amp; Context Token Breakdown</strong>
+            <button type="button" class="btn" id="ctxBdCloseBtn">Close</button>
+          </div>
+          <div id="ctxBdBody" style="display:flex;flex-direction:column;gap:8px"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#ctxBdCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+    }
+    bg.classList.add("open");
+    const body = bg.querySelector("#ctxBdBody");
+    if (!body) return;
+    body.innerHTML = `<div style="font-size:12px;color:var(--text-3)">Calculating token breakdown...</div>`;
+    try {
+      const sid = window.currentSessionId || "";
+      const r = await fetch(`/api/context/breakdown?sessionId=${encodeURIComponent(sid)}`);
+      const d = await r.json();
+      const total = Math.max(1, d.totalTokens || 1);
+      body.innerHTML = (d.breakdown || []).map((row) => {
+        const pct = Math.min(100, Math.round((row.tokens / total) * 100));
+        return `
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <div style="display:flex;justify-content:space-between;font-size:12px">
+              <span>${esc(row.label)}</span>
+              <span class="mono" style="color:var(--text-2)">${row.tokens.toLocaleString()} tok (${pct}%)</span>
+            </div>
+            <div style="height:6px;background:var(--surface-2);border-radius:999px;overflow:hidden">
+              <div style="height:100%;width:${pct}%;background:var(--accent)"></div>
+            </div>
+          </div>
+        `;
+      }).join("") + `<div class="mono" style="font-size:12px;color:var(--text-2);border-top:1px solid var(--border);padding-top:8px;display:flex;justify-content:space-between"><span>Estimated Total</span><strong>${(d.totalTokens || 0).toLocaleString()} tokens</strong></div>`;
+    } catch {
+      body.innerHTML = `<div style="font-size:12px;color:var(--red)">Failed to load context breakdown.</div>`;
+    }
+  };
+
+  window.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "o") {
+      e.preventDefault();
+      window.openSymbolJumpModal();
+    }
+  });
+
+  try {
+    if (Array.isArray(window.PALETTE_CMDS)) {
+      window.PALETTE_CMDS.push(
+        { l: "Open Live Dev Preview", k: "PREV", run: () => window.openLiveDevPreview() },
+        { l: "Jump to Symbol", k: "⌘⇧O", run: () => window.openSymbolJumpModal() },
+        { l: "Inspect Context & Token Breakdown", k: "CTX", run: () => window.openContextBreakdownModal() },
+      );
+    }
+  } catch {}
+})();
+
 </script>
 </body>
 </html>

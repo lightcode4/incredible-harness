@@ -1621,6 +1621,34 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("Dev Server detect, Symbol Outline (/api/symbols), and Context Breakdown (/api/context/breakdown) work cleanly", async () => {
+    const srv = await startTestServer({
+      files: {
+        "src/demo.ts": "export function computeAlpha(x: number) { return x + 1; }\nexport class BetaEngine {}\n",
+      },
+    });
+    try {
+      const det = await srv.call("GET", "/api/devserver/detect");
+      expect(det.status).toBe(200);
+      expect(Array.isArray(det.json?.candidates)).toBe(true);
+      expect((det.json?.candidates as unknown[]).length >= 1).toBe(true);
+
+      const sym = await srv.call("GET", "/api/symbols?q=computeAlpha");
+      expect(sym.status).toBe(200);
+      expect(sym.json?.ok).toBe(true);
+      const list = sym.json?.symbols as Array<{ name: string; kind: string }>;
+      expect(list.some((s) => s.name === "computeAlpha" && s.kind === "function")).toBe(true);
+
+      const bd = await srv.call("GET", "/api/context/breakdown");
+      expect(bd.status).toBe(200);
+      expect(bd.json?.ok).toBe(true);
+      expect(Array.isArray(bd.json?.breakdown)).toBe(true);
+      expect(typeof bd.json?.totalTokens).toBe("number");
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

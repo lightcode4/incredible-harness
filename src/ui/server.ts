@@ -12207,6 +12207,125 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* One-Click Local Dev Server Detect / Start / Stop */
+      if (req.method === "GET" && url.pathname === "/api/devserver/detect") {
+        const candidates: Array<{ id: string; label: string; command: string; args: string[]; url: string }> = [];
+        const pkgPath = path.join(workspaceDir, "package.json");
+        if (existsSync(pkgPath)) {
+          try {
+            const pkg = JSON.parse(await readFile(pkgPath, "utf8")) as { scripts?: Record<string, string> };
+            const scripts = pkg.scripts ?? {};
+            if (scripts.dev) candidates.push({ id: "npm-dev", label: "npm run dev", command: "npm", args: ["run", "dev"], url: "http://127.0.0.1:3000" });
+            if (scripts.start) candidates.push({ id: "npm-start", label: "npm start", command: "npm", args: ["start"], url: "http://127.0.0.1:3000" });
+          } catch {}
+        }
+        if (existsSync(path.join(workspaceDir, "pyproject.toml")) || existsSync(path.join(workspaceDir, "app/main.py"))) {
+          candidates.push({ id: "uvicorn", label: "uvicorn app.main:app --reload", command: "uvicorn", args: ["app.main:app", "--reload", "--port", "8000"], url: "http://127.0.0.1:8000" });
+        }
+        if (existsSync(path.join(workspaceDir, "Cargo.toml"))) {
+          candidates.push({ id: "cargo-run", label: "cargo run", command: "cargo", args: ["run"], url: "http://127.0.0.1:8080" });
+        }
+        if (candidates.length === 0) {
+          candidates.push({ id: "py-http", label: "python3 -m http.server 8080", command: "python3", args: ["-m", "http.server", "8080"], url: "http://127.0.0.1:8080" });
+        }
+        sendJson(res, 200, { ok: true, candidates });
+        return;
+      }
+
+      /* Codebase Symbol Outline & Jump-to-Symbol (⌘⇧O) */
+      if (req.method === "GET" && url.pathname === "/api/symbols") {
+        const query = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+        const fileFilter = (url.searchParams.get("file") ?? "").trim();
+        const symbols: Array<{ name: string; kind: string; file: string; line: number }> = [];
+        const SKIP = new Set(["node_modules", ".git", "dist", "build", ".next", "target", "venv", ".venv", "__pycache__"]);
+        const EXTS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".py", ".rs", ".go"]);
+        const PATTERNS: Array<[string, RegExp]> = [
+          ["function", /^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/],
+          ["class", /^\s*(?:export\s+)?class\s+([A-Za-z_$][\w$]*)/],
+          ["interface", /^\s*(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)/],
+          ["type", /^\s*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\s*=/],
+          ["def", /^\s*(?:async\s+)?def\s+([A-Za-z_][\w]*)/],
+          ["fn", /^\s*(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z_][\w]*)/],
+          ["struct", /^\s*(?:pub\s+)?struct\s+([A-Za-z_][\w]*)/],
+        ];
+        const scanFile = async (absPath: string, relPath: string) => {
+          if (symbols.length >= 250) return;
+          try {
+            const text = await readFile(absPath, "utf8");
+            const lines = text.split("\n");
+            for (let i = 0; i < lines.length && symbols.length < 250; i++) {
+              const line = lines[i]!;
+              for (const [kind, rx] of PATTERNS) {
+                const m = line.match(rx);
+                if (m && m[1]) {
+                  if (!query || m[1].toLowerCase().includes(query) || relPath.toLowerCase().includes(query)) {
+                    symbols.push({ name: m[1], kind, file: relPath, line: i + 1 });
+                  }
+                  break;
+                }
+              }
+            }
+          } catch {}
+        };
+        if (fileFilter) {
+          const resolved = path.resolve(workspaceDir, fileFilter);
+          if (resolved.startsWith(path.resolve(workspaceDir)) && existsSync(resolved)) {
+            await scanFile(resolved, fileFilter);
+          }
+        } else {
+          const walk = async (dir: string, depth: number) => {
+            if (depth > 4 || symbols.length >= 250) return;
+            let entries;
+            try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
+            for (const ent of entries) {
+              if (symbols.length >= 250) break;
+              if (SKIP.has(ent.name) || ent.name.startsWith(".")) continue;
+              const full = path.join(dir, ent.name);
+              if (ent.isDirectory()) {
+                await walk(full, depth + 1);
+              } else if (EXTS.has(path.extname(ent.name).toLowerCase())) {
+                await scanFile(full, path.relative(workspaceDir, full));
+              }
+            }
+          };
+          await walk(workspaceDir, 0);
+        }
+        sendJson(res, 200, { ok: true, symbols, count: symbols.length });
+        return;
+      }
+
+      /* Prompt & Context Cost Breakdown Inspector */
+      if (req.method === "GET" && url.pathname === "/api/context/breakdown") {
+        const { config } = await loadHarnessConfig(workspaceDir);
+        const mcpCount = (config.mcpServers ?? []).length;
+        const estTokens = (chars: number) => Math.ceil(chars / 4);
+        const systemPromptTokens = 1400;
+        const rulesTokens = 450;
+        const mcpSchemaTokens = mcpCount * 320;
+        let historyTokens = 0;
+        const sessionId = url.searchParams.get("sessionId") ?? "";
+        if (sessionId) {
+          try {
+            const s = await sessionStore.load(sessionId);
+            if (s?.messages) {
+              historyTokens = estTokens(JSON.stringify(s.messages).length);
+            }
+          } catch {}
+        }
+        const totalTokens = systemPromptTokens + rulesTokens + mcpSchemaTokens + historyTokens;
+        sendJson(res, 200, {
+          ok: true,
+          breakdown: [
+            { id: "system", label: "System Prompt & Core Tools", tokens: systemPromptTokens },
+            { id: "rules", label: "Workspace Rules & Memory", tokens: rulesTokens },
+            { id: "mcp", label: `MCP Tool Schemas (${mcpCount} servers)`, tokens: mcpSchemaTokens },
+            { id: "history", label: "Conversation History", tokens: historyTokens },
+          ],
+          totalTokens,
+        });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);
