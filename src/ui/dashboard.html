@@ -7855,6 +7855,21 @@
 .budget-meter-fill { height: 100%; width: 0%; background: #34d399; transition: width 0.25s, background-color 0.25s; }
 .budget-meter-fill.warn { background: #f59e0b; }
 .budget-meter-fill.over { background: #f87171; }
+/* Thread Branch Tree Visualizer & Tool Analytics Bars */
+.bt-node-wrap { display: flex; flex-direction: column; gap: 4px; }
+.bt-children { margin-left: 18px; padding-left: 12px; border-left: 1.5px solid var(--border-strong); display: flex; flex-direction: column; gap: 5px; }
+.bt-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 7px 10px; border-radius: 9px; border: 1px solid var(--border);
+  background: var(--tray); transition: border-color 0.12s, background 0.12s;
+}
+.bt-row:hover { border-color: var(--accent); background: var(--hover); }
+.bt-row.is-active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.bt-title { font-size: 12.5px; font-weight: 560; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-meta { font-size: 11px; color: var(--text-3); font-family: var(--mono); }
+.ta-bar-wrap { display: inline-flex; align-items: center; gap: 7px; min-width: 110px; }
+.ta-bar-track { width: 72px; height: 6px; border-radius: 999px; background: var(--tray); overflow: hidden; border: 1px solid var(--border); }
+.ta-bar-fill { height: 100%; background: var(--accent); border-radius: 999px; }
 .st-about-link {
   color: var(--accent);
   font-size: 13px;
@@ -9426,6 +9441,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <div style="display:inline-flex;align-items:center;gap:5px">
                   <button type="button" class="btn active" id="jrnTabJournal" style="height:24px;padding:0 8px;font-size:11px" onclick="switchJournalDrawerTab('journal')">Journal</button>
                   <button type="button" class="btn" id="jrnTabTimeline" style="height:24px;padding:0 8px;font-size:11px" onclick="switchJournalDrawerTab('timeline')">Time-Machine</button>
+                  <button type="button" class="btn" id="jrnBranchTreeBtn" style="height:24px;padding:0 8px;font-size:11px" onclick="openBranchTreeModal()" title="View parent/fork branch tree across sessions">Branch Tree</button>
                 </div>
                 <div class="dpane-head-act">
                   <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text-3);cursor:pointer">
@@ -9665,6 +9681,38 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <thead><tr><th>Provider / Model</th><th>Runs</th><th>Input</th><th>Output</th><th>Cached</th><th>Cost (USD)</th></tr></thead>
             <tbody id="usageModelRows"></tbody>
           </table>
+
+          <div class="card" id="toolAnalyticsCard" style="margin-top:16px;display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <div>
+                <strong style="font-size:13px">Tool Latency, Error Rate &amp; Cache Savings</strong>
+                <div style="font-size:11.5px;color:var(--text-3)">Aggregated from local execution traces and prompt-cache reads across recent sessions.</div>
+              </div>
+              <span class="doc-pill" id="taSummaryPill">0 tool calls</span>
+            </div>
+            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px">
+              <div style="border:1px solid var(--border);border-radius:9px;padding:8px 10px;background:var(--tray)">
+                <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em">Tool Calls</div>
+                <div class="mono" id="taTotalCalls" style="font-size:16px;font-weight:650;margin-top:2px">0</div>
+              </div>
+              <div style="border:1px solid var(--border);border-radius:9px;padding:8px 10px;background:var(--tray)">
+                <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em">Avg Latency</div>
+                <div class="mono" id="taAvgLatency" style="font-size:16px;font-weight:650;margin-top:2px">0 ms</div>
+              </div>
+              <div style="border:1px solid var(--border);border-radius:9px;padding:8px 10px;background:var(--tray)">
+                <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em">Error Rate</div>
+                <div class="mono" id="taErrorRate" style="font-size:16px;font-weight:650;margin-top:2px">0%</div>
+              </div>
+              <div style="border:1px solid var(--border);border-radius:9px;padding:8px 10px;background:var(--tray)">
+                <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em">Cache Savings</div>
+                <div class="mono" id="taCacheSaved" style="font-size:16px;font-weight:650;color:#34d399;margin-top:2px">$0.0000 (0%)</div>
+              </div>
+            </div>
+            <table class="table" style="margin:0">
+              <thead><tr><th>Tool</th><th>Calls</th><th>Errors</th><th>Error %</th><th>Avg Latency</th><th>Max</th></tr></thead>
+              <tbody id="toolAnalyticsRows"><tr><td colspan="6" style="color:var(--text-3);font-size:12px">No traced tool calls yet.</td></tr></tbody>
+            </table>
+          </div>
         </div></div>
       </section>
 
@@ -13870,6 +13918,24 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <button type="button" class="btn primary" id="scSaveBtn" onclick="saveCustomSlashCmd()">Save Slash Command</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Thread Branch Tree Visualizer Modal -->
+  <div class="modal-bg" id="branchTreeBg" role="dialog" aria-modal="true" aria-label="Thread Branch Tree">
+    <div class="modal" style="width:680px;max-width:94vw;padding:18px 20px;display:flex;flex-direction:column;gap:12px;max-height:84vh">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+        <div>
+          <strong style="font-size:15px">Thread Branch Tree</strong>
+          <div style="font-size:11.5px;color:var(--text-3)">Visual lineage of root threads, forked branches, and Chat &rarr; Code handoffs.</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="doc-pill" id="btSummaryPill">Loading…</span>
+          <button type="button" class="btn" style="height:26px;padding:0 9px;font-size:11px" onclick="openBranchTreeModal()">Refresh</button>
+          <button type="button" class="ic-btn" onclick="closeBranchTreeModal()">&times;</button>
+        </div>
+      </div>
+      <div id="branchTreeBody" style="flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px"></div>
     </div>
   </div>
 
@@ -20634,6 +20700,8 @@ const BUILTIN_SLASH_CMDS = [
   { cmd: "/cost", desc: "Open Cost, Cache & Token Meter" },
   { cmd: "/model ", desc: "Set active model ID (e.g. /model claude-sonnet-4-20250514)" },
   { cmd: "/commands", desc: "Create, edit, or delete custom /slash command templates" },
+  { cmd: "/tree", desc: "Open visual Thread Branch Tree of forks & handoffs" },
+  { cmd: "/pr-review ", desc: "Load a GitHub PR (#, URL, or 'local') into the Multi-File Diff Dock for inline review" },
   { cmd: "/quickstart", desc: "Open 3-step Quickstart & Readiness Checklist" },
   { cmd: "/export", desc: "Export this chat thread as Markdown (.md)" },
   { cmd: "/export-html", desc: "Export this thread as a self-contained interactive HTML report" },
@@ -20745,6 +20813,14 @@ async function handleSlashCommand(raw) {
   }
   if (cmd === "/quickstart") {
     if (typeof window.openQuickstartChecklist === "function") window.openQuickstartChecklist();
+    return true;
+  }
+  if (cmd === "/tree") {
+    if (typeof window.openBranchTreeModal === "function") window.openBranchTreeModal();
+    return true;
+  }
+  if (cmd === "/pr-review") {
+    if (typeof window.openPrReviewInDock === "function") await window.openPrReviewInDock(arg);
     return true;
   }
   if (cmd === "/clear") {
@@ -24202,8 +24278,149 @@ async function loadUsage() {
     }
   }
   if (typeof window.loadBudgetGuardrail === "function") window.loadBudgetGuardrail();
+  if (typeof window.loadToolAnalytics === "function") window.loadToolAnalytics();
 }
 document.getElementById("refreshUsageBtn").onclick = loadUsage;
+
+/* ── Tool Latency & Cache Savings Analytics (Track 4) + Branch Tree (Track 2) + PR Review Mode (Track 3) ── */
+window.loadToolAnalytics = async () => {
+  try {
+    const d = await fetch("/api/analytics/tools", { cache: "no-store" }).then(x => x.json());
+    if (!d || !d.ok) return null;
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setTxt("taSummaryPill", d.totalCalls + " tool call" + (d.totalCalls === 1 ? "" : "s") + " · " + d.traceCount + " trace" + (d.traceCount === 1 ? "" : "s"));
+    setTxt("taTotalCalls", String(d.totalCalls || 0));
+    setTxt("taAvgLatency", (d.avgLatencyMs || 0) + " ms");
+    setTxt("taErrorRate", (d.errorRatePct || 0) + "%");
+    setTxt("taCacheSaved", "$" + Number(d.estimatedCacheSavedUsd || 0).toFixed(4) + " (" + (d.cacheHitPct || 0) + "%)");
+    const tbody = document.getElementById("toolAnalyticsRows");
+    if (tbody) {
+      const tools = Array.isArray(d.tools) ? d.tools : [];
+      if (!tools.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="color:var(--text-3);font-size:12px">No traced tool calls recorded in this workspace yet.</td></tr>';
+      } else {
+        const maxAvg = Math.max(1, ...tools.map(t => Number(t.avgMs) || 0));
+        tbody.innerHTML = tools.slice(0, 20).map(t => {
+          const pct = Math.min(100, Math.max(6, Math.round(((t.avgMs || 0) / maxAvg) * 100)));
+          const errStyle = t.errors > 0 ? ' style="color:var(--red);font-weight:600"' : '';
+          return '<tr>' +
+            '<td class="mono">' + esc(t.name) + '</td>' +
+            '<td class="mono">' + t.calls + '</td>' +
+            '<td class="mono"' + errStyle + '>' + t.errors + '</td>' +
+            '<td class="mono"' + errStyle + '>' + t.errorRatePct + '%</td>' +
+            '<td><span class="ta-bar-wrap"><span class="ta-bar-track"><span class="ta-bar-fill" style="width:' + pct + '%"></span></span><span class="mono">' + t.avgMs + ' ms</span></span></td>' +
+            '<td class="mono">' + t.maxMs + ' ms</td>' +
+          '</tr>';
+        }).join("");
+      }
+    }
+    return d;
+  } catch { return null; }
+};
+
+window.closeBranchTreeModal = () => {
+  document.getElementById("branchTreeBg")?.classList.remove("open");
+};
+window.openBranchTreeModal = async () => {
+  const bg = document.getElementById("branchTreeBg");
+  const body = document.getElementById("branchTreeBody");
+  const pill = document.getElementById("btSummaryPill");
+  if (!bg || !body) return null;
+  bg.classList.add("open");
+  body.innerHTML = '<div style="font-size:12px;color:var(--text-3);padding:12px 0">Loading session branch graph…</div>';
+  try {
+    const data = await fetch("/api/branches", { cache: "no-store" }).then(x => x.json());
+    const nodes = Array.isArray(data?.nodes) ? data.nodes : [];
+    const byId = new Map(nodes.map(n => [n.sessionId, n]));
+    const roots = (Array.isArray(data?.roots) ? data.roots : []).filter(id => byId.has(id));
+    if (pill) {
+      pill.textContent = nodes.length + " thread" + (nodes.length === 1 ? "" : "s") + " · " + (data?.branchCount || 0) + " branch" + ((data?.branchCount || 0) === 1 ? "" : "es");
+      pill.className = "doc-pill ok";
+    }
+    if (!roots.length) {
+      body.innerHTML = '<div style="font-size:12px;color:var(--text-3);padding:16px;text-align:center;border:1px dashed var(--border);border-radius:10px">No saved sessions yet. Start a thread or fork any reply to visualize branches here.</div>';
+      return data;
+    }
+    const seen = new Set();
+    const renderNode = (id, depth) => {
+      if (seen.has(id) || depth > 12) return "";
+      seen.add(id);
+      const n = byId.get(id);
+      if (!n) return "";
+      const isAct = state.activeTabId === n.sessionId;
+      const modeTag = n.mode === "chat" ? "Chat" : "Code";
+      const kindTag = n.parentId ? ("↳ " + (n.kind || "fork")) : "Root";
+      const kids = (Array.isArray(n.children) ? n.children : []).filter(c => byId.has(c));
+      return '<div class="bt-node-wrap" data-bt-id="' + esc(n.sessionId) + '">' +
+        '<div class="bt-row' + (isAct ? ' is-active' : '') + '">' +
+          '<div style="min-width:0;flex:1">' +
+            '<div class="bt-title">' + esc(n.title || n.sessionId) + '</div>' +
+            '<div class="bt-meta">' + esc(modeTag) + ' · ' + esc(kindTag) + ' · ' + (n.messageCount || 0) + ' msg' + ((n.messageCount || 0) === 1 ? '' : 's') + '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:5px;flex-shrink:0">' +
+            '<button type="button" class="btn" style="height:24px;padding:0 8px;font-size:11px" onclick="closeBranchTreeModal();openSaved(' + jarg(n.sessionId) + ')">Open</button>' +
+            '<button type="button" class="btn" style="height:24px;padding:0 8px;font-size:11px" onclick="forkSaved(' + jarg(n.sessionId) + ').then(()=>openBranchTreeModal())">Fork</button>' +
+          '</div>' +
+        '</div>' +
+        (kids.length ? ('<div class="bt-children">' + kids.map(c => renderNode(c, depth + 1)).join("") + '</div>') : "") +
+      '</div>';
+    };
+    const sortedRoots = roots.slice().sort((a, b) => (byId.get(b)?.updatedAt || 0) - (byId.get(a)?.updatedAt || 0));
+    body.innerHTML = sortedRoots.slice(0, 40).map(r => renderNode(r, 0)).join("");
+    return data;
+  } catch (err) {
+    body.innerHTML = '<div style="color:var(--red);font-size:12px">Failed to load branch tree: ' + esc(err?.message || err) + '</div>';
+    return null;
+  }
+};
+
+window.openPrReviewInDock = async (rawTarget) => {
+  let target = typeof rawTarget === "string" ? rawTarget.trim() : "";
+  if (rawTarget === undefined) {
+    const entered = await window.lcPrompt({
+      title: "One-Click PR Review Mode",
+      message: "Enter a GitHub PR number (e.g. 42), PR URL, or type 'local' to review your current branch diff in the Multi-File Diff Dock:",
+      value: "local",
+      okLabel: "Load Diff",
+    });
+    if (entered === null) return false;
+    target = entered.trim();
+  }
+  try {
+    const r = await fetch("/api/git/pr-review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target }),
+    }).then(x => x.json());
+    if (!r || !r.ok) {
+      window.showToast && window.showToast(r?.error || "Could not load PR diff", "warn");
+      return false;
+    }
+    const files = Array.isArray(r.files) ? r.files : [];
+    if (!files.length) {
+      window.showToast && window.showToast("No diff changes found for " + (r.pr?.title || target || "PR"), "warn");
+      return false;
+    }
+    switchView("chat");
+    if (state.workspaceMode === "chat") applyWorkspaceMode("code");
+    const tab = activeTab();
+    tab.editedFiles = files.map(f => ({
+      path: f.path,
+      additions: f.additions || 0,
+      deletions: f.deletions || 0,
+      diff: f.diff,
+      status: "pending",
+    }));
+    tab._editReviewIdx = 0;
+    window.toggleEditReviewDrawer && window.toggleEditReviewDrawer(true);
+    const label = r.pr?.number ? ("PR #" + r.pr.number + " (" + r.pr.title + ")") : (r.pr?.title || "PR diff");
+    window.showToast && window.showToast("Loaded " + label + " — " + files.length + " file(s) ready for inline commenting", "ok");
+    return true;
+  } catch (err) {
+    window.showToast && window.showToast("PR review failed: " + (err?.message || err), "warn");
+    return false;
+  }
+};
 
 /* ── Thread Bookmarks & Jump Bar (Track 2) + Workspace Budget Guardrail (Track 4) ── */
 const THREAD_BM_STORAGE_KEY = "lc4_thread_bookmarks_v1";
@@ -31000,6 +31217,8 @@ const palCmds = [
   { l: "Cycle Theme Accent Preset", k: "🎨", run: () => window.cycleAccentPreset && window.cycleAccentPreset() },
   { l: "Queue Follow-up Prompt (Batch Runner)", k: "Q", run: async () => { const txt = await window.lcPrompt({ title: "Queue Follow-up Prompt", message: "Add a prompt to this tab's sequential batch queue:", value: "", okLabel: "Queue" }); if (txt && txt.trim()) window.enqueuePromptText(txt); } },
   { l: "Save Current Setup as Workspace Profile", k: "P", run: () => { openWsModal(); } },
+  { l: "Open Thread Branch Tree Visualizer", k: "⎇", run: () => window.openBranchTreeModal && window.openBranchTreeModal() },
+  { l: "Review GitHub PR in Multi-File Diff Dock (/pr-review)", k: "PR", run: () => window.openPrReviewInDock && window.openPrReviewInDock(undefined) },
   { l: "Generate HARNESS.md (/init)", k: "H", run: () => handleSlashCommand("/init") },
   { l: "Local Models & GGUF Downloader", k: "M", run: () => switchView("models") },
   { l: "Open Settings (General, Browser, Appearance)", k: "⌘,", run: () => window.openAppSettings("general") },

@@ -3911,6 +3911,79 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Live Tool Latency, Error Rate & Cache Savings Analytics */
+      if (req.method === "GET" && url.pathname === "/api/analytics/tools") {
+        const [summary, traceMeta] = await Promise.all([
+          usageTracker.getSummary(),
+          Tracer.listTraces(workspaceDir).catch(() => []),
+        ]);
+        const recentTraces = traceMeta.slice(0, 40);
+        const spansByTrace = await Promise.all(
+          recentTraces.map((t) => Tracer.readTrace(workspaceDir, t.traceId).catch(() => [])),
+        );
+        const toolAgg = new Map<string, { calls: number; errors: number; totalMs: number; maxMs: number }>();
+        let totalCalls = 0;
+        let totalErrors = 0;
+        let totalLatencyMs = 0;
+
+        for (const spans of spansByTrace) {
+          for (const sp of spans) {
+            const isTool =
+              sp.name.startsWith("tool.") ||
+              sp.name.startsWith("tool:") ||
+              typeof sp.attributes?.["tool.name"] === "string";
+            if (!isTool) continue;
+            const tName = String(
+              sp.attributes?.["tool.name"] || sp.name.replace(/^tool[.:]/, "") || "tool",
+            );
+            const dur = Math.max(0, Number(sp.durationMs) || 0);
+            const isErr = sp.status === "error";
+            const rec = toolAgg.get(tName) ?? { calls: 0, errors: 0, totalMs: 0, maxMs: 0 };
+            rec.calls += 1;
+            if (isErr) rec.errors += 1;
+            rec.totalMs += dur;
+            if (dur > rec.maxMs) rec.maxMs = dur;
+            toolAgg.set(tName, rec);
+            totalCalls += 1;
+            if (isErr) totalErrors += 1;
+            totalLatencyMs += dur;
+          }
+        }
+
+        const tools = Array.from(toolAgg.entries())
+          .map(([name, st]) => ({
+            name,
+            calls: st.calls,
+            errors: st.errors,
+            errorRatePct: st.calls > 0 ? Number(((st.errors / st.calls) * 100).toFixed(1)) : 0,
+            avgMs: st.calls > 0 ? Math.round(st.totalMs / st.calls) : 0,
+            maxMs: Math.round(st.maxMs),
+          }))
+          .sort((a, b) => b.calls - a.calls || b.avgMs - a.avgMs);
+
+        const totalInputTokens = summary.byModel.reduce((s, m) => s + (m.inputTokens || 0), 0);
+        const cacheReadTokens = summary.byModel.reduce((s, m) => s + (m.cacheReadTokens || 0), 0);
+        const denom = totalInputTokens + cacheReadTokens;
+        const cacheHitPct = denom > 0 ? Number(((cacheReadTokens / denom) * 100).toFixed(1)) : 0;
+        // Estimate cache savings assuming ~90% discount vs $3/1M standard input rate
+        const estimatedCacheSavedUsd = Number(((cacheReadTokens / 1_000_000) * 2.7).toFixed(4));
+
+        sendJson(res, 200, {
+          ok: true,
+          totalCalls,
+          totalErrors,
+          errorRatePct: totalCalls > 0 ? Number(((totalErrors / totalCalls) * 100).toFixed(1)) : 0,
+          avgLatencyMs: totalCalls > 0 ? Math.round(totalLatencyMs / totalCalls) : 0,
+          cacheHitPct,
+          cacheReadTokens,
+          totalInputTokens,
+          estimatedCacheSavedUsd,
+          traceCount: recentTraces.length,
+          tools,
+        });
+        return;
+      }
+
       /* Full LSP Code Intelligence & One-Click Language Server Installer */
       if (req.method === "GET" && url.pathname === "/api/lsp/status") {
         sendJson(res, 200, { servers: await getLspStatus(workspaceDir) });
@@ -10200,11 +10273,37 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* ── Wave 2: Session Branch Graph ─────────────────────────────────── */
+      /* ── Wave 2: Session Branch Graph (Workspace Code + Global Chat unified) ── */
       if (req.method === "GET" && url.pathname === "/api/branches") {
-        const sessions = await sessionStore.list();
-        const tree = await branchGraph.buildTree(sessions);
-        sendJson(res, 200, tree);
+        const [codeSessions, chatSessions] = await Promise.all([
+          sessionStore.list().catch(() => [] as SessionSummary[]),
+          globalChatStore.list().catch(() => [] as SessionSummary[]),
+        ]);
+        const modeById = new Map<string, "chat" | "code">();
+        const combined: SessionSummary[] = [];
+        for (const s of codeSessions) {
+          modeById.set(s.sessionId, s.mode === "chat" ? "chat" : "code");
+          combined.push(s);
+        }
+        for (const s of chatSessions) {
+          if (!modeById.has(s.sessionId)) {
+            modeById.set(s.sessionId, "chat");
+            combined.push(s);
+          }
+        }
+        const tree = await branchGraph.buildTree(combined);
+        const nodes = tree.nodes.map((n) => ({
+          ...n,
+          mode: modeById.get(n.sessionId) ?? "code",
+        }));
+        const branchCount = nodes.filter((n) => Boolean(n.parentId)).length;
+        sendJson(res, 200, {
+          ok: true,
+          nodes,
+          roots: tree.roots,
+          totalSessions: nodes.length,
+          branchCount,
+        });
         return;
       }
 
@@ -11516,6 +11615,107 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           status: out.ok ? "ok" : "warn",
         });
         sendJson(res, 200, out);
+        return;
+      }
+
+      /* One-Click PR Review Mode: fetch GitHub PR (or local branch diff) into per-file diff dock items */
+      if (req.method === "POST" && url.pathname === "/api/git/pr-review") {
+        const body = await readJsonBody<{ target?: string }>(req);
+        const rawTarget = String(body.target ?? "").trim();
+        const isLocal = rawTarget.toLowerCase() === "local";
+        const isValidGhTarget =
+          !rawTarget ||
+          /^\d{1,8}$/.test(rawTarget) ||
+          /^https:\/\/github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+\/pull\/\d{1,8}(?:\/.*)?$/.test(rawTarget);
+        if (!isLocal && !isValidGhTarget) {
+          sendJson(res, 400, {
+            ok: false,
+            error: "target must be 'local', a PR number (e.g. 42), a GitHub PR URL, or empty for the current branch's PR.",
+          });
+          return;
+        }
+
+        const runBin = (bin: string, args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> =>
+          new Promise((resolve) => {
+            execFile(bin, args, { cwd: workspaceDir, timeout: 15_000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+              resolve({ ok: !err, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
+            });
+          });
+
+        const parseUnifiedDiffFiles = (rawDiff: string) => {
+          const chunks = rawDiff.split(/^diff --git /m).filter((c) => c.trim().length > 0);
+          const files: Array<{ path: string; additions: number; deletions: number; diff: string }> = [];
+          for (const chunk of chunks) {
+            const full = `diff --git ${chunk}`;
+            const headerMatch = chunk.match(/^a\/(.+?)\s+b\/(.+?)\r?\n/);
+            const plusMatch = chunk.match(/^\+\+\+\s+b\/(.+)$/m);
+            const filePath = (plusMatch?.[1] || headerMatch?.[2] || "unknown").trim();
+            let additions = 0;
+            let deletions = 0;
+            for (const ln of chunk.split("\n")) {
+              if (ln.startsWith("+") && !ln.startsWith("+++")) additions++;
+              else if (ln.startsWith("-") && !ln.startsWith("---")) deletions++;
+            }
+            files.push({ path: filePath, additions, deletions, diff: full.trimEnd() });
+          }
+          return files;
+        };
+
+        if (isLocal) {
+          const branchRes = await runBin("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
+          let diffRes = await runBin("git", ["diff", "HEAD"]);
+          if (!diffRes.stdout.trim()) {
+            diffRes = await runBin("git", ["diff"]);
+          }
+          if (!diffRes.stdout.trim()) {
+            diffRes = await runBin("git", ["show", "--format=", "HEAD"]);
+          }
+          const files = parseUnifiedDiffFiles(diffRes.stdout);
+          sendJson(res, 200, {
+            ok: true,
+            source: "local",
+            pr: {
+              number: 0,
+              title: `Local branch review (${branchRes.stdout.trim() || "HEAD"})`,
+              headRefName: branchRes.stdout.trim() || "HEAD",
+              baseRefName: "HEAD",
+              url: "",
+            },
+            files,
+            totalFiles: files.length,
+          });
+          return;
+        }
+
+        const viewArgs = ["pr", "view"];
+        const diffArgs = ["pr", "diff"];
+        if (rawTarget) {
+          viewArgs.push(rawTarget);
+          diffArgs.push(rawTarget);
+        }
+        viewArgs.push("--json", "number,title,url,baseRefName,headRefName,author,additions,deletions");
+        const [viewRes, diffRes] = await Promise.all([runBin("gh", viewArgs), runBin("gh", diffArgs)]);
+        if (!viewRes.ok && !diffRes.ok) {
+          sendJson(res, 404, {
+            ok: false,
+            error: (viewRes.stderr || diffRes.stderr || "Could not load PR via gh CLI (try '/pr-review local' for local git diff).").trim(),
+          });
+          return;
+        }
+        let prMeta: Record<string, unknown> = { title: rawTarget || "Current PR" };
+        try {
+          prMeta = JSON.parse(viewRes.stdout || "{}") as Record<string, unknown>;
+        } catch {
+          // keep fallback meta
+        }
+        const files = parseUnifiedDiffFiles(diffRes.stdout);
+        sendJson(res, 200, {
+          ok: true,
+          source: "github",
+          pr: prMeta,
+          files,
+          totalFiles: files.length,
+        });
         return;
       }
 

@@ -1353,6 +1353,59 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("GET /api/branches, POST /api/git/pr-review, and GET /api/analytics/tools enforce clean contracts", async () => {
+    const srv = await startTestServer({ files: { "index.ts": "export const n = 1;\n" } });
+    try {
+      // 1. Seed git repo + modified file and verify /api/git/pr-review local mode + validation
+      execFileSync("git", ["init", "-b", "main"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["config", "user.email", "test@lightcode4.local"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["config", "user.name", "LightCode Test"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["add", "index.ts"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-m", "init"], { cwd: srv.dir, stdio: "ignore" });
+      await writeFile(path.join(srv.dir, "index.ts"), "export const n = 2;\nexport const m = 3;\n", "utf8");
+
+      const badPr = await srv.call("POST", "/api/git/pr-review", { target: "bad; rm -rf /" });
+      expect(badPr.status).toBe(400);
+
+      const localPr = await srv.call("POST", "/api/git/pr-review", { target: "local" });
+      expect(localPr.status).toBe(200);
+      expect(localPr.json?.ok).toBe(true);
+      expect(localPr.json?.source).toBe("local");
+      const prFiles = (localPr.json?.files as Array<{ path: string; additions: number; deletions: number }>) || [];
+      expect(prFiles.length).toBe(1);
+      expect(prFiles[0]?.path).toBe("index.ts");
+      expect(prFiles[0]?.additions).toBe(2);
+      expect(prFiles[0]?.deletions).toBe(1);
+
+      // 2. Create a Chat session + handoff-to-code and verify GET /api/branches builds the parent->child tree
+      await srv.call("POST", "/api/sessions/tree_root_1/commit-compare", {
+        prompt: "Plan API",
+        answer: "Step 1...",
+        workspaceMode: "chat",
+      });
+      const handoff = await srv.call("POST", "/api/sessions/tree_root_1/handoff-to-code", {});
+      expect(handoff.status).toBe(200);
+      const childId = String(handoff.json?.sessionId || "");
+      const tree = await srv.call("GET", "/api/branches");
+      expect(tree.status).toBe(200);
+      expect(tree.json?.ok).toBe(true);
+      expect(Number(tree.json?.branchCount) >= 1).toBe(true);
+      const nodes = (tree.json?.nodes as Array<{ sessionId: string; parentId?: string; mode: string }>) || [];
+      expect(nodes.some((n) => n.sessionId === childId && n.parentId === "tree_root_1" && n.mode === "code")).toBe(true);
+
+      // 3. Verify GET /api/analytics/tools returns structured latency & cache savings
+      const ta = await srv.call("GET", "/api/analytics/tools");
+      expect(ta.status).toBe(200);
+      expect(ta.json?.ok).toBe(true);
+      expect(Array.isArray(ta.json?.tools)).toBe(true);
+      expect(typeof ta.json?.avgLatencyMs).toBe("number");
+      expect(typeof ta.json?.cacheHitPct).toBe("number");
+      expect(typeof ta.json?.estimatedCacheSavedUsd).toBe("number");
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];
