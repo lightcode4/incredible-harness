@@ -1211,6 +1211,51 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("POST /api/commands/expand and /api/commands/preview resolve {{branch}}, {{diff}}, {{args}}, {{selection}}, {{workspace}}, {{model}}", async () => {
+    const srv = await startTestServer({ files: { "app.ts": "export const v = 1;\n" } });
+    try {
+      execFileSync("git", ["init", "-b", "feat/vars"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["config", "user.email", "test@lightcode4.local"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["config", "user.name", "LightCode Test"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["add", "app.ts"], { cwd: srv.dir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-m", "init"], { cwd: srv.dir, stdio: "ignore" });
+      await writeFile(path.join(srv.dir, "app.ts"), "export const v = 2;\n", "utf8");
+
+      const empty = await srv.call("POST", "/api/commands/expand", { template: "   " });
+      expect(empty.status).toBe(400);
+
+      const exp = await srv.call("POST", "/api/commands/expand", {
+        template: "Branch={{branch}} Args={{args}} Sel={{selection}} Model={{model}} Ws={{workspace}}\n{{diff}}\n{{files}}",
+        args: "check null safety",
+        selection: "const v = 2;",
+        model: "qwen3.8-flash",
+      });
+      expect(exp.status).toBe(200);
+      expect(exp.json?.ok).toBe(true);
+      const text = String(exp.json?.expanded || "");
+      expect(text.includes("Branch=feat/vars")).toBe(true);
+      expect(text.includes("Args=check null safety")).toBe(true);
+      expect(text.includes("Sel=const v = 2;")).toBe(true);
+      expect(text.includes("Model=qwen3.8-flash")).toBe(true);
+      expect(text.includes("+export const v = 2;")).toBe(true);
+      expect(text.includes("app.ts")).toBe(true);
+      expect((exp.json?.usedTokens as string[]).includes("{{branch}}")).toBe(true);
+
+      // End-to-end custom slash command save + preview expansion
+      const save = await srv.call("POST", "/api/commands", {
+        name: "ship-check",
+        description: "Check branch diff",
+        content: "Inspect {{branch}} for {{args}}:\n{{diff}}",
+      });
+      expect(save.status).toBe(200);
+      const prev = await srv.call("POST", "/api/commands/preview", { prompt: "/ship-check edge cases" });
+      expect(prev.status).toBe(200);
+      expect(String(prev.json?.finalPrompt || "").includes("Inspect feat/vars for edge cases:")).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

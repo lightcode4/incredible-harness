@@ -240,6 +240,83 @@ export async function discoverSlashCommands(
   return Array.from(byName.values());
 }
 
+export interface TemplateVariableValues {
+  args?: string;
+  selection?: string;
+  model?: string;
+  date?: string;
+}
+
+export const SUPPORTED_TEMPLATE_VARIABLES = [
+  { token: "{{args}}", description: "Arguments passed after the /command" },
+  { token: "{{branch}}", description: "Current active Git branch name" },
+  { token: "{{diff}}", description: "Current uncommitted Git diff (up to 12 KB)" },
+  { token: "{{files}}", description: "Modified and untracked files (git status --short)" },
+  { token: "{{selection}}", description: "Currently selected text in editor or thread" },
+  { token: "{{workspace}}", description: "Workspace folder name" },
+  { token: "{{date}}", description: "Current ISO date (YYYY-MM-DD)" },
+  { token: "{{model}}", description: "Active model identifier" },
+] as const;
+
+function execGitText(workspaceDir: string, gitArgs: string[], maxChars = 12_000): Promise<string> {
+  return new Promise((resolve) => {
+    execFile("git", gitArgs, { cwd: workspaceDir, timeout: 4000, maxBuffer: 512 * 1024 }, (err, stdout) => {
+      if (err) return resolve("");
+      const out = String(stdout ?? "").trim();
+      resolve(out.length > maxChars ? `${out.slice(0, maxChars)}\n... (truncated)` : out);
+    });
+  });
+}
+
+/**
+ * Resolve built-in prompt template variables (`{{args}}`, `{{branch}}`, `{{diff}}`,
+ * `{{files}}`, `{{selection}}`, `{{workspace}}`, `{{date}}`, `{{model}}`, and `$ARGUMENTS`).
+ * Git commands are executed lazily only when the corresponding tokens appear in the template.
+ */
+export async function expandTemplateVariables(
+  template: string,
+  workspaceDir: string,
+  vars: TemplateVariableValues = {},
+): Promise<{ expanded: string; usedTokens: string[] }> {
+  let out = String(template ?? "");
+  const used = new Set<string>();
+  const argsVal = (vars.args ?? "").trim();
+  const selVal = (vars.selection ?? "").trim();
+  const modelVal = (vars.model ?? "").trim();
+  const dateVal = (vars.date ?? new Date().toISOString().slice(0, 10)).trim();
+  const wsName = path.basename(path.resolve(workspaceDir)) || workspaceDir;
+
+  const hasToken = (re: RegExp) => re.test(out);
+  const needBranch = hasToken(/\{\{\s*branch\s*\}\}/i);
+  const needDiff = hasToken(/\{\{\s*diff\s*\}\}/i);
+  const needFiles = hasToken(/\{\{\s*files\s*\}\}/i);
+
+  const [branchOut, diffOut, filesOut] = await Promise.all([
+    needBranch ? execGitText(workspaceDir, ["rev-parse", "--abbrev-ref", "HEAD"], 200) : Promise.resolve(""),
+    needDiff ? execGitText(workspaceDir, ["diff"], 12_000) : Promise.resolve(""),
+    needFiles ? execGitText(workspaceDir, ["status", "--short"], 4_000) : Promise.resolve(""),
+  ]);
+
+  const replaceToken = (re: RegExp, key: string, val: string) => {
+    if (re.test(out)) {
+      used.add(key);
+      out = out.replace(re, () => val);
+    }
+  };
+
+  replaceToken(/\$ARGUMENTS/g, "$ARGUMENTS", argsVal || "(none specified)");
+  replaceToken(/\{\{\s*(?:args|input)\s*\}\}/gi, "{{args}}", argsVal || "(none specified)");
+  replaceToken(/\{\{\s*branch\s*\}\}/gi, "{{branch}}", branchOut || "(not a git repo)");
+  replaceToken(/\{\{\s*diff\s*\}\}/gi, "{{diff}}", diffOut || "(working tree clean)");
+  replaceToken(/\{\{\s*files\s*\}\}/gi, "{{files}}", filesOut || "(no changed files)");
+  replaceToken(/\{\{\s*selection\s*\}\}/gi, "{{selection}}", selVal || "(no selection)");
+  replaceToken(/\{\{\s*workspace\s*\}\}/gi, "{{workspace}}", wsName);
+  replaceToken(/\{\{\s*date\s*\}\}/gi, "{{date}}", dateVal);
+  replaceToken(/\{\{\s*model\s*\}\}/gi, "{{model}}", modelVal || "(active model)");
+
+  return { expanded: out, usedTokens: Array.from(used) };
+}
+
 /**
  * Expand a `/command [args]` prompt if a matching markdown template, built-in command, or MCP `/server:skill` exists.
  */
@@ -247,6 +324,7 @@ export async function expandSlashCommand(
   rawPrompt: string,
   workspaceDir: string,
   extraCommands: SlashCommandDef[] = [],
+  vars: TemplateVariableValues = {},
 ): Promise<{
   matched: boolean;
   command?: SlashCommandDef;
@@ -268,13 +346,15 @@ export async function expandSlashCommand(
     return { matched: false, args, expandedPrompt: rawPrompt };
   }
 
-  let expanded: string;
-  if (found.template.includes("$ARGUMENTS")) {
-    expanded = found.template.replace(/\$ARGUMENTS/g, args || "(none specified)");
-  } else if (args) {
-    expanded = `${found.template}\n\nUser input: ${args}`;
-  } else {
-    expanded = found.template;
+  const hasArgPlaceholder =
+    found.template.includes("$ARGUMENTS") || /\{\{\s*(?:args|input)\s*\}\}/i.test(found.template);
+  const varResult = await expandTemplateVariables(found.template, workspaceDir, {
+    ...vars,
+    args,
+  });
+  let expanded = varResult.expanded;
+  if (!hasArgPlaceholder && args) {
+    expanded = `${expanded}\n\nUser input: ${args}`;
   }
 
   return {

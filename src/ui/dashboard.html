@@ -7767,6 +7767,61 @@
 .doc-pill.ok { color: #34d399; border-color: rgba(52, 211, 153, 0.3); }
 .doc-pill.warn { color: #f59e0b; border-color: rgba(245, 158, 11, 0.35); }
 .doc-pill.error { color: #f87171; border-color: rgba(248, 113, 113, 0.35); }
+/* Inline Diff Review Comments & Template Variable Chips & Quickstart Checklist */
+.diff-cmt-line { position: relative; padding-left: 24px !important; cursor: pointer; }
+.diff-cmt-line:hover { filter: brightness(1.1); }
+.diff-cmt-add-btn {
+  position: absolute; left: 3px; top: 1px; width: 16px; height: 16px;
+  border-radius: 4px; border: 1px solid var(--border-strong);
+  background: var(--accent); color: #120e0a; font-weight: 700; font-size: 11px;
+  line-height: 14px; text-align: center; cursor: pointer; opacity: 0;
+  transition: opacity 0.12s; padding: 0;
+}
+.diff-cmt-line:hover .diff-cmt-add-btn, .diff-cmt-add-btn:focus { opacity: 1; }
+.diff-cmt-box {
+  margin: 4px 8px 6px 24px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--surface);
+  display: flex; flex-direction: column; gap: 6px; font-family: var(--sans);
+}
+.diff-cmt-card {
+  margin: 3px 8px 5px 24px; padding: 6px 10px; border-radius: 7px;
+  border-left: 2.5px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+  font-family: var(--sans); font-size: 12px; color: var(--text);
+}
+.diff-cmt-card .meta { font-family: var(--mono); font-size: 10.5px; color: var(--accent); }
+.sc-var-bar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.sc-var-chip {
+  border: 1px solid var(--border); background: var(--tray); color: var(--text-2);
+  font-family: var(--mono); font-size: 11px; padding: 2px 7px; border-radius: 6px;
+  cursor: pointer; transition: border-color 0.12s, color 0.12s;
+}
+.sc-var-chip:hover { border-color: var(--accent); color: var(--text); }
+.sc-preview-box {
+  display: none; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg); padding: 9px 11px; font-family: var(--mono);
+  font-size: 11.5px; color: var(--text-2); max-height: 150px; overflow: auto; white-space: pre-wrap;
+}
+.sc-preview-box.open { display: block; }
+.qs-step {
+  border: 1px solid var(--border); border-radius: 10px; background: var(--tray);
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+}
+.qs-step.is-done { border-color: rgba(52, 211, 153, 0.32); }
+.qs-step-hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.qs-badge {
+  width: 22px; height: 22px; border-radius: 999px; display: inline-flex;
+  align-items: center; justify-content: center; font-size: 11px; font-weight: 700;
+  border: 1px solid var(--border-strong); color: var(--text-2); flex: none;
+}
+.qs-step.is-done .qs-badge { background: #34d399; border-color: #34d399; color: #0b120e; }
+.qs-starters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.qs-starter {
+  text-align: left; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); padding: 8px 10px; cursor: pointer;
+  color: var(--text); transition: border-color 0.12s, background 0.12s;
+}
+.qs-starter:hover { border-color: var(--accent); background: var(--hover); }
 .st-about-link {
   color: var(--accent);
   font-size: 13px;
@@ -9042,6 +9097,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                     </span>
                   </div>
                   <div class="edit-review-actions">
+                    <button type="button" class="btn primary" id="editReviewSendCommentsBtn" style="display:none;height:24px;padding:0 9px;font-size:11px" onclick="sendEditReviewCommentsToPrompt()">Send Comments &rarr;</button>
                     <button type="button" class="btn" id="editReviewToggleBtn" style="height:24px;padding:0 9px;font-size:11px" onclick="toggleEditReviewDrawer()">Review Changes &#9662;</button>
                     <button type="button" class="btn" id="editReviewKeepAllBtn" style="height:24px;padding:0 9px;font-size:11px;color:var(--green)" onclick="runBatchEditReview('accept_all')">Keep All</button>
                     <button type="button" class="btn danger" id="editReviewRevertAllBtn" style="height:24px;padding:0 9px;font-size:11px" onclick="runBatchEditReview('revert_all')">Revert All</button>
@@ -12576,6 +12632,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                     <span class="doc-pill" id="stDoctorSummary">Ready</span>
                   </div>
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <button type="button" class="st-about-btn" id="stOpenQuickstartBtn" onclick="window.openQuickstartChecklist && window.openQuickstartChecklist()">Quickstart Checklist</button>
                     <button type="button" class="st-about-btn" id="stDoctorRunBtn">Run Doctor</button>
                     <button type="button" class="st-about-btn" id="stDoctorCopyBtn">Copy Diagnostics</button>
                   </div>
@@ -13672,10 +13729,107 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <input class="inp mono" id="scNameIn" placeholder="command name (e.g. review-pr)" style="width:190px" />
           <input class="inp" id="scDescIn" placeholder="Short description for / menu" style="flex:1" />
         </div>
-        <textarea class="inp mono" id="scBodyIn" rows="4" placeholder="Prompt template… Use $ARGUMENTS where the user's text after /command should appear." style="width:100%;resize:vertical;font-size:12px"></textarea>
+        <div class="sc-var-bar" id="scVarBar">
+          <span style="font-size:10.5px;color:var(--text-3)">Variables:</span>
+          <button type="button" class="sc-var-chip" onclick="insertSlashVarToken('{{args}}')" title="Text typed after /command">{{args}}</button>
+          <button type="button" class="sc-var-chip" onclick="insertSlashVarToken('{{branch}}')" title="Active Git branch">{{branch}}</button>
+          <button type="button" class="sc-var-chip" onclick="insertSlashVarToken('{{diff}}')" title="Current uncommitted Git diff">{{diff}}</button>
+          <button type="button" class="sc-var-chip" onclick="insertSlashVarToken('{{files}}')" title="Modified/untracked files">{{files}}</button>
+          <button type="button" class="sc-var-chip" onclick="insertSlashVarToken('{{selection}}')" title="Selected text">{{selection}}</button>
+          <button type="button" class="sc-var-chip" onclick="insertSlashVarToken('{{workspace}}')" title="Workspace folder name">{{workspace}}</button>
+          <button type="button" class="sc-var-chip" onclick="insertSlashVarToken('{{date}}')" title="Current YYYY-MM-DD date">{{date}}</button>
+          <button type="button" class="sc-var-chip" onclick="insertSlashVarToken('{{model}}')" title="Active model ID">{{model}}</button>
+        </div>
+        <textarea class="inp mono" id="scBodyIn" rows="4" placeholder="Prompt template… Click a variable chip above or type {{branch}}, {{diff}}, {{args}}, {{selection}}." style="width:100%;resize:vertical;font-size:12px"></textarea>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <input class="inp mono" id="scPreviewArgsIn" placeholder="Optional sample {{args}} for live preview…" style="flex:1;min-width:180px;font-size:11.5px;padding:5px 8px" />
+          <button type="button" class="btn" id="scPreviewBtn" onclick="previewCustomSlashCmd()" style="font-size:11.5px">Preview Expanded</button>
+        </div>
+        <pre class="sc-preview-box" id="scPreviewBox"></pre>
         <div style="display:flex;justify-content:flex-end;gap:8px">
           <button type="button" class="btn" onclick="closeSlashCmdManager()">Close</button>
           <button type="button" class="btn primary" id="scSaveBtn" onclick="saveCustomSlashCmd()">Save Slash Command</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive 3-Step Quickstart & Readiness Checklist Modal -->
+  <div class="modal-bg" id="quickstartBg" role="dialog" aria-modal="true" aria-label="Quickstart Checklist">
+    <div class="modal" style="width:640px;max-width:94vw;padding:18px 20px;display:flex;flex-direction:column;gap:12px;max-height:84vh;overflow:auto">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+        <div>
+          <strong style="font-size:15px">LightCode⁴ Quickstart &amp; Readiness</strong>
+          <div style="font-size:11.5px;color:var(--text-3)">3-step live readiness check — pick your engine, verify your workspace, and launch.</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="doc-pill" id="qsProgressPill">Checking…</span>
+          <button type="button" class="ic-btn" onclick="closeQuickstartChecklist()">&times;</button>
+        </div>
+      </div>
+      <div class="qs-step" id="qsStepEngine">
+        <div class="qs-step-hd">
+          <div style="display:flex;align-items:center;gap:9px">
+            <span class="qs-badge" id="qsBadgeEngine">1</span>
+            <div>
+              <div style="font-size:13px;font-weight:600">Pick Cloud API or Local MoE Engine</div>
+              <div id="qsEngineDetail" style="font-size:11.5px;color:var(--text-2);font-family:var(--mono)">Checking providers &amp; pre-bundled Strata…</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button type="button" class="btn" style="height:26px;padding:0 9px;font-size:11px" onclick="closeQuickstartChecklist();switchView('models');window.usePreBundledStrata && window.usePreBundledStrata()">Use Strata</button>
+            <button type="button" class="btn" style="height:26px;padding:0 9px;font-size:11px" onclick="closeQuickstartChecklist();switchView('models')">Models</button>
+          </div>
+        </div>
+      </div>
+      <div class="qs-step" id="qsStepDoctor">
+        <div class="qs-step-hd">
+          <div style="display:flex;align-items:center;gap:9px">
+            <span class="qs-badge" id="qsBadgeDoctor">2</span>
+            <div>
+              <div style="font-size:13px;font-weight:600">Workspace &amp; System Doctor</div>
+              <div id="qsDoctorDetail" style="font-size:11.5px;color:var(--text-2);font-family:var(--mono)">Scanning host runtimes…</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button type="button" class="btn" style="height:26px;padding:0 9px;font-size:11px" onclick="closeQuickstartChecklist();openWsModal()">Switch Folder</button>
+            <button type="button" class="btn" style="height:26px;padding:0 9px;font-size:11px" onclick="closeQuickstartChecklist();window.openAppSettings && window.openAppSettings('about')">System Doctor</button>
+          </div>
+        </div>
+      </div>
+      <div class="qs-step" id="qsStepLaunch">
+        <div class="qs-step-hd">
+          <div style="display:flex;align-items:center;gap:9px">
+            <span class="qs-badge" id="qsBadgeLaunch">3</span>
+            <div>
+              <div style="font-size:13px;font-weight:600">Launch Your First Workflow</div>
+              <div style="font-size:11.5px;color:var(--text-2)">Click a starter below to jump straight into Code, Chat, or 2× Model Arena.</div>
+            </div>
+          </div>
+        </div>
+        <div class="qs-starters">
+          <button type="button" class="qs-starter" onclick="launchQuickstartStarter('code')">
+            <div style="font-size:12px;font-weight:600">Code Mode</div>
+            <div style="font-size:11px;color:var(--text-3);margin-top:2px">Map this repo's architecture &amp; entry points</div>
+          </button>
+          <button type="button" class="qs-starter" onclick="launchQuickstartStarter('chat')">
+            <div style="font-size:12px;font-weight:600">Chat Mode</div>
+            <div style="font-size:11px;color:var(--text-3);margin-top:2px">Clean global chat with 1-click Code handoff</div>
+          </button>
+          <button type="button" class="qs-starter" onclick="launchQuickstartStarter('arena')">
+            <div style="font-size:12px;font-weight:600">2× Model Arena</div>
+            <div style="font-size:11px;color:var(--text-3);margin-top:2px">Compare two models side-by-side (⌘⇧2)</div>
+          </button>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:4px;border-top:1px solid var(--border)">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-3);cursor:pointer">
+          <input type="checkbox" id="qsHideAutoChk" onchange="localStorage.setItem('lc4_quickstart_dismissed', this.checked ? '1' : '0')" />
+          Don't auto-show on launch
+        </label>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn" onclick="openQuickstartChecklist()">Re-check</button>
+          <button type="button" class="btn primary" onclick="closeQuickstartChecklist()">Done</button>
         </div>
       </div>
     </div>
@@ -14197,10 +14351,216 @@ window.openActiveReviewFileInEditor = async () => {
     bodyEl.innerHTML = cur
       ? (editReviewDiffMode === "split" ? renderSplitDiffHtml(cur.diff, cur.path) : renderInteractiveDiffHtml(cur.diff, cur.path))
       : "";
+    if (cur && typeof attachDiffLineCommentHandlers === "function") {
+      attachDiffLineCommentHandlers(bodyEl, cur.path);
+    }
   }
+  syncEditReviewCommentsBtn();
   document.getElementById("editReviewModeUnified")?.classList.toggle("active", editReviewDiffMode === "unified");
   document.getElementById("editReviewModeSplit")?.classList.toggle("active", editReviewDiffMode === "split");
 }
+
+/* ── Inline Diff Commenting & Review Notes inside Multi-File Diff Dock ── */
+const editReviewComments = [];
+let _diffCmtSeq = 0;
+
+function syncEditReviewCommentsBtn() {
+  const btn = document.getElementById("editReviewSendCommentsBtn");
+  if (!btn) return;
+  const n = editReviewComments.length;
+  btn.style.display = n > 0 ? "inline-flex" : "none";
+  if (n > 0) btn.innerHTML = "Send " + n + " Comment" + (n === 1 ? "" : "s") + " &rarr;";
+}
+
+function attachDiffLineCommentHandlers(bodyEl, filePath) {
+  if (!bodyEl || !filePath) return;
+  const cards = bodyEl.querySelectorAll(".lc-hunk-card");
+  cards.forEach((card) => {
+    const headText = card.querySelector(".lc-hunk-head > span")?.textContent || "";
+    const m = headText.match(/^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/);
+    let oldLn = m ? Number(m[1]) : 1;
+    let newLn = m ? Number(m[2]) : 1;
+
+    // Unified lines
+    const unifiedLines = card.querySelectorAll(".lc-hunk-body > div");
+    if (unifiedLines.length) {
+      unifiedLines.forEach((lineEl) => {
+        const txt = lineEl.textContent || "";
+        let lineNum = newLn;
+        let side = "new";
+        if (lineEl.classList.contains("diff-del") || txt.startsWith("-")) {
+          lineNum = oldLn++;
+          side = "old";
+        } else if (lineEl.classList.contains("diff-add") || txt.startsWith("+")) {
+          lineNum = newLn++;
+          side = "new";
+        } else {
+          lineNum = newLn;
+          oldLn++;
+          newLn++;
+          side = "ctx";
+        }
+        enhanceDiffLineForComment(lineEl, filePath, lineNum, side, txt.trim().slice(0, 140));
+      });
+    }
+
+    // Split table rows
+    const splitRows = card.querySelectorAll(".lc-split-diff-tbl tbody tr");
+    if (splitRows.length) {
+      splitRows.forEach((tr) => {
+        const tds = tr.querySelectorAll("td");
+        const lTd = tds[0];
+        const rTd = tds[1];
+        const lHas = lTd && !lTd.classList.contains("sp-empty");
+        const rHas = rTd && !rTd.classList.contains("sp-empty");
+        const lNum = lHas ? oldLn++ : oldLn;
+        const rNum = rHas ? newLn++ : newLn;
+        const lineNum = rHas ? rNum : lNum;
+        const side = rHas ? "new" : "old";
+        const snippet = (rHas ? rTd.textContent : lTd?.textContent || "").trim().slice(0, 140);
+        if (rTd && rHas) enhanceDiffLineForComment(rTd, filePath, lineNum, side, snippet, tr);
+        else if (lTd && lHas) enhanceDiffLineForComment(lTd, filePath, lineNum, side, snippet, tr);
+      });
+    }
+  });
+  syncEditReviewCommentsBtn();
+}
+
+function enhanceDiffLineForComment(targetEl, filePath, lineNum, side, codeSnippet, insertAfterEl) {
+  targetEl.classList.add("diff-cmt-line");
+  targetEl.dataset.cmtLine = String(lineNum);
+  targetEl.dataset.cmtSide = side;
+  const anchorEl = insertAfterEl || targetEl;
+  const addBtn = document.createElement("button");
+  addBtn.type = "button";
+  addBtn.className = "diff-cmt-add-btn";
+  addBtn.title = "Add review comment on L" + lineNum;
+  addBtn.textContent = "+";
+  addBtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    openInlineDiffCommentBox(anchorEl, filePath, lineNum, side, codeSnippet);
+  });
+  targetEl.prepend(addBtn);
+
+  // Render any already-saved comments on this exact file + line
+  const matching = editReviewComments.filter(c => c.path === filePath && c.lineNum === lineNum && c.side === side);
+  matching.forEach((c) => insertSavedCommentNode(anchorEl, c));
+}
+
+function insertSavedCommentNode(anchorEl, commentObj) {
+  const isTr = anchorEl.tagName === "TR";
+  const card = document.createElement("div");
+  card.className = "diff-cmt-card";
+  card.dataset.cmtId = String(commentObj.id);
+  card.innerHTML =
+    '<div style="min-width:0">' +
+      '<div class="meta">' + esc(commentObj.path) + ':L' + commentObj.lineNum + '</div>' +
+      '<div style="margin-top:2px;white-space:pre-wrap">' + esc(commentObj.note) + '</div>' +
+    '</div>' +
+    '<button type="button" class="ic-btn" style="font-size:13px;padding:0 4px" title="Remove comment">&times;</button>';
+  card.querySelector("button").onclick = () => {
+    const idx = editReviewComments.findIndex(x => x.id === commentObj.id);
+    if (idx >= 0) editReviewComments.splice(idx, 1);
+    (isTr ? wrapperTr : card).remove();
+    syncEditReviewCommentsBtn();
+  };
+  let wrapperTr = null;
+  if (isTr) {
+    wrapperTr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 2;
+    td.style.padding = "2px 4px";
+    td.appendChild(card);
+    wrapperTr.appendChild(td);
+    anchorEl.after(wrapperTr);
+  } else {
+    anchorEl.after(card);
+  }
+}
+
+function openInlineDiffCommentBox(anchorEl, filePath, lineNum, side, codeSnippet) {
+  const isTr = anchorEl.tagName === "TR";
+  const next = anchorEl.nextElementSibling;
+  if (next && (next.classList.contains("diff-cmt-box") || next.classList.contains("diff-cmt-box-tr"))) {
+    next.querySelector("textarea,input")?.focus();
+    return;
+  }
+  const box = document.createElement("div");
+  box.className = "diff-cmt-box";
+  box.innerHTML =
+    '<div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-3)">' +
+      '<span class="mono">Review note on ' + esc(filePath) + ':L' + lineNum + '</span>' +
+      '<span>Enter to save · Esc to cancel</span>' +
+    '</div>' +
+    '<input type="text" class="inp" placeholder="e.g. Handle null input here or extract helper…" style="width:100%;font-size:12px;padding:6px 8px" />' +
+    '<div style="display:flex;justify-content:flex-end;gap:6px">' +
+      '<button type="button" class="btn" style="height:24px;padding:0 8px;font-size:11px" data-act="cancel">Cancel</button>' +
+      '<button type="button" class="btn primary" style="height:24px;padding:0 9px;font-size:11px" data-act="save">Add Comment</button>' +
+    '</div>';
+
+  let hostNode = box;
+  if (isTr) {
+    const tr = document.createElement("tr");
+    tr.className = "diff-cmt-box-tr";
+    const td = document.createElement("td");
+    td.colSpan = 2;
+    td.appendChild(box);
+    tr.appendChild(td);
+    hostNode = tr;
+  }
+  anchorEl.after(hostNode);
+  const inp = box.querySelector("input");
+  const commit = () => {
+    const note = inp.value.trim();
+    if (!note) { hostNode.remove(); return; }
+    const obj = { id: ++_diffCmtSeq, path: filePath, lineNum, side, codeSnippet, note };
+    editReviewComments.push(obj);
+    hostNode.remove();
+    insertSavedCommentNode(anchorEl, obj);
+    syncEditReviewCommentsBtn();
+  };
+  box.querySelector('[data-act="cancel"]').onclick = () => hostNode.remove();
+  box.querySelector('[data-act="save"]').onclick = commit;
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); commit(); }
+    else if (e.key === "Escape") { e.preventDefault(); hostNode.remove(); }
+  });
+  inp.focus();
+}
+
+window.addEditReviewComment = (path, lineNum, note, codeSnippet, side) => {
+  if (!path || !note) return null;
+  const obj = { id: ++_diffCmtSeq, path: String(path), lineNum: Number(lineNum) || 1, side: side || "new", codeSnippet: String(codeSnippet || ""), note: String(note) };
+  editReviewComments.push(obj);
+  syncEditReviewCommentsBtn();
+  return obj;
+};
+
+window.sendEditReviewCommentsToPrompt = () => {
+  if (!editReviewComments.length) return false;
+  const lines = [
+    "Please address these inline diff review comments:",
+    "",
+    ...editReviewComments.map(c =>
+      "- `" + c.path + "` (L" + c.lineNum + ")" +
+      (c.codeSnippet ? (" [`" + c.codeSnippet.replace(/`/g, "'") + "`]") : "") +
+      ": " + c.note
+    ),
+  ];
+  const promptText = lines.join("\n");
+  const inp = document.getElementById("promptInput");
+  if (inp) {
+    inp.value = inp.value.trim() ? (inp.value.trim() + "\n\n" + promptText) : promptText;
+    inp.focus();
+    if (typeof syncComposerActionBtn === "function") syncComposerActionBtn();
+  }
+  const count = editReviewComments.length;
+  editReviewComments.length = 0;
+  syncEditReviewCommentsBtn();
+  if (typeof toggleEditReviewDrawer === "function") toggleEditReviewDrawer(false);
+  if (typeof showToast === "function") showToast("Added " + count + " review comment" + (count === 1 ? "" : "s") + " to composer", "ok");
+  return true;
+};
 
 window.toggleEditReviewDrawer = (forceOpen) => {
   const drawer = document.getElementById("editReviewDrawer");
@@ -20073,6 +20433,7 @@ const BUILTIN_SLASH_CMDS = [
   { cmd: "/cost", desc: "Open Cost, Cache & Token Meter" },
   { cmd: "/model ", desc: "Set active model ID (e.g. /model claude-sonnet-4-20250514)" },
   { cmd: "/commands", desc: "Create, edit, or delete custom /slash command templates" },
+  { cmd: "/quickstart", desc: "Open 3-step Quickstart & Readiness Checklist" },
   { cmd: "/export", desc: "Export this chat thread as Markdown (.md)" },
   { cmd: "/export-html", desc: "Export this thread as a self-contained interactive HTML report" },
   { cmd: "/clear", desc: "Clear messages in the current thread tab" },
@@ -20179,6 +20540,10 @@ async function handleSlashCommand(raw) {
 
   if (cmd === "/commands") {
     if (typeof window.openSlashCmdManager === "function") window.openSlashCmdManager();
+    return true;
+  }
+  if (cmd === "/quickstart") {
+    if (typeof window.openQuickstartChecklist === "function") window.openQuickstartChecklist();
     return true;
   }
   if (cmd === "/clear") {
@@ -22260,6 +22625,125 @@ window.useCustomSlashCmd = (name) => {
   window.closeSlashCmdManager();
   const inp = document.getElementById("promptInput");
   if (inp) { inp.value = "/" + name + " "; inp.focus(); syncComposerActionBtn(); }
+};
+window.insertSlashVarToken = (token) => {
+  const ta = document.getElementById("scBodyIn");
+  if (!ta) return;
+  const start = ta.selectionStart ?? ta.value.length;
+  const end = ta.selectionEnd ?? ta.value.length;
+  ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
+  ta.focus();
+  const pos = start + token.length;
+  ta.setSelectionRange(pos, pos);
+};
+window.previewCustomSlashCmd = async () => {
+  const tpl = document.getElementById("scBodyIn")?.value || "";
+  const args = document.getElementById("scPreviewArgsIn")?.value || "";
+  const box = document.getElementById("scPreviewBox");
+  const btn = document.getElementById("scPreviewBtn");
+  if (!box) return;
+  if (!tpl.trim()) {
+    box.textContent = "Enter a prompt template above first.";
+    box.classList.add("open");
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = "Expanding…"; }
+  try {
+    const sel = String(window.getSelection?.()?.toString?.() || "").trim();
+    const activeModel = document.getElementById("modelBadge")?.textContent?.trim() || state.activeModel || "";
+    const r = await fetch("/api/commands/expand", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ template: tpl, args, selection: sel, model: activeModel }),
+    }).then(x => x.json());
+    if (!r || !r.ok) throw new Error(r?.error || "Expansion failed");
+    const header = r.usedTokens?.length ? ("// Resolved tokens: " + r.usedTokens.join(", ") + "\n\n") : "";
+    box.textContent = header + r.expanded;
+    box.classList.add("open");
+  } catch (err) {
+    box.textContent = "Preview failed: " + (err?.message || err);
+    box.classList.add("open");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Preview Expanded"; }
+  }
+};
+
+/* ── Interactive 3-Step Quickstart & Readiness Checklist ── */
+window.closeQuickstartChecklist = () => {
+  document.getElementById("quickstartBg")?.classList.remove("open");
+};
+window.openQuickstartChecklist = async () => {
+  const bg = document.getElementById("quickstartBg");
+  if (!bg) return;
+  bg.classList.add("open");
+  const chk = document.getElementById("qsHideAutoChk");
+  if (chk) chk.checked = localStorage.getItem("lc4_quickstart_dismissed") === "1";
+  const pill = document.getElementById("qsProgressPill");
+  const engEl = document.getElementById("qsStepEngine");
+  const docEl = document.getElementById("qsStepDoctor");
+  const engDet = document.getElementById("qsEngineDetail");
+  const docDet = document.getElementById("qsDoctorDetail");
+  const bEng = document.getElementById("qsBadgeEngine");
+  const bDoc = document.getElementById("qsBadgeDoctor");
+  if (pill) { pill.textContent = "Checking…"; pill.className = "doc-pill"; }
+  try {
+    const [status, doctor] = await Promise.all([
+      fetch("/api/status", { cache: "no-store" }).then(x => x.json()).catch(() => null),
+      fetch("/api/doctor", { cache: "no-store" }).then(x => x.json()).catch(() => null),
+    ]);
+    const checks = Array.isArray(doctor?.checks) ? doctor.checks : [];
+    const strataChk = checks.find(c => c.id === "strata");
+    const llamaChk = checks.find(c => c.id === "llamacpp");
+    const hasEngine = Boolean(strataChk?.status === "ok" || llamaChk?.status === "ok" || status?.activeModel);
+    if (engEl) engEl.classList.toggle("is-done", hasEngine);
+    if (bEng) bEng.textContent = hasEngine ? "✓" : "1";
+    if (engDet) {
+      engDet.textContent = hasEngine
+        ? ("Active: " + (status?.activeModel || "Local engine") + (strataChk?.status === "ok" ? " · Strata pre-bundled ✓" : ""))
+        : "No cloud API key or local runtime detected yet.";
+    }
+    const sum = doctor?.summary || { ok: 0, warn: 0, error: 0, total: 0 };
+    const docHealthy = Boolean(doctor?.ok && sum.error === 0);
+    if (docEl) docEl.classList.toggle("is-done", docHealthy);
+    if (bDoc) bDoc.textContent = docHealthy ? "✓" : "2";
+    if (docDet) {
+      docDet.textContent = doctor?.workspaceDir
+        ? (doctor.workspaceDir + " · " + sum.ok + "/" + sum.total + " doctor checks healthy")
+        : "Could not read workspace status.";
+    }
+    const readyCount = (hasEngine ? 1 : 0) + (docHealthy ? 1 : 0);
+    if (pill) {
+      pill.textContent = readyCount + "/2 environment checks ready";
+      pill.className = "doc-pill " + (readyCount === 2 ? "ok" : "warn");
+    }
+  } catch {
+    if (pill) { pill.textContent = "Unable to check"; pill.className = "doc-pill warn"; }
+  }
+};
+window.launchQuickstartStarter = (kind) => {
+  window.closeQuickstartChecklist();
+  if (kind === "arena") {
+    window.openArenaCompare && window.openArenaCompare();
+    return;
+  }
+  switchView("chat");
+  if (kind === "chat") {
+    applyWorkspaceMode("chat");
+    const inp = document.getElementById("promptInput");
+    if (inp) {
+      inp.value = "Help me brainstorm and compare 3 clean approaches for ";
+      inp.focus();
+      if (typeof syncComposerActionBtn === "function") syncComposerActionBtn();
+    }
+  } else {
+    applyWorkspaceMode("code");
+    const inp = document.getElementById("promptInput");
+    if (inp) {
+      inp.value = "Map this workspace's architecture, main entry points, and test commands.";
+      inp.focus();
+      if (typeof syncComposerActionBtn === "function") syncComposerActionBtn();
+    }
+  }
 };
 window.saveCustomSlashCmd = async () => {
   const name = document.getElementById("scNameIn")?.value?.trim() || "";
@@ -30023,6 +30507,7 @@ const palCmds = [
   { l: "Export Active Chat as Markdown", k: "E", run: exportCurrentChatMd },
   { l: "Export Active Thread as Interactive HTML", k: "HTML", run: () => exportCurrentChatHtml() },
   { l: "Run System Doctor & Copy Diagnostics", k: "🩺", run: async () => { window.openAppSettings && window.openAppSettings("about"); if (window.runSystemDoctor) { await window.runSystemDoctor(); window.copySystemDiagnostics && window.copySystemDiagnostics(); } } },
+  { l: "Open Quickstart Checklist & Readiness Tour", k: "✓", run: () => window.openQuickstartChecklist && window.openQuickstartChecklist() },
   { l: "Generate HARNESS.md (/init)", k: "H", run: () => handleSlashCommand("/init") },
   { l: "Local Models & GGUF Downloader", k: "M", run: () => switchView("models") },
   { l: "Open Settings (General, Browser, Appearance)", k: "⌘,", run: () => window.openAppSettings("general") },

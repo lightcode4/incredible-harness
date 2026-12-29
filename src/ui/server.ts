@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
 import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
+import { SUPPORTED_TEMPLATE_VARIABLES, expandTemplateVariables } from "../agent/command-context.ts";
 import { ensureCloudflaredBinary, findCloudflaredBinary } from "../agent/cloudflared-runtime.ts";
 import { gitDiscardFile, gitStageFile, gitTeamSync, gitUnstageFile } from "../agent/git.ts";
 import { RuntimeTelemetryTracker, collectHardwareSnapshot, evaluateModelFit } from "../agent/runtime-telemetry.ts";
@@ -4288,6 +4289,32 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const body = await readJsonBody<{ prompt?: string }>(req);
         const pre = await preprocessPromptWithCommandsAndMentions(body.prompt ?? "", workspaceDir);
         sendJson(res, 200, pre);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/commands/expand") {
+        const body = await readJsonBody<{
+          template?: string;
+          args?: string;
+          selection?: string;
+          model?: string;
+        }>(req);
+        const rawTpl = String(body.template ?? "");
+        if (!rawTpl.trim()) {
+          sendJson(res, 400, { ok: false, error: "template is required" });
+          return;
+        }
+        const out = await expandTemplateVariables(rawTpl, workspaceDir, {
+          args: body.args,
+          selection: body.selection,
+          model: body.model,
+        });
+        sendJson(res, 200, {
+          ok: true,
+          expanded: out.expanded,
+          usedTokens: out.usedTokens,
+          variables: SUPPORTED_TEMPLATE_VARIABLES,
+        });
         return;
       }
 
