@@ -1161,6 +1161,56 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("GET /api/sessions/:id/export-html renders self-contained HTML and escapes XSS", async () => {
+    const srv = await startTestServer();
+    try {
+      const commit = await srv.call("POST", "/api/sessions/html_export_1/commit-compare", {
+        prompt: "Review <script>alert('xss')</script> diff",
+        answer: "Looks good!\n\n```diff\n-old\n+new\n```",
+        workspaceMode: "chat",
+      });
+      expect(commit.status).toBe(200);
+
+      const res = await srv.call("GET", "/api/sessions/html_export_1/export-html");
+      expect(res.status).toBe(200);
+      expect(res.text.includes("<!doctype html>")).toBe(true);
+      expect(res.text.includes("LightCode⁴")).toBe(true);
+      expect(res.text.includes("dl-add")).toBe(true);
+      expect(res.text.includes("lcThemeBtn")).toBe(true);
+      expect(res.text.includes("&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;")).toBe(true);
+      expect(res.text.includes("<script>alert('xss')</script>")).toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("GET /api/doctor reports host runtime checks cleanly and POST /api/doctor/repair validates action", async () => {
+    const srv = await startTestServer();
+    try {
+      const doc = await srv.call("GET", "/api/doctor");
+      expect(doc.status).toBe(200);
+      expect(doc.json?.ok).toBe(true);
+      expect(typeof doc.json?.version).toBe("string");
+      const checks = (doc.json?.checks as Array<{ id: string; status: string }>) || [];
+      const ids = checks.map((c) => c.id);
+      expect(ids.includes("workspace")).toBe(true);
+      expect(ids.includes("memory")).toBe(true);
+      expect(ids.includes("git")).toBe(true);
+      expect(ids.includes("strata")).toBe(true);
+      expect(ids.includes("llamacpp")).toBe(true);
+      expect(ids.includes("ffmpeg")).toBe(true);
+      expect(ids.includes("runtime")).toBe(true);
+      expect(Number(doc.json?.summary?.total) === checks.length).toBe(true);
+      expect(doc.text.includes("sk-ant-")).toBe(false);
+
+      const badRepair = await srv.call("POST", "/api/doctor/repair", { action: "not_a_real_action" });
+      expect(badRepair.status).toBe(400);
+      expect(badRepair.json?.ok).toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

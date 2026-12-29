@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
-import { mkdir, readdir, readFile, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { constants as fsConstants, createReadStream, existsSync } from "node:fs";
+import { access, mkdir, readdir, readFile, realpath, rm, stat, statfs, unlink, writeFile } from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -52,6 +52,215 @@ import { CuaConsentPolicy, DEFAULT_DENIED_CUA_APPS, getFrontmostAppName } from "
    same round trip. Cleared on restart, which is when the user is most likely to
    have fixed the preset. */
 const learnedBadFallbacks = new Set<string>();
+
+function escapeExportHtml(input: string): string {
+  return String(input ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function renderExportInlineMd(escapedLine: string): string {
+  return escapedLine
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+}
+
+function renderExportMarkdown(raw: string): string {
+  const src = String(raw ?? "");
+  const parts = src.split(/(```[\s\S]*?```)/g);
+  return parts
+    .map((part) => {
+      if (part.startsWith("```") && part.endsWith("```")) {
+        const inner = part.slice(3, -3);
+        const nl = inner.indexOf("\n");
+        const lang = (nl >= 0 ? inner.slice(0, nl) : "").trim().toLowerCase();
+        const code = nl >= 0 ? inner.slice(nl + 1) : inner;
+        if (lang === "diff") {
+          const diffHtml = code
+            .split("\n")
+            .map((line) => {
+              const esc = escapeExportHtml(line);
+              if (line.startsWith("+++") || line.startsWith("---")) return `<span class="dl-meta">${esc}</span>`;
+              if (line.startsWith("@@")) return `<span class="dl-hunk">${esc}</span>`;
+              if (line.startsWith("+")) return `<span class="dl-add">${esc}</span>`;
+              if (line.startsWith("-")) return `<span class="dl-del">${esc}</span>`;
+              return `<span class="dl-ctx">${esc}</span>`;
+            })
+            .join("\n");
+          return `<div class="code-wrap"><div class="code-lang">diff</div><pre class="code-block diff-block"><code>${diffHtml}</code></pre></div>`;
+        }
+        const safeLang = escapeExportHtml(lang || "code");
+        return `<div class="code-wrap"><div class="code-lang">${safeLang}</div><pre class="code-block"><code>${escapeExportHtml(code)}</code></pre></div>`;
+      }
+      const blocks = part.split(/\n{2,}/).filter((b) => b.trim().length > 0);
+      return blocks
+        .map((block) => {
+          const lines = block.split("\n");
+          if (lines.every((l) => /^\s*[-*]\s+/.test(l))) {
+            const items = lines
+              .map((l) => `<li>${renderExportInlineMd(escapeExportHtml(l.replace(/^\s*[-*]\s+/, "")))}</li>`)
+              .join("");
+            return `<ul>${items}</ul>`;
+          }
+          return lines
+            .map((line) => {
+              const h = line.match(/^(#{1,3})\s+(.*)$/);
+              if (h) {
+                const lvl = Math.min(4, h[1]!.length + 1);
+                return `<h${lvl}>${renderExportInlineMd(escapeExportHtml(h[2]!))}</h${lvl}>`;
+              }
+              return `<p>${renderExportInlineMd(escapeExportHtml(line))}</p>`;
+            })
+            .join("");
+        })
+        .join("\n");
+    })
+    .join("\n");
+}
+
+export function renderSessionExportHtml(input: {
+  sessionId: string;
+  title: string;
+  mode: "chat" | "code";
+  estimatedTokens: number;
+  exportedAt?: string;
+  messages: Array<{
+    role: string;
+    content?: string;
+    toolName?: string;
+    toolCallId?: string;
+    toolCalls?: Array<{ id?: string; name?: string; arguments?: unknown }>;
+    timestamp?: string | number;
+    model?: string;
+  }>;
+}): string {
+  const safeTitle = escapeExportHtml(input.title || input.sessionId || "LightCode⁴ Session");
+  const modeLabel = input.mode === "chat" ? "Chat" : "Code";
+  const exportedAt = escapeExportHtml(input.exportedAt || new Date().toISOString());
+  const msgList = Array.isArray(input.messages) ? input.messages : [];
+  const turnsHtml = msgList.length
+    ? msgList
+        .map((m, idx) => {
+          const role = String(m.role || "assistant").toLowerCase();
+          const modelBadge = m.model ? `<span class="pill">${escapeExportHtml(m.model)}</span>` : "";
+          const tsText = m.timestamp ? `<span class="ts">${escapeExportHtml(String(m.timestamp))}</span>` : "";
+          if (role === "tool") {
+            const tName = escapeExportHtml(m.toolName || "tool");
+            const body = escapeExportHtml(String(m.content || ""));
+            return `<details class="turn turn-tool" data-turn="${idx}">
+              <summary><span class="role-dot tool"></span><strong>Tool · ${tName}</strong><span class="meta">${body.length.toLocaleString()} chars</span></summary>
+              <pre class="code-block"><code>${body}</code></pre>
+            </details>`;
+          }
+          const toolCallsHtml =
+            Array.isArray(m.toolCalls) && m.toolCalls.length > 0
+              ? `<div class="tool-calls">${m.toolCalls
+                  .map((tc) => {
+                    const name = escapeExportHtml(tc.name || "tool_call");
+                    const args =
+                      typeof tc.arguments === "string"
+                        ? tc.arguments
+                        : JSON.stringify(tc.arguments ?? {}, null, 2);
+                    return `<details class="tc-item"><summary>Called <code>${name}</code></summary><pre class="code-block"><code>${escapeExportHtml(args)}</code></pre></details>`;
+                  })
+                  .join("")}</div>`
+              : "";
+          const roleLabel = role === "user" ? "User" : role === "system" ? "System" : "Assistant";
+          const roleCls = role === "user" ? "turn-user" : role === "system" ? "turn-sys" : "turn-asst";
+          return `<article class="turn ${roleCls}" data-turn="${idx}">
+            <header class="turn-hd">
+              <span class="role-lbl">${roleLabel}</span>
+              ${modelBadge}
+              ${tsText}
+            </header>
+            <div class="turn-body">${renderExportMarkdown(String(m.content || ""))}</div>
+            ${toolCallsHtml}
+          </article>`;
+        })
+        .join("\n")
+    : `<div class="empty">No messages recorded in this session yet.</div>`;
+
+  return `<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${safeTitle} — LightCode⁴</title>
+  <style>
+    :root{--bg:#0d0c0b;--surface:#151311;--surface-2:#1c1916;--border:rgba(255,244,230,.09);--text:#f3efe9;--text-2:#b6ada3;--text-3:#867d73;--accent:#e59d5c;--ok:#34d399;--err:#f87171;--info:#60a5fa;--mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;--sans:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,sans-serif}
+    [data-theme="light"]{--bg:#f8f6f2;--surface:#ffffff;--surface-2:#f1ede6;--border:rgba(28,24,20,.11);--text:#1c1917;--text-2:#57534e;--text-3:#78716c;--accent:#b45309;--ok:#059669;--err:#dc2626;--info:#2563eb}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.6;-webkit-font-smoothing:antialiased}
+    .wrap{max-width:880px;margin:0 auto;padding:28px 20px 64px}
+    .top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-bottom:18px;border-bottom:1px solid var(--border);margin-bottom:22px}
+    .title{margin:0 0 6px;font-size:22px;font-weight:650;letter-spacing:-.02em}
+    .sub{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--text-2)}
+    .pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);font-family:var(--mono);font-size:11px;color:var(--text-2)}
+    .pill.accent{color:var(--accent);border-color:rgba(229,157,92,.35)}
+    .actions{display:flex;gap:8px;align-items:center}
+    .btn{appearance:none;border:1px solid var(--border);background:var(--surface);color:var(--text);padding:6px 11px;border-radius:8px;font-size:12px;cursor:pointer;font-family:var(--sans)}
+    .btn:hover{border-color:var(--accent)}
+    .turn{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+    .turn-user{border-left:3px solid var(--accent)}
+    .turn-asst{border-left:3px solid var(--ok)}
+    .turn-tool{background:var(--surface-2);padding:10px 14px}
+    .turn-tool summary{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;color:var(--text-2)}
+    .turn-tool summary .meta{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--text-3)}
+    .role-dot{width:7px;height:7px;border-radius:50%;background:var(--info);display:inline-block}
+    .turn-hd{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12px}
+    .role-lbl{font-weight:650;text-transform:uppercase;letter-spacing:.05em;font-size:11px;color:var(--text-2)}
+    .ts{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--text-3)}
+    .turn-body p{margin:0 0 8px}
+    .turn-body p:last-child{margin-bottom:0}
+    .turn-body ul{margin:6px 0 8px 18px;padding:0}
+    .turn-body h2,.turn-body h3,.turn-body h4{margin:12px 0 6px;font-weight:650}
+    .turn-body code{font-family:var(--mono);font-size:12px;background:var(--surface-2);padding:1px 5px;border-radius:5px;border:1px solid var(--border)}
+    .code-wrap{margin:10px 0;border:1px solid var(--border);border-radius:9px;overflow:hidden;background:var(--surface-2)}
+    .code-lang{padding:4px 10px;font-family:var(--mono);font-size:10.5px;color:var(--text-3);border-bottom:1px solid var(--border);text-transform:uppercase;letter-spacing:.04em}
+    .code-block{margin:0;padding:11px 12px;overflow:auto;font-family:var(--mono);font-size:12px;line-height:1.5;white-space:pre}
+    .code-block code{background:none;border:none;padding:0}
+    .diff-block .dl-add{display:block;background:rgba(52,211,153,.14);color:var(--ok)}
+    .diff-block .dl-del{display:block;background:rgba(248,113,113,.14);color:var(--err)}
+    .diff-block .dl-hunk{display:block;color:var(--info)}
+    .diff-block .dl-meta{display:block;color:var(--text-3)}
+    .tool-calls{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+    .tc-item{border:1px solid var(--border);border-radius:8px;padding:6px 10px;background:var(--surface-2);font-size:12px}
+    .tc-item summary{cursor:pointer;color:var(--text-2)}
+    .empty{padding:24px;text-align:center;color:var(--text-3);border:1px dashed var(--border);border-radius:12px}
+    footer{margin-top:26px;padding-top:14px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text-3);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+    @media print{.actions{display:none}body{background:#fff;color:#111}.turn{break-inside:avoid}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <div>
+        <h1 class="title">${safeTitle}</h1>
+        <div class="sub">
+          <span class="pill accent">${modeLabel}</span>
+          <span class="pill">${msgList.length} ${msgList.length === 1 ? "message" : "messages"}</span>
+          <span class="pill">~${Math.max(0, Math.round(input.estimatedTokens || 0)).toLocaleString()} tokens</span>
+          <span>Exported ${exportedAt}</span>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn" id="lcThemeBtn" onclick="const r=document.documentElement;const n=r.dataset.theme==='dark'?'light':'dark';r.dataset.theme=n;this.textContent=n==='dark'?'Light theme':'Dark theme'">Light theme</button>
+        <button type="button" class="btn" onclick="window.print()">Print / PDF</button>
+      </div>
+    </header>
+    <main>${turnsHtml}</main>
+    <footer>
+      <span>Generated offline by LightCode⁴ v${escapeExportHtml(APP_VERSION)}</span>
+      <span>Session ID: <code>${escapeExportHtml(input.sessionId)}</code></span>
+    </footer>
+  </div>
+</body>
+</html>`;
+}
 import { checkForUpdate, downloadAsset, installUpdate, isPackagedBinary } from "../agent/updater.ts";
 import { CURSOR_THEMES, resolveCursorTheme } from "../agent/cursor-themes.ts";
 import { getCursorOverlay } from "../agent/cursor-overlay.ts";
@@ -6027,6 +6236,183 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* ── System Doctor (Host Diagnostics + 1-Click Runtime Repair, Secret-Free) ── */
+      if (req.method === "GET" && url.pathname === "/api/doctor") {
+        type DoctorStatus = "ok" | "warn" | "error";
+        interface DoctorCheck {
+          id: string;
+          label: string;
+          status: DoctorStatus;
+          detail: string;
+          repairAction?: "install_llamacpp" | "install_ffmpeg" | "install_cloudflared";
+        }
+        const execGitVersion = (): Promise<string | null> =>
+          new Promise((resolve) => {
+            execFile("git", ["--version"], { timeout: 3000 }, (err, stdout) => {
+              if (err) return resolve(null);
+              resolve(String(stdout || "").trim() || null);
+            });
+          });
+
+        const [wsWriteOk, mem, diskFreeGb, gitVer, strata, llamacpp, ffmpeg] = await Promise.all([
+          access(workspaceDir, fsConstants.R_OK | fsConstants.W_OK).then(() => true).catch(() => false),
+          readSystemMemory().catch(() => null),
+          statfs(workspaceDir)
+            .then((s) => Number(((Number(s.bavail) * Number(s.bsize)) / 1024 ** 3).toFixed(1)))
+            .catch(() => null),
+          execGitVersion(),
+          getStrataRuntimeStatus().catch(() => null),
+          getLlamaCppRuntimeStatus().catch(() => null),
+          getFfmpegRuntimeStatus().catch(() => null),
+        ]);
+        const cloudflaredPath = findCloudflaredBinary();
+
+        const checks: DoctorCheck[] = [];
+        checks.push({
+          id: "workspace",
+          label: "Workspace Read/Write",
+          status: wsWriteOk ? "ok" : "error",
+          detail: wsWriteOk ? `${workspaceDir} (writable)` : `${workspaceDir} is not writable`,
+        });
+        if (mem) {
+          const availGb = Number((mem.availableBytes / 1024 ** 3).toFixed(1));
+          const totalGb = Number((mem.totalBytes / 1024 ** 3).toFixed(1));
+          checks.push({
+            id: "memory",
+            label: "System Memory",
+            status: availGb < 1.5 ? "warn" : "ok",
+            detail: `${availGb} GB available of ${totalGb} GB (${mem.usedPct}% used · ${mem.cpuCount} cores)`,
+          });
+        } else {
+          checks.push({ id: "memory", label: "System Memory", status: "warn", detail: "Unable to read host memory" });
+        }
+        if (diskFreeGb !== null) {
+          checks.push({
+            id: "disk",
+            label: "Disk Headroom",
+            status: diskFreeGb < 2 ? "error" : diskFreeGb < 10 ? "warn" : "ok",
+            detail: `${diskFreeGb} GB free on workspace volume`,
+          });
+        }
+        checks.push({
+          id: "git",
+          label: "Git CLI",
+          status: gitVer ? "ok" : "warn",
+          detail: gitVer || "git not found on PATH (worktree isolation & diff tools require git)",
+        });
+        checks.push({
+          id: "strata",
+          label: "Strata MoE Engine",
+          status: strata?.installed ? "ok" : "warn",
+          detail: strata?.installed
+            ? `${strata.source === "bundled" ? "Pre-bundled" : "Installed"} ${strata.version || ""}${strata.bundledEngines?.length ? ` · engines: ${strata.bundledEngines.join(", ")}` : ""}${strata.running ? " · LIVE" : ""}`.trim()
+            : "Not installed yet (optional for 60B–1T+ local MoE models)",
+        });
+        checks.push({
+          id: "llamacpp",
+          label: "llama.cpp Local GGUF Runtime",
+          status: llamacpp?.installed ? "ok" : "warn",
+          detail: llamacpp?.installed
+            ? `Ready (${llamacpp.source}${llamacpp.version ? ` · ${llamacpp.version}` : ""})`
+            : "Not installed yet — click Repair to install managed llama-server",
+          ...(llamacpp?.installed ? {} : { repairAction: "install_llamacpp" as const }),
+        });
+        checks.push({
+          id: "ffmpeg",
+          label: "FFmpeg / FFprobe Media Engine",
+          status: ffmpeg?.installed ? "ok" : "warn",
+          detail: ffmpeg?.installed
+            ? `Ready (${ffmpeg.ffmpegVersion || "static"} · audio/video tools enabled)`
+            : "Not installed — click Repair for video/audio transcription & frame extraction",
+          ...(ffmpeg?.installed ? {} : { repairAction: "install_ffmpeg" as const }),
+        });
+        checks.push({
+          id: "cloudflared",
+          label: "Cloudflare Tunnel (/rc Mobile)",
+          status: cloudflaredPath ? "ok" : "warn",
+          detail: cloudflaredPath
+            ? `Ready (${path.basename(cloudflaredPath)})`
+            : "Not installed — click Repair to enable instant HTTPS mobile remote control",
+          ...(cloudflaredPath ? {} : { repairAction: "install_cloudflared" as const }),
+        });
+        checks.push({
+          id: "runtime",
+          label: "LightCode⁴ Host Runtime",
+          status: "ok",
+          detail: `v${APP_VERSION} (${APP_RELEASE_CODENAME}) · ${process.platform}/${process.arch} · ${isPackagedBinary() ? "packaged binary" : `source (${process.version})`}`,
+        });
+
+        const summary = {
+          ok: checks.filter((c) => c.status === "ok").length,
+          warn: checks.filter((c) => c.status === "warn").length,
+          error: checks.filter((c) => c.status === "error").length,
+          total: checks.length,
+        };
+        sendJson(res, 200, {
+          ok: true,
+          generatedAt: new Date().toISOString(),
+          version: APP_VERSION,
+          codename: APP_RELEASE_CODENAME,
+          platform: process.platform,
+          arch: process.arch,
+          packaged: isPackagedBinary(),
+          workspaceDir,
+          summary,
+          checks,
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/doctor/repair") {
+        const body = await readJsonBody<{ action?: string }>(req);
+        const action = String(body.action || "").trim();
+        try {
+          if (action === "install_cloudflared") {
+            const ensured = await ensureCloudflaredBinary();
+            if (!ensured.ok) {
+              sendJson(res, 500, { ok: false, action, error: ensured.error || "cloudflared install failed" });
+              return;
+            }
+            sendJson(res, 200, {
+              ok: true,
+              action,
+              detail: ensured.binPath ? `cloudflared ready at ${ensured.binPath}` : "cloudflared ready",
+            });
+            return;
+          }
+          if (action === "install_llamacpp") {
+            const status = await installLlamaCppRuntime();
+            unloadWarmGguf();
+            sendJson(res, 200, {
+              ok: true,
+              action,
+              status,
+              detail: `llama.cpp ready (${status.version || status.source})`,
+            });
+            return;
+          }
+          if (action === "install_ffmpeg") {
+            await installFfmpegRuntime();
+            const status = await getFfmpegRuntimeStatus();
+            sendJson(res, 200, {
+              ok: true,
+              action,
+              status,
+              detail: `FFmpeg ready (${status.ffmpegVersion || "static"})`,
+            });
+            return;
+          }
+          sendJson(res, 400, { ok: false, error: `Unknown repair action: ${action || "(empty)"}` });
+        } catch (err) {
+          sendJson(res, 500, {
+            ok: false,
+            action,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+        return;
+      }
+
       /* ── Typst Typesetter (SVG / PDF / PNG) + 1-Click Managed Installer ── */
       if (req.method === "GET" && url.pathname === "/api/typst/status") {
         const status = await getTypstRuntimeStatus();
@@ -10241,6 +10627,46 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sessionId: id,
         });
         sendJson(res, 200, { sessionId: id, messages: sliced, count: sliced.length });
+        return;
+      }
+
+      if (
+        req.method === "GET" &&
+        url.pathname.startsWith("/api/sessions/") &&
+        url.pathname.endsWith("/export-html")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/sessions/".length, -"/export-html".length),
+        );
+        const resolved = await resolveStoreForSessionId(id);
+        const rawMessages = await resolved.store.loadMessages(id);
+        const meta = resolved.meta ?? (await resolved.store.getMeta(id));
+        const mode: "chat" | "code" = resolved.isGlobalChat ? "chat" : (meta?.mode === "chat" ? "chat" : "code");
+        const title = meta?.title || id;
+        const html = renderSessionExportHtml({
+          sessionId: id,
+          title,
+          mode,
+          estimatedTokens: estimateTokens(rawMessages),
+          messages: rawMessages.map((m) => ({
+            role: m.role,
+            content: typeof m.content === "string" ? m.content : JSON.stringify(m.content ?? ""),
+            toolName: m.toolName,
+            toolCallId: m.toolCallId,
+            toolCalls: m.toolCalls,
+          })),
+        });
+        const safeSlug = String(title || id)
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 64) || "lightcode4-session";
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${safeSlug}.html"`,
+          "Cache-Control": "no-store",
+        });
+        res.end(html);
         return;
       }
 
