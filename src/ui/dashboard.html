@@ -41609,6 +41609,156 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   } catch {}
 })();
 
+// ── .env Secrets Vault, Built-in API Playground & Session Bundle Export ──
+(function initEnvVaultApiPlaygroundAndBundles() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // 1. .env Secrets Vault Modal
+  window.openEnvVaultModal = async function openEnvVaultModal() {
+    let bg = document.getElementById("envVaultBg");
+    let reveal = false;
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "envVaultBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:640px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">.env Secrets Vault</strong>
+            <div style="display:flex;gap:6px">
+              <button type="button" class="btn" id="envRevealBtn">Reveal</button>
+              <button type="button" class="btn" id="envCloseBtn">Close</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1.5fr auto;gap:8px">
+            <input class="inp mono" id="envNewKey" placeholder="API_KEY_NAME" />
+            <input class="inp mono" id="envNewVal" placeholder="value..." />
+            <button type="button" class="btn primary" id="envSaveBtn">Save</button>
+          </div>
+          <div id="envMissingBar" style="font-size:11.5px;color:var(--amber);display:none"></div>
+          <div id="envList" style="max-height:280px;overflow:auto;display:flex;flex-direction:column;gap:5px"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#envCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#envRevealBtn")?.addEventListener("click", () => { reveal = !reveal; loadEnv(); });
+      bg.querySelector("#envSaveBtn")?.addEventListener("click", async () => {
+        const key = (bg.querySelector("#envNewKey")?.value || "").trim();
+        const value = bg.querySelector("#envNewVal")?.value || "";
+        if (!key) return;
+        const r = await fetch("/api/env", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, value }) });
+        if (r.ok) {
+          bg.querySelector("#envNewKey").value = "";
+          bg.querySelector("#envNewVal").value = "";
+          loadEnv();
+        }
+      });
+    }
+    async function loadEnv() {
+      const r = await fetch(`/api/env${reveal ? "?reveal=1" : ""}`);
+      const d = await r.json().catch(() => ({ entries: [], missingFromEnv: [] }));
+      const revBtn = bg.querySelector("#envRevealBtn");
+      if (revBtn) revBtn.textContent = reveal ? "Mask" : "Reveal";
+      const miss = bg.querySelector("#envMissingBar");
+      if (miss) {
+        if (d.missingFromEnv?.length) {
+          miss.textContent = `Missing from .env (present in .env.example): ${d.missingFromEnv.join(", ")}`;
+          miss.style.display = "block";
+        } else {
+          miss.style.display = "none";
+        }
+      }
+      const list = bg.querySelector("#envList");
+      if (!list) return;
+      list.innerHTML = (d.entries || []).map((e) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--border);background:var(--surface-2);border-radius:8px">
+          <span class="mono" style="font-size:12px"><strong>${esc(e.key)}</strong> = <span style="color:var(--text-2)">${esc(e.value)}</span></span>
+          <button type="button" class="btn" data-env-del="${esc(e.key)}" style="padding:2px 8px;font-size:11px">Delete</button>
+        </div>
+      `).join("") || `<div style="font-size:12px;color:var(--text-3)">No .env keys found in this workspace.</div>`;
+      list.querySelectorAll("[data-env-del]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await fetch("/api/env", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: btn.getAttribute("data-env-del"), delete: true }) });
+          loadEnv();
+        });
+      });
+    }
+    bg.classList.add("open");
+    loadEnv();
+  };
+
+  // 2. Built-in API / HTTP Request Playground
+  window.openApiPlaygroundModal = function openApiPlaygroundModal() {
+    let bg = document.getElementById("apiPlaygroundBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "apiPlaygroundBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:760px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">API / HTTP Request Playground</strong>
+            <button type="button" class="btn" id="apCloseBtn">Close</button>
+          </div>
+          <div style="display:flex;gap:8px">
+            <select class="inp mono" id="apMethod" style="max-width:105px"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select>
+            <input class="inp mono" id="apUrl" value="http://127.0.0.1:4474/api/status" style="flex:1" />
+            <button type="button" class="btn primary" id="apSendBtn">Send</button>
+          </div>
+          <textarea class="inp mono" id="apBody" rows="3" placeholder="Optional JSON request body..."></textarea>
+          <div id="apMeta" class="mono" style="font-size:11.5px;color:var(--text-3)">Ready</div>
+          <pre id="apResp" class="mono" style="margin:0;max-height:260px;overflow:auto;font-size:11.5px;background:var(--code-bg);color:#f3efe6;padding:10px;border-radius:8px;white-space:pre-wrap"></pre>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#apCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#apSendBtn")?.addEventListener("click", async () => {
+        const method = bg.querySelector("#apMethod")?.value || "GET";
+        const url = bg.querySelector("#apUrl")?.value || "";
+        const body = bg.querySelector("#apBody")?.value || "";
+        const meta = bg.querySelector("#apMeta");
+        const pre = bg.querySelector("#apResp");
+        if (meta) meta.textContent = "Sending...";
+        const r = await fetch("/api/http/playground", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ method, url, headers: body.trim() ? { "Content-Type": "application/json" } : undefined, body: body.trim() || undefined }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (meta) meta.textContent = d.ok ? `HTTP ${d.status} ${d.statusText || ""} · ${d.durationMs}ms` : `Error: ${d.error || "Request failed"}`;
+        if (pre) pre.textContent = d.body || d.error || "";
+      });
+    }
+    bg.classList.add("open");
+  };
+
+  // 3. Export Current Session Bundle (JSON)
+  window.exportSessionBundle = async function exportSessionBundle() {
+    const sid = window.currentSessionId;
+    if (!sid) return;
+    const r = await fetch(`/api/session-bundle/export/${encodeURIComponent(sid)}`);
+    if (!r.ok) return;
+    const d = await r.json();
+    const blob = new Blob([JSON.stringify(d, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `lightcode4-session-${sid}.json`;
+    a.click();
+  };
+
+  try {
+    if (Array.isArray(window.PALETTE_CMDS)) {
+      window.PALETTE_CMDS.push(
+        { l: "Open .env Secrets Vault", k: "ENV", run: () => window.openEnvVaultModal() },
+        { l: "Open API / HTTP Playground", k: "HTTP", run: () => window.openApiPlaygroundModal() },
+        { l: "Export Session Bundle (JSON)", k: "JSON", run: () => window.exportSessionBundle() },
+      );
+    }
+  } catch {}
+})();
+
 </script>
 </body>
 </html>

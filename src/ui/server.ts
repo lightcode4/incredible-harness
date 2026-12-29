@@ -12306,9 +12306,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const sessionId = url.searchParams.get("sessionId") ?? "";
         if (sessionId) {
           try {
-            const s = await sessionStore.load(sessionId);
-            if (s?.messages) {
-              historyTokens = estTokens(JSON.stringify(s.messages).length);
+            const msgs = await sessionStore.loadMessages(sessionId);
+            if (msgs.length) {
+              historyTokens = estTokens(JSON.stringify(msgs).length);
             }
           } catch {}
         }
@@ -12453,6 +12453,126 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           imported.push(slug);
         }
         sendJson(res, 200, { ok: true, imported, count: imported.length });
+        return;
+      }
+
+      /* Environment & .env Secrets Vault Manager */
+      if (req.method === "GET" && url.pathname === "/api/env") {
+        const parseEnv = (raw: string): Record<string, string> => {
+          const out: Record<string, string> = {};
+          for (const line of raw.split(/\r?\n/)) {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith("#")) continue;
+            const eq = trimmed.indexOf("=");
+            if (eq <= 0) continue;
+            const k = trimmed.slice(0, eq).trim();
+            const v = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+            if (k) out[k] = v;
+          }
+          return out;
+        };
+        const envPath = path.join(workspaceDir, ".env");
+        const exPath = path.join(workspaceDir, ".env.example");
+        const envMap = existsSync(envPath) ? parseEnv(await readFile(envPath, "utf8")) : {};
+        const exMap = existsSync(exPath) ? parseEnv(await readFile(exPath, "utf8")) : {};
+        const reveal = url.searchParams.get("reveal") === "1";
+        const entries = Object.entries(envMap).map(([key, val]) => ({
+          key,
+          value: reveal ? val : val.length <= 4 ? "••••" : `${val.slice(0, 2)}••••${val.slice(-2)}`,
+          length: val.length,
+        }));
+        const missingFromEnv = Object.keys(exMap).filter((k) => !(k in envMap));
+        sendJson(res, 200, { ok: true, entries, missingFromEnv, hasEnvFile: existsSync(envPath) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/env") {
+        const body = await readJsonBody<{ key?: string; value?: string; delete?: boolean }>(req);
+        const key = String(body.key ?? "").trim();
+        if (!key || !/^[A-Z0-9_]+$/i.test(key)) {
+          sendJson(res, 400, { ok: false, error: "Invalid env key (alphanumeric and underscores only)" });
+          return;
+        }
+        const envPath = path.join(workspaceDir, ".env");
+        const existingLines = existsSync(envPath) ? (await readFile(envPath, "utf8")).split(/\r?\n/) : [];
+        let found = false;
+        const nextLines: string[] = [];
+        for (const line of existingLines) {
+          const m = line.match(/^\s*([A-Za-z0-9_]+)\s*=/);
+          if (m && m[1] === key) {
+            found = true;
+            if (!body.delete) nextLines.push(`${key}=${String(body.value ?? "")}`);
+          } else {
+            nextLines.push(line);
+          }
+        }
+        if (!found && !body.delete) {
+          nextLines.push(`${key}=${String(body.value ?? "")}`);
+        }
+        await writeFile(envPath, nextLines.filter((l, i, arr) => i < arr.length - 1 || l !== "").join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
+        sendJson(res, 200, { ok: true, key, deleted: Boolean(body.delete) });
+        return;
+      }
+
+      /* Built-in API / HTTP Request Playground */
+      if (req.method === "POST" && url.pathname === "/api/http/playground") {
+        const body = await readJsonBody<{ url?: string; method?: string; headers?: Record<string, string>; body?: string }>(req);
+        const targetUrl = String(body.url ?? "").trim();
+        if (!/^https?:\/\//i.test(targetUrl)) {
+          sendJson(res, 400, { ok: false, error: "URL must start with http:// or https://" });
+          return;
+        }
+        const method = String(body.method ?? "GET").toUpperCase();
+        if (!["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].includes(method)) {
+          sendJson(res, 400, { ok: false, error: "Unsupported HTTP method" });
+          return;
+        }
+        const start = Date.now();
+        try {
+          const resp = await fetch(targetUrl, {
+            method,
+            headers: body.headers && typeof body.headers === "object" ? body.headers : undefined,
+            body: ["GET", "HEAD"].includes(method) ? undefined : body.body,
+            signal: AbortSignal.timeout(15_000),
+          });
+          const text = (await resp.text()).slice(0, 512 * 1024);
+          const respHeaders: Record<string, string> = {};
+          resp.headers.forEach((v, k) => { respHeaders[k] = v; });
+          sendJson(res, 200, { ok: true, status: resp.status, statusText: resp.statusText, durationMs: Date.now() - start, headers: respHeaders, body: text });
+        } catch (err) {
+          sendJson(res, 502, { ok: false, error: err instanceof Error ? err.message : String(err), durationMs: Date.now() - start });
+        }
+        return;
+      }
+
+      /* Session Replay & Shareable JSON Bundle Export / Import */
+      if (req.method === "GET" && url.pathname.startsWith("/api/session-bundle/export/")) {
+        const sid = decodeURIComponent(url.pathname.slice("/api/session-bundle/export/".length));
+        const messages = await sessionStore.loadMessages(sid).catch(() => []);
+        const meta = await sessionStore.getMeta(sid).catch(() => undefined);
+        if (!messages.length && !meta) {
+          sendJson(res, 404, { ok: false, error: "Session not found" });
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          session: { id: sid, title: meta?.title ?? sid, meta, messages },
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/session-bundle/import") {
+        const body = await readJsonBody<{ session?: { title?: string; messages?: unknown[] } }>(req);
+        if (!body.session || typeof body.session !== "object" || !Array.isArray(body.session.messages)) {
+          sendJson(res, 400, { ok: false, error: "Valid session bundle with messages[] is required" });
+          return;
+        }
+        const newId = `imported_${Date.now().toString(36)}`;
+        await sessionStore.saveMessages(newId, body.session.messages as Parameters<typeof sessionStore.saveMessages>[1]);
+        await sessionStore.updateMeta(newId, { title: String(body.session.title || "Imported Session") });
+        sendJson(res, 200, { ok: true, id: newId, messageCount: body.session.messages.length });
         return;
       }
 

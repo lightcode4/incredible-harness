@@ -1674,6 +1674,40 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test(".env Secrets Vault, HTTP Playground, and Session Bundle export/import enforce clean contracts", async () => {
+    const srv = await startTestServer({
+      files: {
+        ".env.example": "OPENAI_API_KEY=\nDATABASE_URL=\n",
+      },
+    });
+    try {
+      const saveEnv = await srv.call("POST", "/api/env", { key: "OPENAI_API_KEY", value: "sk-test-123456" });
+      expect(saveEnv.status).toBe(200);
+
+      const getEnv = await srv.call("GET", "/api/env");
+      expect(getEnv.status).toBe(200);
+      expect((getEnv.json?.missingFromEnv as string[]).includes("DATABASE_URL")).toBe(true);
+      const masked = (getEnv.json?.entries as Array<{ key: string; value: string }>).find((e) => e.key === "OPENAI_API_KEY");
+      expect(masked?.value.includes("••••")).toBe(true);
+
+      const badHttp = await srv.call("POST", "/api/http/playground", { url: "file:///etc/passwd", method: "GET" });
+      expect(badHttp.status).toBe(400);
+
+      const impSess = await srv.call("POST", "/api/session-bundle/import", {
+        session: { title: "Team Replay", messages: [{ role: "user", content: "hello" }] },
+      });
+      expect(impSess.status).toBe(200);
+      const newId = String(impSess.json?.id || "");
+      expect(newId.startsWith("imported_")).toBe(true);
+
+      const expSess = await srv.call("GET", `/api/session-bundle/export/${encodeURIComponent(newId)}`);
+      expect(expSess.status).toBe(200);
+      expect((expSess.json?.session as { title?: string })?.title).toBe("Team Replay");
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];
