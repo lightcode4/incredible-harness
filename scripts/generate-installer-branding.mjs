@@ -42,51 +42,17 @@ const DESKTOP_BUILD = path.join(ROOT, "desktop", "build");
 mkdirSync(ASSETS, { recursive: true });
 mkdirSync(DESKTOP_BUILD, { recursive: true });
 
-// Extract the Gidifix gold shield vector path from assets/gidifix-logo.svg
-const rawSvg = readFileSync(path.join(ASSETS, "gidifix-logo.svg"), "utf8");
-const pathMatch = rawSvg.match(/<path d="([^"]+)"/);
-if (!pathMatch) throw new Error("Could not extract shield path from assets/gidifix-logo.svg");
-const SHIELD_PATH = pathMatch[1];
+// Load exact Gidifix emblem, full lockup, and LightCode4 app icon as base64 data URIs
+const EMBLEM_URI = `data:image/png;base64,${readFileSync(path.join(ASSETS, "gidifix-emblem-exact.png")).toString("base64")}`;
+const LOCKUP_URI = `data:image/png;base64,${readFileSync(path.join(ASSETS, "gidifix-lockup-exact.png")).toString("base64")}`;
+const APP_ICON_URI = `data:image/png;base64,${readFileSync(path.join(DESKTOP_BUILD, "icon.png")).toString("base64")}`;
 
-// Load LightCode4 app icon as base64 data URI
-const appIconB64 = readFileSync(path.join(DESKTOP_BUILD, "icon.png")).toString("base64");
-const APP_ICON_URI = `data:image/png;base64,${appIconB64}`;
+function gidifixEmblemImg(width) {
+  return `<img src="${EMBLEM_URI}" alt="Gidifix" style="width:${width}px;height:auto;display:block;"/>`;
+}
 
-function gidifixEmblemSvg(size, withRing = true) {
-  // Fractured geometric ring around the shield (matching the Gidifix emblem)
-  const ring = withRing
-    ? `<g fill="none" stroke="url(#gold)" stroke-width="16" stroke-linecap="round" opacity="0.85">
-        <path d="M 650 510 A 455 455 0 0 1 945 438"/>
-        <path d="M 1030 438 A 455 455 0 0 1 1390 660"/>
-        <path d="M 1435 765 A 455 455 0 0 1 1335 1235"/>
-        <path d="M 1240 1310 A 455 455 0 0 1 770 1310"/>
-        <path d="M 665 1230 A 455 455 0 0 1 560 790"/>
-      </g>
-      <g fill="none" stroke="url(#gold)" stroke-width="10" opacity="0.65">
-        <polygon points="1310,550 1370,610 1295,645"/>
-        <polygon points="1395,685 1445,750 1370,770"/>
-        <polygon points="1380,820 1445,875 1370,925"/>
-        <polygon points="1340,975 1405,1035 1320,1080"/>
-        <polygon points="1265,1125 1315,1190 1220,1215"/>
-        <polygon points="695,1145 645,1205 735,1235"/>
-        <polygon points="620,995 570,1055 650,1085"/>
-        <polygon points="585,840 545,905 620,930"/>
-      </g>`
-    : "";
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="480 390 1040 1040">
-    <defs>
-      <linearGradient id="gold" x1="560" y1="360" x2="1480" y2="1500" gradientUnits="userSpaceOnUse">
-        <stop offset="0" stop-color="#f0d598"/>
-        <stop offset="0.5" stop-color="#c9a05d"/>
-        <stop offset="1" stop-color="#8f6a32"/>
-      </linearGradient>
-    </defs>
-    ${ring}
-    <g transform="translate(1000 910) scale(0.76) translate(-996 -890)">
-      <path d="${SHIELD_PATH}" fill="url(#gold)" fill-rule="evenodd"/>
-    </g>
-  </svg>`;
+function gidifixLockupImg(width) {
+  return `<img src="${LOCKUP_URI}" alt="Gidifix Creations & Service" style="width:${width}px;height:auto;display:block;"/>`;
 }
 
 const BASE_CSS = `
@@ -147,9 +113,7 @@ function dmgHtml() {
     <div class="stage">
       <div class="chev-left">${chevrons}</div>
       <div class="center-brand">
-        ${gidifixEmblemSvg(178, true)}
-        <div class="wordmark gold-text">GIDIFIX</div>
-        <div class="submark">CREATIONS &amp; SERVICE</div>
+        ${gidifixLockupImg(206)}
       </div>
       <div class="chev-right">${chevrons}</div>
     </div>
@@ -190,9 +154,7 @@ function nsisSidebarHtml() {
     .bottom span { font-size: 13px; font-weight: 700; color: #f5f1e8; letter-spacing: 0.2px; }
   </style></head><body>
     <div class="top">
-      ${gidifixEmblemSvg(112, true)}
-      <div class="wordmark gold-text">GIDIFIX</div>
-      <div class="submark">CREATIONS &amp; SERVICE</div>
+      ${gidifixLockupImg(126)}
     </div>
     <div class="bottom">
       <img src="${APP_ICON_URI}" alt="LightCode4"/>
@@ -218,7 +180,7 @@ function nsisHeaderHtml() {
       color: #c2a062; white-space: nowrap;
     }
   </style></head><body>
-    ${gidifixEmblemSvg(38, true)}
+    ${gidifixEmblemImg(38)}
     <div class="text">
       <div class="wordmark gold-text">GIDIFIX</div>
       <div class="submark">CREATIONS &amp; SERVICE</div>
@@ -254,9 +216,7 @@ function wixDialogHtml() {
   </style></head><body>
     <div class="side">
       <div class="top">
-        ${gidifixEmblemSvg(112, true)}
-        <div class="wordmark gold-text">GIDIFIX</div>
-        <div class="submark">CREATIONS &amp; SERVICE</div>
+        ${gidifixLockupImg(126)}
       </div>
       <div class="bottom">
         <img src="${APP_ICON_URI}" alt="LightCode4"/>
@@ -279,7 +239,7 @@ function wixBannerHtml() {
     }
   </style></head><body>
     <div class="main"></div>
-    <div class="badge">${gidifixEmblemSvg(46, true)}</div>
+    <div class="badge">${gidifixEmblemImg(44)}</div>
   </body></html>`;
 }
 
