@@ -3813,6 +3813,104 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Live Workspace Cost & Spend Budget Guardrail (.harness/budget.json) */
+      if (req.method === "GET" && url.pathname === "/api/budget") {
+        const budgetPath = path.join(workspaceDir, ".harness", "budget.json");
+        let cfg: { dailyCapUsd: number | null; sessionCapUsd: number | null; warnAtPct: number } = {
+          dailyCapUsd: null,
+          sessionCapUsd: null,
+          warnAtPct: 80,
+        };
+        try {
+          const raw = JSON.parse(await readFile(budgetPath, "utf8")) as Partial<typeof cfg>;
+          cfg = {
+            dailyCapUsd:
+              typeof raw.dailyCapUsd === "number" && Number.isFinite(raw.dailyCapUsd) && raw.dailyCapUsd > 0
+                ? Number(raw.dailyCapUsd)
+                : null,
+            sessionCapUsd:
+              typeof raw.sessionCapUsd === "number" && Number.isFinite(raw.sessionCapUsd) && raw.sessionCapUsd > 0
+                ? Number(raw.sessionCapUsd)
+                : null,
+            warnAtPct:
+              typeof raw.warnAtPct === "number" && Number.isFinite(raw.warnAtPct)
+                ? Math.max(10, Math.min(100, Math.round(raw.warnAtPct)))
+                : 80,
+          };
+        } catch {
+          // optional budget file
+        }
+        const sessionId = (url.searchParams.get("sessionId") || "").trim();
+        const [summary, allRecords] = await Promise.all([
+          usageTracker.getSummary(),
+          sessionId ? usageTracker.readAll() : Promise.resolve([]),
+        ]);
+        const todayCostUsd = Number((summary.todayCostUsd || 0).toFixed(6));
+        const sessionCostUsd = sessionId
+          ? Number(
+              allRecords
+                .filter((r) => r.sessionId === sessionId)
+                .reduce((acc, r) => acc + (Number(r.costUsd) || 0), 0)
+                .toFixed(6),
+            )
+          : 0;
+        const dailyPct = cfg.dailyCapUsd ? Number(((todayCostUsd / cfg.dailyCapUsd) * 100).toFixed(1)) : null;
+        const sessionPct = cfg.sessionCapUsd ? Number(((sessionCostUsd / cfg.sessionCapUsd) * 100).toFixed(1)) : null;
+        const dailyExceeded = Boolean(cfg.dailyCapUsd && todayCostUsd >= cfg.dailyCapUsd);
+        const sessionExceeded = Boolean(cfg.sessionCapUsd && sessionCostUsd >= cfg.sessionCapUsd);
+        const exceeded = dailyExceeded || sessionExceeded;
+        const warning =
+          exceeded ||
+          Boolean(dailyPct !== null && dailyPct >= cfg.warnAtPct) ||
+          Boolean(sessionPct !== null && sessionPct >= cfg.warnAtPct);
+        const exceededReason = dailyExceeded
+          ? `Daily cloud spend ($${todayCostUsd.toFixed(4)}) reached cap ($${cfg.dailyCapUsd!.toFixed(2)})`
+          : sessionExceeded
+            ? `Session cloud spend ($${sessionCostUsd.toFixed(4)}) reached cap ($${cfg.sessionCapUsd!.toFixed(2)})`
+            : null;
+        sendJson(res, 200, {
+          ok: true,
+          config: cfg,
+          todayCostUsd,
+          sessionCostUsd,
+          dailyPct,
+          sessionPct,
+          warning,
+          exceeded,
+          exceededReason,
+          localZeroCost: true,
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/budget") {
+        const body = await readJsonBody<{
+          dailyCapUsd?: number | string | null;
+          sessionCapUsd?: number | string | null;
+          warnAtPct?: number | string;
+        }>(req);
+        const parseCap = (v: unknown): number | null | "invalid" => {
+          if (v === null || v === undefined || String(v).trim() === "") return null;
+          const n = Number(v);
+          if (!Number.isFinite(n) || n < 0) return "invalid";
+          return n === 0 ? null : Number(n.toFixed(4));
+        };
+        const dailyCapUsd = parseCap(body.dailyCapUsd);
+        const sessionCapUsd = parseCap(body.sessionCapUsd);
+        if (dailyCapUsd === "invalid" || sessionCapUsd === "invalid") {
+          sendJson(res, 400, { ok: false, error: "Budget caps must be non-negative numbers or empty." });
+          return;
+        }
+        const warnRaw = body.warnAtPct === undefined || String(body.warnAtPct).trim() === "" ? 80 : Number(body.warnAtPct);
+        const warnAtPct = Number.isFinite(warnRaw) ? Math.max(10, Math.min(100, Math.round(warnRaw))) : 80;
+        const cfg = { dailyCapUsd, sessionCapUsd, warnAtPct };
+        const budgetPath = path.join(workspaceDir, ".harness", "budget.json");
+        await mkdir(path.dirname(budgetPath), { recursive: true });
+        await writeFile(budgetPath, JSON.stringify(cfg, null, 2) + "\n", "utf8");
+        sendJson(res, 200, { ok: true, config: cfg });
+        return;
+      }
+
       /* Full LSP Code Intelligence & One-Click Language Server Installer */
       if (req.method === "GET" && url.pathname === "/api/lsp/status") {
         sendJson(res, 200, { servers: await getLspStatus(workspaceDir) });

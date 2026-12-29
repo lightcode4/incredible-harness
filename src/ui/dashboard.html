@@ -7822,6 +7822,39 @@
   color: var(--text); transition: border-color 0.12s, background 0.12s;
 }
 .qs-starter:hover { border-color: var(--accent); background: var(--hover); }
+/* Thread Bookmarks Strip, Accent Presets, Budget Guardrail */
+.thread-bm-bar {
+  display: none; align-items: center; gap: 6px; padding: 6px 16px;
+  border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 88%, transparent);
+  overflow-x: auto; flex-shrink: 0;
+}
+.thread-bm-bar.open { display: flex; }
+.bm-bar-lbl { font-size: 10.5px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .05em; flex: none; }
+.bm-pill {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 240px;
+  padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--tray); color: var(--text-2); font-size: 11.5px; cursor: pointer;
+  white-space: nowrap; flex: none; transition: border-color 0.12s, color 0.12s;
+}
+.bm-pill:hover { border-color: var(--accent); color: var(--text); }
+.bm-pill-txt { overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+.bm-pill-x { background: none; border: none; color: var(--text-3); cursor: pointer; padding: 0 2px; font-size: 12px; line-height: 1; }
+.bm-pill-x:hover { color: var(--red); }
+.reply-act.is-bookmarked { color: var(--accent) !important; }
+.turn.bm-flash { outline: 1.5px solid var(--accent); outline-offset: 4px; border-radius: 10px; transition: outline-color 0.6s; }
+.accent-swatch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.accent-swatch {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--tray);
+  color: var(--text-2); font-size: 12px; cursor: pointer; transition: border-color 0.12s, color 0.12s;
+}
+.accent-swatch:hover { border-color: var(--border-strong); color: var(--text); }
+.accent-swatch.active { border-color: var(--accent); color: var(--text); box-shadow: 0 0 0 2px var(--accent-soft); }
+.accent-swatch-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; border: 1px solid rgba(255,255,255,0.2); }
+.budget-meter-track { width: 100%; height: 7px; border-radius: 999px; background: var(--tray); overflow: hidden; border: 1px solid var(--border); }
+.budget-meter-fill { height: 100%; width: 0%; background: #34d399; transition: width 0.25s, background-color 0.25s; }
+.budget-meter-fill.warn { background: #f59e0b; }
+.budget-meter-fill.over { background: #f87171; }
 .st-about-link {
   color: var(--accent);
   font-size: 13px;
@@ -8726,6 +8759,8 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
             </div>
 
+            <div class="thread-bm-bar" id="threadBookmarksBar" role="navigation" aria-label="Bookmarked messages"></div>
+
             <div class="chat-scroll" id="chatScroll">
               <!-- role=log + aria-live tells assistive tech when a turn is appended;
                    aria-busy is flipped while a run streams. -->
@@ -9174,6 +9209,9 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <button class="tray-btn tray-mono" id="localTelChip" style="display:none;color:var(--green)" title="Live local inference telemetry — click to open Engine Monitor" onclick="switchView('models')">
                     <span id="localTelChipText">0.0 tok/s</span>
                   </button>
+                  <button class="tray-btn tray-mono" id="budgetWarnPill" style="display:none" title="Cloud Spend Guardrail — click to configure caps" onclick="switchView('usage');document.getElementById('budgetGuardCard')?.scrollIntoView({behavior:'smooth',block:'center'})">
+                    <span id="budgetWarnPillText">Cap 0%</span>
+                  </button>
                   <button class="tray-btn tray-mono" id="costTrayBtn" title="Open Cost, Cache & Spending Cap">
                     <span id="costMeter">$0.000 · 0 tok</span>
                   </button>
@@ -9588,6 +9626,33 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>TODAY</div><div class="kpi-num" id="uTodayCost">$0.0000</div><div class="kpi-sub" id="uTodayTok">0 tokens</div></div>
             <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>LAST 7 DAYS</div><div class="kpi-num" id="uWeekCost">$0.0000</div><div class="kpi-sub" id="uWeekTok">0 tokens</div></div>
             <div class="card kpi"><div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a8 8 0 1 1 16 0 4.5 4.5 0 0 1-9 0"/><path d="M12 12v-3"/></svg>ALL-TIME</div><div class="kpi-num" id="uTotalCost">$0.0000</div><div class="kpi-sub" id="uTotalTok">0 tokens · 0 runs</div></div>
+          </div>
+
+          <div class="card" id="budgetGuardCard" style="margin-bottom:14px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <div>
+                <strong style="font-size:13px">Workspace Spend &amp; Budget Guardrail</strong>
+                <div style="font-size:11.5px;color:var(--text-3)">Warn or confirm before cloud turns exceed your cap. Local Strata &amp; llama.cpp runs are always $0.00 and never capped.</div>
+              </div>
+              <span class="doc-pill" id="budgetStatusPill">Uncapped</span>
+            </div>
+            <div class="budget-meter-track"><div class="budget-meter-fill" id="budgetMeterFill"></div></div>
+            <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap">
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text-2)">
+                Daily Cloud Cap (USD)
+                <input type="number" step="0.5" min="0" class="inp mono" id="budgetDailyCapIn" placeholder="e.g. 5.00" style="width:130px;padding:5px 8px;font-size:12px" />
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text-2)">
+                Per-Session Cap (USD)
+                <input type="number" step="0.25" min="0" class="inp mono" id="budgetSessionCapIn" placeholder="e.g. 1.50" style="width:130px;padding:5px 8px;font-size:12px" />
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text-2)">
+                Warn at %
+                <input type="number" min="10" max="100" class="inp mono" id="budgetWarnPctIn" value="80" style="width:82px;padding:5px 8px;font-size:12px" />
+              </label>
+              <button type="button" class="btn primary" id="budgetSaveBtn" onclick="saveBudgetGuardrail()" style="height:30px;font-size:12px">Save Guardrail</button>
+              <button type="button" class="btn" id="budgetClearBtn" onclick="clearBudgetGuardrail()" style="height:30px;font-size:12px">Clear Caps</button>
+            </div>
           </div>
           <div class="usage-chart-grid">
             <div class="card"><strong id="usageDayTitle" style="display:block;margin-bottom:8px;font-size:12.5px">Daily Tokens (14 days)</strong><div id="usageDayChart" style="height:230px;width:100%"></div></div>
@@ -12370,6 +12435,19 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <div class="st-seg" id="stContrastSeg" role="radiogroup" aria-label="Contrast">
                   <button type="button" class="active" data-val="default">Default</button>
                   <button type="button" data-val="strong">Strong</button>
+                </div>
+              </div>
+              <div class="st-row" style="flex-direction:column;align-items:flex-start;gap:9px">
+                <div class="st-row-col">
+                  <div class="st-row-title">Accent Preset</div>
+                  <div class="st-row-desc">Curated high-contrast accents across dark and light themes.</div>
+                </div>
+                <div class="accent-swatch-row" id="stAccentPresets" role="radiogroup" aria-label="Accent Preset">
+                  <button type="button" class="accent-swatch active" data-accent-preset="amber" onclick="applyAccentPreset('amber')"><span class="accent-swatch-dot" style="background:#DFBD69"></span>Atelier Amber</button>
+                  <button type="button" class="accent-swatch" data-accent-preset="emerald" onclick="applyAccentPreset('emerald')"><span class="accent-swatch-dot" style="background:#34D399"></span>Prism 532nm</button>
+                  <button type="button" class="accent-swatch" data-accent-preset="cobalt" onclick="applyAccentPreset('cobalt')"><span class="accent-swatch-dot" style="background:#60A5FA"></span>Studio Cobalt</button>
+                  <button type="button" class="accent-swatch" data-accent-preset="crimson" onclick="applyAccentPreset('crimson')"><span class="accent-swatch-dot" style="background:#F87171"></span>Signal Crimson</button>
+                  <button type="button" class="accent-swatch" data-accent-preset="mono" onclick="applyAccentPreset('mono')"><span class="accent-swatch-dot" style="background:#E5E2DC"></span>Obsidian Mono</button>
                 </div>
               </div>
               <div class="st-row">
@@ -17777,8 +17855,10 @@ function buildReplyActionsBar(msg, idx) {
   if (cCnt) trailParts.push(cCnt + (cCnt === 1 ? " cmd" : " cmds"));
   if (!fCnt && !cCnt && aCnt) trailParts.push(aCnt + (aCnt === 1 ? " approval" : " approvals"));
 
+  const isBookmarked = typeof isMessageBookmarked === "function" ? isMessageBookmarked(idx) : false;
   bar.innerHTML =
     '<button class="reply-act" data-a="copy" title="Copy reply" aria-label="Copy reply">' + ACT_COPY_SVG + '</button>' +
+    '<button class="reply-act' + (isBookmarked ? ' is-bookmarked' : '') + '" data-a="bookmark" title="' + (isBookmarked ? 'Remove bookmark' : 'Bookmark reply in jump bar') + '" aria-label="Bookmark reply">' + (isBookmarked ? ACT_STAR_FILL_SVG : ACT_STAR_SVG) + '</button>' +
     '<button class="reply-act" data-a="retry" title="Regenerate &amp; keep previous draft as variant" aria-label="Regenerate">' + ACT_RETRY_SVG + '</button>' +
     '<button class="reply-act" data-a="fork" title="Fork from here" aria-label="Fork from here">' + ACT_FORK_SVG + '</button>' +
     '<button class="reply-act" data-a="speak" title="Read aloud" aria-label="Read aloud">' + ACT_SPEAK_SVG + '</button>' +
@@ -17819,6 +17899,13 @@ function buildReplyActionsBar(msg, idx) {
     b.innerHTML = ACT_CHECK_SVG;
     b.classList.add("copied");
     setTimeout(() => { b.innerHTML = ACT_COPY_SVG; b.classList.remove("copied"); }, 1100);
+  };
+  bar.querySelector('[data-a="bookmark"]').onclick = e => {
+    const nowBm = window.toggleThreadBookmark && window.toggleThreadBookmark(idx);
+    const b = e.currentTarget;
+    b.classList.toggle("is-bookmarked", Boolean(nowBm));
+    b.innerHTML = nowBm ? ACT_STAR_FILL_SVG : ACT_STAR_SVG;
+    b.title = nowBm ? "Remove bookmark" : "Bookmark reply in jump bar";
   };
   bar.querySelector('[data-a="retry"]').onclick = () => window.retryAssistantAt(idx);
   bar.querySelector('[data-a="fork"]').onclick = () => forkFromMessage(idx);
@@ -19281,6 +19368,7 @@ function renderActiveThread() {
         inner.appendChild(d);
       } else if (m.role === "assistant") {
         const d = document.createElement("div"); d.className = "turn agent";
+        d.dataset.msgIdx = String(idx);
         // A re-render while this turn is still streaming hands the element to the
         // live run (see ensureTurnEl) instead of letting it append a duplicate.
         if (tab.streaming && idx === tab.messages.length - 1) d.dataset.live = "1";
@@ -19376,6 +19464,7 @@ function renderActiveThread() {
       flushRun();
     })();
     postRenderRichBlocks(inner);
+    if (typeof window.renderThreadBookmarksBar === "function") window.renderThreadBookmarksBar();
     // Quiet inline recovery cue if app was closed before assistant finished replying
     const lastMsg = tab.messages[tab.messages.length - 1];
     if (!tab.streaming && lastMsg && (lastMsg.role === "user" || lastMsg.role === "tool")) {
@@ -21059,6 +21148,23 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         }
       }
     }
+  }
+
+  // Cloud Spend & Budget Guardrail (Local Strata / llama.cpp / Ollama runs are $0 and never blocked)
+  if (!activeLocal && !window._budgetOverrideApproved) {
+    try {
+      const bStat = await fetch("/api/budget?sessionId=" + encodeURIComponent(tab.id || ""), { cache: "no-store" }).then(x => x.json());
+      if (typeof syncBudgetWarnPill === "function") syncBudgetWarnPill(bStat);
+      if (bStat && bStat.ok && bStat.exceeded) {
+        const ok = await lcConfirm({
+          title: "Cloud Spend Cap Reached",
+          message: (bStat.exceededReason || "Your configured cloud spend limit has been reached.") + " Continue with this cloud turn anyway? (Switch to pre-bundled Strata or llama.cpp for $0 local runs.)",
+          okLabel: "Continue Cloud Turn",
+        });
+        if (!ok) return;
+        window._budgetOverrideApproved = true;
+      }
+    } catch {}
   }
 
   tab.draft = "";
@@ -23926,8 +24032,160 @@ async function loadUsage() {
       });
     }
   }
+  if (typeof window.loadBudgetGuardrail === "function") window.loadBudgetGuardrail();
 }
 document.getElementById("refreshUsageBtn").onclick = loadUsage;
+
+/* ── Thread Bookmarks & Jump Bar (Track 2) + Workspace Budget Guardrail (Track 4) ── */
+const THREAD_BM_STORAGE_KEY = "lc4_thread_bookmarks_v1";
+function readAllThreadBookmarks() {
+  try { return JSON.parse(localStorage.getItem(THREAD_BM_STORAGE_KEY) || "{}") || {}; } catch { return {}; }
+}
+function saveAllThreadBookmarks(map) {
+  try { localStorage.setItem(THREAD_BM_STORAGE_KEY, JSON.stringify(map)); } catch {}
+}
+function isMessageBookmarked(msgIdx) {
+  const tab = activeTab();
+  if (!tab || !tab.id) return false;
+  const all = readAllThreadBookmarks();
+  const arr = Array.isArray(all[tab.id]) ? all[tab.id] : [];
+  return arr.includes(Number(msgIdx));
+}
+window.isMessageBookmarked = isMessageBookmarked;
+window.toggleThreadBookmark = (msgIdx) => {
+  const tab = activeTab();
+  if (!tab || !tab.id) return false;
+  const idx = Number(msgIdx);
+  const all = readAllThreadBookmarks();
+  const cur = new Set(Array.isArray(all[tab.id]) ? all[tab.id] : []);
+  let added = false;
+  if (cur.has(idx)) { cur.delete(idx); }
+  else { cur.add(idx); added = true; }
+  all[tab.id] = Array.from(cur).sort((a, b) => a - b);
+  if (!all[tab.id].length) delete all[tab.id];
+  saveAllThreadBookmarks(all);
+  window.renderThreadBookmarksBar();
+  if (typeof showToast === "function") showToast(added ? "Message bookmarked" : "Bookmark removed", "ok");
+  return added;
+};
+window.jumpToBookmarkedMsg = (msgIdx) => {
+  const target = document.querySelector('#chatInner .turn.agent[data-msg-idx="' + Number(msgIdx) + '"]');
+  if (!target) return false;
+  target.scrollIntoView({ behavior: "smooth", block: "center" });
+  target.classList.add("bm-flash");
+  setTimeout(() => target.classList.remove("bm-flash"), 1400);
+  return true;
+};
+window.renderThreadBookmarksBar = () => {
+  const bar = document.getElementById("threadBookmarksBar");
+  if (!bar) return;
+  const tab = activeTab();
+  if (!tab || !tab.id || !Array.isArray(tab.messages) || !tab.messages.length) {
+    bar.classList.remove("open");
+    bar.innerHTML = "";
+    return;
+  }
+  const all = readAllThreadBookmarks();
+  const idxs = (Array.isArray(all[tab.id]) ? all[tab.id] : []).filter(i => tab.messages[i] && tab.messages[i].role === "assistant");
+  if (!idxs.length) {
+    bar.classList.remove("open");
+    bar.innerHTML = "";
+    return;
+  }
+  bar.classList.add("open");
+  bar.innerHTML = '<span class="bm-bar-lbl">★ Pinned (' + idxs.length + ')</span>' + idxs.map(i => {
+    const raw = String(tab.messages[i]?.content || "").replace(/[#*`>\n]+/g, " ").trim();
+    const label = (raw.slice(0, 44) || ("Reply #" + (i + 1))) + (raw.length > 44 ? "…" : "");
+    return '<span class="bm-pill" data-bm-idx="' + i + '" onclick="jumpToBookmarkedMsg(' + i + ')" title="' + esc(raw.slice(0, 180)) + '">' +
+      '<span class="bm-pill-txt">' + esc(label) + '</span>' +
+      '<button type="button" class="bm-pill-x" aria-label="Remove bookmark" onclick="event.stopPropagation();toggleThreadBookmark(' + i + ');renderActiveThread()">&times;</button>' +
+    '</span>';
+  }).join("");
+};
+
+function syncBudgetWarnPill(b) {
+  const pill = document.getElementById("budgetWarnPill");
+  const txt = document.getElementById("budgetWarnPillText");
+  if (!pill || !txt) return;
+  if (!b || !b.ok || (!b.warning && !b.exceeded)) {
+    pill.style.display = "none";
+    return;
+  }
+  const maxPct = Math.max(Number(b.dailyPct || 0), Number(b.sessionPct || 0));
+  pill.style.display = "inline-flex";
+  pill.style.color = b.exceeded ? "var(--red)" : "#f59e0b";
+  txt.textContent = b.exceeded ? ("Cap " + Math.round(maxPct) + "% · Over") : ("Cap " + Math.round(maxPct) + "%");
+}
+window.syncBudgetWarnPill = syncBudgetWarnPill;
+
+window.loadBudgetGuardrail = async () => {
+  try {
+    const sid = activeTab()?.id || "";
+    const b = await fetch("/api/budget?sessionId=" + encodeURIComponent(sid), { cache: "no-store" }).then(x => x.json());
+    if (!b || !b.ok) return null;
+    const cfg = b.config || {};
+    const dIn = document.getElementById("budgetDailyCapIn");
+    const sIn = document.getElementById("budgetSessionCapIn");
+    const wIn = document.getElementById("budgetWarnPctIn");
+    if (dIn) dIn.value = cfg.dailyCapUsd != null ? String(cfg.dailyCapUsd) : "";
+    if (sIn) sIn.value = cfg.sessionCapUsd != null ? String(cfg.sessionCapUsd) : "";
+    if (wIn) wIn.value = String(cfg.warnAtPct || 80);
+
+    const statusEl = document.getElementById("budgetStatusPill");
+    const fillEl = document.getElementById("budgetMeterFill");
+    const maxPct = Math.max(Number(b.dailyPct || 0), Number(b.sessionPct || 0));
+    if (fillEl) {
+      fillEl.style.width = (cfg.dailyCapUsd || cfg.sessionCapUsd) ? (Math.min(100, Math.max(0, maxPct)) + "%") : "0%";
+      fillEl.classList.toggle("warn", Boolean(b.warning && !b.exceeded));
+      fillEl.classList.toggle("over", Boolean(b.exceeded));
+    }
+    if (statusEl) {
+      if (!cfg.dailyCapUsd && !cfg.sessionCapUsd) {
+        statusEl.textContent = "Uncapped · Today $" + Number(b.todayCostUsd || 0).toFixed(4);
+        statusEl.className = "doc-pill";
+      } else if (b.exceeded) {
+        statusEl.textContent = "Cap reached (" + Math.round(maxPct) + "%)";
+        statusEl.className = "doc-pill error";
+      } else if (b.warning) {
+        statusEl.textContent = "Near cap (" + Math.round(maxPct) + "%)";
+        statusEl.className = "doc-pill warn";
+      } else {
+        statusEl.textContent = "Within cap (" + Math.round(maxPct) + "%)";
+        statusEl.className = "doc-pill ok";
+      }
+    }
+    syncBudgetWarnPill(b);
+    return b;
+  } catch { return null; }
+};
+window.saveBudgetGuardrail = async () => {
+  const dVal = document.getElementById("budgetDailyCapIn")?.value?.trim();
+  const sVal = document.getElementById("budgetSessionCapIn")?.value?.trim();
+  const wVal = document.getElementById("budgetWarnPctIn")?.value?.trim();
+  const r = await fetch("/api/budget", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      dailyCapUsd: dVal ? Number(dVal) : null,
+      sessionCapUsd: sVal ? Number(sVal) : null,
+      warnAtPct: wVal ? Number(wVal) : 80,
+    }),
+  }).then(x => x.json());
+  if (!r || !r.ok) {
+    window.showToast && window.showToast(r?.error || "Could not save budget cap", "warn");
+    return false;
+  }
+  window._budgetOverrideApproved = false;
+  await window.loadBudgetGuardrail();
+  window.showToast && window.showToast("Spend guardrail saved", "ok");
+  return true;
+};
+window.clearBudgetGuardrail = async () => {
+  if (document.getElementById("budgetDailyCapIn")) document.getElementById("budgetDailyCapIn").value = "";
+  if (document.getElementById("budgetSessionCapIn")) document.getElementById("budgetSessionCapIn").value = "";
+  return window.saveBudgetGuardrail();
+};
+setTimeout(() => { window.loadBudgetGuardrail && window.loadBudgetGuardrail(); }, 1800);
 
 /* Local Models, Hugging Face Hub, Swarm, Evals, Git, Automations, Studio */
 const fmtB = b => !b ? "" : b >= 1e9 ? (b / (1024**3)).toFixed(2) + " GB" : (b / (1024**2)).toFixed(0) + " MB";
@@ -30508,6 +30766,8 @@ const palCmds = [
   { l: "Export Active Thread as Interactive HTML", k: "HTML", run: () => exportCurrentChatHtml() },
   { l: "Run System Doctor & Copy Diagnostics", k: "🩺", run: async () => { window.openAppSettings && window.openAppSettings("about"); if (window.runSystemDoctor) { await window.runSystemDoctor(); window.copySystemDiagnostics && window.copySystemDiagnostics(); } } },
   { l: "Open Quickstart Checklist & Readiness Tour", k: "✓", run: () => window.openQuickstartChecklist && window.openQuickstartChecklist() },
+  { l: "Configure Spend & Token Budget Guardrail", k: "$", run: () => { switchView("usage"); window.loadBudgetGuardrail && window.loadBudgetGuardrail(); setTimeout(() => document.getElementById("budgetGuardCard")?.scrollIntoView({ behavior: "smooth", block: "center" }), 120); } },
+  { l: "Cycle Theme Accent Preset", k: "🎨", run: () => window.cycleAccentPreset && window.cycleAccentPreset() },
   { l: "Generate HARNESS.md (/init)", k: "H", run: () => handleSlashCommand("/init") },
   { l: "Local Models & GGUF Downloader", k: "M", run: () => switchView("models") },
   { l: "Open Settings (General, Browser, Appearance)", k: "⌘,", run: () => window.openAppSettings("general") },
@@ -34932,6 +35192,20 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
     return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
 
+  const ACCENT_PRESETS = {
+    amber:   { label: "Atelier Amber",  dark: "#DFBD69", light: "#B45309" },
+    emerald: { label: "Prism 532nm",    dark: "#34D399", light: "#059669" },
+    cobalt:  { label: "Studio Cobalt",  dark: "#60A5FA", light: "#2563EB" },
+    crimson: { label: "Signal Crimson", dark: "#F87171", light: "#DC2626" },
+    mono:    { label: "Obsidian Mono",  dark: "#E5E2DC", light: "#292524" },
+  };
+  function syncAccentPresetUi() {
+    const active = appSettings.accentPreset || "amber";
+    document.querySelectorAll("#stAccentPresets .accent-swatch").forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-accent-preset") === active);
+    });
+  }
+
   function applyAppearance() {
     const root = document.documentElement;
     const resolved = resolveEffectiveTheme(appSettings.themeMode);
@@ -34970,9 +35244,34 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
       root.style.setProperty("--sunrise-glow", "linear-gradient(180deg, rgba(" + acRgb[0] + "," + acRgb[1] + "," + acRgb[2] + ",0.045) 0%, transparent 40%)");
     } else {
       for (const v of DARK_OVERRIDE_VARS) root.style.removeProperty(v);
+      const preset = ACCENT_PRESETS[appSettings.accentPreset || "amber"];
+      if (preset) {
+        const lRgb = hexToRgb(preset.light) || [180, 83, 9];
+        root.style.setProperty("--accent", preset.light);
+        root.style.setProperty("--accent-sun", preset.light);
+        root.style.setProperty("--accent-soft", "rgba(" + lRgb[0] + "," + lRgb[1] + "," + lRgb[2] + ",0.13)");
+      }
     }
+    syncAccentPresetUi();
     syncThemeIcons();
   }
+
+  window.applyAccentPreset = (key) => {
+    const preset = ACCENT_PRESETS[key] ? key : "amber";
+    appSettings.accentPreset = preset;
+    appSettings.darkAccent = ACCENT_PRESETS[preset].dark;
+    applyAppearance();
+    syncSettingsUi();
+    persistAppSettings();
+    if (typeof showToast === "function") showToast("Accent set to " + ACCENT_PRESETS[preset].label, "ok");
+    return preset;
+  };
+  window.cycleAccentPreset = () => {
+    const keys = Object.keys(ACCENT_PRESETS);
+    const cur = keys.indexOf(appSettings.accentPreset || "amber");
+    const next = keys[(cur + 1) % keys.length];
+    return window.applyAccentPreset(next);
+  };
 
   function applyLocalPermissionToControl(val) {
     const sel = document.getElementById("approvalMode");

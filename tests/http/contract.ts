@@ -1256,6 +1256,63 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("GET & POST /api/budget persist workspace spend caps and compute warning/exceeded accurately", async () => {
+    const srv = await startTestServer();
+    try {
+      const init = await srv.call("GET", "/api/budget");
+      expect(init.status).toBe(200);
+      expect(init.json?.ok).toBe(true);
+      expect(init.json?.config?.dailyCapUsd).toBe(null);
+      expect(init.json?.exceeded).toBe(false);
+      expect(init.json?.localZeroCost).toBe(true);
+
+      const bad = await srv.call("POST", "/api/budget", { dailyCapUsd: -5 });
+      expect(bad.status).toBe(400);
+
+      const set = await srv.call("POST", "/api/budget", {
+        dailyCapUsd: 2.5,
+        sessionCapUsd: 0.75,
+        warnAtPct: 75,
+      });
+      expect(set.status).toBe(200);
+      expect(set.json?.config?.dailyCapUsd).toBe(2.5);
+      expect(set.json?.config?.sessionCapUsd).toBe(0.75);
+      expect(set.json?.config?.warnAtPct).toBe(75);
+
+      // Seed a usage record exceeding the session cap
+      const usageDir = path.join(srv.dir, ".harness");
+      await writeFile(
+        path.join(usageDir, "usage.jsonl"),
+        JSON.stringify({
+          ts: Date.now(),
+          sessionId: "sess_cap_test",
+          provider: "anthropic",
+          model: "claude-sonnet-4-5",
+          inputTokens: 10000,
+          outputTokens: 5000,
+          cacheReadTokens: 0,
+          totalTokens: 15000,
+          costUsd: 0.9,
+        }) + "\n",
+        "utf8",
+      );
+
+      const check = await srv.call("GET", "/api/budget?sessionId=sess_cap_test");
+      expect(check.status).toBe(200);
+      expect(check.json?.exceeded).toBe(true);
+      expect(check.json?.warning).toBe(true);
+      expect(String(check.json?.exceededReason || "").includes("Session cloud spend")).toBe(true);
+
+      // Clearing caps resets exceeded back to false
+      const clr = await srv.call("POST", "/api/budget", { dailyCapUsd: null, sessionCapUsd: null });
+      expect(clr.status).toBe(200);
+      const after = await srv.call("GET", "/api/budget?sessionId=sess_cap_test");
+      expect(after.json?.exceeded).toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];
