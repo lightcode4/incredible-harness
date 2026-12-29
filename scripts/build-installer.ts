@@ -310,19 +310,70 @@ read -p "Press Enter to close..."
     "utf8",
   );
 
+  // Gidifix-branded drag-to-install window: dark background art + volume icon.
+  const volName = "LightCode4";
+  const bgDir = path.join(dmgStage, ".background");
+  await mkdir(bgDir, { recursive: true });
+  await copyFile(path.join(ROOT, "assets", "gidifix-dmg-background.png"), path.join(bgDir, "background.png"));
+  await copyFile(path.join(ROOT, "assets", "gidifix.icns"), path.join(dmgStage, ".VolumeIcon.icns"));
+
   const dmgOut = path.join(RELEASE_DIR, `${APP_NAME}-${VERSION}-${ARCH}.dmg`);
-  await run("hdiutil", [
-    "create",
-    "-volname",
-    "LightCode4 Installer",
-    "-srcfolder",
-    dmgStage,
-    "-ov",
-    "-format",
-    "UDZO",
-    dmgOut,
-  ]);
-  console.log(`    Created: ${dmgOut}`);
+
+  async function buildBrandedDmg(): Promise<void> {
+    const rwDmg = path.join(RELEASE_DIR, "_rw.dmg");
+    const mount = `/Volumes/${volName}`;
+    await rm(rwDmg, { force: true });
+    await run("hdiutil", ["detach", mount, "-force"]).catch(() => {});
+    await run("hdiutil", [
+      "create", "-volname", volName, "-srcfolder", dmgStage,
+      "-ov", "-format", "UDRW", "-fs", "HFS+", rwDmg,
+    ]);
+    await run("hdiutil", ["attach", rwDmg, "-readwrite", "-noverify", "-noautoopen"]);
+    try {
+      await run("SetFile", ["-a", "C", mount]).catch(() => {});
+      const osa = `
+tell application "Finder"
+  tell disk "${volName}"
+    open
+    set current view of container window to icon view
+    set toolbar visible of container window to false
+    set statusbar visible of container window to false
+    set the bounds of container window to {200, 120, 900, 600}
+    set theVO to the icon view options of container window
+    set arrangement of theVO to not arranged
+    set icon size of theVO to 112
+    set text size of theVO to 12
+    set background picture of theVO to file ".background:background.png"
+    set position of item "${APP_NAME}.app" of container window to {170, 206}
+    set position of item "Applications" of container window to {530, 206}
+    set position of item "README.txt" of container window to {120, 452}
+    set position of item "Install CLI (lightcode).command" of container window to {580, 452}
+    update without registering applications
+    delay 1
+    close
+  end tell
+end tell`;
+      await run("osascript", ["-e", osa]);
+      await run("sync", []).catch(() => {});
+    } finally {
+      await run("hdiutil", ["detach", mount]).catch(async () => {
+        await run("hdiutil", ["detach", mount, "-force"]).catch(() => {});
+      });
+    }
+    await rm(dmgOut, { force: true });
+    await run("hdiutil", ["convert", rwDmg, "-format", "UDZO", "-imagekey", "zlib-level=9", "-o", dmgOut]);
+    await rm(rwDmg, { force: true });
+  }
+
+  try {
+    await buildBrandedDmg();
+    console.log(`    Created (branded window): ${dmgOut}`);
+  } catch (err) {
+    // Headless/CI without Finder scripting: fall back to a plain compressed image.
+    console.warn(`    Branded DMG theming unavailable (${err instanceof Error ? err.message : String(err)}); building plain .dmg`);
+    await run("hdiutil", ["create", "-volname", volName, "-srcfolder", dmgStage, "-ov", "-format", "UDZO", dmgOut]);
+    console.log(`    Created: ${dmgOut}`);
+  }
 
   // Clean up temporary staging folders
   await rm(pkgRoot, { recursive: true, force: true });

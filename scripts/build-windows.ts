@@ -223,7 +223,9 @@ function escapeNsisStr(s: string): string {
 
 async function buildStandaloneSetupExe(opts: {
   stageDir: string;
-  icoPath: string;
+  installerIcoPath: string;
+  welcomeBmpPath: string;
+  headerBmpPath: string;
   setupExeOut: string;
 }): Promise<void> {
   const makensis = await findMakensis();
@@ -258,8 +260,14 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Copyright (c) LightCode4"
 
 !define MUI_ABORTWARNING
-!define MUI_ICON "${escapeNsisStr(hostPath(opts.icoPath))}"
-!define MUI_UNICON "${escapeNsisStr(hostPath(opts.icoPath))}"
+; Setup/uninstaller window icon + Gidifix brand artwork (the installed app keeps its own LightCode4 icon)
+!define MUI_ICON "${escapeNsisStr(hostPath(opts.installerIcoPath))}"
+!define MUI_UNICON "${escapeNsisStr(hostPath(opts.installerIcoPath))}"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_BITMAP "${escapeNsisStr(hostPath(opts.headerBmpPath))}"
+!define MUI_HEADERIMAGE_UNBITMAP "${escapeNsisStr(hostPath(opts.headerBmpPath))}"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${escapeNsisStr(hostPath(opts.welcomeBmpPath))}"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${escapeNsisStr(hostPath(opts.welcomeBmpPath))}"
 
 !define MUI_WELCOMEPAGE_TITLE "Welcome to LightCode4 Setup"
 !define MUI_WELCOMEPAGE_TEXT "This wizard will install LightCode4 v${VERSION} (Desktop App + CLI + Offline OpenUI & Docs Runtime) on your computer.$\\r$\\n$\\r$\\nNo administrator privileges are required. Click Next to continue."
@@ -621,7 +629,13 @@ Write-Host "LightCode4 has been removed." -ForegroundColor Green
   // 5. Build standalone single-file Windows GUI Setup Installer (.exe) via NSIS
   console.log("  [5/6] Building standalone Windows Setup Installer (.exe, LZMA)...");
   const setupExeOut = path.join(RELEASE_DIR, `${APP_NAME}-Setup-${VERSION}-win-x64.exe`);
-  await buildStandaloneSetupExe({ stageDir: winStage, icoPath, setupExeOut });
+  await buildStandaloneSetupExe({
+    stageDir: winStage,
+    installerIcoPath: path.join(ROOT, "assets", "gidifix.ico"),
+    welcomeBmpPath: path.join(ROOT, "assets", "gidifix-welcome.bmp"),
+    headerBmpPath: path.join(ROOT, "assets", "gidifix-header.bmp"),
+    setupExeOut,
+  });
 
   // 6. Package portable + script ZIP archive alongside the standalone .exe
   console.log("  [6/6] Packaging Windows x64 portable ZIP archive...");

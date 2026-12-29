@@ -21,7 +21,7 @@
   "build": {
     "appId": "com.lightcode4.app",
     "productName": "LightCode4",
-    "copyright": "Copyright © LightCode4",
+    "copyright": "Copyright © Gidifix Creations & Service — LightCode4",
     "directories": {
       "buildResources": "build",
       "output": "dist"
@@ -55,6 +55,26 @@
       },
       "artifactName": "LightCode4-${version}-${arch}-electron.${ext}"
     },
+    "dmg": {
+      "background": "build/background.png",
+      "iconSize": 104,
+      "window": {
+        "width": 700,
+        "height": 480
+      },
+      "contents": [
+        {
+          "x": 130,
+          "y": 195
+        },
+        {
+          "x": 570,
+          "y": 195,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
     "win": {
       "target": [
         "nsis"
@@ -70,7 +90,18 @@
       "createStartMenuShortcut": true,
       "shortcutName": "LightCode4",
       "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico"
+      "uninstallerIcon": "build/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp"
+    },
+    "msi": {
+      "oneClick": false,
+      "perMachine": false,
+      "additionalWixArgs": [
+        "-dWixUIDialogBmp=build/msiDialog.bmp",
+        "-dWixUIBannerBmp=build/msiBanner.bmp"
+      ]
     },
     "linux": {
       "target": [
@@ -82,6 +113,7 @@
       ],
       "icon": "build/icon.png",
       "category": "Development",
+      "vendor": "Gidifix Creations & Service",
       "maintainer": "LightCode4 <56872536+lightcode4@users.noreply.github.com>",
       "artifactName": "LightCode4-${version}-${arch}.${ext}"
     }
