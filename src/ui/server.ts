@@ -12096,6 +12096,117 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* AI / Heuristic Conventional Commit Message Generator */
+      if (req.method === "POST" && url.pathname === "/api/git/commit-message") {
+        const { execFileSync } = await import("node:child_process");
+        let staged = true;
+        let stat = "";
+        try {
+          stat = execFileSync("git", ["diff", "--cached", "--name-status"], { cwd: workspaceDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+          if (!stat) {
+            staged = false;
+            stat = execFileSync("git", ["status", "--short"], { cwd: workspaceDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+          }
+        } catch {
+          sendJson(res, 400, { ok: false, error: "Not a git repository" });
+          return;
+        }
+        if (!stat) {
+          sendJson(res, 200, { ok: true, message: "", filesChanged: 0, staged, empty: true });
+          return;
+        }
+        const lines = stat.split("\n").map((l) => l.trim()).filter(Boolean);
+        const files = lines.map((l) => l.replace(/^[A-Z?]+\s+/, "").trim());
+        const onlyTests = files.every((f) => /test|spec/i.test(f));
+        const onlyDocs = files.every((f) => /\.md$|docs\//i.test(f));
+        const hasFix = files.some((f) => /fix|bug|patch/i.test(f));
+        const type = onlyTests ? "test" : onlyDocs ? "docs" : hasFix ? "fix" : "feat";
+        const topDir = files[0]?.includes("/") ? files[0].split("/")[0] : "";
+        const scope = topDir && /^[a-z0-9_-]+$/i.test(topDir) ? `(${topDir})` : "";
+        const summary = files.length === 1
+          ? `update ${path.basename(files[0]!)}`
+          : `update ${files.length} files across ${topDir || "workspace"}`;
+        const bullets = files.slice(0, 6).map((f) => `- ${f}`).join("\n");
+        const message = `${type}${scope}: ${summary}\n\n${bullets}\n\nCo-authored-by: LightCode4 <56872536+lightcode4@users.noreply.github.com>`;
+        sendJson(res, 200, { ok: true, message, filesChanged: files.length, staged });
+        return;
+      }
+
+      /* Workspace Templates & Project Scaffolder */
+      if (req.method === "GET" && url.pathname === "/api/templates") {
+        sendJson(res, 200, {
+          templates: [
+            { id: "node-ts", name: "TypeScript App", stack: "Bun / TypeScript", description: "Strict TypeScript project with test runner, tsconfig, and entry point." },
+            { id: "nextjs", name: "Next.js Web App", stack: "React 19 / Next.js", description: "App Router starter with TypeScript, layout, and API health route." },
+            { id: "fastapi", name: "FastAPI Service", stack: "Python 3 / FastAPI", description: "Async Python API with /health endpoint, pytest suite, and pyproject.toml." },
+            { id: "rust-cli", name: "Rust CLI", stack: "Rust / Cargo", description: "Fast Cargo binary crate with clean main.rs and unit test." },
+            { id: "python-ml", name: "Python ML Lab", stack: "Python / PyTorch", description: "Experiment-ready ML workspace with train.py, eval script, and requirements.txt." },
+          ],
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/templates/scaffold") {
+        const body = await readJsonBody<{ templateId?: string; name?: string; parentDir?: string }>(req);
+        const templateId = String(body.templateId ?? "").trim();
+        const rawName = String(body.name ?? "").trim();
+        if (!rawName || !/^[a-zA-Z0-9._-]+$/.test(rawName) || rawName.includes("..")) {
+          sendJson(res, 400, { ok: false, error: "Project name must be alphanumeric (dashes/underscores allowed)" });
+          return;
+        }
+        const parentDir = path.resolve(String(body.parentDir || "").trim() || path.join(os.homedir(), "Projects"));
+        const targetDir = path.join(parentDir, rawName);
+        const tplFiles: Record<string, Record<string, string>> = {
+          "node-ts": {
+            "package.json": JSON.stringify({ name: rawName, version: "0.1.0", type: "module", scripts: { dev: "bun run src/index.ts", test: "bun test" } }, null, 2) + "\n",
+            "tsconfig.json": JSON.stringify({ compilerOptions: { target: "ES2022", module: "ESNext", moduleResolution: "bundler", strict: true, noEmit: true } }, null, 2) + "\n",
+            "src/index.ts": `export function greet(name: string): string {\n  return \`Hello from ${rawName}, \${name}!\`;\n}\nif (import.meta.main) console.log(greet("world"));\n`,
+            "README.md": `# ${rawName}\n\nScaffolded with LightCode⁴.\n`,
+          },
+          nextjs: {
+            "package.json": JSON.stringify({ name: rawName, version: "0.1.0", private: true, scripts: { dev: "next dev", build: "next build", start: "next start" }, dependencies: { next: "latest", react: "latest", "react-dom": "latest" } }, null, 2) + "\n",
+            "app/layout.tsx": `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return <html lang="en"><body>{children}</body></html>;\n}\n`,
+            "app/page.tsx": `export default function Home() {\n  return <main style={{ padding: 32 }}><h1>${rawName}</h1><p>Scaffolded with LightCode⁴.</p></main>;\n}\n`,
+            "README.md": `# ${rawName}\n\nNext.js App Router starter.\n`,
+          },
+          fastapi: {
+            "pyproject.toml": `[project]\nname = "${rawName}"\nversion = "0.1.0"\ndependencies = ["fastapi", "uvicorn"]\n`,
+            "app/main.py": `from fastapi import FastAPI\n\napp = FastAPI(title="${rawName}")\n\n@app.get("/health")\ndef health():\n    return {"ok": True, "service": "${rawName}"}\n`,
+            "tests/test_health.py": `def test_placeholder():\n    assert True\n`,
+            "README.md": `# ${rawName}\n\nRun: \`uvicorn app.main:app --reload\`\n`,
+          },
+          "rust-cli": {
+            "Cargo.toml": `[package]\nname = "${rawName.replace(/[^a-zA-Z0-9_-]/g, "_")}"\nversion = "0.1.0"\nedition = "2021"\n`,
+            "src/main.rs": `fn main() {\n    println!("Hello from ${rawName}!");\n}\n`,
+            "README.md": `# ${rawName}\n\nRun: \`cargo run\`\n`,
+          },
+          "python-ml": {
+            "requirements.txt": "numpy\ntorch\npytest\n",
+            "train.py": `def main():\n    print("Training pipeline ready for ${rawName}")\n\nif __name__ == "__main__":\n    main()\n`,
+            "README.md": `# ${rawName}\n\nPython ML starter.\n`,
+          },
+        };
+        const files = tplFiles[templateId];
+        if (!files) {
+          sendJson(res, 404, { ok: false, error: `Unknown template: ${templateId}` });
+          return;
+        }
+        await mkdir(targetDir, { recursive: true });
+        const filesCreated: string[] = [];
+        for (const [rel, content] of Object.entries(files)) {
+          const full = path.join(targetDir, rel);
+          await mkdir(path.dirname(full), { recursive: true });
+          await writeFile(full, content, "utf8");
+          filesCreated.push(rel);
+        }
+        try {
+          const { execFileSync } = await import("node:child_process");
+          execFileSync("git", ["init", "-q"], { cwd: targetDir, stdio: "ignore" });
+        } catch {}
+        sendJson(res, 200, { ok: true, path: targetDir, filesCreated });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);

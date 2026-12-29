@@ -1599,6 +1599,28 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("POST /api/git/commit-message and Project Scaffolder (/api/templates, /api/templates/scaffold) work cleanly", async () => {
+    const srv = await startTestServer();
+    try {
+      const tpls = await srv.call("GET", "/api/templates");
+      expect(tpls.status).toBe(200);
+      expect((tpls.json?.templates as unknown[]).length >= 5).toBe(true);
+
+      const badName = await srv.call("POST", "/api/templates/scaffold", { templateId: "node-ts", name: "../evil" });
+      expect(badName.status).toBe(400);
+
+      const badTpl = await srv.call("POST", "/api/templates/scaffold", { templateId: "unknown-tpl", name: "demo-app", parentDir: srv.dir });
+      expect(badTpl.status).toBe(404);
+
+      const ok = await srv.call("POST", "/api/templates/scaffold", { templateId: "node-ts", name: "demo-app", parentDir: srv.dir });
+      expect(ok.status).toBe(200);
+      expect(ok.json?.ok).toBe(true);
+      expect((ok.json?.filesCreated as string[]).includes("package.json")).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

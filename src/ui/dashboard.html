@@ -41165,6 +41165,142 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   }, 600);
 })();
 
+// ── AI Commit Generator, Hands-Free Voice & New Project Scaffolder ──
+(function initCommitVoiceAndScaffolder() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // 1. 1-Click AI Commit Message Generator button next to Git commit controls
+  function mountCommitGenBtn() {
+    const commitBtn = document.querySelector("#gitCommitBtn, [data-action='git-commit']");
+    if (!commitBtn || document.getElementById("gitGenMsgBtn")) return;
+    const genBtn = document.createElement("button");
+    genBtn.type = "button";
+    genBtn.id = "gitGenMsgBtn";
+    genBtn.className = "btn";
+    genBtn.textContent = "Generate Msg";
+    genBtn.title = "Generate Conventional Commit message from staged/modified diff";
+    genBtn.onclick = async () => {
+      genBtn.disabled = true;
+      genBtn.textContent = "Generating...";
+      try {
+        const r = await fetch("/api/git/commit-message", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const d = await r.json().catch(() => ({}));
+        const inp = document.querySelector("#gitCommitMsg, #commitMsgInput, textarea[placeholder*='commit' i], input[placeholder*='commit' i]");
+        if (inp && d.message) {
+          inp.value = d.message;
+          inp.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      } finally {
+        genBtn.disabled = false;
+        genBtn.textContent = "Generate Msg";
+      }
+    };
+    commitBtn.parentElement?.insertBefore(genBtn, commitBtn);
+  }
+  setTimeout(mountCommitGenBtn, 900);
+
+  // 2. Hands-Free Voice-to-Action (auto-send + optional TTS reply)
+  window.lcHandsFreeVoice = localStorage.getItem("lc_hands_free_voice") === "1";
+  window.toggleHandsFreeVoice = function toggleHandsFreeVoice() {
+    window.lcHandsFreeVoice = !window.lcHandsFreeVoice;
+    localStorage.setItem("lc_hands_free_voice", window.lcHandsFreeVoice ? "1" : "0");
+    if (typeof window.toast === "function") {
+      window.toast(window.lcHandsFreeVoice ? "Hands-Free Voice Mode ON (auto-send + TTS)" : "Hands-Free Voice Mode OFF");
+    }
+    return window.lcHandsFreeVoice;
+  };
+  window.speakAssistantReply = function speakAssistantReply(text) {
+    if (!window.lcHandsFreeVoice || !("speechSynthesis" in window)) return;
+    const clean = String(text || "").replace(/```[\s\S]*?```/g, "code block").replace(/[#*_`]/g, "").slice(0, 600);
+    if (!clean.trim()) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(clean);
+      u.rate = 1.05;
+      window.speechSynthesis.speak(u);
+    } catch {}
+  };
+
+  // 3. New Project from Template Modal
+  window.openNewProjectModal = async function openNewProjectModal() {
+    let bg = document.getElementById("newProjectBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "newProjectBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:560px;width:92vw;padding:18px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:15px">New Project from Template</strong>
+            <button type="button" class="btn" id="newProjCloseBtn">Close</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <input class="inp mono" id="newProjName" placeholder="project-name" />
+            <input class="inp mono" id="newProjParent" placeholder="Parent folder (default: ~/Projects)" />
+          </div>
+          <div id="newProjTemplates" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:260px;overflow:auto"></div>
+          <div id="newProjStatus" class="mono" style="font-size:11.5px;color:var(--text-3)"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#newProjCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+    }
+    bg.classList.add("open");
+    const list = bg.querySelector("#newProjTemplates");
+    const status = bg.querySelector("#newProjStatus");
+    if (!list) return;
+    list.innerHTML = `<div style="font-size:12px;color:var(--text-3)">Loading templates...</div>`;
+    try {
+      const r = await fetch("/api/templates");
+      const d = await r.json();
+      list.innerHTML = (d.templates || []).map((t) => `
+        <button type="button" data-tpl-id="${esc(t.id)}" style="text-align:left;border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:10px;cursor:pointer;color:var(--text)">
+          <div style="font-weight:700;font-size:13px">${esc(t.name)}</div>
+          <div class="mono" style="font-size:10.5px;color:var(--accent);margin-top:2px">${esc(t.stack)}</div>
+          <div style="font-size:11.5px;color:var(--text-2);margin-top:4px">${esc(t.description)}</div>
+        </button>
+      `).join("");
+      list.querySelectorAll("[data-tpl-id]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const name = (bg.querySelector("#newProjName")?.value || "").trim();
+          const parentDir = (bg.querySelector("#newProjParent")?.value || "").trim();
+          if (!name) {
+            if (status) status.textContent = "Enter a project name first (e.g. my-app).";
+            return;
+          }
+          if (status) status.textContent = "Scaffolding project...";
+          const sr = await fetch("/api/templates/scaffold", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ templateId: btn.getAttribute("data-tpl-id"), name, parentDir: parentDir || undefined }),
+          });
+          const sd = await sr.json().catch(() => ({}));
+          if (sr.ok && sd.ok) {
+            if (status) status.textContent = `Created ${sd.path} (${(sd.filesCreated || []).length} files)`;
+            await fetch("/api/workspace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: sd.path }) }).catch(() => {});
+            setTimeout(() => { bg.classList.remove("open"); location.reload(); }, 600);
+          } else if (status) {
+            status.textContent = sd.error || "Scaffold failed";
+          }
+        });
+      });
+    } catch {
+      list.innerHTML = `<div style="font-size:12px;color:var(--red)">Failed to load templates.</div>`;
+    }
+  };
+
+  // Register in Command Palette (⌘K)
+  try {
+    if (Array.isArray(window.PALETTE_CMDS)) {
+      window.PALETTE_CMDS.push(
+        { l: "New Project from Template...", k: "NEW", run: () => window.openNewProjectModal() },
+        { l: "Toggle Hands-Free Voice Mode", k: "VOICE", run: () => window.toggleHandsFreeVoice() },
+      );
+    }
+  } catch {}
+})();
+
 </script>
 </body>
 </html>
