@@ -33,6 +33,7 @@ import * as path from "node:path";
 import * as http from "node:http";
 import * as https from "node:https";
 import * as net from "node:net";
+import { buildAugmentedSecurityEnv, resolveSecurityToolBinary } from "./security-toolchain.ts";
 
 type ExecFn = (
   file: string,
@@ -78,7 +79,7 @@ export async function run(
       cwd: opts.cwd,
       encoding: "utf8",
       ...(opts.input !== undefined ? { input: opts.input } : {}),
-      env: opts.env ? { ...process.env, ...opts.env } : process.env,
+      env: buildAugmentedSecurityEnv(opts.env),
     });
     return {
       ok: true,
@@ -109,20 +110,10 @@ export async function run(
   }
 }
 
-/** Resolve a binary on PATH without spawning a shell. */
+/** Resolve a binary on PATH + managed ~/.lightcode4/bin/sec across macOS, Linux, and Windows. */
 export async function which(bin: string): Promise<string | null> {
-  if (bin.includes("/")) return existsSync(bin) ? bin : null;
-  const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  for (const dir of dirs) {
-    const candidate = path.join(dir, bin);
-    try {
-      await fs.access(candidate, fsConstants.X_OK);
-      return candidate;
-    } catch {
-      /* keep walking PATH */
-    }
-  }
-  return null;
+  const hit = await resolveSecurityToolBinary(bin);
+  return hit ? hit.path : null;
 }
 
 export function truncate(text: string, max: number): string {

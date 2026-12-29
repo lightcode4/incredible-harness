@@ -11073,6 +11073,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <a class="btn" id="exportSecReportBtn" href="/api/security/report.md" download="security-review-report.md" style="text-decoration:none">Export .md</a>
               <a class="btn" id="exportSecSarifBtn" href="/api/security/report.sarif" download="lightcode4-security.sarif.json" style="text-decoration:none" title="Export SARIF 2.1.0 for CI / GitHub Code Scanning">Export SARIF</a>
               <button class="btn" type="button" onclick="switchView('chat');openDrawer('target')" title="Open Web Target Audit Workbench alongside Browser &amp; Terminal">Target Audit</button>
+              <button class="btn" type="button" id="openSecToolchainBtn" onclick="openSecToolchainTab()" title="Install &amp; run external cross-platform security tools (macOS, Linux, Windows)">External Toolchain</button>
               <button class="btn" id="saveSecBaselineBtn" type="button" onclick="saveSecurityBaseline()" title="Save current findings as baseline so future scans highlight new vs resolved">Save Baseline</button>
               <button class="btn primary" id="runSecAuditBtn" type="button">Run Audit</button>
             </div>
@@ -11537,6 +11538,61 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
             </div>
             <div class="sk-grid" id="secScannersGrid"></div>
+
+            <!-- Cross-Platform External Security Toolchain & Custom Tool Runner (macOS · Linux · Windows) -->
+            <div class="card" id="secToolchainCard" style="margin-top:16px;display:flex;flex-direction:column;gap:12px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                <div>
+                  <strong style="font-size:13.5px">Cross-Platform External Security Toolchain &amp; Runner</strong>
+                  <div style="font-size:11.5px;color:var(--text-3)">1-click install official binaries into <code>~/.lightcode4/bin/sec</code> (macOS, Linux &amp; Windows), register any external CLI, and run scope-gated scans.</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <span class="doc-pill" id="secTcPlatformPill">Loading…</span>
+                  <select class="inp" id="secTcFilterSel" onchange="renderSecToolchainList()" style="width:auto;padding:4px 8px;font-size:11px">
+                    <option value="all">All tools</option>
+                    <option value="installed">Installed</option>
+                    <option value="missing">Not installed</option>
+                  </select>
+                  <button type="button" class="btn" style="height:26px;padding:0 9px;font-size:11px" onclick="loadSecurityToolchain()">Refresh</button>
+                </div>
+              </div>
+
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span style="font-size:11px;color:var(--text-3)">1-Click Packs:</span>
+                <button type="button" class="btn" style="height:25px;padding:0 9px;font-size:11px" onclick="installSecToolPack('recon')">+ Recon Pack (subfinder, httpx, dnsx, katana)</button>
+                <button type="button" class="btn" style="height:25px;padding:0 9px;font-size:11px" onclick="installSecToolPack('appsec')">+ AppSec Pack (nuclei, ffuf, gobuster, semgrep)</button>
+                <button type="button" class="btn" style="height:25px;padding:0 9px;font-size:11px" onclick="installSecToolPack('sbom')">+ Secrets &amp; SBOM (trivy, gitleaks, syft, grype)</button>
+              </div>
+
+              <div id="secTcInstallBar" style="display:none;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--tray);font-family:var(--mono);font-size:11.5px;color:var(--accent)"></div>
+
+              <div id="secTcList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px;max-height:300px;overflow:auto"></div>
+
+              <!-- Register Any External / Custom Security Binary -->
+              <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:7px">
+                <div style="font-size:11.5px;font-weight:600;color:var(--text-2)">Register Custom External Tool (any installed binary or script on PATH / absolute path)</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <input class="inp mono" id="secTcRegBin" placeholder="binary or path (e.g. wpscan, dalfox, /usr/local/bin/tool)" style="flex:2;min-width:190px;font-size:11.5px;padding:5px 8px" />
+                  <input class="inp" id="secTcRegLabel" placeholder="Display label" style="flex:1;min-width:120px;font-size:11.5px;padding:5px 8px" />
+                  <input class="inp mono" id="secTcRegArgs" placeholder="Default args (optional)" style="flex:1;min-width:140px;font-size:11.5px;padding:5px 8px" />
+                  <button type="button" class="btn" id="secTcRegBtn" onclick="registerCustomSecToolUi()" style="height:28px;font-size:11.5px">Register</button>
+                </div>
+              </div>
+
+              <!-- Scope-Gated External Tool Runner Console -->
+              <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:7px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                  <span style="font-size:11.5px;font-weight:600;color:var(--text-2)">External Tool Runner (Scope-Gated · Argv-Safe)</span>
+                  <span class="mono" id="secTcRunMeta" style="font-size:11px;color:var(--text-3)">Ready</span>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <input class="inp mono" id="secTcRunTool" placeholder="tool (e.g. openssl, nmap, nuclei, trivy)" style="width:170px;font-size:12px;padding:6px 8px" />
+                  <input class="inp mono" id="secTcRunArgs" placeholder="arguments (space-separated, e.g. version or -sV -p 4474 127.0.0.1)" style="flex:1;min-width:220px;font-size:12px;padding:6px 8px" />
+                  <button type="button" class="btn primary" id="secTcRunBtn" onclick="runSecExternalToolUi()" style="height:30px;font-size:12px">Run Tool &#9654;</button>
+                </div>
+                <pre id="secTcRunOut" class="diff-box" style="margin:0;min-height:74px;max-height:220px;overflow:auto;font-size:11.5px;white-space:pre-wrap">Select any tool above or enter a binary + arguments to run.</pre>
+              </div>
+            </div>
           </div>
 
           <!-- Sub-pane 3: OWASP Defensive Checklist -->
@@ -11719,18 +11775,22 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div id="bhTaxonomyList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;max-height:280px;overflow:auto"></div>
             </div>
 
-            <!-- External Tools Card -->
+            <!-- Toolchain: resolve, and if missing, provision -->
             <div class="card" style="padding:12px;margin-bottom:10px">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-                <strong class="sec-intro-t">External Tools Detection</strong>
-                <div style="display:flex;gap:6px;align-items:center">
-                  <input class="inp mono" id="bbToolDomain" placeholder="Target domain e.g. example.com" style="width:200px;padding:4px 7px;font-size:11px" />
-                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="bbCheckTools()">Check Tools</button>
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
+                <div style="min-width:280px">
+                  <strong class="sec-intro-t">Toolchain</strong>
+                  <div class="sec-intro-d" style="margin-top:2px">Every external binary the lab can drive, resolved on this host. Missing ones are provisioned through brew, winget, apt, go or pipx — or downloaded from the upstream release into a managed bin directory.</div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
+                  <span id="bbToolchainMeta" style="font-size:10.5px;color:var(--text-3)">Not scanned</span>
+                  <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="bbLoadToolchain()">Rescan</button>
+                  <button type="button" class="btn primary" id="bbToolchainInstallAll" style="font-size:10.5px;padding:3px 9px" onclick="bbInstallTools(null)">Install missing</button>
                 </div>
               </div>
-              <div id="bbToolsStatus"></div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px" id="bbToolButtons"></div>
-              <pre id="bbToolOut" class="mono" style="display:none;margin-top:6px;padding:8px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;font-size:10.5px;line-height:1.4;max-height:350px;overflow:auto;white-space:pre-wrap"></pre>
+              <div id="bbToolchainList" style="margin-top:10px"></div>
+              <div id="bbToolchainPath" style="margin-top:8px;font-size:10px;color:var(--text-3);font-family:var(--mono,monospace);word-break:break-all"></div>
+              <pre id="bbToolOut" class="mono" style="display:none;margin-top:8px;padding:8px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;font-size:10.5px;line-height:1.45;max-height:320px;overflow:auto;white-space:pre-wrap"></pre>
             </div>
           </div>
         </div></div>
@@ -12306,6 +12366,33 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <div class="st-slider-wrap">
                   <input type="range" class="st-slider" id="stVoiceVolume" min="0" max="100" value="100" />
                   <span id="stVoiceVolumeVal" style="font-size:12.5px;font-variant-numeric:tabular-nums;min-width:38px;text-align:right;color:var(--text)">100%</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="st-sec-title">Notifications &amp; Sound</div>
+            <div class="st-group">
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Desktop notifications on completion</div>
+                  <div class="st-row-desc">Show a native OS alert when a long run, Batch Queue, or Swarm completes while LightCode⁴ is in the background.</div>
+                </div>
+                <label class="st-toggle">
+                  <input type="checkbox" id="stNotifyCompleteToggle" />
+                  <span class="st-toggle-track"></span>
+                </label>
+              </div>
+              <div class="st-row">
+                <div class="st-row-col">
+                  <div class="st-row-title">Completion chime sound</div>
+                  <div class="st-row-desc">Play a subtle synthesized chime when a response finishes.</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px">
+                  <button type="button" class="st-pill-btn" id="stTestChimeBtn" onclick="playCompletionChime()">Test chime</button>
+                  <label class="st-toggle">
+                    <input type="checkbox" id="stSoundCompleteToggle" />
+                    <span class="st-toggle-track"></span>
+                  </label>
                 </div>
               </div>
             </div>
@@ -13718,6 +13805,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         <div class="sec-lbl help-sec">Navigation</div>
         <div class="pal-row help-row"><span>Command Palette</span><span class="kbd">⌘K</span></div>
         <div class="pal-row help-row"><span>Quick Open file or thread</span><span class="kbd">⌘P</span></div>
+        <div class="pal-row help-row"><span>Workspace Find &amp; Replace</span><span class="kbd">⌘⇧G</span></div>
         <div class="pal-row help-row"><span>Settings &amp; System Doctor</span><span class="kbd">⌘,</span></div>
         <div class="pal-row help-row"><span>Switch primary views (1–9)</span><span class="kbd">⌘1–9</span></div>
         <div class="pal-row help-row"><span>Collapse / expand sidebar</span><span class="kbd">⌘B</span></div>
@@ -13923,6 +14011,34 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <button type="button" class="btn primary" id="scSaveBtn" onclick="saveCustomSlashCmd()">Save Slash Command</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Global Workspace Find & Replace Modal (⌘⇧G) -->
+  <div class="modal-bg" id="wsSearchBg" role="dialog" aria-modal="true" aria-label="Workspace Find and Replace">
+    <div class="modal" style="width:700px;max-width:94vw;padding:16px 18px;display:flex;flex-direction:column;gap:10px;max-height:84vh">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+        <div>
+          <strong style="font-size:15px">Workspace Find &amp; Replace</strong>
+          <div style="font-size:11.5px;color:var(--text-3)">Search across workspace files with automatic checkpoint snapshot before Replace All.</div>
+        </div>
+        <button type="button" class="ic-btn" onclick="closeWsSearchModal()">&times;</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <input class="inp mono" id="wsSearchQueryIn" placeholder="Find text or regex…" style="font-size:12.5px;padding:7px 9px" />
+        <input class="inp mono" id="wsSearchReplaceIn" placeholder="Replace with…" style="font-size:12.5px;padding:7px 9px" />
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <input class="inp mono" id="wsSearchGlobIn" placeholder="File filter (e.g. *.ts or src/)" style="width:185px;font-size:11.5px;padding:5px 8px" />
+        <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-2);cursor:pointer"><input type="checkbox" id="wsSearchRegexChk" /> Regex</label>
+        <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-2);cursor:pointer"><input type="checkbox" id="wsSearchCaseChk" /> Case-sensitive</label>
+        <div style="margin-left:auto;display:flex;gap:6px">
+          <button type="button" class="btn primary" id="wsSearchRunBtn" onclick="runWsSearch()">Find</button>
+          <button type="button" class="btn danger" id="wsSearchReplaceBtn" onclick="runWsReplaceAll()" disabled>Replace All</button>
+        </div>
+      </div>
+      <div id="wsSearchMeta" style="font-family:var(--mono);font-size:11px;color:var(--text-3)">Enter a query and click Find.</div>
+      <div id="wsSearchResults" style="flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px;max-height:360px"></div>
     </div>
   </div>
 
@@ -20721,6 +20837,7 @@ const BUILTIN_SLASH_CMDS = [
   { cmd: "/model ", desc: "Set active model ID (e.g. /model claude-sonnet-4-20250514)" },
   { cmd: "/commands", desc: "Create, edit, or delete custom /slash command templates" },
   { cmd: "/tree", desc: "Open visual Thread Branch Tree of forks & handoffs" },
+  { cmd: "/tldr", desc: "Generate a concise copyable TL;DR summary of this thread" },
   { cmd: "/pr-review ", desc: "Load a GitHub PR (#, URL, or 'local') into the Multi-File Diff Dock for inline review" },
   { cmd: "/quickstart", desc: "Open 3-step Quickstart & Readiness Checklist" },
   { cmd: "/export", desc: "Export this chat thread as Markdown (.md)" },
@@ -20837,6 +20954,10 @@ async function handleSlashCommand(raw) {
   }
   if (cmd === "/tree") {
     if (typeof window.openBranchTreeModal === "function") window.openBranchTreeModal();
+    return true;
+  }
+  if (cmd === "/tldr") {
+    if (typeof window.generateThreadTldr === "function") await window.generateThreadTldr();
     return true;
   }
   if (cmd === "/pr-review") {
@@ -22041,6 +22162,9 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     updateAttentionBadge();
     loadSavedHistory();
     syncComposerActionBtn();
+    if (typeof window.notifyRunComplete === "function") {
+      window.notifyRunComplete(tab?.title || "LightCode⁴", "Response finished");
+    }
     // Dequeue and immediately remove the next waiting message from the tray before sending it
     const q = tabQueue(tab);
     const nextIdx = tab._queuePaused ? -1 : q.findIndex(x => x && (typeof x === "string" || x.status === "queued"));
@@ -31435,6 +31559,9 @@ const palCmds = [
   { l: "Open Thread Branch Tree Visualizer", k: "⎇", run: () => window.openBranchTreeModal && window.openBranchTreeModal() },
   { l: "Review GitHub PR in Multi-File Diff Dock (/pr-review)", k: "PR", run: () => window.openPrReviewInDock && window.openPrReviewInDock(undefined) },
   { l: "Quick Open File or Thread (Fuzzy Search)", k: "⌘P", run: () => window.openQuickOpen && window.openQuickOpen() },
+  { l: "Workspace Find & Replace (Checkpointed)", k: "⌘⇧G", run: () => window.openWsSearchModal && window.openWsSearchModal() },
+  { l: "Generate Thread TL;DR Summary (/tldr)", k: "TLDR", run: () => window.generateThreadTldr && window.generateThreadTldr() },
+  { l: "Open Cyber Security External Toolchain & Runner", k: "🛡", run: () => window.openSecToolchainTab && window.openSecToolchainTab() },
   { l: "Export Usage & Tool Analytics (CSV)", k: "CSV", run: () => window.exportAnalyticsReport && window.exportAnalyticsReport("csv") },
   { l: "Generate HARNESS.md (/init)", k: "H", run: () => handleSlashCommand("/init") },
   { l: "Local Models & GGUF Downloader", k: "M", run: () => switchView("models") },
@@ -31525,6 +31652,7 @@ window.addEventListener("keydown", e => {
   }
   else if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); window.openAppSettings && window.openAppSettings(); }
   else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "p") { e.preventDefault(); window.openQuickOpen && window.openQuickOpen(); }
+  else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "g") { e.preventDefault(); window.openWsSearchModal && window.openWsSearchModal(); }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); }
   else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "t") { e.preventDefault(); openNewThreadTab(); }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
@@ -32564,7 +32692,7 @@ document.querySelectorAll("#secTabs button").forEach(btn => {
        in the switcher itself, after the pane is made visible. */
     if (t === "surface") { loadSecScope(); window.syncSurfaceSections && window.syncSurfaceSections(); }
     if (t === "attack-vectors") { showCyberLabPane(); loadSecAttackScope(); refreshOffensiveMode(); }
-    if (t === "bugbounty") { loadBugHunterState(); window.bbRenderFindings && bbRenderFindings(); }
+    if (t === "bugbounty") { loadBugHunterState(); window.bbRenderFindings && bbRenderFindings(); window.bbLoadToolchain && bbLoadToolchain(); }
   };
 });
 window.useSecStarter = text => {
@@ -33836,6 +33964,325 @@ async function loadSecurityAudit() {
   renderOwaspChecklist();
 }
 document.getElementById("runSecAuditBtn")?.addEventListener("click", loadSecurityAudit);
+
+/* ── Cross-Platform Cyber Security Toolchain UI + Find/Replace + /tldr + Notifications ── */
+let secToolchainCache = null;
+
+window.openSecToolchainTab = () => {
+  switchView("security");
+  const grpBtn = document.querySelector('#secGroupTabs button[data-sgrp="recon"]');
+  if (grpBtn) grpBtn.click();
+  const tabBtn = document.querySelector('#secTabs button[data-stab="scanners"]');
+  if (tabBtn) tabBtn.click();
+  window.loadSecurityToolchain();
+  setTimeout(() => document.getElementById("secToolchainCard")?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+};
+
+window.loadSecurityToolchain = async () => {
+  const pill = document.getElementById("secTcPlatformPill");
+  const listEl = document.getElementById("secTcList");
+  if (!listEl) return null;
+  try {
+    const d = await fetch("/api/security/tools", { cache: "no-store" }).then(x => x.json());
+    if (!d || !d.ok) throw new Error(d?.error || "Failed to load toolchain");
+    secToolchainCache = d;
+    if (pill) {
+      pill.textContent = d.platform + "/" + d.arch + " · " + d.installedCount + "/" + d.totalCount + " ready";
+      pill.className = "doc-pill " + (d.installedCount > 0 ? "ok" : "warn");
+    }
+    window.renderSecToolchainList();
+    return d;
+  } catch (err) {
+    if (listEl) listEl.innerHTML = '<div style="color:var(--red);font-size:12px">' + esc(err?.message || String(err)) + '</div>';
+    return null;
+  }
+};
+
+window.renderSecToolchainList = () => {
+  const listEl = document.getElementById("secTcList");
+  if (!listEl || !secToolchainCache) return;
+  const filter = document.getElementById("secTcFilterSel")?.value || "all";
+  const tools = (secToolchainCache.tools || []).filter(t =>
+    filter === "installed" ? t.installed : filter === "missing" ? !t.installed : true
+  );
+  if (!tools.length) {
+    listEl.innerHTML = '<div style="font-size:12px;color:var(--text-3);padding:8px 0">No tools match this filter.</div>';
+    return;
+  }
+  listEl.innerHTML = tools.map(t => {
+    const dotCls = t.installed ? "ok" : "warn";
+    const srcTag = t.installed ? (t.source + (t.version ? (" · " + t.version.slice(0, 26)) : "")) : ("not installed · " + t.installMethod);
+    const exArgs = Array.isArray(t.exampleArgs) ? t.exampleArgs.join(" ") : "";
+    return '<div style="border:1px solid var(--border);border-radius:9px;padding:9px 10px;background:var(--tray);display:flex;flex-direction:column;gap:6px" data-sec-tool="' + esc(t.id) + '">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px">' +
+        '<div style="display:flex;align-items:center;gap:7px;min-width:0">' +
+          '<span class="doc-dot ' + dotCls + '" style="margin-top:0"></span>' +
+          '<strong style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(t.label) + '</strong>' +
+          '<span class="mono" style="font-size:10px;color:var(--text-3)">' + esc(t.category) + '</span>' +
+        '</div>' +
+        '<div style="display:flex;gap:4px;flex-shrink:0">' +
+          (t.installed
+            ? '<button type="button" class="btn primary" style="height:22px;padding:0 7px;font-size:10.5px" onclick="prefillSecToolRunner(' + jarg(t.id) + ',' + jarg(exArgs) + ')">Run</button>'
+            : (!t.custom ? '<button type="button" class="btn" style="height:22px;padding:0 7px;font-size:10.5px" onclick="installSecToolSingle(' + jarg(t.id) + ')">Install</button>' : '')) +
+          (t.custom ? '<button type="button" class="btn danger" style="height:22px;padding:0 6px;font-size:10.5px" onclick="deleteCustomSecToolUi(' + jarg(t.id) + ')">&times;</button>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div style="font-size:11px;color:var(--text-2);line-height:1.35">' + esc(t.purpose) + '</div>' +
+      '<div class="mono" style="font-size:10px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(t.binaryPath || srcTag) + '">' + esc(srcTag) + '</div>' +
+    '</div>';
+  }).join("");
+};
+
+window.prefillSecToolRunner = (toolId, argsStr) => {
+  const tIn = document.getElementById("secTcRunTool");
+  const aIn = document.getElementById("secTcRunArgs");
+  if (tIn) tIn.value = toolId;
+  if (aIn) { aIn.value = argsStr || ""; aIn.focus(); }
+};
+
+async function streamSecToolInstall(payload) {
+  const bar = document.getElementById("secTcInstallBar");
+  if (bar) { bar.style.display = "block"; bar.textContent = "Starting cross-platform installation…"; }
+  try {
+    const res = await fetch("/api/security/tools/install", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok || !res.body) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err?.error || ("HTTP " + res.status));
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() || "";
+      for (const ln of lines) {
+        if (!ln.startsWith("data:")) continue;
+        try {
+          const ev = JSON.parse(ln.slice(5).trim());
+          if (bar && ev.message) bar.textContent = "[" + (ev.toolId || "pack") + "] " + ev.message;
+          if (ev.stage === "complete" && ev.status) {
+            secToolchainCache = { ok: true, ...ev.status };
+            window.renderSecToolchainList();
+            if (bar) bar.textContent = ev.ok ? "Installation complete ✓" : "Completed with some errors — check missing tools.";
+          }
+        } catch {}
+      }
+    }
+    await window.loadSecurityToolchain();
+  } catch (err) {
+    if (bar) bar.textContent = "Install failed: " + (err?.message || err);
+  }
+}
+window.installSecToolSingle = (toolId) => streamSecToolInstall({ toolId });
+window.installSecToolPack = (pack) => streamSecToolInstall({ pack });
+
+window.registerCustomSecToolUi = async () => {
+  const bin = document.getElementById("secTcRegBin")?.value?.trim() || "";
+  const label = document.getElementById("secTcRegLabel")?.value?.trim() || "";
+  const argsRaw = document.getElementById("secTcRegArgs")?.value?.trim() || "";
+  if (!bin) { window.showToast && window.showToast("Enter a binary name or absolute path", "warn"); return false; }
+  const defaultArgs = argsRaw ? argsRaw.split(/\s+/).filter(Boolean) : undefined;
+  const r = await fetch("/api/security/tools/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bin, label: label || undefined, defaultArgs }),
+  }).then(x => x.json());
+  if (!r || !r.ok) { window.showToast && window.showToast(r?.error || "Registration failed", "warn"); return false; }
+  document.getElementById("secTcRegBin").value = "";
+  document.getElementById("secTcRegLabel").value = "";
+  document.getElementById("secTcRegArgs").value = "";
+  await window.loadSecurityToolchain();
+  window.showToast && window.showToast("Registered external tool: " + r.tool.label, "ok");
+  return true;
+};
+
+window.deleteCustomSecToolUi = async (id) => {
+  await fetch("/api/security/tools/register/" + encodeURIComponent(id), { method: "DELETE" });
+  await window.loadSecurityToolchain();
+};
+
+window.runSecExternalToolUi = async () => {
+  const tool = document.getElementById("secTcRunTool")?.value?.trim() || "";
+  const argsRaw = document.getElementById("secTcRunArgs")?.value?.trim() || "";
+  const outEl = document.getElementById("secTcRunOut");
+  const metaEl = document.getElementById("secTcRunMeta");
+  const btn = document.getElementById("secTcRunBtn");
+  if (!tool) { window.showToast && window.showToast("Enter a tool name first", "warn"); return null; }
+  const args = argsRaw ? (argsRaw.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || []).map(s => s.replace(/^["']|["']$/g, "")) : [];
+  if (btn) { btn.disabled = true; btn.textContent = "Running…"; }
+  if (metaEl) metaEl.textContent = "Running " + tool + "…";
+  try {
+    const r = await fetch("/api/security/tools/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tool, args }),
+    }).then(x => x.json());
+    if (metaEl) metaEl.textContent = r.scopeBlocked ? "BLOCKED (Scope)" : ("exit " + r.exitCode + " · " + (r.durationMs || 0) + "ms");
+    if (outEl) {
+      outEl.textContent = [r.error && !r.stdout ? ("Error: " + r.error) : "", r.stdout, r.stderr].filter(Boolean).join("\n") || "(no output)";
+    }
+    return r;
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = "Run Tool &#9654;"; }
+  }
+};
+
+document.querySelector('#secTabs button[data-stab="scanners"]')?.addEventListener("click", () => {
+  window.loadSecurityToolchain && window.loadSecurityToolchain();
+});
+
+/* ── Global Workspace Find & Replace (⌘⇧G) ── */
+let wsSearchLastFiles = [];
+window.openWsSearchModal = () => {
+  document.getElementById("wsSearchBg")?.classList.add("open");
+  document.getElementById("wsSearchQueryIn")?.focus();
+};
+window.closeWsSearchModal = () => {
+  document.getElementById("wsSearchBg")?.classList.remove("open");
+};
+window.runWsSearch = async () => {
+  const query = document.getElementById("wsSearchQueryIn")?.value || "";
+  const glob = document.getElementById("wsSearchGlobIn")?.value?.trim() || "";
+  const regex = Boolean(document.getElementById("wsSearchRegexChk")?.checked);
+  const caseSensitive = Boolean(document.getElementById("wsSearchCaseChk")?.checked);
+  const metaEl = document.getElementById("wsSearchMeta");
+  const resEl = document.getElementById("wsSearchResults");
+  const repBtn = document.getElementById("wsSearchReplaceBtn");
+  if (!query) { if (metaEl) metaEl.textContent = "Enter a search query first."; return null; }
+  if (metaEl) metaEl.textContent = "Searching workspace…";
+  const d = await fetch("/api/search/workspace", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, glob, regex, caseSensitive }),
+  }).then(x => x.json());
+  if (!d || !d.ok) {
+    if (metaEl) metaEl.textContent = d?.error || "Search failed";
+    return null;
+  }
+  wsSearchLastFiles = (d.files || []).map(f => f.path);
+  if (repBtn) repBtn.disabled = wsSearchLastFiles.length === 0;
+  if (metaEl) metaEl.textContent = d.totalMatches + " match" + (d.totalMatches === 1 ? "" : "es") + " across " + d.fileCount + " file" + (d.fileCount === 1 ? "" : "s");
+  if (resEl) {
+    resEl.innerHTML = (d.files || []).length
+      ? d.files.map(f =>
+          '<div style="border:1px solid var(--border);border-radius:8px;padding:7px 10px;background:var(--tray)">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">' +
+              '<button type="button" class="inline-link-btn mono" style="font-size:11.5px;font-weight:600" onclick="closeWsSearchModal();openDrawer(\'files\');loadFileIntoEditor(' + jarg(f.path) + ')">' + esc(f.path) + '</button>' +
+              '<span class="mono" style="font-size:10.5px;color:var(--text-3)">' + f.matches.length + ' hit' + (f.matches.length === 1 ? '' : 's') + '</span>' +
+            '</div>' +
+            f.matches.slice(0, 6).map(m =>
+              '<div class="mono" style="font-size:11px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="color:var(--accent)">L' + m.line + ':</span> ' + esc(m.text) + '</div>'
+            ).join("") +
+          '</div>'
+        ).join("")
+      : '<div style="font-size:12px;color:var(--text-3);padding:10px 0">No matches found.</div>';
+  }
+  return d;
+};
+window.runWsReplaceAll = async () => {
+  const query = document.getElementById("wsSearchQueryIn")?.value || "";
+  const replace = document.getElementById("wsSearchReplaceIn")?.value ?? "";
+  const regex = Boolean(document.getElementById("wsSearchRegexChk")?.checked);
+  const caseSensitive = Boolean(document.getElementById("wsSearchCaseChk")?.checked);
+  if (!query || !wsSearchLastFiles.length) return false;
+  const ok = await window.lcConfirm({
+    title: "Replace Across Workspace",
+    message: 'Replace "' + query + '" with "' + replace + '" across ' + wsSearchLastFiles.length + ' file(s)? A checkpoint snapshot is saved automatically first.',
+    okLabel: "Replace All",
+    danger: true,
+  });
+  if (!ok) return false;
+  const r = await fetch("/api/search/replace", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, replace, regex, caseSensitive, paths: wsSearchLastFiles }),
+  }).then(x => x.json());
+  if (!r || !r.ok) { window.showToast && window.showToast(r?.error || "Replace failed", "warn"); return false; }
+  window.showToast && window.showToast("Replaced " + r.totalReplacements + " occurrence(s) in " + r.replacedFiles.length + " file(s)", "ok");
+  await window.runWsSearch();
+  return true;
+};
+document.getElementById("wsSearchQueryIn")?.addEventListener("keydown", e => { if (e.key === "Enter") window.runWsSearch(); });
+
+/* ── Inline Session TL;DR Generator (/tldr) ── */
+window.generateThreadTldr = async () => {
+  const tab = activeTab();
+  if (!tab) return null;
+  try {
+    const r = await fetch("/api/sessions/" + encodeURIComponent(tab.id || "default") + "/tldr", { method: "POST" }).then(x => x.json());
+    const md = r?.markdown || ("## TL;DR — " + (tab.title || "Session") + "\n- Messages: " + (tab.messages?.length || 0));
+    tab.messages.push({ role: "assistant", content: md });
+    renderActiveThread();
+    try { await navigator.clipboard.writeText(md); } catch {}
+    window.showToast && window.showToast("Generated TL;DR & copied to clipboard", "ok");
+    return r;
+  } catch (err) {
+    window.showToast && window.showToast("TL;DR failed: " + (err?.message || err), "warn");
+    return null;
+  }
+};
+
+/* ── Desktop Notifications & Synthesized Completion Chime ── */
+window.playCompletionChime = () => {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return false;
+    const ctx = new Ctx();
+    const now = ctx.currentTime;
+    const playTone = (freq, start, dur) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.08, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur);
+    };
+    playTone(587.33, now, 0.22);       // D5
+    playTone(880.0, now + 0.11, 0.32); // A5
+    setTimeout(() => { try { ctx.close(); } catch {} }, 700);
+    return true;
+  } catch { return false; }
+};
+window.notifyRunComplete = (title, body) => {
+  const soundOn = localStorage.getItem("lc4_sound_complete") === "1";
+  const notifyOn = localStorage.getItem("lc4_notify_complete") === "1";
+  if (soundOn) window.playCompletionChime();
+  if (notifyOn && document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
+    try { new Notification(title || "LightCode⁴", { body: body || "Run completed" }); } catch {}
+  }
+};
+(() => {
+  const nChk = document.getElementById("stNotifyCompleteToggle");
+  const sChk = document.getElementById("stSoundCompleteToggle");
+  if (nChk) {
+    nChk.checked = localStorage.getItem("lc4_notify_complete") === "1";
+    nChk.addEventListener("change", async () => {
+      if (nChk.checked && typeof Notification !== "undefined" && Notification.permission === "default") {
+        await Notification.requestPermission().catch(() => {});
+      }
+      localStorage.setItem("lc4_notify_complete", nChk.checked ? "1" : "0");
+    });
+  }
+  if (sChk) {
+    sChk.checked = localStorage.getItem("lc4_sound_complete") === "1";
+    sChk.addEventListener("change", () => {
+      localStorage.setItem("lc4_sound_complete", sChk.checked ? "1" : "0");
+      if (sChk.checked) window.playCompletionChime();
+    });
+  }
+})();
 
 let secAccessMode = "readonly";
 
@@ -39380,34 +39827,92 @@ const BB_TOOLS = {
   sqlmap: { cmd: "sqlmap", desc: "SQL injection automation" },
 };
 
-window.bbCheckTools = async () => {
-  const container = document.getElementById("bbToolsStatus");
-  if (!container) return;
-  container.innerHTML = "Checking external tools…";
-  const results = [];
-  for (const [key, info] of Object.entries(BB_TOOLS)) {
-    try {
-      const r = await fetch("/api/cyber/lab/bugbounty/tools/check", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tool: key }),
-      });
-      const d = await r.json();
-      results.push({ key, name: info.cmd, desc: info.desc, found: d.found, path: d.path || "" });
-    } catch {
-      results.push({ key, name: info.cmd, desc: info.desc, found: false, path: "" });
-    }
+window.bbRenderToolchain = (plan) => {
+  const list = document.getElementById("bbToolchainList");
+  const meta = document.getElementById("bbToolchainMeta");
+  const pathEl = document.getElementById("bbToolchainPath");
+  if (!list || !plan) return;
+  const missing = plan.tools.filter(t => !t.found);
+  if (meta) {
+    meta.textContent = plan.installedCount + " of " + plan.tools.length + " present · " + plan.platform + "/" + plan.arch +
+      (missing.length ? " · " + missing.filter(t => t.installable).length + " installable" : " · nothing missing");
   }
-  let html = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:5px;margin-top:6px">';
-  for (const r of results) {
-    const color = r.found ? "var(--green)" : "var(--text-3)";
-    html += '<div class="card" style="padding:8px;display:flex;align-items:center;gap:6px;font-size:10.5px">' +
-      '<span style="color:' + color + ';font-weight:600">' + (r.found ? "✓" : "✕") + '</span>' +
-      '<span>' + r.name + '</span>' +
-      '<span style="color:var(--text-3);font-size:9px">' + r.desc + '</span>' +
+  const allBtn = document.getElementById("bbToolchainInstallAll");
+  if (allBtn) {
+    const n = missing.filter(t => t.installable).length;
+    allBtn.textContent = n ? "Install missing (" + n + ")" : "All present";
+    allBtn.disabled = n === 0;
+  }
+  if (pathEl) {
+    const mgrs = Object.entries(plan.managers || {}).filter(([, v]) => v).map(([k]) => k).join(" · ");
+    pathEl.textContent = "managed bin: " + plan.managedBinDir + (mgrs ? "   managers: " + mgrs : "");
+  }
+  list.innerHTML = plan.tools.map(t => {
+    const dot = t.found ? "var(--green)" : (t.installable ? "var(--amber, #d08b2a)" : "var(--text-3)");
+    const action = t.found
+      ? '<span style="font-size:10px;color:var(--text-3)">' + esc((t.path || "").split(/[\\/]/).slice(-1)[0]) + '</span>'
+      : (t.installable
+          ? '<button type="button" class="btn" style="font-size:10px;padding:2px 8px" onclick="bbInstallTools([\'' + t.bin + '\'])">Install</button>'
+          : '<span style="font-size:10px;color:var(--text-3)" title="' + esc(t.blockers.join("; ")) + '">manual</span>');
+    const why = t.found ? t.purpose : (t.installable ? (t.steps[0]?.show || "") : (t.blockers[0] || ""));
+    return '<div style="display:flex;align-items:baseline;gap:8px;padding:4px 0;border-bottom:1px solid var(--border)">' +
+      '<span style="width:6px;height:6px;border-radius:50%;background:' + dot + ';flex-shrink:0;align-self:center"></span>' +
+      '<span class="mono" style="font-size:11px;width:118px;flex-shrink:0">' + esc(t.bin) + '</span>' +
+      '<span style="font-size:10.5px;color:var(--text-3);flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+        (t.found ? esc(t.version || t.purpose) : esc(why.length > 90 ? why.slice(0, 90) + "…" : why)) + '</span>' +
+      '<span style="flex-shrink:0">' + action + '</span>' +
       '</div>';
+  }).join("");
+};
+
+window.bbLoadToolchain = async () => {
+  const list = document.getElementById("bbToolchainList");
+  if (list) list.innerHTML = '<div style="font-size:11px;color:var(--text-3)">Resolving binaries and version banners…</div>';
+  try {
+    const d = await (await fetch("/api/cyber/toolchain?refresh=1")).json();
+    window.bbRenderToolchain(d);
+  } catch (e) {
+    if (list) list.innerHTML = '<div style="font-size:11px;color:var(--text-3)">Resolve failed: ' + esc(e.message) + '</div>';
   }
-  html += "</div>";
-  container.innerHTML = html;
+};
+
+window.bbInstallTools = async (bins) => {
+  const out = document.getElementById("bbToolOut");
+  const all = bins === null;
+  const buttons = Array.from(document.querySelectorAll("#bbToolchainList button, #bbToolchainInstallAll"));
+  buttons.forEach(b => { b.disabled = true; });
+  if (out) {
+    out.style.display = "block";
+    out.textContent = (all ? "Provisioning every missing tool" : "Installing " + bins.join(", ")) + "… this runs the real installer and can take minutes.";
+  }
+  try {
+    const r = await fetch("/api/cyber/toolchain/install", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(all ? { all: true } : { bins }),
+    });
+    const d = await r.json();
+    if (out) {
+      if (!r.ok || d.error) {
+        out.textContent = "Install failed: " + (d.error || r.status);
+      } else {
+        out.textContent = (d.results || []).map(res => {
+          const head = res.ok
+            ? (res.skipped === "already-installed" ? "= " + res.bin + " already present" : "+ " + res.bin + "  " + (res.version || res.path || ""))
+            : "x " + res.bin + "  " + (res.reason || "failed");
+          const steps = (res.steps || []).map(st =>
+            "    " + (st.skipped ? "skip  " : st.ok ? "ok    " : "fail  ") + st.show +
+            (st.ok ? "  (" + st.ms + " ms)" : "  " + ((st.stderr || "").split("\n")[0] || "").slice(0, 160))
+          ).join("\n");
+          return head + (steps ? "\n" + steps : "");
+        }).join("\n\n") || "No tools needed installing.";
+      }
+    }
+    if (d && d.plan) window.bbRenderToolchain(d.plan);
+  } catch (e) {
+    if (out) out.textContent = "Install failed: " + e.message;
+  } finally {
+    buttons.forEach(b => { b.disabled = false; });
+  }
 };
 
 window.bbRunTool = async (toolKey) => {

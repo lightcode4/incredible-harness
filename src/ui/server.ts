@@ -8,6 +8,14 @@ import path from "node:path";
 import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
 import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
 import { SUPPORTED_TEMPLATE_VARIABLES, expandTemplateVariables } from "../agent/command-context.ts";
+import {
+  SECURITY_TOOL_PACKS,
+  deleteCustomSecurityTool,
+  getSecurityToolchainStatus,
+  installSecurityTool,
+  registerCustomSecurityTool,
+  runExternalSecurityTool,
+} from "../agent/security-toolchain.ts";
 import { ensureCloudflaredBinary, findCloudflaredBinary } from "../agent/cloudflared-runtime.ts";
 import { gitDiscardFile, gitStageFile, gitTeamSync, gitUnstageFile } from "../agent/git.ts";
 import { RuntimeTelemetryTracker, collectHardwareSnapshot, evaluateModelFit } from "../agent/runtime-telemetry.ts";
@@ -9465,6 +9473,257 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Cross-Platform Cyber Security External Toolchain (macOS · Linux · Windows) */
+      if (req.method === "GET" && url.pathname === "/api/security/tools") {
+        const status = await getSecurityToolchainStatus(workspaceDir);
+        sendJson(res, 200, { ok: true, ...status });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/tools/install") {
+        const body = await readJsonBody<{ toolId?: string; pack?: string }>(req);
+        const packKey = String(body.pack ?? "").trim().toLowerCase();
+        const toolIds = packKey
+          ? (SECURITY_TOOL_PACKS[packKey]?.tools ?? [])
+          : (body.toolId ? [String(body.toolId).trim()] : []);
+        if (!toolIds.length) {
+          sendJson(res, 400, { ok: false, error: "Provide toolId or a valid pack (recon, appsec, sbom)." });
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const writeSse = (payload: unknown) => {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        };
+        const results = [];
+        for (const tid of toolIds) {
+          const out = await installSecurityTool(tid, (p) => writeSse(p));
+          results.push(out);
+        }
+        const status = await getSecurityToolchainStatus(workspaceDir);
+        writeSse({ stage: "complete", ok: results.every((r) => r.ok), results, status });
+        res.end();
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/tools/register") {
+        const body = await readJsonBody<{
+          id?: string;
+          bin?: string;
+          label?: string;
+          category?: "recon" | "web" | "vuln" | "sast" | "sbom" | "network" | "custom";
+          purpose?: string;
+          defaultArgs?: string[];
+        }>(req);
+        if (!body.bin?.trim()) {
+          sendJson(res, 400, { ok: false, error: "bin is required" });
+          return;
+        }
+        try {
+          const tool = await registerCustomSecurityTool(workspaceDir, {
+            id: body.id,
+            bin: body.bin,
+            label: body.label,
+            category: body.category,
+            purpose: body.purpose,
+            defaultArgs: body.defaultArgs,
+          });
+          const status = await getSecurityToolchainStatus(workspaceDir);
+          sendJson(res, 200, { ok: true, tool, status });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/security/tools/register/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/security/tools/register/".length)).trim();
+        if (!id) {
+          sendJson(res, 400, { ok: false, error: "tool id is required" });
+          return;
+        }
+        const removed = await deleteCustomSecurityTool(workspaceDir, id);
+        const status = await getSecurityToolchainStatus(workspaceDir);
+        sendJson(res, 200, { ok: true, removed, status });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/tools/run") {
+        const body = await readJsonBody<{ tool?: string; args?: string[]; timeoutMs?: number }>(req);
+        const tool = String(body.tool ?? "").trim();
+        if (!tool) {
+          sendJson(res, 400, { ok: false, error: "tool is required" });
+          return;
+        }
+        const scopeStore = new SecurityScopeStore(workspaceDir);
+        const sc = await scopeStore.load().catch(() => ({ allowedHosts: [] as string[] }));
+        const out = await runExternalSecurityTool({
+          workspaceDir,
+          tool,
+          args: Array.isArray(body.args) ? body.args.map(String) : undefined,
+          timeoutMs: body.timeoutMs,
+          allowedHosts: sc.allowedHosts,
+        });
+        pushActivity({
+          kind: "command",
+          title: `Security tool: ${out.tool}`,
+          detail: out.scopeBlocked
+            ? (out.error || "Scope blocked")
+            : `exit ${out.exitCode} · ${out.durationMs}ms`,
+          status: out.ok ? "ok" : "warn",
+        });
+        const httpCode = out.scopeBlocked ? 403 : out.missing ? 404 : out.error && !out.binaryPath ? 400 : 200;
+        sendJson(res, httpCode, out);
+        return;
+      }
+
+      /* Global Workspace Find & Replace (Checkpointed) */
+      if (req.method === "POST" && url.pathname === "/api/search/workspace") {
+        const body = await readJsonBody<{
+          query?: string;
+          regex?: boolean;
+          caseSensitive?: boolean;
+          glob?: string;
+          maxMatches?: number;
+        }>(req);
+        const query = String(body.query ?? "");
+        if (!query) {
+          sendJson(res, 400, { ok: false, error: "query is required" });
+          return;
+        }
+        let matcher: RegExp;
+        try {
+          const flags = body.caseSensitive ? "g" : "gi";
+          const pattern = body.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          matcher = new RegExp(pattern, flags);
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: `Invalid regex: ${err instanceof Error ? err.message : String(err)}` });
+          return;
+        }
+        const globRaw = String(body.glob ?? "").trim().toLowerCase();
+        const globExt = globRaw.startsWith("*.") ? globRaw.slice(1) : "";
+        const skipDirs = new Set(["node_modules", ".git", ".harness", "dist", "build", "release", ".venv", "__pycache__"]);
+        const maxMatches = Math.max(1, Math.min(500, Number(body.maxMatches) || 200));
+        const files: Array<{ path: string; matches: Array<{ line: number; col: number; text: string }> }> = [];
+        let totalMatches = 0;
+
+        const walk = async (dir: string): Promise<void> => {
+          if (totalMatches >= maxMatches) return;
+          let entries;
+          try {
+            entries = await readdir(dir, { withFileTypes: true });
+          } catch {
+            return;
+          }
+          for (const e of entries) {
+            if (totalMatches >= maxMatches) return;
+            if (e.isDirectory()) {
+              if (!skipDirs.has(e.name)) await walk(path.join(dir, e.name));
+              continue;
+            }
+            const full = path.join(dir, e.name);
+            const rel = path.relative(workspaceDir, full).replaceAll("\\", "/");
+            if (globExt && !rel.toLowerCase().endsWith(globExt)) continue;
+            if (globRaw && !globExt && !rel.toLowerCase().includes(globRaw)) continue;
+            try {
+              const info = await stat(full);
+              if (info.size > 1_000_000) continue;
+              const content = await readFile(full, "utf8");
+              if (content.includes("\0")) continue;
+              const lines = content.split("\n");
+              const fileMatches: Array<{ line: number; col: number; text: string }> = [];
+              for (let i = 0; i < lines.length && totalMatches < maxMatches; i++) {
+                matcher.lastIndex = 0;
+                const m = matcher.exec(lines[i] || "");
+                if (m) {
+                  fileMatches.push({
+                    line: i + 1,
+                    col: (m.index ?? 0) + 1,
+                    text: (lines[i] || "").trim().slice(0, 180),
+                  });
+                  totalMatches++;
+                }
+              }
+              if (fileMatches.length) files.push({ path: rel, matches: fileMatches });
+            } catch {
+              // ignore unreadable file
+            }
+          }
+        };
+        await walk(workspaceDir);
+        sendJson(res, 200, { ok: true, query, totalMatches, fileCount: files.length, files });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/search/replace") {
+        const body = await readJsonBody<{
+          query?: string;
+          replace?: string;
+          regex?: boolean;
+          caseSensitive?: boolean;
+          paths?: string[];
+        }>(req);
+        const query = String(body.query ?? "");
+        const replaceWith = String(body.replace ?? "");
+        const paths = Array.isArray(body.paths) ? body.paths.map(String).filter(Boolean) : [];
+        if (!query || !paths.length) {
+          sendJson(res, 400, { ok: false, error: "query and at least one target path are required" });
+          return;
+        }
+        let matcher: RegExp;
+        try {
+          const flags = body.caseSensitive ? "g" : "gi";
+          const pattern = body.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          matcher = new RegExp(pattern, flags);
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: `Invalid regex: ${err instanceof Error ? err.message : String(err)}` });
+          return;
+        }
+        const resolvedTargets: Array<{ rel: string; abs: string }> = [];
+        for (const rel of paths.slice(0, 100)) {
+          try {
+            resolvedTargets.push({ rel, abs: resolveSafePath(workspaceDir, rel) });
+          } catch {
+            sendJson(res, 403, { ok: false, error: `Path outside workspace: ${rel}` });
+            return;
+          }
+        }
+        const cp = await checkpoints.create(`replace: ${query.slice(0, 40)}`);
+        const replacedFiles: string[] = [];
+        let totalReplacements = 0;
+        for (const t of resolvedTargets) {
+          try {
+            const raw = await readFile(t.abs, "utf8");
+            if (raw.includes("\0")) continue;
+            let count = 0;
+            const next = raw.replace(matcher, (...args) => {
+              count++;
+              return body.regex
+                ? replaceWith.replace(/\$(\d+)/g, (_, n) => String(args[Number(n)] ?? ""))
+                : replaceWith;
+            });
+            if (count > 0 && next !== raw) {
+              await writeFile(t.abs, next, "utf8");
+              replacedFiles.push(t.rel);
+              totalReplacements += count;
+            }
+          } catch {
+            // skip missing file
+          }
+        }
+        pushActivity({
+          kind: "edit",
+          title: `Workspace Replace (${totalReplacements} hit${totalReplacements === 1 ? "" : "s"})`,
+          detail: `${replacedFiles.length} file(s) updated · checkpoint ${cp.id}`,
+          status: "ok",
+        });
+        sendJson(res, 200, { ok: true, checkpointId: cp.id, replacedFiles, totalReplacements });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/security/report.md") {
         const { report, findings, baselineDiff } = await runFullAuditWithLifecycle(workspaceDir);
         const md = formatAuditGradeMarkdown(report, findings, baselineDiff);
@@ -10987,6 +11246,79 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sessionId: id,
         });
         sendJson(res, 200, { sessionId: id, messages: sliced, count: sliced.length });
+        return;
+      }
+
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/sessions/") &&
+        url.pathname.endsWith("/tldr")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/sessions/".length, -"/tldr".length),
+        );
+        const resolved = await resolveStoreForSessionId(id);
+        const rawMessages = await resolved.store.loadMessages(id);
+        const meta = resolved.meta ?? (await resolved.store.getMeta(id));
+        const mode: "chat" | "code" = resolved.isGlobalChat ? "chat" : (meta?.mode === "chat" ? "chat" : "code");
+        const title = meta?.title || id;
+
+        const userTurns = rawMessages.filter((m) => m.role === "user").map((m) => String(m.content || "").trim()).filter(Boolean);
+        const asstTurns = rawMessages.filter((m) => m.role === "assistant").map((m) => String(m.content || "").trim()).filter(Boolean);
+        const toolsUsed = new Set<string>();
+        const filesTouched = new Set<string>();
+
+        for (const m of rawMessages) {
+          if (m.toolName) toolsUsed.add(m.toolName);
+          if (Array.isArray(m.toolCalls)) {
+            for (const tc of m.toolCalls) {
+              if (tc.name) toolsUsed.add(tc.name);
+              const argObj = tc.arguments && typeof tc.arguments === "object" ? (tc.arguments as Record<string, unknown>) : null;
+              const p = argObj?.path || argObj?.file_path || argObj?.Path;
+              if (typeof p === "string" && p.trim()) filesTouched.add(p.trim());
+            }
+          }
+          const txt = String(m.content || "");
+          for (const fm of txt.matchAll(/\b(?:src|tests|docs|scripts|packages)\/[a-zA-Z0-9_./-]+\.[a-zA-Z0-9]{1,8}\b/g)) {
+            if (filesTouched.size < 16) filesTouched.add(fm[0]);
+          }
+        }
+
+        const goal = (userTurns[0] || title).replace(/\s+/g, " ").slice(0, 200);
+        const highlights = asstTurns
+          .slice(-4)
+          .map((t) => {
+            const firstLine = t
+              .split(/\r?\n/)
+              .map((l) => l.replace(/^[#*\-\s>`]+/, "").trim())
+              .find((l) => l.length >= 12);
+            return (firstLine || t.slice(0, 140)).slice(0, 160);
+          })
+          .filter(Boolean);
+        const filesArr = Array.from(filesTouched);
+        const toolsArr = Array.from(toolsUsed);
+
+        const mdLines = [
+          `## TL;DR — ${title}`,
+          `- **Mode:** ${mode === "chat" ? "Chat" : "Code"} · **Messages:** ${rawMessages.length}`,
+          `- **Goal:** ${goal}`,
+          ...(highlights.length ? ["", "### Highlights", ...highlights.map((h) => `- ${h}`)] : []),
+          ...(filesArr.length ? ["", "### Files Referenced / Edited", ...filesArr.map((f) => `- \`${f}\``)] : []),
+          ...(toolsArr.length ? ["", `**Tools used:** ${toolsArr.map((t) => `\`${t}\``).join(", ")}`] : []),
+        ];
+
+        sendJson(res, 200, {
+          ok: true,
+          sessionId: id,
+          title,
+          mode,
+          messageCount: rawMessages.length,
+          goal,
+          highlights,
+          filesTouched: filesArr,
+          toolsUsed: toolsArr,
+          markdown: mdLines.join("\n"),
+        });
         return;
       }
 

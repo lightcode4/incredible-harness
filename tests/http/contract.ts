@@ -7,6 +7,7 @@ import { evaluateModelFit, parseStrataMetrics } from "../../src/agent/runtime-te
 import { buildStrataLaunchArgs, parseStrataLogLine } from "../../src/agent/strata-runtime.ts";
 import { buildLlamaServerArgs } from "../../src/agent/providers/llamacpp-runtime.ts";
 import { revertDiffHunk } from "../../src/agent/tools/builtins.ts";
+import { selectReleaseAssetForPlatform } from "../../src/agent/security-toolchain.ts";
 import { startTestServer } from "../lib/support.ts";
 
 /**
@@ -1450,6 +1451,119 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       expect(js.status).toBe(200);
       expect(typeof js.json?.exportedAt).toBe("string");
       expect(Array.isArray(js.json?.tools)).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("Cross-platform Security Toolchain probes, registers, matches OS/arch assets, runs binaries, and enforces scope gate", async () => {
+    const fakeAssets = [
+      { name: "nuclei_3.4.0_macOS_arm64.zip", browser_download_url: "https://example.invalid/mac-arm64.zip" },
+      { name: "nuclei_3.4.0_linux_amd64.zip", browser_download_url: "https://example.invalid/linux-amd64.zip" },
+      { name: "nuclei_3.4.0_windows_amd64.zip", browser_download_url: "https://example.invalid/win-amd64.zip" },
+      { name: "nuclei_3.4.0_checksums.txt", browser_download_url: "https://example.invalid/checksums.txt" },
+    ];
+    expect(selectReleaseAssetForPlatform(fakeAssets, "darwin", "arm64")?.name).toBe("nuclei_3.4.0_macOS_arm64.zip");
+    expect(selectReleaseAssetForPlatform(fakeAssets, "linux", "x64")?.name).toBe("nuclei_3.4.0_linux_amd64.zip");
+    expect(selectReleaseAssetForPlatform(fakeAssets, "win32", "x64")?.name).toBe("nuclei_3.4.0_windows_amd64.zip");
+
+    const srv = await startTestServer();
+    try {
+      const list = await srv.call("GET", "/api/security/tools");
+      expect(list.status).toBe(200);
+      expect(list.json?.ok).toBe(true);
+      expect((list.json?.tools as unknown[]).length >= 20).toBe(true);
+      expect(Boolean(list.json?.packs?.recon && list.json?.packs?.appsec && list.json?.packs?.sbom)).toBe(true);
+
+      // Reject shell metacharacters during custom tool registration
+      const badReg = await srv.call("POST", "/api/security/tools/register", { bin: "nmap; rm -rf /" });
+      expect(badReg.status).toBe(400);
+
+      // Register & delete a custom external tool
+      const reg = await srv.call("POST", "/api/security/tools/register", {
+        id: "my-custom-git",
+        bin: "git",
+        label: "Custom Git Probe",
+        defaultArgs: ["--version"],
+      });
+      expect(reg.status).toBe(200);
+      expect(reg.json?.ok).toBe(true);
+
+      // Execute custom external tool via argv-only runner
+      const runOk = await srv.call("POST", "/api/security/tools/run", { tool: "my-custom-git" });
+      expect(runOk.status).toBe(200);
+      expect(runOk.json?.ok).toBe(true);
+      expect(runOk.json?.exitCode).toBe(0);
+      expect(String(runOk.json?.stdout || "").toLowerCase().includes("git version")).toBe(true);
+
+      // Missing binary returns 404 with missing: true
+      const missing = await srv.call("POST", "/api/security/tools/run", { tool: "nonexistent_sec_bin_xyz99" });
+      expect(missing.status).toBe(404);
+      expect(missing.json?.missing).toBe(true);
+
+      // Scope gate blocks out-of-scope external URL when allowedHosts is configured
+      await srv.call("POST", "/api/security/scope", { allowedHosts: ["staging.internal.local"] });
+      const blocked = await srv.call("POST", "/api/security/tools/run", {
+        tool: "my-custom-git",
+        args: ["https://unauthorized-target.example.com/"],
+      });
+      expect(blocked.status).toBe(403);
+      expect(blocked.json?.scopeBlocked).toBe(true);
+
+      const del = await srv.call("DELETE", "/api/security/tools/register/my-custom-git");
+      expect(del.status).toBe(200);
+      expect(del.json?.removed).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("POST /api/search/workspace, /api/search/replace (checkpointed), and /api/sessions/:id/tldr work cleanly", async () => {
+    const srv = await startTestServer({
+      files: {
+        "src/a.ts": "export const tokenName = 'alpha';\nconsole.log(tokenName);\n",
+        "src/b.ts": "export const other = 'beta';\n",
+      },
+    });
+    try {
+      const badRx = await srv.call("POST", "/api/search/workspace", { query: "[unclosed", regex: true });
+      expect(badRx.status).toBe(400);
+
+      const found = await srv.call("POST", "/api/search/workspace", { query: "tokenName", glob: "*.ts" });
+      expect(found.status).toBe(200);
+      expect(found.json?.ok).toBe(true);
+      expect(found.json?.totalMatches).toBe(2);
+      expect(found.json?.fileCount).toBe(1);
+
+      const badRep = await srv.call("POST", "/api/search/replace", {
+        query: "tokenName",
+        replace: "x",
+        paths: ["../../evil.ts"],
+      });
+      expect(badRep.status).toBe(403);
+
+      const rep = await srv.call("POST", "/api/search/replace", {
+        query: "tokenName",
+        replace: "renamedToken",
+        paths: ["src/a.ts"],
+      });
+      expect(rep.status).toBe(200);
+      expect(rep.json?.ok).toBe(true);
+      expect(rep.json?.totalReplacements).toBe(2);
+      expect(String(rep.json?.checkpointId || "").startsWith("cp_")).toBe(true);
+      expect((await readFile(path.join(srv.dir, "src/a.ts"), "utf8")).includes("renamedToken")).toBe(true);
+
+      // TL;DR summary
+      await srv.call("POST", "/api/sessions/tldr_sess_1/commit-compare", {
+        prompt: "Refactor src/a.ts to rename tokenName",
+        answer: "Updated src/a.ts cleanly and verified all tests.",
+        workspaceMode: "code",
+      });
+      const tldr = await srv.call("POST", "/api/sessions/tldr_sess_1/tldr", {});
+      expect(tldr.status).toBe(200);
+      expect(tldr.json?.ok).toBe(true);
+      expect(String(tldr.json?.markdown || "").includes("## TL;DR")).toBe(true);
+      expect((tldr.json?.filesTouched as string[]).includes("src/a.ts")).toBe(true);
     } finally {
       await srv.close();
     }
