@@ -10825,6 +10825,25 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
             <div class="sec-lbl">Active &amp; Recent Missions</div>
             <div id="mcMissionsList" style="display:flex;flex-direction:column;gap:10px"></div>
+
+            <div class="sec-lbl" style="margin-top:18px;display:flex;align-items:center;justify-content:space-between">
+              <span>Live Subagent Tree &amp; Transcripts</span>
+              <span id="subagentTreeStats" class="mono" style="font-size:11px;color:var(--text-3)">0 agents</span>
+            </div>
+            <div class="card" id="subagentTreeCard" style="display:flex;flex-direction:column;gap:10px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                <div style="font-size:12px;color:var(--text-2)">Inspect parallel subagent runs, tool histograms, token usage, and full transcripts.</div>
+                <button type="button" class="btn" id="subagentTreeRefreshBtn">Refresh Tree</button>
+              </div>
+              <div id="subagentTreeList" style="display:flex;flex-direction:column;gap:8px"></div>
+              <div id="subagentTranscriptBox" style="display:none;border-top:1px solid var(--border);padding-top:10px">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+                  <strong id="subagentTranscriptTitle" style="font-size:12.5px">Transcript</strong>
+                  <button type="button" class="btn" id="subagentTranscriptCloseBtn">Close</button>
+                </div>
+                <pre id="subagentTranscriptPre" class="mono" style="margin:0;max-height:240px;overflow:auto;font-size:11.5px;background:var(--code-bg);color:#f3efe6;padding:10px;border-radius:8px;white-space:pre-wrap"></pre>
+              </div>
+            </div>
           </div>
 
           <!-- Sub-pane 2: Multi-Model Role Routing Matrix -->
@@ -12017,6 +12036,14 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           </div>
           <div class="grid" id="mcpGrid"></div>
 
+          <div class="sec-lbl" style="margin-top:18px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <span>MCP Server Marketplace (1-Click Install)</span>
+            <input class="inp" id="mcpCatalogSearch" placeholder="Filter MCP servers (e.g. github, postgres, playwright)..." style="max-width:300px;padding:5px 10px;font-size:12px" />
+          </div>
+          <div class="card" id="mcpCatalogCard" style="margin-bottom:14px">
+            <div id="mcpCatalogGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px"></div>
+          </div>
+
           <div class="sec-lbl">Persistent Memory (.harness/memory.json)</div>
           <div class="card" style="margin-bottom:12px">
             <div style="display:grid;grid-template-columns:1fr 2fr auto;gap:8px">
@@ -12934,8 +12961,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <button type="button" class="st-about-btn" id="stCheckUpdatesBtn">Check now</button>
                   <button type="button" class="st-about-btn" id="stInstallUpdateBtn" style="display:none">Install update</button>
                   <a class="st-about-link" id="stUpdateReleaseLink" href="https://github.com/lightcode4/incredible-harness/tree/lightcode4" target="_blank" rel="noopener" style="display:none;font-size:12.5px">View update on GitHub ↗</a>
+                  <button type="button" class="btn primary" id="stAutoUpdateInstallBtn" style="display:none;padding:4px 12px;font-size:12px">Download &amp; Install Update</button>
                 </div>
                 <div id="stLastCheckedText" style="font-size:11.5px;color:var(--text-3)">Last checked: Never</div>
+                <div id="stAutoUpdateNotes" style="display:none;font-size:12px;color:var(--text-2);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px;white-space:pre-wrap;max-height:160px;overflow:auto"></div>
               </div>
             </div>
 
@@ -40922,6 +40951,211 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       }
     }
   } catch {}
+})();
+
+// ── In-App Auto-Updater, MCP Marketplace & Live Subagent Tree ──
+(function initUpdaterMcpAndSubagentTree() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // 1. In-App Auto-Updater (Release Notes + 1-Click Install)
+  async function refreshAutoUpdater(force = false) {
+    const notesEl = document.getElementById("stAutoUpdateNotes");
+    const installBtn = document.getElementById("stAutoUpdateInstallBtn");
+    if (!notesEl || !installBtn) return;
+    try {
+      const r = await fetch(`/api/update${force ? "?force=1" : ""}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.available) {
+        installBtn.style.display = "inline-flex";
+        installBtn.textContent = d.latest ? `Install v${d.latest}` : "Download & Install Update";
+        if (d.notes) {
+          notesEl.textContent = String(d.notes).slice(0, 1200);
+          notesEl.style.display = "block";
+        }
+      } else {
+        installBtn.style.display = "none";
+      }
+    } catch {}
+  }
+
+  document.getElementById("stAutoUpdateInstallBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("stAutoUpdateInstallBtn");
+    if (!btn) return;
+    btn.disabled = true;
+    btn.textContent = "Downloading...";
+    try {
+      const r = await fetch("/api/update/install", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) {
+        btn.textContent = "Update Ready — Restarting";
+      } else {
+        btn.textContent = d.error || "Update failed";
+        if (d.releaseUrl) window.open(d.releaseUrl, "_blank", "noopener");
+      }
+    } catch {
+      btn.textContent = "Update failed";
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // 2. MCP Server Marketplace (1-Click Install)
+  let mcpCatalogCache = [];
+  function renderMcpCatalog(filter = "") {
+    const grid = document.getElementById("mcpCatalogGrid");
+    if (!grid) return;
+    const q = filter.trim().toLowerCase();
+    const items = mcpCatalogCache.filter((it) =>
+      !q || it.name.toLowerCase().includes(q) || it.category.toLowerCase().includes(q) || it.description.toLowerCase().includes(q)
+    );
+    if (!items.length) {
+      grid.innerHTML = `<div style="font-size:12px;color:var(--text-3)">No matching MCP servers.</div>`;
+      return;
+    }
+    grid.innerHTML = items.map((it) => `
+      <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:12px;display:flex;flex-direction:column;justify-content:space-between;gap:8px">
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <strong style="font-size:13px">${esc(it.name)}</strong>
+            <span class="mono" style="font-size:10px;padding:2px 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent)">${esc(it.category)}</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-2);margin-top:4px;line-height:1.4">${esc(it.description)}</div>
+          ${it.envKeys?.length ? `<div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:6px">Env: ${esc(it.envKeys.join(", "))}</div>` : ""}
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+          <span class="mono" style="font-size:10.5px;color:${it.installed ? "var(--green)" : "var(--text-3)"}">${it.installed ? "● Installed" : "Available"}</span>
+          <button type="button" class="btn ${it.installed ? "" : "primary"}" data-mcp-install="${esc(it.id)}" style="padding:4px 10px;font-size:11.5px">${it.installed ? "Reconfigure" : "1-Click Install"}</button>
+        </div>
+      </div>
+    `).join("");
+
+    grid.querySelectorAll("[data-mcp-install]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-mcp-install");
+        const item = mcpCatalogCache.find((x) => x.id === id);
+        if (!item) return;
+        const env = {};
+        for (const k of item.envKeys || []) {
+          const val = window.prompt(`Enter ${k} for ${item.name} (leave blank to configure later):`, "");
+          if (val === null) return;
+          if (val.trim()) env[k] = val.trim();
+        }
+        btn.disabled = true;
+        btn.textContent = "Installing...";
+        try {
+          const r = await fetch("/api/mcp/catalog/install", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id, env }),
+          });
+          if (r.ok) {
+            await loadMcpCatalog();
+            if (typeof window.loadMcp === "function") window.loadMcp();
+          }
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  async function loadMcpCatalog() {
+    try {
+      const r = await fetch("/api/mcp/catalog");
+      if (!r.ok) return;
+      const d = await r.json();
+      mcpCatalogCache = d.catalog || [];
+      renderMcpCatalog(document.getElementById("mcpCatalogSearch")?.value || "");
+    } catch {}
+  }
+
+  document.getElementById("mcpCatalogSearch")?.addEventListener("input", (e) => {
+    renderMcpCatalog(e.target.value || "");
+  });
+
+  // 3. Live Subagent Tree View & Transcript Inspector
+  function renderTreeNode(node, depth = 0) {
+    const statusColor = node.status === "running" ? "var(--green)" : node.status === "error" ? "var(--red)" : node.status === "completed" ? "var(--accent)" : "var(--text-3)";
+    const secs = node.durationMs ? `${(node.durationMs / 1000).toFixed(1)}s` : "0.0s";
+    const toks = node.usage?.totalTokens ? `${node.usage.totalTokens.toLocaleString()} tok` : "0 tok";
+    const childrenHtml = (node.children || []).map((c) => renderTreeNode(c, depth + 1)).join("");
+    return `
+      <div style="margin-left:${depth * 18}px;border-left:${depth ? "2px solid var(--border-strong)" : "none"};padding-left:${depth ? "10px" : "0"}">
+        <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:8px;padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div style="min-width:0;flex:1">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span style="width:7px;height:7px;border-radius:50%;background:${statusColor};display:inline-block"></span>
+              <strong style="font-size:12.5px">${esc(node.role || node.agentType)}</strong>
+              <span class="mono" style="font-size:10.5px;color:var(--text-3)">${esc(node.status)} · ${secs} · ${node.toolCalls || 0} tools · ${toks}</span>
+            </div>
+            <div style="font-size:11.5px;color:var(--text-2);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(node.task)}</div>
+          </div>
+          <button type="button" class="btn" data-subagent-inspect="${esc(node.id)}" style="padding:3px 9px;font-size:11px">Inspect</button>
+        </div>
+        ${childrenHtml ? `<div style="margin-top:6px;display:flex;flex-direction:column;gap:6px">${childrenHtml}</div>` : ""}
+      </div>
+    `;
+  }
+
+  async function loadSubagentTree() {
+    const list = document.getElementById("subagentTreeList");
+    const statsEl = document.getElementById("subagentTreeStats");
+    if (!list) return;
+    try {
+      const r = await fetch("/api/subagents/tree");
+      if (!r.ok) return;
+      const d = await r.json();
+      const s = d.stats || {};
+      if (statsEl) {
+        statsEl.textContent = `${s.total || 0} agents · ${s.running || 0} running · ${s.totalToolCalls || 0} tools · ${(s.totalTokens || 0).toLocaleString()} tok`;
+      }
+      if (!d.roots || !d.roots.length) {
+        list.innerHTML = `<div style="font-size:12px;color:var(--text-3)">No delegated subagents recorded in this workspace yet. Spawn subagents from Chat or Mission Control to see the live tree here.</div>`;
+        return;
+      }
+      list.innerHTML = d.roots.map((n) => renderTreeNode(n, 0)).join("");
+      list.querySelectorAll("[data-subagent-inspect]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const id = btn.getAttribute("data-subagent-inspect");
+          const box = document.getElementById("subagentTranscriptBox");
+          const pre = document.getElementById("subagentTranscriptPre");
+          const title = document.getElementById("subagentTranscriptTitle");
+          if (!box || !pre || !title) return;
+          const tr = await fetch(`/api/subagents/${encodeURIComponent(id)}/transcript`);
+          if (!tr.ok) return;
+          const td = await tr.json();
+          const a = td.agent || {};
+          title.textContent = `${a.role || "Subagent"} (${a.status || "unknown"})`;
+          pre.textContent = JSON.stringify({
+            id: a.id,
+            task: a.task,
+            status: a.status,
+            turns: a.turns,
+            toolCalls: a.toolCalls,
+            toolCounts: a.toolCounts,
+            filesTouched: a.filesTouched,
+            output: a.output,
+            error: a.error,
+          }, null, 2);
+          box.style.display = "block";
+        });
+      });
+    } catch {}
+  }
+
+  document.getElementById("subagentTreeRefreshBtn")?.addEventListener("click", loadSubagentTree);
+  document.getElementById("subagentTranscriptCloseBtn")?.addEventListener("click", () => {
+    const box = document.getElementById("subagentTranscriptBox");
+    if (box) box.style.display = "none";
+  });
+
+  // Initial hydrate
+  setTimeout(() => {
+    refreshAutoUpdater(false);
+    loadMcpCatalog();
+    loadSubagentTree();
+  }, 600);
 })();
 
 </script>

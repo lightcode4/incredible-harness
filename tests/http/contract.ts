@@ -1568,6 +1568,37 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("MCP Marketplace catalog/install, Live Subagent Tree, and Auto-Updater endpoints enforce clean contracts", async () => {
+    const srv = await startTestServer();
+    try {
+      const cat = await srv.call("GET", "/api/mcp/catalog");
+      expect(cat.status).toBe(200);
+      expect(Array.isArray(cat.json?.catalog)).toBe(true);
+      expect((cat.json?.catalog as unknown[]).length >= 8).toBe(true);
+
+      const badInst = await srv.call("POST", "/api/mcp/catalog/install", { id: "nonexistent-mcp-server" });
+      expect(badInst.status).toBe(404);
+
+      const inst = await srv.call("POST", "/api/mcp/catalog/install", { id: "memory" });
+      expect(inst.status).toBe(200);
+      expect(inst.json?.ok).toBe(true);
+
+      const cat2 = await srv.call("GET", "/api/mcp/catalog");
+      const memItem = (cat2.json?.catalog as Array<{ id: string; installed: boolean }>).find((x) => x.id === "memory");
+      expect(memItem?.installed).toBe(true);
+
+      const tree = await srv.call("GET", "/api/subagents/tree");
+      expect(tree.status).toBe(200);
+      expect(Array.isArray(tree.json?.roots)).toBe(true);
+      expect(typeof (tree.json?.stats as { total?: number })?.total).toBe("number");
+
+      const tr404 = await srv.call("GET", "/api/subagents/does-not-exist/transcript");
+      expect(tr404.status).toBe(404);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

@@ -8933,6 +8933,220 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Curated MCP Server Marketplace Catalog (1-click install) */
+      if (req.method === "GET" && url.pathname === "/api/mcp/catalog") {
+        const { config } = await loadHarnessConfig(workspaceDir);
+        const installedNames = new Set((config.mcpServers ?? []).map((s) => s.name));
+        const catalog = [
+          {
+            id: "github",
+            name: "GitHub",
+            category: "DevTools",
+            description: "Issues, pull requests, code search, Actions runs, and repository management.",
+            command: "npx",
+            args: ["-y", "@modelcontextprotocol/server-github"],
+            envKeys: ["GITHUB_PERSONAL_ACCESS_TOKEN"],
+          },
+          {
+            id: "postgres",
+            name: "PostgreSQL",
+            category: "Database",
+            description: "Read-only SQL queries, schema inspection, and index analysis on Postgres.",
+            command: "npx",
+            args: ["-y", "@modelcontextprotocol/server-postgres", "${DATABASE_URL}"],
+            envKeys: ["DATABASE_URL"],
+          },
+          {
+            id: "playwright",
+            name: "Playwright",
+            category: "Browser",
+            description: "Headless browser automation, DOM inspection, screenshots, and E2E verification.",
+            command: "npx",
+            args: ["-y", "@playwright/mcp@latest"],
+            envKeys: [],
+          },
+          {
+            id: "filesystem",
+            name: "Filesystem",
+            category: "Core",
+            description: "Scoped file read/write/search tools for extra directories outside the workspace.",
+            command: "npx",
+            args: ["-y", "@modelcontextprotocol/server-filesystem", workspaceDir],
+            envKeys: [],
+          },
+          {
+            id: "memory",
+            name: "Knowledge Graph Memory",
+            category: "Core",
+            description: "Persistent entity-relation memory graph across sessions.",
+            command: "npx",
+            args: ["-y", "@modelcontextprotocol/server-memory"],
+            envKeys: [],
+          },
+          {
+            id: "fetch",
+            name: "Web Fetch",
+            category: "Web",
+            description: "Clean HTML-to-Markdown web page fetching for docs and APIs.",
+            command: "uvx",
+            args: ["mcp-server-fetch"],
+            envKeys: [],
+          },
+          {
+            id: "linear",
+            name: "Linear",
+            category: "Productivity",
+            description: "Search, create, and update Linear issues, cycles, and projects.",
+            command: "npx",
+            args: ["-y", "mcp-remote", "https://mcp.linear.app/sse"],
+            envKeys: ["LINEAR_API_KEY"],
+          },
+          {
+            id: "slack",
+            name: "Slack",
+            category: "Team",
+            description: "Read channels, post updates, and search workspace threads.",
+            command: "npx",
+            args: ["-y", "@modelcontextprotocol/server-slack"],
+            envKeys: ["SLACK_BOT_TOKEN", "SLACK_TEAM_ID"],
+          },
+          {
+            id: "brave-search",
+            name: "Brave Search",
+            category: "Web",
+            description: "Fast web and local search via Brave Search API.",
+            command: "npx",
+            args: ["-y", "@modelcontextprotocol/server-brave-search"],
+            envKeys: ["BRAVE_API_KEY"],
+          },
+          {
+            id: "sqlite",
+            name: "SQLite",
+            category: "Database",
+            description: "Query and inspect local SQLite databases directly.",
+            command: "uvx",
+            args: ["mcp-server-sqlite", "--db-path", path.join(workspaceDir, "app.db")],
+            envKeys: [],
+          },
+        ].map((item) => ({ ...item, installed: installedNames.has(item.id) }));
+        sendJson(res, 200, { catalog });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/mcp/catalog/install") {
+        const body = await readJsonBody<{ id?: string; env?: Record<string, string> }>(req);
+        const id = String(body.id ?? "").trim();
+        if (!id) {
+          sendJson(res, 400, { error: "id is required" });
+          return;
+        }
+        const catalogMap: Record<string, { command: string; args: string[] }> = {
+          github: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] },
+          postgres: { command: "npx", args: ["-y", "@modelcontextprotocol/server-postgres", body.env?.DATABASE_URL || "postgresql://localhost/postgres"] },
+          playwright: { command: "npx", args: ["-y", "@playwright/mcp@latest"] },
+          filesystem: { command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", workspaceDir] },
+          memory: { command: "npx", args: ["-y", "@modelcontextprotocol/server-memory"] },
+          fetch: { command: "uvx", args: ["mcp-server-fetch"] },
+          linear: { command: "npx", args: ["-y", "mcp-remote", "https://mcp.linear.app/sse"] },
+          slack: { command: "npx", args: ["-y", "@modelcontextprotocol/server-slack"] },
+          "brave-search": { command: "npx", args: ["-y", "@modelcontextprotocol/server-brave-search"] },
+          sqlite: { command: "uvx", args: ["mcp-server-sqlite", "--db-path", path.join(workspaceDir, "app.db")] },
+        };
+        const spec = catalogMap[id];
+        if (!spec) {
+          sendJson(res, 404, { error: `Unknown MCP catalog item: ${id}` });
+          return;
+        }
+        const cleanEnv: Record<string, string> = {};
+        if (body.env && typeof body.env === "object") {
+          for (const [k, v] of Object.entries(body.env)) {
+            if (typeof v === "string" && v.trim()) cleanEnv[k] = v.trim();
+          }
+        }
+        const serverCfg: McpServerConfig = {
+          name: id,
+          command: spec.command,
+          args: spec.args,
+          ...(Object.keys(cleanEnv).length > 0 ? { env: cleanEnv } : {}),
+        };
+        const { config } = await loadHarnessConfig(workspaceDir);
+        const existing = (config.mcpServers ?? []).filter((s) => s.name !== id);
+        existing.push(serverCfg);
+        await writeFile(
+          path.join(workspaceDir, "harness.config.json"),
+          JSON.stringify({ ...config, mcpServers: existing }, null, 2) + "\n",
+          "utf8",
+        );
+        sendJson(res, 200, { ok: true, installed: serverCfg, servers: existing });
+        return;
+      }
+
+      /* Live Multi-Agent / Subagent Tree View & Transcript Inspector */
+      if (req.method === "GET" && url.pathname === "/api/subagents/tree") {
+        const reg = getManagedAgentRegistry(workspaceDir);
+        const all = await reg.list();
+        const byId = new Map<string, Record<string, unknown>>();
+        for (const a of all) {
+          const durationMs = a.endedAt
+            ? Math.max(0, a.endedAt - (a.startedAt ?? a.createdAt))
+            : a.startedAt
+              ? Math.max(0, Date.now() - a.startedAt)
+              : 0;
+          byId.set(a.id, {
+            id: a.id,
+            parentId: a.parentId,
+            rootId: a.rootId,
+            role: a.role,
+            agentType: a.agentType ?? "general",
+            task: a.task,
+            status: a.status,
+            turns: a.turns,
+            toolCalls: a.toolCalls,
+            toolCounts: a.toolCounts ?? {},
+            filesTouched: a.filesTouched ?? [],
+            usage: a.usage ?? { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+            durationMs,
+            createdAt: a.createdAt,
+            startedAt: a.startedAt,
+            endedAt: a.endedAt,
+            outputPreview: (a.output ?? "").slice(0, 280),
+            error: a.error,
+            children: [] as Record<string, unknown>[],
+          });
+        }
+        const roots: Record<string, unknown>[] = [];
+        for (const node of byId.values()) {
+          const pid = node.parentId as string | null;
+          if (pid && byId.has(pid)) {
+            (byId.get(pid)!.children as Record<string, unknown>[]).push(node);
+          } else {
+            roots.push(node);
+          }
+        }
+        const stats = {
+          total: all.length,
+          running: all.filter((a) => a.status === "running" || a.status === "queued").length,
+          completed: all.filter((a) => a.status === "completed").length,
+          error: all.filter((a) => a.status === "error").length,
+          totalTokens: all.reduce((s, a) => s + (a.usage?.totalTokens ?? 0), 0),
+          totalToolCalls: all.reduce((s, a) => s + (a.toolCalls ?? 0), 0),
+        };
+        sendJson(res, 200, { roots, stats });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname.startsWith("/api/subagents/") && url.pathname.endsWith("/transcript")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/subagents/".length, -"/transcript".length));
+        const reg = getManagedAgentRegistry(workspaceDir);
+        const agent = await reg.get(id);
+        if (!agent) {
+          sendJson(res, 404, { error: "Subagent not found" });
+          return;
+        }
+        sendJson(res, 200, { agent });
+        return;
+      }
+
       /* Visual MCP Server Manager */
       if (req.method === "GET" && url.pathname === "/api/mcp") {
         const { config } = await loadHarnessConfig(workspaceDir);
