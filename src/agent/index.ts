@@ -746,6 +746,12 @@ export {
   type LocalServerStatus,
 } from "./providers/local.ts";
 export {
+  startLocalOpenAIShim,
+  normalizeChatCompletion,
+  requestToolNames,
+  type LocalOpenAIShimOptions,
+} from "./providers/local-openai-shim.ts";
+export {
   parseGgufMetadata,
   readGgufMetadata,
   recommendedGpuLayers,

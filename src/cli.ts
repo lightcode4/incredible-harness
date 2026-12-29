@@ -15,6 +15,7 @@ import {
   CrashResilientMemory,
   GeminiProvider,
   LocalGgufProvider,
+  startLocalOpenAIShim,
   getBundledModelsDir,
   LocalProviders,
   createMcpClient,
@@ -1731,6 +1732,47 @@ async function main(): Promise<void> {
       process.once("SIGINT", async () => {
         await gw.close();
         cleanup();
+        process.exit(0);
+      });
+      break;
+    }
+    case "serve-local": {
+      // Expose the tuned local llama-server as a plain OpenAI `/v1` endpoint for
+      // external agent frameworks (e.g. a LiteLLM proxy). Unlike `serve`, this is
+      // a passthrough to the model — it forwards messages+tools and returns
+      // `tool_calls`, with text-formatted tool calls normalized into OpenAI shape.
+      const { config } = await loadHarnessConfig(flags.workspace);
+      const modelPath = flags.modelPath ?? config.modelPath;
+      if (!modelPath) {
+        console.error('Usage: harness serve-local --model-path <file.gguf> [--port 8080] [--host 0.0.0.0]');
+        console.error("  Serves a tuned local llama.cpp model as an OpenAI /v1 endpoint for external agents.");
+        process.exitCode = 1;
+        return;
+      }
+      const fanoutSlots = resolveRuntimeProfile(config).localFanoutSlots;
+      const gguf = new LocalGgufProvider({ modelPath, promptToolCalling: false, parallelSlots: fanoutSlots });
+      const shimPort = flags.port && flags.port !== 4310 ? flags.port : 8080;
+      const shimHost = flags.host ?? "127.0.0.1";
+      console.log(ansi.dim(`Starting tuned llama-server for ${path.basename(modelPath)} …`));
+      const upstream = await gguf.start();
+      const meta = gguf.getModelMetadata();
+      const apple = gguf.getAppleTuning();
+      const shim = await startLocalOpenAIShim({ upstreamBaseUrl: upstream, port: shimPort, host: shimHost });
+      const modelId = path.basename(modelPath).replace(/\.gguf$/i, "");
+      console.log(ansi.bold(ansi.cyan(`my-harness local model serving at ${shim.url}/v1`)));
+      if (meta) console.log(ansi.dim(`  model: ${meta.architecture} · ${meta.blockCount} layers · trained ctx ${meta.contextLength}`));
+      if (apple) console.log(ansi.dim(`  Apple Metal: ${apple.gpuLayers} layers offloaded · KV ${apple.kvCacheQuant} · flash-attn ${apple.flashAttention}`));
+      console.log(ansi.dim(`  tool calls: native tool_calls pass through; text-formatted calls normalized to OpenAI shape`));
+      console.log("");
+      console.log(ansi.bold("Decepticon (.env) — point its LiteLLM proxy here:"));
+      const hostForContainer = shimHost === "127.0.0.1" || shimHost === "localhost" ? "host.docker.internal" : shimHost;
+      console.log(`  LLAMACPP_API_BASE=http://${hostForContainer}:${shimPort}/v1`);
+      console.log(`  LLAMACPP_MODEL=${modelId}`);
+      console.log(`  LLAMACPP_API_KEY=llama-cpp`);
+      console.log(ansi.dim("Press Ctrl+C to stop."));
+      process.once("SIGINT", async () => {
+        await shim.close();
+        gguf.close();
         process.exit(0);
       });
       break;

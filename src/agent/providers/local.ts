@@ -702,6 +702,18 @@ export class LocalGgufProvider implements LLMProvider {
     return this.appleTuning;
   }
 
+  /**
+   * Launch the tuned `llama-server` (if not already running) and return its live
+   * OpenAI-compatible base URL. Lets callers expose the managed runtime to an
+   * external consumer (e.g. the local OpenAI shim) without issuing a completion.
+   */
+  async start(): Promise<string> {
+    await this.ensureStarted();
+    const url = this.getBaseUrl();
+    if (!url) throw new Error("local llama-server did not report a base URL after start");
+    return url;
+  }
+
   /** Stable pool identity: model path plus every flag that changes the launched server. */
   private residentKey(binary: string, mmprojPath: string | null, draftModelPath: string | null): string {
     const o = this.options;
