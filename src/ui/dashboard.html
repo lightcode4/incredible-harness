@@ -3833,6 +3833,31 @@
     width: 18px; height: 18px; border-radius: 999px; border: 2px solid transparent; cursor: pointer;
   }
   .ann-swatch.active { border-color: #fff; box-shadow: 0 0 0 1px var(--border-strong); }
+  /* 2x Model Side-by-Side Arena Compare + Checkpoint Time-Machine + MCP Tool Inspector */
+  .arena-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 260px; }
+  @media (max-width: 780px) { .arena-grid { grid-template-columns: 1fr; } }
+  .arena-col {
+    border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elev);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .arena-col-head {
+    padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--surface);
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+  }
+  .arena-col-meta { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); padding: 5px 10px; border-bottom: 1px solid var(--border); display: flex; gap: 8px; flex-wrap: wrap; }
+  .arena-col-body { flex: 1; padding: 10px 12px; overflow: auto; max-height: 320px; font-size: 12.5px; line-height: 1.55; }
+  .arena-col-foot { padding: 7px 10px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; background: var(--surface); }
+  .cp-tm-card {
+    border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev);
+    padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .mcp-insp-grid { display: grid; grid-template-columns: 220px 1fr; gap: 12px; min-height: 300px; }
+  @media (max-width: 720px) { .mcp-insp-grid { grid-template-columns: 1fr; } }
+  .mcp-tool-item {
+    width: 100%; text-align: left; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--bg-elev); color: var(--text-2); font-family: var(--mono); font-size: 11px; cursor: pointer;
+  }
+  .mcp-tool-item.active { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
 
   /* Non-intrusive Topbar Auto-Update Pill & Release Notes Popover */
   .tb-update-wrap { position: relative; display: none; align-items: center; }
@@ -9051,6 +9076,9 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 </div>
                 <div class="tray-group">
                   <span class="tray-mono" id="costPreviewHint" style="font-size:10.5px;color:var(--text-3)" title="Estimated tokens, cost &amp; latency before send"></span>
+                  <button class="tray-btn tray-mono" id="arenaCompareBtn" title="Run the same prompt on 2 models side-by-side (Arena Compare)" onclick="openArenaCompare()">
+                    <span>Compare 2&times;</span>
+                  </button>
                   <button class="tray-btn tray-mono" id="localTelChip" style="display:none;color:var(--green)" title="Live local inference telemetry — click to open Engine Monitor" onclick="switchView('models')">
                     <span id="localTelChipText">0.0 tok/s</span>
                   </button>
@@ -9260,18 +9288,22 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <pre class="code-view" id="previewCodeBox" style="display:none"></pre>
             </div>
 
-            <!-- Pane 6: Per-Turn Change Journal with Diff-Level Single-File Restore -->
+            <!-- Pane 6: Per-Turn Change Journal & Checkpoint Time-Machine -->
             <div class="dpane" id="dp-journal">
               <div class="dpane-head">
-                <span class="dpane-title">Change Journal</span>
+                <div style="display:inline-flex;align-items:center;gap:5px">
+                  <button type="button" class="btn active" id="jrnTabJournal" style="height:24px;padding:0 8px;font-size:11px" onclick="switchJournalDrawerTab('journal')">Journal</button>
+                  <button type="button" class="btn" id="jrnTabTimeline" style="height:24px;padding:0 8px;font-size:11px" onclick="switchJournalDrawerTab('timeline')">Time-Machine</button>
+                </div>
                 <div class="dpane-head-act">
                   <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text-3);cursor:pointer">
                     <input type="checkbox" id="jrnAllSessionsChk" style="accent-color:var(--accent)" /> All chats
                   </label>
-                  <button type="button" class="btn" id="jrnRefreshBtn" style="padding:3px 8px;font-size:11px">Refresh</button>
+                  <button type="button" class="btn" id="jrnRefreshBtn" style="padding:3px 8px;font-size:11px" onclick="refreshActiveJournalTab()">Refresh</button>
                 </div>
               </div>
               <div id="journalTimelineList" style="flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:9px"></div>
+              <div id="cpTimelineList" style="display:none;flex:1;overflow-y:auto;padding:10px;flex-direction:column;gap:9px"></div>
             </div>
 
             <!-- Pane 7: Web Target Audit Workbench (Scope-Gated, Non-Destructive, Secrets Redacted) -->
@@ -13460,6 +13492,99 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         <div style="display:flex;gap:8px">
           <button type="button" class="btn" onclick="closeImageAnnotator()">Cancel</button>
           <button type="button" class="btn primary" id="annApplyBtn" onclick="applyImageAnnotation()">Apply Markup</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2x Model Side-by-Side Arena Compare Modal -->
+  <div class="modal-bg" id="arenaCompareBg" role="dialog" aria-modal="true" aria-label="2x Model Side-by-Side Arena Compare">
+    <div class="modal" style="width:940px;max-width:96vw;padding:18px 20px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+        <div>
+          <strong style="font-size:15px">2&times; Model Arena Compare</strong>
+          <div style="font-size:11.5px;color:var(--text-3)">Run one prompt on two models simultaneously — compare decode <code>tok/s</code>, TTFT, and quality, then keep the winner in your thread.</div>
+        </div>
+        <button type="button" class="ic-btn" onclick="closeArenaCompare()">&times;</button>
+      </div>
+      <div style="display:flex;gap:8px">
+        <input class="inp" id="arenaPromptIn" placeholder="Enter a prompt to compare across both models…" style="flex:1" />
+        <button type="button" class="btn primary" id="arenaRunBtn" onclick="runArenaCompare()">Run Both</button>
+      </div>
+      <div class="arena-grid">
+        <div class="arena-col">
+          <div class="arena-col-head">
+            <strong style="font-size:11.5px">Model A</strong>
+            <div style="display:inline-flex;gap:5px">
+              <select class="inp" id="arenaLeftProv" style="width:auto;height:26px;padding:0 6px;font-size:11px">
+                <option value="strata">Strata (Local MoE)</option>
+                <option value="gguf">llama.cpp GGUF</option>
+                <option value="ollama">Ollama</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="openai">OpenAI</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="gemini">Gemini</option>
+                <option value="mock" selected>Mock</option>
+              </select>
+              <input class="inp mono" id="arenaLeftMod" placeholder="model id (optional)" style="width:150px;height:26px;padding:0 7px;font-size:11px" />
+            </div>
+          </div>
+          <div class="arena-col-meta" id="arenaLeftMeta">Ready</div>
+          <div class="arena-col-body prose" id="arenaLeftBody" style="color:var(--text-3)">Response A will appear here.</div>
+          <div class="arena-col-foot">
+            <button type="button" class="btn primary" id="arenaKeepLeftBtn" disabled style="height:26px;padding:0 10px;font-size:11px" onclick="keepArenaWinner('left')">Keep Left &rarr; Thread</button>
+          </div>
+        </div>
+        <div class="arena-col">
+          <div class="arena-col-head">
+            <strong style="font-size:11.5px">Model B</strong>
+            <div style="display:inline-flex;gap:5px">
+              <select class="inp" id="arenaRightProv" style="width:auto;height:26px;padding:0 6px;font-size:11px">
+                <option value="anthropic">Anthropic</option>
+                <option value="openai">OpenAI</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="gemini">Gemini</option>
+                <option value="strata">Strata (Local MoE)</option>
+                <option value="ollama">Ollama</option>
+                <option value="mock" selected>Mock</option>
+              </select>
+              <input class="inp mono" id="arenaRightMod" placeholder="model id (optional)" style="width:150px;height:26px;padding:0 7px;font-size:11px" />
+            </div>
+          </div>
+          <div class="arena-col-meta" id="arenaRightMeta">Ready</div>
+          <div class="arena-col-body prose" id="arenaRightBody" style="color:var(--text-3)">Response B will appear here.</div>
+          <div class="arena-col-foot">
+            <button type="button" class="btn primary" id="arenaKeepRightBtn" disabled style="height:26px;padding:0 10px;font-size:11px" onclick="keepArenaWinner('right')">Keep Right &rarr; Thread</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive MCP Tool Inspector & Live Tester Modal -->
+  <div class="modal-bg" id="mcpInspectorBg" role="dialog" aria-modal="true" aria-label="MCP Tool Inspector and Live Tester">
+    <div class="modal" style="width:820px;max-width:95vw;padding:18px 20px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+        <div>
+          <strong style="font-size:14.5px">MCP Tool Inspector &amp; Live Tester</strong>
+          <div style="font-size:11.5px;color:var(--text-3)" id="mcpInspServerSub">Inspect JSON schemas and invoke live MCP server tools with exact latency timing.</div>
+        </div>
+        <button type="button" class="ic-btn" onclick="closeMcpInspector()">&times;</button>
+      </div>
+      <div class="mcp-insp-grid">
+        <div style="display:flex;flex-direction:column;gap:6px;max-height:360px;overflow:auto" id="mcpInspToolList">
+          <div style="font-size:11.5px;color:var(--text-3)">Connecting…</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;min-width:0">
+          <div style="font-size:12px;font-weight:600" id="mcpInspSelectedName">Select a tool</div>
+          <div style="font-size:11.5px;color:var(--text-3)" id="mcpInspSelectedDesc"></div>
+          <pre id="mcpInspSchemaPre" style="margin:0;max-height:110px;overflow:auto;padding:7px 9px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);font-family:var(--mono);font-size:10.5px;color:var(--text-3)">{}</pre>
+          <textarea class="inp mono" id="mcpInspArgsIn" rows="4" style="width:100%;font-size:11.5px" placeholder='{"query": "example"}'>{}</textarea>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span id="mcpInspLatency" style="font-family:var(--mono);font-size:11px;color:var(--text-3)"></span>
+            <button type="button" class="btn primary" id="mcpInspRunBtn" onclick="invokeSelectedMcpTool()">Run Tool</button>
+          </div>
+          <pre id="mcpInspOutPre" style="margin:0;max-height:130px;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);font-family:var(--mono);font-size:11px;color:var(--text-2);white-space:pre-wrap">Output will appear here.</pre>
         </div>
       </div>
     </div>
@@ -29204,7 +29329,7 @@ async function loadStudio() {
   ).join("") : '<div class="card" style="color:var(--text-3)">No per-folder permission rules saved yet (e.g. always allow shell "npm test" or never allow "rm -rf").</div>';
 
   document.getElementById("mcpGrid").innerHTML = (m.servers || []).map(s =>
-    '<div class="card"><div style="display:flex;justify-content:space-between"><strong>' + esc(s.name) + '</strong><div style="display:flex;gap:5px"><button class="btn" onclick="testMcp(' + jarg(s) + ',this)">Test</button><button class="btn danger" onclick="delMcp(' + jarg(s.name) + ')">Remove</button></div></div><div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:6px">' + esc(s.command + " " + (s.args || []).join(" ")) + '</div><div class="mcp-res" style="font-size:11.5px;margin-top:6px"></div></div>'
+    '<div class="card"><div style="display:flex;justify-content:space-between;gap:6px"><strong>' + esc(s.name) + '</strong><div style="display:flex;gap:5px"><button class="btn" onclick="openMcpInspector(' + jarg(s) + ')">Inspect Tools</button><button class="btn" onclick="testMcp(' + jarg(s) + ',this)">Test</button><button class="btn danger" onclick="delMcp(' + jarg(s.name) + ')">Remove</button></div></div><div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:6px">' + esc((s.command ? (s.command + " " + (s.args || []).join(" ")) : (s.url || ""))) + '</div><div class="mcp-res" style="font-size:11.5px;margin-top:6px"></div></div>'
   ).join("") || '<div class="card" style="color:var(--text-3)">No MCP servers configured.</div>';
 
   document.getElementById("memGrid").innerHTML = (c.memories || []).map(x =>
@@ -29425,6 +29550,263 @@ document.getElementById("addMcpBtn").onclick = async () => {
 };
 window.testMcp = async (srv, btn) => { const o = btn.closest(".card").querySelector(".mcp-res"); o.textContent = "Connecting..."; const r = await fetch("/api/mcp/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(srv) }).then(x => x.json()); o.textContent = r.ok ? ("Connected (" + r.tools.length + " tools)") : r.error; };
 window.delMcp = async n => { await fetch("/api/mcp/" + encodeURIComponent(n), { method: "DELETE" }); loadStudio(); };
+
+/* ── 2x Model Side-by-Side Arena Compare (Track 2) ── */
+let arenaLastResult = null;
+window.openArenaCompare = () => {
+  const curProv = document.getElementById("provider")?.value || "mock";
+  const curMod = document.getElementById("modelInput")?.value?.trim() || "";
+  const lp = document.getElementById("arenaLeftProv");
+  const lm = document.getElementById("arenaLeftMod");
+  if (lp && Array.from(lp.options).some(o => o.value === curProv)) lp.value = curProv;
+  if (lm && !lm.value && curMod) lm.value = curMod;
+  const promptDraft = document.getElementById("promptInput")?.value?.trim() || "";
+  const aIn = document.getElementById("arenaPromptIn");
+  if (aIn && promptDraft && !aIn.value) aIn.value = promptDraft;
+  document.getElementById("arenaCompareBg")?.classList.add("open");
+  setTimeout(() => aIn?.focus(), 40);
+};
+window.closeArenaCompare = () => {
+  document.getElementById("arenaCompareBg")?.classList.remove("open");
+};
+window.runArenaCompare = async () => {
+  const prompt = document.getElementById("arenaPromptIn")?.value?.trim() || "";
+  if (!prompt) { window.showToast && window.showToast("Enter a prompt to compare", "warn"); return; }
+  const btn = document.getElementById("arenaRunBtn");
+  const lMeta = document.getElementById("arenaLeftMeta");
+  const rMeta = document.getElementById("arenaRightMeta");
+  const lBody = document.getElementById("arenaLeftBody");
+  const rBody = document.getElementById("arenaRightBody");
+  const lKeep = document.getElementById("arenaKeepLeftBtn");
+  const rKeep = document.getElementById("arenaKeepRightBtn");
+  if (btn) { btn.disabled = true; btn.textContent = "Running…"; }
+  if (lKeep) lKeep.disabled = true;
+  if (rKeep) rKeep.disabled = true;
+  if (lMeta) lMeta.textContent = "Generating…";
+  if (rMeta) rMeta.textContent = "Generating…";
+  if (lBody) lBody.textContent = "Waiting for Model A…";
+  if (rBody) rBody.textContent = "Waiting for Model B…";
+  try {
+    const res = await fetch("/api/chat/compare", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt,
+        left: { provider: document.getElementById("arenaLeftProv")?.value, model: document.getElementById("arenaLeftMod")?.value?.trim() || undefined },
+        right: { provider: document.getElementById("arenaRightProv")?.value, model: document.getElementById("arenaRightMod")?.value?.trim() || undefined },
+      }),
+    }).then(x => x.json());
+    arenaLastResult = res;
+    const renderSide = (side, metaEl, bodyEl, keepBtn) => {
+      if (!side) return;
+      if (!side.ok) {
+        if (metaEl) metaEl.innerHTML = '<span style="color:var(--red)">Error · ' + (side.latencyMs || 0) + ' ms</span>';
+        if (bodyEl) bodyEl.textContent = side.error || "Failed";
+        return;
+      }
+      if (metaEl) {
+        metaEl.innerHTML =
+          '<span style="color:var(--green)">' + Number(side.tokensPerSec || 0).toFixed(1) + ' tok/s</span>' +
+          '<span>TTFT ' + (side.ttftMs || 0) + ' ms</span>' +
+          '<span>' + ((side.latencyMs || 0) / 1000).toFixed(2) + ' s</span>' +
+          '<span>$' + Number(side.costUsd || 0).toFixed(4) + '</span>';
+      }
+      if (bodyEl) bodyEl.innerHTML = typeof renderMd === "function" ? renderMd(side.content || "") : esc(side.content || "");
+      if (keepBtn) keepBtn.disabled = false;
+    };
+    renderSide(res.left, lMeta, lBody, lKeep);
+    renderSide(res.right, rMeta, rBody, rKeep);
+  } catch (err) {
+    window.showToast && window.showToast("Compare failed: " + String(err), "warn");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Run Both"; }
+  }
+};
+window.keepArenaWinner = async (which) => {
+  const side = which === "right" ? arenaLastResult?.right : arenaLastResult?.left;
+  if (!arenaLastResult?.prompt || !side?.ok || !side.content) return;
+  const tab = activeTab();
+  if (!tab) return;
+  await fetch("/api/sessions/" + encodeURIComponent(tab.id) + "/commit-compare", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt: arenaLastResult.prompt, answer: side.content, workspaceMode: tab.mode || state.workspaceMode }),
+  }).catch(() => {});
+  tab.messages.push({ role: "user", content: arenaLastResult.prompt });
+  tab.messages.push({ role: "assistant", content: side.content, model: side.model });
+  if (tab.title === "New thread" || tab.title === "New chat") tab.title = arenaLastResult.prompt.slice(0, 26);
+  renderTabs();
+  renderActiveThread();
+  loadSavedHistory();
+  window.closeArenaCompare();
+  window.showToast && window.showToast("Kept " + side.model + " response in thread", "ok");
+};
+
+/* ── Visual Checkpoint Time-Machine (Track 3) ── */
+let activeJournalDrawerTab = "journal";
+window.switchJournalDrawerTab = async (tabName) => {
+  activeJournalDrawerTab = tabName === "timeline" ? "timeline" : "journal";
+  document.getElementById("jrnTabJournal")?.classList.toggle("active", activeJournalDrawerTab === "journal");
+  document.getElementById("jrnTabTimeline")?.classList.toggle("active", activeJournalDrawerTab === "timeline");
+  const jEl = document.getElementById("journalTimelineList");
+  const cEl = document.getElementById("cpTimelineList");
+  if (jEl) jEl.style.display = activeJournalDrawerTab === "journal" ? "flex" : "none";
+  if (cEl) cEl.style.display = activeJournalDrawerTab === "timeline" ? "flex" : "none";
+  if (activeJournalDrawerTab === "timeline") await loadCheckpointTimeMachine();
+};
+window.refreshActiveJournalTab = () => {
+  if (activeJournalDrawerTab === "timeline") loadCheckpointTimeMachine();
+  else if (typeof loadJournal === "function") loadJournal();
+};
+async function loadCheckpointTimeMachine() {
+  const el = document.getElementById("cpTimelineList");
+  if (!el) return;
+  el.innerHTML = '<div style="font-size:11.5px;color:var(--text-3)">Loading checkpoint timeline…</div>';
+  try {
+    const tab = activeTab();
+    const qs = tab?.worktreeDir ? ("?workspace=" + encodeURIComponent(tab.worktreeDir)) : "";
+    const d = await fetch("/api/checkpoints/timeline" + qs).then(r => r.json());
+    const items = Array.isArray(d.timeline) ? d.timeline : [];
+    if (!items.length) {
+      el.innerHTML = '<div style="font-size:12px;color:var(--text-3);padding:8px 0">No workspace checkpoints recorded yet. File edits automatically snapshot here before modifying disk.</div>';
+      return;
+    }
+    el.innerHTML = items.map((c, idx) => {
+      const when = c.createdAt ? new Date(c.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
+      const diffHtml = (c.diffs || []).length
+        ? '<details style="margin-top:4px"><summary style="cursor:pointer;font-size:11px;color:var(--accent)">Preview ' + c.diffs.length + ' file diff(s)</summary>' +
+          c.diffs.map(df => '<div style="margin-top:6px"><div class="mono" style="font-size:10.5px;color:var(--text-3)">' + esc(df.path) + '</div><div class="diff-box" style="margin:3px 0;max-height:150px;overflow:auto">' + formatDiffHtml(df.diff) + '</div></div>').join("") +
+          '</details>'
+        : '';
+      return '<div class="cp-tm-card">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' +
+          '<div style="min-width:0"><strong style="font-size:12px">#' + (idx + 1) + ' ' + esc(c.label || c.id) + '</strong> <span class="mono" style="font-size:10.5px;color:var(--text-3)">' + esc(when) + '</span></div>' +
+          '<button type="button" class="btn danger" style="height:24px;padding:0 8px;font-size:10.5px;flex-shrink:0" onclick="restoreCheckpointFromTimeline(' + jarg(c.id) + ',' + jarg(c.label || c.id) + ')">Restore</button>' +
+        '</div>' +
+        '<div class="mono" style="font-size:10.5px;color:var(--text-3)">' + (c.fileCount || 0) + ' file(s) · <span style="color:var(--green)">+' + (c.additions || 0) + '</span> <span style="color:var(--red)">-' + (c.deletions || 0) + '</span></div>' +
+        diffHtml +
+      '</div>';
+    }).join("");
+  } catch (err) {
+    el.innerHTML = '<div style="color:var(--red);font-size:11.5px">' + esc(String(err)) + '</div>';
+  }
+}
+window.loadCheckpointTimeMachine = loadCheckpointTimeMachine;
+window.restoreCheckpointFromTimeline = async (cpId, label) => {
+  const ok = typeof lcConfirm === "function"
+    ? await lcConfirm("Restore workspace files to checkpoint \"" + label + "\"?", { title: "Checkpoint Time-Machine", confirmText: "Restore Workspace", danger: true })
+    : true;
+  if (!ok) return;
+  const tab = activeTab();
+  const r = await fetch("/api/undo", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ checkpointId: cpId, workspaceDir: tab?.worktreeDir || undefined }),
+  }).then(x => x.json()).catch(() => ({ ok: false }));
+  if (r && (r.ok || r.restored)) {
+    window.showToast && window.showToast("Workspace restored to checkpoint " + cpId, "ok");
+    await loadCheckpointTimeMachine();
+  } else {
+    window.showToast && window.showToast(r?.error || "Restore failed", "warn");
+  }
+};
+
+/* ── Interactive MCP Tool Inspector & Live Tester (Track 4) ── */
+let mcpInspServer = null;
+let mcpInspTools = [];
+let mcpInspSelectedTool = null;
+
+window.openMcpInspector = async (serverCfg) => {
+  document.getElementById("mcpInspectorBg")?.classList.add("open");
+  const listEl = document.getElementById("mcpInspToolList");
+  const subEl = document.getElementById("mcpInspServerSub");
+  const outEl = document.getElementById("mcpInspOutPre");
+  if (outEl) outEl.textContent = "Output will appear here.";
+  if (!serverCfg) {
+    const m = await fetch("/api/mcp").then(r => r.json()).catch(() => ({ servers: [] }));
+    serverCfg = (m.servers || [])[0] || null;
+  }
+  mcpInspServer = serverCfg;
+  if (!serverCfg) {
+    if (subEl) subEl.textContent = "No MCP servers configured yet — add one in Skills · Connectors.";
+    if (listEl) listEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-3)">Add an MCP server to inspect its tools.</div>';
+    return;
+  }
+  if (subEl) subEl.textContent = "Server: " + serverCfg.name + " (" + (serverCfg.url || serverCfg.command || "stdio") + ")";
+  if (listEl) listEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-3)">Connecting to ' + esc(serverCfg.name) + '…</div>';
+  try {
+    const r = await fetch("/api/mcp/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(serverCfg),
+    }).then(x => x.json());
+    if (!r || !r.ok) {
+      if (listEl) listEl.innerHTML = '<div style="font-size:11.5px;color:var(--red)">' + esc(r?.error || "Connection failed") + '</div>';
+      return;
+    }
+    mcpInspTools = Array.isArray(r.tools) ? r.tools : [];
+    if (!mcpInspTools.length) {
+      if (listEl) listEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-3)">Connected — 0 tools exposed.</div>';
+      return;
+    }
+    listEl.innerHTML = mcpInspTools.map((t, i) =>
+      '<button type="button" class="mcp-tool-item' + (i === 0 ? ' active' : '') + '" data-mi="' + i + '" onclick="selectMcpInspTool(' + i + ')">' + esc(t.name) + '</button>'
+    ).join("");
+    window.selectMcpInspTool(0);
+  } catch (err) {
+    if (listEl) listEl.innerHTML = '<div style="font-size:11.5px;color:var(--red)">' + esc(String(err)) + '</div>';
+  }
+};
+window.closeMcpInspector = () => {
+  document.getElementById("mcpInspectorBg")?.classList.remove("open");
+};
+window.selectMcpInspTool = (idx) => {
+  const t = mcpInspTools[idx];
+  if (!t) return;
+  mcpInspSelectedTool = t;
+  document.querySelectorAll("#mcpInspToolList .mcp-tool-item").forEach((b, i) => b.classList.toggle("active", i === idx));
+  const nm = document.getElementById("mcpInspSelectedName");
+  const ds = document.getElementById("mcpInspSelectedDesc");
+  const sc = document.getElementById("mcpInspSchemaPre");
+  const ar = document.getElementById("mcpInspArgsIn");
+  if (nm) nm.textContent = t.name;
+  if (ds) ds.textContent = t.description || "No description provided.";
+  if (sc) sc.textContent = JSON.stringify(t.parameters || { type: "object", properties: {} }, null, 2);
+  if (ar) {
+    const sample = {};
+    const props = t.parameters?.properties || {};
+    for (const k of Object.keys(props)) sample[k] = props[k]?.type === "number" ? 0 : props[k]?.type === "boolean" ? false : "";
+    ar.value = JSON.stringify(sample, null, 2);
+  }
+};
+window.invokeSelectedMcpTool = async () => {
+  if (!mcpInspServer || !mcpInspSelectedTool) return;
+  const btn = document.getElementById("mcpInspRunBtn");
+  const lat = document.getElementById("mcpInspLatency");
+  const out = document.getElementById("mcpInspOutPre");
+  let parsedArgs = {};
+  try {
+    parsedArgs = JSON.parse(document.getElementById("mcpInspArgsIn")?.value || "{}");
+  } catch (err) {
+    if (out) out.textContent = "Invalid JSON arguments: " + String(err);
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = "Running…"; }
+  if (lat) lat.textContent = "Calling " + mcpInspSelectedTool.name + "…";
+  try {
+    const r = await fetch("/api/mcp/invoke", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ server: mcpInspServer, toolName: mcpInspSelectedTool.name, arguments: parsedArgs }),
+    }).then(x => x.json());
+    if (lat) lat.textContent = (r.ok ? "OK" : "Error") + " · " + (r.latencyMs || 0) + " ms";
+    if (out) out.textContent = r.ok ? String(r.output ?? "") : String(r.error || r.output || "Invocation failed");
+  } catch (err) {
+    if (out) out.textContent = String(err);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Run Tool"; }
+  }
+};
 document.getElementById("addMemBtn").onclick = async () => {
   const key = document.getElementById("memKey").value.trim(), value = document.getElementById("memVal").value.trim(); if (!key || !value) return;
   await fetch("/api/memory", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, value }) });
@@ -29514,6 +29896,9 @@ const palCmds = [
   { l: "Use Pre-Bundled Strata MoE Engine", k: "S", run: () => { switchView("models"); window.usePreBundledStrata && window.usePreBundledStrata(); } },
   { l: "Open Strata Live Logs & Download Console", k: "L", run: () => { switchView("models"); window.toggleStrataLogDrawer && window.toggleStrataLogDrawer(true); } },
   { l: "Toggle Voice Mode (Hold ⌥Space PTT & Auto-Read)", k: "⌥␣", run: () => window.toggleVoiceMode && window.toggleVoiceMode() },
+  { l: "Open 2× Model Arena Compare (Side-by-Side)", k: "2×", run: () => window.openArenaCompare && window.openArenaCompare() },
+  { l: "Open Checkpoint Time-Machine & Rollback", k: "↺", run: () => { switchView("chat"); openDrawer("journal"); window.switchJournalDrawerTab && window.switchJournalDrawerTab("timeline"); } },
+  { l: "Open MCP Tool Inspector & Live Tester", k: "⚡", run: () => window.openMcpInspector && window.openMcpInspector() },
   { l: "Manage Custom Slash Commands (.harness/commands)", k: "/", run: () => window.openSlashCmdManager && window.openSlashCmdManager() },
   { l: "Open Memory & Workspace Rules Popover", k: "R", run: () => { switchView("chat"); window.toggleMemRulesPop && window.toggleMemRulesPop(true); } },
   { l: "Open Activity Panel (Steps & Checks)", k: "⌘⇧A", run: () => { switchView("chat"); openDrawer("activity"); } },

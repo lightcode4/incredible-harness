@@ -98,6 +98,7 @@ import {
   LocalProviders,
   LspManager,
   McpStdioClient,
+  createMcpClient,
   MemoryStore,
   MemoryLedgerStore,
   ChangeJournalStore,
@@ -8244,17 +8245,87 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (req.method === "POST" && url.pathname === "/api/mcp/test") {
         const serverCfg = await readJsonBody<McpServerConfig>(req);
-        const client = new McpStdioClient(serverCfg);
+        const client = createMcpClient(serverCfg);
         try {
           await client.connect();
           const tools = await client.loadTools();
           sendJson(res, 200, {
             ok: true,
-            tools: tools.map((t) => ({ name: t.name, description: t.description })),
+            tools: tools.map((t) => ({
+              name: t.name,
+              description: t.description,
+              parameters: t.parameters ?? { type: "object", properties: {} },
+            })),
           });
         } catch (err) {
           sendJson(res, 200, {
             ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        } finally {
+          client.close();
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/mcp/invoke") {
+        const body = await readJsonBody<{
+          server?: McpServerConfig;
+          serverName?: string;
+          toolName?: string;
+          arguments?: Record<string, unknown>;
+        }>(req);
+        const toolName = String(body.toolName || "").trim();
+        if (!toolName) {
+          sendJson(res, 400, { ok: false, error: "toolName is required." });
+          return;
+        }
+        let serverCfg = body.server;
+        if (!serverCfg && body.serverName) {
+          const { config } = await loadHarnessConfig(workspaceDir);
+          serverCfg = (config.mcpServers ?? []).find((s) => s.name === body.serverName);
+        }
+        if (!serverCfg || (!serverCfg.command && !serverCfg.url)) {
+          sendJson(res, 400, { ok: false, error: "A valid MCP server config (command or url) or serverName is required." });
+          return;
+        }
+        const started = Date.now();
+        const client = createMcpClient(serverCfg);
+        try {
+          await client.connect();
+          const tools = await client.loadTools();
+          const matched = tools.find((t) => t.name === toolName || t.name.endsWith(`__${toolName}`));
+          if (!matched) {
+            sendJson(res, 404, {
+              ok: false,
+              error: `Tool "${toolName}" not found on MCP server "${serverCfg.name}".`,
+              availableTools: tools.map((t) => t.name),
+            });
+            return;
+          }
+          const rawResult = await matched.execute(body.arguments ?? {}, {
+            workspaceDir,
+            sessionId: "mcp-inspector",
+            depth: 0,
+            signal: AbortSignal.timeout(25_000),
+            emit: () => {},
+          });
+          const result =
+            typeof rawResult === "string"
+              ? { content: rawResult, isError: false }
+              : { content: rawResult.content, isError: Boolean(rawResult.isError) };
+          sendJson(res, 200, {
+            ok: !result.isError,
+            toolName: matched.name,
+            latencyMs: Math.max(1, Date.now() - started),
+            output: result.content,
+            isError: result.isError,
+          });
+        } catch (err) {
+          sendJson(res, 200, {
+            ok: false,
+            toolName,
+            latencyMs: Math.max(1, Date.now() - started),
             error: err instanceof Error ? err.message : String(err),
           });
         } finally {
@@ -10991,6 +11062,37 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/checkpoints/timeline") {
+        const wsParam = url.searchParams.get("workspace") || undefined;
+        const { cp } = await resolveSessionWorkspace(wsParam).catch(() => ({ cp: checkpoints }));
+        const list = await cp.list();
+        const timeline = await Promise.all(
+          list.slice(0, 20).map(async (item, idx) => {
+            const diffs = idx < 10 ? await cp.diff(item.id).catch(() => []) : [];
+            let additions = 0;
+            let deletions = 0;
+            for (const d of diffs) {
+              const c = countDiffAddDel(d.diff || "");
+              additions += c.additions;
+              deletions += c.deletions;
+            }
+            const filePaths = diffs.map((d) => d.path);
+            return {
+              id: item.id,
+              label: item.label,
+              createdAt: item.createdAt,
+              files: filePaths,
+              fileCount: filePaths.length,
+              additions,
+              deletions,
+              diffs: diffs.slice(0, 6).map((d) => ({ path: d.path, diff: (d.diff || "").slice(0, 6000) })),
+            };
+          }),
+        );
+        sendJson(res, 200, { ok: true, timeline });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/checkpoints") {
         const wsParam = url.searchParams.get("workspace") || undefined;
         const { cp } = await resolveSessionWorkspace(wsParam).catch(() => ({ cp: checkpoints }));
@@ -11018,6 +11120,131 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           200,
           await new BenchmarkRunner().run("local-vs-frontier", benchmarkCases, benchmarkTargets),
         );
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/chat/compare") {
+        const body = await readJsonBody<{
+          prompt?: string;
+          systemPrompt?: string;
+          left?: { provider?: string; model?: string; modelPath?: string; baseUrl?: string };
+          right?: { provider?: string; model?: string; modelPath?: string; baseUrl?: string };
+        }>(req);
+        const prompt = String(body.prompt || "").trim();
+        if (!prompt) {
+          sendJson(res, 400, { ok: false, error: "prompt is required." });
+          return;
+        }
+        const runSide = async (side: { provider?: string; model?: string; modelPath?: string; baseUrl?: string } | undefined) => {
+          const provId = String(side?.provider || "mock").trim().toLowerCase();
+          const started = Date.now();
+          try {
+            const prov = await resolveChatProvider({
+              provider: provId,
+              model: side?.model,
+              modelPath: side?.modelPath,
+              baseUrl: side?.baseUrl,
+              promptTools: false,
+            });
+            let firstTokenAt = 0;
+            let content = "";
+            let usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, totalTokens: 0 };
+            const reqPayload = {
+              model: side?.model || prov.defaultModel,
+              systemPrompt: body.systemPrompt || "You are LightCode⁴, a clear, accurate engineering assistant.",
+              messages: [{ role: "user" as const, content: prompt }],
+              tools: [],
+              maxTokens: 1024,
+            };
+            if (typeof prov.stream === "function") {
+              for await (const chunk of prov.stream(reqPayload)) {
+                if (chunk.type === "text_delta" && chunk.text) {
+                  if (!firstTokenAt) firstTokenAt = Date.now();
+                  content += chunk.text;
+                } else if (chunk.type === "done" && chunk.response) {
+                  content = content || chunk.response.content || "";
+                  usage = {
+                    inputTokens: chunk.response.usage?.inputTokens || 0,
+                    outputTokens: chunk.response.usage?.outputTokens || 0,
+                    cacheReadTokens: chunk.response.usage?.cacheReadTokens || 0,
+                    totalTokens: chunk.response.usage?.totalTokens || 0,
+                  };
+                }
+              }
+            } else {
+              const resp = await prov.complete(reqPayload);
+              firstTokenAt = Date.now();
+              content = resp.content || "";
+              usage = {
+                inputTokens: resp.usage?.inputTokens || 0,
+                outputTokens: resp.usage?.outputTokens || 0,
+                cacheReadTokens: resp.usage?.cacheReadTokens || 0,
+                totalTokens: resp.usage?.totalTokens || 0,
+              };
+            }
+            const latencyMs = Math.max(1, Date.now() - started);
+            const ttftMs = firstTokenAt ? Math.max(1, firstTokenAt - started) : latencyMs;
+            const outTok = usage.outputTokens || Math.max(1, Math.ceil(content.length / 4));
+            const decodeMs = Math.max(1, latencyMs - (ttftMs < latencyMs ? ttftMs : 0));
+            const tokensPerSec = Number((outTok / (decodeMs / 1000)).toFixed(1));
+            const modelName = side?.modelPath ? path.basename(side.modelPath) : (side?.model || prov.defaultModel || provId);
+            const costUsd = estimateUsageCostUsd(usage, prov.name, modelName);
+            return {
+              ok: true,
+              provider: provId,
+              model: modelName,
+              content,
+              ttftMs,
+              latencyMs,
+              tokensPerSec,
+              outputTokens: outTok,
+              costUsd,
+            };
+          } catch (err) {
+            return {
+              ok: false,
+              provider: provId,
+              model: side?.model || provId,
+              content: "",
+              ttftMs: 0,
+              latencyMs: Math.max(1, Date.now() - started),
+              tokensPerSec: 0,
+              outputTokens: 0,
+              costUsd: 0,
+              error: err instanceof Error ? err.message : String(err),
+            };
+          }
+        };
+        const [left, right] = await Promise.all([runSide(body.left), runSide(body.right)]);
+        sendJson(res, 200, { ok: left.ok || right.ok, prompt, left, right });
+        return;
+      }
+
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/sessions/") &&
+        url.pathname.endsWith("/commit-compare")
+      ) {
+        const sid = decodeURIComponent(url.pathname.slice("/api/sessions/".length, -"/commit-compare".length));
+        const body = await readJsonBody<{
+          prompt?: string;
+          answer?: string;
+          workspaceMode?: "chat" | "code";
+        }>(req);
+        const prompt = String(body.prompt || "").trim();
+        const answer = String(body.answer || "").trim();
+        if (!prompt || !answer) {
+          sendJson(res, 400, { ok: false, error: "prompt and answer are required." });
+          return;
+        }
+        const preferredMode = body.workspaceMode === "chat" ? "chat" : "code";
+        const resolved = await resolveStoreForSessionId(sid, preferredMode);
+        const store = resolved.exists ? resolved.store : (preferredMode === "chat" ? globalChatStore : sessionStore);
+        await store.updateMeta(sid, { ...(resolved.meta?.mode ? {} : { mode: preferredMode }) });
+        const now = Date.now();
+        await store.appendMessage(sid, { role: "user", content: prompt, timestamp: now });
+        await store.appendMessage(sid, { role: "assistant", content: answer, timestamp: now + 1 });
+        sendJson(res, 200, { ok: true, sessionId: sid, mode: resolved.isGlobalChat ? "chat" : (resolved.meta?.mode ?? preferredMode) });
         return;
       }
 

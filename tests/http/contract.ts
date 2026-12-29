@@ -1111,6 +1111,56 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("POST /api/chat/compare runs two models in parallel and commit-compare persists the winner", async () => {
+    const srv = await startTestServer();
+    try {
+      const cmp = await srv.call("POST", "/api/chat/compare", {
+        prompt: "Summarize quicksort in one line",
+        left: { provider: "mock", model: "mock-left" },
+        right: { provider: "mock", model: "mock-right" },
+      });
+      expect(cmp.status).toBe(200);
+      expect(cmp.json?.ok).toBe(true);
+      expect(cmp.json?.left?.ok).toBe(true);
+      expect(cmp.json?.right?.ok).toBe(true);
+      expect(Number(cmp.json?.left?.tokensPerSec) > 0).toBe(true);
+      expect(String(cmp.json?.left?.content || "").length > 0).toBe(true);
+
+      const commit = await srv.call("POST", "/api/sessions/arena_sess_1/commit-compare", {
+        prompt: "Summarize quicksort in one line",
+        answer: String(cmp.json?.left?.content),
+        workspaceMode: "chat",
+      });
+      expect(commit.status).toBe(200);
+      expect(commit.json?.ok).toBe(true);
+      expect(commit.json?.mode).toBe("chat");
+
+      const detail = await srv.call("GET", "/api/sessions/arena_sess_1");
+      expect(detail.status).toBe(200);
+      expect((detail.json?.messages as unknown[]).length).toBe(2);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("GET /api/checkpoints/timeline and POST /api/mcp/invoke enforce clean contracts", async () => {
+    const srv = await startTestServer();
+    try {
+      const tl = await srv.call("GET", "/api/checkpoints/timeline");
+      expect(tl.status).toBe(200);
+      expect(tl.json?.ok).toBe(true);
+      expect(Array.isArray(tl.json?.timeline)).toBe(true);
+
+      const missingTool = await srv.call("POST", "/api/mcp/invoke", {});
+      expect(missingTool.status).toBe(400);
+
+      const missingSrv = await srv.call("POST", "/api/mcp/invoke", { toolName: "ping" });
+      expect(missingSrv.status).toBe(400);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];
