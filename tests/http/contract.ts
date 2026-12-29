@@ -1649,6 +1649,31 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("Test Runner detect, Database Explorer read-only guard, and Command Pack export/import work cleanly", async () => {
+    const srv = await startTestServer();
+    try {
+      const det = await srv.call("GET", "/api/tests/detect");
+      expect(det.status).toBe(200);
+      expect(Array.isArray(det.json?.runners)).toBe(true);
+
+      const badDb = await srv.call("POST", "/api/db/query", { dbPath: "app.db", sql: "DROP TABLE users;" });
+      expect(badDb.status).toBe(403);
+
+      const imp = await srv.call("POST", "/api/commands/pack/import", {
+        commands: [{ slug: "release-check", content: "Run full release verification." }],
+      });
+      expect(imp.status).toBe(200);
+      expect(imp.json?.count).toBe(1);
+
+      const exp = await srv.call("GET", "/api/commands/pack");
+      expect(exp.status).toBe(200);
+      const cmds = exp.json?.commands as Array<{ slug: string }>;
+      expect(cmds.some((c) => c.slug === "release-check")).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

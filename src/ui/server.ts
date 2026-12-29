@@ -12326,6 +12326,136 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Test Runner Detect & Run */
+      if (req.method === "GET" && url.pathname === "/api/tests/detect") {
+        const runners: Array<{ id: string; label: string; command: string; args: string[] }> = [];
+        const pkgPath = path.join(workspaceDir, "package.json");
+        if (existsSync(pkgPath)) {
+          try {
+            const pkg = JSON.parse(await readFile(pkgPath, "utf8")) as { scripts?: Record<string, string> };
+            if (pkg.scripts?.test) runners.push({ id: "npm-test", label: "npm test", command: "npm", args: ["test"] });
+            runners.push({ id: "bun-test", label: "bun test", command: "bun", args: ["test"] });
+          } catch {}
+        }
+        if (existsSync(path.join(workspaceDir, "pyproject.toml")) || existsSync(path.join(workspaceDir, "tests"))) {
+          runners.push({ id: "pytest", label: "python3 -m pytest -q", command: "python3", args: ["-m", "pytest", "-q"] });
+        }
+        if (existsSync(path.join(workspaceDir, "Cargo.toml"))) {
+          runners.push({ id: "cargo-test", label: "cargo test", command: "cargo", args: ["test"] });
+        }
+        sendJson(res, 200, { ok: true, runners });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/tests/run") {
+        const body = await readJsonBody<{ runnerId?: string }>(req);
+        const runnerMap: Record<string, { command: string; args: string[] }> = {
+          "npm-test": { command: "npm", args: ["test"] },
+          "bun-test": { command: "bun", args: ["test"] },
+          pytest: { command: "python3", args: ["-m", "pytest", "-q"] },
+          "cargo-test": { command: "cargo", args: ["test"] },
+        };
+        const spec = runnerMap[String(body.runnerId ?? "")];
+        if (!spec) {
+          sendJson(res, 400, { ok: false, error: "Invalid runnerId" });
+          return;
+        }
+        const { execFile } = await import("node:child_process");
+        const start = Date.now();
+        const result = await new Promise<{ exitCode: number; stdout: string; stderr: string }>((resolve) => {
+          execFile(spec.command, spec.args, { cwd: workspaceDir, timeout: 60_000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
+            const code = err && typeof (err as { code?: unknown }).code === "number" ? ((err as { code: number }).code) : err ? 1 : 0;
+            resolve({ exitCode: code, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
+          });
+        });
+        sendJson(res, 200, { ok: result.exitCode === 0, ...result, durationMs: Date.now() - start });
+        return;
+      }
+
+      /* Database Explorer (SQLite read-only) */
+      if (req.method === "GET" && url.pathname === "/api/db/detect") {
+        const databases: Array<{ name: string; path: string; kind: string }> = [];
+        try {
+          const entries = await readdir(workspaceDir, { withFileTypes: true });
+          for (const ent of entries) {
+            if (ent.isFile() && /\.(db|sqlite|sqlite3)$/i.test(ent.name)) {
+              databases.push({ name: ent.name, path: ent.name, kind: "sqlite" });
+            }
+          }
+        } catch {}
+        sendJson(res, 200, { ok: true, databases });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/db/query") {
+        const body = await readJsonBody<{ dbPath?: string; sql?: string }>(req);
+        const rel = String(body.dbPath ?? "").trim();
+        const sql = String(body.sql ?? "").trim();
+        if (!rel || !sql) {
+          sendJson(res, 400, { ok: false, error: "dbPath and sql are required" });
+          return;
+        }
+        if (!/^(select|pragma|explain)\b/i.test(sql)) {
+          sendJson(res, 403, { ok: false, error: "Only read-only SELECT / PRAGMA / EXPLAIN queries are permitted" });
+          return;
+        }
+        const abs = path.resolve(workspaceDir, rel);
+        if (!abs.startsWith(path.resolve(workspaceDir)) || !existsSync(abs)) {
+          sendJson(res, 404, { ok: false, error: "Database file not found in workspace" });
+          return;
+        }
+        try {
+          const { Database } = await import("bun:sqlite");
+          const db = new Database(abs, { readonly: true });
+          try {
+            const rows = db.query(sql).all();
+            sendJson(res, 200, { ok: true, rows, rowCount: rows.length });
+          } finally {
+            db.close();
+          }
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      /* Slash-Command & Prompt Pack Export / Import */
+      if (req.method === "GET" && url.pathname === "/api/commands/pack") {
+        const cmdDir = path.join(workspaceDir, ".harness", "commands");
+        const commands: Array<{ slug: string; content: string }> = [];
+        try {
+          const entries = await readdir(cmdDir, { withFileTypes: true });
+          for (const ent of entries) {
+            if (ent.isFile() && ent.name.endsWith(".md")) {
+              const slug = ent.name.slice(0, -3);
+              const content = await readFile(path.join(cmdDir, ent.name), "utf8");
+              commands.push({ slug, content });
+            }
+          }
+        } catch {}
+        sendJson(res, 200, { ok: true, version: 1, exportedAt: new Date().toISOString(), commands });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/commands/pack/import") {
+        const body = await readJsonBody<{ commands?: Array<{ slug?: string; content?: string }> }>(req);
+        if (!Array.isArray(body.commands)) {
+          sendJson(res, 400, { ok: false, error: "commands array is required" });
+          return;
+        }
+        const cmdDir = path.join(workspaceDir, ".harness", "commands");
+        await mkdir(cmdDir, { recursive: true });
+        const imported: string[] = [];
+        for (const item of body.commands) {
+          const slug = String(item?.slug ?? "").trim();
+          if (!slug || !/^[a-zA-Z0-9_-]+$/.test(slug)) continue;
+          await writeFile(path.join(cmdDir, `${slug}.md`), String(item?.content ?? ""), "utf8");
+          imported.push(slug);
+        }
+        sendJson(res, 200, { ok: true, imported, count: imported.length });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);

@@ -41477,6 +41477,138 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   } catch {}
 })();
 
+// ── Test Runner, Database Explorer & Command Pack Share ──
+(function initTestsDbAndCommandPacks() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // 1. Test Runner Modal + 1-Click Fix Failing Test with AI
+  window.openTestRunnerModal = async function openTestRunnerModal() {
+    let bg = document.getElementById("testRunnerBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "testRunnerBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:720px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Test Runner &amp; AI Fix</strong>
+            <button type="button" class="btn" id="trCloseBtn">Close</button>
+          </div>
+          <div id="trRunnersBar" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+          <div id="trStatus" class="mono" style="font-size:11.5px;color:var(--text-3)">Select a test runner to execute.</div>
+          <pre id="trOutput" class="mono" style="margin:0;max-height:280px;overflow:auto;font-size:11.5px;background:var(--code-bg);color:#f3efe6;padding:10px;border-radius:8px;white-space:pre-wrap;display:none"></pre>
+          <div style="display:flex;justify-content:flex-end;gap:8px">
+            <button type="button" class="btn primary" id="trFixAiBtn" style="display:none">Fix Failing Test with AI</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#trCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+    }
+    bg.classList.add("open");
+    const bar = bg.querySelector("#trRunnersBar");
+    const status = bg.querySelector("#trStatus");
+    const outPre = bg.querySelector("#trOutput");
+    const fixBtn = bg.querySelector("#trFixAiBtn");
+    if (!bar) return;
+    const r = await fetch("/api/tests/detect");
+    const d = await r.json().catch(() => ({ runners: [] }));
+    bar.innerHTML = (d.runners || []).map((rn) =>
+      `<button type="button" class="btn" data-tr-id="${esc(rn.id)}">${esc(rn.label)}</button>`
+    ).join("") || `<span style="font-size:12px;color:var(--text-3)">No test runners detected in this workspace.</span>`;
+    bar.querySelectorAll("[data-tr-id]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-tr-id");
+        if (status) status.textContent = `Running ${btn.textContent}...`;
+        if (fixBtn) fixBtn.style.display = "none";
+        const rr = await fetch("/api/tests/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ runnerId: id }) });
+        const rd = await rr.json().catch(() => ({}));
+        const combined = [rd.stdout, rd.stderr].filter(Boolean).join("\n").trim();
+        if (outPre) { outPre.textContent = combined || "(no output)"; outPre.style.display = "block"; }
+        if (status) status.textContent = rd.ok ? `PASSED in ${rd.durationMs}ms` : `FAILED (exit ${rd.exitCode}) in ${rd.durationMs}ms`;
+        if (!rd.ok && fixBtn) {
+          fixBtn.style.display = "inline-flex";
+          fixBtn.onclick = () => {
+            bg.classList.remove("open");
+            const inp = document.getElementById("chatInput") || document.querySelector("textarea");
+            if (inp) {
+              inp.value = `Fix the failing test output below:\n\n\`\`\`\n${combined.slice(0, 3000)}\n\`\`\``;
+              inp.dispatchEvent(new Event("input", { bubbles: true }));
+              inp.focus();
+            }
+          };
+        }
+      });
+    });
+  };
+
+  // 2. Database Explorer Modal (SQLite read-only)
+  window.openDbExplorerModal = async function openDbExplorerModal() {
+    let bg = document.getElementById("dbExplorerBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "dbExplorerBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:740px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Database Explorer (SQLite Read-Only)</strong>
+            <button type="button" class="btn" id="dbCloseBtn">Close</button>
+          </div>
+          <div style="display:flex;gap:8px">
+            <select class="inp mono" id="dbSelect" style="max-width:240px"></select>
+            <input class="inp mono" id="dbSqlInp" value="SELECT name FROM sqlite_master WHERE type='table';" style="flex:1" />
+            <button type="button" class="btn primary" id="dbRunBtn">Query</button>
+          </div>
+          <pre id="dbResultPre" class="mono" style="margin:0;max-height:280px;overflow:auto;font-size:11.5px;background:var(--code-bg);color:#f3efe6;padding:10px;border-radius:8px;white-space:pre-wrap">Select a database and run a read-only SELECT/PRAGMA query.</pre>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#dbCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#dbRunBtn")?.addEventListener("click", async () => {
+        const dbPath = bg.querySelector("#dbSelect")?.value || "";
+        const sql = bg.querySelector("#dbSqlInp")?.value || "";
+        const pre = bg.querySelector("#dbResultPre");
+        if (!pre) return;
+        const r = await fetch("/api/db/query", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dbPath, sql }) });
+        const d = await r.json().catch(() => ({}));
+        pre.textContent = r.ok ? JSON.stringify(d.rows, null, 2) : (d.error || "Query failed");
+      });
+    }
+    bg.classList.add("open");
+    const sel = bg.querySelector("#dbSelect");
+    if (sel) {
+      const r = await fetch("/api/db/detect");
+      const d = await r.json().catch(() => ({ databases: [] }));
+      sel.innerHTML = (d.databases || []).map((db) => `<option value="${esc(db.path)}">${esc(db.name)}</option>`).join("") || `<option value="">No .db/.sqlite files</option>`;
+    }
+  };
+
+  // 3. Export / Import Slash-Command Pack
+  window.exportCommandsPack = async function exportCommandsPack() {
+    const r = await fetch("/api/commands/pack");
+    if (!r.ok) return;
+    const data = await r.json();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "lightcode4-commands-pack.json";
+    a.click();
+  };
+
+  try {
+    if (Array.isArray(window.PALETTE_CMDS)) {
+      window.PALETTE_CMDS.push(
+        { l: "Run Tests & AI Fix", k: "TEST", run: () => window.openTestRunnerModal() },
+        { l: "Open Database Explorer (SQLite)", k: "DB", run: () => window.openDbExplorerModal() },
+        { l: "Export Slash-Command Pack (JSON)", k: "PACK", run: () => window.exportCommandsPack() },
+      );
+    }
+  } catch {}
+})();
+
 </script>
 </body>
 </html>
