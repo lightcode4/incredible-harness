@@ -5847,6 +5847,57 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Per-Workspace Default Profile (.harness/profile.json: model, autonomy, accent, notes) */
+      if (req.method === "GET" && url.pathname === "/api/workspace/profile") {
+        const profilePath = path.join(workspaceDir, ".harness", "profile.json");
+        try {
+          const raw = JSON.parse(await readFile(profilePath, "utf8")) as Record<string, unknown>;
+          sendJson(res, 200, { ok: true, workspaceDir, exists: true, profile: raw });
+        } catch {
+          sendJson(res, 200, { ok: true, workspaceDir, exists: false, profile: null });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/workspace/profile") {
+        const body = await readJsonBody<{
+          defaultProvider?: string;
+          defaultModel?: string;
+          autonomyMode?: string;
+          accentPreset?: string;
+          notes?: string;
+          clear?: boolean;
+        }>(req);
+        const profilePath = path.join(workspaceDir, ".harness", "profile.json");
+        if (body.clear) {
+          await unlink(profilePath).catch(() => {});
+          sendJson(res, 200, { ok: true, workspaceDir, cleared: true, profile: null });
+          return;
+        }
+        const allowedAutonomy = new Set(["ask", "allow", "readonly", "plan"]);
+        const allowedAccents = new Set(["amber", "emerald", "cobalt", "crimson", "mono"]);
+        if (body.autonomyMode && !allowedAutonomy.has(body.autonomyMode)) {
+          sendJson(res, 400, { ok: false, error: `Invalid autonomyMode: ${body.autonomyMode}` });
+          return;
+        }
+        if (body.accentPreset && !allowedAccents.has(body.accentPreset)) {
+          sendJson(res, 400, { ok: false, error: `Invalid accentPreset: ${body.accentPreset}` });
+          return;
+        }
+        const profile = {
+          defaultProvider: String(body.defaultProvider ?? "").trim() || undefined,
+          defaultModel: String(body.defaultModel ?? "").trim() || undefined,
+          autonomyMode: body.autonomyMode || undefined,
+          accentPreset: body.accentPreset || undefined,
+          notes: String(body.notes ?? "").trim().slice(0, 400) || undefined,
+          updatedAt: new Date().toISOString(),
+        };
+        await mkdir(path.dirname(profilePath), { recursive: true });
+        await writeFile(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+        sendJson(res, 200, { ok: true, workspaceDir, profile });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/index") {
         sendJson(res, 200, codeIndex.stats());
         return;

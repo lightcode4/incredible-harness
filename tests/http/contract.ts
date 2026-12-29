@@ -1313,6 +1313,46 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("GET & POST /api/workspace/profile persist per-project defaults and validate enums", async () => {
+    const srv = await startTestServer();
+    try {
+      const init = await srv.call("GET", "/api/workspace/profile");
+      expect(init.status).toBe(200);
+      expect(init.json?.ok).toBe(true);
+      expect(init.json?.exists).toBe(false);
+
+      const badAuto = await srv.call("POST", "/api/workspace/profile", { autonomyMode: "godmode" });
+      expect(badAuto.status).toBe(400);
+
+      const badAccent = await srv.call("POST", "/api/workspace/profile", { accentPreset: "neon-pink" });
+      expect(badAccent.status).toBe(400);
+
+      const saved = await srv.call("POST", "/api/workspace/profile", {
+        defaultModel: "qwen3.8-flash-next",
+        autonomyMode: "plan",
+        accentPreset: "emerald",
+        notes: "Always run pytest before commit",
+      });
+      expect(saved.status).toBe(200);
+      expect(saved.json?.ok).toBe(true);
+      expect(saved.json?.profile?.accentPreset).toBe("emerald");
+
+      const read = await srv.call("GET", "/api/workspace/profile");
+      expect(read.status).toBe(200);
+      expect(read.json?.exists).toBe(true);
+      expect(read.json?.profile?.defaultModel).toBe("qwen3.8-flash-next");
+      expect(read.json?.profile?.autonomyMode).toBe("plan");
+
+      const cleared = await srv.call("POST", "/api/workspace/profile", { clear: true });
+      expect(cleared.status).toBe(200);
+      expect(cleared.json?.cleared).toBe(true);
+      const after = await srv.call("GET", "/api/workspace/profile");
+      expect(after.json?.exists).toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

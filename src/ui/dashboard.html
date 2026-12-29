@@ -8788,12 +8788,14 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <div class="queue-bubbles" id="queueBubbles" aria-live="polite">
                 <div class="queue-bubbles-hdr" id="queueBubblesHdr" style="display:none">
                   <span id="queueBarText">Queued</span>
-                  <div style="display:flex;align-items:center;gap:10px">
-                    <button type="button" class="inline-link-btn" id="sendAllQueueBtn" style="font-size:11px;color:var(--accent);font-weight:600" title="Combine and send all queued messages right now" onclick="sendAllQueuedMessages()">Send all ↑</button>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <button type="button" class="inline-link-btn" id="pauseQueueBtn" style="font-size:11px" title="Pause or resume automatic sequential execution" onclick="toggleQueuePaused()">Pause</button>
+                    <button type="button" class="inline-link-btn" id="runNextQueueBtn" style="font-size:11px;color:var(--green);font-weight:600" title="Run the first queued prompt now" onclick="runNextQueuedMessage()">Run next &#9654;</button>
+                    <button type="button" class="inline-link-btn" id="sendAllQueueBtn" style="font-size:11px;color:var(--accent);font-weight:600" title="Combine and send all queued messages right now" onclick="sendAllQueuedMessages()">Send all &#8593;</button>
                     <button type="button" class="inline-link-btn danger" id="clearQueueBtn" style="font-size:11px">Clear all</button>
                   </div>
                 </div>
-                <div id="queueBubblesList" style="display:flex;flex-direction:column;gap:5px;max-height:126px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px"></div>
+                <div id="queueBubblesList" style="display:flex;flex-direction:column;gap:5px;max-height:142px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px"></div>
               </div>
 
               <div class="chat-only-banner" id="chatOnlyModelBanner" role="status">
@@ -12917,6 +12919,45 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
       <button class="btn" id="addConnectedFolderBtn" type="button" style="padding:2px 8px;font-size:11px">+ Add Folder</button>
     </div>
     <div id="connectedFoldersList" style="display:flex;flex-direction:column;gap:4px;margin-bottom:10px"></div>
+    <div id="wsProfileCard" style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:12px;background:var(--tray);display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <div>
+          <div style="font-size:11.5px;font-weight:600;color:var(--text)">Workspace Profile <span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);font-weight:400">.harness/profile.json</span></div>
+          <div style="font-size:11px;color:var(--text-3)">Auto-applies model, autonomy, and theme accent whenever you open this folder.</div>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="btn primary" id="wsProfileSaveBtn" style="height:25px;padding:0 9px;font-size:11px" onclick="saveCurrentWorkspaceProfile()">Save Profile</button>
+          <button type="button" class="btn" id="wsProfileClearBtn" style="height:25px;padding:0 8px;font-size:11px" onclick="clearWorkspaceProfile()">Reset</button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
+        <label style="display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--text-3)">
+          Default Model
+          <input class="inp mono" id="wsProfModelIn" placeholder="current model" style="padding:4px 7px;font-size:11px" />
+        </label>
+        <label style="display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--text-3)">
+          Autonomy
+          <select class="inp" id="wsProfAutoSel" style="padding:4px 6px;font-size:11px">
+            <option value="">Keep current</option>
+            <option value="ask">Ask before edits</option>
+            <option value="allow">Auto-approve</option>
+            <option value="plan">Plan mode</option>
+            <option value="readonly">Read-only</option>
+          </select>
+        </label>
+        <label style="display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--text-3)">
+          Accent Preset
+          <select class="inp" id="wsProfAccentSel" style="padding:4px 6px;font-size:11px">
+            <option value="">Keep current</option>
+            <option value="amber">Atelier Amber</option>
+            <option value="emerald">Prism 532nm</option>
+            <option value="cobalt">Studio Cobalt</option>
+            <option value="crimson">Signal Crimson</option>
+            <option value="mono">Obsidian Mono</option>
+          </select>
+        </label>
+      </div>
+    </div>
     <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3);margin-bottom:6px">Recent Workspaces</div>
     <div id="recentWs" style="display:flex;flex-direction:column;gap:4px"></div>
   </div></div>
@@ -17534,6 +17575,7 @@ function renderMd(md, opts) {
         continue;
       }
       const live = ["html", "svg", "xml"].includes(langLow);
+      const isShell = ["bash", "sh", "zsh", "shell", "fish", "console", "powershell", "ps1", "cmd", "bat"].includes(langLow);
       const rawLines = c.code.replace(/\n$/, "").split("\n");
       const lineCount = rawLines.length;
       const renderedBody = langLow === "diff"
@@ -17544,6 +17586,8 @@ function renderMd(md, opts) {
           '<span class="code-hdr-left"><span class="code-lang-tag">' + esc(c.lang) + '</span><span class="code-line-cnt">' + lineCount + (lineCount === 1 ? ' line' : ' lines') + '</span></span>' +
           '<div style="display:flex;gap:4px">' +
             (langLow !== "diff" ? '<button type="button" class="code-btn" onclick="this.closest(\'.code-block\').classList.toggle(\'show-lines\')">Lines</button>' : '') +
+            (isShell ? '<button type="button" class="code-btn" data-code-act="run" title="Run snippet inside the workspace Terminal drawer" onclick="runCodeBlockInTerminal(this)">Run</button>' : '') +
+            (!isShell && langLow !== "diff" ? '<button type="button" class="code-btn" data-code-act="apply" title="Write snippet to a workspace file with automatic checkpoint" onclick="applyCodeBlockToFile(this,' + jarg(c.lang) + ')">Apply to File</button>' : '') +
             (live ? '<button type="button" class="code-btn" onclick="openCodePreview(this,' + jarg(c.lang) + ')">Preview</button>' : '') +
             '<button type="button" class="code-btn" onclick="copyPre(this)">Copy</button>' +
           '</div>' +
@@ -17937,6 +17981,74 @@ function buildReplyActionsBar(msg, idx) {
 }
 window.copyPre = btn => { navigator.clipboard?.writeText(btn.closest(".code-block").querySelector("pre").textContent || ""); btn.textContent = "Copied"; setTimeout(() => btn.textContent = "Copy", 1000); };
 window.openCodePreview = (btn, lang) => showArtifact({ title: "Code Preview", kind: lang.toLowerCase() === "svg" ? "svg" : "html", content: btn.closest(".code-block").querySelector("pre").textContent || "" });
+window.detectCodeBlockPathHint = (code, lang) => {
+  const first = String(code || "").split("\n")[0]?.trim() || "";
+  const m = first.match(/^(?:\/\/|#|\/\*|<!--|--)\s*(?:file:\s*)?([a-zA-Z0-9_./-]+\.[a-zA-Z0-9]{1,10})\s*(?:\*\/|-->)?$/i);
+  if (m && m[1] && !m[1].includes("..")) return m[1];
+  const extMap = { typescript: "ts", ts: "ts", javascript: "js", js: "js", python: "py", py: "py", rust: "rs", go: "go", html: "html", css: "css", json: "json", markdown: "md", md: "md" };
+  const ext = extMap[String(lang || "").toLowerCase()];
+  return ext ? ("snippet." + ext) : "";
+};
+window.runCodeBlockInTerminal = async (btn) => {
+  const code = (btn.closest(".code-block")?.querySelector("pre")?.textContent || "").trim();
+  if (!code) return false;
+  const risky = /\b(rm\s+-rf\s+\/|sudo\s+|mkfs|dd\s+if=|:()\s*\{)\b/i.test(code);
+  if (risky) {
+    const ok = await window.lcConfirm({
+      title: "Confirm Shell Command",
+      message: "This snippet contains a privileged or destructive pattern:\n" + code.slice(0, 200) + "\nRun in workspace terminal anyway?",
+      okLabel: "Run Command",
+      danger: true,
+    });
+    if (!ok) return false;
+  }
+  if (typeof openDrawer === "function") openDrawer("terminal");
+  if (typeof window.runCmd === "function") {
+    btn.textContent = "Running…";
+    try {
+      await window.runCmd(code);
+      btn.textContent = "Ran ✓";
+    } catch {
+      btn.textContent = "Failed";
+    }
+    setTimeout(() => { btn.textContent = "Run"; }, 1400);
+    return true;
+  }
+  return false;
+};
+window.applyCodeBlockToFile = async (btn, lang) => {
+  const code = btn.closest(".code-block")?.querySelector("pre")?.textContent || "";
+  if (!code.trim()) return false;
+  const suggested = window.detectCodeBlockPathHint(code, lang);
+  const targetPath = await window.lcPrompt({
+    title: "Apply Snippet to Workspace File",
+    message: "Relative path inside workspace (an automatic checkpoint snapshot is saved before writing):",
+    value: suggested,
+    okLabel: "Write File",
+  });
+  if (!targetPath || !targetPath.trim()) return false;
+  const cleanPath = targetPath.trim();
+  btn.textContent = "Writing…";
+  try {
+    const r = await fetch("/api/file", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: cleanPath, content: code, force: true }),
+    }).then(x => x.json());
+    if (!r || r.error) throw new Error(r?.error || "Write failed");
+    btn.textContent = "Applied ✓";
+    setTimeout(() => { btn.textContent = "Apply to File"; }, 1600);
+    if (typeof showToast === "function") showToast("Applied to " + cleanPath + (r.checkpointId ? (" (checkpoint " + String(r.checkpointId).slice(0, 8) + ")") : ""), "ok");
+    if (typeof openDrawer === "function") openDrawer("files");
+    if (typeof loadFileIntoEditor === "function") await loadFileIntoEditor(cleanPath);
+    return true;
+  } catch (err) {
+    btn.textContent = "Error";
+    setTimeout(() => { btn.textContent = "Apply to File"; }, 1600);
+    if (typeof showToast === "function") showToast("Apply failed: " + (err?.message || err), "warn");
+    return false;
+  }
+};
 
 const TASK_ICO_DONE = '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="var(--green)"/><path d="M6.4 10.3l2.3 2.3 5-5.2" stroke="#052e16" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const TASK_ICO_PENDING = '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5" stroke="var(--text-3)" stroke-width="1.6"/></svg>';
@@ -20940,14 +21052,66 @@ function syncComposerQueueLift() {
   card.style.setProperty("--queue-lift", lift + "px");
 }
 
+const SAVED_QUEUE_STORAGE_KEY = "lc4_saved_prompt_queue_v1";
+function persistTabQueue(tab = activeTab()) {
+  if (!tab || !tab.id) return;
+  try {
+    const all = JSON.parse(localStorage.getItem(SAVED_QUEUE_STORAGE_KEY) || "{}") || {};
+    const q = tabQueue(tab).map(x => (typeof x === "string" ? x : x.text || "")).filter(Boolean);
+    if (q.length) all[tab.id] = q.slice(0, 30);
+    else delete all[tab.id];
+    localStorage.setItem(SAVED_QUEUE_STORAGE_KEY, JSON.stringify(all));
+  } catch {}
+}
+window.enqueuePromptText = (text) => {
+  const clean = String(text ?? "").trim();
+  if (!clean) return false;
+  const tab = activeTab();
+  if (!tab) return false;
+  tabQueue(tab).push(makeQueueItem(clean, "queued"));
+  persistTabQueue(tab);
+  renderQueueBar();
+  if (typeof showToast === "function") showToast("Added to prompt batch queue (" + tabQueue(tab).length + ")", "ok");
+  return true;
+};
+window.toggleQueuePaused = (force) => {
+  const tab = activeTab();
+  if (!tab) return false;
+  tab._queuePaused = typeof force === "boolean" ? force : !tab._queuePaused;
+  renderQueueBar();
+  return tab._queuePaused;
+};
+window.moveQueuedMessage = (idx, delta) => {
+  const q = tabQueue();
+  const next = idx + delta;
+  if (idx < 0 || idx >= q.length || next < 0 || next >= q.length) return false;
+  const [item] = q.splice(idx, 1);
+  q.splice(next, 0, item);
+  persistTabQueue();
+  renderQueueBar();
+  return true;
+};
+window.runNextQueuedMessage = () => {
+  const tab = activeTab();
+  if (!tab) return false;
+  const q = tabQueue(tab);
+  const idx = q.findIndex(x => x && (typeof x === "string" || x.status === "queued"));
+  if (idx < 0) return false;
+  tab._queuePaused = false;
+  window.sendQueuedMessageNow(idx);
+  return true;
+};
+
 function renderQueueBar() {
   const wrap = document.getElementById("queueBubbles");
   const hdr = document.getElementById("queueBubblesHdr");
   const list = document.getElementById("queueBubblesList");
   if (!wrap || !list) return;
-  const q = tabQueue();
+  const tab = activeTab();
+  const q = tabQueue(tab);
   for (let i = 0; i < q.length; i++) q[i] = normalizeQueueItem(q[i]);
   const items = q;
+  persistTabQueue(tab);
   if (!items.length) {
     wrap.classList.remove("visible");
     list.innerHTML = "";
@@ -20956,10 +21120,13 @@ function renderQueueBar() {
   }
   wrap.classList.add("visible");
   const pendingCount = items.filter(x => x.status === "queued" || x.status === "running").length;
+  const paused = Boolean(tab?._queuePaused);
   if (hdr) {
-    hdr.style.display = items.length > 1 ? "flex" : "none";
+    hdr.style.display = "flex";
     const lbl = document.getElementById("queueBarText");
-    if (lbl) lbl.textContent = "Queued (" + pendingCount + ")";
+    if (lbl) lbl.textContent = "Batch Queue (" + pendingCount + ")" + (paused ? " · Paused" : "");
+    const pBtn = document.getElementById("pauseQueueBtn");
+    if (pBtn) pBtn.textContent = paused ? "Resume" : "Pause";
   }
   const queueIconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M12 12h8"/><path d="M12 18h8"/><path d="M4 11v4a2 2 0 0 0 2 2h3"/><path d="m7 15 2 2-2 2"/></svg>';
   const upIconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>';
@@ -20973,6 +21140,8 @@ function renderQueueBar() {
       '<span class="qb-ico" title="' + esc(st) + '">' + queueIconSvg + '</span>' +
       '<span class="qb-text" title="' + (editable ? "Click to edit in composer" : esc(item.text)) + '" ' + (editable ? ('onclick="editQueuedMessage(' + idx + ')"') : '') + '>' + esc(item.text) + '</span>' +
       '<span class="qb-actions">' +
+        (editable && idx > 0 ? '<button type="button" class="qb-act-btn" title="Move up" aria-label="Move up" onclick="moveQueuedMessage(' + idx + ',-1)" style="font-size:11px">&#8593;</button>' : '') +
+        (editable && idx < items.length - 1 ? '<button type="button" class="qb-act-btn" title="Move down" aria-label="Move down" onclick="moveQueuedMessage(' + idx + ',1)" style="font-size:11px">&#8595;</button>' : '') +
         (editable ? '<button type="button" class="qb-act-btn" title="Send now (interrupt current run &amp; send immediately)" aria-label="Send now" onclick="sendQueuedMessageNow(' + idx + ')">' + upIconSvg + '</button>' : '') +
         '<button type="button" class="qb-act-btn" title="Remove from queue" aria-label="Remove from queue" onclick="removeQueuedMessage(' + idx + ')">' + xIconSvg + '</button>' +
         '<button type="button" class="qb-act-btn" title="More options" aria-label="More options" onclick="toggleQueueMoreMenu(event,' + idx + ')">' + moreIconSvg + '</button>' +
@@ -21778,7 +21947,7 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
     syncComposerActionBtn();
     // Dequeue and immediately remove the next waiting message from the tray before sending it
     const q = tabQueue(tab);
-    const nextIdx = q.findIndex(x => x && (typeof x === "string" || x.status === "queued"));
+    const nextIdx = tab._queuePaused ? -1 : q.findIndex(x => x && (typeof x === "string" || x.status === "queued"));
     if (nextIdx >= 0) {
       const [dequeued] = q.splice(nextIdx, 1);
       const qObj = normalizeQueueItem(dequeued);
@@ -30702,13 +30871,74 @@ function openWsModal() {
   document.getElementById("wsInput").value = state.workspaceDir;
   document.getElementById("recentWs").innerHTML = state.recentWs.map(d => '<div class="pal-row" onclick="doSwitchWs(' + jarg(d) + ')"><span style="font-family:var(--mono);font-size:12px">' + esc(d) + '</span><span class="kbd">Open</span></div>').join("");
   loadConnectedFolders();
+  window.loadAndApplyWorkspaceProfile && window.loadAndApplyWorkspaceProfile(false);
   document.getElementById("wsBg").classList.add("open");
 }
+window.loadAndApplyWorkspaceProfile = async (applyNow = true) => {
+  try {
+    const r = await fetch("/api/workspace/profile", { cache: "no-store" }).then(x => x.json());
+    if (!r || !r.ok) return null;
+    const p = r.profile || {};
+    const mIn = document.getElementById("wsProfModelIn");
+    const aSel = document.getElementById("wsProfAutoSel");
+    const cSel = document.getElementById("wsProfAccentSel");
+    if (mIn) mIn.value = p.defaultModel || "";
+    if (aSel) aSel.value = p.autonomyMode || "";
+    if (cSel) cSel.value = p.accentPreset || "";
+    if (applyNow && r.exists && p) {
+      if (p.accentPreset && typeof window.applyAccentPreset === "function") {
+        window.applyAccentPreset(p.accentPreset);
+      }
+      if (p.autonomyMode && typeof setConversationAutonomy === "function") {
+        setConversationAutonomy(p.autonomyMode);
+      }
+      if (p.defaultModel) {
+        const modelSel = document.getElementById("model");
+        if (modelSel) modelSel.value = p.defaultModel;
+      }
+    }
+    return p;
+  } catch { return null; }
+};
+window.saveCurrentWorkspaceProfile = async () => {
+  const mVal = document.getElementById("wsProfModelIn")?.value?.trim() || state.activeModel || document.getElementById("model")?.value || "";
+  const aVal = document.getElementById("wsProfAutoSel")?.value || document.getElementById("approvalMode")?.value || "";
+  const cVal = document.getElementById("wsProfAccentSel")?.value || "";
+  const r = await fetch("/api/workspace/profile", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      defaultModel: mVal || undefined,
+      autonomyMode: aVal || undefined,
+      accentPreset: cVal || undefined,
+    }),
+  }).then(x => x.json());
+  if (!r || !r.ok) {
+    window.showToast && window.showToast(r?.error || "Could not save workspace profile", "warn");
+    return false;
+  }
+  await window.loadAndApplyWorkspaceProfile(true);
+  window.showToast && window.showToast("Saved workspace profile (.harness/profile.json)", "ok");
+  return true;
+};
+window.clearWorkspaceProfile = async () => {
+  const r = await fetch("/api/workspace/profile", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ clear: true }),
+  }).then(x => x.json());
+  if (r && r.ok) {
+    await window.loadAndApplyWorkspaceProfile(false);
+    window.showToast && window.showToast("Cleared workspace profile", "ok");
+  }
+};
+setTimeout(() => { window.loadAndApplyWorkspaceProfile && window.loadAndApplyWorkspaceProfile(true); }, 1600);
 window.doSwitchWs = async dir => {
   const r = await fetch("/api/workspace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir }) }).then(x => x.json());
   if (r.error) return alert(r.error);
   document.getElementById("wsBg").classList.remove("open");
   state.files = []; initStatus();
+  window.loadAndApplyWorkspaceProfile && window.loadAndApplyWorkspaceProfile(true);
 };
 document.getElementById("checkoutBtn").onclick = openWsModal;
 document.getElementById("headerFolderPill").onclick = openWsModal;
@@ -30768,6 +30998,8 @@ const palCmds = [
   { l: "Open Quickstart Checklist & Readiness Tour", k: "✓", run: () => window.openQuickstartChecklist && window.openQuickstartChecklist() },
   { l: "Configure Spend & Token Budget Guardrail", k: "$", run: () => { switchView("usage"); window.loadBudgetGuardrail && window.loadBudgetGuardrail(); setTimeout(() => document.getElementById("budgetGuardCard")?.scrollIntoView({ behavior: "smooth", block: "center" }), 120); } },
   { l: "Cycle Theme Accent Preset", k: "🎨", run: () => window.cycleAccentPreset && window.cycleAccentPreset() },
+  { l: "Queue Follow-up Prompt (Batch Runner)", k: "Q", run: async () => { const txt = await window.lcPrompt({ title: "Queue Follow-up Prompt", message: "Add a prompt to this tab's sequential batch queue:", value: "", okLabel: "Queue" }); if (txt && txt.trim()) window.enqueuePromptText(txt); } },
+  { l: "Save Current Setup as Workspace Profile", k: "P", run: () => { openWsModal(); } },
   { l: "Generate HARNESS.md (/init)", k: "H", run: () => handleSlashCommand("/init") },
   { l: "Local Models & GGUF Downloader", k: "M", run: () => switchView("models") },
   { l: "Open Settings (General, Browser, Appearance)", k: "⌘,", run: () => window.openAppSettings("general") },
