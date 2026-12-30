@@ -8,6 +8,8 @@ import {
   AcpStdioServer,
   AgentHarness,
   AnthropicProvider,
+  AutonomyRunState,
+  loadAutonomyProfile,
   AutomationEngine,
   CURATED_GGUF_MODELS,
   CheckpointManager,
@@ -28,6 +30,7 @@ import {
   OpenAIProvider,
   PermissionEngine,
   PermissionPresets,
+  type ApprovalPrompter,
   PromptToolCallingAdapter,
   SessionStore,
   SwarmCoordinator,
@@ -148,6 +151,7 @@ interface CliFlags {
   host?: string;
   session?: string;
   autoApprove: boolean;
+  autonomyProfile?: string;
   checkOnly: boolean;
   forceUpdate: boolean;
   plan: boolean;
@@ -190,6 +194,7 @@ function parseArgs(argv: string[]): { command: string; positional: string[]; fla
     else if (arg === "--host" && argv[i + 1]) flags.host = argv[++i]!;
     else if (arg === "--session" && argv[i + 1]) flags.session = argv[++i]!;
     else if (arg === "--auto-approve" || arg === "-y") flags.autoApprove = true;
+    else if (arg === "--autonomy-profile" && argv[i + 1]) flags.autonomyProfile = argv[++i]!;
     else if (arg === "--plan") flags.plan = true;
     else if (arg === "--check") flags.checkOnly = true;
     else if (arg === "--force") flags.forceUpdate = true;
@@ -203,6 +208,35 @@ function parseArgs(argv: string[]): { command: string; positional: string[]; fla
   }
 
   return { command, positional, flags };
+}
+
+async function createCliPermissionEngine(
+  flags: CliFlags,
+  options: {
+    rules?: ReturnType<typeof configRulesToPermissionRules>;
+    defaultAction?: "allow" | "deny" | "ask";
+    allowReadOnly?: boolean;
+    profilePath?: string;
+    prompter?: ApprovalPrompter;
+  } = {},
+): Promise<PermissionEngine> {
+  const profilePath = flags.autonomyProfile ?? options.profilePath;
+  const autonomyProfile = profilePath
+    ? await loadAutonomyProfile(path.resolve(profilePath))
+    : undefined;
+
+  if (flags.autoApprove && !autonomyProfile) {
+    return PermissionPresets.allowAll();
+  }
+
+  return new PermissionEngine({
+    rules: options.rules,
+    defaultAction: options.defaultAction ?? (flags.autoApprove ? "allow" : "ask"),
+    allowReadOnly: options.allowReadOnly ?? true,
+    prompter: options.prompter,
+    autonomyProfile,
+    autonomyState: autonomyProfile ? new AutonomyRunState() : undefined,
+  });
 }
 
 function resolveProvider(
@@ -441,7 +475,8 @@ Flags:
   --prompt-tools                     Use XML <tool_call> fallback for local models
   --workspace <dir>                  Workspace root (default: cwd)
   --session <id>                     Resume or name a persistent JSONL session
-  --auto-approve, -y                 Auto-approve all tool executions
+  --auto-approve, -y                 Auto-approve all tool executions (prefer a scoped autonomy profile for bounded runs)
+  --autonomy-profile <file>           Load a bounded autonomy policy with budgets, paths, commands, and network rules
   --plan                             Plan mode: explore read-only and propose a numbered plan; edits blocked until approved
   --port <n>                         Port for 'harness ui' (default: 4310)
   --html <file>                      Export HTML report for 'harness benchmark'
@@ -571,6 +606,10 @@ async function runOneShot(prompt: string, flags: CliFlags): Promise<void> {
       skillPreloadScope: rtProfile.skillPreloadScope,
     }).catch(() => ({ systemPrompt: baseOneShotPrompt }));
 
+    const permissions = await createCliPermissionEngine(flags, {
+      defaultAction: "deny",
+      profilePath: config.autonomyProfile,
+    });
     const harness = new AgentHarness({
       provider,
       model: flags.model ?? config.model,
@@ -585,7 +624,7 @@ async function runOneShot(prompt: string, flags: CliFlags): Promise<void> {
       planMode: flags.plan,
       maxTurns: rtProfile.maxTurns,
       maxTokenBudget: config.maxTokenBudget,
-      permissions: flags.autoApprove ? PermissionPresets.allowAll() : PermissionPresets.readOnly(),
+      permissions,
     });
 
     if (flags.session) await harness.resume();
@@ -624,24 +663,26 @@ async function runChat(flags: CliFlags): Promise<void> {
   const checkpoints = new CheckpointManager(flags.workspace);
 
   let permEngine: PermissionEngine;
-  if (flags.autoApprove) {
+  const chatPrompter: ApprovalPrompter = async (req) => {
+    const answer = await rl.question(
+      `\n${ansi.yellow("[approve?]")} ${ansi.bold(req.toolName)}(${JSON.stringify(req.args)}) [y/N/always]: `,
+    );
+    const norm = answer.trim().toLowerCase();
+    if (norm === "always" || norm === "a") {
+      permEngine.allowForSession(req.toolName);
+      return true;
+    }
+    return norm === "y" || norm === "yes";
+  };
+  if (flags.autoApprove && !flags.autonomyProfile) {
     permEngine = PermissionPresets.allowAll();
   } else {
-    permEngine = new PermissionEngine({
+    permEngine = await createCliPermissionEngine(flags, {
       rules: configRulesToPermissionRules(config.permissions?.rules),
       defaultAction: config.permissions?.defaultAction ?? "ask",
       allowReadOnly: config.permissions?.allowReadOnly ?? true,
-      prompter: async (req) => {
-        const answer = await rl.question(
-          `\n${ansi.yellow("[approve?]")} ${ansi.bold(req.toolName)}(${JSON.stringify(req.args)}) [y/N/always]: `,
-        );
-        const norm = answer.trim().toLowerCase();
-        if (norm === "always" || norm === "a") {
-          permEngine.allowForSession(req.toolName);
-          return true;
-        }
-        return norm === "y" || norm === "yes";
-      },
+      profilePath: config.autonomyProfile,
+      prompter: chatPrompter,
     });
   }
 
@@ -1731,7 +1772,10 @@ async function main(): Promise<void> {
         provider,
         model: flags.model ?? config.model,
         port: gwPort,
-        permissions: flags.autoApprove ? PermissionPresets.allowAll() : PermissionPresets.readOnly(),
+        permissions: await createCliPermissionEngine(flags, {
+          defaultAction: "deny",
+          profilePath: config.autonomyProfile,
+        }),
       });
       console.log(ansi.bold(ansi.cyan(`my-harness OpenAI Gateway running at ${gw.url}/v1`)));
       console.log(ansi.dim(`Example: OPENAI_BASE_URL=${gw.url}/v1  model=${flags.model ?? provider.defaultModel}`));

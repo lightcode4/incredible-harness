@@ -1,4 +1,9 @@
 import {
+  AutonomyRunState,
+  evaluateAutonomy,
+  type AutonomyProfile,
+} from "./autonomy.ts";
+import {
   CommandApprovalError,
   type CommandApprovalStore,
 } from "./command-approvals.ts";
@@ -23,6 +28,9 @@ export interface PermissionEngineOptions {
   prompter?: ApprovalPrompter;
   /** Optional store for argument/session/workspace-bound approval tokens. */
   approvalStore?: CommandApprovalStore;
+  /** Optional bounded autonomy profile. It can tighten but not bypass rules. */
+  autonomyProfile?: AutonomyProfile;
+  autonomyState?: AutonomyRunState;
 }
 
 function matchToolPattern(pattern: string, toolName: string): boolean {
@@ -42,6 +50,8 @@ export class PermissionEngine {
   private readonly allowReadOnly: boolean;
   private readonly prompter?: ApprovalPrompter;
   private readonly approvalStore?: CommandApprovalStore;
+  private readonly autonomyProfile?: AutonomyProfile;
+  private readonly autonomyState?: AutonomyRunState;
   private readonly sessionApprovals = new Set<string>();
 
   constructor(options: PermissionEngineOptions = {}) {
@@ -50,11 +60,18 @@ export class PermissionEngine {
     this.allowReadOnly = options.allowReadOnly ?? true;
     this.prompter = options.prompter;
     this.approvalStore = options.approvalStore;
+    this.autonomyProfile = options.autonomyProfile;
+    this.autonomyState = options.autonomyState ?? new AutonomyRunState();
   }
 
   /** Approve a tool for the remainder of the session. */
   allowForSession(toolName: string): void {
     this.sessionApprovals.add(toolName);
+  }
+
+  /** Record provider token/cost usage for active autonomy budgets. */
+  recordUsage(usage: { tokens?: number; spendUsd?: number }): void {
+    this.autonomyState?.recordUsage(usage);
   }
 
   resolveAction(req: PermissionRequest): { action: PermissionAction; reason?: string } {
@@ -70,6 +87,26 @@ export class PermissionEngine {
       return { action: rule.action, reason: rule.reason };
     }
 
+    if (this.autonomyProfile) {
+      const autonomy = evaluateAutonomy(
+        this.autonomyProfile,
+        {
+          toolName: req.toolName,
+          args: req.args,
+          readOnly: req.readOnly,
+          dangerous: req.dangerous,
+          workspaceDir: req.workspaceDir,
+          sessionId: req.sessionId,
+          targetPaths: req.targetPaths,
+          urls: req.urls,
+        },
+        this.autonomyState,
+      );
+      if (autonomy.action !== "allow" || !this.sessionApprovals.has(req.toolName)) {
+        return { action: autonomy.action, reason: autonomy.reason };
+      }
+    }
+
     if (this.sessionApprovals.has(req.toolName)) {
       return { action: "allow", reason: "Approved for session" };
     }
@@ -81,10 +118,15 @@ export class PermissionEngine {
     return { action: this.defaultAction };
   }
 
+  private recordAllowedToolCall(): void {
+    this.autonomyState?.recordToolCall();
+  }
+
   async check(req: PermissionRequest): Promise<PermissionResult> {
     const resolved = this.resolveAction(req);
 
     if (resolved.action === "allow") {
+      this.recordAllowedToolCall();
       return { allowed: true, reason: resolved.reason };
     }
 
@@ -119,6 +161,7 @@ export class PermissionEngine {
               ? "read"
               : "mutation",
         });
+        this.recordAllowedToolCall();
         return {
           allowed: true,
           approvalId: consumed.approvalId,
@@ -150,15 +193,17 @@ export class PermissionEngine {
     }
 
     const outcome = await this.prompter(req);
+    const allowed = typeof outcome === "boolean" ? outcome : outcome.allowed;
+    if (allowed) this.recordAllowedToolCall();
     if (typeof outcome === "object" && outcome !== null) {
       return {
-        allowed: outcome.allowed,
-        reason: outcome.reason ?? (outcome.allowed ? "Approved by user" : "Denied by user"),
+        allowed,
+        reason: outcome.reason ?? (allowed ? "Approved by user" : "Denied by user"),
       };
     }
     return {
-      allowed: outcome,
-      reason: outcome ? "Approved by user" : "Denied by user",
+      allowed,
+      reason: allowed ? "Approved by user" : "Denied by user",
     };
   }
 }

@@ -21,7 +21,7 @@ expiry.
 | OpenAI-compatible router, qualified model IDs, streaming rewrite, loopback token auth | `src/agent/model-relay.ts`, `src/agent/gateway.ts`, local OpenAI shim tests | Verify route/auth/SSE chunk behavior and add explicit upstream credential stripping and per-model rate/quota policy. |
 | Chat, attachments, vision, RAG, memory, compaction, citations, branches/forks | `context.ts`, `rag.ts`, `system-memory.ts`, `prompt-budget.ts`, `session.ts`, `vision-bridge.ts`, `checkpoint.ts`, session graph/branch stores | Consolidate durable message/context migrations, citations, and branch restore tests; add compaction budget replay. |
 | Agent tool loop, parallel read-only calls, dependency serialization, cancellation | `harness.ts`, `tools/registry.ts`, `bg-process.ts`, `tasks.ts`, `subagent.ts`, `swarm.ts` | Expose run cancellation and mutable-call serialization as stable tool-run metadata; add execution-order and cancellation tests. |
-| Tool approval and argument binding | `permissions.ts`, `security-runtime.ts`, `security-suite.ts`, `unattended-guardrail.ts`, `src/ui/routes/security-runtime.ts` | Add generic hash-bound, expiring, single-use approval tokens for all agent tools; connect UI/API and server tool execution. Security runtime already has stronger engagement/container binding for offensive tools. |
+| Tool approval and argument binding | `permissions.ts`, `autonomy.ts`, `command-approvals.ts`, `security-runtime.ts`, `security-suite.ts`, `unattended-guardrail.ts`, `src/ui/routes/security-runtime.ts` | Generic hash-bound expiring approval tokens, chat filesystem/egress grants, and bounded autonomy profiles are implemented. Remaining work is dashboard profile editing and live approval consumption through every long-lived execution path. See [AUTONOMY-PROFILES.md](./AUTONOMY-PROFILES.md). |
 | Per-chat filesystem root, path traversal protection, connected folders | `projects.ts`, `folder-import.ts`, `project-trust.ts`, `command-context.ts`, built-in file tools and `allowedDirs` | Add chat-scoped workspace grants, canonical path resolution, symlink escape tests, and a hard deny list for credentials/shell startup/Git auth/app data. |
 | Native OS sandboxing | Docker/Kali runtime, `security-preflight.mjs`, `security-image.mjs` | Add optional host sandbox profiles for macOS Seatbelt, Linux Bubblewrap, and Windows Job/Low Integrity. Keep network and secret access explicit and fail closed when unavailable. |
 | Coding tools, Git, diff review, tests, scaffolding, rules, watchers | `git.ts`, `terminal.ts`, `lsp.ts`, `tools/`, `automation.ts`, `tasks.ts`, `checkpoint.ts`, `src/ui/dashboard.html` | Add hunk-level approval, staged-diff review, test/fix loop receipts, `.lightcode4/rules` validation, and background task logs. |
@@ -36,7 +36,7 @@ expiry.
 ## Recommended implementation waves
 
 1. **Agent safety and reproducibility**
-   - Generic bound approvals.
+   - Generic bound approvals, scoped autonomy profiles, budgets, and expiry.
    - Chat workspace/path and secret deny rules.
    - Approval audit and cancellation semantics.
    - Deterministic tool manifests and result schemas.

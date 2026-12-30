@@ -10,6 +10,24 @@ export {
 } from "./harness.ts";
 export { ContextManager, estimateTokens, type ContextManagerOptions } from "./context.ts";
 export {
+  AutonomyPolicyError,
+  AutonomyRunState,
+  AUTONOMY_PROFILE_VERSION,
+  collectToolPaths,
+  evaluateAutonomy,
+  loadAutonomyProfile,
+  matchAutonomyPattern,
+  normalizeAutonomyProfile,
+  type AutonomyAutoApprovals,
+  type AutonomyBudget,
+  type AutonomyDecision,
+  type AutonomyEvaluationContext,
+  type AutonomyMode,
+  type AutonomyOutOfScope,
+  type AutonomyProfile,
+  type AutonomySensitivePolicy,
+} from "./autonomy.ts";
+export {
   PermissionEngine,
   PermissionPresets,
   type ApprovalPrompter,

@@ -12,8 +12,10 @@ import {
   getChatFilesystemPolicyStore,
   type FilesystemAccessMode,
 } from "./filesystem-policy.ts";
+import { collectToolPaths } from "./autonomy.ts";
 import {
   EgressGrantStore,
+  extractHttpUrls,
   getEgressGrantStore,
 } from "./egress-policy.ts";
 import { PermissionEngine, PermissionPresets } from "./permissions.ts";
@@ -1001,6 +1003,15 @@ export class AgentHarness {
         (totalUsage.cacheReadTokens ?? 0) + (response.usage.cacheReadTokens ?? 0);
       totalUsage.cacheCreationTokens =
         (totalUsage.cacheCreationTokens ?? 0) + (response.usage.cacheCreationTokens ?? 0);
+      this.permissions.recordUsage({
+        tokens: response.usage.totalTokens,
+        spendUsd: estimateUsageCostUsd(
+          response.usage,
+          this.provider.name,
+          this.getModel(),
+          undefined,
+        ),
+      });
 
       // Compare what we predicted against what the provider actually billed.
       // Only uncached input is predictable, so subtract cache reads. Test doubles
@@ -1092,6 +1103,8 @@ export class AgentHarness {
           filesystemGrantIds,
           egressGrantIds,
           sensitiveAccess,
+          targetPaths: collectToolPaths(safeArguments),
+          urls: [...extractHttpUrls(safeArguments)],
         };
         let permResult = await this.permissions.check(permReq);
         // Plan-mode gate: block every mutating tool until the user approves, no matter

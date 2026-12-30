@@ -136,6 +136,8 @@ export interface HarnessConfig {
    */
   cursorOverlay?: { enabled?: boolean; theme?: string };
   checkpoints?: boolean;
+  /** Optional bounded autonomy profile path; CLI --autonomy-profile overrides it. */
+  autonomyProfile?: string;
   permissions?: {
     defaultAction?: PermissionAction;
     allowReadOnly?: boolean;

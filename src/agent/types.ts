@@ -215,6 +215,10 @@ export interface PermissionRequest {
   egressGrantIds?: string[];
   /** Active sensitive file/shell capabilities for the current session. */
   sensitiveAccess?: SensitiveGrantKind[];
+  /** Filesystem targets extracted or supplied by the tool adapter. */
+  targetPaths?: string[];
+  /** HTTP(S) URLs extracted or supplied by the tool adapter. */
+  urls?: string[];
 }
 
 export interface PermissionRule {
