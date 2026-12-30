@@ -1708,6 +1708,38 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("Qualified Local Model Router (/v1/models auth) and Phone Remote Pairing enforce clean contracts", async () => {
+    const srv = await startTestServer();
+    try {
+      const lr = await srv.call("GET", "/api/local-router/status");
+      expect(lr.status).toBe(200);
+      const token = String(lr.json?.token || "");
+      expect(token.length > 10).toBe(true);
+
+      // /v1/models without Bearer token must return 401
+      const unauth = await srv.call("GET", "/v1/models");
+      expect(unauth.status).toBe(401);
+
+      // Remote pairing starts disabled (403 on pair attempt)
+      const denyPair = await srv.call("POST", "/api/remote/pair", { code: "000000", deviceName: "iPhone" });
+      expect(denyPair.status).toBe(403);
+
+      // Enable pairing, pair with 6-digit code, then revoke
+      const en = await srv.call("POST", "/api/remote/pairing", { enabled: true });
+      expect(en.status).toBe(200);
+      const code = String(en.json?.code || "");
+      const paired = await srv.call("POST", "/api/remote/pair", { code, deviceName: "Test Phone" });
+      expect(paired.status).toBe(200);
+      const devId = String((paired.json?.device as { id?: string })?.id || "");
+      expect(devId.startsWith("dev_")).toBe(true);
+
+      const rev = await srv.call("DELETE", `/api/remote/devices/${encodeURIComponent(devId)}`);
+      expect(rev.status).toBe(200);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

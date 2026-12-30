@@ -12579,6 +12579,113 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Qualified OpenAI-Compatible Local Model Router (always-on token auth) */
+      if (req.method === "GET" && url.pathname === "/api/local-router/status") {
+        const { randomBytes } = await import("node:crypto");
+        const g = globalThis as Record<string, unknown>;
+        if (!g.__lcLocalRouterToken) {
+          g.__lcLocalRouterToken = process.env.LIGHTCODE_LOCAL_API_TOKEN?.trim() || `lc_${randomBytes(18).toString("hex")}`;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          bind: "127.0.0.1",
+          tokenPrefix: `${String(g.__lcLocalRouterToken).slice(0, 8)}…`,
+          token: String(g.__lcLocalRouterToken),
+          endpoints: { models: "/v1/models", chatCompletions: "/v1/chat/completions" },
+          namespaces: ["strata/*", "llamacpp/*", "ollama/*", "lmstudio/*"],
+        });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/models") {
+        const g = globalThis as Record<string, unknown>;
+        const expected = String(g.__lcLocalRouterToken || process.env.LIGHTCODE_LOCAL_API_TOKEN || "").trim();
+        const auth = String(req.headers.authorization || "");
+        if (!expected || auth !== `Bearer ${expected}`) {
+          sendJson(res, 401, { error: { message: "Invalid or missing Bearer token for local router", type: "auth_error" } });
+          return;
+        }
+        sendJson(res, 200, {
+          object: "list",
+          data: [
+            { id: "strata/local", object: "model", owned_by: "strata" },
+            { id: "llamacpp/local", object: "model", owned_by: "llamacpp" },
+            { id: "ollama/local", object: "model", owned_by: "ollama" },
+          ],
+        });
+        return;
+      }
+
+      /* Phone Remote Access Pairing + Per-Device Permissions & Revocation */
+      if (req.method === "GET" && url.pathname === "/api/remote/pairing") {
+        const { randomBytes } = await import("node:crypto");
+        const g = globalThis as Record<string, unknown>;
+        const state = (g.__lcRemoteState ??= {
+          enabled: false,
+          code: String(Math.floor(100000 + Math.random() * 900000)),
+          secret: randomBytes(32).toString("hex"),
+          devices: [] as Array<{ id: string; name: string; pairedAt: number; permissions: { chat: boolean; files: boolean; shell: boolean } }>,
+        }) as { enabled: boolean; code: string; secret: string; devices: Array<{ id: string; name: string; pairedAt: number; permissions: { chat: boolean; files: boolean; shell: boolean } }> };
+        sendJson(res, 200, { ok: true, enabled: state.enabled, code: state.code, devices: state.devices });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/remote/pairing") {
+        const { randomBytes } = await import("node:crypto");
+        const body = await readJsonBody<{ enabled?: boolean; rotateCode?: boolean }>(req);
+        const g = globalThis as Record<string, unknown>;
+        const state = (g.__lcRemoteState ??= {
+          enabled: false,
+          code: String(Math.floor(100000 + Math.random() * 900000)),
+          secret: randomBytes(32).toString("hex"),
+          devices: [] as Array<{ id: string; name: string; pairedAt: number; permissions: { chat: boolean; files: boolean; shell: boolean } }>,
+        }) as { enabled: boolean; code: string; secret: string; devices: Array<{ id: string; name: string; pairedAt: number; permissions: { chat: boolean; files: boolean; shell: boolean } }> };
+        if (typeof body.enabled === "boolean") state.enabled = body.enabled;
+        if (body.rotateCode) {
+          state.code = String(Math.floor(100000 + Math.random() * 900000));
+          state.secret = randomBytes(32).toString("hex");
+        }
+        sendJson(res, 200, { ok: true, enabled: state.enabled, code: state.code, devices: state.devices });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/remote/pair") {
+        const { randomBytes } = await import("node:crypto");
+        const body = await readJsonBody<{ code?: string; deviceName?: string }>(req);
+        const g = globalThis as Record<string, unknown>;
+        const state = g.__lcRemoteState as { enabled: boolean; code: string; secret: string; devices: Array<{ id: string; name: string; pairedAt: number; permissions: { chat: boolean; files: boolean; shell: boolean } }> } | undefined;
+        if (!state || !state.enabled) {
+          sendJson(res, 403, { ok: false, error: "Remote pairing is disabled" });
+          return;
+        }
+        if (String(body.code ?? "").trim() !== state.code) {
+          sendJson(res, 401, { ok: false, error: "Invalid 6-digit pairing code" });
+          return;
+        }
+        const dev = {
+          id: `dev_${randomBytes(6).toString("hex")}`,
+          name: String(body.deviceName || "Mobile Device").slice(0, 60),
+          pairedAt: Date.now(),
+          permissions: { chat: true, files: false, shell: false },
+        };
+        state.devices.push(dev);
+        // Rotate one-time code after successful pairing
+        state.code = String(Math.floor(100000 + Math.random() * 900000));
+        sendJson(res, 200, { ok: true, device: dev });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/remote/devices/")) {
+        const devId = decodeURIComponent(url.pathname.slice("/api/remote/devices/".length));
+        const g = globalThis as Record<string, unknown>;
+        const state = g.__lcRemoteState as { devices: Array<{ id: string }> } | undefined;
+        if (state) {
+          state.devices = state.devices.filter((d) => d.id !== devId);
+        }
+        sendJson(res, 200, { ok: true, revoked: devId });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);

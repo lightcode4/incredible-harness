@@ -41759,6 +41759,85 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   } catch {}
 })();
 
+// ── Phone Remote Access Pairing & Qualified Local Model Router Modal ──
+(function initRemotePairingAndLocalRouter() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  window.openRemotePairingModal = async function openRemotePairingModal() {
+    let bg = document.getElementById("remotePairingBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "remotePairingBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:600px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Phone Remote Access &amp; Local API Router</strong>
+            <button type="button" class="btn" id="rpCloseBtn">Close</button>
+          </div>
+          <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <strong style="font-size:13px">Phone Remote Pairing (Off by Default)</strong>
+              <button type="button" class="btn primary" id="rpToggleBtn">Enable Pairing</button>
+            </div>
+            <div id="rpCodeBox" class="mono" style="font-size:13px;color:var(--accent)"></div>
+            <div id="rpDevices" style="display:flex;flex-direction:column;gap:5px"></div>
+          </div>
+          <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px">
+            <strong style="font-size:13px">OpenAI-Compatible Local Model Router</strong>
+            <div id="lrInfo" class="mono" style="font-size:11.5px;color:var(--text-2);white-space:pre-wrap"></div>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#rpCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#rpToggleBtn")?.addEventListener("click", async () => {
+        const cur = bg.getAttribute("data-enabled") === "1";
+        await fetch("/api/remote/pairing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !cur }) });
+        refresh();
+      });
+    }
+    async function refresh() {
+      const [pr, lr] = await Promise.all([fetch("/api/remote/pairing"), fetch("/api/local-router/status")]);
+      const pd = await pr.json().catch(() => ({}));
+      const ld = await lr.json().catch(() => ({}));
+      bg.setAttribute("data-enabled", pd.enabled ? "1" : "0");
+      const tbtn = bg.querySelector("#rpToggleBtn");
+      if (tbtn) tbtn.textContent = pd.enabled ? "Disable Pairing" : "Enable Pairing";
+      const cbox = bg.querySelector("#rpCodeBox");
+      if (cbox) cbox.textContent = pd.enabled ? `6-Digit Pairing Code: ${pd.code}` : "Pairing disabled (toggle on to pair a phone on LAN)";
+      const dbox = bg.querySelector("#rpDevices");
+      if (dbox) {
+        dbox.innerHTML = (pd.devices || []).map((d) => `
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px">
+            <span><strong>${esc(d.name)}</strong> · chat:${d.permissions?.chat ? "on" : "off"} files:${d.permissions?.files ? "on" : "off"} shell:${d.permissions?.shell ? "on" : "off"}</span>
+            <button type="button" class="btn" data-rp-revoke="${esc(d.id)}" style="padding:2px 8px;font-size:11px">Revoke</button>
+          </div>
+        `).join("") || `<div style="font-size:11.5px;color:var(--text-3)">No paired devices.</div>`;
+        dbox.querySelectorAll("[data-rp-revoke]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            await fetch(`/api/remote/devices/${encodeURIComponent(btn.getAttribute("data-rp-revoke"))}`, { method: "DELETE" });
+            refresh();
+          });
+        });
+      }
+      const linfo = bg.querySelector("#lrInfo");
+      if (linfo && ld.ok) {
+        linfo.textContent = `Endpoint: http://127.0.0.1:4474/v1/models\nAuth: Bearer ${ld.token}\nNamespaces: ${(ld.namespaces || []).join(", ")}`;
+      }
+    }
+    bg.classList.add("open");
+    refresh();
+  };
+
+  try {
+    if (Array.isArray(window.PALETTE_CMDS)) {
+      window.PALETTE_CMDS.push({ l: "Phone Remote Access & Local API Router", k: "PAIR", run: () => window.openRemotePairingModal() });
+    }
+  } catch {}
+})();
+
 </script>
 </body>
 </html>
