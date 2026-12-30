@@ -1,3 +1,7 @@
+import {
+  CommandApprovalError,
+  type CommandApprovalStore,
+} from "./command-approvals.ts";
 import type {
   PermissionAction,
   PermissionRequest,
@@ -17,6 +21,8 @@ export interface PermissionEngineOptions {
   allowReadOnly?: boolean;
   /** Interactive callback used when a rule resolves to "ask". */
   prompter?: ApprovalPrompter;
+  /** Optional store for argument/session/workspace-bound approval tokens. */
+  approvalStore?: CommandApprovalStore;
 }
 
 function matchToolPattern(pattern: string, toolName: string): boolean {
@@ -35,6 +41,7 @@ export class PermissionEngine {
   private readonly defaultAction: PermissionAction;
   private readonly allowReadOnly: boolean;
   private readonly prompter?: ApprovalPrompter;
+  private readonly approvalStore?: CommandApprovalStore;
   private readonly sessionApprovals = new Set<string>();
 
   constructor(options: PermissionEngineOptions = {}) {
@@ -42,6 +49,7 @@ export class PermissionEngine {
     this.defaultAction = options.defaultAction ?? "ask";
     this.allowReadOnly = options.allowReadOnly ?? true;
     this.prompter = options.prompter;
+    this.approvalStore = options.approvalStore;
   }
 
   /** Approve a tool for the remainder of the session. */
@@ -85,6 +93,50 @@ export class PermissionEngine {
         allowed: false,
         reason: resolved.reason ?? `Tool "${req.toolName}" denied by permission policy`,
       };
+    }
+
+    if (req.approvalToken) {
+      if (!this.approvalStore) {
+        return {
+          allowed: false,
+          reason:
+            "An approval token was supplied but no verifiable approval store is configured.",
+        };
+      }
+      try {
+        const consumed = this.approvalStore.consume({
+          token: req.approvalToken,
+          toolName: req.toolName,
+          args: req.args,
+          workspaceDir: req.workspaceDir,
+          sessionId: req.sessionId,
+          risk: req.dangerous
+            ? "dangerous"
+            : req.readOnly
+              ? "read"
+              : "mutation",
+        });
+        return {
+          allowed: true,
+          approvalId: consumed.approvalId,
+          approvalUses: consumed.uses,
+          reason:
+            resolved.reason ??
+            `Bound approval ${consumed.approvalId} consumed (${consumed.uses}/${consumed.maxUses}).`,
+        };
+      } catch (error) {
+        if (!this.prompter) {
+          return {
+            allowed: false,
+            reason:
+              error instanceof CommandApprovalError
+                ? error.message
+                : "Approval token verification failed.",
+          };
+        }
+        // A stale or mismatched token can be replaced by a fresh interactive
+        // approval when the UI has a prompter. The token is never reused.
+      }
     }
 
     if (!this.prompter) {

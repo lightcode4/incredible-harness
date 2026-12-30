@@ -8,6 +8,7 @@ import path from "node:path";
 import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
 import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
 import { handleSecurityRuntimeRoutes } from "./routes/security-runtime.ts";
+import { handleCommandApprovalRoutes } from "./routes/command-approvals.ts";
 import { SUPPORTED_TEMPLATE_VARIABLES, expandTemplateVariables } from "../agent/command-context.ts";
 import {
   SECURITY_TOOL_PACKS,
@@ -9599,6 +9600,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (await handleAttackSurfaceRoutes(req, res, url, { workspaceDir, sendJson, readJsonBody })) return;
 
       if (await handleSecurityRuntimeRoutes(req, res, url, { workspaceDir, sendJson, readJsonBody })) return;
+
+      if (await handleCommandApprovalRoutes(req, res, url, { workspaceDir, sendJson, readJsonBody })) return;
 
       if (req.method === "GET" && url.pathname === "/api/security/offensive-mode") {
         const scopeStore = new SecurityScopeStore(workspaceDir);

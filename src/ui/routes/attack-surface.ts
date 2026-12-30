@@ -28,6 +28,7 @@ import {
   nmapQuickScan,
 } from "../../modules/cyber-python.ts";
 import { run as labRun, which as labWhich } from "../../agent/cyber-ops.ts";
+import { installMissing, installTools, toolchainPlan } from "../../agent/toolchain.ts";
 import { encodePayload, getBruteForceWordlists, getJailbreakPrompts, getPostExploitationMethods, getSpamSimulations } from "../../agent/cyber-labs.ts";
 import { VLAN_PLAN, androidStatus, c2Status, firewallRules, killSwitch, labSnapshot, mailInfraPlan, readJournal, renderPfsensePlan, runJailbreakSuite, runReconPipeline, stackAction, vpnLeakTest } from "../../agent/cyber-ops.ts";
 import type { StackAction } from "../../agent/cyber-ops.ts";
@@ -613,6 +614,34 @@ export async function handleAttackSurfaceRoutes(
     if (!toolPath) { sendJson(res, 200, { ok: false, error: body.tool + " not found on PATH" }); return true; }
     const r = await labRun(toolPath, [body.target], { timeoutMs: 60_000 });
     sendJson(res, 200, { ok: r.ok, output: r.ok ? (r.stdout || r.stderr) : (r.stderr || r.stdout), error: r.ok ? undefined : (r.stderr || "tool failed") });
+    return true;
+  }
+
+  // ── Cyber Lab: toolchain provisioning ──
+  //
+  // The tools panel has always been able to say "not installed". These two routes
+  // are the missing verb: what *would* run on this host, and then running it.
+  // `bins` selects tools by name only; the argv comes from the static catalog in
+  // `agent/toolchain.ts`, never from the request body.
+  if (req.method === "GET" && url.pathname === "/api/cyber/toolchain") {
+    sendJson(res, 200, await toolchainPlan({ refreshPath: url.searchParams.get("refresh") === "1" }));
+    return true;
+  }
+  if (req.method === "POST" && url.pathname === "/api/cyber/toolchain/install") {
+    const body = await readJsonBody<{ bins?: string[]; all?: boolean; timeoutMs?: number }>(req);
+    const bins = Array.isArray(body?.bins) ? body.bins.filter((b): b is string => typeof b === "string") : [];
+    if (!bins.length && !body?.all) {
+      sendJson(res, 400, { ok: false, error: "send { bins: [...] } or { all: true }" });
+      return true;
+    }
+    try {
+      const results = body?.all ? await installMissing({ timeoutMs: body?.timeoutMs }) : await installTools(bins, { timeoutMs: body?.timeoutMs });
+      // Re-plan so the caller gets the post-install truth, not just what we tried.
+      const plan = await toolchainPlan();
+      sendJson(res, 200, { ok: results.every((r) => r.ok), results, plan });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
     return true;
   }
 

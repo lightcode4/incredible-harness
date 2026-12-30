@@ -1,0 +1,72 @@
+# Locally Uncensored parity map for LightCode⁴
+
+Scope: a local-first, agentic coding/chat/runtime product. The reference is
+`PurpleDoubleD/locally-uncensored` v3.1.9 at commit `d852e4bf0560fbdc1e006c9f3f76f0a98d06c750`.
+This is an independent architectural reimplementation; AGPL-3.0 source must not
+be copied into LightCode⁴ without a compatible license/legal review.
+
+“Uncensored” in the reference primarily means community/abliterated model
+weights and user-controlled local models. It does **not** mean removing command
+approvals, filesystem containment, secret protection, audit, or authorized
+engagement scope. LightCode⁴ can support user-owned local models and explicit
+break-glass policies, but high-risk actions remain fail-closed unless the user
+has authorized them for the exact target, arguments, workspace, session, and
+expiry.
+
+## Current source map
+
+| LU subsystem | LightCode⁴ equivalents | Gap / next implementation |
+|---|---|---|
+| Local model discovery, download, quantization, VRAM planning | `src/agent/local-inventory.ts`, `lmstudio.ts`, `lmstudio-cli.ts`, `local-model-paths.ts`, model settings/store, GPU runtime and GGUF metadata tests | Add one canonical provider capability/health facade and deterministic model-fit report across Ollama, LM Studio, llama.cpp, vLLM, and bundled engine. |
+| OpenAI-compatible router, qualified model IDs, streaming rewrite, loopback token auth | `src/agent/model-relay.ts`, `src/agent/gateway.ts`, local OpenAI shim tests | Verify route/auth/SSE chunk behavior and add explicit upstream credential stripping and per-model rate/quota policy. |
+| Chat, attachments, vision, RAG, memory, compaction, citations, branches/forks | `context.ts`, `rag.ts`, `system-memory.ts`, `prompt-budget.ts`, `session.ts`, `vision-bridge.ts`, `checkpoint.ts`, session graph/branch stores | Consolidate durable message/context migrations, citations, and branch restore tests; add compaction budget replay. |
+| Agent tool loop, parallel read-only calls, dependency serialization, cancellation | `harness.ts`, `tools/registry.ts`, `bg-process.ts`, `tasks.ts`, `subagent.ts`, `swarm.ts` | Expose run cancellation and mutable-call serialization as stable tool-run metadata; add execution-order and cancellation tests. |
+| Tool approval and argument binding | `permissions.ts`, `security-runtime.ts`, `security-suite.ts`, `unattended-guardrail.ts`, `src/ui/routes/security-runtime.ts` | Add generic hash-bound, expiring, single-use approval tokens for all agent tools; connect UI/API and server tool execution. Security runtime already has stronger engagement/container binding for offensive tools. |
+| Per-chat filesystem root, path traversal protection, connected folders | `projects.ts`, `folder-import.ts`, `project-trust.ts`, `command-context.ts`, built-in file tools and `allowedDirs` | Add chat-scoped workspace grants, canonical path resolution, symlink escape tests, and a hard deny list for credentials/shell startup/Git auth/app data. |
+| Native OS sandboxing | Docker/Kali runtime, `security-preflight.mjs`, `security-image.mjs` | Add optional host sandbox profiles for macOS Seatbelt, Linux Bubblewrap, and Windows Job/Low Integrity. Keep network and secret access explicit and fail closed when unavailable. |
+| Coding tools, Git, diff review, tests, scaffolding, rules, watchers | `git.ts`, `terminal.ts`, `lsp.ts`, `tools/`, `automation.ts`, `tasks.ts`, `checkpoint.ts`, `src/ui/dashboard.html` | Add hunk-level approval, staged-diff review, test/fix loop receipts, `.lightcode4/rules` validation, and background task logs. |
+| Web/terminal/desktop browser control | `browser.ts`, `cua-consent.ts`, `cursor-overlay.ts`, `src/modules/cyber-python.ts` | Add screenshot/accessibility capability negotiation, per-chat/per-app grants, global stop, physical-mouse pause, step/time budgets, and hard application blocklist. |
+| Voice STT/TTS, wake/PTT, interruption, voice tool scope | `voice.ts`, dashboard voice UI, `createVoiceTools` | Add local STT/TTS model provisioning, VAD/interruption, transcript correction, and voice-specific approval/scope checks. |
+| ComfyUI/media jobs, galleries, LoRAs, video/audio/3D | `tools/media.ts`, `gallery.ts`, `ffmpeg-runtime.ts`, `creator-plugins.ts`, media routes/UI | Add reproducible ComfyUI/Python/PyTorch provisioning, workflow validation, job persistence, result gallery, and explicit GPU/network consent. |
+| Remote/mobile pairing, JWT, device permissions, sync, tunnel | `model-relay.ts`, `remote-control.ts`, `cloudflared-runtime.ts`, `src/ui/dashboard.html`, `/rc` command | Add mobile-first chat/file/agent/voice/media sync, per-device capability grants, token rotation/revocation, and explicit tunnel warning. |
+| Cloud account, hosted models, credits, cloud memory/files | `integrations.ts`, `provider-errors.ts`, API playground, `.env` vault and export/import | Add optional account/credential/key management and conflict-aware sync. Never make cloud services the default for local chat or memory. |
+| Backups, migrations, signed updates, crash recovery | `session.ts`, `crash-memory.ts`, `updater.ts`, `artifact-sharing.ts`, portable bundle export/import | Add automatic encrypted/versioned chat backup, migration tests for old tool-call shapes, and update signature verification. |
+| MCP, skills, subagents, workflows, plugins | `mcp.ts`, `skills-loader.ts`, `skill-router.ts`, `subagent.ts`, `automation.ts`, `creator-plugins.ts` | Add capability manifests, isolated MCP auth, tool schema versioning, workflow replay, and plugin integrity checks. |
+
+## Recommended implementation waves
+
+1. **Agent safety and reproducibility**
+   - Generic bound approvals.
+   - Chat workspace/path and secret deny rules.
+   - Approval audit and cancellation semantics.
+   - Deterministic tool manifests and result schemas.
+
+2. **Local model and coding parity**
+   - Unified local provider inventory and OpenAI-compatible router.
+   - RAG/memory/compaction and durable branches.
+   - Diff/hunk approval, test-fix receipts, checkpoints, and background tasks.
+
+3. **Execution environments**
+   - OS sandboxes and egress policy alongside Docker/Kali.
+   - Toolchain/package provisioning with pinned hashes.
+   - Remote device permissions and mobile sync.
+
+4. **Media, voice, and computer control**
+   - Local voice pipeline and voice-scoped approvals.
+   - ComfyUI/media job runner and gallery.
+   - CUA budgets, blocklists, consent, and kill switch.
+
+5. **Collaboration and operations**
+   - Team/remote sync, encrypted backups, updates, telemetry controls, and mobile clients.
+
+Each wave should be independently testable and shippable. UI work should consume stable backend contracts; large dashboard edits should remain isolated from unrelated WIP.
+
+## Hard product boundary
+
+The following are not defaults and must not be implemented as a global silent
+auto-admit path: credential harvesting, persistence, lateral movement,
+download-and-execute of unsigned payloads, autonomous exploitation beyond an
+authorized engagement, or shell-string bypass of fixed-argument validation.
+They may only appear inside an explicitly authorized, audited, scoped runtime
+with one-time approvals, target/argument/engagement binding, egress controls, and
+revocation/expiry.

@@ -182,6 +182,12 @@ export interface PermissionRequest {
   readOnly: boolean;
   dangerous: boolean;
   workspaceDir: string;
+  /** Chat/run/session identifier used to bind a one-time approval token. */
+  sessionId?: string;
+  /** Raw single-use approval token issued by the human approval surface. */
+  approvalToken?: string;
+  /** Approval record id, useful for UI and audit events. */
+  approvalId?: string;
 }
 
 export interface PermissionRule {
@@ -198,6 +204,8 @@ export interface PermissionRule {
 export interface PermissionResult {
   allowed: boolean;
   reason?: string;
+  approvalId?: string;
+  approvalUses?: number;
 }
 
 export interface ToolExecutionRecord {

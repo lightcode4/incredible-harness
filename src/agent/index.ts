@@ -16,6 +16,25 @@ export {
   type PermissionEngineOptions,
 } from "./permissions.ts";
 export {
+  APPROVAL_METADATA_KEYS,
+  CommandApprovalError,
+  CommandApprovalStore,
+  argsDigest as commandArgsDigest,
+  canonicalToolArgs,
+  hashCommandApprovalToken,
+  normalizeApprovalPath,
+  removeApprovalMetadata,
+  type CommandApprovalAuditEvent,
+  type CommandApprovalBinding,
+  type CommandApprovalErrorCode,
+  type CommandApprovalRecord,
+  type CommandApprovalRisk,
+  type CommandApprovalStatus,
+  type ConsumedCommandApproval,
+  type ConsumeCommandApprovalInput,
+  type IssueCommandApprovalInput,
+} from "./command-approvals.ts";
+export {
   SessionStore,
   type SessionEntry,
   type SessionSummary,

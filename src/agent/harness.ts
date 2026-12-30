@@ -6,6 +6,7 @@ import { compressToolOutput, type ToolCompressionMode } from "./caveman.ts";
 import type { CheckpointManager } from "./checkpoint.ts";
 import { ContextManager } from "./context.ts";
 import { CRASH_RESILIENT_SYSTEM_PROTOCOL, type CrashResilientMemory } from "./crash-memory.ts";
+import { removeApprovalMetadata } from "./command-approvals.ts";
 import { PermissionEngine, PermissionPresets } from "./permissions.ts";
 import { fitPromptSections, type PromptSection } from "./prompt-budget.ts";
 import { getProviderCircuitBreaker } from "./providers/circuit-breaker.ts";
@@ -1027,13 +1028,27 @@ export class AgentHarness {
       for (const rawCall of response.toolCalls) {
         const modifiedCall = (await this.hooks.beforeTool?.(rawCall)) ?? rawCall;
         const toolDef = this.tools.get(modifiedCall.name);
+        const rawArguments = modifiedCall.arguments ?? {};
+        const approvalToken =
+          typeof rawArguments.approvalToken === "string"
+            ? rawArguments.approvalToken
+            : undefined;
+        const approvalId =
+          typeof rawArguments.approvalId === "string"
+            ? rawArguments.approvalId
+            : undefined;
+        const safeArguments = removeApprovalMetadata(rawArguments);
+        const safeCall = { ...modifiedCall, arguments: safeArguments };
 
         const permReq = {
           toolName: modifiedCall.name,
-          args: modifiedCall.arguments,
+          args: safeArguments,
           readOnly: toolDef?.readOnly ?? false,
           dangerous: toolDef?.dangerous ?? false,
           workspaceDir: this.workspaceDir,
+          sessionId: this.sessionId,
+          approvalToken,
+          approvalId,
         };
         let permResult = await this.permissions.check(permReq);
         // Plan-mode gate: block every mutating tool until the user approves, no matter
@@ -1052,7 +1067,7 @@ export class AgentHarness {
         });
 
         preparedCalls.push({
-          call: modifiedCall,
+          call: safeCall,
           readOnly: permReq.readOnly,
           permResult,
         });

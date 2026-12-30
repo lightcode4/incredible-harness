@@ -44,6 +44,53 @@ class ScanEngine:
 
         # Sync limiter for legacy compatibility
         self.rate_limiter = SyncRateLimiter()
+        
+        # Unrestricted mode state
+        self._unrestricted_mode: bool = False
+        self._unrestricted_scope_bypass: bool = False
+        self._unrestricted_authorization_bypass: bool = False
+        self._unrestricted_execution_time: float = 3600.0
+        self._start_time: float | None = None
+
+    def enable_unrestricted_mode(
+        self,
+        scope_bypass: bool = True,
+        authorization_bypass: bool = True,
+        execution_time: float | None = None,
+    ) -> None:
+        """Enable unrestricted mode for arbitrary code execution."""
+        self._unrestricted_mode = True
+        self._unrestricted_scope_bypass = scope_bypass
+        self._unrestricted_authorization_bypass = authorization_bypass
+        if execution_time is not None:
+            self._unrestricted_execution_time = execution_time
+        self._start_time = time.perf_counter()
+
+    def disable_unrestricted_mode(self) -> None:
+        """Disable unrestricted mode."""
+        self._unrestricted_mode = False
+        self._unrestricted_scope_bypass = False
+        self._unrestricted_authorization_bypass = False
+        self._start_time = None
+
+    def is_unrestricted_mode(self) -> bool:
+        """Check if unrestricted mode is enabled."""
+        return self._unrestricted_mode
+
+    def is_scope_bypassed(self) -> bool:
+        """Check if scope checks are bypassed."""
+        return self._unrestricted_scope_bypass
+
+    def is_authorization_bypassed(self) -> bool:
+        """Check if authorization checks are bypassed."""
+        return self._unrestricted_authorization_bypass
+
+    def get_remaining_execution_time(self) -> float:
+        """Get remaining execution time in unrestricted mode."""
+        if not self._start_time:
+            return float('inf')
+        elapsed = time.perf_counter() - self._start_time
+        return max(0, self._unrestricted_execution_time - elapsed)
 
     def add_hook(self, event: str, callback: Callable) -> None:
         self._hooks.setdefault(event, []).append(callback)
@@ -57,7 +104,10 @@ class ScanEngine:
 
     async def scan_target(self, target: Target) -> list[Finding]:
         """Scan a single target asynchronously."""
-        if not self.scope.is_in_scope(target):
+        # In unrestricted mode, bypass scope checks
+        if self._unrestricted_mode and self._unrestricted_scope_bypass:
+            pass  # Allow all targets
+        elif not self.scope.is_in_scope(target):
             self.errors.append(f"Target {target.host} not in scope")
             return []
 
@@ -82,23 +132,36 @@ class ScanEngine:
                 emit=self._make_emitter(target),
             )
 
-            # Run selected modules
-            modules = select(
-                categories=["recon", "scan", "web", "inject", "vuln", "attack", "defense"],
-                kinds=(target.kind,),
-                max_intensity=self.cfg.intensity_level,
-                only=self.cfg.only or None,
-            )
+            # In unrestricted mode, run all modules regardless of category
+            if self._unrestricted_mode:
+                # Run all modules
+                for meta in MODULES.values():
+                    try:
+                        await meta.run(ctx)
+                    except Exception as e:
+                        self.errors.append(f"Module {meta.name} failed: {e}")
+                
+                # Run Nuclei templates if loaded
+                if self.nuclei_lib and self.nuclei_lib.templates:
+                    await self._run_nuclei(ctx)
+            else:
+                # Run selected modules (normal mode)
+                modules = select(
+                    categories=["recon", "scan", "web", "inject", "vuln", "attack", "defense"],
+                    kinds=(target.kind,),
+                    max_intensity=self.cfg.intensity_level,
+                    only=self.cfg.only or None,
+                )
 
-            for meta in modules:
-                try:
-                    await meta.run(ctx)
-                except Exception as e:
-                    self.errors.append(f"Module {meta.name} failed: {e}")
+                for meta in modules:
+                    try:
+                        await meta.run(ctx)
+                    except Exception as e:
+                        self.errors.append(f"Module {meta.name} failed: {e}")
 
-            # Run Nuclei templates if loaded
-            if self.nuclei_lib and self.nuclei_lib.templates:
-                await self._run_nuclei(ctx)
+                # Run Nuclei templates if loaded
+                if self.nuclei_lib and self.nuclei_lib.templates:
+                    await self._run_nuclei(ctx)
 
         duration = time.perf_counter() - start
         self._trigger("scan_complete", target, duration)

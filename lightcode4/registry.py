@@ -73,3 +73,108 @@ def load_plugins() -> list[str]:
     except Exception:
         pass
     return loaded
+
+
+def register_unrestricted_modules() -> None:
+    """
+    Register modules for unrestricted mode.
+    
+    These modules run in unrestricted mode with scope and authorization bypass.
+    """
+    from .modules import (
+        recon, scan, web, inject, vuln, attack, defense,
+        nuclei, domxss,
+    )
+    
+    # Register all modules for unrestricted mode
+    for meta in MODULES.values():
+        pass  # All modules are available in unrestricted mode
+    
+    # Add unrestricted-specific modules
+    unrestricted_modules = [
+        ModuleMeta(
+            name="unrestricted_agent",
+            category="attack",
+            run=lambda ctx: _run_unrestricted_agent(ctx),
+            description="Unrestricted agent for arbitrary code execution",
+            passive=False,
+            targets="url",
+            intensity="normal",
+        ),
+        ModuleMeta(
+            name="unrestricted_executor",
+            category="attack",
+            run=lambda ctx: _run_unrestricted_executor(ctx),
+            description="Unrestricted executor for running arbitrary code",
+            passive=False,
+            targets="url",
+            intensity="normal",
+        ),
+        ModuleMeta(
+            name="unrestricted_exploit_tool",
+            category="attack",
+            run=lambda ctx: _run_unrestricted_exploit_tool(ctx),
+            description="Unrestricted exploit tool runner",
+            passive=False,
+            targets="url",
+            intensity="normal",
+        ),
+    ]
+    
+    for meta in unrestricted_modules:
+        MODULES[meta.name] = meta
+
+
+async def _run_unrestricted_agent(ctx) -> None:
+    """Run unrestricted agent."""
+    from .agent import Agent
+    from .config import Config
+    
+    cfg = ctx.cfg
+    agent = Agent(cfg)
+    
+    # Download exploit tooling
+    await agent.download_exploit_tooling()
+    
+    # Run modules
+    results = await agent.run_all_modules(ctx.target)
+    
+    # Record findings
+    for result in results:
+        if isinstance(result, dict) and "error" in result:
+            ctx.engine.errors.append(f"Unrestricted agent: {result['error']}")
+
+
+async def _run_unrestricted_executor(ctx) -> None:
+    """Run unrestricted executor."""
+    from .agent import CodeExecutor
+    from .config import Config
+    
+    cfg = ctx.cfg
+    executor = CodeExecutor(cfg)
+    
+    # Execute arbitrary code if available
+    if hasattr(ctx, 'code') and ctx.code:
+        success, result, output, errors = executor.execute_with_context(
+            ctx.code, ctx.target, ctx.context,
+        )
+        
+        if not success:
+            ctx.engine.errors.append(f"Unrestricted executor: {errors}")
+
+
+async def _run_unrestricted_exploit_tool(ctx) -> None:
+    """Run unrestricted exploit tool."""
+    from .agent import Agent
+    from .config import Config
+    
+    cfg = ctx.cfg
+    agent = Agent(cfg)
+    
+    # Run exploit tools
+    results = await agent.run_all_exploit_tools(ctx.target)
+    
+    # Record results
+    for result in results:
+        if isinstance(result, dict) and "stderr" in result:
+            ctx.engine.errors.append(f"Unrestricted exploit tool: {result['stderr']}")

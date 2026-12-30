@@ -33,6 +33,36 @@ class Config:
     storage_state: str | None = None
     nuclei_templates: list = field(default_factory=list)
     only: list[str] = field(default_factory=list)
+    # Unrestricted mode flags
+    unrestricted_enabled: bool = False
+    unrestricted_bypass_scope: bool = True
+    unrestricted_bypass_authorization: bool = True
+    unrestricted_auto_download_exploits: bool = True
+    unrestricted_approval_required: bool = True
+    unrestricted_approval_timeout: float = 300.0
+    unrestricted_max_execution_time: float = 3600.0
+    unrestricted_allow_arbitrary_code: bool = True
+    unrestricted_exploit_repos: list[str] = field(default_factory=lambda: [
+        "https://github.com/trufflesecurity/trufflehog",
+        "https://github.com/jasongilbert/ffuf",
+        "https://github.com/tomnomnom/waybackurls",
+        "https://github.com/tomnomnom/httpx",
+        "https://github.com/danielmiessler/SecLists",
+    ])
+    unrestricted_exploit_tools: list[str] = field(default_factory=lambda: [
+        "gobuster",
+        "ffuf",
+        "dirsearch",
+        "nuclei",
+        "subfinder",
+        "amass",
+        "httpx",
+        "waybackurls",
+        "gau",
+        "whatweb",
+        "wafw00f",
+        "nuclei",
+    ])
 
     @property
     def intensity_level(self) -> int:
