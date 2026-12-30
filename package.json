@@ -38,6 +38,7 @@
     "replay": "node --experimental-strip-types src/cli.ts replay",
     "test:unit": "node --experimental-strip-types tests/run.ts",
     "test:http": "node --experimental-strip-types tests/http/contract.ts",
+    "verify:linux-egress": "bash scripts/verify-linux-namespace-egress.sh",
     "coverage": "node scripts/coverage.mjs",
     "team-migrate": "node --experimental-strip-types src/cli.ts team-migrate",
     "ui:shots": "node --experimental-strip-types scripts/ui-shots.mjs"
