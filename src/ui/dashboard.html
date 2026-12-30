@@ -42348,6 +42348,139 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   } catch {}
 })();
 
+// ── Scheduled Tasks & Code Snippets Library ──
+(function initSchedulesAndSnippets() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  window.openSchedulesModal = async function openSchedulesModal() {
+    let bg = document.getElementById("schedulesBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "schedulesBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:640px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Scheduled Tasks &amp; Watchers</strong>
+            <button type="button" class="btn" id="schCloseBtn">Close</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 120px 1.6fr auto;gap:6px">
+            <input class="inp" id="schName" placeholder="Job name" />
+            <input class="inp mono" id="schCron" value="0 9 * * *" placeholder="0 9 * * *" />
+            <input class="inp" id="schPrompt" placeholder="Agent instruction..." />
+            <button type="button" class="btn primary" id="schAddBtn">Add</button>
+          </div>
+          <div id="schList" style="max-height:280px;overflow:auto;display:flex;flex-direction:column;gap:6px"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#schCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#schAddBtn")?.addEventListener("click", async () => {
+        const name = (bg.querySelector("#schName")?.value || "").trim();
+        const cron = (bg.querySelector("#schCron")?.value || "").trim();
+        const prompt = (bg.querySelector("#schPrompt")?.value || "").trim();
+        if (!name || !cron || !prompt) return;
+        const r = await fetch("/api/schedules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, cron, prompt }) });
+        if (r.ok) { bg.querySelector("#schName").value = ""; bg.querySelector("#schPrompt").value = ""; loadSchedules(); }
+      });
+    }
+    async function loadSchedules() {
+      const list = bg.querySelector("#schList");
+      if (!list) return;
+      const r = await fetch("/api/schedules");
+      const d = await r.json().catch(() => ({ schedules: [] }));
+      list.innerHTML = (d.schedules || []).map((s) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--border);background:var(--surface-2);border-radius:8px;font-size:12px">
+          <div><strong>${esc(s.name)}</strong> <span class="mono" style="color:var(--accent)">${esc(s.cron)}</span><div style="font-size:11px;color:var(--text-2)">${esc(s.prompt)}</div></div>
+          <button type="button" class="btn" data-sch-del="${esc(s.id)}" style="padding:2px 8px;font-size:11px">Delete</button>
+        </div>
+      `).join("") || `<div style="font-size:12px;color:var(--text-3)">No scheduled watchers yet.</div>`;
+      list.querySelectorAll("[data-sch-del]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await fetch(`/api/schedules/${encodeURIComponent(btn.getAttribute("data-sch-del"))}`, { method: "DELETE" });
+          loadSchedules();
+        });
+      });
+    }
+    bg.classList.add("open");
+    loadSchedules();
+  };
+
+  window.openSnippetsModal = async function openSnippetsModal() {
+    let bg = document.getElementById("snippetsBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "snippetsBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:660px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Code Snippets Library</strong>
+            <button type="button" class="btn" id="snCloseBtn">Close</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 110px auto;gap:6px">
+            <input class="inp" id="snTitle" placeholder="Snippet title" />
+            <input class="inp mono" id="snLang" value="ts" placeholder="lang" />
+            <button type="button" class="btn primary" id="snAddBtn">Save</button>
+          </div>
+          <textarea class="inp mono" id="snCode" rows="3" placeholder="Paste reusable code or prompt block..."></textarea>
+          <div id="snList" style="max-height:260px;overflow:auto;display:flex;flex-direction:column;gap:6px"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#snCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#snAddBtn")?.addEventListener("click", async () => {
+        const title = (bg.querySelector("#snTitle")?.value || "").trim();
+        const language = (bg.querySelector("#snLang")?.value || "text").trim();
+        const code = bg.querySelector("#snCode")?.value || "";
+        if (!title || !code) return;
+        const r = await fetch("/api/snippets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, language, code }) });
+        if (r.ok) { bg.querySelector("#snTitle").value = ""; bg.querySelector("#snCode").value = ""; loadSnippets(); }
+      });
+    }
+    async function loadSnippets() {
+      const list = bg.querySelector("#snList");
+      if (!list) return;
+      const r = await fetch("/api/snippets");
+      const d = await r.json().catch(() => ({ snippets: [] }));
+      list.innerHTML = (d.snippets || []).map((s) => `
+        <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:8px;padding:8px 10px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+            <strong style="font-size:12.5px">${esc(s.title)} <span class="mono" style="font-size:10.5px;color:var(--accent)">${esc(s.language)}</span></strong>
+            <div style="display:flex;gap:5px">
+              <button type="button" class="btn" data-sn-copy="${esc(s.code)}" style="padding:2px 8px;font-size:11px">Copy</button>
+              <button type="button" class="btn" data-sn-del="${esc(s.id)}" style="padding:2px 8px;font-size:11px">Delete</button>
+            </div>
+          </div>
+          <pre class="mono" style="margin:0;font-size:11px;color:var(--text-2);max-height:80px;overflow:auto">${esc(s.code)}</pre>
+        </div>
+      `).join("") || `<div style="font-size:12px;color:var(--text-3)">No saved snippets yet.</div>`;
+      list.querySelectorAll("[data-sn-copy]").forEach((btn) => {
+        btn.addEventListener("click", () => navigator.clipboard?.writeText(btn.getAttribute("data-sn-copy") || ""));
+      });
+      list.querySelectorAll("[data-sn-del]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await fetch(`/api/snippets/${encodeURIComponent(btn.getAttribute("data-sn-del"))}`, { method: "DELETE" });
+          loadSnippets();
+        });
+      });
+    }
+    bg.classList.add("open");
+    loadSnippets();
+  };
+
+  try {
+    if (Array.isArray(window.PALETTE_CMDS)) {
+      window.PALETTE_CMDS.push(
+        { l: "Scheduled Tasks & Watchers", k: "CRON", run: () => window.openSchedulesModal() },
+        { l: "Code Snippets Library", k: "SNIP", run: () => window.openSnippetsModal() },
+      );
+    }
+  } catch {}
+})();
+
 </script>
 </body>
 </html>

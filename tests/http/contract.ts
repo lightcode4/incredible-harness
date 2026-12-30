@@ -1833,6 +1833,27 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("Scheduled Tasks & Code Snippets Library CRUD enforce clean contracts", async () => {
+    const srv = await startTestServer();
+    try {
+      const sc = await srv.call("POST", "/api/schedules", { name: "Nightly Tests", cron: "0 2 * * *", prompt: "Run bun test" });
+      expect(sc.status).toBe(200);
+      const sid = String((sc.json?.schedule as { id?: string })?.id || "");
+      expect(sid.startsWith("sched_")).toBe(true);
+      const delSc = await srv.call("DELETE", `/api/schedules/${encodeURIComponent(sid)}`);
+      expect(delSc.status).toBe(200);
+
+      const sn = await srv.call("POST", "/api/snippets", { title: "Retry Helper", language: "ts", code: "export const retry = () => {};" });
+      expect(sn.status).toBe(200);
+      const snId = String((sn.json?.snippet as { id?: string })?.id || "");
+      expect(snId.startsWith("snip_")).toBe(true);
+      const delSn = await srv.call("DELETE", `/api/snippets/${encodeURIComponent(snId)}`);
+      expect(delSn.status).toBe(200);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

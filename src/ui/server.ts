@@ -9,7 +9,10 @@ import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
 import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
 import { handleSecurityRuntimeRoutes } from "./routes/security-runtime.ts";
 import { handleCommandApprovalRoutes } from "./routes/command-approvals.ts";
-import { handleFilesystemGrantRoutes } from "./routes/filesystem-grants.ts";
+import {
+  getFilesystemGrantStore,
+  handleFilesystemGrantRoutes,
+} from "./routes/filesystem-grants.ts";
 import { SUPPORTED_TEMPLATE_VARIABLES, expandTemplateVariables } from "../agent/command-context.ts";
 import {
   SECURITY_TOOL_PACKS,
@@ -9602,9 +9605,28 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (await handleSecurityRuntimeRoutes(req, res, url, { workspaceDir, sendJson, readJsonBody })) return;
 
-      if (await handleCommandApprovalRoutes(req, res, url, { workspaceDir, sendJson, readJsonBody })) return;
+      const filesystemGrantStore = getFilesystemGrantStore(workspaceDir);
+      if (
+        await handleCommandApprovalRoutes(req, res, url, {
+          workspaceDir,
+          grantStore: filesystemGrantStore,
+          sendJson,
+          readJsonBody,
+        })
+      ) {
+        return;
+      }
 
-      if (await handleFilesystemGrantRoutes(req, res, url, { workspaceDir, sendJson, readJsonBody })) return;
+      if (
+        await handleFilesystemGrantRoutes(req, res, url, {
+          workspaceDir,
+          grantStore: filesystemGrantStore,
+          sendJson,
+          readJsonBody,
+        })
+      ) {
+        return;
+      }
 
       if (req.method === "GET" && url.pathname === "/api/security/offensive-mode") {
         const scopeStore = new SecurityScopeStore(workspaceDir);
@@ -12979,6 +13001,94 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           turns,
           synthesisPrompt: `Synthesize the following ${members.length} perspectives (${members.join(", ")}) for: ${prompt}`,
         });
+        return;
+      }
+
+      /* Scheduled Tasks & Background Watchers */
+      if (req.method === "GET" && url.pathname === "/api/schedules") {
+        const sPath = path.join(workspaceDir, ".harness", "schedules.json");
+        let schedules: Array<Record<string, unknown>> = [];
+        try { if (existsSync(sPath)) schedules = JSON.parse(await readFile(sPath, "utf8")); } catch {}
+        sendJson(res, 200, { ok: true, schedules });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/schedules") {
+        const body = await readJsonBody<{ name?: string; cron?: string; prompt?: string; enabled?: boolean }>(req);
+        const name = String(body.name ?? "").trim();
+        const cron = String(body.cron ?? "").trim();
+        const prompt = String(body.prompt ?? "").trim();
+        if (!name || !cron || !prompt) {
+          sendJson(res, 400, { ok: false, error: "name, cron, and prompt are required" });
+          return;
+        }
+        const sPath = path.join(workspaceDir, ".harness", "schedules.json");
+        await mkdir(path.dirname(sPath), { recursive: true });
+        let schedules: Array<Record<string, unknown>> = [];
+        try { if (existsSync(sPath)) schedules = JSON.parse(await readFile(sPath, "utf8")); } catch {}
+        const item = { id: `sched_${Date.now().toString(36)}`, name, cron, prompt, enabled: body.enabled ?? true, createdAt: Date.now() };
+        schedules.push(item);
+        await writeFile(sPath, JSON.stringify(schedules, null, 2) + "\n", "utf8");
+        sendJson(res, 200, { ok: true, schedule: item });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/schedules/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/schedules/".length));
+        const sPath = path.join(workspaceDir, ".harness", "schedules.json");
+        let schedules: Array<{ id: string }> = [];
+        try { if (existsSync(sPath)) schedules = JSON.parse(await readFile(sPath, "utf8")); } catch {}
+        schedules = schedules.filter((s) => s.id !== id);
+        await mkdir(path.dirname(sPath), { recursive: true });
+        await writeFile(sPath, JSON.stringify(schedules, null, 2) + "\n", "utf8");
+        sendJson(res, 200, { ok: true, deleted: id });
+        return;
+      }
+
+      /* Snippet & Code Template Library */
+      if (req.method === "GET" && url.pathname === "/api/snippets") {
+        const snPath = path.join(workspaceDir, ".harness", "snippets.json");
+        let snippets: Array<Record<string, unknown>> = [];
+        try { if (existsSync(snPath)) snippets = JSON.parse(await readFile(snPath, "utf8")); } catch {}
+        sendJson(res, 200, { ok: true, snippets });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/snippets") {
+        const body = await readJsonBody<{ title?: string; language?: string; code?: string; tags?: string[] }>(req);
+        const title = String(body.title ?? "").trim();
+        const code = String(body.code ?? "");
+        if (!title || !code) {
+          sendJson(res, 400, { ok: false, error: "title and code are required" });
+          return;
+        }
+        const snPath = path.join(workspaceDir, ".harness", "snippets.json");
+        await mkdir(path.dirname(snPath), { recursive: true });
+        let snippets: Array<Record<string, unknown>> = [];
+        try { if (existsSync(snPath)) snippets = JSON.parse(await readFile(snPath, "utf8")); } catch {}
+        const item = {
+          id: `snip_${Date.now().toString(36)}`,
+          title,
+          language: String(body.language || "text"),
+          code,
+          tags: Array.isArray(body.tags) ? body.tags.map(String) : [],
+          createdAt: Date.now(),
+        };
+        snippets.push(item);
+        await writeFile(snPath, JSON.stringify(snippets, null, 2) + "\n", "utf8");
+        sendJson(res, 200, { ok: true, snippet: item });
+        return;
+      }
+
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/snippets/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/snippets/".length));
+        const snPath = path.join(workspaceDir, ".harness", "snippets.json");
+        let snippets: Array<{ id: string }> = [];
+        try { if (existsSync(snPath)) snippets = JSON.parse(await readFile(snPath, "utf8")); } catch {}
+        snippets = snippets.filter((s) => s.id !== id);
+        await mkdir(path.dirname(snPath), { recursive: true });
+        await writeFile(snPath, JSON.stringify(snippets, null, 2) + "\n", "utf8");
+        sendJson(res, 200, { ok: true, deleted: id });
         return;
       }
 
