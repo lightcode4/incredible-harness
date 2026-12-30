@@ -25,6 +25,7 @@ import { register as registerEgressPolicy } from "./egress-policy.ts";
 import { register as registerPythonAgentAudit } from "./python-agent-audit.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
+import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -62,5 +63,6 @@ export function registerUnitSuites(th: TestHarness): void {
   registerEgressPolicy(th);
   registerProcessEgress(th);
   registerMcpEgress(th);
+  registerDashboardGovernance(th);
   registerPythonAgentAudit(th);
 }

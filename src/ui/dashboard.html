@@ -14495,6 +14495,16 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 const esc = s => String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 const jarg = v => esc(JSON.stringify(v));
 
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+  return data;
+}
+
 /* Multi-Tab Thread Manager (Browser-style curved tabs, strictly isolated per Chat vs. Code realm) */
 function makeNewTab(id, title, opts = {}) {
   const mode =
@@ -43000,16 +43010,6 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     messageEl.hidden = !text;
     messageEl.textContent = text || "";
     messageEl.className = "fs-msg" + (ok ? " ok" : "");
-  }
-
-  async function api(path, options) {
-    const response = await fetch(path, {
-      headers: { "Content-Type": "application/json" },
-      ...options
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || ("Request failed (" + response.status + ")"));
-    return data;
   }
 
   function currentSessionId() {
