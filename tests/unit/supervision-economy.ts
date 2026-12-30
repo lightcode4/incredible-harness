@@ -9,6 +9,7 @@ import {
   verifyBufferSha256,
   buildSidecarLaunchEnv,
 } from "../../src/agent/supervision-economy.ts";
+import { AgentLoopGuard } from "../../src/agent/loop-guard.ts";
 
 const tmp = await mkdtemp(path.join(os.tmpdir(), "lc-sup-"));
 
@@ -40,5 +41,14 @@ const sc = buildSidecarLaunchEnv("voice");
 assert.equal(sc.bindHost, "127.0.0.1");
 assert.equal(sc.exitOnStdinClose, true);
 assert.ok(sc.token.startsWith("lc_sc_"));
+
+// 5. Loop Guard (FR-C19)
+const lg = new AgentLoopGuard({ maxRepeats: 3, maxAnnouncementTurns: 2 });
+assert.equal(lg.recordToolCall("grep_search", { q: "foo" }).ok, true);
+assert.equal(lg.recordToolCall("grep_search", { q: "foo" }).ok, true);
+assert.equal(lg.recordToolCall("grep_search", { q: "foo" }).ok, false);
+assert.equal(lg.recordAnnouncementOnlyTurn().ok, true);
+assert.equal(lg.recordAnnouncementOnlyTurn().ok, true);
+assert.equal(lg.recordAnnouncementOnlyTurn().ok, false);
 
 console.log("supervision-economy unit tests passed");

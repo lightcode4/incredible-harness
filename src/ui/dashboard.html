@@ -11732,6 +11732,27 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div class="card" style="padding:13px;margin-bottom:12px;border-color:color-mix(in srgb,var(--accent) 34%,var(--border))">
               <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-bottom:9px">
                 <div>
+                  <div class="sec-intro-t">Scoped Autonomy Profile · bounded local execution</div>
+                  <div class="sec-intro-d">Pre-approve only the tools, commands, filesystem roots, network destinations, budgets, and TTL you encode. Sensitive commands and out-of-scope actions still escalate unless a short-lived break-glass profile explicitly authorizes them. Activation applies to newly started chat turns.</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn" id="autonomyReloadBtn" style="padding:4px 9px;font-size:11px">Reload</button>
+                  <button type="button" class="btn" id="autonomyValidateBtn" style="padding:4px 9px;font-size:11px">Validate</button>
+                  <button type="button" class="btn primary" id="autonomySaveBtn" style="padding:4px 9px;font-size:11px">Save</button>
+                  <button type="button" class="btn" id="autonomyActivateBtn" style="padding:4px 9px;font-size:11px">Save &amp; activate</button>
+                </div>
+              </div>
+              <label class="sec-lbl" style="margin:0 0 8px;display:block">Profile path (inside workspace)
+                <input class="inp mono" id="autonomyPath" value=".harness/autonomy.json" style="margin-top:4px" />
+              </label>
+              <div id="autonomySummary" class="tag" style="display:block;margin-bottom:8px;white-space:normal;line-height:1.5">Loading profile…</div>
+              <textarea class="inp mono" id="autonomyEditor" rows="18" spellcheck="false" style="width:100%;box-sizing:border-box;font-size:11px;line-height:1.45;resize:vertical"></textarea>
+              <div id="autonomyStatus" style="font-size:11.5px;margin-top:8px;color:var(--text-3)">Changes are saved only after validation.</div>
+            </div>
+
+            <div class="card" style="padding:13px;margin-bottom:12px;border-color:color-mix(in srgb,var(--accent) 34%,var(--border))">
+              <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-bottom:9px">
+                <div>
                   <div class="sec-intro-t">Network Egress Grants · per chat</div>
                   <div class="sec-intro-d">Allow or deny domains, exact endpoints, and ports for URL-based tools. Grants expire, are session-scoped, and can be bound to command approvals. Shell/container traffic still requires proxy or firewall enforcement.</div>
                 </div>
@@ -34705,6 +34726,7 @@ document.getElementById("pyAgentRefreshBtn")?.addEventListener("click", () => wi
 document.querySelector('#secTabs button[data-stab="perm-audit"]')?.addEventListener("click", () => {
   window.loadPythonAgentAudit();
   window.loadEgressGrants();
+  window.loadAutonomyProfile();
 });
 window.loadPythonAgentAudit();
 
@@ -34795,6 +34817,105 @@ window.revokeEgressGrant = async (grantId) => {
 document.getElementById("egressIssueBtn")?.addEventListener("click", window.issueEgressGrant);
 document.getElementById("egressGrantRefreshBtn")?.addEventListener("click", window.loadEgressGrants);
 window.loadEgressGrants();
+
+window.autonomyStatus = (message, kind = "") => {
+  const el = document.getElementById("autonomyStatus");
+  if (!el) return;
+  el.textContent = message;
+  el.style.color = kind === "error" ? "var(--red)" : kind === "ok" ? "var(--ok)" : "var(--text-3)";
+};
+
+window.renderAutonomySummary = (data) => {
+  const el = document.getElementById("autonomySummary");
+  if (!el) return;
+  if (data.error) {
+    el.innerHTML = '<span class="tag danger">Invalid profile</span> ' + esc(data.error);
+    return;
+  }
+  const p = data.profile;
+  if (!p) {
+    el.textContent = data.activeProfile
+      ? "Activated profile is not valid yet."
+      : "No profile saved yet. The editor contains a conservative template.";
+    return;
+  }
+  const counts = [
+    p.allowedTools?.length ? `${p.allowedTools.length} tools` : "",
+    p.allowedCommands?.length ? `${p.allowedCommands.length} commands` : "",
+    p.pathRoots?.length ? `${p.pathRoots.length} roots` : "",
+    p.network?.mode ? p.network.mode : "",
+    p.budget ? "budgets" : "",
+  ].filter(Boolean).join(" · ");
+  const expiry = p.expiresAt ? new Date(p.expiresAt).toLocaleString() : "no expiry";
+  el.innerHTML =
+    '<span class="tag ' + (p.mode === "break-glass" ? "danger" : "green") + '">' + esc(p.mode) + "</span> " +
+    esc(p.id || "unnamed") + " · expires " + esc(expiry) +
+    (counts ? " · " + esc(counts) : "") +
+    (data.activeProfile ? ' · <span class="tag green">active: ' + esc(data.activeProfile) + "</span>" : "");
+};
+
+window.loadAutonomyProfile = async () => {
+  const pathInput = document.getElementById("autonomyPath");
+  const editor = document.getElementById("autonomyEditor");
+  if (!editor) return;
+  const requested = pathInput?.value.trim() || ".harness/autonomy.json";
+  try {
+    const data = await api("/api/autonomy/profile?path=" + encodeURIComponent(requested));
+    if (pathInput && !pathInput.value) pathInput.value = requested;
+    editor.value = data.raw || data.template || "";
+    window.renderAutonomySummary(data);
+    window.autonomyStatus(data.error ? "Fix the validation error before saving." : "Profile loaded. Changes are validated on save.", data.error ? "error" : "");
+  } catch (err) {
+    window.autonomyStatus(err?.message || String(err), "error");
+  }
+};
+
+window.saveAutonomyProfile = async (activate = false) => {
+  const pathInput = document.getElementById("autonomyPath");
+  const editor = document.getElementById("autonomyEditor");
+  if (!pathInput || !editor) return;
+  const body = { path: pathInput.value.trim(), raw: editor.value };
+  try {
+    const saved = await api("/api/autonomy/save", { method: "POST", body: JSON.stringify(body) });
+    editor.value = saved.raw;
+    window.renderAutonomySummary(saved);
+    if (activate) {
+      const activated = await api("/api/autonomy/activate", {
+        method: "POST",
+        body: JSON.stringify({ path: body.path }),
+      });
+      window.renderAutonomySummary({ ...saved, activeProfile: activated.autonomyProfile });
+      window.autonomyStatus("Saved and activated for newly started chat turns.", "ok");
+    } else {
+      window.autonomyStatus("Validated and saved. Activate it for new chat turns or pass --autonomy-profile.", "ok");
+    }
+  } catch (err) {
+    window.autonomyStatus(err?.message || String(err), "error");
+  }
+};
+
+window.validateAutonomyProfile = async () => {
+  const pathInput = document.getElementById("autonomyPath");
+  const editor = document.getElementById("autonomyEditor");
+  if (!pathInput || !editor) return;
+  try {
+    const data = await api("/api/autonomy/validate", {
+      method: "POST",
+      body: JSON.stringify({ path: pathInput.value.trim(), raw: editor.value }),
+    });
+    editor.value = data.raw;
+    window.renderAutonomySummary(data);
+    window.autonomyStatus("Profile is valid.", "ok");
+  } catch (err) {
+    window.autonomyStatus(err?.message || String(err), "error");
+  }
+};
+
+document.getElementById("autonomyReloadBtn")?.addEventListener("click", window.loadAutonomyProfile);
+document.getElementById("autonomyValidateBtn")?.addEventListener("click", window.validateAutonomyProfile);
+document.getElementById("autonomySaveBtn")?.addEventListener("click", () => window.saveAutonomyProfile(false));
+document.getElementById("autonomyActivateBtn")?.addEventListener("click", () => window.saveAutonomyProfile(true));
+window.loadAutonomyProfile();
 
 /* ── Cross-Platform Cyber Security Toolchain UI + Find/Replace + /tldr + Notifications ── */
 let secToolchainCache = null;
@@ -43287,6 +43408,88 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   try {
     if (Array.isArray(window.PALETTE_CMDS)) {
       window.PALETTE_CMDS.push({ l: "Interactive Feature Tour", k: "TOUR", run: () => window.openFeatureTourModal() });
+    }
+  } catch {}
+})();
+
+// ── FR-B08 Caveman Mode / Emoji Auto-Replace & FR-H04 Offline What's New ──
+(function initCavemanAndWhatsNew() {
+  const EMOJI_MAP = { ":)": "🙂", ":-)": "🙂", ":D": "😄", ":(": "🙁", "<3": "❤️", ":+1:": "👍", ":fire:": "🔥", ":rocket:": "🚀" };
+  window.lcCavemanLevel = localStorage.getItem("lc_caveman_level") || "off";
+  window.lcEmojiAutoReplace = localStorage.getItem("lc_emoji_replace") !== "0";
+
+  const chatInput = document.getElementById("chatInput");
+  if (chatInput) {
+    chatInput.addEventListener("input", () => {
+      if (!window.lcEmojiAutoReplace) return;
+      let v = chatInput.value;
+      let changed = false;
+      for (const [k, em] of Object.entries(EMOJI_MAP)) {
+        if (v.endsWith(k + " ")) {
+          v = v.slice(0, -(k.length + 1)) + em + " ";
+          changed = true;
+        }
+      }
+      if (changed) chatInput.value = v;
+    });
+  }
+
+  window.cycleCavemanMode = function cycleCavemanMode() {
+    const levels = ["off", "light", "medium", "strong", "ultra"];
+    const next = levels[(levels.indexOf(window.lcCavemanLevel) + 1) % levels.length];
+    window.lcCavemanLevel = next;
+    localStorage.setItem("lc_caveman_level", next);
+    if (typeof window.toast === "function") {
+      window.toast(next === "off" ? "Caveman Mode OFF" : `Caveman Mode: ${next.toUpperCase()} ("All technical substance stay. Only fluff die.")`);
+    }
+    return next;
+  };
+
+  const OFFLINE_RELEASE_NOTES = [
+    { version: "2026.12.30", title: "Supervision Economy & LU Behavioural Spec Parity", detail: "Per-launch engine auth, disk KV-slots, VRAM calibration store, resumable pinned downloads, token-gated sidecar, OS Command Sandbox toggle, and Loop Guard." },
+    { version: "2026.12.30", title: "Gidifix Creations & Service Cross-Platform Installers", detail: "Branded macOS .dmg (1x + @2x Retina), Windows NSIS setup.exe, Windows WiX .msi, and Linux package metadata." },
+    { version: "2026.12.29", title: "Studio Workbench Wave", detail: "MCP Server Marketplace (1-click install), Live Subagent Tree, Curated Local Models (Zero API Keys), Create Studio Gallery, Phone Remote Pairing, Qualified Local Router, Test Runner & AI Fix, SQLite Explorer, .env Secrets Vault, and API Playground." },
+    { version: "2026.12.29", title: "Gemini Tool-Schema Sanitizer & Opaque Popovers", detail: "Recursive JSON Schema sanitization for Gemini 400 errors and solid opaque model-picker popover." },
+  ];
+
+  window.openWhatsNewModal = function openWhatsNewModal() {
+    let bg = document.getElementById("whatsNewBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "whatsNewBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:580px;width:92vw;padding:18px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:15px">What's New in LightCode⁴ (Offline)</strong>
+            <button type="button" class="btn" id="wnCloseBtn">Close</button>
+          </div>
+          <div style="max-height:360px;overflow:auto;display:flex;flex-direction:column;gap:8px">
+            ${OFFLINE_RELEASE_NOTES.map((n) => `
+              <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:10px 12px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <strong style="font-size:13px">${n.title}</strong>
+                  <span class="mono" style="font-size:10.5px;color:var(--accent)">${n.version}</span>
+                </div>
+                <div style="font-size:12px;color:var(--text-2);margin-top:4px;line-height:1.45">${n.detail}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#wnCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+    }
+    bg.classList.add("open");
+  };
+
+  try {
+    if (Array.isArray(window.PALETTE_CMDS)) {
+      window.PALETTE_CMDS.push(
+        { l: "What's New (Offline Release Notes)", k: "NEW", run: () => window.openWhatsNewModal() },
+        { l: "Cycle Caveman Mode (Terse Style)", k: "CAVE", run: () => window.cycleCavemanMode() },
+      );
     }
   } catch {}
 })();
