@@ -21,6 +21,9 @@ import { register as registerToolchain } from "./toolchain.ts";
 import { register as registerSecurityRuntime } from "./security-runtime.ts";
 import { register as registerCommandApprovals } from "./command-approvals.ts";
 import { register as registerFilesystemPolicy } from "./filesystem-policy.ts";
+import { register as registerEgressPolicy } from "./egress-policy.ts";
+import { register as registerPythonAgentAudit } from "./python-agent-audit.ts";
+import { register as registerProcessEgress } from "./process-egress.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -55,4 +58,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerSecurityRuntime(th);
   registerCommandApprovals(th);
   registerFilesystemPolicy(th);
+  registerEgressPolicy(th);
+  registerProcessEgress(th);
+  registerPythonAgentAudit(th);
 }

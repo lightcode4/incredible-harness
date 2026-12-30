@@ -3,6 +3,9 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { evaluateShellCommand } from "../filesystem-policy.ts";
+import { buildKernelSandboxCommand } from "./builtins.ts";
+import { planShellEgress } from "../process-egress.ts";
 import type { ToolDefinition, ToolOutput } from "../types.ts";
 
 /**
@@ -124,6 +127,23 @@ export const codeInterpreterTool: ToolDefinition<{
       };
     }
 
+    const secretAccess = evaluateShellCommand(args.code, {
+      sensitiveShell: ctx.sensitiveShell === true,
+    });
+    if (secretAccess.blocked) {
+      return {
+        content:
+          "Code execution appears to access credential, environment, startup, or key material. " +
+          "An explicit session-sensitive execution grant and human approval are required. " +
+          secretAccess.reason,
+        isError: true,
+        metadata: {
+          code: "FS_SHELL_SENSITIVE_DENIED",
+          label: secretAccess.label,
+        },
+      };
+    }
+
     const binary = findExecutable(INTERPRETERS[lang]);
     if (!binary) {
       return {
@@ -135,6 +155,7 @@ export const codeInterpreterTool: ToolDefinition<{
     const timeout = Math.min(Math.max(args.timeoutMs ?? 15_000, 1), 60_000);
     const sandboxDir = await mkdtemp(path.join(tmpdir(), "lc4-ci-"));
     const scriptPath = path.join(sandboxDir, SCRIPT_FILENAME[lang]);
+    let egressProxy: Awaited<ReturnType<typeof planShellEgress>>["proxy"];
 
     try {
       await writeFile(scriptPath, args.code, "utf8");
@@ -142,17 +163,30 @@ export const codeInterpreterTool: ToolDefinition<{
 
       const useSandbox =
         process.env.HARNESS_SANDBOX_COMMANDS === "1" && process.platform === "darwin";
-      const escapedDir = sandboxDir.replace(/"/g, '\\"');
-      const sandboxProfile = `(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath "${escapedDir}") (subpath "/tmp") (subpath "/private/tmp") (literal "/dev/null"))`;
+      const egressPlan = await planShellEgress({
+        policy: ctx.egressPolicy,
+        enforce: process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT === "1",
+        sandboxEnabled: useSandbox,
+      });
+      egressProxy = egressPlan.proxy;
       const cmdToRun = useSandbox
-        ? `/usr/bin/sandbox-exec -p ${JSON.stringify(sandboxProfile)} /bin/sh -c ${JSON.stringify(runCmd)}`
+        ? buildKernelSandboxCommand(runCmd, sandboxDir, {
+            network: egressPlan.sandboxNetwork,
+            writeRoots: [sandboxDir, "/tmp", "/private/tmp"],
+          })
         : runCmd;
 
       const result = await new Promise<{ exit: number; combined: string; error: boolean }>(
         (resolve) => {
           const child = exec(
             cmdToRun,
-            { cwd: sandboxDir, timeout, maxBuffer: 1024 * 1024, signal: ctx.signal },
+            {
+              cwd: sandboxDir,
+              timeout,
+              maxBuffer: 1024 * 1024,
+              signal: ctx.signal,
+              env: egressPlan.env ?? process.env,
+            },
             (error, stdout, stderr) => {
               const raw = [
                 stdout ? `STDOUT:\n${stdout.trimEnd()}` : "",
@@ -193,9 +227,17 @@ export const codeInterpreterTool: ToolDefinition<{
       return {
         content: `${header}\n${result.combined || "(no output)"}${artifactLine}`,
         isError: result.error,
-        metadata: { language: lang, interpreter: binary, exitCode: result.exit, artifacts },
+        metadata: {
+          language: lang,
+          interpreter: binary,
+          exitCode: result.exit,
+          artifacts,
+          processEgress: egressPlan.mode,
+          ...(egressPlan.warning ? { egressWarning: egressPlan.warning } : {}),
+        },
       };
     } finally {
+      await egressProxy?.close().catch(() => undefined);
       await rm(sandboxDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(
         () => {},
       );

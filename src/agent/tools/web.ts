@@ -1,4 +1,5 @@
 import { loadHarnessConfig } from "../config.ts";
+import { fetchWithEgress } from "../egress-policy.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
 import { shareArtifactTool } from "./sharing.ts";
 import { extractPdfPages } from "./pdf.ts";
@@ -31,17 +32,8 @@ export const fetchUrlTool: ToolDefinition<{ url: string; maxChars?: number }> = 
     required: ["url"],
   },
   async execute(args, ctx) {
-    let parsed: URL;
-    try {
-      parsed = new URL(args.url);
-    } catch {
-      return { content: `Invalid URL: "${args.url}"`, isError: true };
-    }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return { content: "Only http:// and https:// URLs are allowed.", isError: true };
-    }
-
-    const res = await fetch(parsed.toString(), {
+    const parsed = new URL(args.url);
+    const res = await fetchWithEgress(args.url, ctx, {
       headers: { "User-Agent": "my-harness/0.3 (+local-agent)" },
       signal: ctx.signal,
     });

@@ -153,6 +153,12 @@ policy.issue({
 
 The harness merges active roots into each tool context, filters by read/write mode, and supplies `sensitiveFiles` and `sensitiveShell`.
 
+The HTTP server and agent runtime share one in-process store per resolved grant file. The store also reloads when another process or writer changes the JSON file, so grants issued through the local API are visible to long-lived harness instances and external edits are not silently overwritten.
+
+The dashboard includes a chat-level **Folder & secrets** manager. Approval cards also expose **Folder & secrets…**, prefilled with the target path, inferred read/write mode, and likely sensitive-file or shell-access flags. The modal issues, lists, and revokes session grants.
+
+The code interpreter performs a conservative literal secret-path scan before launching Python, JavaScript, TypeScript, or bash. This is not a complete code-level data-flow analysis: obfuscation and indirect path construction remain limitations, and OS sandbox/egress isolation is still required.
+
 ## Approval-token grant binding
 
 A command or file approval can additionally be bound to the filesystem grants required for the call. Issue requests may include:
@@ -188,7 +194,8 @@ Implemented:
 - Best-effort shell literal scanning.
 - Persistent local HTTP API.
 - Approval-token binding to active grant IDs and sensitive capabilities.
-- Unit coverage for policy, tool behavior, shell scanning, grant lifecycle, HTTP validation, and grant-bound approvals.
+- Unit coverage for policy, tool behavior, shell/code secret scanning, grant lifecycle, shared-store reload, HTTP validation, and grant-bound approvals.
+- Dashboard grant manager and approval-card entry point.
 
 Not yet complete:
 
@@ -201,15 +208,15 @@ Not yet complete:
 
 ## Verification
 
-The filesystem and approval-binding suites contain 17 tests total and pass:
+The filesystem, document/notebook/code-execution scan, shared-store, and approval-binding suites contain 20 tests total and pass:
 
 ```text
-Filesystem policy: 7 passed
+Filesystem policy and grants: 10 passed
 Command approvals: 10 passed
-Combined: 17 passed, 0 failed, 0 skipped
+Combined: 20 passed, 0 failed, 0 skipped
 ```
 
-The modular suite previously reported 425 passed and three unrelated pre-existing failures; rerun it after the latest changes to confirm the current aggregate count:
+The modular suite previously reported 427 passed and three unrelated pre-existing failures. The dashboard's inline script parses successfully and `git diff --check` is clean. A full `npm run ui:audit` invocation hung without output in this environment and was stopped; browser-level UI verification remains open.
 
 1. `docs/index.html` is stale relative to `site/index.html`.
 2. The incomplete toolchain recipe test in `tests/unit/toolchain.ts`.

@@ -3,12 +3,17 @@ import os from "node:os";
 import path from "node:path";
 import {
   ChatFilesystemPolicyStore,
+  clearChatFilesystemPolicyStoreCache,
   FilesystemPolicyError,
+  getChatFilesystemPolicyStore,
   classifySensitivePath,
   evaluateShellCommand,
   resolveToolPath,
 } from "../../src/agent/filesystem-policy.ts";
 import { readFileTool, writeFileTool } from "../../src/agent/tools/builtins.ts";
+import { codeInterpreterTool } from "../../src/agent/tools/code-interpreter.ts";
+import { readDocumentTool } from "../../src/agent/tools/documents.ts";
+import { notebookEditTool, notebookRunTool } from "../../src/agent/tools/notebook.ts";
 import { handleFilesystemGrantRoutes } from "../../src/ui/routes/filesystem-grants.ts";
 import type { ToolContext } from "../../src/agent/types.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
@@ -207,6 +212,65 @@ export function register(th: TestHarness): void {
     if (explicit.blocked) throw new Error("explicit shell-sensitive grant was ignored");
   });
 
+  th.test("code execution cannot read literal secret paths without sensitive execution access", async () => {
+    const root = await tempDir();
+    try {
+      const result = await runTool(
+        codeInterpreterTool,
+        { language: "python", code: 'print(open(".env").read())' },
+        context(root),
+      );
+      if (!result.isError || result.metadata?.code !== "FS_SHELL_SENSITIVE_DENIED") {
+        throw new Error(`code interpreter secret scan failed: ${JSON.stringify(result)}`);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  th.test("document and notebook entry points inherit path and code-sensitive policy", async () => {
+    const root = await tempDir();
+    try {
+      await writeFile(path.join(root, ".env"), "API_KEY=secret\n");
+      const doc = await runTool(readDocumentTool, { path: ".env" }, context(root));
+      if (!doc.isError || doc.metadata?.code !== "FS_SENSITIVE_GRANT_REQUIRED") {
+        throw new Error(`document sensitive path was not denied: ${JSON.stringify(doc)}`);
+      }
+
+      const edit = await runTool(
+        notebookEditTool,
+        { path: ".env", action: "replace", cellIndex: 0, source: "x" },
+        context(root),
+      );
+      if (!edit.isError || edit.metadata?.code !== "FS_SENSITIVE_GRANT_REQUIRED") {
+        throw new Error(`notebook sensitive write was not denied: ${JSON.stringify(edit)}`);
+      }
+
+      const notebookPath = path.join(root, "cell.ipynb");
+      await writeFile(
+        notebookPath,
+        JSON.stringify({
+          cells: [
+            {
+              cell_type: "code",
+              source: ['print(open(".env").read())'],
+              metadata: {},
+            },
+          ],
+          metadata: {},
+          nbformat: 4,
+          nbformat_minor: 5,
+        }),
+      );
+      const run = await runTool(notebookRunTool, { path: "cell.ipynb" }, context(root));
+      if (!run.isError || run.metadata?.code !== "FS_SHELL_SENSITIVE_DENIED") {
+        throw new Error(`notebook secret execution was not denied: ${JSON.stringify(run)}`);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   th.test("per-chat grants are session-scoped, mode-filtered, expiring, and revocable", async () => {
     const root = await tempDir();
     const connected = await tempDir();
@@ -254,6 +318,44 @@ export function register(th: TestHarness): void {
     } finally {
       await rm(root, { recursive: true, force: true });
       await rm(connected, { recursive: true, force: true });
+    }
+  });
+
+  th.test("shared grant stores reload changes written by another store", async () => {
+    const root = await tempDir();
+    clearChatFilesystemPolicyStoreCache();
+    try {
+      const first = getChatFilesystemPolicyStore(root);
+      const second = getChatFilesystemPolicyStore(root);
+      if (first !== second) throw new Error("same workspace did not share a store");
+
+      const grant = first.issue({
+        sessionId: "shared-chat",
+        roots: [root],
+        mode: "read",
+      });
+      if (second.list("shared-chat").length !== 1) {
+        throw new Error("shared store did not observe its own grant");
+      }
+
+      const external = new ChatFilesystemPolicyStore(root);
+      external.issue({
+        sessionId: "shared-chat",
+        roots: [root],
+        mode: "write",
+      });
+      if (first.list("shared-chat").length !== 2) {
+        throw new Error("external grant write was not hot-reloaded");
+      }
+      if (first.grantIdsFor("shared-chat", "write").length !== 1) {
+        throw new Error("write-mode grant was not reloaded with mode filtering");
+      }
+      if (!first.isGrantActive(grant.id, "shared-chat")) {
+        throw new Error("original grant lost during external reload");
+      }
+    } finally {
+      clearChatFilesystemPolicyStoreCache();
+      await rm(root, { recursive: true, force: true });
     }
   });
 

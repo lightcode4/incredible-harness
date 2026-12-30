@@ -249,7 +249,10 @@ export function register(th: TestHarness): void {
     expect(resolveCapabilities("xai", "grok-4.7").contextWindowTokens).toBe(1_000_000);
 
     // Hardened macOS Seatbelt sandbox blocks credential dirs + network + outside writes
-    const sb = buildKernelSandboxCommand("echo ok", "/tmp/ws", "darwin", "/Users/tester");
+    const sb = buildKernelSandboxCommand("echo ok", "/tmp/ws", {
+      platform: "darwin",
+      homeDir: "/Users/tester",
+    });
     expect(sb.includes("/usr/bin/sandbox-exec")).toBe(true);
     expect(sb.includes("(deny network*)")).toBe(true);
     expect(sb.includes("/Users/tester/.ssh")).toBe(true);

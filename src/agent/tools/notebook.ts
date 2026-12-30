@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
-import { resolveSafePath } from "./builtins.ts";
-import type { ToolDefinition } from "../types.ts";
+import { evaluateShellCommand } from "../filesystem-policy.ts";
+import { resolveContextPath } from "./policy.ts";
+import type { ToolDefinition, ToolOutput } from "../types.ts";
 
 export interface NotebookCell {
   cell_type: "code" | "markdown" | "raw";
@@ -38,7 +39,7 @@ export const notebookReadTool: ToolDefinition<{ path: string }> = {
     required: ["path"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const abs = (await resolveContextPath(ctx, args.path)).absPath;
     const nb = JSON.parse(await readFile(abs, "utf8")) as JupyterNotebook;
     const formatted = (nb.cells ?? [])
       .map((cell, idx) => {
@@ -83,7 +84,7 @@ export const notebookEditTool: ToolDefinition<{
     required: ["path", "action", "cellIndex"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const abs = (await resolveContextPath(ctx, args.path)).absPath;
     const nb = JSON.parse(await readFile(abs, "utf8")) as JupyterNotebook;
     nb.cells = nb.cells ?? [];
 
@@ -134,7 +135,7 @@ export const notebookRunTool: ToolDefinition<{
     required: ["path"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const abs = (await resolveContextPath(ctx, args.path)).absPath;
     const nb = JSON.parse(await readFile(abs, "utf8")) as JupyterNotebook;
     const lang = String(
       (nb.metadata?.kernelspec as { language?: string } | undefined)?.language ?? "python",
@@ -146,6 +147,27 @@ export const notebookRunTool: ToolDefinition<{
         : (nb.cells ?? [])
             .map((c, i) => (c.cell_type === "code" ? i : -1))
             .filter((i) => i >= 0);
+
+    const codeToRun = indices
+      .map((idx) => sourceToString(nb.cells?.[idx]?.source ?? []))
+      .join("\n");
+    const secretScan = evaluateShellCommand(codeToRun, {
+      sensitiveShell: ctx.sensitiveShell === true,
+    });
+    if (secretScan.blocked) {
+      return {
+        content:
+          "Notebook execution appears to access credential, environment, startup, or key material. " +
+          "An explicit session-sensitive execution grant and human approval are required. " +
+          secretScan.reason,
+        isError: true,
+        metadata: {
+          code: "FS_SHELL_SENSITIVE_DENIED",
+          label: secretScan.label,
+          retryable: false,
+        },
+      } satisfies ToolOutput;
+    }
 
     const summaries: string[] = [];
     let execCount = 0;

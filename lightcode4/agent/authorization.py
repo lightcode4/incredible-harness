@@ -26,8 +26,8 @@ class AuthorizationManager:
         approval_timeout: float = 300.0,
         cfg: Optional[Config] = None,
     ):
-        self.approval_required = approval_required
-        self.approval_timeout = approval_timeout
+        self._approval_required: bool = approval_required
+        self._approval_timeout: float = approval_timeout
         self.cfg = cfg
         
         self._pending_approvals: dict[str, dict[str, Any]] = {}
@@ -40,11 +40,11 @@ class AuthorizationManager:
     
     @property
     def approval_required(self) -> bool:
-        return self.approval_required
+        return self._approval_required
     
     @property
     def approval_timeout(self) -> float:
-        return self.approval_timeout
+        return self._approval_timeout
     
     @property
     def pending_approvals(self) -> dict[str, dict[str, Any]]:
@@ -76,11 +76,11 @@ class AuthorizationManager:
     
     def set_approval_required(self, required: bool) -> None:
         """Set approval required flag."""
-        self.approval_required = required
+        self._approval_required = required
     
     def set_approval_timeout(self, timeout: float) -> None:
         """Set approval timeout."""
-        self.approval_timeout = timeout
+        self._approval_timeout = timeout
     
     def clear_pending_approvals(self) -> None:
         """Clear pending approvals."""

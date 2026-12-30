@@ -11729,6 +11729,60 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
           <!-- Sub-pane 4: Persistent Local Permission Audit Trail -->
           <div id="spane-perm-audit" style="display:none">
+            <div class="card" style="padding:13px;margin-bottom:12px;border-color:color-mix(in srgb,var(--accent) 34%,var(--border))">
+              <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-bottom:9px">
+                <div>
+                  <div class="sec-intro-t">Network Egress Grants · per chat</div>
+                  <div class="sec-intro-d">Allow or deny domains, exact endpoints, and ports for URL-based tools. Grants expire, are session-scoped, and can be bound to command approvals. Shell/container traffic still requires proxy or firewall enforcement.</div>
+                </div>
+                <button type="button" class="btn" style="padding:4px 9px;font-size:11px" id="egressGrantRefreshBtn">Refresh</button>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-bottom:8px">
+                <label class="sec-lbl" style="margin:0">Session
+                  <input class="inp mono" id="egressSessionId" placeholder="current chat id" style="margin-top:4px" />
+                </label>
+                <label class="sec-lbl" style="margin:0">Grant type
+                  <select class="inp" id="egressKind" style="margin-top:4px">
+                    <option value="allow">Allow destinations</option>
+                    <option value="deny">Deny destinations</option>
+                  </select>
+                </label>
+                <label class="sec-lbl" style="margin:0">TTL
+                  <select class="inp" id="egressTtl" style="margin-top:4px">
+                    <option value="3600000">1 hour</option>
+                    <option value="86400000" selected>24 hours</option>
+                    <option value="604800000">7 days</option>
+                    <option value="2592000000">30 days</option>
+                  </select>
+                </label>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+                <label class="sec-lbl" style="margin:0">Domains (one per line or comma)
+                  <textarea class="inp mono" id="egressDomains" rows="2" placeholder="api.example.com&#10;.internal.test" style="margin-top:4px;resize:vertical"></textarea>
+                </label>
+                <label class="sec-lbl" style="margin:0">Endpoints / ports
+                  <textarea class="inp mono" id="egressEndpoints" rows="2" placeholder="api.example.com:443&#10;10.0.0.20:8443" style="margin-top:4px;resize:vertical"></textarea>
+                </label>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-bottom:8px">
+                <label class="sec-lbl" style="margin:0">Ports
+                  <input class="inp mono" id="egressPorts" placeholder="443,8443" style="margin-top:4px" />
+                </label>
+                <label class="sec-lbl" style="margin:0">Reason / approval
+                  <input class="inp" id="egressReason" placeholder="Engagement, ticket, or approval context" style="margin-top:4px" />
+                </label>
+              </div>
+              <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:9px;font-size:11.5px;color:var(--text-2)">
+                <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="egressLocal" /> Allow local/private addresses</label>
+                <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="egressSchemes" /> Allow non-HTTP schemes</label>
+              </div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+                <button type="button" class="btn primary" id="egressIssueBtn" style="font-size:11.5px;padding:5px 10px">Issue egress grant</button>
+                <span id="egressGrantStatus" style="font-size:11px;color:var(--text-3)">No grants loaded.</span>
+              </div>
+              <div id="egressGrantList" class="pv-list" style="margin-top:10px"></div>
+            </div>
+
             <div class="card" style="padding:13px;margin-bottom:12px;border-color:color-mix(in srgb,var(--amber) 34%,var(--border))">
               <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-bottom:9px">
                 <div>
@@ -20664,6 +20718,27 @@ document.getElementById("termClearBtn").onclick = async () => {
 };
 
 /* Antigravity-Style Allow Card with Smart Prefix Allow Options, Workspace Rules & Reject-with-Feedback */
+function extractApprovalUrls(args) {
+  const urls = new Set();
+  const visit = value => {
+    if (typeof value === "string") {
+      const matches = value.match(/https?:\/\/[^\s"'`<>\\)]+/gi) || [];
+      for (const candidate of matches) {
+        try {
+          const url = new URL(candidate);
+          if (url.protocol === "http:" || url.protocol === "https:") urls.add(url.toString());
+        } catch {}
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach(visit);
+    } else if (value && typeof value === "object") {
+      Object.values(value).forEach(visit);
+    }
+  };
+  visit(args);
+  return [...urls];
+}
+
 function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = null, onDecision = null, ownerTabId = null) {
   const meta = allowMeta || {
     title: req.toolName,
@@ -20711,6 +20786,21 @@ function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = 
     bodyHtml = '<div class="diff-box">' + esc(JSON.stringify(req.args, null, 2)) + '</div>';
   }
 
+  const approvalUrls = extractApprovalUrls(req.args);
+  const egressHtml = approvalUrls.length
+    ? '<div data-egress-box style="margin:0 12px 10px;padding:9px 10px;border:1px solid rgba(56,189,248,.28);border-radius:9px;background:rgba(14,116,144,.09)">' +
+      '<label style="display:flex;gap:8px;align-items:flex-start;font-size:11.5px;color:var(--text-1);cursor:pointer">' +
+      '<input type="checkbox" data-egress-check checked style="margin-top:2px;accent-color:var(--accent)" />' +
+      '<span><strong>Allow detected network destinations for this chat</strong>' +
+      '<span style="display:block;color:var(--text-3);margin-top:2px">Creates 10-minute host/port-scoped egress grants and binds them to this approval. Shell traffic still requires the sandbox proxy for enforcement.</span></span>' +
+      '</label>' +
+      '<div data-egress-urls style="margin:7px 0 0 20px;display:flex;flex-direction:column;gap:3px;max-height:84px;overflow:auto;font-family:var(--mono);font-size:10px;color:var(--text-2);word-break:break-all">' +
+      approvalUrls.map(u => '<span>' + esc(u) + '</span>').join("") +
+      '</div>' +
+      '<div data-egress-status style="margin-top:6px;font-size:10.5px;color:var(--red)"></div>' +
+      '</div>'
+    : "";
+
   const allowLabel = hunks.length > 1 ? "Allow Selected Hunks" : "Allow";
   const riskLabel = meta.risk === "high" ? "High impact" : isCmd ? "Terminal" : "Workspace";
 
@@ -20735,7 +20825,7 @@ function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = 
       '</div>' +
       '<span class="ag-risk-pill ' + (meta.risk === "high" ? "high" : "") + '">' + esc(riskLabel) + '</span>' +
     '</div>' +
-    '<div class="ag-card-body">' + bodyHtml + '</div>' +
+    '<div class="ag-card-body">' + bodyHtml + '</div>' + egressHtml +
     '<div class="ag-reject-box" data-rbox>' +
       '<input class="inp" data-rinput placeholder="Tell LightCode⁴ what to do instead..." style="flex:1;padding:6px 10px;font-size:12px" />' +
       '<button type="button" class="btn danger" data-rsend style="padding:5px 10px;font-size:11.5px">Send &amp; Reject</button>' +
@@ -20807,22 +20897,46 @@ function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = 
     menu.classList.remove("open");
     const cbs = Array.from(card.querySelectorAll(".hunk-cb"));
     const selectedHunks = cbs.length ? cbs.filter(c => c.checked).map(c => Number(c.value)) : undefined;
-    card.querySelectorAll("button, input").forEach(b => b.disabled = true);
+    const controls = Array.from(card.querySelectorAll("button, input"));
+    controls.forEach(b => b.disabled = true);
+    const egressCheck = card.querySelector("[data-egress-check]");
+    const egressStatus = card.querySelector("[data-egress-status]");
+    if (egressStatus) egressStatus.textContent = "";
+    let response;
+    try {
+      response = await fetch("/api/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          approvalId,
+          decision,
+          selectedHunks,
+          pattern: meta.prefix,
+          feedback: feedback || undefined,
+          createEgressGrants: decision !== "deny" && Boolean(egressCheck?.checked),
+          egressGrantTtlMs: 10 * 60 * 1000,
+        }),
+      });
+    } catch (error) {
+      submitted = false;
+      controls.forEach(b => b.disabled = false);
+      if (egressStatus) egressStatus.textContent = error?.message || "Approval request failed.";
+      return;
+    }
+    if (!response.ok) {
+      submitted = false;
+      controls.forEach(b => b.disabled = false);
+      const data = await response.json().catch(() => ({}));
+      if (egressStatus) {
+        egressStatus.textContent = data.error || data.message || `Approval failed (${response.status}).`;
+      }
+      return;
+    }
+
     state.pendingApprovals = Math.max(0, state.pendingApprovals - 1);
     if (state.sessionStates[state.activeTabId] === "waiting") state.sessionStates[state.activeTabId] = "running";
     updateAttentionBadge();
     loadSavedHistory();
-    await fetch("/api/approve", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        approvalId,
-        decision,
-        selectedHunks,
-        pattern: meta.prefix,
-        feedback: feedback || undefined,
-      }),
-    });
     const labels = {
       allow: "Allowed once",
       always: "Always allowed (" + req.toolName + ")",
@@ -34470,8 +34584,99 @@ window.loadPythonAgentAudit = async () => {
   }
 };
 document.getElementById("pyAgentRefreshBtn")?.addEventListener("click", () => window.loadPythonAgentAudit());
-document.querySelector('#secTabs button[data-stab="perm-audit"]')?.addEventListener("click", () => window.loadPythonAgentAudit());
+document.querySelector('#secTabs button[data-stab="perm-audit"]')?.addEventListener("click", () => {
+  window.loadPythonAgentAudit();
+  window.loadEgressGrants();
+});
 window.loadPythonAgentAudit();
+
+window.egressSessionId = () => {
+  const input = document.getElementById("egressSessionId");
+  const id = input?.value?.trim() || window.state?.activeTabId || window.currentSessionId || "default";
+  if (input && !input.value.trim()) input.value = id;
+  return id;
+};
+
+window.renderEgressGrants = (grants) => {
+  const list = document.getElementById("egressGrantList");
+  const status = document.getElementById("egressGrantStatus");
+  if (!list) return;
+  if (status) status.textContent = `${grants.length} grant${grants.length === 1 ? "" : "s"}`;
+  if (!grants.length) {
+    list.innerHTML = '<div class="empty-panel" style="padding:9px">No egress grants for this session.</div>';
+    return;
+  }
+  list.innerHTML = grants.map((g) => {
+    const expired = g.revokedAt || g.expiresAt <= Date.now();
+    const targets = [
+      ...(g.domains || []),
+      ...(g.endpoints || []),
+      ...((g.ports || []).map((p) => `:${p}`))
+    ].join(", ");
+    return '<div class="lm-row" style="align-items:flex-start">' +
+      '<span class="tag ' + (g.kind === "deny" ? "danger" : "green") + '">' + esc(g.kind) + "</span>" +
+      '<div style="min-width:0;flex:1"><div class="mono" style="font-size:11.5px;word-break:break-all">' + esc(targets) + "</div>" +
+      '<div style="font-size:10.5px;color:var(--text-3);margin-top:3px">' + esc(g.id) + " · expires " + new Date(g.expiresAt).toLocaleString() +
+      (g.reason ? " · " + esc(g.reason) : "") + "</div></div>" +
+      (expired ? '<span class="tag">inactive</span>' :
+        '<button type="button" class="btn danger" style="padding:2px 7px;font-size:10.5px" onclick="revokeEgressGrant(' + jarg(g.id) + ')">Revoke</button>') +
+      "</div>";
+  }).join("");
+};
+
+window.loadEgressGrants = async () => {
+  const list = document.getElementById("egressGrantList");
+  if (!list) return;
+  const sessionId = window.egressSessionId();
+  try {
+    const data = await api("/api/egress-grants?sessionId=" + encodeURIComponent(sessionId) + "&active=true");
+    window.renderEgressGrants(data.grants || []);
+  } catch (err) {
+    list.innerHTML = '<div class="empty-panel" style="color:var(--red);padding:9px">' + esc(err?.message || String(err)) + "</div>";
+  }
+};
+
+window.issueEgressGrant = async () => {
+  const status = document.getElementById("egressGrantStatus");
+  const sessionId = window.egressSessionId();
+  const splitValues = (id) => (document.getElementById(id)?.value || "")
+    .split(/[\n,;]+/).map((v) => v.trim()).filter(Boolean);
+  const body = {
+    sessionId,
+    kind: document.getElementById("egressKind")?.value || "allow",
+    domains: splitValues("egressDomains"),
+    endpoints: splitValues("egressEndpoints"),
+    ports: splitValues("egressPorts").map(Number).filter((n) => Number.isFinite(n)),
+    allowLocal: document.getElementById("egressLocal")?.checked === true,
+    allowNonHttpSchemes: document.getElementById("egressSchemes")?.checked === true,
+    expiresInMs: Number(document.getElementById("egressTtl")?.value || 86400000),
+    reason: document.getElementById("egressReason")?.value.trim() || undefined,
+    approvedBy: "dashboard"
+  };
+  if (!body.domains.length && !body.endpoints.length) {
+    if (status) status.textContent = "Add at least one domain or endpoint.";
+    return;
+  }
+  try {
+    await api("/api/egress-grants/issue", { method: "POST", body: JSON.stringify(body) });
+    document.getElementById("egressDomains").value = "";
+    document.getElementById("egressEndpoints").value = "";
+    document.getElementById("egressPorts").value = "";
+    document.getElementById("egressReason").value = "";
+    await window.loadEgressGrants();
+  } catch (err) {
+    if (status) status.textContent = err?.message || String(err);
+  }
+};
+
+window.revokeEgressGrant = async (grantId) => {
+  await api("/api/egress-grants/revoke", { method: "POST", body: JSON.stringify({ grantId }) });
+  await window.loadEgressGrants();
+};
+
+document.getElementById("egressIssueBtn")?.addEventListener("click", window.issueEgressGrant);
+document.getElementById("egressGrantRefreshBtn")?.addEventListener("click", window.loadEgressGrants);
+window.loadEgressGrants();
 
 /* ── Cross-Platform Cyber Security Toolchain UI + Find/Replace + /tldr + Notifications ── */
 let secToolchainCache = null;

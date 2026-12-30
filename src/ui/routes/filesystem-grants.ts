@@ -2,7 +2,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
   ChatFilesystemPolicyStore,
+  defaultChatFilesystemGrantPath,
   FilesystemPolicyError,
+  getChatFilesystemPolicyStore,
   type FilesystemAccessMode,
   type FilesystemGrant,
   type SensitiveGrantKind,
@@ -18,19 +20,8 @@ export interface FilesystemGrantRouteDeps {
 
 const MODES = new Set<FilesystemAccessMode>(["read", "write", "read-write"]);
 const SENSITIVE_KINDS = new Set<SensitiveGrantKind>(["files", "shell"]);
-const STORE_CACHE = new Map<string, ChatFilesystemPolicyStore>();
 
-export function getFilesystemGrantStore(
-  workspaceDir: string,
-  filePath?: string,
-): ChatFilesystemPolicyStore {
-  const resolvedPath = filePath ?? defaultFilesystemGrantFilePath(workspaceDir);
-  const existing = STORE_CACHE.get(resolvedPath);
-  if (existing) return existing;
-  const store = new ChatFilesystemPolicyStore(workspaceDir, resolvedPath);
-  STORE_CACHE.set(resolvedPath, store);
-  return store;
-}
+export const getFilesystemGrantStore = getChatFilesystemPolicyStore;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -76,9 +67,7 @@ function serializeGrant(grant: FilesystemGrant): FilesystemGrant {
   };
 }
 
-export function defaultFilesystemGrantFilePath(workspaceDir: string): string {
-  return path.join(path.resolve(workspaceDir), ".harness", "chat-filesystem-grants.json");
-}
+export const defaultFilesystemGrantFilePath = defaultChatFilesystemGrantPath;
 
 export async function handleFilesystemGrantRoutes(
   req: IncomingMessage,
@@ -95,7 +84,8 @@ export async function handleFilesystemGrantRoutes(
 
   const workspaceDir = deps.workspaceDir ? path.resolve(deps.workspaceDir) : process.cwd();
   const store =
-    deps.grantStore ?? getFilesystemGrantStore(workspaceDir, deps.grantFilePath);
+    deps.grantStore ??
+    getChatFilesystemPolicyStore(workspaceDir, deps.grantFilePath);
 
   try {
     if (req.method === "GET" && url.pathname === "/api/filesystem-grants") {

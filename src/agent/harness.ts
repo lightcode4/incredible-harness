@@ -9,8 +9,13 @@ import { CRASH_RESILIENT_SYSTEM_PROTOCOL, type CrashResilientMemory } from "./cr
 import { removeApprovalMetadata } from "./command-approvals.ts";
 import {
   ChatFilesystemPolicyStore,
+  getChatFilesystemPolicyStore,
   type FilesystemAccessMode,
 } from "./filesystem-policy.ts";
+import {
+  EgressGrantStore,
+  getEgressGrantStore,
+} from "./egress-policy.ts";
 import { PermissionEngine, PermissionPresets } from "./permissions.ts";
 import { fitPromptSections, type PromptSection } from "./prompt-budget.ts";
 import { getProviderCircuitBreaker } from "./providers/circuit-breaker.ts";
@@ -48,6 +53,7 @@ import type {
   AgentEvent,
   AgentHooks,
   AgentRunResult,
+  EgressPolicy,
   ImageAttachment,
   LLMProvider,
   Message,
@@ -79,6 +85,10 @@ export interface AgentHarnessOptions {
   allowedDirs?: string[];
   /** Session-scoped filesystem root, mode, and sensitive-access grants. */
   filesystemPolicy?: ChatFilesystemPolicyStore;
+  /** Explicit base network egress policy; session grants are merged at execution. */
+  egressPolicy?: EgressPolicy;
+  /** Session-scoped egress domain/endpoint grants. */
+  egressPolicyStore?: EgressGrantStore;
   tools?: ToolRegistry | ToolDefinition[];
   /** Include built-in filesystem & shell tools when `tools` is omitted (default: true). */
   includeBuiltins?: boolean;
@@ -308,6 +318,8 @@ export class AgentHarness {
   readonly workspaceDir: string;
   readonly allowedDirs: string[];
   readonly filesystemPolicy: ChatFilesystemPolicyStore;
+  readonly egressPolicy?: EgressPolicy;
+  readonly egressPolicyStore: EgressGrantStore;
   readonly provider: LLMProvider;
   readonly tools: ToolRegistry;
   readonly permissions: PermissionEngine;
@@ -370,7 +382,10 @@ export class AgentHarness {
     this.tokenCalibration = getTokenCalibrationStore(this.workspaceDir);
     this.allowedDirs = (options.allowedDirs ?? []).map((d) => path.resolve(d));
     this.filesystemPolicy =
-      options.filesystemPolicy ?? new ChatFilesystemPolicyStore(this.workspaceDir);
+      options.filesystemPolicy ?? getChatFilesystemPolicyStore(this.workspaceDir);
+    this.egressPolicy = options.egressPolicy;
+    this.egressPolicyStore =
+      options.egressPolicyStore ?? getEgressGrantStore(this.workspaceDir);
     this.sessionId = options.sessionId ?? `sess_${randomUUID().slice(0, 8)}`;
     this.trigger = options.trigger;
     this.permissions = options.permissions ?? PermissionPresets.allowAll();
@@ -1034,6 +1049,7 @@ export class AgentHarness {
         readOnly: boolean;
         accessMode: "read" | "write";
         permResult: PermissionResult;
+        egressPolicy?: EgressPolicy;
       }> = [];
       for (const rawCall of response.toolCalls) {
         const modifiedCall = (await this.hooks.beforeTool?.(rawCall)) ?? rawCall;
@@ -1055,6 +1071,14 @@ export class AgentHarness {
           accessMode,
         );
         const sensitiveAccess = this.filesystemPolicy.sensitiveKindsFor(this.sessionId);
+        const egressGrantIds = this.egressPolicyStore.grantIdsForCall(
+          this.sessionId,
+          safeArguments,
+        );
+        const activeEgressPolicy = this.egressPolicyStore.policyFor(
+          this.sessionId,
+          this.egressPolicy,
+        );
 
         const permReq = {
           toolName: modifiedCall.name,
@@ -1066,6 +1090,7 @@ export class AgentHarness {
           approvalToken,
           approvalId,
           filesystemGrantIds,
+          egressGrantIds,
           sensitiveAccess,
         };
         let permResult = await this.permissions.check(permReq);
@@ -1089,6 +1114,7 @@ export class AgentHarness {
           readOnly: permReq.readOnly,
           accessMode,
           permResult,
+          egressPolicy: activeEgressPolicy,
         });
       }
 
@@ -1133,12 +1159,19 @@ export class AgentHarness {
           const allowedDirs = [
             ...new Set([...this.allowedDirs, ...grantRoots].map((dir) => path.resolve(dir))),
           ];
+          // Re-read grants after an interactive approval may have created a
+          // destination grant while the user was deciding.
+          const executionEgressPolicy = this.egressPolicyStore.policyFor(
+            this.sessionId,
+            this.egressPolicy,
+          );
           output = await this.tools.execute(item.call.name, item.call.arguments, {
             workspaceDir: this.workspaceDir,
             allowedDirs: allowedDirs.length ? allowedDirs : undefined,
             accessMode: item.accessMode,
             sensitiveFiles: this.filesystemPolicy.hasSensitiveAccess(this.sessionId, "files"),
             sensitiveShell: this.filesystemPolicy.hasSensitiveAccess(this.sessionId, "shell"),
+            egressPolicy: executionEgressPolicy ?? item.egressPolicy,
             sessionId: this.sessionId,
             agentId: this.agentId,
             depth: this.depth,

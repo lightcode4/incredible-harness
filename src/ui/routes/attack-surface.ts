@@ -32,6 +32,7 @@ import { installMissing, installTools, toolchainPlan } from "../../agent/toolcha
 import { encodePayload, getBruteForceWordlists, getJailbreakPrompts, getPostExploitationMethods, getSpamSimulations } from "../../agent/cyber-labs.ts";
 import { VLAN_PLAN, androidStatus, c2Status, firewallRules, killSwitch, labSnapshot, mailInfraPlan, readJournal, renderPfsensePlan, runJailbreakSuite, runReconPipeline, stackAction, vpnLeakTest } from "../../agent/cyber-ops.ts";
 import type { StackAction } from "../../agent/cyber-ops.ts";
+import { auditPythonAgentRoot } from "../../agent/python-agent-audit.ts";
 import { BugHunterStore, DEFENSIVE_REVIEW_TAXONOMY, PlanCanvasStore, evaluateScope, mapWorkspaceDefensiveSurface, parseScopeText } from "../../agent/index.ts";
 import type { PlanAnnotationKind, PlanVerdictStatus, TriageGateInput } from "../../agent/index.ts";
 import { parseScanTarget, runParallelScanMany } from "../../agent/port-scan.ts";
@@ -614,6 +615,19 @@ export async function handleAttackSurfaceRoutes(
     if (!toolPath) { sendJson(res, 200, { ok: false, error: body.tool + " not found on PATH" }); return true; }
     const r = await labRun(toolPath, [body.target], { timeoutMs: 60_000 });
     sendJson(res, 200, { ok: r.ok, output: r.ok ? (r.stdout || r.stderr) : (r.stderr || r.stdout), error: r.ok ? undefined : (r.stderr || "tool failed") });
+    return true;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/cyber/python-agent") {
+    try {
+      const report = await auditPythonAgentRoot(workspaceDir);
+      sendJson(res, 200, report);
+    } catch (error) {
+      sendJson(res, 500, {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
     return true;
   }
 

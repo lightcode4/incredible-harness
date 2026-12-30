@@ -84,6 +84,17 @@ export interface ToolOutput {
  */
 export type TurnTrigger = "user" | "cron" | "webhook" | "automation" | "subagent";
 
+export interface EgressPolicy {
+  mode: "unrestricted" | "allowlist" | "denylist" | "deny-all";
+  allowedDomains?: string[];
+  allowedEndpoints?: string[];
+  allowedPorts?: number[];
+  deniedDomains?: string[];
+  deniedEndpoints?: string[];
+  allowLocal?: boolean;
+  allowNonHttpSchemes?: boolean;
+}
+
 export interface ToolContext {
   workspaceDir: string;
   /** Additional user-approved connected folders the agent may read/write inside. */
@@ -94,6 +105,8 @@ export interface ToolContext {
   sensitiveFiles?: boolean;
   /** Explicit per-chat authorization for shell commands touching sensitive paths. */
   sensitiveShell?: boolean;
+  /** Explicit network egress policy for URL-based tools. */
+  egressPolicy?: EgressPolicy;
   sessionId: string;
   /** Provenance of this turn; drives the unattended-turn guardrail. Absent = attended. */
   trigger?: TurnTrigger;
@@ -198,6 +211,8 @@ export interface PermissionRequest {
   approvalId?: string;
   /** Active filesystem grants matching this tool's read/write mode. */
   filesystemGrantIds?: string[];
+  /** Active egress grants matching URLs or network destinations in this call. */
+  egressGrantIds?: string[];
   /** Active sensitive file/shell capabilities for the current session. */
   sensitiveAccess?: SensitiveGrantKind[];
 }

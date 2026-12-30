@@ -8,6 +8,7 @@ import {
   type CommandApprovalErrorCode,
 } from "../../src/agent/command-approvals.ts";
 import { ChatFilesystemPolicyStore } from "../../src/agent/filesystem-policy.ts";
+import { EgressGrantStore } from "../../src/agent/egress-policy.ts";
 import { PermissionEngine } from "../../src/agent/permissions.ts";
 import { handleCommandApprovalRoutes } from "../../src/ui/routes/command-approvals.ts";
 import type { PermissionRequest } from "../../src/agent/types.ts";
@@ -377,6 +378,48 @@ export function register(th: TestHarness): void {
       if (invalid.status !== 400 || invalid.body.code !== "COMMAND_APPROVAL_INVALID_REQUEST") {
         throw new Error(`validation failed: ${JSON.stringify(invalid)}`);
       }
+
+      const autoIssued = await call("POST", "/api/command-approvals/issue", {
+        toolName: "shell",
+        args: { command: "curl https://api.example.com:8443/v1" },
+        sessionId: "chat-auto-egress",
+        risk: "network",
+        autoEgressGrants: true,
+      });
+      if (
+        autoIssued.status !== 201 ||
+        autoIssued.body.egressGrantsCreated?.length !== 1 ||
+        autoIssued.body.approval?.egressGrantIds?.length !== 1
+      ) {
+        throw new Error(`automatic egress approval failed: ${JSON.stringify(autoIssued)}`);
+      }
+
+      const consumed = ctx.store.consume({
+        token: autoIssued.body.token,
+        toolName: "shell",
+        args: { command: "curl https://api.example.com:8443/v1" },
+        workspaceDir: ctx.dir,
+        sessionId: "chat-auto-egress",
+        activeEgressGrantIds: autoIssued.body.approval.egressGrantIds,
+        risk: "network",
+      });
+      if (!consumed.approvalId) throw new Error("egress-bound approval was not consumed");
+
+      const reused = await call("POST", "/api/command-approvals/issue", {
+        toolName: "shell",
+        args: { command: "curl https://api.example.com:8443/v2" },
+        sessionId: "chat-auto-egress",
+        risk: "network",
+        autoEgressGrants: true,
+      });
+      if (
+        reused.status !== 201 ||
+        reused.body.egressGrantsCreated?.length !== 0 ||
+        reused.body.approval?.egressGrantIds?.[0] !==
+          autoIssued.body.approval.egressGrantIds[0]
+      ) {
+        throw new Error(`existing egress grant was not reused: ${JSON.stringify(reused)}`);
+      }
     } finally {
       await ctx.cleanup();
     }
@@ -464,6 +507,66 @@ export function register(th: TestHarness): void {
             activeSensitiveAccess: grants.sensitiveKindsFor("chat-sensitive"),
           }),
         "COMMAND_APPROVAL_SENSITIVE_SCOPE_MISMATCH",
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  th.test("approvals remain bound to active egress grants", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "lc4-approval-egress-"));
+    try {
+      const approvals = new CommandApprovalStore({ filePath: path.join(dir, "approvals.json") });
+      const egress = new EgressGrantStore(dir);
+      const grant = egress.issue({
+        sessionId: "chat-egress",
+        domains: ["api.example.com"],
+      });
+      const issued = approvals.issue({
+        toolName: "fetch_url",
+        args: { url: "https://api.example.com/v1" },
+        workspaceDir: dir,
+        sessionId: "chat-egress",
+        risk: "network",
+        egressGrantIds: [grant.id],
+      });
+
+      const consumed = approvals.consume({
+        token: issued.token,
+        toolName: "fetch_url",
+        args: { url: "https://api.example.com/v1" },
+        workspaceDir: dir,
+        sessionId: "chat-egress",
+        risk: "network",
+        activeEgressGrantIds: egress.grantIdsForCall("chat-egress", {
+          url: "https://api.example.com/v1",
+        }),
+      });
+      if (consumed.approvalId !== issued.approval.id) throw new Error("egress approval was not consumed");
+
+      const revokedIssue = approvals.issue({
+        toolName: "fetch_url",
+        args: { url: "https://api.example.com/v2" },
+        workspaceDir: dir,
+        sessionId: "chat-egress",
+        risk: "network",
+        egressGrantIds: [grant.id],
+      });
+      egress.revoke(grant.id);
+      await expectApprovalCode(
+        () =>
+          approvals.consume({
+            token: revokedIssue.token,
+            toolName: "fetch_url",
+            args: { url: "https://api.example.com/v2" },
+            workspaceDir: dir,
+            sessionId: "chat-egress",
+            risk: "network",
+            activeEgressGrantIds: egress.grantIdsForCall("chat-egress", {
+              url: "https://api.example.com/v2",
+            }),
+          }),
+        "COMMAND_APPROVAL_EGRESS_GRANT_REVOKED",
       );
     } finally {
       await rm(dir, { recursive: true, force: true });

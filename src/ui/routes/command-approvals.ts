@@ -10,12 +10,14 @@ import {
   ChatFilesystemPolicyStore,
   type SensitiveGrantKind,
 } from "../../agent/filesystem-policy.ts";
+import { EgressGrantStore } from "../../agent/egress-policy.ts";
 
 export interface CommandApprovalRouteDeps {
   workspaceDir?: string;
   approvalStore?: CommandApprovalStore;
   approvalFilePath?: string;
   grantStore?: ChatFilesystemPolicyStore;
+  egressGrantStore?: EgressGrantStore;
   sendJson: (res: ServerResponse, status: number, body: unknown) => void;
   readJsonBody: <T>(req: IncomingMessage) => Promise<T>;
 }
@@ -100,6 +102,8 @@ function statusForError(error: unknown): number {
       case "COMMAND_APPROVAL_RISK_MISMATCH":
       case "COMMAND_APPROVAL_GRANT_REVOKED":
       case "COMMAND_APPROVAL_GRANT_SCOPE_MISMATCH":
+      case "COMMAND_APPROVAL_EGRESS_GRANT_REVOKED":
+      case "COMMAND_APPROVAL_EGRESS_GRANT_SCOPE_MISMATCH":
       case "COMMAND_APPROVAL_SENSITIVE_SCOPE_MISMATCH":
         return 409;
       default:
@@ -177,16 +181,25 @@ export async function handleCommandApprovalRoutes(
 
       const sessionId = optionalString(body.sessionId);
       const filesystemGrantIds = optionalStringArray(body, "filesystemGrantIds");
+      let egressGrantIds = optionalStringArray(body, "egressGrantIds");
+      const autoEgressGrants =
+        body.autoEgressGrants === true ||
+        (isRecord(body.autoEgressGrants) && body.autoEgressGrants.enabled === true);
       const sensitiveAccess = optionalStringArray(
         body,
         "sensitiveAccess",
         new Set<SensitiveGrantKind>(["files", "shell"]),
       ) as SensitiveGrantKind[] | undefined;
 
-      if ((filesystemGrantIds?.length || sensitiveAccess?.length) && !sessionId) {
+      if (
+        (filesystemGrantIds?.length ||
+          egressGrantIds?.length ||
+          sensitiveAccess?.length) &&
+        !sessionId
+      ) {
         throw new CommandApprovalError(
           "COMMAND_APPROVAL_INVALID_REQUEST",
-          "Filesystem-grant bindings require a non-empty sessionId.",
+          "Grant bindings require a non-empty sessionId.",
         );
       }
 
@@ -222,6 +235,55 @@ export async function handleCommandApprovalRoutes(
         }
       }
 
+      let egressStore: EgressGrantStore | undefined;
+      if (egressGrantIds?.length || autoEgressGrants) {
+        const workspaceDir = deps.workspaceDir
+          ? path.resolve(deps.workspaceDir)
+          : process.cwd();
+        egressStore =
+          deps.egressGrantStore ??
+          new EgressGrantStore(
+            workspaceDir,
+            path.join(workspaceDir, ".harness", "chat-egress-grants.json"),
+          );
+
+        for (const grantId of egressGrantIds ?? []) {
+          if (!egressStore.isGrantActive(grantId, sessionId!)) {
+            throw new CommandApprovalError(
+              "COMMAND_APPROVAL_EGRESS_GRANT_SCOPE_MISMATCH",
+              `Egress grant ${grantId} is missing, expired, revoked, or belongs to another session.`,
+              grantId,
+            );
+          }
+        }
+      }
+
+      let createdEgressGrants: Array<{ id: string }> = [];
+      if (autoEgressGrants) {
+        if (!sessionId) {
+          throw new CommandApprovalError(
+            "COMMAND_APPROVAL_INVALID_REQUEST",
+            "Automatic egress grants require a non-empty sessionId.",
+          );
+        }
+        const options = isRecord(body.autoEgressGrants) ? body.autoEgressGrants : {};
+        const ttlMs =
+          options.expiresInMs === undefined
+            ? 10 * 60 * 1000
+            : Number(options.expiresInMs);
+        const provisioned = egressStore!.provisionGrantsForCall({
+          sessionId,
+          args: body.args,
+          expiresInMs: ttlMs,
+          reason:
+            optionalString(options.reason) ??
+            `Approval ${toolName} provisioned destination grants`,
+          approvedBy: optionalString(options.approvedBy) ?? optionalString(body.createdBy),
+        });
+        createdEgressGrants = provisioned.createdGrants;
+        egressGrantIds = [...new Set([...(egressGrantIds ?? []), ...provisioned.grantIds])];
+      }
+
       const expiresInMs =
         body.expiresInMs === undefined
           ? undefined
@@ -250,25 +312,40 @@ export async function handleCommandApprovalRoutes(
         );
       }
 
-      const issued = store.issue({
-        toolName,
-        args: body.args,
-        workspaceDir:
-          optionalString(body.workspaceDir) ??
-          (deps.workspaceDir ? path.resolve(deps.workspaceDir) : undefined),
-        sessionId,
-        risk,
-        filesystemGrantIds,
-        sensitiveAccess,
-        summary: optionalString(body.summary),
-        createdBy: optionalString(body.createdBy),
-        expiresInMs,
-        maxUses,
-      });
+      let issued;
+      try {
+        issued = store.issue({
+          toolName,
+          args: body.args,
+          workspaceDir:
+            optionalString(body.workspaceDir) ??
+            (deps.workspaceDir ? path.resolve(deps.workspaceDir) : undefined),
+          sessionId,
+          risk,
+          filesystemGrantIds,
+          egressGrantIds,
+          sensitiveAccess,
+          summary: optionalString(body.summary),
+          createdBy: optionalString(body.createdBy),
+          expiresInMs,
+          maxUses,
+        });
+      } catch (error) {
+        // Do not leave a destination grant that is not bound to the approval.
+        for (const grant of createdEgressGrants.reverse()) {
+          try {
+            egressStore?.revoke(grant.id);
+          } catch {
+            // The original approval error is more actionable.
+          }
+        }
+        throw error;
+      }
 
       deps.sendJson(res, 201, {
         approval: issued.approval,
         token: issued.token,
+        egressGrantsCreated: createdEgressGrants.map((grant) => grant.id),
         warning:
           "Store this token immediately. It is shown once and is required to consume the exact approved tool call.",
       });

@@ -13,6 +13,10 @@ import {
   getFilesystemGrantStore,
   handleFilesystemGrantRoutes,
 } from "./routes/filesystem-grants.ts";
+import {
+  getEgressGrantStore,
+  handleEgressGrantRoutes,
+} from "./routes/egress-grants.ts";
 import { SUPPORTED_TEMPLATE_VARIABLES, expandTemplateVariables } from "../agent/command-context.ts";
 import {
   SECURITY_TOOL_PACKS,
@@ -730,8 +734,14 @@ interface PendingApproval {
     selectedHunks?: number[];
     pattern?: string;
     feedback?: string;
+    egressGrantIds?: string[];
   }) => void;
   timer: ReturnType<typeof setTimeout>;
+  request?: {
+    toolName?: string;
+    sessionId?: string;
+    args?: Record<string, unknown>;
+  };
 }
 
 interface SessionAllowRule {
@@ -9606,10 +9616,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (await handleSecurityRuntimeRoutes(req, res, url, { workspaceDir, sendJson, readJsonBody })) return;
 
       const filesystemGrantStore = getFilesystemGrantStore(workspaceDir);
+      const egressGrantStore = getEgressGrantStore(workspaceDir);
       if (
         await handleCommandApprovalRoutes(req, res, url, {
           workspaceDir,
           grantStore: filesystemGrantStore,
+          egressGrantStore,
           sendJson,
           readJsonBody,
         })
@@ -9621,6 +9633,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         await handleFilesystemGrantRoutes(req, res, url, {
           workspaceDir,
           grantStore: filesystemGrantStore,
+          sendJson,
+          readJsonBody,
+        })
+      ) {
+        return;
+      }
+
+      if (
+        await handleEgressGrantRoutes(req, res, url, {
+          workspaceDir,
+          grantStore: egressGrantStore,
           sendJson,
           readJsonBody,
         })
@@ -10246,12 +10269,49 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           selectedHunks?: number[];
           pattern?: string;
           feedback?: string;
+          createEgressGrants?: boolean;
+          egressGrantTtlMs?: number;
         }>(req);
         const pending = pendingApprovals.get(body.approvalId);
         if (!pending) {
           sendJson(res, 404, { error: "Approval request expired or not found" });
           return;
         }
+
+        let egressGrantIds: string[] | undefined;
+        if (body.createEgressGrants && body.decision !== "deny") {
+          const approvalRequest = pending.request;
+          const sessionId = approvalRequest?.sessionId;
+          const args = approvalRequest?.args;
+          if (!approvalRequest || !sessionId || !args) {
+            sendJson(res, 409, {
+              error: "Cannot provision egress grants: approval session or arguments are unavailable.",
+              code: "EGRESS_GRANT_INVALID",
+            });
+            return;
+          }
+          try {
+            const egressStore = getEgressGrantStore(workspaceDir);
+            const provisioned = egressStore.provisionGrantsForCall({
+              sessionId,
+              args,
+              expiresInMs:
+                Number.isFinite(body.egressGrantTtlMs)
+                  ? Number(body.egressGrantTtlMs)
+                  : 10 * 60 * 1000,
+              reason: `Approved from dashboard for ${approvalRequest.toolName ?? "tool call"}`,
+              approvedBy: "dashboard-approval",
+            });
+            egressGrantIds = provisioned.grantIds;
+          } catch (error) {
+            sendJson(res, 409, {
+              error: error instanceof Error ? error.message : "Failed to provision egress grants.",
+              code: "EGRESS_GRANT_PROVISION_FAILED",
+            });
+            return;
+          }
+        }
+
         clearTimeout(pending.timer);
         pendingApprovals.delete(body.approvalId);
         pending.resolve({
@@ -10259,8 +10319,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           selectedHunks: Array.isArray(body.selectedHunks) ? body.selectedHunks : undefined,
           pattern: typeof body.pattern === "string" ? body.pattern : undefined,
           feedback: typeof body.feedback === "string" ? body.feedback.trim() : undefined,
+          egressGrantIds,
         });
-        sendJson(res, 200, { ok: true });
+        sendJson(res, 200, { ok: true, egressGrantIds: egressGrantIds ?? [] });
         return;
       }
 
@@ -14246,7 +14307,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                   pendingApprovalMeta.delete(approvalId);
                   resolve({ decision: "deny", feedback: "Approval timed out" });
                 }, 120_000);
-                pendingApprovals.set(approvalId, { resolve, timer });
+                pendingApprovals.set(approvalId, { resolve, timer, request: permReq });
               });
               pendingApprovalMeta.delete(approvalId);
 

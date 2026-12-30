@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { gunzipSync, inflateRawSync } from "node:zlib";
-import { resolveSafePath } from "./builtins.ts";
+import { resolveContextPath } from "./policy.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
 
 /**
@@ -217,7 +217,7 @@ export const readDocumentTool: ToolDefinition<{ path: string; maxChars?: number 
     required: ["path"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const abs = (await resolveContextPath(ctx, args.path)).absPath;
     const buf = await readFile(abs);
     const text = extractOfficeDocument(args.path, buf);
     const limit = Math.min(args.maxChars ?? 20_000, 64_000);
@@ -338,7 +338,7 @@ export const readArchiveTool: ToolDefinition<{
     required: ["path"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const abs = (await resolveContextPath(ctx, args.path)).absPath;
     const buf = await readFile(abs);
     const out = inspectArchiveBuffer(args.path, buf, args.entry, Math.min(args.maxChars ?? 16_000, 64_000));
     return { content: out.summary, metadata: { entryCount: out.entryCount, entries: out.entries.slice(0, 100) } };
@@ -540,7 +540,7 @@ export const readMediaTool: ToolDefinition<{ path: string }> = {
     required: ["path"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path);
+    const abs = (await resolveContextPath(ctx, args.path)).absPath;
     const buf = await readFile(abs);
     if (isImagePath(args.path)) {
       return buildImageReadResult(args.path, buf);

@@ -111,6 +111,7 @@ export class PermissionEngine {
           workspaceDir: req.workspaceDir,
           sessionId: req.sessionId,
           activeFilesystemGrantIds: req.filesystemGrantIds,
+          activeEgressGrantIds: req.egressGrantIds,
           activeSensitiveAccess: req.sensitiveAccess,
           risk: req.dangerous
             ? "dangerous"

@@ -1,6 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { estimateTextTokens } from "../tokenizer.ts";
+import { egressPolicyOutput } from "../egress-policy.ts";
+import { filesystemPolicyOutput } from "./policy.ts";
 import type {
   JsonSchema,
   ProviderToolSpec,
@@ -236,6 +238,9 @@ export class ToolRegistry {
         typeof rawResult === "string" ? { content: rawResult, isError: false } : rawResult;
       return await this.governOutput(name, result, ctx);
     } catch (err) {
+      const policyError = filesystemPolicyOutput(err) ?? egressPolicyOutput(err);
+      if (policyError) return policyError;
+
       const message = err instanceof Error ? err.message : String(err);
       const timedOut = /timed out after/i.test(message);
       return {

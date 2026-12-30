@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
-import { resolveSafePath } from "./builtins.ts";
+import { fetchWithEgress } from "../egress-policy.ts";
+import { resolveContextPath } from "./policy.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
 
 export interface ExtractedPdf {
@@ -162,7 +163,7 @@ export const readPdfTool: ToolDefinition<{
     let name = args.source;
 
     if (/^https?:\/\//i.test(args.source)) {
-      const res = await fetch(args.source, {
+      const res = await fetchWithEgress(args.source, ctx, {
         headers: { "User-Agent": "my-harness/0.5" },
         signal: ctx.signal,
       });
@@ -172,7 +173,7 @@ export const readPdfTool: ToolDefinition<{
       buffer = Buffer.from(await res.arrayBuffer());
       name = new URL(args.source).pathname.split("/").pop() || "remote.pdf";
     } else {
-      const abs = resolveSafePath(ctx.workspaceDir, args.source);
+      const abs = (await resolveContextPath(ctx, args.source)).absPath;
       buffer = await readFile(abs);
       name = args.source;
     }

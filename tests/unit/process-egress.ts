@@ -1,0 +1,259 @@
+import http from "node:http";
+import net from "node:net";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {
+  buildEgressProxyEnvironment,
+  planShellEgress,
+  startProcessEgressProxy,
+} from "../../src/agent/process-egress.ts";
+import { buildKernelSandboxCommand } from "../../src/agent/tools/builtins.ts";
+import { codeInterpreterTool } from "../../src/agent/tools/code-interpreter.ts";
+import { BackgroundProcessManager, createBackgroundTools } from "../../src/agent/bg-process.ts";
+import type { ToolContext, ToolDefinition, ToolOutput } from "../../src/agent/types.ts";
+import type { TestHarness } from "../../src/testing/harness.ts";
+
+function listen(server: http.Server): Promise<number> {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (typeof address === "string" || !address) reject(new Error("missing port"));
+      else resolve(address.port);
+    });
+  });
+}
+
+function rawRequest(port: number, path: string, headers: Record<string, string>): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      { host: "127.0.0.1", port, method: "GET", path, headers },
+      (response) => {
+        let body = "";
+        response.on("data", (chunk) => (body += chunk));
+        response.on("end", () => resolve(`${response.statusCode}\n${body}`));
+      },
+    );
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+export function register(th: TestHarness): void {
+  th.test("process egress proxy forwards authorized plain HTTP and denies other hosts", async () => {
+    const upstream = http.createServer((_request, response) => response.end("upstream-ok"));
+    const upstreamPort = await listen(upstream);
+    const proxy = await startProcessEgressProxy({
+      policy: { mode: "allowlist", allowLocal: true },
+      token: "test-token",
+    });
+
+    try {
+      const authorized = `Basic ${Buffer.from("lc:test-token").toString("base64")}`;
+      const allowed = await rawRequest(
+        proxy.port,
+        `http://127.0.0.1:${upstreamPort}/health`,
+        { "proxy-authorization": authorized },
+      );
+      if (!allowed.startsWith("200") || !allowed.includes("upstream-ok")) {
+        throw new Error(`authorized proxy request failed: ${allowed}`);
+      }
+
+      const denied = await rawRequest(
+        proxy.port,
+        "http://evil.example.com/",
+        { "proxy-authorization": authorized },
+      );
+      if (!denied.startsWith("403") || !denied.includes("EGRESS_DENIED")) {
+        throw new Error(`unauthorized host was not denied: ${denied}`);
+      }
+
+      const unauthenticated = await rawRequest(proxy.port, "http://127.0.0.1/", {});
+      if (!unauthenticated.startsWith("407")) {
+        throw new Error(`proxy authentication was not enforced: ${unauthenticated}`);
+      }
+    } finally {
+      await proxy.close();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
+
+  th.test("process egress proxy denies CONNECT before opening a socket", async () => {
+    const proxy = await startProcessEgressProxy({
+      policy: { mode: "allowlist", allowedDomains: ["allowed.example"] },
+      token: "connect-token",
+    });
+
+    try {
+      const result = await new Promise<string>((resolve, reject) => {
+        const socket = net.connect(proxy.port, "127.0.0.1", () => {
+          socket.write(
+            [
+              "CONNECT blocked.example:443 HTTP/1.1",
+              "Host: blocked.example:443",
+              `Proxy-Authorization: Basic ${Buffer.from("lc:connect-token").toString("base64")}`,
+              "",
+              "",
+            ].join("\r\n"),
+          );
+        });
+        let data = "";
+        socket.on("data", (chunk) => (data += chunk.toString("utf8")));
+        socket.on("close", () => resolve(data));
+        socket.on("error", reject);
+        setTimeout(() => {
+          socket.destroy();
+          reject(new Error("CONNECT denial timed out"));
+        }, 2_000).unref();
+      });
+
+      if (!result.startsWith("HTTP/1.1 403") || !result.includes("EGRESS_DENIED")) {
+        throw new Error(`CONNECT was not denied: ${result}`);
+      }
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  th.test("shell egress environment routes common proxy variables and clears NO_PROXY", () => {
+    const env = buildEgressProxyEnvironment("http://lc:secret@127.0.0.1:8765", {
+      HTTP_PROXY: "http://old-proxy",
+      NO_PROXY: "localhost,127.0.0.1",
+      no_proxy: "localhost",
+    });
+
+    for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) {
+      if (env[key] !== "http://lc:secret@127.0.0.1:8765") {
+        throw new Error(`${key} was not replaced`);
+      }
+    }
+    if (env.NO_PROXY !== "" || env.no_proxy !== "") throw new Error("NO_PROXY was not cleared");
+  });
+
+  th.test("macOS sandbox allows only the loopback proxy while preserving network denial", () => {
+    const command = buildKernelSandboxCommand("curl https://example.com", "/tmp/ws", {
+      platform: "darwin",
+      homeDir: "/Users/tester",
+      network: { kind: "loopback-proxy", port: 18080 },
+    });
+
+    if (!command.includes("(deny network*)")) throw new Error("general network denial missing");
+    if (!command.includes("remote tcp") || !command.includes("127.0.0.1:18080")) {
+      throw new Error("loopback proxy exception missing");
+    }
+  });
+
+  th.test("Linux sandbox reports blocked egress rather than pretending proxy isolation", async () => {
+    const plan = await planShellEgress({
+      policy: { mode: "allowlist", allowedDomains: ["api.example.com"] },
+      enforce: true,
+      sandboxEnabled: true,
+      platform: "linux",
+    });
+
+    if (plan.mode !== "blocked" || plan.sandboxNetwork?.kind !== "block") {
+      throw new Error(`unexpected Linux egress plan: ${JSON.stringify(plan)}`);
+    }
+    if (!plan.warning?.includes("namespace-local proxy")) {
+      throw new Error("Linux limitation was not reported");
+    }
+  });
+
+  th.test("advisory shell egress starts only when enforcement is requested and policy is restrictive", async () => {
+    const disabled = await planShellEgress({
+      policy: { mode: "unrestricted" },
+      enforce: true,
+    });
+    if (disabled.mode !== "disabled") throw new Error("unrestricted policy should not start a proxy");
+
+    const advisory = await planShellEgress({
+      policy: { mode: "allowlist", allowedDomains: ["api.example.com"] },
+      enforce: true,
+      sandboxEnabled: false,
+      platform: "darwin",
+      startProxy: async () => ({
+        url: "http://127.0.0.1:1",
+        host: "127.0.0.1",
+        port: 1,
+        token: "x",
+        close: async () => undefined,
+      }),
+    });
+
+    if (advisory.mode !== "advisory-proxy" || !advisory.env?.HTTPS_PROXY) {
+      throw new Error("advisory proxy environment was not created");
+    }
+    if (!advisory.warning?.includes("advisory only")) {
+      throw new Error("advisory limitation was not reported");
+    }
+  });
+
+  th.test("code interpreter receives the session proxy environment", async () => {
+    const original = process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT;
+    process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT = "1";
+    try {
+      const output = (await codeInterpreterTool.execute(
+        { language: "bash", code: 'printf "%s" "$HTTPS_PROXY"' },
+        {
+          workspaceDir: os.tmpdir(),
+          sessionId: "code-egress",
+          depth: 0,
+          sensitiveShell: true,
+          egressPolicy: { mode: "allowlist", allowedDomains: ["example.com"] },
+        } as ToolContext,
+      )) as ToolOutput;
+      if (output.isError || !String(output.content).includes("http://lc:")) {
+        throw new Error(`code interpreter did not inherit proxy env: ${output.content}`);
+      }
+      if (output.metadata?.processEgress !== "advisory-proxy") {
+        throw new Error(`unexpected code egress metadata: ${JSON.stringify(output.metadata)}`);
+      }
+    } finally {
+      if (original === undefined) delete process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT;
+      else process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT = original;
+    }
+  });
+
+  th.test("background commands receive proxy environment and close their proxy on exit", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "lc4-bg-egress-"));
+    const outputFile = path.join(dir, "proxy.txt");
+    const manager = new BackgroundProcessManager();
+    const startTool = createBackgroundTools(manager)[0] as ToolDefinition | undefined;
+    if (!startTool) throw new Error("background start tool was not registered");
+    const original = process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT;
+    process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT = "1";
+    try {
+      const result = await startTool.execute(
+        { command: `printf '%s' "$HTTPS_PROXY" > proxy.txt` },
+        {
+          workspaceDir: dir,
+          sessionId: "bg-egress",
+          depth: 0,
+          sensitiveShell: true,
+          egressPolicy: { mode: "allowlist", allowedDomains: ["example.com"] },
+        } as ToolContext,
+      ) as ToolOutput;
+      if (result.isError || result.metadata?.processEgress !== "advisory-proxy") {
+        throw new Error(`background start failed: ${JSON.stringify(result)}`);
+      }
+
+      let proxyUrl = "";
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        try {
+          proxyUrl = await readFile(outputFile, "utf8");
+          if (proxyUrl) break;
+        } catch {}
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      if (!proxyUrl.includes("http://lc:")) {
+        throw new Error(`background proxy environment was not written: ${proxyUrl}`);
+      }
+    } finally {
+      if (original === undefined) delete process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT;
+      else process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT = original;
+      manager.stopAll();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}

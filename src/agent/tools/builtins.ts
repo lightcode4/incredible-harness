@@ -13,6 +13,7 @@ import {
   resolveToolPath,
   type FilesystemAccessMode,
 } from "../filesystem-policy.ts";
+import { planShellEgress, type ShellEgressPlan } from "../process-egress.ts";
 import {
   buildImageReadResult,
   extractOfficeDocument,
@@ -633,45 +634,70 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
 
     const timeout = Math.min(args.timeoutMs ?? 15_000, 60_000);
     const useSandbox = process.env.HARNESS_SANDBOX_COMMANDS === "1";
-    const cmdToRun = useSandbox
-      ? buildKernelSandboxCommand(args.command, ctx.workspaceDir)
-      : args.command;
-    return new Promise((resolve) => {
-      exec(
-        cmdToRun,
-        {
-          cwd: ctx.workspaceDir,
-          timeout,
-          maxBuffer: 1024 * 1024,
-          signal: ctx.signal,
-        },
-        (error, stdout, stderr) => {
-          const rawCombined = [
-            stdout ? `STDOUT:\n${stdout.trimEnd()}` : "",
-            stderr ? `STDERR:\n${stderr.trimEnd()}` : "",
-          ]
-            .filter(Boolean)
-            .join("\n");
-          const MAX_SHELL_CHARS = 32_000;
-          const combined =
-            rawCombined.length > MAX_SHELL_CHARS
-              ? `${rawCombined.slice(0, 12_000)}\n\n... [omitted ${rawCombined.length - MAX_SHELL_CHARS} middle chars of shell output] ...\n\n${rawCombined.slice(-18_000)}`
-              : rawCombined;
-
-          if (error) {
-            resolve({
-              content: `Exit code ${error.code ?? 1}\n${combined || error.message}`,
-              isError: true,
-            });
-          } else {
-            resolve({
-              content: combined || "(no output)",
-              isError: false,
-            });
-          }
-        },
-      );
+    const egressPlan = await planShellEgress({
+      policy: ctx.egressPolicy,
+      enforce: process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT === "1",
+      sandboxEnabled: useSandbox,
     });
+    const cmdToRun = useSandbox
+      ? buildKernelSandboxCommand(args.command, ctx.workspaceDir, {
+          network: egressPlan.sandboxNetwork,
+        })
+      : args.command;
+    try {
+      const result = await new Promise<{
+        content: string;
+        isError: boolean;
+        metadata?: Record<string, unknown>;
+      }>((resolve) => {
+        exec(
+          cmdToRun,
+          {
+            cwd: ctx.workspaceDir,
+            timeout,
+            maxBuffer: 1024 * 1024,
+            signal: ctx.signal,
+            env: egressPlan.env ?? process.env,
+          },
+          (error, stdout, stderr) => {
+            const rawCombined = [
+              stdout ? `STDOUT:\n${stdout.trimEnd()}` : "",
+              stderr ? `STDERR:\n${stderr.trimEnd()}` : "",
+            ]
+              .filter(Boolean)
+              .join("\n");
+            const MAX_SHELL_CHARS = 32_000;
+            const combined =
+              rawCombined.length > MAX_SHELL_CHARS
+                ? `${rawCombined.slice(0, 12_000)}\n\n... [omitted ${rawCombined.length - MAX_SHELL_CHARS} middle chars of shell output] ...\n\n${rawCombined.slice(-18_000)}`
+                : rawCombined;
+
+            if (error) {
+              resolve({
+                content: `Exit code ${error.code ?? 1}\n${combined || error.message}`,
+                isError: true,
+                metadata: {
+                  processEgress: egressPlan.mode,
+                  ...(egressPlan.warning ? { egressWarning: egressPlan.warning } : {}),
+                },
+              });
+            } else {
+              resolve({
+                content: combined || "(no output)",
+                isError: false,
+                metadata: {
+                  processEgress: egressPlan.mode,
+                  ...(egressPlan.warning ? { egressWarning: egressPlan.warning } : {}),
+                },
+              });
+            }
+          },
+        );
+      });
+      return result;
+    } finally {
+      await egressPlan.proxy?.close().catch(() => undefined);
+    }
   },
 };
 
@@ -702,9 +728,16 @@ export const listDirTool: ToolDefinition<{ path?: string; dir?: string; maxDepth
 export function buildKernelSandboxCommand(
   command: string,
   workspaceDir: string,
-  platform: NodeJS.Platform = process.platform,
-  homeDir: string = os.homedir(),
+  options: {
+    platform?: NodeJS.Platform;
+    homeDir?: string;
+    network?: { kind: "block" } | { kind: "loopback-proxy"; port: number };
+    /** Write roots for tools with their own ephemeral scratch directory. */
+    writeRoots?: string[];
+  } = {},
 ): string {
+  const platform = options.platform ?? process.platform;
+  const homeDir = options.homeDir ?? os.homedir();
   if (platform === "darwin") {
     const esc = (p: string) => p.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
     const escapedRoot = esc(workspaceDir);
@@ -714,13 +747,22 @@ export function buildKernelSandboxCommand(
     const sensitiveLiterals = [".netrc", ".git-credentials"]
       .map((f) => `(literal "${esc(path.posix.join(homeDir, f))}")`)
       .join(" ");
+    const networkRules = ["(deny network*)"];
+    if (options.network?.kind === "loopback-proxy") {
+      networkRules.push(
+        `(allow network* (remote tcp "127.0.0.1:${options.network.port}"))`,
+      );
+    }
+    const writePaths = (options.writeRoots ?? [workspaceDir, "/tmp", "/private/tmp"])
+      .map((writeRoot) => `(subpath "${esc(writeRoot)}")`)
+      .join(" ");
     const sandboxProfile = [
       "(version 1)",
       "(allow default)",
-      "(deny network*)",
+      ...networkRules,
       `(deny file-read* ${sensitiveSubpaths} ${sensitiveLiterals})`,
       "(deny file-write*)",
-      `(allow file-write* (subpath "${escapedRoot}") (subpath "/tmp") (subpath "/private/tmp") (literal "/dev/null"))`,
+      `(allow file-write* ${writePaths} (literal "/dev/null"))`,
     ].join("");
     return `/usr/bin/sandbox-exec -p ${JSON.stringify(sandboxProfile)} /bin/sh -c ${JSON.stringify(command)}`;
   }

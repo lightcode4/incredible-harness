@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
+import { evaluateShellCommand } from "./filesystem-policy.ts";
+import { buildKernelSandboxCommand } from "./tools/builtins.ts";
+import { planShellEgress } from "./process-egress.ts";
 import type { ToolDefinition } from "./types.ts";
 
 export interface BackgroundProcessInfo {
@@ -12,6 +15,14 @@ export interface BackgroundProcessInfo {
   startedAt: number;
   endedAt?: number;
   logTail: string;
+  egress?: { mode: string; warning?: string };
+}
+
+export interface BackgroundStartOptions {
+  env?: NodeJS.ProcessEnv;
+  sandboxCommand?: string;
+  cleanup?: () => void | Promise<void>;
+  egress?: BackgroundProcessInfo["egress"];
 }
 
 interface ManagedProcess {
@@ -29,12 +40,13 @@ const MAX_LOG_CHARS = 32_000;
 export class BackgroundProcessManager {
   private readonly processes = new Map<string, ManagedProcess>();
 
-  start(command: string, workspaceDir: string): BackgroundProcessInfo {
+  start(command: string, workspaceDir: string, options: BackgroundStartOptions = {}): BackgroundProcessInfo {
     const id = `bg_${randomUUID().slice(0, 6)}`;
     const cwd = path.resolve(workspaceDir);
-    const proc = spawn(command, {
+    const proc = spawn(options.sandboxCommand ?? command, {
       cwd,
       shell: true,
+      env: options.env ?? process.env,
       stdio: ["ignore", "pipe", "pipe"],
     });
 
@@ -49,6 +61,7 @@ export class BackgroundProcessManager {
         exitCode: null,
         startedAt: Date.now(),
         logTail: "",
+        egress: options.egress,
       },
     };
 
@@ -59,10 +72,16 @@ export class BackgroundProcessManager {
 
     proc.stdout?.on("data", append);
     proc.stderr?.on("data", append);
+    const cleanup = () =>
+      Promise.resolve(options.cleanup?.()).catch(() => undefined);
     proc.on("exit", (code) => {
       entry.info.status = "exited";
       entry.info.exitCode = code;
       entry.info.endedAt = Date.now();
+      void cleanup();
+    });
+    proc.on("error", () => {
+      void cleanup();
     });
 
     this.processes.set(id, entry);
@@ -188,11 +207,48 @@ export function createBackgroundTools(manager: BackgroundProcessManager): ToolDe
       },
       required: ["command"],
     },
-    execute(args, ctx) {
-      const info = manager.start(args.command, ctx.workspaceDir);
+    async execute(args, ctx) {
+      const shellPolicy = evaluateShellCommand(args.command, {
+        sensitiveShell: ctx.sensitiveShell === true,
+      });
+      if (shellPolicy.blocked) {
+        return {
+          content: shellPolicy.reason ?? "Background command access to a sensitive path was blocked.",
+          isError: true,
+          metadata: {
+            code: "FS_SHELL_SENSITIVE_DENIED",
+            sensitiveKind: shellPolicy.label,
+            retryable: false,
+            hint: "Request an explicit per-chat shell-sensitive grant if this access is authorized.",
+          },
+        };
+      }
+
+      const useSandbox = process.env.HARNESS_SANDBOX_COMMANDS === "1";
+      const egressPlan = await planShellEgress({
+        policy: ctx.egressPolicy,
+        enforce: process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT === "1",
+        sandboxEnabled: useSandbox,
+      });
+      const sandboxCommand = useSandbox
+        ? buildKernelSandboxCommand(args.command, ctx.workspaceDir, {
+            network: egressPlan.sandboxNetwork,
+          })
+        : undefined;
+
+      const info = manager.start(args.command, ctx.workspaceDir, {
+        env: egressPlan.env ?? process.env,
+        sandboxCommand,
+        egress: { mode: egressPlan.mode, warning: egressPlan.warning },
+        cleanup: () => egressPlan.proxy?.close(),
+      });
       return {
         content: `Started background job ${info.id}: ${info.command}`,
-        metadata: { process: info },
+        metadata: {
+          process: info,
+          processEgress: egressPlan.mode,
+          ...(egressPlan.warning ? { egressWarning: egressPlan.warning } : {}),
+        },
       };
     },
   };

@@ -41,6 +41,8 @@ export interface CommandApprovalBinding {
   risk?: CommandApprovalRisk;
   /** Filesystem grants that must remain active when the approval is consumed. */
   filesystemGrantIds?: string[];
+  /** Egress grants that must remain active when the approval is consumed. */
+  egressGrantIds?: string[];
   /** Sensitive file/shell capabilities that must remain authorized. */
   sensitiveAccess?: SensitiveGrantKind[];
 }
@@ -65,6 +67,7 @@ export interface CommandApprovalRecord {
   sessionId?: string;
   risk?: CommandApprovalRisk;
   filesystemGrantIds?: string[];
+  egressGrantIds?: string[];
   sensitiveAccess?: SensitiveGrantKind[];
   summary?: string;
   createdBy?: string;
@@ -82,6 +85,8 @@ export interface ConsumeCommandApprovalInput extends CommandApprovalBinding {
   now?: number;
   /** Currently active grants for the same session and requested file mode. */
   activeFilesystemGrantIds?: string[];
+  /** Currently active egress grants matching the approved network destination. */
+  activeEgressGrantIds?: string[];
   /** Currently active sensitive file/shell capabilities. */
   activeSensitiveAccess?: SensitiveGrantKind[];
 }
@@ -102,6 +107,7 @@ export type CommandApprovalAuditEvent =
       workspaceDir?: string;
       sessionId?: string;
       filesystemGrantIds?: string[];
+      egressGrantIds?: string[];
       sensitiveAccess?: SensitiveGrantKind[];
       at: number;
     }
@@ -113,6 +119,7 @@ export type CommandApprovalAuditEvent =
       sessionId?: string;
       uses: number;
       filesystemGrantIds?: string[];
+      egressGrantIds?: string[];
       sensitiveAccess?: SensitiveGrantKind[];
       at: number;
     }
@@ -144,6 +151,8 @@ export type CommandApprovalErrorCode =
   | "COMMAND_APPROVAL_RISK_MISMATCH"
   | "COMMAND_APPROVAL_GRANT_REVOKED"
   | "COMMAND_APPROVAL_GRANT_SCOPE_MISMATCH"
+  | "COMMAND_APPROVAL_EGRESS_GRANT_REVOKED"
+  | "COMMAND_APPROVAL_EGRESS_GRANT_SCOPE_MISMATCH"
   | "COMMAND_APPROVAL_SENSITIVE_SCOPE_MISMATCH"
   | "COMMAND_APPROVAL_STORE_CORRUPT"
   | "COMMAND_APPROVAL_NOT_FOUND";
@@ -312,11 +321,12 @@ export class CommandApprovalStore {
     const workspaceDir = normalizeApprovalPath(input.workspaceDir);
     const sessionId = input.sessionId?.trim() || undefined;
     const filesystemGrantIds = normalizeGrantIds(input.filesystemGrantIds);
+    const egressGrantIds = normalizeGrantIds(input.egressGrantIds);
     const sensitiveAccess = normalizeSensitiveKinds(input.sensitiveAccess);
-    if (filesystemGrantIds?.length && !sessionId) {
+    if ((filesystemGrantIds?.length || egressGrantIds?.length) && !sessionId) {
       throw new CommandApprovalError(
         "COMMAND_APPROVAL_INVALID_REQUEST",
-        "Filesystem-grant bindings require a sessionId.",
+        "Grant bindings require a sessionId.",
       );
     }
     const record: CommandApprovalRecord = {
@@ -328,6 +338,7 @@ export class CommandApprovalStore {
       sessionId,
       risk: input.risk,
       filesystemGrantIds,
+      egressGrantIds,
       sensitiveAccess,
       summary: safeSummary(input.summary),
       createdBy: input.createdBy?.trim() || undefined,
@@ -348,6 +359,7 @@ export class CommandApprovalStore {
       workspaceDir,
       sessionId,
       filesystemGrantIds,
+      egressGrantIds,
       sensitiveAccess,
       at: now,
     });
@@ -473,6 +485,23 @@ export class CommandApprovalStore {
       }
     }
 
+    if (record.egressGrantIds?.length) {
+      if (!input.activeEgressGrantIds) {
+        fail(
+          "COMMAND_APPROVAL_EGRESS_GRANT_SCOPE_MISMATCH",
+          `Approval ${record.id} requires egress grants, but the current network-grant context was not supplied.`,
+        );
+      }
+      const activeEgressIds = new Set(input.activeEgressGrantIds);
+      const missingEgressIds = record.egressGrantIds.filter((id) => !activeEgressIds.has(id));
+      if (missingEgressIds.length) {
+        fail(
+          "COMMAND_APPROVAL_EGRESS_GRANT_REVOKED",
+          `Approval ${record.id} requires active egress grants that are missing, expired, revoked, session-scoped, or do not match this destination: ${missingEgressIds.join(", ")}.`,
+        );
+      }
+    }
+
     if (record.sensitiveAccess?.length) {
       if (!input.activeSensitiveAccess) {
         fail(
@@ -511,6 +540,7 @@ export class CommandApprovalStore {
       sessionId: record.sessionId,
       uses: record.uses,
       filesystemGrantIds: record.filesystemGrantIds,
+      egressGrantIds: record.egressGrantIds,
       sensitiveAccess: record.sensitiveAccess,
       at: now,
     });

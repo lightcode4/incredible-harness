@@ -53,6 +53,41 @@ export {
   type IssueCommandApprovalInput,
 } from "./command-approvals.ts";
 export {
+  EgressPolicyError,
+  assertEgressAllowed,
+  evaluateEgress,
+  egressPolicyOutput,
+  fetchWithEgress,
+  EgressGrantStore,
+  getEgressGrantStore,
+  clearEgressGrantStoreCache,
+  defaultEgressGrantPath,
+  type EgressDecision,
+  type EgressErrorCode,
+  type EgressGrant,
+  type EgressMode,
+  type EgressPolicy,
+  type IssueEgressGrantInput,
+} from "./egress-policy.ts";
+export {
+  buildEgressProxyEnvironment,
+  isRestrictiveEgressPolicy,
+  planShellEgress,
+  startProcessEgressProxy,
+  type ProcessEgressMode,
+  type ProcessEgressProxy,
+  type ShellEgressPlan,
+} from "./process-egress.ts";
+export {
+  auditPythonAgentRoot,
+  auditPythonAgentSources,
+  type PythonAgentAuditReport,
+  type PythonAgentFinding,
+  type PythonAgentModuleSummary,
+  type PythonAuditSeverity,
+  type PythonSourceFile,
+} from "./python-agent-audit.ts";
+export {
   SessionStore,
   type SessionEntry,
   type SessionSummary,

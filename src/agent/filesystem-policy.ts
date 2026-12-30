@@ -5,6 +5,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -352,18 +353,54 @@ function clampInteger(value: number | undefined, min: number, max: number, fallb
  * Session-scoped filesystem grants. A grant may cover one or more connected
  * roots, a read/write mode, sensitive file/shell access, and an expiry.
  */
+export function defaultChatFilesystemGrantPath(workspaceDir: string): string {
+  return path.join(
+    path.resolve(workspaceDir),
+    ".harness",
+    "chat-filesystem-grants.json",
+  );
+}
+
+const SHARED_STORE_CACHE = new Map<string, ChatFilesystemPolicyStore>();
+
+/**
+ * Processes share one store per resolved grant file. This keeps HTTP mutations
+ * visible to long-lived harness instances and avoids whole-file write races
+ * between requests for the same workspace.
+ */
+export function getChatFilesystemPolicyStore(
+  workspaceDir: string,
+  filePath?: string,
+): ChatFilesystemPolicyStore {
+  const resolvedPath = filePath
+    ? path.resolve(filePath)
+    : defaultChatFilesystemGrantPath(workspaceDir);
+  const existing = SHARED_STORE_CACHE.get(resolvedPath);
+  if (existing) return existing;
+  const store = new ChatFilesystemPolicyStore(workspaceDir, resolvedPath);
+  SHARED_STORE_CACHE.set(resolvedPath, store);
+  return store;
+}
+
+export function clearChatFilesystemPolicyStoreCache(): void {
+  SHARED_STORE_CACHE.clear();
+}
+
 export class ChatFilesystemPolicyStore {
   private readonly filePath: string;
   private grants = new Map<string, FilesystemGrant>();
+  private fileSignature = "";
 
   constructor(workspaceDir: string, filePath?: string) {
-    this.filePath =
-      filePath ??
-      path.join(path.resolve(workspaceDir), ".harness", "chat-filesystem-grants.json");
+    this.filePath = filePath
+      ? path.resolve(filePath)
+      : defaultChatFilesystemGrantPath(workspaceDir);
     this.load();
+    this.refreshSignature();
   }
 
   issue(input: IssueFilesystemGrantInput): FilesystemGrant {
+    this.reloadIfChanged();
     const sessionId = input.sessionId?.trim();
     if (!sessionId) throw new Error("sessionId is required");
     const roots = (input.roots ?? [])
@@ -395,6 +432,7 @@ export class ChatFilesystemPolicyStore {
   }
 
   revoke(id: string, now = Date.now()): FilesystemGrant {
+    this.reloadIfChanged();
     const grant = this.grants.get(id);
     if (!grant) {
       throw new FilesystemPolicyError(
@@ -409,6 +447,7 @@ export class ChatFilesystemPolicyStore {
   }
 
   list(sessionId?: string, now = Date.now()): FilesystemGrant[] {
+    this.reloadIfChanged();
     this.prune(now);
     return [...this.grants.values()]
       .filter((grant) => !sessionId || grant.sessionId === sessionId)
@@ -441,6 +480,7 @@ export class ChatFilesystemPolicyStore {
   }
 
   isGrantActive(grantId: string, sessionId: string, now = Date.now()): boolean {
+    this.reloadIfChanged();
     const grant = this.grants.get(grantId);
     return Boolean(
       grant &&
@@ -469,6 +509,7 @@ export class ChatFilesystemPolicyStore {
   }
 
   private active(sessionId: string, now: number): FilesystemGrant[] {
+    this.reloadIfChanged();
     return [...this.grants.values()].filter(
       (grant) =>
         grant.sessionId === sessionId &&
@@ -492,12 +533,41 @@ export class ChatFilesystemPolicyStore {
     if (changed) this.persist();
   }
 
+  private refreshSignature(): void {
+    try {
+      const stats = statSync(this.filePath);
+      this.fileSignature = `${stats.mtimeMs}:${stats.size}`;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.fileSignature = "";
+        return;
+      }
+      throw error;
+    }
+  }
+
+  private reloadIfChanged(): void {
+    let signature = "";
+    try {
+      const stats = statSync(this.filePath);
+      signature = `${stats.mtimeMs}:${stats.size}`;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    if (signature === this.fileSignature) return;
+    this.load();
+    this.fileSignature = signature;
+  }
+
   private load(): void {
     let raw: string;
     try {
       raw = readFileSync(this.filePath, "utf8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.grants = new Map();
+        return;
+      }
       throw new FilesystemPolicyError(
         "FS_GRANT_STORE_CORRUPT",
         `Cannot read filesystem grant store ${this.filePath}.`,
@@ -520,6 +590,7 @@ export class ChatFilesystemPolicyStore {
       );
     }
 
+    const loaded = new Map<string, FilesystemGrant>();
     for (const item of parsed) {
       const grant = item as Partial<FilesystemGrant>;
       if (
@@ -534,8 +605,9 @@ export class ChatFilesystemPolicyStore {
           `Filesystem grant store ${this.filePath} contains an invalid grant.`,
         );
       }
-      this.grants.set(grant.id, grant as FilesystemGrant);
+      loaded.set(grant.id, grant as FilesystemGrant);
     }
+    this.grants = loaded;
   }
 
   private persist(): void {
@@ -550,6 +622,7 @@ export class ChatFilesystemPolicyStore {
       chmodSync(tmp, 0o600);
       renameSync(tmp, this.filePath);
       chmodSync(this.filePath, 0o600);
+      this.refreshSignature();
     } catch (error) {
       try {
         unlinkSync(tmp);
