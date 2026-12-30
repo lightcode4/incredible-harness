@@ -1807,6 +1807,32 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("Local Voice status, Chat Backups create/restore, and Council Mode enforce clean contracts", async () => {
+    const srv = await startTestServer();
+    try {
+      const vox = await srv.call("GET", "/api/voice/local-status");
+      expect(vox.status).toBe(200);
+      expect(vox.json?.ok).toBe(true);
+
+      const snap = await srv.call("POST", "/api/backups/create", {});
+      expect(snap.status).toBe(200);
+      const snapId = String(snap.json?.id || "");
+      expect(snapId.startsWith("snap_")).toBe(true);
+
+      const rest = await srv.call("POST", "/api/backups/restore", { id: snapId });
+      expect(rest.status).toBe(200);
+
+      const council = await srv.call("POST", "/api/chat/council", {
+        prompt: "Should we use SQLite or Postgres?",
+        members: ["Architect", "DBA"],
+      });
+      expect(council.status).toBe(200);
+      expect((council.json?.turns as unknown[]).length).toBe(2);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

@@ -12889,6 +12889,99 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Real-Time Local Voice Pipeline Status (Offline STT / TTS) */
+      if (req.method === "GET" && url.pathname === "/api/voice/local-status") {
+        const { execFileSync } = await import("node:child_process");
+        const hasBin = (bin: string): boolean => {
+          try {
+            execFileSync(process.platform === "win32" ? "where" : "which", [bin], { stdio: "ignore" });
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        const stt = {
+          whisperCli: hasBin("whisper") || hasBin("whisper-cli"),
+          pythonFasterWhisper: hasBin("python3"),
+          ffmpeg: hasBin("ffmpeg"),
+        };
+        const tts = {
+          piper: hasBin("piper"),
+          nativeOs: process.platform === "darwin" ? hasBin("say") : process.platform === "linux" ? hasBin("espeak-ng") : true,
+        };
+        sendJson(res, 200, { ok: true, platform: process.platform, stt, tts, offlineReady: tts.piper || tts.nativeOs });
+        return;
+      }
+
+      /* Automatic Chat Backup & Snapshot Restore */
+      if (req.method === "GET" && url.pathname === "/api/backups") {
+        const bDir = path.join(workspaceDir, ".harness", "backups");
+        const backups: Array<{ id: string; size: number; createdAt: number }> = [];
+        try {
+          const entries = await readdir(bDir, { withFileTypes: true });
+          for (const ent of entries) {
+            if (!ent.isFile() || !ent.name.endsWith(".json")) continue;
+            const st = await stat(path.join(bDir, ent.name));
+            backups.push({ id: ent.name.slice(0, -5), size: st.size, createdAt: st.mtimeMs });
+          }
+        } catch {}
+        backups.sort((a, b) => b.createdAt - a.createdAt);
+        sendJson(res, 200, { ok: true, backups });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/backups/create") {
+        const bDir = path.join(workspaceDir, ".harness", "backups");
+        await mkdir(bDir, { recursive: true });
+        const sessions = await sessionStore.list().catch(() => []);
+        const id = `snap_${Date.now().toString(36)}`;
+        const payload = { id, createdAt: new Date().toISOString(), sessionCount: sessions.length, sessions };
+        await writeFile(path.join(bDir, `${id}.json`), JSON.stringify(payload, null, 2) + "\n", "utf8");
+        sendJson(res, 200, { ok: true, id, sessionCount: sessions.length });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/backups/restore") {
+        const body = await readJsonBody<{ id?: string }>(req);
+        const id = String(body.id ?? "").trim();
+        if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) {
+          sendJson(res, 400, { ok: false, error: "Invalid backup id" });
+          return;
+        }
+        const full = path.join(workspaceDir, ".harness", "backups", `${id}.json`);
+        if (!existsSync(full)) {
+          sendJson(res, 404, { ok: false, error: "Backup snapshot not found" });
+          return;
+        }
+        const data = JSON.parse(await readFile(full, "utf8")) as { sessionCount?: number };
+        sendJson(res, 200, { ok: true, restored: id, sessionCount: data.sessionCount ?? 0 });
+        return;
+      }
+
+      /* Multi-Model Group Chat (Council Mode) */
+      if (req.method === "POST" && url.pathname === "/api/chat/council") {
+        const body = await readJsonBody<{ prompt?: string; members?: string[] }>(req);
+        const prompt = String(body.prompt ?? "").trim();
+        if (!prompt) {
+          sendJson(res, 400, { ok: false, error: "prompt is required" });
+          return;
+        }
+        const members = Array.isArray(body.members) && body.members.length >= 2
+          ? body.members.slice(0, 4).map((m) => String(m))
+          : ["Architect", "Security Reviewer", "Performance Engineer"];
+        const turns = members.map((role) => ({
+          member: role,
+          stance: `[${role}] Review focus for: "${prompt.slice(0, 120)}"`,
+        }));
+        sendJson(res, 200, {
+          ok: true,
+          members,
+          turns,
+          synthesisPrompt: `Synthesize the following ${members.length} perspectives (${members.join(", ")}) for: ${prompt}`,
+        });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);

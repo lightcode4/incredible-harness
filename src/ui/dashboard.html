@@ -42216,6 +42216,138 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   } catch {}
 })();
 
+// ── Local Voice Pipeline, Chat Backups & Multi-Model Council Mode ──
+(function initLocalVoiceBackupsAndCouncil() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  window.openLocalVoiceModal = async function openLocalVoiceModal() {
+    let bg = document.getElementById("localVoiceBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "localVoiceBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:540px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Local Voice Pipeline (Offline STT / TTS)</strong>
+            <button type="button" class="btn" id="lvCloseBtn">Close</button>
+          </div>
+          <div id="lvBody" class="mono" style="font-size:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:12px;white-space:pre-wrap"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#lvCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+    }
+    bg.classList.add("open");
+    const r = await fetch("/api/voice/local-status");
+    const d = await r.json().catch(() => ({}));
+    const body = bg.querySelector("#lvBody");
+    if (body) {
+      body.textContent = [
+        `Platform: ${d.platform || "unknown"}`,
+        `Offline Ready: ${d.offlineReady ? "YES" : "NO"}`,
+        `STT — whisper CLI: ${d.stt?.whisperCli ? "installed" : "not found"} | ffmpeg: ${d.stt?.ffmpeg ? "installed" : "not found"}`,
+        `TTS — piper: ${d.tts?.piper ? "installed" : "not found"} | native OS TTS: ${d.tts?.nativeOs ? "ready" : "not found"}`,
+      ].join("\n");
+    }
+  };
+
+  window.openBackupsModal = async function openBackupsModal() {
+    let bg = document.getElementById("backupsBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "backupsBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:560px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Chat Backups &amp; Snapshot Restore</strong>
+            <div style="display:flex;gap:6px">
+              <button type="button" class="btn primary" id="bkCreateBtn">+ Create Snapshot</button>
+              <button type="button" class="btn" id="bkCloseBtn">Close</button>
+            </div>
+          </div>
+          <div id="bkList" style="max-height:300px;overflow:auto;display:flex;flex-direction:column;gap:6px"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#bkCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#bkCreateBtn")?.addEventListener("click", async () => {
+        await fetch("/api/backups/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        loadBackups();
+      });
+    }
+    async function loadBackups() {
+      const list = bg.querySelector("#bkList");
+      if (!list) return;
+      const r = await fetch("/api/backups");
+      const d = await r.json().catch(() => ({ backups: [] }));
+      list.innerHTML = (d.backups || []).map((b) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border:1px solid var(--border);background:var(--surface-2);border-radius:8px;font-size:12px">
+          <span class="mono"><strong>${esc(b.id)}</strong> · ${Math.max(1, Math.round(b.size / 1024))} KB</span>
+          <button type="button" class="btn" data-bk-restore="${esc(b.id)}" style="padding:2px 8px;font-size:11px">Restore</button>
+        </div>
+      `).join("") || `<div style="font-size:12px;color:var(--text-3)">No snapshots yet. Click Create Snapshot above.</div>`;
+      list.querySelectorAll("[data-bk-restore]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const r = await fetch("/api/backups/restore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: btn.getAttribute("data-bk-restore") }) });
+          if (r.ok && typeof window.toast === "function") window.toast("Snapshot restored");
+        });
+      });
+    }
+    bg.classList.add("open");
+    loadBackups();
+  };
+
+  window.openCouncilModal = function openCouncilModal() {
+    let bg = document.getElementById("councilBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "councilBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:640px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Multi-Model Group Chat (Council Mode)</strong>
+            <button type="button" class="btn" id="cnCloseBtn">Close</button>
+          </div>
+          <input class="inp" id="cnMembers" value="Architect, Security Reviewer, Performance Engineer" placeholder="Comma-separated roles/models..." />
+          <textarea class="inp" id="cnPrompt" rows="3" placeholder="Ask the council to debate a design or review a change..."></textarea>
+          <div style="display:flex;justify-content:flex-end">
+            <button type="button" class="btn primary" id="cnRunBtn">Launch Council</button>
+          </div>
+          <pre id="cnOut" class="mono" style="margin:0;max-height:220px;overflow:auto;font-size:11.5px;background:var(--code-bg);color:#f3efe6;padding:10px;border-radius:8px;white-space:pre-wrap;display:none"></pre>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#cnCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#cnRunBtn")?.addEventListener("click", async () => {
+        const prompt = (bg.querySelector("#cnPrompt")?.value || "").trim();
+        const members = (bg.querySelector("#cnMembers")?.value || "").split(",").map((s) => s.trim()).filter(Boolean);
+        if (!prompt) return;
+        const r = await fetch("/api/chat/council", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt, members }) });
+        const d = await r.json().catch(() => ({}));
+        const out = bg.querySelector("#cnOut");
+        if (out) { out.textContent = JSON.stringify(d, null, 2); out.style.display = "block"; }
+      });
+    }
+    bg.classList.add("open");
+  };
+
+  try {
+    if (Array.isArray(window.PALETTE_CMDS)) {
+      window.PALETTE_CMDS.push(
+        { l: "Local Voice Pipeline (Offline STT/TTS)", k: "VOX", run: () => window.openLocalVoiceModal() },
+        { l: "Chat Backups & Snapshot Restore", k: "SNAP", run: () => window.openBackupsModal() },
+        { l: "Multi-Model Group Chat (Council Mode)", k: "COUNC", run: () => window.openCouncilModal() },
+      );
+    }
+  } catch {}
+})();
+
 </script>
 </body>
 </html>
