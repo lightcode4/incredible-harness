@@ -1637,6 +1637,12 @@ async function wirelessStatusCmd(_positional: string[], flags: CliFlags): Promis
 }
 
 async function main(): Promise<void> {
+  if (process.argv[2] === "__egress-exec") {
+    const { runNamespaceEgressExec } = await import("./agent/process-egress.ts");
+    process.exitCode = await runNamespaceEgressExec(process.argv.slice(3));
+    return;
+  }
+
   await wireFfmpegIntoProcessEnv().catch(() => {});
   const { command, positional, flags } = parseArgs(process.argv.slice(2));
 

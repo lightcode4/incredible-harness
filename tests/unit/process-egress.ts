@@ -5,13 +5,16 @@ import os from "node:os";
 import path from "node:path";
 import {
   buildEgressProxyEnvironment,
+  detectPackageManager,
+  encodeEgressPolicy,
   planShellEgress,
+  runNamespaceEgressExec,
   startProcessEgressProxy,
 } from "../../src/agent/process-egress.ts";
 import { buildKernelSandboxCommand } from "../../src/agent/tools/builtins.ts";
 import { codeInterpreterTool } from "../../src/agent/tools/code-interpreter.ts";
 import { BackgroundProcessManager, createBackgroundTools } from "../../src/agent/bg-process.ts";
-import type { ToolContext, ToolDefinition, ToolOutput } from "../../src/agent/types.ts";
+import type { EgressPolicy, ToolContext, ToolDefinition, ToolOutput } from "../../src/agent/types.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 function listen(server: http.Server): Promise<number> {
@@ -131,6 +134,31 @@ export function register(th: TestHarness): void {
     if (env.NO_PROXY !== "" || env.no_proxy !== "") throw new Error("NO_PROXY was not cleared");
   });
 
+  th.test("package-manager commands receive tool-specific proxy aliases", () => {
+    const npm = buildEgressProxyEnvironment("http://lc:npm@127.0.0.1:1", process.env, "sudo npm install");
+    if (npm.npm_config_https_proxy !== "http://lc:npm@127.0.0.1:1" || npm.npm_config_noproxy !== "") {
+      throw new Error("npm proxy aliases were not set");
+    }
+
+    const pip = buildEgressProxyEnvironment("http://lc:pip@127.0.0.1:2", process.env, "pip3 install requests");
+    if (pip.PIP_PROXY !== "http://lc:pip@127.0.0.1:2" || pip.PIP_NO_PROXY !== "") {
+      throw new Error("pip proxy aliases were not set");
+    }
+
+    const cargo = buildEgressProxyEnvironment("http://lc:cargo@127.0.0.1:3", process.env, "cargo build");
+    if (cargo.CARGO_HTTP_PROXY !== "http://lc:cargo@127.0.0.1:3" || cargo.CARGO_HTTP_NO_PROXY !== "") {
+      throw new Error("cargo proxy aliases were not set");
+    }
+
+    if (detectPackageManager("go build") !== undefined) {
+      throw new Error("Go uses standard proxy variables and should not be classified as npm/pip/cargo");
+    }
+    const generic = buildEgressProxyEnvironment("http://lc:generic@127.0.0.1:4", {}, "curl example.com");
+    if (generic.npm_config_proxy !== undefined || generic.PIP_PROXY !== undefined) {
+      throw new Error("package-manager aliases were applied to an unrelated command");
+    }
+  });
+
   th.test("macOS sandbox allows only the loopback proxy while preserving network denial", () => {
     const command = buildKernelSandboxCommand("curl https://example.com", "/tmp/ws", {
       platform: "darwin",
@@ -157,6 +185,77 @@ export function register(th: TestHarness): void {
     }
     if (!plan.warning?.includes("namespace-local proxy")) {
       throw new Error("Linux limitation was not reported");
+    }
+  });
+
+  th.test("opt-in Linux namespace egress creates an in-sandbox proxy launcher", async () => {
+    const policy: EgressPolicy = { mode: "allowlist", allowedDomains: ["api.example.com"] };
+    const plan = await planShellEgress({
+      policy,
+      enforce: true,
+      sandboxEnabled: true,
+      platform: "linux",
+      linuxNamespaceProxy: true,
+    });
+
+    if (plan.mode !== "namespace-proxy" || plan.sandboxNetwork?.kind !== "namespace-proxy") {
+      throw new Error(`unexpected namespace plan: ${JSON.stringify(plan)}`);
+    }
+    if (!plan.env?.LC4_EGRESS_PORT || !plan.env.LC4_EGRESS_TOKEN || !plan.env.LC4_EGRESS_POLICY_B64) {
+      throw new Error("namespace launcher environment was incomplete");
+    }
+
+    const command = buildKernelSandboxCommand("curl https://api.example.com", "/tmp/ws", {
+      platform: "linux",
+      homeDir: "/home/tester",
+      bwrapPath: "/usr/bin/bwrap",
+      fileExists: () => true,
+      runtime: { execPath: "/usr/local/bin/node", entry: "/app/src/cli.ts" },
+      network: plan.sandboxNetwork,
+    });
+
+    for (const expected of [
+      "/usr/bin/bwrap",
+      "--unshare-net",
+      "--ro-bind",
+      "--bind",
+      "/tmp/ws",
+      "__egress-exec",
+      "LC4_EGRESS_POLICY_B64",
+      encodeEgressPolicy(policy),
+      "/bin/sh",
+      "curl https://api.example.com",
+    ]) {
+      if (!command.includes(expected)) throw new Error(`Linux launcher missing ${expected}: ${command}`);
+    }
+  });
+
+  th.test("Linux namespace exec launches a proxy and exports proxy variables to its target", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "lc4-ns-proxy-"));
+    const outputFile = path.join(dir, "proxy.txt");
+    const policy: EgressPolicy = { mode: "allowlist", allowedDomains: ["api.example.com"] };
+    const port = 18080 + Math.floor(Math.random() * 1000);
+    const token = "namespace-test-token";
+    try {
+      const code = await runNamespaceEgressExec(
+        ["--", "/bin/sh", "-c", `printf '%s' "$HTTPS_PROXY" > proxy.txt`],
+        {
+          cwd: dir,
+          env: {
+            ...process.env,
+            LC4_EGRESS_PORT: String(port),
+            LC4_EGRESS_TOKEN: token,
+            LC4_EGRESS_POLICY_B64: encodeEgressPolicy(policy),
+          },
+        },
+      );
+      if (code !== 0) throw new Error(`target exited with ${code}`);
+      const proxyUrl = await readFile(outputFile, "utf8");
+      if (!proxyUrl.includes(`http://lc:${token}@127.0.0.1:${port}`)) {
+        throw new Error(`target did not receive namespace proxy URL: ${proxyUrl}`);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 

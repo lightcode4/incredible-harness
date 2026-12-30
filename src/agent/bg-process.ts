@@ -229,6 +229,7 @@ export function createBackgroundTools(manager: BackgroundProcessManager): ToolDe
         policy: ctx.egressPolicy,
         enforce: process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT === "1",
         sandboxEnabled: useSandbox,
+        command: args.command,
       });
       const sandboxCommand = useSandbox
         ? buildKernelSandboxCommand(args.command, ctx.workspaceDir, {

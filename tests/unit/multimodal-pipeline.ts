@@ -260,6 +260,8 @@ export function register(th: TestHarness): void {
 
     // MCP image forwarding saves image, emits media_output, and sets metadata.attachment
     const tmp = await mkdtemp(path.join(os.tmpdir(), "lc4-mcp-img-"));
+    const origHome = process.env.HOME;
+    process.env.HOME = tmp;
     try {
       const fakeClient = {
         request: async <T>(method: string): Promise<T> => {
@@ -377,6 +379,8 @@ export function register(th: TestHarness): void {
         else delete process.env.OPENAI_API_KEY;
       }
     } finally {
+      if (origHome === undefined) delete process.env.HOME;
+      else process.env.HOME = origHome;
       await rm(tmp, { recursive: true, force: true });
     }
   });

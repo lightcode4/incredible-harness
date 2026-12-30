@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>LightCode⁴ · v2026.12.28 Prism · Local-first AI Coding &amp; Security Harness</title>
+<title>LightCode⁴ · v2026.12.22 Prism · Local-first AI Coding &amp; Security Harness</title>
 <meta name="description" content="LightCode⁴ is a local-first AI harness: eleven surfaces in one quiet window — sessions, library, models, missions, evals, git, security, team." />
 <meta name="theme-color" content="#14110c" />
 <link rel="icon" type="image/png" href="lightcode4-logo.png" />
@@ -593,7 +593,7 @@
 
 <section class="hero" id="top">
   <div class="inner">
-    <span class="eyebrow"><span class="dot"></span>v2026.12.28 · Prism 532nm<span class="plat"> · macOS · Windows · Linux</span></span>
+    <span class="eyebrow"><span class="dot"></span>v2026.12.22 · Prism 532nm<span class="plat"> · macOS · Windows · Linux</span></span>
     <h1>Every part of the work<br /><em>in one quiet window.</em></h1>
     <p class="lede">
       Eleven surfaces (chat, library, models, missions, evals, git, security, team) sharing one
@@ -652,7 +652,7 @@
   <div class="inner">
     <div class="chapter-head reveal">
       <div class="head-l"><span class="kicker">01 — Sessions</span><h3>The transcript is the product.</h3></div>
-      <div class="head-r"><p>Strictly isolated Chat and Code realms with separate tab strips, global personal Chat history across repositories, explicit 1-click <strong>Continue in Code &rarr;</strong> handoffs, and Push-to-Talk Voice Mode (<code>⌥Space</code>) with auto-read replies. Step trails record what the agent actually did, so a long run reads back like a lab notebook.</p><ul class="facts"><li><b>Realms</b>Global Chats vs. repo-scoped Code, 1-click handoff</li><li><b>Voice</b>Hold ⌥Space Push-to-Talk, live meter, auto-read</li><li><b>Composer</b>Attachments, @-context, live local tok/s chip</li></ul></div>
+      <div class="head-r"><p>Tabbed threads that each keep their own scroll, their own model, their own queue and their own approvals. Step trails record what the agent actually did, so a long run reads back like a lab notebook instead of a wall of text.</p><ul class="facts"><li><b>Threads</b>Tabs, forks, rewind from any message</li><li><b>Agents</b>Step traces, tool calls, inline approvals</li><li><b>Composer</b>Attachments, @-context, slash commands</li></ul></div>
     </div>
     <div class="shot reveal" data-zoom data-caption="A session with the drawer open on its journal tabs">
       <img decoding="async" loading="lazy" src="assets/jpg/drawer.jpg" width="2200" height="1375" alt="A session with the drawer open on its journal tabs" />
@@ -676,7 +676,7 @@
   <div class="inner">
     <div class="chapter-head reveal">
       <div class="head-l"><span class="kicker">03 — Models</span><h3>Yours, theirs, and whatever you point it at.</h3></div>
-      <div class="head-r"><p>Pre-bundled official <strong>Strata v0.1.90</strong> MoE engine (with Apple Silicon Metal engines), <code>llama.cpp</code>, MLX, Ollama, and LM Studio sit beside every frontier cloud API. A 5-view Live Engine Monitor streams real GPU load, VRAM, NVMe MB/s, expert cache, and live download logs before and during every run.</p><ul class="facts"><li><b>Strata MoE</b>Pre-bundled 1-click launch, dry-run plan, live logs</li><li><b>Telemetry</b>GPU load, VRAM, expert cache, tok/s &amp; KV reuse</li><li><b>Cloud</b>Keys, fallbacks, Will-It-Fit badges, per-role routing</li></ul></div>
+      <div class="head-r"><p>Local runtimes — llama.cpp, MLX, Ollama, LM Studio — sit beside any OpenAI-compatible endpoint. Health, context, and disk are shown before a run, not after it fails.</p><ul class="facts"><li><b>Local</b>GGUF inventory, disk, and serve status</li><li><b>Cloud</b>Keys, fallbacks, provider health</li><li><b>Routing</b>Per-role model choice across the harness</li></ul></div>
     </div>
     <div class="shot reveal" data-zoom data-caption="Models — local inventory and providers side by side">
       <img decoding="async" loading="lazy" src="assets/jpg/models.jpg" width="2200" height="1375" alt="Models view" />
@@ -724,7 +724,7 @@
   <div class="inner">
     <div class="chapter-head reveal">
       <div class="head-l"><span class="kicker">07 — Git &amp; Shell</span><h3>A diff built to be read, not escaped from.</h3></div>
-      <div class="head-r"><p>Review every modified file right above the composer in the sticky <strong>Review All Edited Files</strong> dock, accept or revert individual hunks inline, or isolate any Code tab in its own Git worktree with 1-click diff review and conflict-safe merge back to main.</p><ul class="facts"><li><b>Diffs</b>Sticky multi-file dock, per-hunk Keep / Revert</li><li><b>Worktrees</b>Per-tab isolation, Review Diff, Merge to Main</li><li><b>Terminal</b>Split-pane staging &amp; real xterm.js PTY</li></ul></div>
+      <div class="head-r"><p>Unified or side-by-side, hunk by hunk, with added and removed lines that stay legible on a dark surface. Branches, worktrees, PRs, and a real PTY live in the same view.</p><ul class="facts"><li><b>Review</b>Per-hunk allow, severity-ranked findings</li><li><b>Worktrees</b>One branch per parallel agent</li><li><b>Terminal</b>xterm.js against your shell</li></ul></div>
     </div>
     <div class="shot reveal" data-zoom data-caption="Git &amp; Shell — changes, branches, parallel worktrees, terminal">
       <img decoding="async" loading="lazy" src="assets/jpg/git.jpg" width="2200" height="1527" alt="Git and Shell view" />
@@ -1250,15 +1250,7 @@
     ];
 
     function detectOS() { var ua = navigator.userAgent.toLowerCase(); if (ua.indexOf("mac") > -1) return "darwin"; if (ua.indexOf("win") > -1) return "win32"; if (ua.indexOf("linux") > -1 && ua.indexOf("android") === -1) return "linux"; return "unknown"; }
-    function detectArch() {
-      var ua = navigator.userAgent.toLowerCase();
-      if (/arm64|aarch64/.test(ua)) return "arm64";
-      var uad = navigator.userAgentData;
-      if (uad && typeof uad.architecture === "string" && /arm/i.test(uad.architecture)) return "arm64";
-      // Modern macOS browsers freeze UA to "Intel Mac OS X"; prefer arm64 on macOS (pick() falls back to x64/universal if absent).
-      if (ua.indexOf("mac") > -1) return "arm64";
-      return "x64";
-    }
+    function detectArch() { return /arm64|aarch64/.test(navigator.userAgent.toLowerCase()) ? "arm64" : "x64"; }
     function fmtMB(b) { return b ? Math.round(b / 1048576) + " MB" : ""; }
     function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
     function meta(name) { var p = pick.platformOf(name); if (p === "unknown") return null; var c = pick.copyFor(name); if (!c) return null; return { osKey: OSKEY[p], label: c.label, ext: c.ext, arch: pick.archOf(name) }; }

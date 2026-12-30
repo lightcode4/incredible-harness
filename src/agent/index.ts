@@ -569,7 +569,10 @@ export {
   McpHttpClient,
   createMcpClient,
   loadMcpTools,
+  normalizeMcpEgressConfig,
+  normalizeMcpServerConfig,
   type McpClient,
+  type McpEgressConfig,
   type McpServerConfig,
 } from "./mcp.ts";
 export {

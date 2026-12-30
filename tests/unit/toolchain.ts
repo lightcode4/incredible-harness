@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, type TestHarness } from "../../src/testing/harness.ts";
 import {
@@ -51,12 +52,21 @@ export function register(th: TestHarness): void {
           expect(Array.isArray(step.argv)).toBe(true);
           for (const arg of step.argv) expect(typeof arg === "string").toBe(true);
           if (step.channel === "github") expect(step.argv.length).toBe(3);
-          // No shell metacharacter smuggling: nothing is run through a shell.
+          // argv is executed directly. A standalone "|" may be a legitimate
+          // regex alternation (for example macOS_arm64|macOS_amd64); reject
+          // only separators and shell expansion syntax that would become
+          // dangerous if a future runner accidentally enabled a shell.
           const joined = `${step.cmd} ${step.argv.join(" ")}`;
-          expect(/[;&|`$]/.test(joined)).toBe(false);
+          expect(/[;&`]|\$\(|\$\{/.test(joined)).toBe(false);
         }
       }
     }
+  });
+
+  th.test("Toolchain — install steps never opt into shell execution", async () => {
+    const source = readFileSync(new URL("../../src/agent/toolchain.ts", import.meta.url), "utf8");
+    expect(source).toContain("spawn(step.cmd, step.argv");
+    expect(source).not.toContain("shell: true");
   });
 
   th.test("Toolchain — all three platforms have a resolution path for the core recon stack", async () => {

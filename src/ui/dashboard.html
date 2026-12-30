@@ -12109,12 +12109,45 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <button class="btn" onclick="fillMcp('slack','npx','-y @modelcontextprotocol/server-slack')">+ Slack MCP</button>
           </div>
           <div class="card" style="margin-bottom:12px">
-            <div style="display:grid;grid-template-columns:1fr 1fr 2fr auto;gap:8px">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px">
               <input class="inp mono" id="mcpName" placeholder="server name" />
-              <input class="inp mono" id="mcpCmd" placeholder="command (e.g. npx)" />
+              <input class="inp mono" id="mcpCmd" placeholder="stdio command (e.g. npx)" />
               <input class="inp mono" id="mcpArgs" placeholder="args..." />
+              <input class="inp mono" id="mcpUrl" placeholder="remote URL (optional)" />
               <button class="btn primary" id="addMcpBtn">Connect</button>
             </div>
+            <details style="margin-top:10px">
+              <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--text-2)">MCP egress policy (optional)</summary>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-top:9px">
+                <label style="font-size:11px;color:var(--text-3);display:flex;flex-direction:column;gap:4px">
+                  Mode
+                  <select class="inp" id="mcpEgressMode">
+                    <option value="">Default / inherited</option>
+                    <option value="proxy">Proxy or local policy</option>
+                    <option value="none">Disable MCP egress controls</option>
+                  </select>
+                </label>
+                <label style="font-size:11px;color:var(--text-3);display:flex;flex-direction:column;gap:4px">
+                  Proxy URL
+                  <input class="inp mono" id="mcpEgressProxy" placeholder="http://user:pass@127.0.0.1:8765" />
+                </label>
+              </div>
+              <label style="font-size:11px;color:var(--text-3);display:flex;flex-direction:column;gap:4px;margin-top:8px">
+                Policy JSON
+                <textarea class="inp mono" id="mcpEgressPolicy" rows="6" spellcheck="false" placeholder='{
+  "mode": "allowlist",
+  "allowedDomains": ["api.example.com"],
+  "allowedEndpoints": ["api.example.com:443"],
+  "allowLocal": false,
+  "allowNonHttpSchemes": false
+}' style="resize:vertical"></textarea>
+              </label>
+              <p style="font-size:11px;line-height:1.5;color:var(--text-3);margin:7px 0 0">
+                Stdio servers receive the proxy variables and policy only when the MCP process starts.
+                Remote MCP requests are checked before they are sent. This is a startup snapshot; it does not
+                receive chat-scoped grants created after the server starts.
+              </p>
+            </details>
           </div>
           <div class="grid" id="mcpGrid"></div>
 
@@ -30612,7 +30645,15 @@ window.delAuto = async id => { await fetch("/api/automations/" + encodeURICompon
 document.getElementById("refreshAutoBtn").onclick = loadAuto;
 
 /* Studio: Per-Folder Permission Rules, MCP Connectors, Memory, CLAUDE.md */
-window.fillMcp = (n, c, a) => { document.getElementById("mcpName").value = n; document.getElementById("mcpCmd").value = c; document.getElementById("mcpArgs").value = a; };
+window.fillMcp = (n, c, a) => {
+  document.getElementById("mcpName").value = n;
+  document.getElementById("mcpCmd").value = c;
+  document.getElementById("mcpArgs").value = a;
+  document.getElementById("mcpUrl").value = "";
+  document.getElementById("mcpEgressMode").value = "";
+  document.getElementById("mcpEgressProxy").value = "";
+  document.getElementById("mcpEgressPolicy").value = "";
+};
 let cachedSettingsConfig = {};
 let galleryData = { skills: [], connectors: [], marketplace: [], categories: [] };
 let galleryTab = "skills";
@@ -31156,7 +31197,9 @@ async function loadStudio() {
   ).join("") : '<div class="card" style="color:var(--text-3)">No per-folder permission rules saved yet (e.g. always allow shell "npm test" or never allow "rm -rf").</div>';
 
   document.getElementById("mcpGrid").innerHTML = (m.servers || []).map(s =>
-    '<div class="card"><div style="display:flex;justify-content:space-between;gap:6px"><strong>' + esc(s.name) + '</strong><div style="display:flex;gap:5px"><button class="btn" onclick="openMcpInspector(' + jarg(s) + ')">Inspect Tools</button><button class="btn" onclick="testMcp(' + jarg(s) + ',this)">Test</button><button class="btn danger" onclick="delMcp(' + jarg(s.name) + ')">Remove</button></div></div><div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:6px">' + esc((s.command ? (s.command + " " + (s.args || []).join(" ")) : (s.url || ""))) + '</div><div class="mcp-res" style="font-size:11.5px;margin-top:6px"></div></div>'
+    '<div class="card"><div style="display:flex;justify-content:space-between;gap:6px"><strong>' + esc(s.name) + '</strong><div style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn" onclick="editMcp(' + jarg(s) + ')">Edit</button><button class="btn" onclick="openMcpInspector(' + jarg(s) + ')">Inspect Tools</button><button class="btn" onclick="testMcp(' + jarg(s) + ',this)">Test</button><button class="btn danger" onclick="delMcp(' + jarg(s.name) + ')">Remove</button></div></div><div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:6px;word-break:break-all">' + esc((s.command ? (s.command + " " + (s.args || []).join(" ")) : (s.url || ""))) + '</div>' +
+    (s.egress ? '<div style="margin-top:6px"><span class="tag ' + (s.egress.mode === "none" ? "warn" : "green") + '" title="MCP egress is configured for this startup snapshot">' + (s.egress.mode === "none" ? "Egress disabled" : (s.egress.policy?.mode ? "Egress: " + esc(s.egress.policy.mode) : "Egress proxy")) + '</span></div>' : "") +
+    '<div class="mcp-res" style="font-size:11.5px;margin-top:6px"></div></div>'
   ).join("") || '<div class="card" style="color:var(--text-3)">No MCP servers configured.</div>';
 
   document.getElementById("memGrid").innerHTML = (c.memories || []).map(x =>
@@ -31370,10 +31413,74 @@ document.getElementById("addPrBtn").onclick = async () => {
   document.getElementById("prPattern").value = ""; loadStudio();
 };
 window.delPr = async i => { await fetch("/api/permissions/" + i, { method: "DELETE" }); loadStudio(); };
+function readMcpEgressPayload() {
+  const mode = document.getElementById("mcpEgressMode").value;
+  const proxyUrl = document.getElementById("mcpEgressProxy").value.trim();
+  const policyText = document.getElementById("mcpEgressPolicy").value.trim();
+  let policy;
+  if (policyText) {
+    try {
+      policy = JSON.parse(policyText);
+    } catch (error) {
+      throw new Error("MCP policy JSON is invalid: " + error.message);
+    }
+    if (!policy || typeof policy !== "object" || Array.isArray(policy)) {
+      throw new Error("MCP policy must be a JSON object.");
+    }
+  }
+  if (mode === "none" && (proxyUrl || policy)) {
+    throw new Error('Mode "Disable MCP egress controls" cannot include a proxy URL or policy.');
+  }
+  if (!mode && !proxyUrl && !policy) return undefined;
+  return {
+    ...(mode ? { mode } : {}),
+    ...(proxyUrl ? { proxyUrl } : {}),
+    ...(policy ? { policy } : {}),
+  };
+}
+function clearMcpForm() {
+  for (const id of ["mcpName", "mcpCmd", "mcpArgs", "mcpUrl", "mcpEgressProxy", "mcpEgressPolicy"]) {
+    document.getElementById(id).value = "";
+  }
+  document.getElementById("mcpEgressMode").value = "";
+}
 document.getElementById("addMcpBtn").onclick = async () => {
-  const name = document.getElementById("mcpName").value.trim(), command = document.getElementById("mcpCmd").value.trim(); if (!name || !command) return;
-  await fetch("/api/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, command, args: document.getElementById("mcpArgs").value.trim().split(/\s+/).filter(Boolean) }) });
-  document.getElementById("mcpName").value = ""; document.getElementById("mcpCmd").value = ""; document.getElementById("mcpArgs").value = ""; loadStudio();
+  const name = document.getElementById("mcpName").value.trim();
+  const command = document.getElementById("mcpCmd").value.trim();
+  const url = document.getElementById("mcpUrl").value.trim();
+  if (!name) { alert("MCP server name is required."); return; }
+  if (!command && !url) { alert("Provide either a stdio command or a remote MCP URL."); return; }
+  let egress;
+  try {
+    egress = readMcpEgressPayload();
+  } catch (error) {
+    alert(error.message);
+    return;
+  }
+  const payload = {
+    name,
+    ...(command ? { command, args: document.getElementById("mcpArgs").value.trim().split(/\s+/).filter(Boolean) } : {}),
+    ...(url ? { url } : {}),
+    ...(egress ? { egress } : {}),
+  };
+  const response = await fetch("/api/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    alert(data.error || ("MCP save failed (" + response.status + ")."));
+    return;
+  }
+  clearMcpForm();
+  loadStudio();
+};
+window.editMcp = (srv) => {
+  document.getElementById("mcpName").value = srv.name || "";
+  document.getElementById("mcpCmd").value = srv.command || "";
+  document.getElementById("mcpArgs").value = (srv.args || []).join(" ");
+  document.getElementById("mcpUrl").value = srv.url || "";
+  document.getElementById("mcpEgressMode").value = srv.egress?.mode || (srv.egress?.proxyUrl || srv.egress?.policy ? "proxy" : "");
+  document.getElementById("mcpEgressProxy").value = srv.egress?.proxyUrl || "";
+  document.getElementById("mcpEgressPolicy").value = srv.egress?.policy ? JSON.stringify(srv.egress.policy, null, 2) : "";
+  document.getElementById("mcpName").scrollIntoView({ behavior: "smooth", block: "center" });
 };
 window.testMcp = async (srv, btn) => { const o = btn.closest(".card").querySelector(".mcp-res"); o.textContent = "Connecting..."; const r = await fetch("/api/mcp/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(srv) }).then(x => x.json()); o.textContent = r.ok ? ("Connected (" + r.tools.length + " tools)") : r.error; };
 window.delMcp = async n => { await fetch("/api/mcp/" + encodeURIComponent(n), { method: "DELETE" }); loadStudio(); };

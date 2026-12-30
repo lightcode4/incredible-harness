@@ -3,7 +3,13 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ImageAttachment, JsonSchema, MediaOutputItem, ToolDefinition } from "./types.ts";
+import type { EgressPolicy, ImageAttachment, JsonSchema, MediaOutputItem, ToolDefinition } from "./types.ts";
+import { assertEgressAllowed } from "./egress-policy.ts";
+import {
+  buildEgressProxyEnvironment,
+  startProcessEgressProxy,
+  type ProcessEgressProxy,
+} from "./process-egress.ts";
 import { isMcpNotification, type McpNotificationHandler } from "./mcp-events.ts";
 
 interface JsonRpcResponse {
@@ -25,6 +31,216 @@ export interface McpServerConfig {
   headers?: Record<string, string>;
   /** Explicitly disabled servers are listed in the UI but never connected. */
   enabled?: boolean;
+  /**
+   * Optional egress boundary for this long-lived MCP server. Stdio servers can
+   * receive a proxy environment; remote HTTP servers are checked against the
+   * policy. This is a startup snapshot and is not updated by chat grants.
+   */
+  egress?: McpEgressConfig;
+}
+
+export interface McpEgressConfig {
+  mode?: "proxy" | "none";
+  /** Existing proxy URL. When omitted and a restrictive policy is supplied, a local policy proxy is started. */
+  proxyUrl?: string;
+  policy?: EgressPolicy;
+}
+
+const MCP_EGRESS_POLICY_KEYS = [
+  "mode",
+  "allowedDomains",
+  "allowedEndpoints",
+  "allowedPorts",
+  "deniedDomains",
+  "deniedEndpoints",
+  "allowLocal",
+  "allowNonHttpSchemes",
+] as const;
+
+function isMcpRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizeMcpStringArray(value: unknown, field: string): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim())) {
+    throw new Error(`MCP egress policy ${field} must be an array of non-empty strings.`);
+  }
+  return [...new Set(value.map((item) => item.trim()))];
+}
+
+function normalizeMcpPortArray(value: unknown): number[] | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    value.some((port) => typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535)
+  ) {
+    throw new Error("MCP egress policy allowedPorts must contain integers from 1 to 65535.");
+  }
+  return [...new Set(value)];
+}
+
+/** Validate and strictly normalize MCP egress settings supplied by the UI/API. */
+export function normalizeMcpEgressConfig(input: unknown): McpEgressConfig | undefined {
+  if (input === undefined || input === null) return undefined;
+  if (!isMcpRecord(input)) throw new Error("MCP egress configuration must be an object.");
+
+  for (const key of Object.keys(input)) {
+    if (!["mode", "proxyUrl", "policy"].includes(key)) {
+      throw new Error(`Unknown MCP egress setting: ${key}`);
+    }
+  }
+
+  const mode = input.mode;
+  if (mode !== undefined && mode !== "proxy" && mode !== "none") {
+    throw new Error('MCP egress mode must be "proxy" or "none".');
+  }
+
+  let proxyUrl: string | undefined;
+  if (input.proxyUrl !== undefined) {
+    if (typeof input.proxyUrl !== "string" || !input.proxyUrl.trim()) {
+      throw new Error("MCP egress proxy URL must be a non-empty string.");
+    }
+    const raw = input.proxyUrl.trim();
+    let parsed: URL;
+    try {
+      parsed = new URL(raw);
+    } catch {
+      throw new Error("MCP egress proxy URL is invalid.");
+    }
+    if (!["http:", "https:"].includes(parsed.protocol)) {
+      throw new Error("MCP egress proxy URL must use HTTP or HTTPS.");
+    }
+    proxyUrl = parsed.toString();
+  }
+
+  let policy: EgressPolicy | undefined;
+  if (input.policy !== undefined) {
+    if (!isMcpRecord(input.policy)) throw new Error("MCP egress policy must be an object.");
+    for (const key of Object.keys(input.policy)) {
+      if (!MCP_EGRESS_POLICY_KEYS.includes(key as (typeof MCP_EGRESS_POLICY_KEYS)[number])) {
+        throw new Error(`Unknown MCP egress policy field: ${key}`);
+      }
+    }
+
+    const policyMode = input.policy.mode;
+    if (
+      policyMode !== "unrestricted" &&
+      policyMode !== "allowlist" &&
+      policyMode !== "denylist" &&
+      policyMode !== "deny-all"
+    ) {
+      throw new Error("MCP egress policy mode is invalid.");
+    }
+    if (input.policy.allowLocal !== undefined && typeof input.policy.allowLocal !== "boolean") {
+      throw new Error("MCP egress policy allowLocal must be a boolean.");
+    }
+    if (
+      input.policy.allowNonHttpSchemes !== undefined &&
+      typeof input.policy.allowNonHttpSchemes !== "boolean"
+    ) {
+      throw new Error("MCP egress policy allowNonHttpSchemes must be a boolean.");
+    }
+
+    const allowedDomains = normalizeMcpStringArray(input.policy.allowedDomains, "allowedDomains");
+    const allowedEndpoints = normalizeMcpStringArray(input.policy.allowedEndpoints, "allowedEndpoints");
+    const allowedPorts = normalizeMcpPortArray(input.policy.allowedPorts);
+    const deniedDomains = normalizeMcpStringArray(input.policy.deniedDomains, "deniedDomains");
+    const deniedEndpoints = normalizeMcpStringArray(input.policy.deniedEndpoints, "deniedEndpoints");
+
+    policy = {
+      mode: policyMode,
+      ...(allowedDomains ? { allowedDomains } : {}),
+      ...(allowedEndpoints ? { allowedEndpoints } : {}),
+      ...(allowedPorts ? { allowedPorts } : {}),
+      ...(deniedDomains ? { deniedDomains } : {}),
+      ...(deniedEndpoints ? { deniedEndpoints } : {}),
+      ...(typeof input.policy.allowLocal === "boolean" ? { allowLocal: input.policy.allowLocal } : {}),
+      ...(typeof input.policy.allowNonHttpSchemes === "boolean"
+        ? { allowNonHttpSchemes: input.policy.allowNonHttpSchemes }
+        : {}),
+    };
+  }
+
+  if (mode === "none" && (proxyUrl || policy)) {
+    throw new Error('MCP egress mode "none" cannot include proxy or policy settings.');
+  }
+  if (mode === undefined && !proxyUrl && !policy) return undefined;
+
+  return {
+    ...(mode ? { mode } : {}),
+    ...(proxyUrl ? { proxyUrl } : {}),
+    ...(policy ? { policy } : {}),
+  };
+}
+
+/** Validate and strictly normalize an MCP server configuration from an API request. */
+export function normalizeMcpServerConfig(input: unknown): McpServerConfig {
+  if (!isMcpRecord(input)) throw new Error("MCP server configuration must be an object.");
+  const name = input.name;
+  if (typeof name !== "string" || !name.trim()) throw new Error("MCP server name is required.");
+
+  const command = input.command;
+  const url = input.url;
+  if (command !== undefined && typeof command !== "string") {
+    throw new Error("MCP command must be a string.");
+  }
+  if (url !== undefined) {
+    if (typeof url !== "string" || !url.trim()) throw new Error("MCP URL must be a non-empty string.");
+    try {
+      new URL(url.trim());
+    } catch {
+      throw new Error("MCP URL is invalid.");
+    }
+  }
+  if ((!command || !command.trim()) && (!url || !url.trim())) {
+    throw new Error("Either an MCP command or URL is required.");
+  }
+
+  let args: string[] | undefined;
+  if (input.args !== undefined) {
+    if (!Array.isArray(input.args) || input.args.some((arg) => typeof arg !== "string")) {
+      throw new Error("MCP args must be an array of strings.");
+    }
+    args = input.args;
+  }
+
+  let env: Record<string, string> | undefined;
+  if (input.env !== undefined) {
+    if (!isMcpRecord(input.env)) throw new Error("MCP environment must be an object of strings.");
+    env = {};
+    for (const [key, value] of Object.entries(input.env)) {
+      if (typeof value !== "string") throw new Error(`MCP environment value for ${key} must be a string.`);
+      env[key] = value;
+    }
+  }
+
+  let headers: Record<string, string> | undefined;
+  if (input.headers !== undefined) {
+    if (!isMcpRecord(input.headers)) throw new Error("MCP headers must be an object of strings.");
+    headers = {};
+    for (const [key, value] of Object.entries(input.headers)) {
+      if (typeof value !== "string") throw new Error(`MCP header value for ${key} must be a string.`);
+      headers[key] = value;
+    }
+  }
+
+  if (input.enabled !== undefined && typeof input.enabled !== "boolean") {
+    throw new Error("MCP enabled must be a boolean.");
+  }
+
+  const egress = normalizeMcpEgressConfig(input.egress);
+
+  return {
+    name: name.trim(),
+    ...(command?.trim() ? { command: command.trim() } : {}),
+    ...(args ? { args } : {}),
+    ...(env ? { env } : {}),
+    ...(url?.trim() ? { url: url.trim() } : {}),
+    ...(headers ? { headers } : {}),
+    ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+    ...(egress ? { egress } : {}),
+  };
 }
 
 /**
@@ -38,7 +254,7 @@ export interface McpClient {
   loadTools(): Promise<ToolDefinition[]>;
   /** Register a handler for server-pushed JSON-RPC notifications (events). */
   onNotification?(handler: McpNotificationHandler): void;
-  close(): void;
+  close(): void | Promise<void>;
 }
 
 /**
@@ -200,6 +416,7 @@ export function createMcpClient(config: McpServerConfig): McpClient {
 export class McpStdioClient implements McpClient {
   private readonly config: McpServerConfig;
   private proc?: ChildProcessWithoutNullStreams;
+  private egressProxy?: ProcessEgressProxy;
   private nextId = 1;
   private buffer = "";
   private readonly pending = new Map<
@@ -239,8 +456,15 @@ export class McpStdioClient implements McpClient {
       ]),
     ).join(path.delimiter);
 
+    const baseEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      ...this.config.env,
+      PATH: enrichedPath,
+    };
+    const env = await this.prepareEgressEnvironment(baseEnv);
+
     this.proc = spawn(this.config.command, this.config.args ?? [], {
-      env: { ...process.env, ...this.config.env, PATH: enrichedPath },
+      env,
       stdio: ["pipe", "pipe", "pipe"],
     });
 
@@ -253,6 +477,7 @@ export class McpStdioClient implements McpClient {
 
     let spawnError: Error | null = null;
     this.proc.on("error", (err) => {
+      void this.closeEgressProxy();
       spawnError = err instanceof Error ? err : new Error(String(err));
       rejectAll(new Error(`MCP server "${this.config.name}" failed to start: ${spawnError.message}`));
     });
@@ -287,6 +512,7 @@ export class McpStdioClient implements McpClient {
     });
 
     this.proc.on("exit", (code) => {
+      void this.closeEgressProxy();
       rejectAll(new Error(`MCP server "${this.config.name}" exited with code ${code}`));
     });
 
@@ -351,9 +577,47 @@ export class McpStdioClient implements McpClient {
     return loadMcpTools(this.config.name, this);
   }
 
-  close(): void {
+  private resolveEgressConfig(): McpEgressConfig | undefined {
+    if (this.config.egress?.mode === "none") return undefined;
+    if (this.config.egress) return this.config.egress;
+
+    const proxyUrl = process.env.HARNESS_MCP_EGRESS_PROXY_URL;
+    const encodedPolicy = process.env.HARNESS_MCP_EGRESS_POLICY_B64;
+    const rawPolicy = process.env.HARNESS_MCP_EGRESS_POLICY;
+    if (!proxyUrl && !encodedPolicy && !rawPolicy) return undefined;
+
+    let policy: EgressPolicy | undefined;
+    if (encodedPolicy) {
+      policy = JSON.parse(Buffer.from(encodedPolicy, "base64url").toString("utf8")) as EgressPolicy;
+    } else if (rawPolicy) {
+      policy = JSON.parse(rawPolicy) as EgressPolicy;
+    }
+    return { proxyUrl, policy };
+  }
+
+  private async prepareEgressEnvironment(baseEnv: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
+    const egress = this.resolveEgressConfig();
+    if (!egress || egress.mode === "none") return baseEnv;
+
+    let proxyUrl = egress.proxyUrl;
+    if (!proxyUrl) {
+      if (!egress.policy || egress.policy.mode === "unrestricted") return baseEnv;
+      this.egressProxy = await startProcessEgressProxy({ policy: egress.policy });
+      proxyUrl = this.egressProxy.url;
+    }
+    return buildEgressProxyEnvironment(proxyUrl, baseEnv);
+  }
+
+  private async closeEgressProxy(): Promise<void> {
+    const proxy = this.egressProxy;
+    this.egressProxy = undefined;
+    if (proxy) await proxy.close().catch(() => undefined);
+  }
+
+  async close(): Promise<void> {
     this.proc?.kill();
     this.proc = undefined;
+    await this.closeEgressProxy();
   }
 }
 
@@ -392,6 +656,17 @@ export class McpHttpClient implements McpClient {
     }
   }
 
+  private assertEgressAllowed(): void {
+    const policy = this.config.egress?.policy;
+    if (!policy || policy.mode === "unrestricted") return;
+    assertEgressAllowed(this.url, policy);
+  }
+
+  private async fetchAllowed(input: string, init?: RequestInit): Promise<Response> {
+    this.assertEgressAllowed();
+    return fetch(input, init);
+  }
+
   private buildHeaders(): Record<string, string> {
     const headers: Record<string, string> = {
       "content-type": "application/json",
@@ -414,7 +689,7 @@ export class McpHttpClient implements McpClient {
 
   private async notify(method: string, params: Record<string, unknown>): Promise<void> {
     try {
-      await fetch(this.url, {
+      await this.fetchAllowed(this.url, {
         method: "POST",
         headers: this.buildHeaders(),
         body: JSON.stringify({ jsonrpc: "2.0", method, params }),
@@ -434,7 +709,7 @@ export class McpHttpClient implements McpClient {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let res: Response;
     try {
-      res = await fetch(this.url, {
+      res = await this.fetchAllowed(this.url, {
         method: "POST",
         headers: this.buildHeaders(),
         body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
@@ -530,7 +805,7 @@ export class McpHttpClient implements McpClient {
     if (this.sessionId) {
       // Streamable HTTP: a DELETE ends the server session. Best-effort.
       const headers = this.buildHeaders();
-      fetch(this.url, { method: "DELETE", headers }).catch(() => {});
+      this.fetchAllowed(this.url, { method: "DELETE", headers }).catch(() => {});
       this.sessionId = undefined;
     }
   }

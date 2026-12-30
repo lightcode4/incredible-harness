@@ -1,10 +1,16 @@
 import { randomBytes } from "node:crypto";
+import { spawn } from "node:child_process";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import net from "node:net";
 import type { EgressPolicy } from "./types.ts";
 import { evaluateEgress } from "./egress-policy.ts";
 
-export type ProcessEgressMode = "disabled" | "kernel-proxy" | "advisory-proxy" | "blocked";
+export type ProcessEgressMode =
+  | "disabled"
+  | "kernel-proxy"
+  | "namespace-proxy"
+  | "advisory-proxy"
+  | "blocked";
 
 export interface ProcessEgressProxy {
   readonly url: string;
@@ -17,6 +23,7 @@ export interface ProcessEgressProxy {
 export interface StartProcessEgressOptions {
   policy: EgressPolicy;
   host?: string;
+  port?: number;
   token?: string;
 }
 
@@ -24,7 +31,16 @@ export interface ShellEgressPlan {
   mode: ProcessEgressMode;
   proxy?: ProcessEgressProxy;
   env?: NodeJS.ProcessEnv;
-  sandboxNetwork?: { kind: "block" } | { kind: "loopback-proxy"; port: number };
+  sandboxNetwork?:
+    | { kind: "block" }
+    | { kind: "loopback-proxy"; port: number }
+    | {
+        kind: "namespace-proxy";
+        port: number;
+        token: string;
+        policy: EgressPolicy;
+        policyEncoded: string;
+      };
   warning?: string;
 }
 
@@ -47,6 +63,7 @@ export async function startProcessEgressProxy(
   options: StartProcessEgressOptions,
 ): Promise<ProcessEgressProxy> {
   const host = options.host ?? "127.0.0.1";
+  const port = options.port;
   const token = options.token ?? randomBytes(24).toString("base64url");
 
   const authorize = (request: IncomingMessage): boolean => {
@@ -163,7 +180,7 @@ export async function startProcessEgressProxy(
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, host, resolve);
+    server.listen(port ?? 0, host, resolve);
   });
 
   const address = server.address();
@@ -204,10 +221,43 @@ function forwardRequestHeaders(headers: IncomingMessage["headers"]): http.Outgoi
   return result;
 }
 
+export type PackageManagerKind = "npm" | "pip" | "cargo" | undefined;
+
+/** Best-effort detection of the package manager that will consume proxy config. */
+export function detectPackageManager(command?: string): PackageManagerKind {
+  if (!command) return undefined;
+  const match = command.match(/(?:^|[;&|]\s*)(?:sudo\s+)?(?:npx\s+)?(npm|pnpm|yarn|pip3?|cargo)\b/);
+  const bin = match?.[1]?.toLowerCase();
+  if (bin === "npm" || bin === "pnpm" || bin === "yarn") return "npm";
+  if (bin === "pip" || bin === "pip3") return "pip";
+  if (bin === "cargo") return "cargo";
+  return undefined;
+}
+
+function applyPackageManagerProxyVariables(
+  env: NodeJS.ProcessEnv,
+  proxyUrl: string,
+  manager: PackageManagerKind,
+): void {
+  if (manager === "npm") {
+    env.npm_config_proxy = proxyUrl;
+    env.npm_config_https_proxy = proxyUrl;
+    env.npm_config_noproxy = "";
+  } else if (manager === "pip") {
+    env.PIP_PROXY = proxyUrl;
+    env.PIP_NO_PROXY = "";
+  } else if (manager === "cargo") {
+    env.CARGO_HTTP_PROXY = proxyUrl;
+    env.CARGO_HTTPS_PROXY = proxyUrl;
+    env.CARGO_HTTP_NO_PROXY = "";
+  }
+}
+
 /** Environment variables for proxy-aware command-line tools. */
 export function buildEgressProxyEnvironment(
   proxyUrl: string,
   base: NodeJS.ProcessEnv = process.env,
+  command?: string,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base };
   for (const key of PROXY_ENV_KEYS) env[key] = proxyUrl;
@@ -215,11 +265,88 @@ export function buildEgressProxyEnvironment(
   // local access is still governed by the egress policy and local-address flag.
   env.NO_PROXY = "";
   env.no_proxy = "";
+  applyPackageManagerProxyVariables(env, proxyUrl, detectPackageManager(command));
   return env;
 }
 
 export function isRestrictiveEgressPolicy(policy: EgressPolicy | undefined): boolean {
   return Boolean(policy && policy.mode !== "unrestricted");
+}
+
+export function encodeEgressPolicy(policy: EgressPolicy): string {
+  return Buffer.from(JSON.stringify(policy), "utf8").toString("base64url");
+}
+
+async function reserveLoopbackPort(): Promise<number> {
+  const server = net.createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  if (!address || typeof address === "string") throw new Error("Could not reserve egress proxy port.");
+  return address.port;
+}
+
+/**
+ * Run a command inside a Linux network namespace with a proxy listening on
+ * that namespace's loopback interface. The parent process is only a launcher;
+ * the actual policy proxy is started in this process before exec.
+ */
+export async function runNamespaceEgressExec(
+  targetArgv: string[],
+  options: { env?: NodeJS.ProcessEnv; cwd?: string } = {},
+): Promise<number> {
+  const env = options.env ?? process.env;
+  const argv = targetArgv[0] === "--" ? targetArgv.slice(1) : targetArgv;
+  const port = Number(env.LC4_EGRESS_PORT);
+  const token = env.LC4_EGRESS_TOKEN;
+  const encodedPolicy = env.LC4_EGRESS_POLICY_B64;
+  if (!Number.isInteger(port) || port <= 0 || port > 65535 || !token || !encodedPolicy) {
+    throw new Error("Linux namespace egress launcher received incomplete proxy configuration.");
+  }
+
+  let policy: EgressPolicy;
+  try {
+    policy = JSON.parse(
+      Buffer.from(encodedPolicy, "base64url").toString("utf8"),
+    ) as EgressPolicy;
+  } catch {
+    throw new Error("Linux namespace egress policy could not be decoded.");
+  }
+
+  const proxy = await startProcessEgressProxy({ policy, host: "127.0.0.1", port, token });
+  const childEnv = buildEgressProxyEnvironment(proxy.url, env, argv.join(" "));
+
+  return await new Promise<number>((resolve, reject) => {
+    if (argv.length === 0) {
+      void proxy.close().finally(() => reject(new Error("No target command was supplied.")));
+      return;
+    }
+
+    const child = spawn(argv[0]!, argv.slice(1), {
+      cwd: options.cwd ?? process.cwd(),
+      env: childEnv,
+      stdio: "inherit",
+    });
+
+    const forwardSignal = (signal: NodeJS.Signals) => {
+      if (!child.killed) child.kill(signal);
+    };
+    const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+      for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.removeListener(sig, forwardSignal);
+      void proxy.close().finally(() => resolve(code ?? (signal ? 128 + Number(signal.slice(3)) : 1)));
+    };
+
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+      process.on(signal, forwardSignal);
+    }
+    child.once("error", (error) => {
+      void proxy.close().finally(() => reject(error));
+    });
+    child.once("exit", onExit);
+  });
 }
 
 /**
@@ -233,6 +360,8 @@ export async function planShellEgress(input: {
   enforce?: boolean;
   sandboxEnabled?: boolean;
   platform?: NodeJS.Platform;
+  linuxNamespaceProxy?: boolean;
+  command?: string;
   startProxy?: typeof startProcessEgressProxy;
 }): Promise<ShellEgressPlan> {
   if (!input.enforce || !isRestrictiveEgressPolicy(input.policy)) {
@@ -247,17 +376,50 @@ export async function planShellEgress(input: {
     return {
       mode: "kernel-proxy",
       proxy,
-      env: buildEgressProxyEnvironment(proxy.url),
+      env: buildEgressProxyEnvironment(proxy.url, process.env, input.command),
       sandboxNetwork: { kind: "loopback-proxy", port: proxy.port },
     };
   }
 
   if (platform === "linux" && input.sandboxEnabled) {
+    const namespaceEnabled =
+      input.linuxNamespaceProxy ?? process.env.HARNESS_LINUX_NAMESPACE_EGRESS === "1";
+    if (namespaceEnabled) {
+      const port = await reserveLoopbackPort();
+      const token = randomBytes(24).toString("base64url");
+      const policyEncoded = encodeEgressPolicy(input.policy!);
+      const proxyUrl = `http://lc:${token}@127.0.0.1:${port}`;
+      const env = buildEgressProxyEnvironment(proxyUrl, process.env, input.command);
+      env.LC4_EGRESS_PORT = String(port);
+      env.LC4_EGRESS_TOKEN = token;
+      env.LC4_EGRESS_POLICY_B64 = policyEncoded;
+      return {
+        mode: "namespace-proxy",
+        env,
+        proxy: {
+          host: "127.0.0.1",
+          port,
+          token,
+          url: proxyUrl,
+          close: async () => undefined,
+        },
+        sandboxNetwork: {
+          kind: "namespace-proxy",
+          port,
+          token,
+          policy: input.policy!,
+          policyEncoded,
+        },
+        warning:
+          "Linux egress uses an experimental in-namespace proxy. Verify loopback networking, the runtime entrypoint, and Bubblewrap behavior on the target kernel before relying on it for adversarial traffic.",
+      };
+    }
+
     return {
       mode: "blocked",
       sandboxNetwork: { kind: "block" },
       warning:
-        "Linux command egress is blocked because an allowlist proxy cannot be reached from the isolated network namespace. Provision a namespace-local proxy/firewall to permit selected destinations.",
+        "Linux command egress is blocked because an allowlist proxy cannot be reached from the isolated network namespace. Set HARNESS_LINUX_NAMESPACE_EGRESS=1 to use the experimental in-namespace proxy, or provision a namespace-local proxy/firewall/egress network.",
     };
   }
 
@@ -265,7 +427,7 @@ export async function planShellEgress(input: {
   return {
     mode: "advisory-proxy",
     proxy,
-    env: buildEgressProxyEnvironment(proxy.url),
+    env: buildEgressProxyEnvironment(proxy.url, process.env, input.command),
     warning:
       "Shell egress is advisory only: proxy-aware tools are routed through the policy proxy, but tools that ignore proxy variables or connect directly are not blocked. Enable the OS command sandbox for kernel enforcement.",
   };

@@ -167,6 +167,7 @@ export const codeInterpreterTool: ToolDefinition<{
         policy: ctx.egressPolicy,
         enforce: process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT === "1",
         sandboxEnabled: useSandbox,
+        command: args.code,
       });
       egressProxy = egressPlan.proxy;
       const cmdToRun = useSandbox

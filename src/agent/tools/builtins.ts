@@ -638,6 +638,7 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
       policy: ctx.egressPolicy,
       enforce: process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT === "1",
       sandboxEnabled: useSandbox,
+      command: args.command,
     });
     const cmdToRun = useSandbox
       ? buildKernelSandboxCommand(args.command, ctx.workspaceDir, {
@@ -731,9 +732,20 @@ export function buildKernelSandboxCommand(
   options: {
     platform?: NodeJS.Platform;
     homeDir?: string;
-    network?: { kind: "block" } | { kind: "loopback-proxy"; port: number };
+    network?:
+      | { kind: "block" }
+      | { kind: "loopback-proxy"; port: number }
+      | {
+          kind: "namespace-proxy";
+          port: number;
+          token: string;
+          policyEncoded: string;
+        };
     /** Write roots for tools with their own ephemeral scratch directory. */
     writeRoots?: string[];
+    bwrapPath?: string;
+    fileExists?: (path: string) => boolean;
+    runtime?: { execPath: string; entry: string };
   } = {},
 ): string {
   const platform = options.platform ?? process.platform;
@@ -766,9 +778,11 @@ export function buildKernelSandboxCommand(
     ].join("");
     return `/usr/bin/sandbox-exec -p ${JSON.stringify(sandboxProfile)} /bin/sh -c ${JSON.stringify(command)}`;
   }
-  if (platform === "linux" && existsSync("/usr/bin/bwrap")) {
+  const bwrapPath = options.bwrapPath ?? "/usr/bin/bwrap";
+  const fileExists = options.fileExists ?? existsSync;
+  if (platform === "linux" && fileExists(bwrapPath)) {
     const args = [
-      "/usr/bin/bwrap",
+      bwrapPath,
       "--die-with-parent",
       "--unshare-net",
       "--ro-bind", "/", "/",
@@ -779,11 +793,34 @@ export function buildKernelSandboxCommand(
     ];
     for (const secretDir of [".ssh", ".aws", ".gnupg", ".kube"]) {
       const full = path.join(homeDir, secretDir);
-      if (existsSync(full)) {
+      if (fileExists(full)) {
         args.push("--tmpfs", full);
       }
     }
-    args.push("--chdir", workspaceDir, "/bin/sh", "-c", command);
+
+    const namespaceProxy = options.network?.kind === "namespace-proxy" ? options.network : undefined;
+    if (namespaceProxy) {
+      const runtimeExec = options.runtime?.execPath ?? process.execPath;
+      const runtimeEntry = options.runtime?.entry ?? process.argv[1];
+      if (!runtimeEntry) {
+        throw new Error("Linux namespace egress requires the LightCode runtime entrypoint.");
+      }
+      args.push(
+        "--setenv", "LC4_EGRESS_PORT", String(namespaceProxy.port),
+        "--setenv", "LC4_EGRESS_TOKEN", namespaceProxy.token,
+        "--setenv", "LC4_EGRESS_POLICY_B64", namespaceProxy.policyEncoded,
+        "--chdir", workspaceDir,
+        runtimeExec,
+        runtimeEntry,
+        "__egress-exec",
+        "--",
+        "/bin/sh",
+        "-c",
+        command,
+      );
+    } else {
+      args.push("--chdir", workspaceDir, "/bin/sh", "-c", command);
+    }
     return args.map((a) => JSON.stringify(a)).join(" ");
   }
   return command;

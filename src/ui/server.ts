@@ -327,6 +327,7 @@ import {
   LspManager,
   McpStdioClient,
   createMcpClient,
+  normalizeMcpServerConfig,
   MemoryStore,
   MemoryLedgerStore,
   ChangeJournalStore,
@@ -9170,9 +9171,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (req.method === "POST" && url.pathname === "/api/mcp") {
-        const serverCfg = await readJsonBody<McpServerConfig>(req);
-        if (!serverCfg.name || !serverCfg.command) {
-          sendJson(res, 400, { error: "Both name and command are required" });
+        let serverCfg: McpServerConfig;
+        try {
+          serverCfg = normalizeMcpServerConfig(await readJsonBody(req));
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : "Invalid MCP configuration" });
           return;
         }
         const { config } = await loadHarnessConfig(workspaceDir);
@@ -9202,7 +9205,16 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (req.method === "POST" && url.pathname === "/api/mcp/test") {
-        const serverCfg = await readJsonBody<McpServerConfig>(req);
+        let serverCfg: McpServerConfig;
+        try {
+          serverCfg = normalizeMcpServerConfig(await readJsonBody(req));
+        } catch (error) {
+          sendJson(res, 400, {
+            ok: false,
+            error: error instanceof Error ? error.message : "Invalid MCP configuration",
+          });
+          return;
+        }
         const client = createMcpClient(serverCfg);
         try {
           await client.connect();

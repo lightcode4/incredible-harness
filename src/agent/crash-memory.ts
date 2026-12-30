@@ -31,7 +31,7 @@ export async function appendJsonlFsync(
  * Atomically write a UTF-8 file using write-to-temp + `fsync()` + OS atomic `rename()`.
  * Ensures a sudden power cut never leaves a half-written or empty file.
  */
-export async function writeFileAtomic(filePath: string, content: string): Promise<void> {
+async function writeTemporaryFile(filePath: string, content: string): Promise<string> {
   await mkdir(path.dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}`;
   const fh = await open(tmpPath, "w", 0o644);
@@ -48,7 +48,23 @@ export async function writeFileAtomic(filePath: string, content: string): Promis
   } finally {
     await fh.close();
   }
-  await renameWithRetry(tmpPath, filePath);
+  return tmpPath;
+}
+
+export async function writeFileAtomic(filePath: string, content: string): Promise<void> {
+  const maxAttempts = process.platform === "win32" ? 10 : 3;
+  for (let attempt = 1; ; attempt += 1) {
+    const tmpPath = await writeTemporaryFile(filePath, content);
+    try {
+      await renameWithRetry(tmpPath, filePath, maxAttempts);
+      return;
+    } catch (err) {
+      await unlink(tmpPath).catch(() => undefined);
+      const code = (err as NodeJS.ErrnoException | null)?.code ?? "";
+      if (attempt >= maxAttempts || (code !== "ENOENT" && code !== "EEXIST")) throw err;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 20));
+    }
+  }
 }
 
 /**
@@ -60,9 +76,8 @@ export async function writeFileAtomic(filePath: string, content: string): Promis
  * graceful-fs use. POSIX keeps the original single-attempt behaviour, so genuine
  * errors still surface immediately there.
  */
-async function renameWithRetry(from: string, to: string): Promise<void> {
+async function renameWithRetry(from: string, to: string, maxAttempts: number): Promise<void> {
   const transient = new Set(["EPERM", "EACCES", "EBUSY", "ENOENT", "EEXIST"]);
-  const maxAttempts = process.platform === "win32" ? 10 : 1;
   for (let attempt = 1; ; attempt++) {
     try {
       await rename(from, to);

@@ -76,9 +76,11 @@ When `HARNESS_COMMAND_EGRESS_ENFORCEMENT=1` and the active shell policy is restr
 
 On macOS, when `HARNESS_SANDBOX_COMMANDS=1` is also enabled, Seatbelt denies all network traffic except the loopback proxy port. The proxy itself applies the session egress policy and requires a generated proxy credential. This gives proxy-aware shell tools a policy-enforced path without putting a broad network allowlist in the sandbox profile.
 
-On Linux with Bubblewrap, the command remains in an isolated network namespace and cannot reach a host-side proxy. The shell therefore fails closed for permitted network destinations by keeping network isolation active and reports that a namespace-local proxy/firewall is required for allowlisted process egress. Without the OS sandbox, proxy injection is advisory only: tools that ignore proxy variables or connect directly are not blocked.
+On Linux with Bubblewrap, the command remains in an isolated network namespace and cannot reach a host-side proxy. By default, the shell therefore fails closed for permitted network destinations by keeping network isolation active and reports that a namespace-local proxy/firewall is required for allowlisted process egress.
 
-The `code_interpreter` and `run_background` subprocess tools use the same planner. Code execution retains its stricter scratch-only file-write profile and adds the loopback proxy exception when its macOS sandbox is enabled; background jobs receive the proxy environment and their temporary proxy is closed when the managed process exits or errors. The result metadata reports `processEgress` as `kernel-proxy`, `advisory-proxy`, `blocked`, or `disabled`, plus an `egressWarning` when the enforcement boundary is incomplete.
+Set `HARNESS_LINUX_NAMESPACE_EGRESS=1` to use the experimental in-namespace launcher. Bubblewrap still denies direct network access; LightCode starts a loopback policy proxy inside the sandboxed runtime via its hidden `__egress-exec` entrypoint, injects the generated proxy credentials, and then executes the requested command. The policy and port/token are passed through Bubblewrap environment variables. This path is unit-tested for argv generation, environment propagation, and proxy execution, but it still needs end-to-end verification on a supported Linux kernel/Bubblewrap release, including loopback bring-up, runtime entrypoint visibility, process signals, and long-lived background jobs. Without the OS sandbox, proxy injection is advisory only: tools that ignore proxy variables or connect directly are not blocked.
+
+The `code_interpreter` and `run_background` subprocess tools use the same planner. Code execution retains its stricter scratch-only file-write profile and adds the macOS loopback proxy exception; on Linux with the optional namespace launcher it uses the in-namespace entrypoint. Background jobs receive the proxy environment and their temporary proxy is closed when the managed process exits or errors. The result metadata reports `processEgress` as `kernel-proxy`, `namespace-proxy`, `advisory-proxy`, `blocked`, or `disabled`, plus an `egressWarning` when the enforcement boundary is incomplete.
 
 ## Enforcement points
 
@@ -93,6 +95,32 @@ The policy is also available programmatically through `AgentHarnessOptions.egres
 
 ## Boundaries
 
-The built-in URL tools and macOS proxy-aware shell path now have explicit policy enforcement, but this is not a universal network firewall. Proxy variables are ignored by some tools, raw sockets and non-HTTP protocols may bypass the proxy, and shell code can attempt direct connections unless the OS sandbox denies them. Git, package managers, MCP, media upload/download, notebook subprocesses, and container workloads still need tool-specific proxy configuration, network-namespace firewalling, or dedicated egress containers. Background jobs that outlive the tool call keep the proxy alive until process exit; this does not make a long-lived process policy-aware after the original approval TTL expires. Linux allowlisted shell/code/background egress also requires a namespace-local proxy or equivalent firewall.
+The built-in URL tools and macOS proxy-aware shell path now have explicit policy enforcement, but this is not a universal network firewall. Proxy variables are ignored by some tools, raw sockets and non-HTTP protocols may bypass the proxy, and shell code can attempt direct connections unless the OS sandbox denies them. Git, media upload/download, notebook subprocesses, and container workloads still need tool-specific proxy configuration, network-namespace firewalling, or dedicated egress containers. Shell/code/background planning also adds best-effort npm/Yarn/pnpm (`npm_config_*`), pip (`PIP_PROXY`), and Cargo (`CARGO_HTTP_PROXY`) aliases when the command is detected; Go and Git continue to use the standard proxy variables. These aliases do not cover custom package-manager registries that ignore proxy settings, authentication schemes outside the proxy URL, or tools with their own network stacks. Background jobs that outlive the tool call keep their namespace proxy alive until process exit; this does not make a long-lived process policy-aware after the original approval TTL expires. The default Linux Bubblewrap policy remains deny-all unless `HARNESS_LINUX_NAMESPACE_EGRESS=1` is explicitly enabled and the in-namespace launcher is verified on the target host.
 
-Tests cover suffix matching, endpoint ports, local-address scoping, scheme denial, invalid URLs, deny-all, grant persistence/HTTP lifecycle, policy merging, argument URL extraction, egress-bound approval replay/revocation, automatic grant provisioning and reuse, HTTP/CONNECT proxy forwarding, proxy authentication, shell/code/background environment injection and cleanup, and macOS/Linux sandbox decisions.
+## MCP servers
+
+MCP servers are long-lived and may be globally configured, so chat-scoped grants are not retroactively mutated into a running MCP process. Configure egress per MCP server or through the process environment:
+
+```json
+{
+  "name": "example-mcp",
+  "command": "node",
+  "args": ["./server.mjs"],
+  "egress": {
+    "mode": "proxy",
+    "proxyUrl": "http://lc:token@127.0.0.1:8765",
+    "policy": {
+      "mode": "allowlist",
+      "allowedDomains": ["api.example.com"]
+    }
+  }
+}
+```
+
+For a stdio MCP server, `policy` without `proxyUrl` starts a local loopback proxy for that server's lifetime and injects the standard `HTTP_PROXY`, `HTTPS_PROXY`, and `ALL_PROXY` variables. Explicit `config.env` proxy values are overridden by the generated enforcement proxy. A supplied `proxyUrl` is used as-is; the upstream proxy is responsible for policy enforcement in that case.
+
+Remote HTTP/SSE MCP requests are checked against `egress.policy` before the harness opens a socket. The policy controls harness-to-MCP traffic; it does not inspect network connections made by a remote MCP server after the harness has connected. The environment fallbacks are `HARNESS_MCP_EGRESS_PROXY_URL`, `HARNESS_MCP_EGRESS_POLICY` (JSON), and `HARNESS_MCP_EGRESS_POLICY_B64` (base64url JSON). Set `egress.mode` to `"none"` to disable environment fallback for a server.
+
+The **Skills & Connectors → Services & LSP → MCP Connectors** editor supports remote MCP URLs, proxy URLs, strict policy JSON, explicit egress disabling, and editing existing servers. The HTTP API validates transport fields, proxy URL schemes, policy modes, string/port arrays, booleans, and unknown fields before saving or testing a server.
+
+Tests cover suffix matching, endpoint ports, local-address scoping, scheme denial, invalid URLs, deny-all, grant persistence/HTTP lifecycle, policy merging, argument URL extraction, egress-bound approval replay/revocation, automatic grant provisioning and reuse, HTTP/CONNECT proxy forwarding, proxy authentication, shell/code/background environment injection and cleanup, macOS sandbox decisions, Linux fail-closed behavior, opt-in Linux namespace launcher argv/runtime tests, stdio/remote MCP egress configuration, and MCP API configuration normalization/validation.
