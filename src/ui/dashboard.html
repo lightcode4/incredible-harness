@@ -11729,6 +11729,27 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 
           <!-- Sub-pane 4: Persistent Local Permission Audit Trail -->
           <div id="spane-perm-audit" style="display:none">
+            <div class="card" style="padding:13px;margin-bottom:12px;border-color:color-mix(in srgb,var(--amber) 34%,var(--border))">
+              <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-bottom:9px">
+                <div>
+                  <div class="sec-intro-t">Python Agent Runtime · static authorization audit</div>
+                  <div class="sec-intro-d">Read-only source review of the bundled <span class="mono">lightcode4/agent</span> authorization, execution, scope, and toolchain modules. This does not execute Python and is not a substitute for container isolation or target-bound approvals.</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn" style="padding:4px 9px;font-size:11px" id="pyAgentRefreshBtn">Refresh</button>
+                  <button type="button" class="btn" style="padding:4px 9px;font-size:11px" onclick="openSecToolchainTab()">External Toolchain</button>
+                  <button type="button" class="btn" style="padding:4px 9px;font-size:11px" onclick="document.querySelector('#secTabs button[data-stab=container-runtime]')?.click()">Containers</button>
+                </div>
+              </div>
+              <div id="pyAgentSummary" style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:9px">
+                <span class="tag">Loading Python runtime…</span>
+              </div>
+              <div id="pyAgentFindings" class="pv-list" style="margin-bottom:10px"></div>
+              <details>
+                <summary class="sec-lbl" style="cursor:pointer">Scanned Python modules and capabilities</summary>
+                <div id="pyAgentModules" class="pv-list" style="margin-top:8px"></div>
+              </details>
+            </div>
             <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:10px">
               <input class="inp" id="auditFilterSearch" placeholder="Filter commands, paths, tools…" style="flex:1;min-width:170px;padding:6px 9px;font-size:12px" />
               <select class="inp" id="auditFilterType" style="padding:6px 8px;font-size:12px">
@@ -34394,6 +34415,64 @@ async function loadSecurityAudit() {
 }
 document.getElementById("runSecAuditBtn")?.addEventListener("click", loadSecurityAudit);
 
+window.loadPythonAgentAudit = async () => {
+  const summaryEl = document.getElementById("pyAgentSummary");
+  const findingsEl = document.getElementById("pyAgentFindings");
+  const modulesEl = document.getElementById("pyAgentModules");
+  if (!summaryEl || !findingsEl || !modulesEl) return;
+  summaryEl.innerHTML = '<span class="tag">Loading Python runtime…</span>';
+  findingsEl.innerHTML = "";
+  modulesEl.innerHTML = "";
+  try {
+    const report = await fetch("/api/cyber/python-agent", { cache: "no-store" }).then((r) => r.json());
+    if (!report?.ok) throw new Error(report?.error || "Python agent audit unavailable");
+    const counts = report.summary || {};
+    summaryEl.innerHTML = [
+      ["High", counts.high || 0, "var(--red)"],
+      ["Medium", counts.medium || 0, "var(--amber)"],
+      ["Low", counts.low || 0, "var(--text-2)"],
+      ["Info", counts.info || 0, "var(--accent)"],
+      ["Files", report.pythonFileCount || 0, "var(--text-2)"]
+    ].map(([label, value, color]) =>
+      '<span class="tag" style="color:' + color + ';border-color:color-mix(in srgb,' + color + ' 35%,var(--border))">' +
+      esc(label) + " " + esc(String(value)) + "</span>"
+    ).join("");
+
+    findingsEl.innerHTML = (report.findings || []).length ? report.findings.map((f) =>
+      '<div class="lm-row" style="align-items:flex-start">' +
+        '<span class="tag" style="flex:0 0 auto;color:' +
+          (f.severity === "high" ? "var(--red)" : f.severity === "medium" ? "var(--amber)" : "var(--text-2)") + '">' +
+          esc(f.severity) + "</span>" +
+        '<div style="min-width:0"><div style="font-size:12.5px;font-weight:600">' + esc(f.title) +
+          ' <span class="mono" style="color:var(--text-3);font-weight:400">· ' + esc(f.file) + " · " + esc(f.code) + "</span></div>" +
+        '<div style="font-size:11.5px;color:var(--text-2);line-height:1.45;margin:3px 0">' + esc(f.detail) + "</div>" +
+        '<div style="font-size:11px;color:var(--accent);line-height:1.45">Recommended: ' + esc(f.recommendation) + "</div></div>" +
+      "</div>"
+    ).join("") : '<div class="empty-panel" style="padding:10px">No static findings detected.</div>';
+
+    modulesEl.innerHTML = (report.modules || []).map((m) =>
+      '<div class="lm-row" style="align-items:flex-start">' +
+        '<div style="min-width:0;flex:1"><div class="mono" style="font-size:11.5px">' + esc(m.path) + " · " + esc(String(m.lines)) + " lines</div>" +
+        '<div style="font-size:11px;color:var(--text-3);margin-top:3px">' +
+          esc((m.classes || []).length ? "Classes: " + m.classes.slice(0, 6).join(", ") : "No classes") +
+        "</div>" +
+        '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' +
+          esc((m.functions || []).length ? "Functions: " + m.functions.slice(0, 8).join(", ") : "No top-level functions") +
+        "</div></div>" +
+        '<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:42%">' +
+          (m.capabilities || []).map((c) => '<span class="tag">' + esc(c) + "</span>").join("") +
+        "</div></div>"
+    ).join("");
+  } catch (err) {
+    summaryEl.innerHTML = '<span class="tag" style="color:var(--red)">Unavailable</span>';
+    findingsEl.innerHTML = '<div class="empty-panel" style="color:var(--red);padding:10px">' +
+      esc(err?.message || String(err)) + "</div>";
+  }
+};
+document.getElementById("pyAgentRefreshBtn")?.addEventListener("click", () => window.loadPythonAgentAudit());
+document.querySelector('#secTabs button[data-stab="perm-audit"]')?.addEventListener("click", () => window.loadPythonAgentAudit());
+window.loadPythonAgentAudit();
+
 /* ── Cross-Platform Cyber Security Toolchain UI + Find/Replace + /tldr + Notifications ── */
 let secToolchainCache = null;
 
@@ -42793,6 +42872,110 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   enChk.addEventListener("change", save);
   netChk.addEventListener("change", save);
   setTimeout(load, 700);
+})();
+
+// ── Interactive Onboarding & Feature Tour Modal ──
+(function initFeatureTour() {
+  const STEPS = [
+    {
+      badge: "Step 1 of 4 · Speed",
+      title: "Command Palette, Quick Open & Symbol Jump",
+      body: "Press ⌘K anywhere to launch any studio tool, ⌘P to fuzzy-open files or threads, ⌘⇧O to jump straight to any function or class, and ⌘⇧G for checkpointed workspace find & replace.",
+      ctaLabel: "Try Jump to Symbol (⌘⇧O)",
+      cta: () => window.openSymbolJumpModal && window.openSymbolJumpModal(),
+    },
+    {
+      badge: "Step 2 of 4 · Local AI",
+      title: "Zero-API-Key Local Models & Strata Engine",
+      body: "Run curated GGUF models (Hermes 3, Qwen 2.5 Coder, Qwen3-VL, Gemma 4) locally with automatic RAM-fit badges, or stream heavy MoE models via pre-bundled Strata.",
+      ctaLabel: "Browse Curated Local Models",
+      cta: () => window.openCuratedLocalModels && window.openCuratedLocalModels(),
+    },
+    {
+      badge: "Step 3 of 4 · Studio & Agents",
+      title: "MCP Marketplace, Subagent Tree & Create Gallery",
+      body: "Install GitHub, Postgres, Playwright, Linear, or Slack MCP servers in 1 click, inspect parallel subagents in Mission Control, and browse generated media in Create Studio.",
+      ctaLabel: "Open Create Studio Gallery",
+      cta: () => window.openCreateGalleryModal && window.openCreateGalleryModal(),
+    },
+    {
+      badge: "Step 4 of 4 · Security & Remote",
+      title: "OS Command Sandbox, .env Vault & Phone Pairing",
+      body: "Confine shell commands to your workspace with macOS Seatbelt / Linux Bubblewrap, manage masked .env secrets, and pair your phone over LAN with a 6-digit one-time code.",
+      ctaLabel: "Open Remote Pairing & Router",
+      cta: () => window.openRemotePairingModal && window.openRemotePairingModal(),
+    },
+  ];
+
+  window.openFeatureTourModal = function openFeatureTourModal() {
+    let idx = 0;
+    let bg = document.getElementById("featureTourBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "featureTourBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:540px;width:92vw;padding:20px;display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <span id="ftBadge" class="mono" style="font-size:11px;color:var(--accent)"></span>
+            <button type="button" class="btn" id="ftSkipBtn" style="padding:2px 9px;font-size:11px">Skip</button>
+          </div>
+          <div>
+            <h3 id="ftTitle" style="margin:0 0 6px 0;font-size:17px"></h3>
+            <p id="ftBody" style="margin:0;font-size:13px;line-height:1.55;color:var(--text-2)"></p>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid var(--border)">
+            <button type="button" class="btn" id="ftCtaBtn" style="font-size:12px"></button>
+            <div style="display:flex;gap:6px">
+              <button type="button" class="btn" id="ftPrevBtn">Back</button>
+              <button type="button" class="btn primary" id="ftNextBtn">Next</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => {
+        if (e.target === bg) {
+          localStorage.setItem("lc_tour_seen_v2026", "1");
+          bg.classList.remove("open");
+        }
+      });
+      bg.querySelector("#ftSkipBtn")?.addEventListener("click", () => {
+        localStorage.setItem("lc_tour_seen_v2026", "1");
+        bg.classList.remove("open");
+      });
+    }
+    function render() {
+      const s = STEPS[idx];
+      bg.querySelector("#ftBadge").textContent = s.badge;
+      bg.querySelector("#ftTitle").textContent = s.title;
+      bg.querySelector("#ftBody").textContent = s.body;
+      const ctaBtn = bg.querySelector("#ftCtaBtn");
+      ctaBtn.textContent = s.ctaLabel;
+      ctaBtn.onclick = () => {
+        localStorage.setItem("lc_tour_seen_v2026", "1");
+        bg.classList.remove("open");
+        s.cta();
+      };
+      const prevBtn = bg.querySelector("#ftPrevBtn");
+      const nextBtn = bg.querySelector("#ftNextBtn");
+      prevBtn.disabled = idx === 0;
+      prevBtn.onclick = () => { if (idx > 0) { idx--; render(); } };
+      nextBtn.textContent = idx === STEPS.length - 1 ? "Done" : "Next";
+      nextBtn.onclick = () => {
+        if (idx < STEPS.length - 1) { idx++; render(); }
+        else { localStorage.setItem("lc_tour_seen_v2026", "1"); bg.classList.remove("open"); }
+      };
+    }
+    bg.classList.add("open");
+    render();
+  };
+
+  try {
+    if (Array.isArray(window.PALETTE_CMDS)) {
+      window.PALETTE_CMDS.push({ l: "Interactive Feature Tour", k: "TOUR", run: () => window.openFeatureTourModal() });
+    }
+  } catch {}
 })();
 
 </script>
