@@ -31471,6 +31471,7 @@ document.getElementById("addMcpBtn").onclick = async () => {
   }
   clearMcpForm();
   loadStudio();
+  window.showToast?.("MCP server saved; its long-lived connection is restarted with the saved egress settings.", "ok");
 };
 window.editMcp = (srv) => {
   document.getElementById("mcpName").value = srv.name || "";

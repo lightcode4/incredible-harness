@@ -2,11 +2,14 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
+  McpConnectionPool,
   McpHttpClient,
   McpStdioClient,
+  mcpConnectionSignature,
   normalizeMcpServerConfig,
 } from "../../src/agent/mcp.ts";
-import type { EgressPolicy } from "../../src/agent/types.ts";
+import type { EgressPolicy, ToolDefinition } from "../../src/agent/types.ts";
+import type { McpClient } from "../../src/agent/mcp.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 async function waitForFile(file: string): Promise<string> {
@@ -159,5 +162,113 @@ export function register(th: TestHarness): void {
     if (!(caught instanceof Error) || !caught.message.includes("not in the active allowlist")) {
       throw new Error(`expected egress denial, got: ${String(caught)}`);
     }
+  });
+
+  th.test("MCP connection signatures include egress and transport settings", () => {
+    const base = normalizeMcpServerConfig({
+      name: "signature-mcp",
+      command: "node",
+      args: ["./server.mjs"],
+      egress: { mode: "proxy", proxyUrl: "http://127.0.0.1:8765" },
+    });
+    const changedPolicy = normalizeMcpServerConfig({
+      name: "signature-mcp",
+      command: "node",
+      args: ["./server.mjs"],
+      egress: {
+        mode: "proxy",
+        proxyUrl: "http://127.0.0.1:8765",
+        policy: { mode: "allowlist", allowedDomains: ["api.example.com"] },
+      },
+    });
+    const changedArgs = normalizeMcpServerConfig({
+      name: "signature-mcp",
+      command: "node",
+      args: ["./other.mjs"],
+      egress: { mode: "proxy", proxyUrl: "http://127.0.0.1:8765" },
+    });
+
+    if (mcpConnectionSignature(base) === mcpConnectionSignature(changedPolicy)) {
+      throw new Error("egress policy changes did not alter the connection signature");
+    }
+    if (mcpConnectionSignature(base) === mcpConnectionSignature(changedArgs)) {
+      throw new Error("stdio argument changes did not alter the connection signature");
+    }
+    if (mcpConnectionSignature(base) !== mcpConnectionSignature({ ...base })) {
+      throw new Error("equivalent configurations did not produce the same signature");
+    }
+  });
+
+  th.test("MCP pool reuses unchanged connections and restarts egress/disable/delete changes", async () => {
+    interface FakeConnection {
+      config: ReturnType<typeof normalizeMcpServerConfig>;
+      connectCount: number;
+      closeCount: number;
+      connect(): Promise<void>;
+      loadTools(): Promise<unknown[]>;
+      close(): Promise<void>;
+    }
+
+    const connections = new Map<string, FakeConnection>();
+    const pool = new McpConnectionPool({
+      connectTimeoutMs: 1_000,
+      createClient: (config) => {
+        const connection: FakeConnection = {
+          config,
+          connectCount: 0,
+          closeCount: 0,
+          async connect() {
+            connection.connectCount += 1;
+          },
+          async loadTools(): Promise<ToolDefinition[]> {
+            return [];
+          },
+          async close() {
+            connection.closeCount += 1;
+          },
+        };
+        connections.set(config.name, connection);
+        return connection as unknown as McpClient;
+      },
+    });
+
+    const initial = normalizeMcpServerConfig({
+      name: "restart-mcp",
+      command: "node",
+      egress: { policy: { mode: "allowlist", allowedDomains: ["old.example"] } },
+    });
+    await pool.sync([initial]);
+    const first = connections.get("restart-mcp");
+    if (!first || first.connectCount !== 1) throw new Error("initial MCP connection was not created");
+
+    await pool.sync([initial]);
+    if (first.connectCount !== 1 || first.closeCount !== 0) {
+      throw new Error("unchanged MCP configuration restarted the connection");
+    }
+
+    const updated = normalizeMcpServerConfig({
+      name: "restart-mcp",
+      command: "node",
+      egress: { policy: { mode: "allowlist", allowedDomains: ["new.example"] } },
+    });
+    await pool.sync([updated]);
+    if (first.closeCount !== 1) throw new Error("old MCP connection was not closed after egress change");
+    const second = connections.get("restart-mcp");
+    if (!second || second === first || second.connectCount !== 1) {
+      throw new Error("new MCP connection was not created after egress change");
+    }
+
+    const disabled = { ...updated, enabled: false };
+    await pool.sync([disabled]);
+    if (second.closeCount !== 1) throw new Error("disabled MCP connection was not closed");
+
+    await pool.sync([updated]);
+    const third = connections.get("restart-mcp");
+    if (!third || third === second || third.connectCount !== 1) {
+      throw new Error("re-enabled MCP connection was not created");
+    }
+
+    await pool.close("restart-mcp");
+    if (third.closeCount !== 1) throw new Error("explicit MCP restart/close did not close the active connection");
   });
 }

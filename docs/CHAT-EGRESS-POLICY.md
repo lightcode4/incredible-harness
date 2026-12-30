@@ -101,7 +101,7 @@ Run `npm run verify:linux-egress` (or `scripts/verify-linux-namespace-egress.sh`
 
 ## MCP servers
 
-MCP servers are long-lived and may be globally configured, so chat-scoped grants are not retroactively mutated into a running MCP process. Configure egress per MCP server or through the process environment:
+MCP servers are long-lived and may be globally configured, so chat-scoped grants are not retroactively mutated into a running MCP process. Saving, deleting, disabling, or replacing an MCP server closes its pooled connection; the next tool discovery or chat request starts a replacement with the saved configuration. An in-flight tool call can still finish on the previous connection. Configure egress per MCP server or through the process environment:
 
 ```json
 {
@@ -121,8 +121,8 @@ MCP servers are long-lived and may be globally configured, so chat-scoped grants
 
 For a stdio MCP server, `policy` without `proxyUrl` starts a local loopback proxy for that server's lifetime and injects the standard `HTTP_PROXY`, `HTTPS_PROXY`, and `ALL_PROXY` variables. Explicit `config.env` proxy values are overridden by the generated enforcement proxy. A supplied `proxyUrl` is used as-is; the upstream proxy is responsible for policy enforcement in that case.
 
-Remote HTTP/SSE MCP requests are checked against `egress.policy` before the harness opens a socket. The policy controls harness-to-MCP traffic; it does not inspect network connections made by a remote MCP server after the harness has connected. The environment fallbacks are `HARNESS_MCP_EGRESS_PROXY_URL`, `HARNESS_MCP_EGRESS_POLICY` (JSON), and `HARNESS_MCP_EGRESS_POLICY_B64` (base64url JSON). Set `egress.mode` to `"none"` to disable environment fallback for a server.
+Remote HTTP/SSE MCP requests are checked against `egress.policy` before the harness opens a socket. The policy controls harness-to-MCP traffic; it does not inspect network connections made by a remote MCP server after the harness has connected. The environment fallbacks are `HARNESS_MCP_EGRESS_PROXY_URL`, `HARNESS_MCP_EGRESS_POLICY` (JSON), and `HARNESS_MCP_EGRESS_POLICY_B64` (base64url JSON). Set `egress.mode` to `"none"` to disable environment fallback for a server. A running server does not hot-reload environment variables or its initial policy; use the MCP editor's save action to restart its pooled connection.
 
 The **Skills & Connectors → Services & LSP → MCP Connectors** editor supports remote MCP URLs, proxy URLs, strict policy JSON, explicit egress disabling, and editing existing servers. The HTTP API validates transport fields, proxy URL schemes, policy modes, string/port arrays, booleans, and unknown fields before saving or testing a server.
 
-Tests cover suffix matching, endpoint ports, local-address scoping, scheme denial, invalid URLs, deny-all, grant persistence/HTTP lifecycle, policy merging, argument URL extraction, egress-bound approval replay/revocation, automatic grant provisioning and reuse, HTTP/CONNECT proxy forwarding, proxy authentication, shell/code/background environment injection and cleanup, macOS sandbox decisions, Linux fail-closed behavior, opt-in Linux namespace launcher argv/runtime tests, stdio/remote MCP egress configuration, and MCP API configuration normalization/validation.
+Tests cover suffix matching, endpoint ports, local-address scoping, scheme denial, invalid URLs, deny-all, grant persistence/HTTP lifecycle, policy merging, argument URL extraction, egress-bound approval replay/revocation, automatic grant provisioning and reuse, HTTP/CONNECT proxy forwarding, proxy authentication, shell/code/background environment injection and cleanup, macOS sandbox decisions, Linux fail-closed behavior, opt-in Linux namespace launcher argv/runtime tests, stdio/remote MCP egress configuration, MCP API configuration normalization/validation, and pooled MCP restart on egress, transport, enablement, and deletion changes.

@@ -325,7 +325,7 @@ import {
   LocalGgufProvider,
   LocalProviders,
   LspManager,
-  McpStdioClient,
+  McpConnectionPool,
   createMcpClient,
   normalizeMcpServerConfig,
   MemoryStore,
@@ -1115,58 +1115,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   });
   await prWatcher.load();
 
-  // Warm MCP stdio tool pool so connected local MCP servers expose their tools directly to the coding agent loop
-  const mcpPool = new Map<
-    string,
-    { sig: string; client: McpStdioClient; tools: ToolDefinition[] }
-  >();
+  // Keep long-lived MCP transports alive across requests, but restart them when
+  // any connection-affecting configuration (including egress) changes.
+  const mcpPool = new McpConnectionPool({ createClient: createMcpClient });
   const closeAllMcp = (): void => {
-    for (const entry of mcpPool.values()) {
-      try { entry.client.close(); } catch {}
-    }
-    mcpPool.clear();
+    void mcpPool.closeAll().catch(() => undefined);
   };
-  const loadConnectedMcpTools = async (servers: McpServerConfig[] | undefined): Promise<ToolDefinition[]> => {
-    const list = servers ?? [];
-    const activeNames = new Set(list.map((s) => s.name));
-    for (const [name, entry] of mcpPool.entries()) {
-      if (!activeNames.has(name)) {
-        try { entry.client.close(); } catch {}
-        mcpPool.delete(name);
-      }
-    }
-    const allTools: ToolDefinition[] = [];
-    for (const srv of list) {
-      if (srv.enabled === false) continue;
-      const sig = JSON.stringify({ c: srv.command, a: srv.args ?? [], e: srv.env ?? {}, u: srv.url ?? "" });
-      const cached = mcpPool.get(srv.name);
-      if (cached && cached.sig === sig) {
-        allTools.push(...cached.tools);
-        continue;
-      }
-      if (cached) {
-        try { cached.client.close(); } catch {}
-        mcpPool.delete(srv.name);
-      }
-      const client = new McpStdioClient(srv);
-      try {
-        const discovered = await Promise.race<ToolDefinition[]>([
-          (async () => {
-            await client.connect();
-            return await client.loadTools();
-          })(),
-          new Promise<ToolDefinition[]>((_, reject) =>
-            setTimeout(() => reject(new Error(`MCP server "${srv.name}" timed out`)), 6_000),
-          ),
-        ]);
-        mcpPool.set(srv.name, { sig, client, tools: discovered });
-        allTools.push(...discovered);
-      } catch {
-        try { client.close(); } catch {}
-      }
-    }
-    return allTools;
-  };
+  const loadConnectedMcpTools = (
+    servers: McpServerConfig[] | undefined,
+  ): Promise<ToolDefinition[]> => mcpPool.sync(servers);
 
   // Strict folder/worktree boundary resolver: allows active workspaceDir or any of its active git worktrees
   const worktreeCheckpoints = new Map<string, CheckpointManager>();
@@ -9093,7 +9050,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           JSON.stringify({ ...config, mcpServers: existing }, null, 2) + "\n",
           "utf8",
         );
-        sendJson(res, 200, { ok: true, installed: serverCfg, servers: existing });
+        await mcpPool.close(serverCfg.name).catch(() => undefined);
+        void loadConnectedMcpTools(existing).catch(() => undefined);
+        sendJson(res, 200, { ok: true, installed: serverCfg, servers: existing, restarted: true });
         return;
       }
 
@@ -9187,7 +9146,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           JSON.stringify(updated, null, 2) + "\n",
           "utf8",
         );
-        sendJson(res, 200, { servers: existing });
+        await mcpPool.close(serverCfg.name).catch(() => undefined);
+        void loadConnectedMcpTools(updated.mcpServers).catch(() => undefined);
+        sendJson(res, 200, { servers: existing, restarted: true });
         return;
       }
 
@@ -9200,7 +9161,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           JSON.stringify({ ...config, mcpServers: remaining }, null, 2) + "\n",
           "utf8",
         );
-        sendJson(res, 200, { servers: remaining });
+        await mcpPool.close(name).catch(() => undefined);
+        sendJson(res, 200, { servers: remaining, restarted: true });
         return;
       }
 
@@ -9233,7 +9195,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             error: err instanceof Error ? err.message : String(err),
           });
         } finally {
-          client.close();
+          await client.close().catch(() => undefined);
         }
         return;
       }
@@ -9299,7 +9261,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             error: err instanceof Error ? err.message : String(err),
           });
         } finally {
-          client.close();
+          await client.close().catch(() => undefined);
         }
         return;
       }

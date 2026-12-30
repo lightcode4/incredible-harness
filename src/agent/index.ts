@@ -567,8 +567,10 @@ export {
 export {
   McpStdioClient,
   McpHttpClient,
+  McpConnectionPool,
   createMcpClient,
   loadMcpTools,
+  mcpConnectionSignature,
   normalizeMcpEgressConfig,
   normalizeMcpServerConfig,
   type McpClient,

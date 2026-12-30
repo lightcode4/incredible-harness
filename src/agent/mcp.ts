@@ -408,6 +408,155 @@ export function createMcpClient(config: McpServerConfig): McpClient {
   return config.url ? new McpHttpClient(config) : new McpStdioClient(config);
 }
 
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableJson(item)).join(",")}]`;
+  }
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record).sort();
+    return `{${keys
+      .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Every field that affects a live MCP connection is part of its restart
+ * signature. Chat-scoped egress grants intentionally do not appear here because
+ * they cannot be applied to an already-running long-lived process.
+ */
+export function mcpConnectionSignature(config: McpServerConfig): string {
+  return stableJson(config);
+}
+
+export interface McpConnectionPoolOptions {
+  createClient?: (config: McpServerConfig) => McpClient;
+  connectTimeoutMs?: number;
+}
+
+interface McpPoolEntry {
+  signature: string;
+  client: McpClient;
+  tools: ToolDefinition[];
+}
+
+/**
+ * Serializes connection lifecycle changes so a save, delete, disable, or
+ * workspace switch cannot race with tool discovery and leave an old MCP process
+ * alive alongside a newly created one.
+ */
+export class McpConnectionPool {
+  private readonly entries = new Map<string, McpPoolEntry>();
+  private chain: Promise<void> = Promise.resolve();
+  private readonly createClient: (config: McpServerConfig) => McpClient;
+  private readonly connectTimeoutMs: number;
+
+  constructor(options: McpConnectionPoolOptions = {}) {
+    this.createClient = options.createClient ?? createMcpClient;
+    this.connectTimeoutMs = options.connectTimeoutMs ?? 6_000;
+  }
+
+  sync(servers: McpServerConfig[] | undefined): Promise<ToolDefinition[]> {
+    const result = this.enqueue(() => this.syncUnlocked(servers ?? []));
+    return result;
+  }
+
+  close(name: string): Promise<void> {
+    return this.enqueue(async () => {
+      const entry = this.entries.get(name);
+      if (!entry) return;
+      this.entries.delete(name);
+      await McpConnectionPool.closeQuiet(entry.client);
+    });
+  }
+
+  closeAll(): Promise<void> {
+    return this.enqueue(async () => {
+      const entries = Array.from(this.entries.values());
+      this.entries.clear();
+      await Promise.all(entries.map((entry) => McpConnectionPool.closeQuiet(entry.client)));
+    });
+  }
+
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.chain.then(task);
+    this.chain = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  private async syncUnlocked(servers: McpServerConfig[]): Promise<ToolDefinition[]> {
+    const enabled = servers.filter((server) => server.enabled !== false);
+    const activeNames = new Set(enabled.map((server) => server.name));
+
+    for (const [name, entry] of this.entries) {
+      if (!activeNames.has(name)) {
+        this.entries.delete(name);
+        await McpConnectionPool.closeQuiet(entry.client);
+      }
+    }
+
+    const allTools: ToolDefinition[] = [];
+    for (const server of enabled) {
+      const signature = mcpConnectionSignature(server);
+      const cached = this.entries.get(server.name);
+      if (cached && cached.signature === signature) {
+        allTools.push(...cached.tools);
+        continue;
+      }
+
+      if (cached) {
+        this.entries.delete(server.name);
+        await McpConnectionPool.closeQuiet(cached.client);
+      }
+
+      const client = this.createClient(server);
+      try {
+        const tools = await this.connectAndDiscover(client, server.name);
+        this.entries.set(server.name, { signature, client, tools });
+        allTools.push(...tools);
+      } catch {
+        await McpConnectionPool.closeQuiet(client);
+        this.entries.delete(server.name);
+      }
+    }
+
+    return allTools;
+  }
+
+  private async connectAndDiscover(
+    client: McpClient,
+    serverName: string,
+  ): Promise<ToolDefinition[]> {
+    let timeout: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        client.connect(),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => {
+            reject(new Error(`MCP server "${serverName}" timed out`));
+          }, this.connectTimeoutMs);
+        }),
+      ]);
+      return await client.loadTools();
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+  }
+
+  private static async closeQuiet(client: McpClient): Promise<void> {
+    try {
+      await client.close();
+    } catch {
+      // A failed shutdown must not prevent the next server from starting.
+    }
+  }
+}
+
 /**
  * Minimal zero-dependency MCP (Model Context Protocol) JSON-RPC 2.0 stdio client.
  * Connects to any stdio MCP server, discovers tools via `tools/list`, and adapts
