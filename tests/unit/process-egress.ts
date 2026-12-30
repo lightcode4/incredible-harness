@@ -140,14 +140,48 @@ export function register(th: TestHarness): void {
       throw new Error("npm proxy aliases were not set");
     }
 
-    const pip = buildEgressProxyEnvironment("http://lc:pip@127.0.0.1:2", process.env, "pip3 install requests");
-    if (pip.PIP_PROXY !== "http://lc:pip@127.0.0.1:2" || pip.PIP_NO_PROXY !== "") {
+    const pip = buildEgressProxyEnvironment("http://lc:pip@127.0.0.1:2", {}, "pip3 install requests");
+    if (pip.PIP_PROXY !== "http://lc:pip@127.0.0.1:2" || pip.NO_PROXY !== "") {
       throw new Error("pip proxy aliases were not set");
     }
+    if ("PIP_NO_PROXY" in pip) throw new Error("PIP_NO_PROXY is not a documented Pip bypass variable");
 
-    const cargo = buildEgressProxyEnvironment("http://lc:cargo@127.0.0.1:3", process.env, "cargo build");
-    if (cargo.CARGO_HTTP_PROXY !== "http://lc:cargo@127.0.0.1:3" || cargo.CARGO_HTTP_NO_PROXY !== "") {
-      throw new Error("cargo proxy aliases were not set");
+    const pythonPip = buildEgressProxyEnvironment(
+      "http://lc:python-pip@127.0.0.1:2",
+      {},
+      "/opt/homebrew/bin/python3.13 -m pip install requests",
+    );
+    if (pythonPip.PIP_PROXY !== "http://lc:python-pip@127.0.0.1:2") {
+      throw new Error("python -m pip proxy alias was not set");
+    }
+
+    const cargo = buildEgressProxyEnvironment("http://lc:cargo@127.0.0.1:3", {}, "cargo build");
+    if (cargo.CARGO_HTTP_PROXY !== "http://lc:cargo@127.0.0.1:3" || cargo.NO_PROXY !== "") {
+      throw new Error("cargo proxy alias or standard bypass clearing was not set");
+    }
+    if ("CARGO_HTTP_NO_PROXY" in cargo || "CARGO_HTTPS_PROXY" in cargo) {
+      throw new Error("unsupported Cargo proxy aliases were injected");
+    }
+
+    const corepackPnpm = buildEgressProxyEnvironment(
+      "http://lc:pnpm@127.0.0.1:4",
+      {},
+      "corepack pnpm install",
+    );
+    if (corepackPnpm.npm_config_https_proxy !== "http://lc:pnpm@127.0.0.1:4") {
+      throw new Error("corepack pnpm proxy alias was not set");
+    }
+
+    const customRegistry = buildEgressProxyEnvironment(
+      "http://lc:registry-auth@127.0.0.1:5",
+      { npm_config_registry: "https://registry.example.com/npm/" },
+      "npm install @example/private",
+    );
+    if (
+      customRegistry.npm_config_registry !== "https://registry.example.com/npm/" ||
+      customRegistry.npm_config_https_proxy !== "http://lc:registry-auth@127.0.0.1:5"
+    ) {
+      throw new Error("custom npm registry configuration was altered by proxy propagation");
     }
 
     if (detectPackageManager("go build") !== undefined) {

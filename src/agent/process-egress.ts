@@ -53,6 +53,10 @@ const PROXY_ENV_KEYS = [
   "all_proxy",
 ] as const;
 
+const PACKAGE_MANAGER_BIN = "(?:\\/?[^/\\s]+/)*";
+const PYTHON_PIP =
+  "(?:python(?:3(?:\\.\\d+)?)?|py(?:-\\d+(?:\\.\\d+)?))\\s+-m\\s+pip(?:3)?";
+
 /**
  * Start a loopback HTTP/CONNECT proxy that applies the same URL policy as the
  * built-in fetch tools. The proxy is only a policy enforcement point for
@@ -226,7 +230,17 @@ export type PackageManagerKind = "npm" | "pip" | "cargo" | undefined;
 /** Best-effort detection of the package manager that will consume proxy config. */
 export function detectPackageManager(command?: string): PackageManagerKind {
   if (!command) return undefined;
-  const match = command.match(/(?:^|[;&|]\s*)(?:sudo\s+)?(?:npx\s+)?(npm|pnpm|yarn|pip3?|cargo)\b/);
+
+  const pythonPip = command.match(
+    new RegExp(`(?:^|[;&|]\\s*)(?:sudo\\s+)?${PACKAGE_MANAGER_BIN}${PYTHON_PIP}\\b`),
+  );
+  if (pythonPip) return "pip";
+
+  const match = command.match(
+    new RegExp(
+      `(?:^|[;&|]\\s*)(?:sudo\\s+)?(?:(?:npx|corepack)\\s+)?${PACKAGE_MANAGER_BIN}(npm|pnpm|yarn|pip3?|cargo)\\b`,
+    ),
+  );
   const bin = match?.[1]?.toLowerCase();
   if (bin === "npm" || bin === "pnpm" || bin === "yarn") return "npm";
   if (bin === "pip" || bin === "pip3") return "pip";
@@ -244,12 +258,14 @@ function applyPackageManagerProxyVariables(
     env.npm_config_https_proxy = proxyUrl;
     env.npm_config_noproxy = "";
   } else if (manager === "pip") {
+    // PIP_PROXY is the documented Pip-specific proxy override. Bypass lists are
+    // handled by the standard NO_PROXY/no_proxy variables below.
     env.PIP_PROXY = proxyUrl;
-    env.PIP_NO_PROXY = "";
   } else if (manager === "cargo") {
+    // Cargo maps http.proxy to CARGO_HTTP_PROXY. Cargo/libcurl also honor the
+    // standard proxy variables and NO_PROXY; no separate CARGO_HTTP_NO_PROXY
+    // configuration key is documented.
     env.CARGO_HTTP_PROXY = proxyUrl;
-    env.CARGO_HTTPS_PROXY = proxyUrl;
-    env.CARGO_HTTP_NO_PROXY = "";
   }
 }
 
