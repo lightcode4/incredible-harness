@@ -13092,6 +13092,36 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* OS-Level Command Sandbox Policy (macOS Seatbelt / Linux Bubblewrap) */
+      if (req.method === "GET" && url.pathname === "/api/security/sandbox") {
+        const sbPath = path.join(workspaceDir, ".harness", "sandbox.json");
+        let cfg = { enabled: false, allowNetwork: true };
+        try {
+          if (existsSync(sbPath)) {
+            const parsed = JSON.parse(await readFile(sbPath, "utf8")) as { enabled?: boolean; allowNetwork?: boolean };
+            cfg = { enabled: Boolean(parsed.enabled), allowNetwork: parsed.allowNetwork !== false };
+          }
+        } catch {}
+        const engine = process.platform === "darwin" ? "seatbelt" : process.platform === "linux" ? "bwrap" : "none";
+        sendJson(res, 200, { ok: true, platform: process.platform, engine, ...cfg });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/sandbox") {
+        const body = await readJsonBody<{ enabled?: boolean; allowNetwork?: boolean }>(req);
+        const sbPath = path.join(workspaceDir, ".harness", "sandbox.json");
+        await mkdir(path.dirname(sbPath), { recursive: true });
+        let cur = { enabled: false, allowNetwork: true };
+        try { if (existsSync(sbPath)) cur = { ...cur, ...JSON.parse(await readFile(sbPath, "utf8")) }; } catch {}
+        const next = {
+          enabled: typeof body.enabled === "boolean" ? body.enabled : cur.enabled,
+          allowNetwork: typeof body.allowNetwork === "boolean" ? body.allowNetwork : cur.allowNetwork,
+        };
+        await writeFile(sbPath, JSON.stringify(next, null, 2) + "\n", "utf8");
+        sendJson(res, 200, { ok: true, ...next });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);

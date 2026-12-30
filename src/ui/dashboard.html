@@ -12975,6 +12975,24 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
             </div>
 
+            <div class="st-sec-title" style="margin-top:20px">OS Command Sandbox</div>
+            <div class="st-group" id="osSandboxCard">
+              <div class="st-row" style="justify-content:space-between;align-items:center;gap:12px">
+                <div>
+                  <div class="st-row-title">Confine Shell Commands to Workspace</div>
+                  <div id="osSandboxSub" style="font-size:11.5px;color:var(--text-3)">Uses macOS Seatbelt / Linux Bubblewrap and denies ~/.ssh, ~/.aws, ~/.gnupg</div>
+                </div>
+                <input type="checkbox" id="osSandboxEnabledChk" />
+              </div>
+              <div class="st-row" style="justify-content:space-between;align-items:center;gap:12px">
+                <div>
+                  <div class="st-row-title">Block Outbound Network in Sandbox</div>
+                  <div style="font-size:11.5px;color:var(--text-3)">Adds (deny network*) / --unshare-net when sandbox is active</div>
+                </div>
+                <input type="checkbox" id="osSandboxDenyNetChk" />
+              </div>
+            </div>
+
             <div class="st-sec-title" style="margin-top:20px">System Doctor</div>
             <div class="st-group" id="doctorCard">
               <div class="st-row" style="flex-direction:column;align-items:stretch;gap:12px">
@@ -20703,6 +20721,7 @@ function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = 
     '</div>' +
     '<div class="ag-foot">' +
       '<div class="ag-foot-left">' +
+        '<button type="button" class="btn" data-fsgrant title="Grant a connected folder, sensitive files, or shell secret access for this chat" style="padding:6px 10px;font-size:11.5px;color:var(--text-2)">Folder &amp; secrets…</button>' +
         '<button type="button" class="btn danger" data-d="deny" style="padding:6px 11px;font-size:12px">Reject</button>' +
         '<button type="button" class="btn" data-rtoggle style="padding:6px 10px;font-size:11.5px;color:var(--text-2)">Tell agent instead…</button>' +
       '</div>' +
@@ -20822,6 +20841,20 @@ function showApprovalCard(approvalId, req, diffPreview, hunks = [], allowMeta = 
       submitDecision(btn.dataset.d);
     };
   });
+  card.querySelector("[data-fsgrant]").onclick = e => {
+    e.stopPropagation();
+    const candidatePath = req.args?.path || req.args?.filePath || req.args?.directory || req.args?.cwd || "";
+    const looksSensitive = /(^|[/\\])(\.env|\.npmrc|\.pypirc|\.netrc|\.git-credentials|\.gitconfig|id_(rsa|dsa|ecdsa|ed25519)|.*\.(pem|key|p12|pfx|ppk|ovpn))($|[/\\])/i.test(String(candidatePath));
+    if (typeof openFilesystemGrantModal === "function") {
+      openFilesystemGrantModal({
+        sessionId: req.sessionId || (activeTab() && activeTab().id),
+        path: candidatePath,
+        mode: req.readOnly ? "read" : "write",
+        sensitiveFiles: looksSensitive,
+        sensitiveShell: isCmd && /(env|npm|pip|git|ssh|gpg|aws|kube|docker|cat|cp|mv|curl|wget)/i.test(req.args?.command || "")
+      });
+    }
+  };
   card.querySelector("[data-rsend]").onclick = () => submitDecision("deny", rejectInput.value.trim());
   rejectInput.addEventListener("keydown", e => {
     if (e.key === "Enter") { e.preventDefault(); submitDecision("deny", rejectInput.value.trim()); }
@@ -42479,6 +42512,287 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       );
     }
   } catch {}
+})();
+
+/* Per-chat filesystem grant manager */
+(function initFilesystemGrantManager() {
+  const style = document.createElement("style");
+  style.textContent = `
+    .fs-modal-backdrop{position:fixed;inset:0;z-index:9000;background:rgba(4,6,10,.62);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:24px}
+    .fs-modal-backdrop.open{display:flex}
+    .fs-modal{width:min(860px,96vw);max-height:90vh;overflow:auto;border:1px solid var(--border,rgba(255,255,255,.12));border-radius:16px;background:var(--panel,#111318);box-shadow:0 28px 90px rgba(0,0,0,.55);padding:20px;color:var(--text,#e8eaf0)}
+    .fs-modal h3{margin:0 0 4px;font-size:16px}
+    .fs-modal .fs-sub{margin:0 0 16px;color:var(--text-3,#9aa3b2);font-size:12px;line-height:1.5}
+    .fs-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+    .fs-field{display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--text-2,#c7cedb)}
+    .fs-field.full{grid-column:1/-1}
+    .fs-field input,.fs-field select,.fs-field textarea{width:100%;box-sizing:border-box;border:1px solid var(--border,rgba(255,255,255,.14));background:var(--input,#0b0d11);color:var(--text,#e8eaf0);border-radius:9px;padding:8px 10px;font:inherit}
+    .fs-field textarea{min-height:76px;resize:vertical;font-family:var(--mono,ui-monospace,monospace);font-size:11px}
+    .fs-checks{display:flex;gap:16px;flex-wrap:wrap;padding:9px 10px;border:1px solid var(--border,rgba(255,255,255,.1));border-radius:10px;background:rgba(255,255,255,.02)}
+    .fs-checks label{display:flex;gap:7px;align-items:center;font-size:11.5px;color:var(--text-2,#c7cedb)}
+    .fs-actions{display:flex;justify-content:flex-end;gap:8px;margin:14px 0 18px}
+    .fs-grants{display:flex;flex-direction:column;gap:8px}
+    .fs-grant{border:1px solid var(--border,rgba(255,255,255,.1));border-radius:11px;padding:10px 11px;background:rgba(255,255,255,.025)}
+    .fs-grant-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+    .fs-grant-id{font-family:var(--mono,ui-monospace,monospace);font-size:10.5px;color:var(--text-3,#9aa3b2)}
+    .fs-grant-roots{font-family:var(--mono,ui-monospace,monospace);font-size:11px;line-height:1.55;margin:6px 0;word-break:break-all}
+    .fs-pills{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
+    .fs-pill{border:1px solid rgba(120,170,255,.25);background:rgba(80,130,255,.1);color:#b9d0ff;border-radius:999px;padding:2px 7px;font-size:10px}
+    .fs-pill.warn{border-color:rgba(255,190,90,.3);background:rgba(255,170,60,.1);color:#ffd69a}
+    .fs-empty{padding:18px;text-align:center;border:1px dashed var(--border,rgba(255,255,255,.16));border-radius:11px;color:var(--text-3,#9aa3b2);font-size:12px}
+    .fs-msg{margin-top:10px;font-size:11.5px;color:#ffb4b4;white-space:pre-wrap}
+    .fs-msg.ok{color:#9af0c1}
+    @media(max-width:720px){.fs-grid{grid-template-columns:1fr}.fs-modal{padding:16px}}
+  `;
+  document.head.appendChild(style);
+
+  const backdrop = document.createElement("div");
+  backdrop.className = "fs-modal-backdrop";
+  backdrop.innerHTML = `
+    <div class="fs-modal" role="dialog" aria-modal="true" aria-labelledby="fsTitle">
+      <h3 id="fsTitle">Filesystem access for this chat</h3>
+      <p class="fs-sub">Grants are session-scoped, expire automatically, and are checked for each read/write operation. Credential and shell-startup paths remain hard-denied unless a separately authorized break-glass path exists.</p>
+      <div class="fs-grid">
+        <label class="fs-field full">Session ID
+          <input id="fsSession" autocomplete="off" placeholder="chat/session id" />
+        </label>
+        <label class="fs-field full">Granted roots, one absolute path per line
+          <textarea id="fsRoots" placeholder="/Users/you/exports&#10;/Users/you/projects/report"></textarea>
+        </label>
+        <label class="fs-field">Access mode
+          <select id="fsMode">
+            <option value="read">Read only</option>
+            <option value="write">Write only</option>
+            <option value="read-write" selected>Read and write</option>
+          </select>
+        </label>
+        <label class="fs-field">Lifetime
+          <select id="fsTtl">
+            <option value="3600000">1 hour</option>
+            <option value="21600000">6 hours</option>
+            <option value="86400000" selected>24 hours</option>
+            <option value="604800000">7 days</option>
+          </select>
+        </label>
+        <div class="fs-field full">Sensitive capabilities
+          <div class="fs-checks">
+            <label><input type="checkbox" id="fsFiles" /> Read restricted files such as .env, keys, and package credentials</label>
+            <label><input type="checkbox" id="fsShell" /> Run shell commands that reference credential or startup files</label>
+          </div>
+        </div>
+        <label class="fs-field full">Reason / approval record
+          <input id="fsReason" placeholder="Why is this folder or capability needed?" />
+        </label>
+      </div>
+      <div class="fs-actions">
+        <button type="button" class="btn" id="fsClose">Close</button>
+        <button type="button" class="btn primary" id="fsIssue">Issue grant</button>
+      </div>
+      <div id="fsMessage" class="fs-msg" hidden></div>
+      <div class="fs-grants" id="fsGrants"></div>
+    </div>`;
+  document.body.appendChild(backdrop);
+
+  const $ = id => backdrop.querySelector("#" + id);
+  const sessionEl = $("fsSession");
+  const rootsEl = $("fsRoots");
+  const modeEl = $("fsMode");
+  const ttlEl = $("fsTtl");
+  const filesEl = $("fsFiles");
+  const shellEl = $("fsShell");
+  const reasonEl = $("fsReason");
+  const messageEl = $("fsMessage");
+  const listEl = $("fsGrants");
+
+  function setMessage(text, ok = false) {
+    messageEl.hidden = !text;
+    messageEl.textContent = text || "";
+    messageEl.className = "fs-msg" + (ok ? " ok" : "");
+  }
+
+  async function api(path, options) {
+    const response = await fetch(path, {
+      headers: { "Content-Type": "application/json" },
+      ...options
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || ("Request failed (" + response.status + ")"));
+    return data;
+  }
+
+  function currentSessionId() {
+    try {
+      return (window.state && window.state.activeTabId) || window.currentSessionId || "default";
+    } catch {
+      return "default";
+    }
+  }
+
+  function inferRoot(pathValue) {
+    const raw = String(pathValue || "").trim();
+    if (!raw) return "";
+    const normalized = raw.replace(/\\/g, "/");
+    const base = normalized.slice(normalized.lastIndexOf("/") + 1);
+    const looksLikeFile = /\.[^./\\]+$/.test(base);
+    if (!looksLikeFile) return raw;
+    const index = normalized.lastIndexOf("/");
+    return index > 0 ? normalized.slice(0, index) : "";
+  }
+
+  function formatTime(value) {
+    if (!value) return "—";
+    try { return new Date(value).toLocaleString(); } catch { return String(value); }
+  }
+
+  async function renderGrants() {
+    const sessionId = sessionEl.value.trim();
+    if (!sessionId) {
+      listEl.innerHTML = '<div class="fs-empty">Enter a session ID to view grants.</div>';
+      return;
+    }
+    try {
+      const data = await api("/api/filesystem-grants?sessionId=" + encodeURIComponent(sessionId) + "&active=true");
+      const grants = data.grants || [];
+      if (!grants.length) {
+        listEl.innerHTML = '<div class="fs-empty">No active grants. The chat can still access its workspace, but connected folders and secrets require an explicit grant.</div>';
+        return;
+      }
+      listEl.innerHTML = grants.map(g => {
+        const kinds = [
+          g.mode && g.mode !== "read" ? '<span class="fs-pill">' + esc(g.mode) + '</span>' : "",
+          ...(g.sensitiveAccess || []).map(k => '<span class="fs-pill warn">' + esc(k) + ' access</span>')
+        ].join("");
+        return '<div class="fs-grant">' +
+          '<div class="fs-grant-head"><div>' +
+            '<div style="font-size:12px;font-weight:650">' + esc(g.reason || "Filesystem grant") + '</div>' +
+            '<div class="fs-grant-id">' + esc(g.id) + ' · expires ' + esc(formatTime(g.expiresAt)) + '</div>' +
+          '</div>' +
+          '<button type="button" class="btn danger fs-revoke" data-id="' + esc(g.id) + '" style="padding:4px 9px;font-size:11px">Revoke</button>' +
+          '</div>' +
+          '<div class="fs-grant-roots">' + (g.roots || []).map(r => esc(r)).join("<br>") + '</div>' +
+          '<div class="fs-pills">' + (kinds || '<span class="fs-pill">read</span>') + '</div>' +
+        '</div>';
+      }).join("");
+      listEl.querySelectorAll(".fs-revoke").forEach(btn => {
+        btn.onclick = async () => {
+          btn.disabled = true;
+          setMessage("Revoking grant…");
+          try {
+            await api("/api/filesystem-grants/revoke", {
+              method: "POST",
+              body: JSON.stringify({ grantId: btn.dataset.id })
+            });
+            setMessage("Grant revoked.", true);
+            await renderGrants();
+          } catch (error) {
+            btn.disabled = false;
+            setMessage(error.message);
+          }
+        };
+      });
+    } catch (error) {
+      listEl.innerHTML = '<div class="fs-empty">Unable to load grants: ' + esc(error.message) + '</div>';
+    }
+  }
+
+  async function issueGrant() {
+    const sessionId = sessionEl.value.trim();
+    const roots = rootsEl.value.split(/\r?\n|,/).map(x => x.trim()).filter(Boolean);
+    if (!sessionId) return setMessage("Session ID is required.");
+    if (!roots.length) return setMessage("Add at least one absolute folder path.");
+    const sensitiveAccess = [];
+    if (filesEl.checked) sensitiveAccess.push("files");
+    if (shellEl.checked) sensitiveAccess.push("shell");
+    setMessage("Issuing grant…");
+    try {
+      const data = await api("/api/filesystem-grants/issue", {
+        method: "POST",
+        body: JSON.stringify({
+          sessionId,
+          roots,
+          mode: modeEl.value,
+          sensitiveAccess,
+          reason: reasonEl.value.trim(),
+          expiresInMs: Number(ttlEl.value)
+        })
+      });
+      setMessage("Grant " + data.grant.id + " issued.", true);
+      rootsEl.value = "";
+      reasonEl.value = "";
+      filesEl.checked = false;
+      shellEl.checked = false;
+      await renderGrants();
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
+  function open(options = {}) {
+    const sessionId = options.sessionId || currentSessionId();
+    sessionEl.value = sessionId;
+    rootsEl.value = options.path ? inferRoot(options.path) : "";
+    modeEl.value = options.mode === "read" || options.mode === "write" ? options.mode : "read-write";
+    filesEl.checked = Boolean(options.sensitiveFiles);
+    shellEl.checked = Boolean(options.sensitiveShell);
+    reasonEl.value = options.reason || "";
+    setMessage("");
+    backdrop.classList.add("open");
+    setTimeout(() => rootsEl.focus(), 30);
+    renderGrants();
+  }
+
+  function close() {
+    backdrop.classList.remove("open");
+  }
+
+  $("fsIssue").onclick = issueGrant;
+  $("fsClose").onclick = close;
+  backdrop.addEventListener("click", event => { if (event.target === backdrop) close(); });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && backdrop.classList.contains("open")) close();
+  });
+  sessionEl.addEventListener("change", renderGrants);
+
+  window.openFilesystemGrantModal = open;
+
+  const composerAnchor = document.getElementById("folderAttachBtn");
+  if (composerAnchor && !document.getElementById("fsGrantBtn")) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = "fsGrantBtn";
+    button.className = "ic-btn";
+    button.title = "Grant a connected folder, secret files, or shell access for this chat";
+    button.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.4 8.3-8 9-4.6-.7-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg>';
+    button.onclick = () => open();
+    composerAnchor.after(button);
+  }
+})();
+// ── OS Command Sandbox Toggle Wiring ──
+(function initOsSandboxToggle() {
+  const enChk = document.getElementById("osSandboxEnabledChk");
+  const netChk = document.getElementById("osSandboxDenyNetChk");
+  const sub = document.getElementById("osSandboxSub");
+  if (!enChk || !netChk) return;
+  async function load() {
+    try {
+      const r = await fetch("/api/security/sandbox");
+      if (!r.ok) return;
+      const d = await r.json();
+      enChk.checked = Boolean(d.enabled);
+      netChk.checked = d.allowNetwork === false;
+      if (sub) sub.textContent = `Engine: ${d.engine || "none"} (${d.platform || "host"}) · Denies ~/.ssh, ~/.aws, ~/.gnupg`;
+    } catch {}
+  }
+  async function save() {
+    await fetch("/api/security/sandbox", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: enChk.checked, allowNetwork: !netChk.checked }),
+    }).catch(() => {});
+  }
+  enChk.addEventListener("change", save);
+  netChk.addEventListener("change", save);
+  setTimeout(load, 700);
 })();
 
 </script>

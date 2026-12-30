@@ -1854,6 +1854,26 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("OS Sandbox policy toggle (GET/POST /api/security/sandbox) persists cleanly", async () => {
+    const srv = await startTestServer();
+    try {
+      const init = await srv.call("GET", "/api/security/sandbox");
+      expect(init.status).toBe(200);
+      expect(init.json?.enabled).toBe(false);
+
+      const upd = await srv.call("POST", "/api/security/sandbox", { enabled: true, allowNetwork: false });
+      expect(upd.status).toBe(200);
+      expect(upd.json?.enabled).toBe(true);
+      expect(upd.json?.allowNetwork).toBe(false);
+
+      const after = await srv.call("GET", "/api/security/sandbox");
+      expect(after.json?.enabled).toBe(true);
+      expect(after.json?.allowNetwork).toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];
