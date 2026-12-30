@@ -12734,6 +12734,71 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Docker & Local Container Manager */
+      if (req.method === "GET" && url.pathname === "/api/docker/containers") {
+        const { execFile } = await import("node:child_process");
+        const out = await new Promise<{ ok: boolean; containers: Array<Record<string, string>>; error?: string }>((resolve) => {
+          execFile("docker", ["ps", "-a", "--format", "{{json .}}"], { timeout: 8000 }, (err, stdout, stderr) => {
+            if (err) {
+              resolve({ ok: false, containers: [], error: String(stderr || err.message).trim() });
+              return;
+            }
+            const containers = String(stdout || "")
+              .split("\n")
+              .map((l) => l.trim())
+              .filter(Boolean)
+              .map((l) => {
+                try { return JSON.parse(l) as Record<string, string>; } catch { return null; }
+              })
+              .filter((x): x is Record<string, string> => x !== null);
+            resolve({ ok: true, containers });
+          });
+        });
+        sendJson(res, 200, out);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/docker/action") {
+        const body = await readJsonBody<{ id?: string; action?: string }>(req);
+        const id = String(body.id ?? "").trim();
+        const action = String(body.action ?? "").trim();
+        if (!id || !/^[a-zA-Z0-9_.-]+$/.test(id) || !["start", "stop", "restart"].includes(action)) {
+          sendJson(res, 400, { ok: false, error: "Valid container id and action (start|stop|restart) required" });
+          return;
+        }
+        const { execFile } = await import("node:child_process");
+        const out = await new Promise<{ ok: boolean; output: string }>((resolve) => {
+          execFile("docker", [action, id], { timeout: 15_000 }, (err, stdout, stderr) => {
+            resolve({ ok: !err, output: String(stdout || stderr || (err?.message ?? "")).trim() });
+          });
+        });
+        sendJson(res, out.ok ? 200 : 500, out);
+        return;
+      }
+
+      /* Dependency & Package Auditor */
+      if (req.method === "GET" && url.pathname === "/api/deps/audit") {
+        const manifests: Array<{ file: string; ecosystem: string; count: number; packages: Array<{ name: string; version: string; dev?: boolean }> }> = [];
+        const pkgPath = path.join(workspaceDir, "package.json");
+        if (existsSync(pkgPath)) {
+          try {
+            const pkg = JSON.parse(await readFile(pkgPath, "utf8")) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+            const pkgs: Array<{ name: string; version: string; dev?: boolean }> = [];
+            for (const [k, v] of Object.entries(pkg.dependencies ?? {})) pkgs.push({ name: k, version: v, dev: false });
+            for (const [k, v] of Object.entries(pkg.devDependencies ?? {})) pkgs.push({ name: k, version: v, dev: true });
+            manifests.push({ file: "package.json", ecosystem: "npm/bun", count: pkgs.length, packages: pkgs });
+          } catch {}
+        }
+        const pyPath = path.join(workspaceDir, "pyproject.toml");
+        if (existsSync(pyPath)) {
+          const raw = await readFile(pyPath, "utf8").catch(() => "");
+          const deps = Array.from(raw.matchAll(/"([a-zA-Z0-9._-]+)(?:[><=!~][^"]*)?"/g)).map((m) => ({ name: m[1]!, version: "*" }));
+          manifests.push({ file: "pyproject.toml", ecosystem: "python", count: deps.length, packages: deps.slice(0, 80) });
+        }
+        sendJson(res, 200, { ok: true, manifests, totalPackages: manifests.reduce((s, m) => s + m.count, 0) });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);

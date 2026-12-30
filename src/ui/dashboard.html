@@ -41938,6 +41938,168 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   } catch {}
 })();
 
+// ── Docker Containers, Dependency Auditor & Keyboard Shortcut Editor ──
+(function initDockerDepsAndShortcuts() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  window.openDockerManagerModal = async function openDockerManagerModal() {
+    let bg = document.getElementById("dockerMgrBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "dockerMgrBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:700px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Docker &amp; Local Containers</strong>
+            <div style="display:flex;gap:6px">
+              <button type="button" class="btn" id="dkRefreshBtn">Refresh</button>
+              <button type="button" class="btn" id="dkCloseBtn">Close</button>
+            </div>
+          </div>
+          <div id="dkList" style="max-height:360px;overflow:auto;display:flex;flex-direction:column;gap:6px"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#dkCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#dkRefreshBtn")?.addEventListener("click", loadDocker);
+    }
+    async function loadDocker() {
+      const list = bg.querySelector("#dkList");
+      if (!list) return;
+      const r = await fetch("/api/docker/containers");
+      const d = await r.json().catch(() => ({ ok: false, containers: [] }));
+      if (!d.ok) {
+        list.innerHTML = `<div style="font-size:12px;color:var(--text-3)">Docker daemon unavailable: ${esc(d.error || "not running")}</div>`;
+        return;
+      }
+      if (!d.containers?.length) {
+        list.innerHTML = `<div style="font-size:12px;color:var(--text-3)">No containers found.</div>`;
+        return;
+      }
+      list.innerHTML = d.containers.map((c) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--border);background:var(--surface-2);border-radius:8px">
+          <div>
+            <strong style="font-size:12.5px">${esc(c.Names || c.ID)}</strong>
+            <div class="mono" style="font-size:11px;color:var(--text-3)">${esc(c.Image)} · ${esc(c.Status)}</div>
+          </div>
+          <div style="display:flex;gap:5px">
+            <button type="button" class="btn" data-dk-act="start" data-dk-id="${esc(c.ID)}" style="padding:2px 8px;font-size:11px">Start</button>
+            <button type="button" class="btn" data-dk-act="stop" data-dk-id="${esc(c.ID)}" style="padding:2px 8px;font-size:11px">Stop</button>
+            <button type="button" class="btn" data-dk-act="restart" data-dk-id="${esc(c.ID)}" style="padding:2px 8px;font-size:11px">Restart</button>
+          </div>
+        </div>
+      `).join("");
+      list.querySelectorAll("[data-dk-act]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await fetch("/api/docker/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: btn.getAttribute("data-dk-id"), action: btn.getAttribute("data-dk-act") }) });
+          loadDocker();
+        });
+      });
+    }
+    bg.classList.add("open");
+    loadDocker();
+  };
+
+  window.openDepsAuditModal = async function openDepsAuditModal() {
+    let bg = document.getElementById("depsAuditBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "depsAuditBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:680px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Dependency &amp; Package Auditor</strong>
+            <button type="button" class="btn" id="daCloseBtn">Close</button>
+          </div>
+          <div id="daBody" style="max-height:360px;overflow:auto;display:flex;flex-direction:column;gap:8px"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#daCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+    }
+    bg.classList.add("open");
+    const body = bg.querySelector("#daBody");
+    if (!body) return;
+    const r = await fetch("/api/deps/audit");
+    const d = await r.json().catch(() => ({ manifests: [] }));
+    if (!d.manifests?.length) {
+      body.innerHTML = `<div style="font-size:12px;color:var(--text-3)">No package.json or pyproject.toml found in this workspace.</div>`;
+      return;
+    }
+    body.innerHTML = d.manifests.map((m) => `
+      <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:10px">
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px">
+          <strong>${esc(m.file)}</strong>
+          <span class="mono" style="font-size:11px;color:var(--text-3)">${esc(m.ecosystem)} · ${m.count} packages</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px">
+          ${(m.packages || []).slice(0, 40).map((p) => `<span class="mono" style="font-size:10.5px;padding:2px 6px;border-radius:6px;background:var(--surface);border:1px solid var(--border)">${esc(p.name)}@${esc(p.version)}</span>`).join("")}
+        </div>
+      </div>
+    `).join("");
+  };
+
+  window.openShortcutsEditorModal = function openShortcutsEditorModal() {
+    let bg = document.getElementById("shortcutsEditorBg");
+    const DEFAULTS = [
+      { id: "palette", label: "Command Palette", key: "⌘K" },
+      { id: "quickOpen", label: "Quick Open File / Thread", key: "⌘P" },
+      { id: "symbols", label: "Jump to Symbol", key: "⌘⇧O" },
+      { id: "findReplace", label: "Workspace Find & Replace", key: "⌘⇧G" },
+      { id: "diffDock", label: "Toggle Multi-File Diff Dock", key: "⌥⇧D" },
+    ];
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "shortcutsEditorBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:520px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Keyboard Shortcuts</strong>
+            <button type="button" class="btn" id="scCloseBtn">Close</button>
+          </div>
+          <div id="scList" style="display:flex;flex-direction:column;gap:6px"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#scCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+    }
+    const saved = JSON.parse(localStorage.getItem("lc_custom_shortcuts") || "{}");
+    const list = bg.querySelector("#scList");
+    if (list) {
+      list.innerHTML = DEFAULTS.map((s) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--border);background:var(--surface-2);border-radius:8px">
+          <span style="font-size:12.5px">${esc(s.label)}</span>
+          <input class="inp mono" data-sc-id="${esc(s.id)}" value="${esc(saved[s.id] || s.key)}" style="width:92px;text-align:center;padding:3px 6px;font-size:12px" />
+        </div>
+      `).join("");
+      list.querySelectorAll("[data-sc-id]").forEach((inp) => {
+        inp.addEventListener("change", () => {
+          const cur = JSON.parse(localStorage.getItem("lc_custom_shortcuts") || "{}");
+          cur[inp.getAttribute("data-sc-id")] = inp.value.trim();
+          localStorage.setItem("lc_custom_shortcuts", JSON.stringify(cur));
+        });
+      });
+    }
+    bg.classList.add("open");
+  };
+
+  try {
+    if (Array.isArray(window.PALETTE_CMDS)) {
+      window.PALETTE_CMDS.push(
+        { l: "Open Docker Containers", k: "DOCK", run: () => window.openDockerManagerModal() },
+        { l: "Dependency & Package Auditor", k: "DEPS", run: () => window.openDepsAuditModal() },
+        { l: "Customize Keyboard Shortcuts", k: "KEYS", run: () => window.openShortcutsEditorModal() },
+      );
+    }
+  } catch {}
+})();
+
 </script>
 </body>
 </html>

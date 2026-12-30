@@ -1756,6 +1756,25 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("Docker Manager action validation and Dependency Auditor (/api/deps/audit) work cleanly", async () => {
+    const srv = await startTestServer({
+      files: {
+        "package.json": JSON.stringify({ name: "demo", dependencies: { zod: "^3.23.0" }, devDependencies: { typescript: "^5.7.0" } }),
+      },
+    });
+    try {
+      const badDk = await srv.call("POST", "/api/docker/action", { id: "abc; rm -rf /", action: "start" });
+      expect(badDk.status).toBe(400);
+
+      const deps = await srv.call("GET", "/api/deps/audit");
+      expect(deps.status).toBe(200);
+      expect(deps.json?.ok).toBe(true);
+      expect(deps.json?.totalPackages).toBe(2);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];
