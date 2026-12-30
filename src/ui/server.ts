@@ -12686,6 +12686,54 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Curated Local Model Catalog with Hardware-Fit Badges (Zero API Keys) */
+      if (req.method === "GET" && url.pathname === "/api/models/curated-local") {
+        const totalRamGb = Math.round((os.totalmem() / (1024 ** 3)) * 10) / 10;
+        const catalog = [
+          { id: "hermes-3-llama-3.1-8b", name: "Hermes 3 Llama 3.1 8B", hfRepo: "NousResearch/Hermes-3-Llama-3.1-8B-GGUF", sizeGb: 5.0, minRamGb: 8, tags: ["Tools", "Direct", "Fast"], notes: "Native tool calling, ideal fast local coding & agent model." },
+          { id: "qwen2.5-coder-7b", name: "Qwen 2.5 Coder 7B Instruct", hfRepo: "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF", sizeGb: 4.7, minRamGb: 8, tags: ["Code", "Tools", "Fast"], notes: "Strong local code generation and diff editing on 8–16 GB RAM." },
+          { id: "qwen3-vl-8b-abliterated", name: "Qwen3-VL 8B Abliterated", hfRepo: "huihui-ai/Qwen3-VL-8B-Instruct-abliterated-GGUF", sizeGb: 5.2, minRamGb: 8, tags: ["Vision", "Direct"], notes: "Local image understanding without cloud API keys." },
+          { id: "llama-3.1-8b-abliterated", name: "Llama 3.1 8B Abliterated", hfRepo: "mlabonne/Meta-Llama-3.1-8B-Instruct-abliterated-GGUF", sizeGb: 4.9, minRamGb: 8, tags: ["Direct", "Fast"], notes: "Fast general-purpose local chat model." },
+          { id: "gemma-4-12b-heretic", name: "Gemma 4 12B Heretic (IQ4_XS)", hfRepo: "bartowski/gemma-4-12b-it-GGUF", sizeGb: 7.4, minRamGb: 12, tags: ["Vision", "Direct"], notes: "High-quality 12B model that fits comfortably in 16 GB RAM." },
+          { id: "qwen2.5-coder-14b", name: "Qwen 2.5 Coder 14B Instruct", hfRepo: "Qwen/Qwen2.5-Coder-14B-Instruct-GGUF", sizeGb: 9.0, minRamGb: 16, tags: ["Code", "Tools"], notes: "Deep multi-file refactoring and test generation." },
+          { id: "qwen-3.6-35b-moe", name: "Qwen 3.6 35B MoE (3B Active)", hfRepo: "Qwen/Qwen3-30B-A3B-GGUF", sizeGb: 18.5, minRamGb: 24, tags: ["MoE", "Code", "Vision"], notes: "35B total / 3B active MoE — best on 24 GB+ RAM or Strata." },
+        ].map((m) => ({
+          ...m,
+          fit: totalRamGb >= m.minRamGb + 4 ? "Fits Easily" : totalRamGb >= m.minRamGb ? "Fits Tight" : "High-RAM / Strata",
+        }));
+        sendJson(res, 200, { ok: true, totalRamGb, catalog });
+        return;
+      }
+
+      /* Unified Create Studio Media Gallery */
+      if (req.method === "GET" && url.pathname === "/api/media/gallery") {
+        const mediaDir = path.join(workspaceDir, ".harness", "media");
+        const items: Array<{ name: string; kind: "image" | "video" | "audio"; size: number; mtimeMs: number; url: string }> = [];
+        const IMG = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+        const VID = new Set([".mp4", ".webm", ".mov"]);
+        const AUD = new Set([".mp3", ".wav", ".ogg", ".m4a"]);
+        try {
+          const entries = await readdir(mediaDir, { withFileTypes: true });
+          for (const ent of entries) {
+            if (!ent.isFile()) continue;
+            const ext = path.extname(ent.name).toLowerCase();
+            const kind = IMG.has(ext) ? "image" : VID.has(ext) ? "video" : AUD.has(ext) ? "audio" : null;
+            if (!kind) continue;
+            const st = await stat(path.join(mediaDir, ent.name));
+            items.push({
+              name: ent.name,
+              kind,
+              size: st.size,
+              mtimeMs: st.mtimeMs,
+              url: `/api/file-raw?path=${encodeURIComponent(path.join(".harness", "media", ent.name))}`,
+            });
+          }
+        } catch {}
+        items.sort((a, b) => b.mtimeMs - a.mtimeMs);
+        sendJson(res, 200, { ok: true, items, count: items.length });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);

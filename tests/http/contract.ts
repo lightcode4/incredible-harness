@@ -1740,6 +1740,22 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("Curated Local Models catalog and Create Studio Gallery enforce clean contracts", async () => {
+    const srv = await startTestServer();
+    try {
+      const lm = await srv.call("GET", "/api/models/curated-local");
+      expect(lm.status).toBe(200);
+      expect(lm.json?.ok).toBe(true);
+      expect((lm.json?.catalog as unknown[]).length >= 5).toBe(true);
+
+      const gal = await srv.call("GET", "/api/media/gallery");
+      expect(gal.status).toBe(200);
+      expect(Array.isArray(gal.json?.items)).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

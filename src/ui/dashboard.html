@@ -41838,6 +41838,106 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   } catch {}
 })();
 
+// ── Curated Local Models (Zero API Keys) & Create Studio Gallery ──
+(function initCuratedModelsAndCreateGallery() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  window.openCuratedLocalModels = async function openCuratedLocalModels() {
+    let bg = document.getElementById("curatedLocalModelsBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "curatedLocalModelsBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:740px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <div>
+              <strong style="font-size:14.5px">Curated Local Models (Zero API Keys)</strong>
+              <div id="clmRamInfo" class="mono" style="font-size:11px;color:var(--text-3)"></div>
+            </div>
+            <button type="button" class="btn" id="clmCloseBtn">Close</button>
+          </div>
+          <div id="clmGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;max-height:420px;overflow:auto"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#clmCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+    }
+    bg.classList.add("open");
+    const r = await fetch("/api/models/curated-local");
+    const d = await r.json().catch(() => ({ catalog: [], totalRamGb: 0 }));
+    const ramEl = bg.querySelector("#clmRamInfo");
+    if (ramEl) ramEl.textContent = `Detected Machine RAM: ${d.totalRamGb} GB · Runs locally via llama.cpp / Strata / Ollama`;
+    const grid = bg.querySelector("#clmGrid");
+    if (!grid) return;
+    grid.innerHTML = (d.catalog || []).map((m) => {
+      const fitColor = m.fit === "Fits Easily" ? "var(--green)" : m.fit === "Fits Tight" ? "var(--amber)" : "var(--text-3)";
+      return `
+        <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:12px;display:flex;flex-direction:column;justify-content:space-between;gap:8px">
+          <div>
+            <div style="display:flex;justify-content:space-between;gap:6px;align-items:center">
+              <strong style="font-size:13px">${esc(m.name)}</strong>
+              <span class="mono" style="font-size:10.5px;color:${fitColor}">${esc(m.fit)}</span>
+            </div>
+            <div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:2px">${m.sizeGb} GB · ${(m.tags || []).map(esc).join(" · ")}</div>
+            <div style="font-size:11.5px;color:var(--text-2);margin-top:5px">${esc(m.notes)}</div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <span class="mono" style="font-size:10px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.hfRepo)}</span>
+            <a class="btn primary" href="https://huggingface.co/${encodeURI(m.hfRepo)}" target="_blank" rel="noopener" style="padding:3px 9px;font-size:11px;text-decoration:none">Hugging Face ↗</a>
+          </div>
+        </div>
+      `;
+    }).join("");
+  };
+
+  window.openCreateGalleryModal = async function openCreateGalleryModal() {
+    let bg = document.getElementById("createGalleryBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "createGalleryBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:780px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Create Studio Media Gallery</strong>
+            <button type="button" class="btn" id="cgCloseBtn">Close</button>
+          </div>
+          <div id="cgGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;max-height:420px;overflow:auto"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#cgCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+    }
+    bg.classList.add("open");
+    const r = await fetch("/api/media/gallery");
+    const d = await r.json().catch(() => ({ items: [] }));
+    const grid = bg.querySelector("#cgGrid");
+    if (!grid) return;
+    if (!d.items?.length) {
+      grid.innerHTML = `<div style="font-size:12px;color:var(--text-3)">No generated images, videos, or audio in .harness/media yet.</div>`;
+      return;
+    }
+    grid.innerHTML = d.items.map((it) => `
+      <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px">
+        ${it.kind === "image" ? `<img src="${esc(it.url)}" style="width:100%;height:120px;object-fit:cover;border-radius:6px"/>` : `<div class="mono" style="height:120px;display:flex;align-items:center;justify-content:center;background:var(--code-bg);border-radius:6px;font-size:11px">${esc(it.kind.toUpperCase())}</div>`}
+        <div class="mono" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div>
+      </div>
+    `).join("");
+  };
+
+  try {
+    if (Array.isArray(window.PALETTE_CMDS)) {
+      window.PALETTE_CMDS.push(
+        { l: "Curated Local Models (Zero API Keys)", k: "LOCAL", run: () => window.openCuratedLocalModels() },
+        { l: "Open Create Studio Gallery", k: "MEDIA", run: () => window.openCreateGalleryModal() },
+      );
+    }
+  } catch {}
+})();
+
 </script>
 </body>
 </html>

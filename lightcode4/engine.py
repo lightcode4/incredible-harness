@@ -14,6 +14,7 @@ from .ratelimit import RateLimiter as SyncRateLimiter
 from .registry import ModuleMeta, MODULES, select
 from .scope import ScopeManager
 from .session import SessionManager, SessionConfig
+from .exploit_tooling import ExploitToolingManager
 
 
 @dataclass

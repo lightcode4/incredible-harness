@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { sanitizeChatSlug, resolveContainedPath } from "../../src/agent/workspace-jail.ts";
 import { ApprovalTokenStore, classifyToolRisk } from "../../src/agent/approval-tokens.ts";
 import { scheduleToolBatch, truncateToolOutput } from "../../src/agent/tool-scheduler.ts";
+import { isBlockedWindow, requiresExplicitClickApproval, createComputerControlBudget, checkComputerControlBudget } from "../../src/agent/computer-control-guard.ts";
 
 // 1. Chat slug sanitization & workspace containment
 assert.equal(sanitizeChatSlug("../../etc/passwd"), "etc_passwd");
@@ -49,5 +50,19 @@ const trunc = truncateToolOutput(big, 1000);
 assert.ok(trunc.includes("HEAD_MARKER"));
 assert.ok(trunc.includes("TAIL_STACKTRACE_END"));
 assert.ok(!trunc.includes("\x1b[31m"));
+
+// 4. Computer-control safety guard
+assert.equal(isBlockedWindow({ appName: "Terminal" }).blocked, true);
+assert.equal(isBlockedWindow({ appName: "1Password" }).blocked, true);
+assert.equal(isBlockedWindow({ appName: "LightCode4" }).blocked, true);
+assert.equal(isBlockedWindow({ appName: "Safari", isPasswordFieldFocused: true }).blocked, true);
+assert.equal(isBlockedWindow({ appName: "Safari", isElevated: true }).blocked, true);
+assert.equal(isBlockedWindow({ appName: "Safari" }).blocked, false);
+assert.equal(requiresExplicitClickApproval("click", "supervised"), true);
+assert.equal(requiresExplicitClickApproval("click", "autonomous"), false);
+assert.equal(requiresExplicitClickApproval("delete", "autonomous"), true);
+const budget = createComputerControlBudget(2, 1000);
+budget.stepsUsed = 2;
+assert.equal(checkComputerControlBudget(budget).ok, false);
 
 console.log("security-runtime unit tests passed");
