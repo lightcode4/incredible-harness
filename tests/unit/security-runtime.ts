@@ -3,7 +3,11 @@ import { sanitizeChatSlug, resolveContainedPath } from "../../src/agent/workspac
 import { ApprovalTokenStore, classifyToolRisk } from "../../src/agent/approval-tokens.ts";
 import { scheduleToolBatch, truncateToolOutput } from "../../src/agent/tool-scheduler.ts";
 import { isBlockedWindow, requiresExplicitClickApproval, createComputerControlBudget, checkComputerControlBudget } from "../../src/agent/computer-control-guard.ts";
+import { buildSandboxedCommand } from "../../src/agent/os-sandbox.ts";
+import type { TestHarness } from "../../src/testing/harness.ts";
 
+export function register(th: TestHarness): void {
+  th.test("security runtime primitives", async () => {
 // 1. Chat slug sanitization & workspace containment
 assert.equal(sanitizeChatSlug("../../etc/passwd"), "etc_passwd");
 assert.equal(sanitizeChatSlug("..."), "default_chat");
@@ -65,4 +69,5 @@ const budget = createComputerControlBudget(2, 1000);
 budget.stepsUsed = 2;
 assert.equal(checkComputerControlBudget(budget).ok, false);
 
-console.log("security-runtime unit tests passed");
+  });
+}

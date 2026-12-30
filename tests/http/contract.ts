@@ -1775,6 +1775,38 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("External Chat Importer (ChatGPT/Claude) and Personas CRUD work cleanly", async () => {
+    const srv = await startTestServer();
+    try {
+      const imp = await srv.call("POST", "/api/session-bundle/import-external", {
+        data: [
+          {
+            title: "Claude Export Test",
+            chat_messages: [
+              { sender: "human", text: "Explain Rust ownership" },
+              { sender: "assistant", text: "Each value has a single owner." },
+            ],
+          },
+        ],
+      });
+      expect(imp.status).toBe(200);
+      expect(imp.json?.importedCount).toBe(1);
+
+      const addPer = await srv.call("POST", "/api/personas", {
+        name: "Rust Systems Mentor",
+        systemPrompt: "Review lifetimes and zero-copy patterns.",
+      });
+      expect(addPer.status).toBe(200);
+
+      const listPer = await srv.call("GET", "/api/personas");
+      expect(listPer.status).toBe(200);
+      const list = listPer.json?.personas as Array<{ name: string }>;
+      expect(list.some((p) => p.name === "Rust Systems Mentor")).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

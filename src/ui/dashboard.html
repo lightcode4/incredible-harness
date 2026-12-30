@@ -42100,6 +42100,122 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   } catch {}
 })();
 
+// ── External Chat Importer (ChatGPT / Claude / Gemini) & Personas Manager ──
+(function initExternalImporterAndPersonas() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  window.openExternalImportModal = function openExternalImportModal() {
+    let bg = document.getElementById("externalImportBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "externalImportBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:600px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Import ChatGPT / Claude / Gemini Chats</strong>
+            <button type="button" class="btn" id="extImpCloseBtn">Close</button>
+          </div>
+          <div style="font-size:12px;color:var(--text-2)">Select a <code>conversations.json</code> export from ChatGPT, Claude, or Gemini to import into LightCode⁴.</div>
+          <input type="file" id="extImpFile" accept=".json,application/json" />
+          <div id="extImpStatus" class="mono" style="font-size:11.5px;color:var(--text-3)"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#extImpCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#extImpFile")?.addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        const status = bg.querySelector("#extImpStatus");
+        if (!file) return;
+        try {
+          const data = JSON.parse(await file.text());
+          const r = await fetch("/api/session-bundle/import-external", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ data }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (status) status.textContent = r.ok ? `Imported ${d.importedCount || 0} conversation(s).` : (d.error || "Import failed");
+        } catch {
+          if (status) status.textContent = "Invalid JSON file.";
+        }
+      });
+    }
+    bg.classList.add("open");
+  };
+
+  window.openPersonasModal = async function openPersonasModal() {
+    let bg = document.getElementById("personasBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "personasBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:620px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Personas &amp; System-Prompt Presets</strong>
+            <button type="button" class="btn" id="perCloseBtn">Close</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 2fr auto;gap:6px">
+            <input class="inp" id="perName" placeholder="Persona name" />
+            <input class="inp" id="perPrompt" placeholder="System instructions..." />
+            <button type="button" class="btn primary" id="perAddBtn">Add</button>
+          </div>
+          <div id="perList" style="max-height:300px;overflow:auto;display:flex;flex-direction:column;gap:6px"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#perCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#perAddBtn")?.addEventListener("click", async () => {
+        const name = (bg.querySelector("#perName")?.value || "").trim();
+        const systemPrompt = (bg.querySelector("#perPrompt")?.value || "").trim();
+        if (!name || !systemPrompt) return;
+        const r = await fetch("/api/personas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, systemPrompt }) });
+        if (r.ok) {
+          bg.querySelector("#perName").value = "";
+          bg.querySelector("#perPrompt").value = "";
+          loadPersonas();
+        }
+      });
+    }
+    async function loadPersonas() {
+      const list = bg.querySelector("#perList");
+      if (!list) return;
+      const r = await fetch("/api/personas");
+      const d = await r.json().catch(() => ({ personas: [] }));
+      const activeId = localStorage.getItem("lc_active_persona") || "";
+      list.innerHTML = (d.personas || []).map((p) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid ${p.id === activeId ? "var(--accent)" : "var(--border)"};background:var(--surface-2);border-radius:8px">
+          <div style="min-width:0;flex:1">
+            <strong style="font-size:12.5px">${esc(p.name)}</strong>
+            <div style="font-size:11.5px;color:var(--text-2);margin-top:2px">${esc(p.systemPrompt)}</div>
+          </div>
+          <button type="button" class="btn ${p.id === activeId ? "primary" : ""}" data-per-use="${esc(p.id)}" style="padding:3px 9px;font-size:11px">${p.id === activeId ? "Active" : "Use"}</button>
+        </div>
+      `).join("");
+      list.querySelectorAll("[data-per-use]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          localStorage.setItem("lc_active_persona", btn.getAttribute("data-per-use"));
+          loadPersonas();
+        });
+      });
+    }
+    bg.classList.add("open");
+    loadPersonas();
+  };
+
+  try {
+    if (Array.isArray(window.PALETTE_CMDS)) {
+      window.PALETTE_CMDS.push(
+        { l: "Import ChatGPT / Claude / Gemini Chats", k: "IMP", run: () => window.openExternalImportModal() },
+        { l: "Switch / Manage Personas", k: "ROLE", run: () => window.openPersonasModal() },
+      );
+    }
+  } catch {}
+})();
+
 </script>
 </body>
 </html>

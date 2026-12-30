@@ -9,6 +9,7 @@ import { handleManagedAgentRoutes } from "./routes/managed-agents.ts";
 import { handleAttackSurfaceRoutes } from "./routes/attack-surface.ts";
 import { handleSecurityRuntimeRoutes } from "./routes/security-runtime.ts";
 import { handleCommandApprovalRoutes } from "./routes/command-approvals.ts";
+import { handleFilesystemGrantRoutes } from "./routes/filesystem-grants.ts";
 import { SUPPORTED_TEMPLATE_VARIABLES, expandTemplateVariables } from "../agent/command-context.ts";
 import {
   SECURITY_TOOL_PACKS,
@@ -9603,6 +9604,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (await handleCommandApprovalRoutes(req, res, url, { workspaceDir, sendJson, readJsonBody })) return;
 
+      if (await handleFilesystemGrantRoutes(req, res, url, { workspaceDir, sendJson, readJsonBody })) return;
+
       if (req.method === "GET" && url.pathname === "/api/security/offensive-mode") {
         const scopeStore = new SecurityScopeStore(workspaceDir);
         sendJson(res, 200, { offensiveMode: await scopeStore.getOffensiveMode() });
@@ -12796,6 +12799,93 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           manifests.push({ file: "pyproject.toml", ecosystem: "python", count: deps.length, packages: deps.slice(0, 80) });
         }
         sendJson(res, 200, { ok: true, manifests, totalPackages: manifests.reduce((s, m) => s + m.count, 0) });
+        return;
+      }
+
+      /* Import ChatGPT / Claude / Gemini Exported Conversations */
+      if (req.method === "POST" && url.pathname === "/api/session-bundle/import-external") {
+        const body = await readJsonBody<{ format?: string; data?: unknown }>(req);
+        const raw = body.data;
+        const importedIds: string[] = [];
+        const items: Array<Record<string, unknown>> = Array.isArray(raw)
+          ? raw
+          : raw && typeof raw === "object"
+            ? [raw as Record<string, unknown>]
+            : [];
+        if (items.length === 0) {
+          sendJson(res, 400, { ok: false, error: "Expected an exported conversation object or array" });
+          return;
+        }
+        for (const conv of items.slice(0, 25)) {
+          const title = String(conv.title || conv.name || "Imported Chat").slice(0, 120);
+          const msgs: Array<{ role: "user" | "assistant"; content: string }> = [];
+          // Claude export shape: chat_messages[]
+          if (Array.isArray(conv.chat_messages)) {
+            for (const m of conv.chat_messages as Array<{ sender?: string; text?: string }>) {
+              if (!m?.text) continue;
+              msgs.push({ role: m.sender === "human" ? "user" : "assistant", content: String(m.text) });
+            }
+          } else if (conv.mapping && typeof conv.mapping === "object") {
+            // ChatGPT export shape: mapping { nodeId: { message: { author: { role }, content: { parts } } } }
+            for (const node of Object.values(conv.mapping as Record<string, { message?: { author?: { role?: string }; content?: { parts?: unknown[] } } }>)) {
+              const role = node?.message?.author?.role;
+              const parts = node?.message?.content?.parts;
+              if ((role === "user" || role === "assistant") && Array.isArray(parts)) {
+                const text = parts.filter((p) => typeof p === "string").join("\n").trim();
+                if (text) msgs.push({ role, content: text });
+              }
+            }
+          } else if (Array.isArray(conv.messages)) {
+            for (const m of conv.messages as Array<{ role?: string; content?: string }>) {
+              if (!m?.content) continue;
+              msgs.push({ role: m.role === "user" ? "user" : "assistant", content: String(m.content) });
+            }
+          }
+          if (msgs.length > 0) {
+            const newId = `ext_${Date.now().toString(36)}_${importedIds.length}`;
+            await sessionStore.saveMessages(newId, msgs as Parameters<typeof sessionStore.saveMessages>[1]);
+            await sessionStore.updateMeta(newId, { title });
+            importedIds.push(newId);
+          }
+        }
+        sendJson(res, 200, { ok: true, importedCount: importedIds.length, ids: importedIds });
+        return;
+      }
+
+      /* Personas & System-Prompt Presets */
+      if (req.method === "GET" && url.pathname === "/api/personas") {
+        const defaults = [
+          { id: "architect", name: "Principal Architect", systemPrompt: "Focus on clean architecture, minimal diffs, edge cases, and maintainability.", builtin: true },
+          { id: "security", name: "Security Reviewer", systemPrompt: "Audit code for injection, auth bypass, path traversal, and secret leaks. Report concrete fixes.", builtin: true },
+          { id: "pair", name: "Concise Pair Programmer", systemPrompt: "Be terse, direct, and ship working code with tests. Skip fluff.", builtin: true },
+          { id: "writer", name: "Technical Writer", systemPrompt: "Write crisp, accurate documentation, ADRs, and changelogs grounded in the codebase.", builtin: true },
+        ];
+        const pPath = path.join(workspaceDir, ".harness", "personas.json");
+        let custom: Array<{ id: string; name: string; systemPrompt: string }> = [];
+        try {
+          if (existsSync(pPath)) custom = JSON.parse(await readFile(pPath, "utf8"));
+        } catch {}
+        sendJson(res, 200, { ok: true, personas: [...defaults, ...custom] });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/personas") {
+        const body = await readJsonBody<{ id?: string; name?: string; systemPrompt?: string }>(req);
+        const name = String(body.name ?? "").trim();
+        const systemPrompt = String(body.systemPrompt ?? "").trim();
+        if (!name || !systemPrompt) {
+          sendJson(res, 400, { ok: false, error: "name and systemPrompt are required" });
+          return;
+        }
+        const id = String(body.id || name.toLowerCase().replace(/[^a-z0-9]+/g, "-")).slice(0, 40);
+        const pPath = path.join(workspaceDir, ".harness", "personas.json");
+        await mkdir(path.dirname(pPath), { recursive: true });
+        let custom: Array<{ id: string; name: string; systemPrompt: string }> = [];
+        try { if (existsSync(pPath)) custom = JSON.parse(await readFile(pPath, "utf8")); } catch {}
+        custom = custom.filter((p) => p.id !== id);
+        custom.push({ id, name, systemPrompt });
+        await writeFile(pPath, JSON.stringify(custom, null, 2) + "\n", "utf8");
+        sendJson(res, 200, { ok: true, persona: { id, name, systemPrompt } });
         return;
       }
 
