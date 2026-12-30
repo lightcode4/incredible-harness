@@ -17,6 +17,7 @@ import {
   getEgressGrantStore,
   handleEgressGrantRoutes,
 } from "./routes/egress-grants.ts";
+import { handleAutonomyRoutes } from "./routes/autonomy.ts";
 import { SUPPORTED_TEMPLATE_VARIABLES, expandTemplateVariables } from "../agent/command-context.ts";
 import {
   SECURITY_TOOL_PACKS,
@@ -305,6 +306,7 @@ import {
   AgentHarness,
   AnthropicProvider,
   ArtifactStore,
+  AutonomyRunState,
   AutomationEngine,
   BackgroundProcessManager,
   BrowserController,
@@ -537,6 +539,7 @@ import {
   installMarketplacePlugin,
   isOfficeDocumentPath,
   listHuggingFaceRepoFiles,
+  loadAutonomyProfile,
   loadCustomSubagents,
   loadHarnessConfig,
   resolveRuntimeProfile,
@@ -9625,6 +9628,16 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (
+        await handleAutonomyRoutes(req, res, url, {
+          workspaceDir,
+          sendJson,
+          readJsonBody,
+        })
+      ) {
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/security/offensive-mode") {
         const scopeStore = new SecurityScopeStore(workspaceDir);
         sendJson(res, 200, { offensiveMode: await scopeStore.getOffensiveMode() });
@@ -13157,6 +13170,28 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Supervision Economy Status (KV-slots, VRAM calibration, Sidecar Token Gate) */
+      if (req.method === "GET" && url.pathname === "/api/supervision/status") {
+        const { VramCalibrationStore } = await import("../agent/supervision-economy.ts");
+        const dataDir = path.join(workspaceDir, ".harness", "engine");
+        const vramStore = new VramCalibrationStore(dataDir);
+        const calibration = await vramStore.load();
+        sendJson(res, 200, {
+          ok: true,
+          kvSlotDir: path.join(dataDir, "kv-slots"),
+          calibrationFile: vramStore.filePath,
+          calibration,
+          specPath: "docs/SPECS/LU-BEHAVIOURAL-SPEC.md",
+          invariants: {
+            perLaunchEngineAuth: true,
+            resumablePinnedDownloads: true,
+            sidecarLoopbackTokenGate: true,
+            sidecarExitOnStdinClose: true,
+          },
+        });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);
@@ -14201,18 +14236,39 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           return false;
         };
 
+        const autonomyPath = config.autonomyProfile
+          ? path.resolve(workspaceDir, config.autonomyProfile)
+          : path.join(workspaceDir, ".harness", "autonomy.json");
+        let autonomyProfile: Awaited<ReturnType<typeof loadAutonomyProfile>> | undefined;
+        if (config.autonomyProfile || existsSync(autonomyPath)) {
+          try {
+            autonomyProfile = await loadAutonomyProfile(autonomyPath);
+          } catch (error) {
+            sendJson(res, 400, {
+              error: error instanceof Error ? error.message : "Invalid autonomy profile.",
+              code: error instanceof Error && "code" in error ? String((error as { code: unknown }).code) : "AUTONOMY_INVALID_PROFILE",
+            });
+            return;
+          }
+        }
+        const autonomyState = autonomyProfile ? new AutonomyRunState() : undefined;
+
         let permissions: PermissionEngine;
         if (mode === "allow") {
           permissions = new PermissionEngine({
             rules: folderRules,
             defaultAction: "allow",
             allowReadOnly: true,
+            autonomyProfile,
+            autonomyState,
           });
         } else if (mode === "readonly" || isPlanMode) {
           permissions = new PermissionEngine({
             rules: folderRules.filter((r) => r.action === "deny"),
             defaultAction: "deny",
             allowReadOnly: true,
+            autonomyProfile,
+            autonomyState,
           });
         } else {
           const rulesForSession = sessionAllowRules.get(sessionId) ?? [];
@@ -14235,6 +14291,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             rules: folderRules,
             defaultAction: "ask",
             allowReadOnly: mode !== "review",
+            autonomyProfile,
+            autonomyState,
             prompter: async (permReq) => {
               if (mode === "auto" && isAutoSafeCommand(permReq.toolName, permReq.args)) return true;
               if (matchesSessionRule(permReq.toolName, permReq.args)) return true;

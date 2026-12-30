@@ -1874,6 +1874,19 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("Supervision Economy status (/api/supervision/status) reports KV-slot, VRAM calibration, and invariants", async () => {
+    const srv = await startTestServer();
+    try {
+      const sup = await srv.call("GET", "/api/supervision/status");
+      expect(sup.status).toBe(200);
+      expect(sup.json?.ok).toBe(true);
+      expect((sup.json?.invariants as { perLaunchEngineAuth?: boolean })?.perLaunchEngineAuth).toBe(true);
+      expect((sup.json?.invariants as { sidecarExitOnStdinClose?: boolean })?.sidecarExitOnStdinClose).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

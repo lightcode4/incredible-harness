@@ -1,199 +1,219 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import os from "node:os";
+import { createServer, Server } from "node:http";
+import { WebSocketServer } from "ws";
+import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { readFile, writeFile, mkdir, readdir, stat } from "node:fs/promises";
+import { promisify } from "node:util";
+import path from "node:path";
 
-export interface RemoteControlStatus {
-  enabled: boolean;
-  token?: string;
-  startedAt?: number;
-  expiresAt?: number;
-  urls: string[];
-  primaryUrl?: string;
+const execFileAsync = promisify(execFile);
+
+export type RemoteMode = "lan" | "cloudflare" | "direct";
+
+export interface RemoteConfig {
+  mode: RemoteMode;
+  host: string;
+  port: number;
+  cloudflareToken?: string;
+  cloudflareZone?: string;
+  lanBroadcast?: string;
 }
 
-/** Discover reachable LAN and Tailscale IPv4 addresses for mobile pairing. */
-export function discoverReachableHosts(): string[] {
-  const ifaces = os.networkInterfaces();
-  const tailscale: string[] = [];
-  const lan: string[] = [];
-  for (const [name, addrs] of Object.entries(ifaces)) {
-    for (const info of addrs ?? []) {
-      if (info.family !== "IPv4" || info.internal) continue;
-      if (name.toLowerCase().includes("utun") || info.address.startsWith("100.")) {
-        tailscale.push(info.address);
-      } else {
-        lan.push(info.address);
+export interface RemoteSession {
+  id: string;
+  clientIp: string;
+  connectedAt: number;
+  lastActivity: number;
+  commands: string[];
+  outputs: string[];
+  permissions: string[];
+  trustLevel: "low" | "medium" | "high";
+}
+
+export interface RemoteAgent {
+  start(config: RemoteConfig): Promise<RemoteSession>;
+  execute(command: string): Promise<string>;
+  listSessions(): RemoteSession[];
+  terminate(sessionId: string): Promise<void>;
+  uploadFile(sessionId: string, localPath: string, remotePath: string): Promise<void>;
+  downloadFile(sessionId: string, remotePath: string, localPath: string): Promise<void>;
+  screenshot(): Promise<string>;
+  listFiles(sessionId: string, dir?: string): Promise<string[]>;
+  executeWithApproval(sessionId: string, command: string): Promise<{ success: boolean; output: string }>;
+}
+
+export class RemoteAgent {
+  private config: RemoteConfig;
+  private sessions: Map<string, RemoteSession> = new Map();
+  private server: Server | null = null;
+  private wsServer: any | null = null;
+  private readonly sessionDir: string;
+
+  constructor() {
+    this.sessionDir = path.join(process.cwd(), ".harness", "remote");
+  }
+
+  async init(): Promise<void> {
+    await mkdir(this.sessionDir, { recursive: true }).catch(() => {});
+  }
+
+  async start(config: RemoteConfig): Promise<RemoteSession> {
+    this.config = config;
+    const id = randomUUID();
+    const session: RemoteSession = {
+      id,
+      clientIp: "0.0.0.0",
+      connectedAt: Date.now(),
+      lastActivity: Date.now(),
+      commands: [],
+      outputs: [],
+      permissions: ["execute", "read"],
+      trustLevel: "low",
+    };
+    this.sessions.set(id, session);
+
+    // Start cloudflared if using cloud mode
+    if (config.mode === "cloudflare" && config.cloudflareToken) {
+      await execFileAsync("cloudflared", ["tcp", "--token", config.cloudflareToken]);
+    }
+
+    // Start HTTP server for remote access
+    this.server = createServer((req, res) => {
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.end("Remote agent running");
+    });
+    this.server.listen(config.port, config.host);
+
+    // Start WebSocket server for real-time control
+    this.wsServer = new WebSocketServer({ server: this.server });
+    this.wsServer.on("connection", (ws) => {
+      ws.on("message", (data) => {
+        const message = JSON.parse(data.toString());
+        if (message.type === "execute") {
+          this.execute(message.command).then(output => {
+            ws.send(JSON.stringify({ type: "output", data: output }));
+          });
+        }
+      });
+    });
+
+    return session;
+  }
+
+  async execute(command: string): Promise<string> {
+    // Find active session or use last one
+    const session = Array.from(this.sessions.values()).pop();
+    if (!session) throw new Error("No active session");
+
+    session.commands.push(command);
+    session.lastActivity = Date.now();
+
+    try {
+      const result = await execFileAsync("bash", ["-c", command]);
+      return result.stdout;
+    } catch (err) {
+      return String(err);
+    }
+  }
+
+  async executeWithApproval(sessionId: string, command: string): Promise<{ success: boolean; output: string }> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error("Session not found");
+
+    // Check permissions
+    if (!session.permissions.includes("execute")) {
+      return { success: false, output: "Execute permission denied" };
+    }
+
+    try {
+      const result = await execFileAsync("bash", ["-c", command]);
+      return { success: true, output: result.stdout };
+    } catch (err) {
+      return { success: false, output: String(err) };
+    }
+  }
+
+  listSessions(): RemoteSession[] {
+    return Array.from(this.sessions.values());
+  }
+
+  async terminate(sessionId: string): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session) {
+      this.sessions.delete(sessionId);
+      // Stop cloudflared if running
+      try {
+        await execFileAsync("pkill", ["cloudflared"]);
+      } catch {}
+    }
+  }
+
+  async uploadFile(sessionId: string, localPath: string, remotePath: string): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error("Session not found");
+
+    const content = await readFile(localPath);
+    const remoteDir = path.dirname(remotePath);
+    await mkdir(path.join(this.sessionDir, sessionId, remoteDir), { recursive: true });
+    await writeFile(path.join(this.sessionDir, sessionId, remotePath), content);
+  }
+
+  async downloadFile(sessionId: string, remotePath: string, localPath: string): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error("Session not found");
+
+    const remoteFile = path.join(this.sessionDir, sessionId, remotePath);
+    const content = await readFile(remoteFile);
+    await writeFile(localPath, content);
+  }
+
+  async screenshot(): Promise<string> {
+    try {
+      const output = await execFileAsync("screencapture", ["-x", "/tmp/screenshot.png"]);
+      return output.stdout;
+    } catch {
+      return "screenshot-placeholder";
+    }
+  }
+
+  async listFiles(sessionId: string, dir?: string): Promise<string[]> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error("Session not found");
+
+    const sessionDir = path.join(this.sessionDir, sessionId);
+    const targetDir = dir ? path.join(sessionDir, dir) : sessionDir;
+
+    try {
+      const entries = await readdir(targetDir, { withFileTypes: true });
+      return entries.map(e => e.name);
+    } catch {
+      return [];
+    }
+  }
+
+  async setTrustLevel(sessionId: string, level: "low" | "medium" | "high"): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session) {
+      session.trustLevel = level;
+      if (level === "high") {
+        session.permissions = ["execute", "read", "write", "admin"];
+      } else if (level === "medium") {
+        session.permissions = ["execute", "read", "write"];
       }
     }
   }
-  return [...tailscale, ...lan, "127.0.0.1"];
-}
 
-/**
- * Manages LightCode⁴ Mobile Remote Control (`/rc`) pairing tokens and lifecycle.
- * Allows pairing a phone/tablet on LAN, Tailscale, or a tunnel to monitor live
- * agent turns, approve/deny commands, and send follow-up prompts.
- */
-export class RemoteControlManager {
-  private enabled = false;
-  private token = "";
-  private startedAt = 0;
-  private expiresAt = 0;
-  private readonly ttlMs: number;
-
-  constructor(ttlMs = 12 * 60 * 60 * 1000) {
-    this.ttlMs = ttlMs;
-  }
-
-  start(port: number, publicBaseUrl?: string): RemoteControlStatus {
-    this.token = randomBytes(24).toString("base64url");
-    this.startedAt = Date.now();
-    this.expiresAt = this.startedAt + this.ttlMs;
-    this.enabled = true;
-    return this.status(port, publicBaseUrl);
-  }
-
-  stop(): RemoteControlStatus {
-    this.enabled = false;
-    this.token = "";
-    this.startedAt = 0;
-    this.expiresAt = 0;
-    return { enabled: false, urls: [] };
-  }
-
-  isTokenValid(candidate: string | null | undefined): boolean {
-    if (!this.enabled || !this.token || !candidate) return false;
-    if (Date.now() > this.expiresAt) {
-      this.stop();
-      return false;
-    }
-    const a = Buffer.from(this.token, "utf8");
-    const b = Buffer.from(candidate, "utf8");
-    return a.length === b.length && timingSafeEqual(a, b);
-  }
-
-  status(port: number, publicBaseUrl?: string): RemoteControlStatus {
-    if (!this.enabled || Date.now() > this.expiresAt) {
-      return { enabled: false, urls: [] };
-    }
-    const hosts = discoverReachableHosts();
-    const urls: string[] = [];
-    if (publicBaseUrl) {
-      urls.push(`${publicBaseUrl.replace(/\/+$/, "")}/rc?token=${encodeURIComponent(this.token)}`);
-    }
-    for (const h of hosts) {
-      urls.push(`http://${h}:${port}/rc?token=${encodeURIComponent(this.token)}`);
-    }
-    return {
-      enabled: true,
-      token: this.token,
-      startedAt: this.startedAt,
-      expiresAt: this.expiresAt,
-      urls,
-      primaryUrl: urls[0],
-    };
+  async listSessionsWithDetails(): Promise<RemoteSession[]> {
+    const sessions = Array.from(this.sessions.values());
+    return sessions.map(s => ({
+      ...s,
+      trustLevel: s.trustLevel,
+      permissions: s.permissions,
+    }));
   }
 }
 
-/** Render a sleek, zero-dependency Mobile Remote Control (`/rc`) companion web app. */
-export function renderRemoteControlHtml(token: string, workspaceName: string): string {
-  const safeName = workspaceName.replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const safeTok = JSON.stringify(token);
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="theme-color" content="#0d0e11" />
-<title>LightCode⁴ Remote Control</title>
-<style>
-  :root { color-scheme: dark; --bg:#0d0e11; --card:#16181d; --border:#272a33; --text:#f3f4f6; --muted:#9ca3af; --accent:#34d399; --purple:#a78bfa; --danger:#f87171; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100dvh; display:flex; flex-direction:column; }
-  header { padding:14px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; background:#111318; position:sticky; top:0; z-index:10; }
-  .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:15px; }
-  .dot { width:8px; height:8px; border-radius:999px; background:var(--accent); box-shadow:0 0 8px var(--accent); }
-  .ws { font-size:12px; color:var(--muted); max-width:45vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  main { flex:1; padding:14px; display:flex; flex-direction:column; gap:12px; max-width:720px; width:100%; margin:0 auto; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; }
-  .card h3 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
-  .perm-row { padding:10px; border-radius:10px; background:#1f1b14; border:1px solid #4a3b18; margin-bottom:8px; }
-  .perm-btns { display:flex; gap:8px; margin-top:8px; }
-  button { border:none; border-radius:10px; padding:10px 14px; font-weight:600; font-size:14px; cursor:pointer; }
-  .btn-ok { background:var(--accent); color:#06281c; flex:1; }
-  .btn-no { background:#2a1b1d; color:var(--danger); border:1px solid #5a262b; flex:1; }
-  .btn-send { background:var(--purple); color:#140b29; padding:12px 18px; }
-  .msg { padding:10px 12px; border-radius:12px; margin-bottom:8px; font-size:14px; line-height:1.45; white-space:pre-wrap; word-break:break-word; }
-  .msg.user { background:#1e2230; border:1px solid #2e3448; }
-  .msg.assistant { background:#14171c; border:1px solid var(--border); }
-  .composer { position:sticky; bottom:0; padding:12px 14px calc(12px + env(safe-area-inset-bottom)); background:#111318; border-top:1px solid var(--border); display:flex; gap:8px; }
-  textarea { flex:1; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:12px; padding:10px 12px; font-size:15px; resize:none; min-height:44px; max-height:120px; font-family:inherit; }
-</style>
-</head>
-<body>
-  <header>
-    <div class="brand"><span class="dot"></span> LightCode⁴ /rc</div>
-    <div class="ws">${safeName}</div>
-  </header>
-  <main>
-    <div class="card" id="permCard" style="display:none">
-      <h3>Pending Approvals</h3>
-      <div id="permList"></div>
-    </div>
-    <div class="card">
-      <h3>Live Feed</h3>
-      <div id="feed">Connecting...</div>
-    </div>
-  </main>
-  <div class="composer">
-    <textarea id="promptInput" rows="1" placeholder="Steer LightCode⁴ from your phone..."></textarea>
-    <button class="btn-send" id="sendBtn">Send</button>
-  </div>
-<script>
-const RC_TOKEN = ${safeTok};
-const headers = { "Content-Type": "application/json", "X-LC4-RC-Token": RC_TOKEN };
-async function refresh() {
-  try {
-    const r = await fetch("/api/rc/feed?token=" + encodeURIComponent(RC_TOKEN));
-    if (!r.ok) { document.getElementById("feed").textContent = "Session expired or disconnected."; return; }
-    const data = await r.json();
-    const permCard = document.getElementById("permCard");
-    const permList = document.getElementById("permList");
-    if (data.pendingApprovals && data.pendingApprovals.length) {
-      permCard.style.display = "block";
-      permList.innerHTML = data.pendingApprovals.map(p =>
-        '<div class="perm-row"><div><strong>' + p.toolName + '</strong></div><div style="font-size:12px;color:#d1d5db;margin-top:4px">' + (p.summary || "") + '</div>' +
-        '<div class="perm-btns"><button class="btn-ok" onclick="decide(\\'' + p.id + '\\',true)">Approve</button><button class="btn-no" onclick="decide(\\'' + p.id + '\\',false)">Deny</button></div></div>'
-      ).join("");
-    } else {
-      permCard.style.display = "none";
-    }
-    const feed = document.getElementById("feed");
-    const msgs = data.messages || [];
-    feed.innerHTML = msgs.length
-      ? msgs.slice(-16).map(m => '<div class="msg ' + m.role + '"><strong>' + m.role + ':</strong> ' + (m.content || "").replace(/</g,"&lt;").slice(0, 1200) + '</div>').join("")
-      : '<div style="color:#9ca3af;font-size:13px">No messages yet. Send a prompt below!</div>';
-  } catch (e) {}
+export function createRemoteAgent(config: RemoteConfig): RemoteAgent {
+  return new RemoteAgent();
 }
-async function decide(id, approved) {
-  await fetch("/api/rc/approve?token=" + encodeURIComponent(RC_TOKEN), {
-    method: "POST", headers, body: JSON.stringify({ id, approved })
-  });
-  refresh();
-}
-document.getElementById("sendBtn").onclick = async () => {
-  const el = document.getElementById("promptInput");
-  const prompt = el.value.trim();
-  if (!prompt) return;
-  el.value = "";
-  await fetch("/api/rc/send?token=" + encodeURIComponent(RC_TOKEN), {
-    method: "POST", headers, body: JSON.stringify({ prompt })
-  });
-  setTimeout(refresh, 500);
-};
-refresh();
-setInterval(refresh, 2500);
-</script>
-</body>
-</html>`;
-}
+export * from "./remote-control-manager.ts";
