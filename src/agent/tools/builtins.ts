@@ -7,6 +7,13 @@ import { computeUnifiedDiff } from "../checkpoint.ts";
 import { runPostEditDiagnostics } from "../diagnostics.ts";
 import { isUnattended, UnattendedGuardrailStore } from "../unattended-guardrail.ts";
 import {
+  classifySensitivePath,
+  evaluateShellCommand,
+  isPathWithin,
+  resolveToolPath,
+  type FilesystemAccessMode,
+} from "../filesystem-policy.ts";
+import {
   buildImageReadResult,
   extractOfficeDocument,
   inspectArchiveBuffer,
@@ -35,15 +42,37 @@ export function resolveSafePath(
     ? path.resolve(targetPath)
     : path.resolve(root, targetPath);
   const roots = [root, ...(allowedDirs ?? []).map((d) => path.resolve(d))];
-  for (const allowed of roots) {
-    if (resolved === allowed || resolved.startsWith(allowed + path.sep)) {
-      return resolved;
-    }
+  if (!roots.some((allowed) => isPathWithin(allowed, resolved))) {
+    throw new Error(
+      `Path "${targetPath}" escapes workspace root "${root}"${allowedDirs?.length ? " and connected folders" : ""}`,
+    );
   }
-  throw new Error(
-    `Path "${targetPath}" escapes workspace root "${root}"${allowedDirs?.length ? " and connected folders" : ""}`,
-  );
+  if (classifySensitivePath(resolved) === "hard-deny") {
+    throw new Error(`Access to a sensitive credential or startup path is denied: ${targetPath}`);
+  }
+  return resolved;
 }
+
+async function resolveContextPath(
+  ctx: ToolContextLike,
+  targetPath: string,
+  mode: Extract<FilesystemAccessMode, "read" | "write"> | "delete",
+): Promise<string> {
+  const resolved = await resolveToolPath({
+    workspaceDir: ctx.workspaceDir,
+    targetPath,
+    allowedDirs: ctx.allowedDirs,
+    mode,
+    sensitiveFiles: ctx.sensitiveFiles,
+  });
+  return resolved.absPath;
+}
+
+type ToolContextLike = {
+  workspaceDir: string;
+  allowedDirs?: string[];
+  sensitiveFiles?: boolean;
+};
 
 export const readFileTool: ToolDefinition<{
   path: string;
@@ -63,7 +92,7 @@ export const readFileTool: ToolDefinition<{
     required: ["path"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path, ctx.allowedDirs);
+    const abs = await resolveContextPath(ctx, args.path, "read");
     if (args.path.toLowerCase().endsWith(".pdf")) {
       const buf = await readFile(abs);
       const parsed = await extractPdfPages(buf);
@@ -146,7 +175,7 @@ export const writeFileTool: ToolDefinition<{ path: string; content: string }> = 
     required: ["path", "content"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path, ctx.allowedDirs);
+    const abs = await resolveContextPath(ctx, args.path, "write");
     let before = "";
     try {
       before = await readFile(abs, "utf8");
@@ -183,7 +212,7 @@ export const editFileTool: ToolDefinition<{
     required: ["path", "target", "replacement"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path, ctx.allowedDirs);
+    const abs = await resolveContextPath(ctx, args.path, "write");
     const content = await readFile(abs, "utf8");
     const override = (args as Record<string, unknown>).__overrideContent;
     let updated: string;
@@ -236,7 +265,7 @@ export const multiEditFileTool: ToolDefinition<{
     required: ["path", "edits"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path, ctx.allowedDirs);
+    const abs = await resolveContextPath(ctx, args.path, "write");
     const before = await readFile(abs, "utf8");
     const override = (args as Record<string, unknown>).__overrideContent;
     let current = before;
@@ -460,7 +489,7 @@ export const listFilesTool: ToolDefinition<{ dir?: string; maxDepth?: number }> 
     },
   },
   async execute(args, ctx) {
-    const root = resolveSafePath(ctx.workspaceDir, args.dir ?? ".", ctx.allowedDirs);
+    const root = await resolveContextPath(ctx, args.dir ?? ".", "read");
     const maxDepth = args.maxDepth ?? 4;
     const results: string[] = [];
 
@@ -471,6 +500,13 @@ export const listFilesTool: ToolDefinition<{ dir?: string; maxDepth?: number }> 
       for (const entry of entries) {
         if (SKIP_DIRS.has(entry.name)) continue;
         const full = path.join(current, entry.name);
+        const sensitiveClass = classifySensitivePath(full);
+        if (
+          sensitiveClass === "hard-deny" ||
+          (sensitiveClass === "restricted" && !ctx.sensitiveFiles)
+        ) {
+          continue;
+        }
         const rel = path.relative(ctx.workspaceDir, full).replaceAll("\\", "/");
         if (entry.isDirectory()) {
           results.push(`${rel}/`);
@@ -504,7 +540,7 @@ export const grepTool: ToolDefinition<{
     required: ["pattern"],
   },
   async execute(args, ctx) {
-    const root = resolveSafePath(ctx.workspaceDir, args.dir ?? ".", ctx.allowedDirs);
+    const root = await resolveContextPath(ctx, args.dir ?? ".", "read");
     const regex = new RegExp(args.pattern);
     const maxResults = args.maxResults ?? 50;
     const matches: string[] = [];
@@ -519,6 +555,17 @@ export const grepTool: ToolDefinition<{
         if (entry.isDirectory()) {
           await walk(full);
         } else {
+          try {
+            await resolveToolPath({
+              workspaceDir: ctx.workspaceDir,
+              targetPath: full,
+              allowedDirs: ctx.allowedDirs,
+              mode: "read",
+              sensitiveFiles: ctx.sensitiveFiles,
+            });
+          } catch {
+            continue;
+          }
           const info = await stat(full);
           if (info.size > 512_000) continue; // skip large / binary files
           const content = await readFile(full, "utf8");
@@ -568,6 +615,22 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
         return { content: verdict.reason, isError: true };
       }
     }
+    const shellPolicy = evaluateShellCommand(args.command, {
+      sensitiveShell: ctx.sensitiveShell,
+    });
+    if (shellPolicy.blocked) {
+      return {
+        content: shellPolicy.reason ?? "Shell access to a sensitive path was blocked.",
+        isError: true,
+        metadata: {
+          code: "FS_SHELL_SENSITIVE_DENIED",
+          sensitiveKind: shellPolicy.label,
+          retryable: false,
+          hint: "Request an explicit per-chat shell-sensitive grant if this access is authorized.",
+        },
+      };
+    }
+
     const timeout = Math.min(args.timeoutMs ?? 15_000, 60_000);
     const useSandbox = process.env.HARNESS_SANDBOX_COMMANDS === "1";
     const cmdToRun = useSandbox
@@ -721,7 +784,7 @@ export const deleteFileTool: ToolDefinition<{ path: string; permanent?: boolean 
     required: ["path"],
   },
   async execute(args, ctx) {
-    const abs = resolveSafePath(ctx.workspaceDir, args.path, ctx.allowedDirs);
+    const abs = await resolveContextPath(ctx, args.path, "delete");
     const root = path.resolve(ctx.workspaceDir);
     if (abs === root) {
       return { content: "Refusing to delete workspace root directory.", isError: true };

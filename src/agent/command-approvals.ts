@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import type { SensitiveGrantKind } from "./filesystem-policy.ts";
 
 export type CommandApprovalRisk =
   | "read"
@@ -38,6 +39,10 @@ export interface CommandApprovalBinding {
   workspaceDir?: string;
   sessionId?: string;
   risk?: CommandApprovalRisk;
+  /** Filesystem grants that must remain active when the approval is consumed. */
+  filesystemGrantIds?: string[];
+  /** Sensitive file/shell capabilities that must remain authorized. */
+  sensitiveAccess?: SensitiveGrantKind[];
 }
 
 export interface IssueCommandApprovalInput extends CommandApprovalBinding {
@@ -59,6 +64,8 @@ export interface CommandApprovalRecord {
   workspaceDir?: string;
   sessionId?: string;
   risk?: CommandApprovalRisk;
+  filesystemGrantIds?: string[];
+  sensitiveAccess?: SensitiveGrantKind[];
   summary?: string;
   createdBy?: string;
   createdAt: number;
@@ -73,6 +80,10 @@ export interface CommandApprovalRecord {
 export interface ConsumeCommandApprovalInput extends CommandApprovalBinding {
   token: string;
   now?: number;
+  /** Currently active grants for the same session and requested file mode. */
+  activeFilesystemGrantIds?: string[];
+  /** Currently active sensitive file/shell capabilities. */
+  activeSensitiveAccess?: SensitiveGrantKind[];
 }
 
 export interface ConsumedCommandApproval {
@@ -90,6 +101,8 @@ export type CommandApprovalAuditEvent =
       toolName: string;
       workspaceDir?: string;
       sessionId?: string;
+      filesystemGrantIds?: string[];
+      sensitiveAccess?: SensitiveGrantKind[];
       at: number;
     }
   | {
@@ -99,6 +112,8 @@ export type CommandApprovalAuditEvent =
       workspaceDir?: string;
       sessionId?: string;
       uses: number;
+      filesystemGrantIds?: string[];
+      sensitiveAccess?: SensitiveGrantKind[];
       at: number;
     }
   | {
@@ -127,6 +142,9 @@ export type CommandApprovalErrorCode =
   | "COMMAND_APPROVAL_WORKSPACE_MISMATCH"
   | "COMMAND_APPROVAL_SESSION_MISMATCH"
   | "COMMAND_APPROVAL_RISK_MISMATCH"
+  | "COMMAND_APPROVAL_GRANT_REVOKED"
+  | "COMMAND_APPROVAL_GRANT_SCOPE_MISMATCH"
+  | "COMMAND_APPROVAL_SENSITIVE_SCOPE_MISMATCH"
   | "COMMAND_APPROVAL_STORE_CORRUPT"
   | "COMMAND_APPROVAL_NOT_FOUND";
 
@@ -233,6 +251,30 @@ function safeSummary(value: string | undefined): string | undefined {
   return trimmed || undefined;
 }
 
+function normalizeGrantIds(values: string[] | undefined): string[] | undefined {
+  if (!values) return undefined;
+  const normalized = [
+    ...new Set(
+      values
+        .map((value) => (typeof value === "string" ? value.trim() : ""))
+        .filter(Boolean),
+    ),
+  ].sort();
+  return normalized.length ? normalized : undefined;
+}
+
+function normalizeSensitiveKinds(
+  values: SensitiveGrantKind[] | undefined,
+): SensitiveGrantKind[] | undefined {
+  if (!values) return undefined;
+  const normalized = [
+    ...new Set(
+      values.filter((value): value is SensitiveGrantKind => value === "files" || value === "shell"),
+    ),
+  ].sort();
+  return normalized.length ? normalized : undefined;
+}
+
 /**
  * Persistent, hash-only approval store. Raw tokens are returned exactly once
  * from `issue()` and are never written to disk. Approval records are bound to
@@ -269,6 +311,14 @@ export class CommandApprovalStore {
     const tokenHash = hashCommandApprovalToken(token);
     const workspaceDir = normalizeApprovalPath(input.workspaceDir);
     const sessionId = input.sessionId?.trim() || undefined;
+    const filesystemGrantIds = normalizeGrantIds(input.filesystemGrantIds);
+    const sensitiveAccess = normalizeSensitiveKinds(input.sensitiveAccess);
+    if (filesystemGrantIds?.length && !sessionId) {
+      throw new CommandApprovalError(
+        "COMMAND_APPROVAL_INVALID_REQUEST",
+        "Filesystem-grant bindings require a sessionId.",
+      );
+    }
     const record: CommandApprovalRecord = {
       id,
       tokenHash,
@@ -277,6 +327,8 @@ export class CommandApprovalStore {
       workspaceDir,
       sessionId,
       risk: input.risk,
+      filesystemGrantIds,
+      sensitiveAccess,
       summary: safeSummary(input.summary),
       createdBy: input.createdBy?.trim() || undefined,
       createdAt: now,
@@ -295,6 +347,8 @@ export class CommandApprovalStore {
       toolName: record.toolName,
       workspaceDir,
       sessionId,
+      filesystemGrantIds,
+      sensitiveAccess,
       at: now,
     });
     return { token, approval: { ...record } };
@@ -400,6 +454,42 @@ export class CommandApprovalStore {
       );
     }
 
+    if (record.filesystemGrantIds?.length) {
+      if (!input.activeFilesystemGrantIds) {
+        fail(
+          "COMMAND_APPROVAL_GRANT_SCOPE_MISMATCH",
+          `Approval ${record.id} requires filesystem grants, but the current active-grant context was not supplied.`,
+        );
+      }
+      const activeGrantIds = new Set(input.activeFilesystemGrantIds);
+      const missingGrantIds = record.filesystemGrantIds.filter(
+        (grantId) => !activeGrantIds.has(grantId),
+      );
+      if (missingGrantIds.length) {
+        fail(
+          "COMMAND_APPROVAL_GRANT_SCOPE_MISMATCH",
+          `Approval ${record.id} requires active grants that are missing, expired, revoked, session-scoped, or incompatible with this operation: ${missingGrantIds.join(", ")}.`,
+        );
+      }
+    }
+
+    if (record.sensitiveAccess?.length) {
+      if (!input.activeSensitiveAccess) {
+        fail(
+          "COMMAND_APPROVAL_SENSITIVE_SCOPE_MISMATCH",
+          `Approval ${record.id} requires sensitive access, but the current capability context was not supplied.`,
+        );
+      }
+      const activeKinds = new Set(input.activeSensitiveAccess);
+      const missingKinds = record.sensitiveAccess.filter((kind) => !activeKinds.has(kind));
+      if (missingKinds.length) {
+        fail(
+          "COMMAND_APPROVAL_SENSITIVE_SCOPE_MISMATCH",
+          `Approval ${record.id} requires sensitive ${missingKinds.join(" and ")} access, which is not currently granted.`,
+        );
+      }
+    }
+
     const previousUses = record.uses;
     record.uses += 1;
     record.consumedAt = now;
@@ -420,6 +510,8 @@ export class CommandApprovalStore {
       workspaceDir: record.workspaceDir,
       sessionId: record.sessionId,
       uses: record.uses,
+      filesystemGrantIds: record.filesystemGrantIds,
+      sensitiveAccess: record.sensitiveAccess,
       at: now,
     });
 

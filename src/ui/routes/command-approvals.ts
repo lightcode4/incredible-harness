@@ -6,11 +6,16 @@ import {
   CommandApprovalStore,
   type CommandApprovalRisk,
 } from "../../agent/command-approvals.ts";
+import {
+  ChatFilesystemPolicyStore,
+  type SensitiveGrantKind,
+} from "../../agent/filesystem-policy.ts";
 
 export interface CommandApprovalRouteDeps {
   workspaceDir?: string;
   approvalStore?: CommandApprovalStore;
   approvalFilePath?: string;
+  grantStore?: ChatFilesystemPolicyStore;
   sendJson: (res: ServerResponse, status: number, body: unknown) => void;
   readJsonBody: <T>(req: IncomingMessage) => Promise<T>;
 }
@@ -51,6 +56,33 @@ function requiredString(body: Record<string, unknown>, key: string): string {
   return value;
 }
 
+function optionalStringArray(
+  body: Record<string, unknown>,
+  key: string,
+  allowed?: ReadonlySet<string>,
+): string[] | undefined {
+  const value = body[key];
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value)) {
+    throw new CommandApprovalError(
+      "COMMAND_APPROVAL_INVALID_REQUEST",
+      `Expected '${key}' to be an array of strings.`,
+    );
+  }
+  const normalized = value.map((item) => optionalString(item)).filter(Boolean) as string[];
+  if (allowed) {
+    for (const item of normalized) {
+      if (!allowed.has(item)) {
+        throw new CommandApprovalError(
+          "COMMAND_APPROVAL_INVALID_REQUEST",
+          `Unsupported value in '${key}': ${item}`,
+        );
+      }
+    }
+  }
+  return [...new Set(normalized)];
+}
+
 function statusForError(error: unknown): number {
   if (error instanceof CommandApprovalError) {
     switch (error.code) {
@@ -66,6 +98,9 @@ function statusForError(error: unknown): number {
       case "COMMAND_APPROVAL_WORKSPACE_MISMATCH":
       case "COMMAND_APPROVAL_SESSION_MISMATCH":
       case "COMMAND_APPROVAL_RISK_MISMATCH":
+      case "COMMAND_APPROVAL_GRANT_REVOKED":
+      case "COMMAND_APPROVAL_GRANT_SCOPE_MISMATCH":
+      case "COMMAND_APPROVAL_SENSITIVE_SCOPE_MISMATCH":
         return 409;
       default:
         return 400;
@@ -140,6 +175,53 @@ export async function handleCommandApprovalRoutes(
         );
       }
 
+      const sessionId = optionalString(body.sessionId);
+      const filesystemGrantIds = optionalStringArray(body, "filesystemGrantIds");
+      const sensitiveAccess = optionalStringArray(
+        body,
+        "sensitiveAccess",
+        new Set<SensitiveGrantKind>(["files", "shell"]),
+      ) as SensitiveGrantKind[] | undefined;
+
+      if ((filesystemGrantIds?.length || sensitiveAccess?.length) && !sessionId) {
+        throw new CommandApprovalError(
+          "COMMAND_APPROVAL_INVALID_REQUEST",
+          "Filesystem-grant bindings require a non-empty sessionId.",
+        );
+      }
+
+      if (filesystemGrantIds?.length || sensitiveAccess?.length) {
+        const workspaceDir = deps.workspaceDir
+          ? path.resolve(deps.workspaceDir)
+          : process.cwd();
+        const grantStore =
+          deps.grantStore ??
+          new ChatFilesystemPolicyStore(
+            workspaceDir,
+            path.join(workspaceDir, ".harness", "chat-filesystem-grants.json"),
+          );
+
+        for (const grantId of filesystemGrantIds ?? []) {
+          if (!grantStore.isGrantActive(grantId, sessionId!)) {
+            throw new CommandApprovalError(
+              "COMMAND_APPROVAL_GRANT_SCOPE_MISMATCH",
+              `Filesystem grant ${grantId} is missing, expired, revoked, or belongs to another session.`,
+              grantId,
+            );
+          }
+        }
+
+        const activeKinds = new Set(grantStore.sensitiveKindsFor(sessionId!));
+        for (const kind of sensitiveAccess ?? []) {
+          if (!activeKinds.has(kind)) {
+            throw new CommandApprovalError(
+              "COMMAND_APPROVAL_SENSITIVE_SCOPE_MISMATCH",
+              `Session ${sessionId} does not have an active ${kind} sensitive-access grant.`,
+            );
+          }
+        }
+      }
+
       const expiresInMs =
         body.expiresInMs === undefined
           ? undefined
@@ -174,8 +256,10 @@ export async function handleCommandApprovalRoutes(
         workspaceDir:
           optionalString(body.workspaceDir) ??
           (deps.workspaceDir ? path.resolve(deps.workspaceDir) : undefined),
-        sessionId: optionalString(body.sessionId),
+        sessionId,
         risk,
+        filesystemGrantIds,
+        sensitiveAccess,
         summary: optionalString(body.summary),
         createdBy: optionalString(body.createdBy),
         expiresInMs,

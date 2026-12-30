@@ -7,6 +7,10 @@ import type { CheckpointManager } from "./checkpoint.ts";
 import { ContextManager } from "./context.ts";
 import { CRASH_RESILIENT_SYSTEM_PROTOCOL, type CrashResilientMemory } from "./crash-memory.ts";
 import { removeApprovalMetadata } from "./command-approvals.ts";
+import {
+  ChatFilesystemPolicyStore,
+  type FilesystemAccessMode,
+} from "./filesystem-policy.ts";
 import { PermissionEngine, PermissionPresets } from "./permissions.ts";
 import { fitPromptSections, type PromptSection } from "./prompt-budget.ts";
 import { getProviderCircuitBreaker } from "./providers/circuit-breaker.ts";
@@ -73,6 +77,8 @@ export interface AgentHarnessOptions {
   workspaceDir?: string;
   /** Extra user-approved connected folders the agent may access alongside workspaceDir. */
   allowedDirs?: string[];
+  /** Session-scoped filesystem root, mode, and sensitive-access grants. */
+  filesystemPolicy?: ChatFilesystemPolicyStore;
   tools?: ToolRegistry | ToolDefinition[];
   /** Include built-in filesystem & shell tools when `tools` is omitted (default: true). */
   includeBuiltins?: boolean;
@@ -301,6 +307,7 @@ export class AgentHarness {
   readonly sessionId: string;
   readonly workspaceDir: string;
   readonly allowedDirs: string[];
+  readonly filesystemPolicy: ChatFilesystemPolicyStore;
   readonly provider: LLMProvider;
   readonly tools: ToolRegistry;
   readonly permissions: PermissionEngine;
@@ -362,6 +369,8 @@ export class AgentHarness {
     this.workspaceDir = options.workspaceDir ?? process.cwd();
     this.tokenCalibration = getTokenCalibrationStore(this.workspaceDir);
     this.allowedDirs = (options.allowedDirs ?? []).map((d) => path.resolve(d));
+    this.filesystemPolicy =
+      options.filesystemPolicy ?? new ChatFilesystemPolicyStore(this.workspaceDir);
     this.sessionId = options.sessionId ?? `sess_${randomUUID().slice(0, 8)}`;
     this.trigger = options.trigger;
     this.permissions = options.permissions ?? PermissionPresets.allowAll();
@@ -1023,6 +1032,7 @@ export class AgentHarness {
       const preparedCalls: Array<{
         call: { id: string; name: string; arguments: Record<string, unknown> };
         readOnly: boolean;
+        accessMode: "read" | "write";
         permResult: PermissionResult;
       }> = [];
       for (const rawCall of response.toolCalls) {
@@ -1039,6 +1049,12 @@ export class AgentHarness {
             : undefined;
         const safeArguments = removeApprovalMetadata(rawArguments);
         const safeCall = { ...modifiedCall, arguments: safeArguments };
+        const accessMode: "read" | "write" = toolDef?.readOnly ? "read" : "write";
+        const filesystemGrantIds = this.filesystemPolicy.grantIdsFor(
+          this.sessionId,
+          accessMode,
+        );
+        const sensitiveAccess = this.filesystemPolicy.sensitiveKindsFor(this.sessionId);
 
         const permReq = {
           toolName: modifiedCall.name,
@@ -1049,6 +1065,8 @@ export class AgentHarness {
           sessionId: this.sessionId,
           approvalToken,
           approvalId,
+          filesystemGrantIds,
+          sensitiveAccess,
         };
         let permResult = await this.permissions.check(permReq);
         // Plan-mode gate: block every mutating tool until the user approves, no matter
@@ -1069,6 +1087,7 @@ export class AgentHarness {
         preparedCalls.push({
           call: safeCall,
           readOnly: permReq.readOnly,
+          accessMode,
           permResult,
         });
       }
@@ -1107,9 +1126,19 @@ export class AgentHarness {
             parentId: runSpan?.spanId,
             attributes: { "tool.name": item.call.name, "tool.read_only": item.readOnly, "agent.turn": turns },
           });
+          const grantRoots = this.filesystemPolicy.rootsFor(
+            this.sessionId,
+            item.accessMode,
+          );
+          const allowedDirs = [
+            ...new Set([...this.allowedDirs, ...grantRoots].map((dir) => path.resolve(dir))),
+          ];
           output = await this.tools.execute(item.call.name, item.call.arguments, {
             workspaceDir: this.workspaceDir,
-            allowedDirs: this.allowedDirs.length ? this.allowedDirs : undefined,
+            allowedDirs: allowedDirs.length ? allowedDirs : undefined,
+            accessMode: item.accessMode,
+            sensitiveFiles: this.filesystemPolicy.hasSensitiveAccess(this.sessionId, "files"),
+            sensitiveShell: this.filesystemPolicy.hasSensitiveAccess(this.sessionId, "shell"),
             sessionId: this.sessionId,
             agentId: this.agentId,
             depth: this.depth,

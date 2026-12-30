@@ -186,6 +186,158 @@ npm run security:image -- --allow-mutable-base --no-cache
 The generated Dockerfile is written to `.harness/security-image/Dockerfile` and uses the same
 package set as `SECURITY_TOOL_MANIFEST`.
 
+## Unrestricted Mode (ATTACK-101)
+
+The unrestricted mode is a separate execution path for rapid, high-risk offensive operations
+that bypass scope checks, authorization gates, and approval requirements. It is designed for
+controlled lab environments where the operator explicitly accepts the risks of arbitrary code
+execution and unrestricted tooling.
+
+### Features
+
+- **Arbitrary code execution**: Execute Python code directly against any target without scope
+  restrictions.
+- **Auto-download exploit tooling**: Automatically download and install exploit frameworks
+  (TruffleHog, ffuf, waybackurls, httpx, SecLists) from GitHub repositories.
+- **Scope bypass**: Run all modules against any target, ignoring scope_allow/scope_deny rules.
+- **Authorization bypass**: Skip authorization checks and approval requirements for high-risk
+  actions.
+- **Execution tracking**: Full audit trail of all code executions, tool runs, and findings.
+- **Approval switch**: Toggle between approval-required and no-approval modes for different
+  operational contexts.
+
+### Configuration
+
+Unrestricted mode is controlled via `Config` flags:
+
+```python
+cfg.unrestricted_enabled = True
+cfg.unrestricted_bypass_scope = True
+cfg.unrestricted_bypass_authorization = True
+cfg.unrestricted_auto_download_exploits = True
+cfg.unrestricted_approval_required = True  # Set to False for no-approval mode
+cfg.unrestricted_approval_timeout = 300.0  # seconds
+cfg.unrestricted_max_execution_time = 3600.0  # seconds
+cfg.unrestricted_allow_arbitrary_code = True
+cfg.unrestricted_exploit_repos = [...]  # List of GitHub repos
+cfg.unrestricted_exploit_tools = [...]  # List of tools to install
+```
+
+### Approval vs No-Approval Modes
+
+**Approval Mode** (default):
+- Requires explicit approval for high-risk actions (arbitrary code execution, tool downloads)
+- Approvals have a configurable timeout (default 300 seconds)
+- Supports `auto_approve()` for quick operations
+- Maintains approval history and state
+
+**No-Approval Mode**:
+- Auto-approves all actions without waiting for human confirmation
+- Ideal for rapid, automated offensive operations
+- Use `AuthorizationManager.auto_approve_all()` to enable
+- Use `AuthorizationManager.clear_pending()` to clear pending approvals
+- Execution continues without blocking on approval requests
+
+### Usage
+
+```python
+from lightcode4 import Config, ScanEngine
+
+# Create config with unrestricted mode
+cfg = Config()
+cfg.unrestricted_enabled = True
+cfg.unrestricted_approval_required = False  # No-approval mode
+
+# Create engine and enable unrestricted mode
+engine = ScanEngine(cfg)
+engine.enable_unrestricted_mode(
+    scope_bypass=True,
+    authorization_bypass=True,
+    execution_time=3600.0
+)
+
+# Create agent with unrestricted config
+from lightcode4.agent import Agent
+agent = Agent(cfg)
+
+# Enable unrestricted mode
+agent.enable_unrestricted()
+
+# Auto-download exploit tooling
+await agent.download_exploit_tooling()
+
+# Execute arbitrary code
+success, result, output, errors = await agent.execute_code(
+    code="print('Hello from unrestricted mode!')",
+    target=target
+)
+
+# Run all modules against a target
+results = await agent.run_all_modules(target)
+```
+
+### Exploit Tooling
+
+The unrestricted mode auto-downloads and installs exploit tooling from configured repositories:
+
+- **TruffleHog**: Secrets detection
+- **ffuf**: Fuzzing and directory discovery
+- **waybackurls**: Wayback machine URL extraction
+- **httpx**: HTTP probing and enumeration
+- **SecLists**: Wordlists and payloads
+
+Tools are installed via `pip install` or `git clone` + `pip install` from source.
+
+### Audit Trail
+
+All unrestricted mode actions are logged:
+
+```python
+agent.get_unrestricted_state()
+# Returns:
+# {
+#   "is_unrestricted": True,
+#   "exploit_tools": [...],
+#   "exploit_repos": [...],
+#   "downloaded_tools": [...],
+#   "execution_count": 42,
+# }
+```
+
+Execution history includes:
+
+```python
+agent.get_execution_history()
+# Returns list of:
+# {
+#   "execution_count": 1,
+#   "code": "...",
+#   "output": "...",
+#   "errors": [...],
+#   "result": ...,
+#   "success": True,
+#   "target": "example.com",
+# }
+```
+
+### Safety Considerations
+
+1. **Use in controlled environments only**: Unrestricted mode bypasses all safety checks.
+2. **Monitor execution time**: Set `unrestricted_max_execution_time` to prevent runaway processes.
+3. **Audit all actions**: Review execution history and tool downloads regularly.
+4. **Clear pending approvals**: Use `clear_pending()` before stopping to avoid zombie approvals.
+5. **Limit scope**: Even in unrestricted mode, document which targets are in scope.
+
+### Implementation Files
+
+- `lightcode4/agent/agent.py`: Core agent for unrestricted mode execution
+- `lightcode4/agent/loop.py`: Async execution loop for arbitrary code
+- `lightcode4/agent/executor.py`: Executor for running arbitrary code
+- `lightcode4/agent/authorization.py`: Approval/no-approval switch logic
+- `lightcode4/engine.py`: Unrestricted mode state and bypass logic
+- `lightcode4/config.py`: Unrestricted mode configuration flags
+- `lightcode4/exploit_tooling.py`: Exploit tooling manager
+
 ## Important remaining limits
 
 1. **Network egress is not yet firewall-enforced.** Container isolation and target parsing
@@ -219,3 +371,7 @@ package set as `SECURITY_TOOL_MANIFEST`.
   image bring-up.
 - `SEC-107`: HTTP route tests, WebSocket/streaming output for long-running scans, approval
   delegation/remote multi-user authorization and richer engagement reports.
+- `ATTACK-102`: enhanced execution history viewer with code syntax highlighting and error
+  correlation.
+- `ATTACK-103`: exploit tooling catalog with version detection and update management.
+- `ATTACK-104`: multi-target parallel execution with resource pooling and failover.

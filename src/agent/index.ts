@@ -16,6 +16,24 @@ export {
   type PermissionEngineOptions,
 } from "./permissions.ts";
 export {
+  ChatFilesystemPolicyStore,
+  FilesystemPolicyError,
+  classifySensitivePath,
+  evaluateShellCommand,
+  expandHomePath,
+  isPathWithin,
+  normalizePathForMatch,
+  resolveToolPath,
+  type FilesystemAccessMode,
+  type FilesystemGrant,
+  type FilesystemPolicyErrorCode,
+  type IssueFilesystemGrantInput,
+  type ResolveToolPathOptions,
+  type ResolvedToolPath,
+  type SensitiveGrantKind,
+  type ShellSensitiveMatch,
+} from "./filesystem-policy.ts";
+export {
   APPROVAL_METADATA_KEYS,
   CommandApprovalError,
   CommandApprovalStore,

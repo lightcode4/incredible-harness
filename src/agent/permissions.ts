@@ -110,6 +110,8 @@ export class PermissionEngine {
           args: req.args,
           workspaceDir: req.workspaceDir,
           sessionId: req.sessionId,
+          activeFilesystemGrantIds: req.filesystemGrantIds,
+          activeSensitiveAccess: req.sensitiveAccess,
           risk: req.dangerous
             ? "dangerous"
             : req.readOnly

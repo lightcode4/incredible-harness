@@ -20,6 +20,7 @@ import { register as registerLocalOpenAIShim } from "./local-openai-shim.ts";
 import { register as registerToolchain } from "./toolchain.ts";
 import { register as registerSecurityRuntime } from "./security-runtime.ts";
 import { register as registerCommandApprovals } from "./command-approvals.ts";
+import { register as registerFilesystemPolicy } from "./filesystem-policy.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -53,4 +54,5 @@ export function registerUnitSuites(th: TestHarness): void {
   registerToolchain(th);
   registerSecurityRuntime(th);
   registerCommandApprovals(th);
+  registerFilesystemPolicy(th);
 }

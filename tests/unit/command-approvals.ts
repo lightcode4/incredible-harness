@@ -7,6 +7,7 @@ import {
   argsDigest,
   type CommandApprovalErrorCode,
 } from "../../src/agent/command-approvals.ts";
+import { ChatFilesystemPolicyStore } from "../../src/agent/filesystem-policy.ts";
 import { PermissionEngine } from "../../src/agent/permissions.ts";
 import { handleCommandApprovalRoutes } from "../../src/ui/routes/command-approvals.ts";
 import type { PermissionRequest } from "../../src/agent/types.ts";
@@ -378,6 +379,171 @@ export function register(th: TestHarness): void {
       }
     } finally {
       await ctx.cleanup();
+    }
+  });
+
+  th.test("approvals remain bound to active filesystem grants and sensitive capabilities", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "lc4-approval-grants-"));
+    const approvalFile = path.join(dir, "approvals.json");
+    const approvalStore = new CommandApprovalStore({ filePath: approvalFile });
+    const grants = new ChatFilesystemPolicyStore(dir);
+    try {
+      const writeGrant = grants.issue({
+        sessionId: "chat-grants",
+        roots: [dir],
+        mode: "write",
+        sensitiveAccess: ["files"],
+      });
+      const issue = approvalStore.issue({
+        toolName: "write_file",
+        args: { path: "report.md", content: "ok" },
+        workspaceDir: dir,
+        sessionId: "chat-grants",
+        filesystemGrantIds: [writeGrant.id],
+        sensitiveAccess: ["files"],
+      });
+
+      const consumed = approvalStore.consume({
+        token: issue.token,
+        toolName: "write_file",
+        args: { path: "report.md", content: "ok" },
+        workspaceDir: dir,
+        sessionId: "chat-grants",
+        activeFilesystemGrantIds: grants.grantIdsFor("chat-grants", "write"),
+        activeSensitiveAccess: grants.sensitiveKindsFor("chat-grants"),
+      });
+      if (consumed.approvalId !== issue.approval.id) {
+        throw new Error("active grant-bound approval was rejected");
+      }
+
+      const revokedIssue = approvalStore.issue({
+        toolName: "write_file",
+        args: { path: "second.md", content: "ok" },
+        workspaceDir: dir,
+        sessionId: "chat-grants",
+        filesystemGrantIds: [writeGrant.id],
+      });
+      grants.revoke(writeGrant.id);
+      await expectApprovalCode(
+        () =>
+          approvalStore.consume({
+            token: revokedIssue.token,
+            toolName: "write_file",
+            args: { path: "second.md", content: "ok" },
+            workspaceDir: dir,
+            sessionId: "chat-grants",
+            activeFilesystemGrantIds: grants.grantIdsFor("chat-grants", "write"),
+            activeSensitiveAccess: grants.sensitiveKindsFor("chat-grants"),
+          }),
+        "COMMAND_APPROVAL_GRANT_SCOPE_MISMATCH",
+      );
+
+      const shellOnlyGrant = grants.issue({
+        sessionId: "chat-sensitive",
+        roots: [dir],
+        mode: "write",
+        sensitiveAccess: ["shell"],
+      });
+      const sensitiveIssue = approvalStore.issue({
+        toolName: "run_shell",
+        args: { command: "cat .env" },
+        workspaceDir: dir,
+        sessionId: "chat-sensitive",
+        filesystemGrantIds: [shellOnlyGrant.id],
+        sensitiveAccess: ["files"],
+      });
+      await expectApprovalCode(
+        () =>
+          approvalStore.consume({
+            token: sensitiveIssue.token,
+            toolName: "run_shell",
+            args: { command: "cat .env" },
+            workspaceDir: dir,
+            sessionId: "chat-sensitive",
+            activeFilesystemGrantIds: grants.grantIdsFor("chat-sensitive", "write"),
+            activeSensitiveAccess: grants.sensitiveKindsFor("chat-sensitive"),
+          }),
+        "COMMAND_APPROVAL_SENSITIVE_SCOPE_MISMATCH",
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  th.test("approval HTTP issue validates grant ownership and sensitive capabilities", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "lc4-approval-http-grants-"));
+    const approvalStore = new CommandApprovalStore({
+      filePath: path.join(dir, "approvals.json"),
+    });
+    const grants = new ChatFilesystemPolicyStore(dir);
+    const grant = grants.issue({
+      sessionId: "chat-http-grants",
+      roots: [dir],
+      mode: "write",
+      sensitiveAccess: ["files"],
+    });
+
+    try {
+      const call = async (body: unknown) => {
+        const req = { method: "POST", url: "/api/command-approvals/issue" } as unknown as import("node:http").IncomingMessage;
+        const res: any = { statusCode: 0, body: undefined };
+        const handled = await handleCommandApprovalRoutes(
+          req,
+          res as import("node:http").ServerResponse,
+          new URL("http://127.0.0.1/api/command-approvals/issue"),
+          {
+            workspaceDir: dir,
+            approvalStore,
+            grantStore: grants,
+            sendJson: (response: any, status: number, payload: unknown) => {
+              response.statusCode = status;
+              response.body = payload;
+            },
+            readJsonBody: (async () => body) as unknown as <T>(
+              request: import("node:http").IncomingMessage,
+            ) => Promise<T>,
+          },
+        );
+        if (!handled) throw new Error("route was not handled");
+        return { status: res.statusCode, body: res.body };
+      };
+
+      const missing = await call({
+        toolName: "run_shell",
+        args: { command: "npm test" },
+        sessionId: "chat-http-grants",
+        filesystemGrantIds: ["fsr_missing"],
+      });
+      if (missing.status !== 409 || missing.body.code !== "COMMAND_APPROVAL_GRANT_SCOPE_MISMATCH") {
+        throw new Error(`missing grant status wrong: ${JSON.stringify(missing)}`);
+      }
+
+      const wrongKind = await call({
+        toolName: "run_shell",
+        args: { command: "cat .env" },
+        sessionId: "chat-http-grants",
+        filesystemGrantIds: [grant.id],
+        sensitiveAccess: ["shell"],
+      });
+      if (
+        wrongKind.status !== 409 ||
+        wrongKind.body.code !== "COMMAND_APPROVAL_SENSITIVE_SCOPE_MISMATCH"
+      ) {
+        throw new Error(`sensitive validation wrong: ${JSON.stringify(wrongKind)}`);
+      }
+
+      const valid = await call({
+        toolName: "write_file",
+        args: { path: "ok.txt", content: "ok" },
+        sessionId: "chat-http-grants",
+        filesystemGrantIds: [grant.id],
+        sensitiveAccess: ["files"],
+      });
+      if (valid.status !== 201 || typeof valid.body.token !== "string") {
+        throw new Error(`valid bound approval failed: ${JSON.stringify(valid)}`);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 }

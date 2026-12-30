@@ -1,3 +1,5 @@
+import type { SensitiveGrantKind } from "./filesystem-policy.ts";
+
 export type Role = "system" | "user" | "assistant" | "tool";
 
 export interface ToolCall {
@@ -86,6 +88,12 @@ export interface ToolContext {
   workspaceDir: string;
   /** Additional user-approved connected folders the agent may read/write inside. */
   allowedDirs?: string[];
+  /** Operation mode used when applying session-scoped filesystem grants. */
+  accessMode?: "read" | "write";
+  /** Explicit per-chat authorization for secret-bearing project files. */
+  sensitiveFiles?: boolean;
+  /** Explicit per-chat authorization for shell commands touching sensitive paths. */
+  sensitiveShell?: boolean;
   sessionId: string;
   /** Provenance of this turn; drives the unattended-turn guardrail. Absent = attended. */
   trigger?: TurnTrigger;
@@ -188,6 +196,10 @@ export interface PermissionRequest {
   approvalToken?: string;
   /** Approval record id, useful for UI and audit events. */
   approvalId?: string;
+  /** Active filesystem grants matching this tool's read/write mode. */
+  filesystemGrantIds?: string[];
+  /** Active sensitive file/shell capabilities for the current session. */
+  sensitiveAccess?: SensitiveGrantKind[];
 }
 
 export interface PermissionRule {
