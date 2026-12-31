@@ -44071,11 +44071,29 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
             <button type="button" class="btn primary" id="lsSaveBtn">Save Stack</button>
           </div>
           <div id="lsList" style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto"></div>
+          <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+            <input class="inp" id="lsPromptInp" placeholder="Enter image prompt to generate with active LoRA stack..." style="flex:1;min-width:220px;font-size:12px" />
+            <button type="button" class="btn primary" id="lsGenBtn">Generate Image</button>
+          </div>
+          <div id="lsGenOut" class="mono" style="font-size:11px;color:var(--text-3)"></div>
         </div>
       `;
       document.body.appendChild(bg);
       bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
       bg.querySelector("#lsCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#lsGenBtn")?.addEventListener("click", async () => {
+        const prompt = (bg.querySelector("#lsPromptInp")?.value || "").trim();
+        const out = bg.querySelector("#lsGenOut");
+        if (!prompt) { if (out) out.textContent = "Enter a prompt first."; return; }
+        if (out) out.textContent = "Submitting to local media engine…";
+        const r = await fetch("/api/media/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt }),
+        }).catch(() => null);
+        const d = r ? await r.json().catch(() => ({})) : { ok: false, error: "Request failed" };
+        if (out) out.textContent = d.ok ? `Started on ${d.engine} (${d.loraCount || 0} LoRAs)` : `Error: ${d.error || "Engine offline"}`;
+      });
       bg.querySelector("#lsSaveBtn")?.addEventListener("click", async () => {
         const preset = bg.querySelector("#lsPresetSel")?.value || "Photoreal 8K";
         const items = [...bg.querySelectorAll("[data-ls-row]")].map((row) => ({

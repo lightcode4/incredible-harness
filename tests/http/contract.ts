@@ -2000,6 +2000,12 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       const msJobs = await srv.call("GET", "/api/media/engines/setup/jobs");
       expect(msJobs.status).toBe(200);
       expect(Array.isArray(msJobs.json?.jobs)).toBe(true);
+
+      const badGen = await srv.call("POST", "/api/media/generate", { prompt: "" });
+      expect(badGen.status).toBe(400);
+
+      const gen = await srv.call("POST", "/api/media/generate", { prompt: "a futuristic studio desk" });
+      expect([200, 503].includes(gen.status)).toBe(true);
     } finally {
       await srv.close();
     }
