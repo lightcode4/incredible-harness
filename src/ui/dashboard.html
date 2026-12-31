@@ -44074,33 +44074,83 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
           <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;gap:8px;flex-wrap:wrap">
             <input class="inp" id="lsPromptInp" placeholder="Enter image prompt to generate with active LoRA stack..." style="flex:1;min-width:220px;font-size:12px" />
             <button type="button" class="btn primary" id="lsGenBtn">Generate Image</button>
+            <button type="button" class="btn" id="lsCancelBtn" style="display:none">Cancel</button>
           </div>
-          <div id="lsGenOut" class="mono" style="font-size:11px;color:var(--text-3)"></div>
+          <div id="lsGenOut" class="mono" style="font-size:11px;color:var(--text-3);white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto"></div>
         </div>
       `;
       document.body.appendChild(bg);
       bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
       bg.querySelector("#lsCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
-      bg.querySelector("#lsGenBtn")?.addEventListener("click", async () => {
+      // The stack as shown: only ticked LoRAs, with their current strengths.
+      const readStack = () => ({
+        preset: bg.querySelector("#lsPresetSel")?.value || "Photoreal 8K",
+        items: [...bg.querySelectorAll("[data-ls-row]")]
+          .filter((row) => row.querySelector("input[type=checkbox]")?.checked)
+          .map((row) => ({
+            name: row.getAttribute("data-ls-name") || "",
+            path: row.getAttribute("data-ls-path") || "",
+            strength: Number(row.querySelector("input[type=range]")?.value || 0.8),
+          })),
+      });
+      const MAX_LORAS = 8;
+      const tooMany = (items) => items.length > MAX_LORAS ? `Select at most ${MAX_LORAS} LoRAs (${items.length} selected).` : "";
+      const genBtn = bg.querySelector("#lsGenBtn");
+      const cancelBtn = bg.querySelector("#lsCancelBtn");
+      const genOut = bg.querySelector("#lsGenOut");
+
+      // Follow an MLX job until it ends, so a failure is shown with its log.
+      const followJob = async (job, note) => {
+        cancelBtn.style.display = "";
+        let misses = 0;
+        while (job && job.status === "running") {
+          genOut.textContent = `Generating on mlx… ${Math.round((Date.now() - job.startedAt) / 1000)}s${note}`;
+          await new Promise((done) => setTimeout(done, 1500));
+          const r = await fetch("/api/media/generate/jobs").catch(() => null);
+          const d = r && r.ok ? await r.json().catch(() => null) : null;
+          if (!d) {
+            if (++misses >= 5) { genOut.textContent = "Lost contact with the server. The image may still be generating."; return; }
+            continue;
+          }
+          misses = 0;
+          job = (d.jobs || []).find((j) => j.id === job.id);
+        }
+        if (!job) genOut.textContent = "The server no longer knows this job. It may have restarted.";
+        else if (job.status === "done") genOut.textContent = `Saved to ${job.outputPath}${note}`;
+        else if (job.status === "cancelled") genOut.textContent = "Cancelled.";
+        else genOut.textContent = `Generation failed (exit code ${job.exitCode}):\n${(job.log || "").trim().slice(-1200)}`;
+      };
+
+      genBtn.addEventListener("click", async () => {
         const prompt = (bg.querySelector("#lsPromptInp")?.value || "").trim();
-        const out = bg.querySelector("#lsGenOut");
-        if (!prompt) { if (out) out.textContent = "Enter a prompt first."; return; }
-        if (out) out.textContent = "Submitting to local media engine…";
-        const r = await fetch("/api/media/generate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt }),
-        }).catch(() => null);
-        const d = r ? await r.json().catch(() => ({})) : { ok: false, error: "Request failed" };
-        if (out) out.textContent = d.ok ? `Started on ${d.engine} (${d.loraCount || 0} LoRAs)` : `Error: ${d.error || "Engine offline"}`;
+        const { preset, items } = readStack();
+        if (!prompt) { genOut.textContent = "Enter a prompt first."; return; }
+        if (tooMany(items)) { genOut.textContent = tooMany(items); return; }
+        genBtn.disabled = true;
+        genOut.textContent = "Submitting to local media engine…";
+        try {
+          const r = await fetch("/api/media/generate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ prompt, preset, loras: items }),
+          }).catch(() => null);
+          const d = r ? await r.json().catch(() => ({})) : { ok: false, error: "Request failed" };
+          const skipped = (d.skippedLoras || []).length ? `\nSkipped LoRAs: ${d.skippedLoras.join(", ")}` : "";
+          if (d.ok && d.job) await followJob(d.job, skipped);
+          else if (r && r.status === 409 && d.job) await followJob(d.job, "\nThis image was already being generated. Your new prompt was not started.");
+          else if (d.ok) genOut.textContent = `Queued in ${d.engine} (${d.loraCount || 0} LoRAs). ComfyUI saves the image in its own output folder.${skipped}`;
+          else genOut.textContent = `Error: ${d.error || "Engine offline"}`;
+        } finally {
+          genBtn.disabled = false;
+          cancelBtn.style.display = "none";
+        }
+      });
+      cancelBtn.addEventListener("click", () => {
+        fetch("/api/media/generate/cancel", { method: "POST" }).catch(() => {});
       });
       bg.querySelector("#lsSaveBtn")?.addEventListener("click", async () => {
-        const preset = bg.querySelector("#lsPresetSel")?.value || "Photoreal 8K";
-        const items = [...bg.querySelectorAll("[data-ls-row]")].map((row) => ({
-          name: row.getAttribute("data-ls-name") || "",
-          path: row.getAttribute("data-ls-path") || "",
-          strength: Number(row.querySelector("input[type=range]")?.value || 0.8),
-        }));
+        const { preset, items } = readStack();
+        if (tooMany(items)) { genOut.textContent = tooMany(items); return; }
         await fetch("/api/media/lora-stack", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -44123,7 +44173,7 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
             const saved = (st.items || []).find((x) => x.name === f.name);
             const val = saved ? saved.strength : 0.8;
             return `<div class="card" data-ls-row data-ls-name="${f.name}" data-ls-path="${f.path}" style="padding:8px 10px;display:flex;align-items:center;gap:10px">
-              <span style="flex:1;font-size:12px">${f.name}</span>
+              <label style="flex:1;font-size:12px;display:flex;align-items:center;gap:8px"><input type="checkbox" ${saved ? "checked" : ""} />${f.name}</label>
               <input type="range" min="0.1" max="1.5" step="0.1" value="${val}" oninput="this.nextElementSibling.textContent=this.value" style="width:120px" />
               <span class="mono" style="font-size:11px;width:28px">${val}</span>
             </div>`;

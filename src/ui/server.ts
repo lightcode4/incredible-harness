@@ -298,6 +298,19 @@ import {
   shareUrlFor,
 } from "../agent/artifact-sharing.ts";
 import { evaluateRequestGuard } from "./request-guard.ts";
+import {
+  MAX_LORAS,
+  MFLUX_PACKAGE,
+  applyPreset,
+  cancelMediaJob,
+  comfyBaseUrl,
+  findMfluxBin,
+  generateWithComfy,
+  generateWithMflux,
+  listMediaJobs,
+  normalizeLoras,
+  type GenerateRequest,
+} from "./media-generate.ts";
 import { checkRouteAccess } from "./rbac.ts";
 import { conflictPayload, etagFor, normalizeEtag, tryThreeWayMerge } from "./conflicts.ts";
 import type { TeamRole } from "../agent/team.ts";
@@ -13238,7 +13251,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       /* Local ComfyUI / MLX Media Runtime Manager */
       if (req.method === "GET" && url.pathname === "/api/media/engines") {
-        const comfyUrl = (process.env.COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/+$/, "");
+        const comfyUrl = comfyBaseUrl();
         let comfyOnline = false;
         try {
           const r = await fetch(`${comfyUrl}/system_stats`, { signal: AbortSignal.timeout(1200) });
@@ -13691,7 +13704,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const isAppleSilicon = process.platform === "darwin" && process.arch === "arm64";
         const engine = isAppleSilicon ? "mlx" : "comfyui";
         const steps = isAppleSilicon
-          ? ["python3 -m venv ~/.lightcode4/mlx-env", "~/.lightcode4/mlx-env/bin/pip install -U mlx mflux"]
+          ? ["python3 -m venv ~/.lightcode4/mlx-env", `~/.lightcode4/mlx-env/bin/pip install -U mlx ${MFLUX_PACKAGE}`]
           : ["git clone --depth 1 https://github.com/comfyanonymous/ComfyUI ~/.lightcode4/ComfyUI", "python3 -m pip install -r ~/.lightcode4/ComfyUI/requirements.txt"];
         sendJson(res, 200, {
           ok: true,
@@ -13763,7 +13776,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const body = await readJsonBody<{ kind?: string }>(req);
           const isAppleSilicon = process.platform === "darwin" && process.arch === "arm64";
           const cmd = isAppleSilicon
-            ? "python3 -m venv ~/.lightcode4/mlx-env && ~/.lightcode4/mlx-env/bin/pip install -U mlx mflux"
+            ? `python3 -m venv ~/.lightcode4/mlx-env && ~/.lightcode4/mlx-env/bin/pip install -U mlx ${MFLUX_PACKAGE}`
             : "git clone --depth 1 https://github.com/comfyanonymous/ComfyUI ~/.lightcode4/ComfyUI && python3 -m pip install -r ~/.lightcode4/ComfyUI/requirements.txt";
           const { spawn } = await import("node:child_process");
           const job = {
@@ -13787,75 +13800,51 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         }
       }
 
-      /* Live ComfyUI / MLX Image Generation Runner (uses saved LoRA stack) */
+      /* Live ComfyUI / MLX Image Generation Runner (see media-generate.ts) */
+      if (req.method === "GET" && url.pathname === "/api/media/generate/jobs") {
+        sendJson(res, 200, { ok: true, jobs: listMediaJobs() });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/media/generate/cancel") {
+        const cancelled = cancelMediaJob();
+        sendJson(res, cancelled ? 200 : 404, cancelled ? { ok: true } : { ok: false, error: "No image is being generated" });
+        return;
+      }
       if (req.method === "POST" && url.pathname === "/api/media/generate") {
-        const fs = await import("node:fs");
-        const os = await import("node:os");
-        const body = await readJsonBody<{ prompt?: string; negativePrompt?: string; width?: number; height?: number; steps?: number }>(req);
+        const body = await readJsonBody<GenerateRequest & { preset?: string; loras?: unknown }>(req);
         const prompt = String(body.prompt ?? "").trim();
         if (!prompt) {
           sendJson(res, 400, { ok: false, error: "prompt is required" });
           return;
         }
-        const stackFile = path.join(workspaceDir, ".harness", "lora-stack.json");
-        let loraStack: Array<{ name: string; path: string; strength: number }> = [];
+        // The caller's stack and preset win; whatever it leaves out comes from the saved stack.
+        let saved: { preset?: unknown; items?: unknown } = {};
         try {
-          if (fs.existsSync(stackFile)) {
-            const parsed = JSON.parse(fs.readFileSync(stackFile, "utf8"));
-            if (Array.isArray(parsed.items)) loraStack = parsed.items;
-          }
-        } catch {}
-
-        // 1. Try local ComfyUI (:8188)
-        try {
-          const ping = await fetch("http://127.0.0.1:8188/system_stats", { signal: AbortSignal.timeout(1000) });
-          if (ping.ok) {
-            const graph = {
-              prompt: {
-                "1": { class_type: "CLIPTextEncode", inputs: { text: prompt } },
-                "2": { class_type: "CLIPTextEncode", inputs: { text: String(body.negativePrompt || "") } },
-              },
-            };
-            const submit = await fetch("http://127.0.0.1:8188/prompt", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(graph),
-              signal: AbortSignal.timeout(5000),
-            });
-            const data = (await submit.json().catch(() => ({}))) as Record<string, unknown>;
-            sendJson(res, submit.ok ? 200 : submit.status, {
-              ok: submit.ok,
-              engine: "comfyui",
-              promptId: data.prompt_id ?? null,
-              loraCount: loraStack.length,
-            });
-            return;
-          }
-        } catch { /* ComfyUI offline, try MLX */ }
-
-        // 2. Try Apple Silicon MLX (mflux-generate)
-        const mfluxBin = path.join(os.homedir(), ".lightcode4", "mlx-env", "bin", "mflux-generate");
-        if (process.platform === "darwin" && fs.existsSync(mfluxBin)) {
-          const galleryDir = path.join(workspaceDir, ".harness", "media-gallery");
-          fs.mkdirSync(galleryDir, { recursive: true });
-          const outFile = path.join(galleryDir, `mlx_${Date.now()}.png`);
-          const { spawn } = await import("node:child_process");
-          const args = ["--prompt", prompt, "--steps", String(Math.max(1, Math.min(50, Number(body.steps || 4)))), "--output", outFile];
-          for (const l of loraStack) {
-            if (l.path && fs.existsSync(l.path)) {
-              args.push("--lora-paths", l.path, "--lora-scales", String(l.strength));
-            }
-          }
-          spawn(mfluxBin, args, { detached: true, stdio: "ignore" }).unref();
-          sendJson(res, 200, { ok: true, engine: "mlx", outputPath: outFile, loraCount: loraStack.length });
+          saved = JSON.parse(await readFile(path.join(workspaceDir, ".harness", "lora-stack.json"), "utf8")) ?? {};
+        } catch { /* nothing saved yet */ }
+        const loras = normalizeLoras(body.loras ?? saved.items);
+        if (loras.length > MAX_LORAS) {
+          sendJson(res, 400, { ok: false, error: `At most ${MAX_LORAS} LoRAs can be used at once (${loras.length} selected)` });
           return;
         }
+        const request: GenerateRequest = { ...body, prompt: applyPreset(prompt, body.preset ?? saved.preset) };
 
-        sendJson(res, 503, {
-          ok: false,
-          error: "No local media engine running (start ComfyUI on :8188 or run MLX setup in Models -> Library)",
-          loraCount: loraStack.length,
-        });
+        let reply = await generateWithComfy(request, loras);
+        if (!reply) {
+          const mfluxBin = findMfluxBin();
+          if (mfluxBin) reply = generateWithMflux(mfluxBin, workspaceDir, request, loras);
+        }
+        if (!reply) {
+          reply = {
+            status: 503,
+            body: {
+              ok: false,
+              error: `No local media engine running (start ComfyUI at ${comfyBaseUrl()} or run MLX setup in Models -> Library)`,
+              loraCount: loras.length,
+            },
+          };
+        }
+        sendJson(res, reply.status, reply.body);
         return;
       }
 
@@ -16311,6 +16300,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     eventTriggerEngine.stop();
     reminderStore.stopAll();
     bgManager.stopAll();
+    cancelMediaJob();
     terminal.close();
     lspManager.closeAll();
     closeAllMcp();
