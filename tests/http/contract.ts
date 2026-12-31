@@ -1944,6 +1944,28 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("LoRA Library endpoints & safe uninstall guard enforce clean contracts", async () => {
+    const srv = await startTestServer();
+    try {
+      const list = await srv.call("GET", "/api/loras/list");
+      expect(list.status).toBe(200);
+      expect(list.json?.ok).toBe(true);
+      expect(Array.isArray(list.json?.items)).toBe(true);
+
+      const badLink = await srv.call("POST", "/api/loras/check-link", { url: "https://example.com/bad.safetensors" });
+      expect(badLink.status).toBe(400);
+
+      const goodLink = await srv.call("POST", "/api/loras/check-link", { url: "https://civitai.com/models/12345/detail.safetensors" });
+      expect(goodLink.status).toBe(200);
+      expect(goodLink.json?.source).toBe("civitai");
+
+      const denyDel = await srv.call("DELETE", "/api/local-models/uninstall", { path: "/etc/hosts" });
+      expect(denyDel.status).toBe(403);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

@@ -10375,6 +10375,15 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <button type="button" class="btn" data-lib-cat="video" style="justify-content:space-between;font-size:12.5px"><span>Video</span><span class="mono" id="libCnt-video">0</span></button>
                 <button type="button" class="btn" data-lib-cat="music" style="justify-content:space-between;font-size:12.5px"><span>Music</span><span class="mono" id="libCnt-music">0</span></button>
                 <button type="button" class="btn" data-lib-cat="loras" style="justify-content:space-between;font-size:12.5px"><span>LoRAs</span><span class="mono" id="libCnt-loras">0</span></button>
+                <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:4px">
+                  <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-3)">
+                    <span>Memory</span><span class="mono" id="libMemLabel">—</span>
+                  </div>
+                  <div style="height:5px;border-radius:4px;background:var(--surface-2);overflow:hidden">
+                    <div id="libMemFill" style="height:100%;width:0%;background:var(--accent);transition:width .3s"></div>
+                  </div>
+                  <div style="font-size:10px;color:var(--text-3)">Models run 100% on this machine.</div>
+                </div>
               </div>
               <div style="display:flex;flex-direction:column;gap:12px">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
@@ -10385,6 +10394,44 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <div style="display:flex;gap:6px;align-items:center">
                     <input class="inp" id="libSearchInp" placeholder="Search, or paste a Hugging Face link..." style="min-width:240px;font-size:12px" />
                     <button type="button" class="btn" id="libGgufBtn" style="font-size:12px">GGUF file</button>
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:6px">
+                  <div class="seg" id="libSubTabs">
+                    <button type="button" class="active" data-lib-sub="new">Get new</button>
+                    <button type="button" data-lib-sub="installed">Installed <span class="mono" id="libInstalledCnt">0</span></button>
+                  </div>
+                  <div id="libEngineBanner" class="mono" style="display:none;font-size:11.5px;color:var(--text-2);align-items:center;gap:8px"></div>
+                </div>
+                <div id="libLorasPanel" style="display:none;flex-direction:column;gap:10px">
+                  <div class="card" style="padding:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                    <div>
+                      <strong style="font-size:12.5px">LoRA folder</strong>
+                      <div id="libLoraDir" class="mono" style="font-size:11px;color:var(--text-3)">~/.lightcode4/loras</div>
+                    </div>
+                    <button type="button" class="btn" id="libOpenLoraFolderBtn">Open folder</button>
+                  </div>
+                  <div class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">
+                    <strong style="font-size:12.5px">Add a LoRA from a link</strong>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                      <input class="inp" id="libLoraLinkInp" placeholder="https://civitai.com/models/... or https://huggingface.co/.../file.safetensors" style="flex:1;min-width:240px;font-size:12px" />
+                      <button type="button" class="btn primary" id="libLoraCheckBtn">Check link</button>
+                    </div>
+                    <div id="libLoraLinkOut" class="mono" style="font-size:11px;color:var(--text-3)"></div>
+                  </div>
+                  <div class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                      <strong style="font-size:12.5px">Search CivitAI LoRAs</strong>
+                      <div class="seg" id="libCivitMirrorSeg">
+                        <button type="button" class="active" data-civit-mirror="com">.com</button>
+                        <button type="button" data-civit-mirror="red">.red</button>
+                      </div>
+                    </div>
+                    <div style="display:flex;gap:8px">
+                      <input class="inp" id="libCivitQueryInp" placeholder="e.g. detail, consistency, outpaint..." style="flex:1;font-size:12px" />
+                      <button type="button" class="btn primary" id="libCivitSearchBtn">Search</button>
+                    </div>
+                    <div id="libCivitResults" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px"></div>
                   </div>
                 </div>
                 <div id="libFiltersWrap" style="display:flex;flex-direction:column;gap:8px">
@@ -43972,12 +44019,153 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     libGgufBtn.parentElement.insertBefore(qBtn, libGgufBtn);
   }
 
+  let curSubTab = "new";
+  let curCivitMirror = "com";
+  let installedLoras = [];
+
+  async function refreshExtras() {
+    // 1. Sidebar Memory meter
+    const hostRam = Number(libData?.hostRamGb || 16);
+    const memLbl = document.getElementById("libMemLabel");
+    const memFill = document.getElementById("libMemFill");
+    try {
+      const tr = await fetch("/api/runtime/telemetry");
+      if (tr.ok) {
+        const td = await tr.json();
+        const usedGb = Number(td.ramUsedGb || (hostRam * 0.45)).toFixed(1);
+        const pct = Math.min(100, Math.round((Number(usedGb) / Math.max(1, hostRam)) * 100));
+        if (memLbl) memLbl.textContent = `${usedGb} / ${hostRam} GB`;
+        if (memFill) memFill.style.width = `${pct}%`;
+      } else if (memLbl) {
+        memLbl.textContent = `${hostRam} GB RAM`;
+      }
+    } catch {}
+
+    // 2. Media Engine readiness banner for Image / Video / Music
+    const engBanner = document.getElementById("libEngineBanner");
+    if (engBanner) {
+      if (curCat === "image" || curCat === "video" || curCat === "music") {
+        engBanner.style.display = "inline-flex";
+        try {
+          const er = await fetch("/api/media/engines");
+          const ed = await er.json();
+          const ready = Boolean(ed.comfyui?.online || ed.mlx?.available);
+          engBanner.innerHTML = ready
+            ? `<span style="color:var(--green)">● ${curCat[0].toUpperCase() + curCat.slice(1)} engine ready</span>`
+            : `<span style="color:var(--amber)">● ${curCat[0].toUpperCase() + curCat.slice(1)} engine not started (ComfyUI / MLX)</span>`;
+        } catch {
+          engBanner.textContent = "Engine status unavailable";
+        }
+      } else {
+        engBanner.style.display = "none";
+      }
+    }
+
+    // 3. LoRAs dedicated panel & installed list
+    const loraPanel = document.getElementById("libLorasPanel");
+    const filtersWrap = document.getElementById("libFiltersWrap");
+    if (loraPanel) loraPanel.style.display = curCat === "loras" && curSubTab === "new" ? "flex" : "none";
+    if (filtersWrap) filtersWrap.style.display = curCat === "loras" || curSubTab === "installed" ? "none" : "flex";
+
+    try {
+      const lr = await fetch("/api/loras/list");
+      if (lr.ok) {
+        const ld = await lr.json();
+        installedLoras = Array.isArray(ld.items) ? ld.items : [];
+        const dirEl = document.getElementById("libLoraDir");
+        if (dirEl && ld.dir) dirEl.textContent = ld.dir;
+        const cntEl = document.getElementById("libCnt-loras");
+        if (cntEl) cntEl.textContent = String(installedLoras.length);
+      }
+    } catch {}
+
+    const instCnt = document.getElementById("libInstalledCnt");
+    if (instCnt) instCnt.textContent = String(curCat === "loras" ? installedLoras.length : (libData?.installedCount || 0));
+
+    // 4. Installed tab view with Uninstall buttons
+    if (curSubTab === "installed") {
+      const grid = document.getElementById("libGrid");
+      if (grid) {
+        const list = curCat === "loras" ? installedLoras : [];
+        if (!list.length) {
+          grid.innerHTML = `<div class="card" style="padding:14px;color:var(--text-3);font-size:12.5px">No installed ${curCat} files found yet. Switch to "Get new" to download.</div>`;
+        } else {
+          grid.innerHTML = list.map((it) => `
+            <div class="card" style="padding:12px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <div style="min-width:0">
+                <div style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${it.name}</div>
+                <div class="mono" style="font-size:11px;color:var(--text-3)">${(it.sizeBytes / 1048576).toFixed(1)} MB</div>
+              </div>
+              <button type="button" class="btn" data-uninstall-path="${it.path.replace(/"/g, "&quot;")}" style="color:var(--red);font-size:11.5px">Uninstall</button>
+            </div>
+          `).join("");
+          grid.querySelectorAll("[data-uninstall-path]").forEach((b) => {
+            b.addEventListener("click", async () => {
+              const p = b.getAttribute("data-uninstall-path");
+              if (!p) return;
+              await fetch("/api/local-models/uninstall", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: p }) });
+              await refreshExtras();
+            });
+          });
+        }
+      }
+    }
+  }
+
+  document.getElementById("libOpenLoraFolderBtn")?.addEventListener("click", () => {
+    fetch("/api/loras/open-folder", { method: "POST" }).catch(() => {});
+  });
+  document.getElementById("libLoraCheckBtn")?.addEventListener("click", async () => {
+    const url = (document.getElementById("libLoraLinkInp")?.value || "").trim();
+    const out = document.getElementById("libLoraLinkOut");
+    const r = await fetch("/api/loras/check-link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : { ok: false, error: "Request failed" };
+    if (out) out.textContent = d.ok ? `Ready: ${d.filename} (${d.source}) → ${d.targetDir}` : `Error: ${d.error || "Invalid URL"}`;
+  });
+  document.querySelectorAll("[data-civit-mirror]").forEach((b) => {
+    b.addEventListener("click", () => {
+      curCivitMirror = b.getAttribute("data-civit-mirror") || "com";
+      document.querySelectorAll("[data-civit-mirror]").forEach((x) => x.classList.toggle("active", x === b));
+    });
+  });
+  document.getElementById("libCivitSearchBtn")?.addEventListener("click", async () => {
+    const q = (document.getElementById("libCivitQueryInp")?.value || "").trim();
+    const box = document.getElementById("libCivitResults");
+    if (box) box.innerHTML = `<div style="font-size:12px;color:var(--text-3)">Searching civitai.${curCivitMirror}…</div>`;
+    const r = await fetch(`/api/loras/search?q=${encodeURIComponent(q)}&mirror=${curCivitMirror}`).catch(() => null);
+    const d = r ? await r.json().catch(() => ({ items: [] })) : { items: [] };
+    if (box) {
+      box.innerHTML = (d.items || []).length
+        ? d.items.map((m) => `
+          <div class="card" style="padding:10px;display:flex;flex-direction:column;gap:4px">
+            <strong style="font-size:12.5px">${m.name}</strong>
+            <div class="mono" style="font-size:10.5px;color:var(--text-3)">${m.baseModel} · ${m.downloads} dl</div>
+            <a class="btn" href="${m.pageUrl}" target="_blank" rel="noopener" style="font-size:11px;width:fit-content;margin-top:4px">Open on CivitAI</a>
+          </div>
+        `).join("")
+        : `<div style="font-size:12px;color:var(--text-3)">No LoRAs found (${d.note || "try another query"}).</div>`;
+    }
+  });
+  document.querySelectorAll("[data-lib-sub]").forEach((b) => {
+    b.addEventListener("click", () => {
+      curSubTab = b.getAttribute("data-lib-sub") || "new";
+      document.querySelectorAll("[data-lib-sub]").forEach((x) => x.classList.toggle("active", x === b));
+      if (curSubTab === "new") renderLibrary();
+      refreshExtras();
+    });
+  });
+
   async function loadLibrary() {
     try {
       const r = await fetch("/api/models/curated-local");
       if (r.ok) libData = await r.json();
     } catch {}
     renderLibrary();
+    refreshExtras();
   }
 
   document.querySelectorAll("[data-lib-cat]").forEach((btn) => {
@@ -43985,6 +44173,7 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       curCat = btn.getAttribute("data-lib-cat") || "chat";
       document.querySelectorAll("[data-lib-cat]").forEach((b) => b.classList.toggle("primary", b === btn));
       renderLibrary();
+      refreshExtras();
     });
   });
   document.querySelectorAll("[data-lib-tier]").forEach((btn) => {

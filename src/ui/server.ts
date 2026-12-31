@@ -13478,6 +13478,96 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         }
       }
 
+      /* LoRA Library Endpoints (list, open-folder, check-link, CivitAI search) & Local Model Uninstall */
+      if (url.pathname.startsWith("/api/loras/") || (req.method === "DELETE" && url.pathname === "/api/local-models/uninstall")) {
+        const fs = await import("node:fs");
+        const os = await import("node:os");
+        const lorasDir = path.join(os.homedir(), ".lightcode4", "loras");
+        const modelsDir = path.join(os.homedir(), "models");
+        fs.mkdirSync(lorasDir, { recursive: true });
+
+        if (req.method === "GET" && url.pathname === "/api/loras/list") {
+          const items = fs.readdirSync(lorasDir)
+            .filter((f) => /\.(safetensors|pt|ckpt|bin)$/i.test(f))
+            .map((name) => {
+              const full = path.join(lorasDir, name);
+              const stat = fs.statSync(full);
+              return { name, path: full, sizeBytes: stat.size };
+            });
+          sendJson(res, 200, { ok: true, dir: lorasDir, items });
+          return;
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/loras/open-folder") {
+          const { spawn } = await import("node:child_process");
+          const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
+          spawn(opener, [lorasDir], { detached: true, stdio: "ignore" }).unref();
+          sendJson(res, 200, { ok: true, dir: lorasDir });
+          return;
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/loras/check-link") {
+          const body = await readJsonBody<{ url?: string }>(req);
+          const rawUrl = String(body.url ?? "").trim();
+          if (!/^https:\/\/(civitai\.(com|red)|huggingface\.co)\//i.test(rawUrl)) {
+            sendJson(res, 400, { ok: false, error: "URL must be on civitai.com, civitai.red, or huggingface.co" });
+            return;
+          }
+          const filename = decodeURIComponent(rawUrl.split("/").pop()?.split("?")[0] || "lora.safetensors");
+          sendJson(res, 200, {
+            ok: true,
+            url: rawUrl,
+            filename,
+            targetDir: lorasDir,
+            source: /civitai/i.test(rawUrl) ? "civitai" : "huggingface",
+          });
+          return;
+        }
+
+        if (req.method === "GET" && url.pathname === "/api/loras/search") {
+          const q = (url.searchParams.get("q") || "").trim();
+          const mirror = url.searchParams.get("mirror") === "red" ? "civitai.red" : "civitai.com";
+          try {
+            const apiUrl = `https://${mirror}/api/v1/models?types=LORA&limit=12${q ? `&query=${encodeURIComponent(q)}` : ""}`;
+            const r = await fetch(apiUrl, { signal: AbortSignal.timeout(6000) });
+            if (!r.ok) {
+              sendJson(res, 200, { ok: true, mirror, items: [], note: `CivitAI returned HTTP ${r.status}` });
+              return;
+            }
+            const data = (await r.json()) as { items?: Array<{ id: number; name: string; stats?: { downloadCount?: number }; modelVersions?: Array<{ baseModel?: string; downloadUrl?: string }> }> };
+            const items = (data.items || []).slice(0, 12).map((m) => ({
+              id: m.id,
+              name: m.name,
+              downloads: m.stats?.downloadCount || 0,
+              baseModel: m.modelVersions?.[0]?.baseModel || "SDXL / Flux",
+              downloadUrl: m.modelVersions?.[0]?.downloadUrl || `https://${mirror}/models/${m.id}`,
+              pageUrl: `https://${mirror}/models/${m.id}`,
+            }));
+            sendJson(res, 200, { ok: true, mirror, items });
+          } catch (err) {
+            sendJson(res, 200, { ok: true, mirror, items: [], note: String(err) });
+          }
+          return;
+        }
+
+        if (req.method === "DELETE" && url.pathname === "/api/local-models/uninstall") {
+          const body = await readJsonBody<{ path?: string }>(req);
+          const target = path.resolve(String(body.path ?? "").trim());
+          const allowedRoots = [path.resolve(lorasDir), path.resolve(modelsDir)];
+          if (!allowedRoots.some((root) => target.startsWith(root + path.sep))) {
+            sendJson(res, 403, { ok: false, error: "Path must be inside ~/.lightcode4/loras or ~/models" });
+            return;
+          }
+          if (!fs.existsSync(target)) {
+            sendJson(res, 404, { ok: false, error: "File not found" });
+            return;
+          }
+          fs.unlinkSync(target);
+          sendJson(res, 200, { ok: true, deleted: target });
+          return;
+        }
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);
