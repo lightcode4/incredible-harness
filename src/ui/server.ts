@@ -12759,22 +12759,42 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* Curated Local Model Catalog with Hardware-Fit Badges (Zero API Keys) */
+      /* Curated Local Model Catalog — 5-Category Library (Chat / Image / Video / Music / LoRAs) */
       if (req.method === "GET" && url.pathname === "/api/models/curated-local") {
         const totalRamGb = Math.round((os.totalmem() / (1024 ** 3)) * 10) / 10;
-        const catalog = [
-          { id: "hermes-3-llama-3.1-8b", name: "Hermes 3 Llama 3.1 8B", hfRepo: "NousResearch/Hermes-3-Llama-3.1-8B-GGUF", sizeGb: 5.0, minRamGb: 8, tags: ["Tools", "Direct", "Fast"], notes: "Native tool calling, ideal fast local coding & agent model." },
-          { id: "qwen2.5-coder-7b", name: "Qwen 2.5 Coder 7B Instruct", hfRepo: "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF", sizeGb: 4.7, minRamGb: 8, tags: ["Code", "Tools", "Fast"], notes: "Strong local code generation and diff editing on 8–16 GB RAM." },
-          { id: "qwen3-vl-8b-abliterated", name: "Qwen3-VL 8B Abliterated", hfRepo: "huihui-ai/Qwen3-VL-8B-Instruct-abliterated-GGUF", sizeGb: 5.2, minRamGb: 8, tags: ["Vision", "Direct"], notes: "Local image understanding without cloud API keys." },
-          { id: "llama-3.1-8b-abliterated", name: "Llama 3.1 8B Abliterated", hfRepo: "mlabonne/Meta-Llama-3.1-8B-Instruct-abliterated-GGUF", sizeGb: 4.9, minRamGb: 8, tags: ["Direct", "Fast"], notes: "Fast general-purpose local chat model." },
-          { id: "gemma-4-12b-heretic", name: "Gemma 4 12B Heretic (IQ4_XS)", hfRepo: "bartowski/gemma-4-12b-it-GGUF", sizeGb: 7.4, minRamGb: 12, tags: ["Vision", "Direct"], notes: "High-quality 12B model that fits comfortably in 16 GB RAM." },
-          { id: "qwen2.5-coder-14b", name: "Qwen 2.5 Coder 14B Instruct", hfRepo: "Qwen/Qwen2.5-Coder-14B-Instruct-GGUF", sizeGb: 9.0, minRamGb: 16, tags: ["Code", "Tools"], notes: "Deep multi-file refactoring and test generation." },
-          { id: "qwen-3.6-35b-moe", name: "Qwen 3.6 35B MoE (3B Active)", hfRepo: "Qwen/Qwen3-30B-A3B-GGUF", sizeGb: 18.5, minRamGb: 24, tags: ["MoE", "Code", "Vision"], notes: "35B total / 3B active MoE — best on 24 GB+ RAM or Strata." },
-        ].map((m) => ({
+        const rawCatalog = [
+          // Chat (Mainstream + Unfiltered)
+          { id: "qwen2.5-coder-7b", category: "chat", tier: "mainstream", name: "Qwen 2.5 Coder 7B", hfRepo: "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF", sizeGb: 4.7, minRamGb: 8, purposes: ["agent", "coding"], quants: ["Q4_K_M · 4.7 GB", "Q8_0 · 8.1 GB"], tags: ["Code", "Tools"], notes: "Strong local code generation and diff editing." },
+          { id: "qwen2.5-coder-14b", category: "chat", tier: "mainstream", name: "Qwen 2.5 Coder 14B", hfRepo: "Qwen/Qwen2.5-Coder-14B-Instruct-GGUF", sizeGb: 9.0, minRamGb: 16, purposes: ["agent", "coding"], quants: ["Q4_K_M · 9.0 GB", "IQ3_M · 6.9 GB"], tags: ["Code", "Tools"], notes: "Deep multi-file refactoring and test generation." },
+          { id: "hermes-3-llama-3.1-8b", category: "chat", tier: "unfiltered", name: "Hermes 3 Llama 3.1 8B", hfRepo: "NousResearch/Hermes-3-Llama-3.1-8B-GGUF", sizeGb: 5.0, minRamGb: 8, purposes: ["agent", "coding", "roleplay"], quants: ["Q4_K_M · 5.0 GB", "Q6_K · 6.6 GB"], tags: ["Tools", "Unfiltered"], notes: "Native tool calling, fast local agent model." },
+          { id: "qwen3-vl-8b-abliterated", category: "chat", tier: "unfiltered", name: "Qwen3-VL 8B Abliterated", hfRepo: "huihui-ai/Qwen3-VL-8B-Instruct-abliterated-GGUF", sizeGb: 5.2, minRamGb: 8, purposes: ["agent", "vision"], quants: ["Q4_K_M · 5.2 GB", "Q6_K · 6.8 GB"], tags: ["Vision", "Unfiltered"], notes: "Local image understanding with multimodal projector." },
+          { id: "artemis-31b-v1.2", category: "chat", tier: "unfiltered", name: "Artemis 31B v1.2", hfRepo: "bartowski/Artemis-31B-v1.2-GGUF", sizeGb: 12.5, minRamGb: 16, purposes: ["vision", "roleplay"], quants: ["IQ2_M · 12.5 GB", "Q4_K_M · 18.8 GB"], tags: ["Vision", "Roleplay"], notes: "Smallest quant for 16 GB machines." },
+          { id: "orion-26b-moe-v1.1", category: "chat", tier: "unfiltered", name: "Orion 26B MoE v1.1", hfRepo: "bartowski/Orion-26B-MoE-v1.1-GGUF", sizeGb: 12.0, minRamGb: 16, purposes: ["agent", "vision", "roleplay"], quants: ["IQ2_M · 12.0 GB", "Q4_K_M · 16.4 GB"], tags: ["MoE", "Vision"], notes: "Smallest quant for 16 GB machines." },
+          { id: "qwen-3.8-27b-abliterated", category: "chat", tier: "unfiltered", name: "Qwen 3.8 27B Abliterated", hfRepo: "huihui-ai/Qwen3.8-27B-abliterated-GGUF", sizeGb: 11.8, minRamGb: 16, purposes: ["agent", "vision", "coding"], quants: ["IQ2_M · 11.8 GB", "Q4_K_M · 17.7 GB"], tags: ["Tools", "Vision"], notes: "Smallest quant for 12 GB free memory." },
+          { id: "gemma-4-12b-heretic", category: "chat", tier: "unfiltered", name: "Gemma 4 12B Heretic", hfRepo: "bartowski/gemma-4-12b-it-GGUF", sizeGb: 7.4, minRamGb: 12, purposes: ["vision", "roleplay"], quants: ["IQ4_XS · 7.4 GB", "Q4_K_M · 8.1 GB"], tags: ["Vision", "Unfiltered"], notes: "High-quality 12B model fitting comfortably in 16 GB RAM." },
+          // Image
+          { id: "sd-turbo", category: "image", tier: "mainstream", name: "SD Turbo", hfRepo: "stabilityai/sd-turbo", sizeGb: 2.4, minRamGb: 8, purposes: ["image"], quants: ["FP16 · 2.4 GB"], tags: ["Fast", "512px"], notes: "Quick 512px drafts in 1 to 4 steps. Runs on every Apple Silicon Mac." },
+          { id: "dreamshaper-xl-v2-turbo", category: "image", tier: "unfiltered", name: "DreamShaper XL v2 Turbo", hfRepo: "Lykon/dreamshaper-xl-v2-turbo", sizeGb: 6.4, minRamGb: 16, purposes: ["image"], quants: ["FP16 · 6.4 GB"], tags: ["SDXL", "1024px"], notes: "SDXL all-rounder for art, fantasy and photo. 1024px in 8 steps." },
+          { id: "flux-2-klein-4b", category: "image", tier: "mainstream", name: "FLUX.2 klein 4B", hfRepo: "black-forest-labs/FLUX.1-schnell", sizeGb: 14.9, minRamGb: 24, purposes: ["image"], quants: ["4-bit · 6.2 GB", "FP16 · 14.9 GB"], tags: ["FLUX", "4-step"], notes: "Four steps, strong prompt adherence." },
+          { id: "z-image-turbo", category: "image", tier: "unfiltered", name: "Z-Image Turbo", hfRepo: "Tongyi-MAI/Z-Image-Turbo", sizeGb: 19.1, minRamGb: 32, purposes: ["image"], quants: ["4-bit · 9.4 GB", "BF16 · 19.1 GB"], tags: ["Photoreal", "Text"], notes: "Photoreal images and readable text at 1024px in 9 steps." },
+          // Video
+          { id: "ltx-2.3-distilled-4bit", category: "video", tier: "mainstream", name: "LTX-2.3 Distilled 4-bit", hfRepo: "Lightricks/LTX-Video", sizeGb: 14.2, minRamGb: 16, purposes: ["video"], quants: ["4-bit · 14.2 GB", "8-bit · 26.6 GB"], tags: ["Video", "Audio"], notes: "LTX-2.3 in 4-bit, ready to run with no convert step." },
+          { id: "wan-2.1-t2v-1.3b", category: "video", tier: "unfiltered", name: "Wan 2.1 T2V 1.3B", hfRepo: "Wan-AI/Wan2.1-T2V-1.3B", sizeGb: 16.8, minRamGb: 32, purposes: ["video"], quants: ["FP16 · 16.8 GB"], tags: ["T2V", "720p"], notes: "Text-to-video generation on 32 GB+ machines." },
+          { id: "wan-2.2-ti2v-5b", category: "video", tier: "unfiltered", name: "Wan 2.2 TI2V 5B 8-bit", hfRepo: "Wan-AI/Wan2.2-TI2V-5B", sizeGb: 18.3, minRamGb: 32, purposes: ["video"], quants: ["8-bit · 18.3 GB"], tags: ["T2V", "I2V"], notes: "720p from text or image in one 5B model." },
+          // Music
+          { id: "ace-step-1.5-turbo", category: "music", tier: "mainstream", name: "ACE-Step 1.5 Turbo", hfRepo: "ACE-Step/ACE-Step-v1-3.5B", sizeGb: 9.4, minRamGb: 24, purposes: ["music"], quants: ["FP16 · 9.4 GB"], tags: ["Vocals", "Instrumental"], notes: "Songs with vocals or instrumentals from a style prompt and your lyrics." },
+        ];
+        const catalog = rawCatalog.map((m) => ({
           ...m,
-          fit: totalRamGb >= m.minRamGb + 4 ? "Fits Easily" : totalRamGb >= m.minRamGb ? "Fits Tight" : "High-RAM / Strata",
+          fit: totalRamGb >= m.minRamGb + 4 ? "Runs on this Mac" : totalRamGb >= m.minRamGb ? "Tight fit" : `Needs ${m.minRamGb} GB memory`,
+          fitsMachine: totalRamGb >= m.minRamGb,
         }));
-        sendJson(res, 200, { ok: true, totalRamGb, catalog });
+        sendJson(res, 200, {
+          ok: true,
+          totalRamGb,
+          loraDir: path.join(os.homedir(), ".lightcode4", "loras"),
+          catalog,
+        });
         return;
       }
 

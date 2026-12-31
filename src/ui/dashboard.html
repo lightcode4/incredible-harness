@@ -9776,6 +9776,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <button class="active" data-msec="overview">Overview</button>
                 <button data-msec="api">Cloud APIs</button>
                 <button data-msec="local">On This Machine</button>
+                <button data-msec="library">Library</button>
                 <button data-msec="hf">Hugging Face Hub</button>
               </div>
               <button class="btn" type="button" onclick="exportLocalModelsProfile()" title="Export local model list, routing &amp; per-model settings">Export</button>
@@ -10396,6 +10397,57 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <div class="pv-list" id="catalogGrid"></div>
               </div>
             </details>
+          </div>
+
+          <!-- Section L: 5-Category Local Model Library (Chat / Image / Video / Music / LoRAs) -->
+          <div id="msec-library" style="display:none">
+            <div style="display:grid;grid-template-columns:180px 1fr;gap:16px;align-items:start">
+              <div class="card" style="padding:10px;display:flex;flex-direction:column;gap:4px">
+                <div class="mono" style="font-size:10.5px;color:var(--text-3);padding:4px 8px;letter-spacing:.08em">LIBRARY</div>
+                <button type="button" class="btn primary" data-lib-cat="chat" style="justify-content:space-between;font-size:12.5px"><span>Chat</span><span class="mono" id="libCnt-chat">0</span></button>
+                <button type="button" class="btn" data-lib-cat="image" style="justify-content:space-between;font-size:12.5px"><span>Image</span><span class="mono" id="libCnt-image">0</span></button>
+                <button type="button" class="btn" data-lib-cat="video" style="justify-content:space-between;font-size:12.5px"><span>Video</span><span class="mono" id="libCnt-video">0</span></button>
+                <button type="button" class="btn" data-lib-cat="music" style="justify-content:space-between;font-size:12.5px"><span>Music</span><span class="mono" id="libCnt-music">0</span></button>
+                <button type="button" class="btn" data-lib-cat="loras" style="justify-content:space-between;font-size:12.5px"><span>LoRAs</span><span class="mono" id="libCnt-loras">0</span></button>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:12px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                  <div>
+                    <h2 id="libCatTitle" style="margin:0;font-size:18px">Chat models</h2>
+                    <div id="libCatSub" style="font-size:12px;color:var(--text-3)">The models you chat with. They run on this machine.</div>
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center">
+                    <input class="inp" id="libSearchInp" placeholder="Search, or paste a Hugging Face link..." style="min-width:240px;font-size:12px" />
+                    <button type="button" class="btn" id="libGgufBtn" style="font-size:12px">GGUF file</button>
+                  </div>
+                </div>
+                <div id="libFiltersWrap" style="display:flex;flex-direction:column;gap:8px">
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                    <div class="seg" id="libTierSeg">
+                      <button type="button" class="active" data-lib-tier="all">All</button>
+                      <button type="button" data-lib-tier="mainstream">Mainstream</button>
+                      <button type="button" data-lib-tier="unfiltered">Unfiltered</button>
+                    </div>
+                    <div class="seg" id="libSizeSeg">
+                      <button type="button" class="active" data-lib-size="all">All</button>
+                      <button type="button" data-lib-size="fits" id="libFitsBtn">Fits my Mac</button>
+                      <button type="button" data-lib-size="tiny">Tiny ≤4 GB</button>
+                      <button type="button" data-lib-size="small">Small 4–10 GB</button>
+                      <button type="button" data-lib-size="medium">Medium 10–20 GB</button>
+                      <button type="button" data-lib-size="big">Big &gt;20 GB</button>
+                    </div>
+                  </div>
+                  <div class="seg" id="libPurposeSeg" style="width:fit-content">
+                    <button type="button" class="active" data-lib-purpose="all">All</button>
+                    <button type="button" data-lib-purpose="agent">Agent &amp; tools</button>
+                    <button type="button" data-lib-purpose="vision">Sees images</button>
+                    <button type="button" data-lib-purpose="coding">Coding</button>
+                    <button type="button" data-lib-purpose="roleplay">Roleplay &amp; stories</button>
+                  </div>
+                </div>
+                <div id="libGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px"></div>
+              </div>
+            </div>
           </div>
 
           <!-- Section C: Hugging Face Hub (Live Search, Quantization Picker & Direct Offline GGUF Download) -->
@@ -43668,6 +43720,159 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     mp.appendChild(div);
     mp.appendChild(btn);
   }
+})();
+
+// ── 5-Category Local Model Library Controller (Chat / Image / Video / Music / LoRAs) ──
+(function initFiveCategoryModelLibrary() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  let libData = { catalog: [], totalRamGb: 16, loraDir: "~/.lightcode4/loras" };
+  let curCat = "chat";
+  let curTier = "all";
+  let curSize = "all";
+  let curPurpose = "all";
+
+  const TITLES = {
+    chat: ["Chat models", "The models you chat with. They run on this machine."],
+    image: ["Image models", "The models that make your images. They run locally."],
+    video: ["Video models", "The models that make your videos. They run locally."],
+    music: ["Music models", "The models that make your tracks, vocals or instrumentals."],
+    loras: ["LoRAs", "Small add-ons that give an image model a style or a subject."],
+  };
+
+  function renderLibrary() {
+    const grid = document.getElementById("libGrid");
+    const titleEl = document.getElementById("libCatTitle");
+    const subEl = document.getElementById("libCatSub");
+    const filtersWrap = document.getElementById("libFiltersWrap");
+    const purposeSeg = document.getElementById("libPurposeSeg");
+    const fitsBtn = document.getElementById("libFitsBtn");
+    if (!grid) return;
+
+    if (fitsBtn) fitsBtn.textContent = `Fits my Mac ${libData.totalRamGb} GB`;
+    if (titleEl) titleEl.textContent = TITLES[curCat][0];
+    if (subEl) subEl.textContent = TITLES[curCat][1];
+
+    ["chat", "image", "video", "music"].forEach((c) => {
+      const el = document.getElementById(`libCnt-${c}`);
+      if (el) el.textContent = String((libData.catalog || []).filter((m) => m.category === c).length);
+    });
+
+    if (curCat === "loras") {
+      if (filtersWrap) filtersWrap.style.display = "none";
+      grid.style.display = "flex";
+      grid.style.flexDirection = "column";
+      grid.innerHTML = `
+        <div class="card" style="padding:14px;display:flex;justify-content:space-between;align-items:center;gap:10px">
+          <div><strong style="font-size:13px">LoRA folder</strong><div class="mono" style="font-size:11.5px;color:var(--text-3);margin-top:2px">${esc(libData.loraDir)}</div></div>
+        </div>
+        <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:8px">
+          <strong style="font-size:13.5px">Add a LoRA from a link</strong>
+          <div style="font-size:12px;color:var(--text-2)">Paste the link of a LoRA on civitai.com or a .safetensors file on huggingface.co.</div>
+          <div style="display:flex;gap:8px">
+            <input class="inp mono" id="loraLinkInp" placeholder="https://civitai.com/models/... or https://huggingface.co/.../file.safetensors" style="flex:1" />
+            <button type="button" class="btn primary" id="loraCheckBtn">Check link</button>
+          </div>
+          <div id="loraLinkStatus" class="mono" style="font-size:11.5px;color:var(--text-3)"></div>
+        </div>
+      `;
+      grid.querySelector("#loraCheckBtn")?.addEventListener("click", () => {
+        const u = (grid.querySelector("#loraLinkInp")?.value || "").trim();
+        const st = grid.querySelector("#loraLinkStatus");
+        if (!st) return;
+        st.textContent = /^https?:\/\/(civitai\.com|huggingface\.co)\//i.test(u)
+          ? `Valid LoRA source detected: ${u}`
+          : "Enter a valid civitai.com or huggingface.co URL.";
+      });
+      return;
+    }
+
+    if (filtersWrap) filtersWrap.style.display = "flex";
+    if (purposeSeg) purposeSeg.style.display = curCat === "chat" ? "flex" : "none";
+    grid.style.display = "grid";
+
+    const q = (document.getElementById("libSearchInp")?.value || "").trim().toLowerCase();
+    const items = (libData.catalog || []).filter((m) => {
+      if (m.category !== curCat) return false;
+      if (curTier !== "all" && m.tier !== curTier) return false;
+      if (curSize === "fits" && !m.fitsMachine) return false;
+      if (curSize === "tiny" && m.sizeGb > 4) return false;
+      if (curSize === "small" && (m.sizeGb <= 4 || m.sizeGb > 10)) return false;
+      if (curSize === "medium" && (m.sizeGb <= 10 || m.sizeGb > 20)) return false;
+      if (curSize === "big" && m.sizeGb <= 20) return false;
+      if (curCat === "chat" && curPurpose !== "all" && !(m.purposes || []).includes(curPurpose)) return false;
+      if (q && !m.name.toLowerCase().includes(q) && !m.hfRepo.toLowerCase().includes(q) && !m.notes.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    if (!items.length) {
+      grid.innerHTML = `<div style="font-size:12.5px;color:var(--text-3);padding:24px;text-align:center;grid-column:1/-1">No models of this category here. Pick All, or another filter.</div>`;
+      return;
+    }
+
+    grid.innerHTML = items.map((m) => {
+      const dotColor = m.fit === "Runs on this Mac" ? "var(--green)" : m.fit === "Tight fit" ? "#3b82f6" : "var(--amber)";
+      const quantOpts = (m.quants || []).map((q) => `<option>${esc(q)}</option>`).join("");
+      return `
+        <div class="card" style="padding:14px;display:flex;flex-direction:column;justify-content:space-between;gap:10px">
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+              <strong style="font-size:14px">${esc(m.name)}</strong>
+              <span class="mono" style="font-size:10px;padding:2px 6px;border-radius:999px;background:var(--surface-2);color:var(--text-3)">${esc(m.tier)}</span>
+            </div>
+            <div style="font-size:12px;color:var(--text-2);margin-top:4px;line-height:1.4">${esc(m.notes)}</div>
+            <div style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:11.5px;color:${dotColor}">
+              <span style="width:7px;height:7px;border-radius:50%;background:${dotColor};display:inline-block"></span>
+              <span>${esc(m.fit)}</span>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid var(--border)">
+            <select class="inp mono" style="font-size:11px;padding:3px 6px;max-width:140px">${quantOpts}</select>
+            <a class="btn primary" href="https://huggingface.co/${encodeURI(m.hfRepo)}" target="_blank" rel="noopener" style="padding:4px 10px;font-size:11.5px;text-decoration:none">Get → Engine</a>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  async function loadLibrary() {
+    try {
+      const r = await fetch("/api/models/curated-local");
+      if (r.ok) libData = await r.json();
+    } catch {}
+    renderLibrary();
+  }
+
+  document.querySelectorAll("[data-lib-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      curCat = btn.getAttribute("data-lib-cat") || "chat";
+      document.querySelectorAll("[data-lib-cat]").forEach((b) => b.classList.toggle("primary", b === btn));
+      renderLibrary();
+    });
+  });
+  document.querySelectorAll("[data-lib-tier]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      curTier = btn.getAttribute("data-lib-tier") || "all";
+      document.querySelectorAll("[data-lib-tier]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderLibrary();
+    });
+  });
+  document.querySelectorAll("[data-lib-size]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      curSize = btn.getAttribute("data-lib-size") || "all";
+      document.querySelectorAll("[data-lib-size]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderLibrary();
+    });
+  });
+  document.querySelectorAll("[data-lib-purpose]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      curPurpose = btn.getAttribute("data-lib-purpose") || "all";
+      document.querySelectorAll("[data-lib-purpose]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderLibrary();
+    });
+  });
+  document.getElementById("libSearchInp")?.addEventListener("input", renderLibrary);
+  document.querySelector('#modelsSecTabs [data-msec="library"]')?.addEventListener("click", loadLibrary);
+  setTimeout(loadLibrary, 800);
 })();
 
 </script>
