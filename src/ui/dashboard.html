@@ -43978,6 +43978,7 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
               <option value="IQ2_M">IQ2_M</option>
             </select>
             <button type="button" class="btn primary" id="gqPlanBtn">Build Plan</button>
+            <button type="button" class="btn" id="gqRunBtn">Run Quantize</button>
           </div>
           <pre id="gqOut" class="mono" style="font-size:11.5px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px;white-space:pre-wrap;margin:0"></pre>
         </div>
@@ -43985,6 +43986,18 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       document.body.appendChild(bg);
       bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
       bg.querySelector("#gqCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#gqRunBtn")?.addEventListener("click", async () => {
+        const inputPath = (bg.querySelector("#gqPath")?.value || "").trim();
+        const quant = (bg.querySelector("#gqQuant")?.value || "Q4_K_M").trim();
+        const out = bg.querySelector("#gqOut");
+        const r = await fetch("/api/models/quantize/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ inputPath, quant }),
+        }).catch(() => null);
+        const d = r ? await r.json().catch(() => ({})) : { ok: false, error: "Request failed" };
+        if (out) out.textContent = JSON.stringify(d, null, 2);
+      });
       bg.querySelector("#gqPlanBtn")?.addEventListener("click", async () => {
         const inputPath = (bg.querySelector("#gqPath")?.value || "").trim();
         const quant = (bg.querySelector("#gqQuant")?.value || "Q4_K_M").trim();
@@ -44126,10 +44139,18 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     const list = bg.querySelector("#dlDrawerList");
     if (list) {
       list.innerHTML = (d.items || []).length
-        ? d.items.map((it) => `<div class="card" style="padding:8px 10px;display:flex;justify-content:space-between;align-items:center">
-            <div><strong style="font-size:12px">${it.filename}</strong><div class="mono" style="font-size:10.5px;color:var(--text-3)">${it.status}</div></div>
-            <button type="button" class="btn" onclick="fetch('/api/downloads/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:'${it.id}'})}).then(()=>window.openDownloadsDrawer())" style="font-size:11px">Cancel</button>
-          </div>`).join("")
+        ? d.items.map((it) => {
+            const pct = it.totalBytes > 0 ? Math.min(100, Math.round((it.bytesReceived / it.totalBytes) * 100)) : (it.status === "done" ? 100 : 0);
+            const mbps = it.speedBps > 0 ? `${(it.speedBps / 1048576).toFixed(1)} MB/s` : "";
+            return `<div class="card" style="padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:10px">
+              <div style="flex:1;min-width:0">
+                <strong style="font-size:12px">${it.filename}</strong>
+                <div class="mono" style="font-size:10.5px;color:var(--text-3)">${it.status} · ${pct}% ${mbps}</div>
+                <div style="height:4px;border-radius:3px;background:var(--surface-2);margin-top:4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--accent)"></div></div>
+              </div>
+              <button type="button" class="btn" onclick="fetch('/api/downloads/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:'${it.id}'})}).then(()=>window.openDownloadsDrawer())" style="font-size:11px">Cancel</button>
+            </div>`;
+          }).join("")
         : `<div style="font-size:12px;color:var(--text-3)">No active downloads in queue.</div>`;
     }
   };

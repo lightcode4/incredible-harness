@@ -1992,6 +1992,14 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       expect(setup.status).toBe(200);
       expect(setup.json?.ok).toBe(true);
       expect(Array.isArray(setup.json?.steps)).toBe(true);
+
+      const qJobs = await srv.call("GET", "/api/models/quantize/jobs");
+      expect(qJobs.status).toBe(200);
+      expect(Array.isArray(qJobs.json?.jobs)).toBe(true);
+
+      const msJobs = await srv.call("GET", "/api/media/engines/setup/jobs");
+      expect(msJobs.status).toBe(200);
+      expect(Array.isArray(msJobs.json?.jobs)).toBe(true);
     } finally {
       await srv.close();
     }

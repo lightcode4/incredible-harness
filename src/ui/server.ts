@@ -13534,17 +13534,55 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const rawName = String(body.filename || decodeURIComponent(rawUrl.split("/").pop()?.split("?")[0] || "lora.safetensors"));
           const safeName = path.basename(rawName).replace(/[^a-zA-Z0-9._-]/g, "_") || "lora.safetensors";
           const outPath = path.join(lorasDir, safeName.endsWith(".safetensors") ? safeName : `${safeName}.safetensors`);
+          const g = globalThis as unknown as {
+            __lcDownloads?: Array<{ id: string; filename: string; status: string; bytesReceived: number; totalBytes: number; speedBps: number; startedAt: number }>;
+          };
+          if (!g.__lcDownloads) g.__lcDownloads = [];
+          const job = {
+            id: `dl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            filename: path.basename(outPath),
+            status: "downloading",
+            bytesReceived: 0,
+            totalBytes: 0,
+            speedBps: 0,
+            startedAt: Date.now(),
+          };
+          g.__lcDownloads.push(job);
           try {
-            const r = await fetch(rawUrl, { redirect: "follow", signal: AbortSignal.timeout(60_000) });
+            const r = await fetch(rawUrl, { redirect: "follow", signal: AbortSignal.timeout(120_000) });
             if (!r.ok) {
-              sendJson(res, r.status, { ok: false, error: `Upstream HTTP ${r.status}` });
+              job.status = "failed";
+              sendJson(res, r.status, { ok: false, error: `Upstream HTTP ${r.status}`, jobId: job.id });
               return;
             }
-            const buf = Buffer.from(await r.arrayBuffer());
-            fs.writeFileSync(outPath, buf);
-            sendJson(res, 200, { ok: true, path: outPath, filename: path.basename(outPath), sizeBytes: buf.length });
+            job.totalBytes = Number(r.headers.get("content-length") || 0) || 0;
+            const outStream = fs.createWriteStream(outPath);
+            if (r.body) {
+              const reader = r.body.getReader();
+              while (true) {
+                if (job.status === "cancelled") {
+                  await reader.cancel().catch(() => {});
+                  outStream.close();
+                  try { fs.unlinkSync(outPath); } catch {}
+                  sendJson(res, 499, { ok: false, error: "Download cancelled", jobId: job.id });
+                  return;
+                }
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (value) {
+                  outStream.write(value);
+                  job.bytesReceived += value.byteLength;
+                  const elapsed = Math.max(0.05, (Date.now() - job.startedAt) / 1000);
+                  job.speedBps = Math.round(job.bytesReceived / elapsed);
+                }
+              }
+            }
+            await new Promise<void>((resolve) => outStream.end(() => resolve()));
+            job.status = "done";
+            sendJson(res, 200, { ok: true, jobId: job.id, path: outPath, filename: job.filename, sizeBytes: job.bytesReceived });
           } catch (err) {
-            sendJson(res, 502, { ok: false, error: String(err) });
+            job.status = "failed";
+            sendJson(res, 502, { ok: false, error: String(err), jobId: job.id });
           }
           return;
         }
@@ -13665,6 +13703,88 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           readyToRun: true,
         });
         return;
+      }
+
+      /* Live Background Executor for GGUF Quantize & Media Engine Setup */
+      if (
+        url.pathname === "/api/models/quantize/run" ||
+        url.pathname === "/api/models/quantize/jobs" ||
+        url.pathname === "/api/media/engines/setup/run" ||
+        url.pathname === "/api/media/engines/setup/jobs"
+      ) {
+        const g = globalThis as unknown as {
+          __lcBgJobs?: Array<{ id: string; kind: string; status: string; cmd: string; log: string; exitCode: number | null; startedAt: number }>;
+        };
+        if (!g.__lcBgJobs) g.__lcBgJobs = [];
+
+        if (req.method === "GET" && (url.pathname === "/api/models/quantize/jobs" || url.pathname === "/api/media/engines/setup/jobs")) {
+          const filterKind = url.pathname.includes("quantize") ? "quantize" : "media-setup";
+          sendJson(res, 200, { ok: true, jobs: g.__lcBgJobs.filter((j) => j.kind === filterKind).slice(-10) });
+          return;
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/models/quantize/run") {
+          const body = await readJsonBody<{ inputPath?: string; quant?: string }>(req);
+          const inputPath = String(body.inputPath ?? "").trim();
+          const quant = String(body.quant ?? "Q4_K_M").trim().toUpperCase();
+          if (!inputPath || !inputPath.toLowerCase().endsWith(".gguf") || !/^[A-Z0-9_]+$/.test(quant)) {
+            sendJson(res, 400, { ok: false, error: "Valid .gguf inputPath and quant are required" });
+            return;
+          }
+          const outPath = inputPath.replace(/\.gguf$/i, `-${quant}.gguf`);
+          const { spawn } = await import("node:child_process");
+          const job = {
+            id: `q_${Date.now()}`,
+            kind: "quantize",
+            status: "running",
+            cmd: `llama-quantize --allow-requantize ${inputPath} ${outPath} ${quant}`,
+            log: "",
+            exitCode: null as number | null,
+            startedAt: Date.now(),
+          };
+          g.__lcBgJobs.push(job);
+          try {
+            const p = spawn("llama-quantize", ["--allow-requantize", inputPath, outPath, quant], { stdio: ["ignore", "pipe", "pipe"] });
+            const append = (chunk: Buffer) => { job.log = (job.log + chunk.toString("utf8")).slice(-8000); };
+            p.stdout?.on("data", append);
+            p.stderr?.on("data", append);
+            p.on("error", (err) => { job.status = "failed"; job.log += `\n${String(err)}`; job.exitCode = -1; });
+            p.on("exit", (code) => { job.exitCode = code ?? 0; job.status = code === 0 ? "done" : "failed"; });
+          } catch (err) {
+            job.status = "failed";
+            job.log = String(err);
+            job.exitCode = -1;
+          }
+          sendJson(res, 200, { ok: true, job });
+          return;
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/media/engines/setup/run") {
+          const body = await readJsonBody<{ kind?: string }>(req);
+          const isAppleSilicon = process.platform === "darwin" && process.arch === "arm64";
+          const cmd = isAppleSilicon
+            ? "python3 -m venv ~/.lightcode4/mlx-env && ~/.lightcode4/mlx-env/bin/pip install -U mlx mflux"
+            : "git clone --depth 1 https://github.com/comfyanonymous/ComfyUI ~/.lightcode4/ComfyUI && python3 -m pip install -r ~/.lightcode4/ComfyUI/requirements.txt";
+          const { spawn } = await import("node:child_process");
+          const job = {
+            id: `ms_${Date.now()}`,
+            kind: "media-setup",
+            status: "running",
+            cmd,
+            log: `Starting ${String(body.kind || "media")} engine setup...\n`,
+            exitCode: null as number | null,
+            startedAt: Date.now(),
+          };
+          g.__lcBgJobs.push(job);
+          const p = spawn("sh", ["-c", cmd], { stdio: ["ignore", "pipe", "pipe"] });
+          const append = (chunk: Buffer) => { job.log = (job.log + chunk.toString("utf8")).slice(-8000); };
+          p.stdout?.on("data", append);
+          p.stderr?.on("data", append);
+          p.on("error", (err) => { job.status = "failed"; job.log += `\n${String(err)}`; job.exitCode = -1; });
+          p.on("exit", (code) => { job.exitCode = code ?? 0; job.status = code === 0 ? "done" : "failed"; });
+          sendJson(res, 200, { ok: true, job });
+          return;
+        }
       }
 
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
