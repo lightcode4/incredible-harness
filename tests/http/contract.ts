@@ -1969,6 +1969,33 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("LoRA Stack presets, Download Queue, and Media Engine setup enforce clean contracts", async () => {
+    const srv = await startTestServer();
+    try {
+      const save = await srv.call("POST", "/api/media/lora-stack", {
+        preset: "Cinematic Film",
+        items: [{ name: "detail.safetensors", path: "/tmp/detail.safetensors", strength: 2.5 }],
+      });
+      expect(save.status).toBe(200);
+      expect((save.json?.items as Array<{ strength: number }>)[0].strength).toBe(1.5);
+
+      const get = await srv.call("GET", "/api/media/lora-stack");
+      expect(get.status).toBe(200);
+      expect(get.json?.preset).toBe("Cinematic Film");
+
+      const q = await srv.call("GET", "/api/downloads/queue");
+      expect(q.status).toBe(200);
+      expect(Array.isArray(q.json?.items)).toBe(true);
+
+      const setup = await srv.call("POST", "/api/media/engines/setup", { kind: "video" });
+      expect(setup.status).toBe(200);
+      expect(setup.json?.ok).toBe(true);
+      expect(Array.isArray(setup.json?.steps)).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

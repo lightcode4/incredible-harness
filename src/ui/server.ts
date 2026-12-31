@@ -13593,6 +13593,80 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         }
       }
 
+      /* 1. Create Studio LoRA Stack & Prompt Presets */
+      if (url.pathname === "/api/media/lora-stack") {
+        const fs = await import("node:fs");
+        const stackFile = path.join(workspaceDir, ".harness", "lora-stack.json");
+        if (req.method === "GET") {
+          let state = { preset: "Photoreal 8K", items: [] as Array<{ name: string; path: string; strength: number }> };
+          try {
+            if (fs.existsSync(stackFile)) state = JSON.parse(fs.readFileSync(stackFile, "utf8"));
+          } catch {}
+          sendJson(res, 200, { ok: true, ...state });
+          return;
+        }
+        if (req.method === "POST") {
+          const body = await readJsonBody<{ preset?: string; items?: Array<{ name?: string; path?: string; strength?: number }> }>(req);
+          const items = Array.isArray(body.items)
+            ? body.items.slice(0, 8).map((it) => ({
+                name: String(it.name || "lora"),
+                path: String(it.path || ""),
+                strength: Math.max(0.1, Math.min(1.5, Number(it.strength ?? 0.8) || 0.8)),
+              }))
+            : [];
+          const next = { preset: String(body.preset || "Photoreal 8K"), items };
+          fs.mkdirSync(path.dirname(stackFile), { recursive: true });
+          fs.writeFileSync(stackFile, JSON.stringify(next, null, 2));
+          sendJson(res, 200, { ok: true, ...next });
+          return;
+        }
+      }
+
+      /* 2. Real-Time Download Manager Queue */
+      if (url.pathname === "/api/downloads/queue" || url.pathname === "/api/downloads/cancel") {
+        const g = globalThis as unknown as {
+          __lcDownloads?: Array<{ id: string; filename: string; status: string; bytesReceived: number; totalBytes: number; speedBps: number; startedAt: number }>;
+        };
+        if (!g.__lcDownloads) g.__lcDownloads = [];
+        if (req.method === "GET" && url.pathname === "/api/downloads/queue") {
+          sendJson(res, 200, { ok: true, items: g.__lcDownloads.slice(-20) });
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/api/downloads/cancel") {
+          const body = await readJsonBody<{ id?: string }>(req);
+          const id = String(body.id || "");
+          const hit = g.__lcDownloads.find((d) => d.id === id);
+          if (!hit) {
+            sendJson(res, 404, { ok: false, error: "Download job not found" });
+            return;
+          }
+          hit.status = "cancelled";
+          sendJson(res, 200, { ok: true, item: hit });
+          return;
+        }
+      }
+
+      /* 3. One-Click Local Media Engine Setup (ComfyUI / MLX preflight & bootstrap plan) */
+      if (req.method === "POST" && url.pathname === "/api/media/engines/setup") {
+        const body = await readJsonBody<{ kind?: string }>(req);
+        const kind = String(body.kind || "image").toLowerCase();
+        const isAppleSilicon = process.platform === "darwin" && process.arch === "arm64";
+        const engine = isAppleSilicon ? "mlx" : "comfyui";
+        const steps = isAppleSilicon
+          ? ["python3 -m venv ~/.lightcode4/mlx-env", "~/.lightcode4/mlx-env/bin/pip install -U mlx mflux"]
+          : ["git clone --depth 1 https://github.com/comfyanonymous/ComfyUI ~/.lightcode4/ComfyUI", "python3 -m pip install -r ~/.lightcode4/ComfyUI/requirements.txt"];
+        sendJson(res, 200, {
+          ok: true,
+          kind,
+          engine,
+          platform: process.platform,
+          arch: process.arch,
+          steps,
+          readyToRun: true,
+        });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);

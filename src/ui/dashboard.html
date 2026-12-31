@@ -44017,7 +44017,122 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     qBtn.textContent = "Quantize / Abliterate";
     qBtn.addEventListener("click", () => window.openGgufQuantizeModal());
     libGgufBtn.parentElement.insertBefore(qBtn, libGgufBtn);
+
+    const lsBtn = document.createElement("button");
+    lsBtn.id = "libLoraStackBtn";
+    lsBtn.type = "button";
+    lsBtn.className = "btn";
+    lsBtn.textContent = "LoRA Stack";
+    lsBtn.addEventListener("click", () => window.openLoraStackModal && window.openLoraStackModal());
+    libGgufBtn.parentElement.insertBefore(lsBtn, qBtn);
+
+    const dlBtn = document.createElement("button");
+    dlBtn.id = "libDownloadsBtn";
+    dlBtn.type = "button";
+    dlBtn.className = "btn";
+    dlBtn.textContent = "Downloads";
+    dlBtn.addEventListener("click", () => window.openDownloadsDrawer && window.openDownloadsDrawer());
+    libGgufBtn.parentElement.insertBefore(dlBtn, lsBtn);
   }
+
+  window.openLoraStackModal = async function openLoraStackModal() {
+    let bg = document.getElementById("loraStackBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "loraStackBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:540px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Create Studio · LoRA Stack &amp; Prompt Presets</strong>
+            <button type="button" class="btn" id="lsCloseBtn">Close</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span style="font-size:12px;color:var(--text-2)">Preset:</span>
+            <select id="lsPresetSel" style="flex:1">
+              <option value="Photoreal 8K">Photoreal 8K</option>
+              <option value="Cinematic Film">Cinematic Film</option>
+              <option value="Anime Lineart">Anime Lineart</option>
+              <option value="Product Studio">Product Studio</option>
+            </select>
+            <button type="button" class="btn primary" id="lsSaveBtn">Save Stack</button>
+          </div>
+          <div id="lsList" style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#lsCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#lsSaveBtn")?.addEventListener("click", async () => {
+        const preset = bg.querySelector("#lsPresetSel")?.value || "Photoreal 8K";
+        const items = [...bg.querySelectorAll("[data-ls-row]")].map((row) => ({
+          name: row.getAttribute("data-ls-name") || "",
+          path: row.getAttribute("data-ls-path") || "",
+          strength: Number(row.querySelector("input[type=range]")?.value || 0.8),
+        }));
+        await fetch("/api/media/lora-stack", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ preset, items }),
+        });
+        if (typeof window.toast === "function") window.toast(`Saved LoRA stack (${preset})`);
+      });
+    }
+    bg.classList.add("open");
+    const [stR, loR] = await Promise.all([fetch("/api/media/lora-stack"), fetch("/api/loras/list")]);
+    const st = await stR.json().catch(() => ({ preset: "Photoreal 8K", items: [] }));
+    const lo = await loR.json().catch(() => ({ items: [] }));
+    const sel = bg.querySelector("#lsPresetSel");
+    if (sel && st.preset) sel.value = st.preset;
+    const list = bg.querySelector("#lsList");
+    if (list) {
+      const loras = lo.items || [];
+      list.innerHTML = loras.length
+        ? loras.map((f) => {
+            const saved = (st.items || []).find((x) => x.name === f.name);
+            const val = saved ? saved.strength : 0.8;
+            return `<div class="card" data-ls-row data-ls-name="${f.name}" data-ls-path="${f.path}" style="padding:8px 10px;display:flex;align-items:center;gap:10px">
+              <span style="flex:1;font-size:12px">${f.name}</span>
+              <input type="range" min="0.1" max="1.5" step="0.1" value="${val}" oninput="this.nextElementSibling.textContent=this.value" style="width:120px" />
+              <span class="mono" style="font-size:11px;width:28px">${val}</span>
+            </div>`;
+          }).join("")
+        : `<div style="font-size:12px;color:var(--text-3)">No LoRAs installed yet — download one in Models → Library → LoRAs.</div>`;
+    }
+  };
+
+  window.openDownloadsDrawer = async function openDownloadsDrawer() {
+    let bg = document.getElementById("downloadsDrawerBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "downloadsDrawerBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:520px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Download Manager Queue</strong>
+            <button type="button" class="btn" id="dlDrawerCloseBtn">Close</button>
+          </div>
+          <div id="dlDrawerList" style="display:flex;flex-direction:column;gap:6px;max-height:280px;overflow:auto"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#dlDrawerCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+    }
+    bg.classList.add("open");
+    const r = await fetch("/api/downloads/queue").catch(() => null);
+    const d = r ? await r.json().catch(() => ({ items: [] })) : { items: [] };
+    const list = bg.querySelector("#dlDrawerList");
+    if (list) {
+      list.innerHTML = (d.items || []).length
+        ? d.items.map((it) => `<div class="card" style="padding:8px 10px;display:flex;justify-content:space-between;align-items:center">
+            <div><strong style="font-size:12px">${it.filename}</strong><div class="mono" style="font-size:10.5px;color:var(--text-3)">${it.status}</div></div>
+            <button type="button" class="btn" onclick="fetch('/api/downloads/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:'${it.id}'})}).then(()=>window.openDownloadsDrawer())" style="font-size:11px">Cancel</button>
+          </div>`).join("")
+        : `<div style="font-size:12px;color:var(--text-3)">No active downloads in queue.</div>`;
+    }
+  };
 
   let curSubTab = "new";
   let curCivitMirror = "com";
@@ -44052,7 +44167,18 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
           const ready = Boolean(ed.comfyui?.online || ed.mlx?.available);
           engBanner.innerHTML = ready
             ? `<span style="color:var(--green)">● ${curCat[0].toUpperCase() + curCat.slice(1)} engine ready</span>`
-            : `<span style="color:var(--amber)">● ${curCat[0].toUpperCase() + curCat.slice(1)} engine not started (ComfyUI / MLX)</span>`;
+            : `<span style="color:var(--amber)">● ${curCat[0].toUpperCase() + curCat.slice(1)} engine not started</span> <button type="button" class="btn primary" id="libSetupEngineBtn" style="padding:2px 8px;font-size:11px">Set up ${curCat} engine</button>`;
+          engBanner.querySelector("#libSetupEngineBtn")?.addEventListener("click", async () => {
+            const sr = await fetch("/api/media/engines/setup", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ kind: curCat }),
+            }).catch(() => null);
+            const sd = sr ? await sr.json().catch(() => ({})) : {};
+            if (sd.ok && typeof window.toast === "function") {
+              window.toast(`Setup (${sd.engine}): ${(sd.steps || []).join(" && ")}`);
+            }
+          });
         } catch {
           engBanner.textContent = "Engine status unavailable";
         }
