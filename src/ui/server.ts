@@ -13524,6 +13524,31 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           return;
         }
 
+        if (req.method === "POST" && url.pathname === "/api/loras/download") {
+          const body = await readJsonBody<{ url?: string; filename?: string }>(req);
+          const rawUrl = String(body.url ?? "").trim();
+          if (!/^https:\/\/(civitai\.(com|red)|huggingface\.co)\//i.test(rawUrl)) {
+            sendJson(res, 400, { ok: false, error: "URL must be on civitai.com, civitai.red, or huggingface.co" });
+            return;
+          }
+          const rawName = String(body.filename || decodeURIComponent(rawUrl.split("/").pop()?.split("?")[0] || "lora.safetensors"));
+          const safeName = path.basename(rawName).replace(/[^a-zA-Z0-9._-]/g, "_") || "lora.safetensors";
+          const outPath = path.join(lorasDir, safeName.endsWith(".safetensors") ? safeName : `${safeName}.safetensors`);
+          try {
+            const r = await fetch(rawUrl, { redirect: "follow", signal: AbortSignal.timeout(60_000) });
+            if (!r.ok) {
+              sendJson(res, r.status, { ok: false, error: `Upstream HTTP ${r.status}` });
+              return;
+            }
+            const buf = Buffer.from(await r.arrayBuffer());
+            fs.writeFileSync(outPath, buf);
+            sendJson(res, 200, { ok: true, path: outPath, filename: path.basename(outPath), sizeBytes: buf.length });
+          } catch (err) {
+            sendJson(res, 502, { ok: false, error: String(err) });
+          }
+          return;
+        }
+
         if (req.method === "GET" && url.pathname === "/api/loras/search") {
           const q = (url.searchParams.get("q") || "").trim();
           const mirror = url.searchParams.get("mirror") === "red" ? "civitai.red" : "civitai.com";

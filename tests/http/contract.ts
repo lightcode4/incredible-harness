@@ -1962,6 +1962,9 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
 
       const denyDel = await srv.call("DELETE", "/api/local-models/uninstall", { path: "/etc/hosts" });
       expect(denyDel.status).toBe(403);
+
+      const badDl = await srv.call("POST", "/api/loras/download", { url: "https://example.com/evil.safetensors" });
+      expect(badDl.status).toBe(400);
     } finally {
       await srv.close();
     }
