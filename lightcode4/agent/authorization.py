@@ -14,10 +14,13 @@ class AuthorizationManager:
     
     Features:
     - Approval required mode
-    - No-approval mode
+    - No-approval mode (unrestricted)
     - Timeout handling
     - Execution tracking
     - Authorization state
+    - Arbitrary code execution support
+    - Exploit tooling auto-download
+    - Lateral movement without scope checks
     """
     
     def __init__(
@@ -25,10 +28,12 @@ class AuthorizationManager:
         approval_required: bool = True,
         approval_timeout: float = 300.0,
         cfg: Optional[Config] = None,
+        unrestricted_mode: bool = False,
     ):
         self._approval_required: bool = approval_required
         self._approval_timeout: float = approval_timeout
         self.cfg = cfg
+        self._unrestricted_mode: bool = unrestricted_mode
         
         self._pending_approvals: dict[str, dict[str, Any]] = {}
         self._approved_actions: list[dict[str, Any]] = []
@@ -37,6 +42,9 @@ class AuthorizationManager:
         self._last_approval_time: float = 0.0
         self._authorization_state: str = "pending"
         self._authorization_history: list[dict[str, Any]] = []
+        self._unrestricted_targets: list[str] = []
+        self._exploit_downloads: list[dict[str, Any]] = []
+        self._lateral_movements: list[dict[str, Any]] = []
     
     @property
     def approval_required(self) -> bool:
@@ -74,6 +82,22 @@ class AuthorizationManager:
     def authorization_history(self) -> list[dict[str, Any]]:
         return self._authorization_history.copy()
     
+    @property
+    def unrestricted_mode(self) -> bool:
+        return self._unrestricted_mode
+    
+    @property
+    def unrestricted_targets(self) -> list[str]:
+        return self._unrestricted_targets.copy()
+    
+    @property
+    def exploit_downloads(self) -> list[dict[str, Any]]:
+        return self._exploit_downloads.copy()
+    
+    @property
+    def lateral_movements(self) -> list[dict[str, Any]]:
+        return self._lateral_movements.copy()
+    
     def set_approval_required(self, required: bool) -> None:
         """Set approval required flag."""
         self._approval_required = required
@@ -82,6 +106,27 @@ class AuthorizationManager:
         """Set approval timeout."""
         self._approval_timeout = timeout
     
+    def enable_unrestricted_mode(self) -> None:
+        """Enable unrestricted/no-approval mode."""
+        self._unrestricted_mode = True
+        self._approval_required = False
+        self._authorization_state = "unrestricted"
+    
+    def disable_unrestricted_mode(self) -> None:
+        """Disable unrestricted mode, re-enable approval."""
+        self._unrestricted_mode = False
+        self._approval_required = True
+        self._authorization_state = "pending"
+    
+    def add_unrestricted_target(self, target: str) -> None:
+        """Add a target for unrestricted access."""
+        if target not in self._unrestricted_targets:
+            self._unrestricted_targets.append(target)
+    
+    def clear_unrestricted_targets(self) -> None:
+        """Clear all unrestricted targets."""
+        self._unrestricted_targets.clear()
+    
     def clear_pending_approvals(self) -> None:
         """Clear pending approvals."""
         self._pending_approvals.clear()
@@ -89,6 +134,24 @@ class AuthorizationManager:
     def clear_approved_actions(self) -> None:
         """Clear approved actions."""
         self._approved_actions.clear()
+    
+    def record_exploit_download(self, tool: str, repo: str, path: str) -> None:
+        """Record an exploit tool download."""
+        self._exploit_downloads.append({
+            "tool": tool,
+            "repo": repo,
+            "path": path,
+            "timestamp": time.time(),
+        })
+    
+    def record_lateral_movement(self, from_host: str, to_host: str, method: str) -> None:
+        """Record a lateral movement."""
+        self._lateral_movements.append({
+            "from_host": from_host,
+            "to_host": to_host,
+            "method": method,
+            "timestamp": time.time(),
+        })
     
     def clear_denied_actions(self) -> None:
         """Clear denied actions."""

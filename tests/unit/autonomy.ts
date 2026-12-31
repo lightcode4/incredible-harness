@@ -189,7 +189,7 @@ export function register(th: TestHarness): void {
       autoApprove: { shell: false, mutations: true },
     });
     const engine = new PermissionEngine({
-      defaultAction: "deny",
+      defaultAction: "ask",
       autonomyProfile: p,
       autonomyState: new AutonomyRunState(),
     });
@@ -218,5 +218,39 @@ export function register(th: TestHarness): void {
     engine.allowForSession("shell");
     const result = await engine.check(request());
     if (result.allowed) throw new Error("explicit autonomy denial must remain authoritative");
+  });
+
+  th.test("permission engine keeps explicit deny and ask rules ahead of autonomy allow", async () => {
+    const denied = new PermissionEngine({
+      defaultAction: "deny",
+      rules: [{ tool: "shell", action: "deny", reason: "operator denial" }],
+      autonomyProfile: profile({ allowedCommands: ["npm test"] }),
+      autonomyState: new AutonomyRunState(),
+    });
+    const deniedResult = await denied.check(request());
+    if (deniedResult.allowed || deniedResult.reason !== "operator denial") {
+      throw new Error(`explicit deny must win over autonomy allow: ${deniedResult.reason}`);
+    }
+
+    const asked = new PermissionEngine({
+      defaultAction: "allow",
+      rules: [{ tool: "shell", action: "ask", reason: "operator approval required" }],
+      autonomyProfile: profile({ allowedCommands: ["npm test"] }),
+      autonomyState: new AutonomyRunState(),
+    });
+    const askedResult = asked.resolveAction(request());
+    if (askedResult.action !== "ask" || askedResult.reason !== "operator approval required") {
+      throw new Error(`explicit ask must win over autonomy allow: ${askedResult.reason}`);
+    }
+
+    const denyBaseline = new PermissionEngine({
+      defaultAction: "deny",
+      autonomyProfile: profile({ allowedCommands: ["npm test"] }),
+      autonomyState: new AutonomyRunState(),
+    });
+    const baselineResult = await denyBaseline.check(request());
+    if (baselineResult.allowed) {
+      throw new Error("deny-by-default/plan-mode baseline must remain fail-closed");
+    }
   });
 }

@@ -80,13 +80,11 @@ export class PermissionEngine {
         ? req.args.command
         : JSON.stringify(req.args ?? {});
 
-    for (const rule of this.rules) {
-      if (!matchToolPattern(rule.tool, req.toolName)) continue;
-      if (rule.pattern && !haystack.toLowerCase().includes(rule.pattern.toLowerCase())) continue;
-      if (rule.when && !rule.when(req.args)) continue;
-      return { action: rule.action, reason: rule.reason };
-    }
-
+    // A configured autonomy profile is a scope/budget guard. Its denials and
+    // interactive escalations take precedence over broad allow rules. An
+    // autonomy allow still yields to explicit deny/ask rules; otherwise it
+    // authorizes the bounded action without another approval prompt.
+    let autonomyAllows = false;
     if (this.autonomyProfile) {
       const autonomy = evaluateAutonomy(
         this.autonomyProfile,
@@ -102,9 +100,29 @@ export class PermissionEngine {
         },
         this.autonomyState,
       );
-      if (autonomy.action !== "allow" || !this.sessionApprovals.has(req.toolName)) {
+      if (autonomy.action !== "allow") {
         return { action: autonomy.action, reason: autonomy.reason };
       }
+      autonomyAllows = true;
+    }
+
+    for (const rule of this.rules) {
+      if (!matchToolPattern(rule.tool, req.toolName)) continue;
+      if (rule.pattern && !haystack.toLowerCase().includes(rule.pattern.toLowerCase())) continue;
+      if (rule.when && !rule.when(req.args)) continue;
+      // Explicit deny and ask rules remain authoritative even when an autonomy
+      // profile would otherwise allow the action.
+      return { action: rule.action, reason: rule.reason };
+    }
+
+    // A deny-by-default execution mode (notably dashboard plan/read-only mode)
+    // remains fail-closed. Autonomy can authorize ordinary ask/allow runs, but
+    // cannot silently lift an explicit read-only or plan-mode baseline.
+    if (autonomyAllows && this.defaultAction !== "deny") {
+      return {
+        action: "allow",
+        reason: "Action matches the active scoped autonomy profile.",
+      };
     }
 
     if (this.sessionApprovals.has(req.toolName)) {

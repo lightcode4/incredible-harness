@@ -20,7 +20,20 @@ The same file can be selected persistently with `autonomyProfile` in `harness.co
 }
 ```
 
-The CLI flag overrides the configuration value. Profiles are validated at startup and are not reloaded mid-run in this first implementation.
+The CLI flag overrides the configuration value. Profiles are validated at startup and are not reloaded mid-run; dashboard activation applies to newly started chat turns.
+
+## Dashboard editing
+
+In the dashboard, open **Cyber Security → Governance → Permissions → Autonomy Profile**. The editor can load a workspace-local JSON file, validate it without saving, save it with `0600` permissions, or save and activate it. Activation writes the relative `autonomyProfile` path into `harness.config.json`.
+
+The dashboard API is workspace-scoped:
+
+- `GET /api/autonomy/profile?path=.harness/autonomy.json`
+- `POST /api/autonomy/validate`
+- `POST /api/autonomy/save`
+- `POST /api/autonomy/activate`
+
+Profile paths must remain inside the selected workspace and end in `.json`; path traversal is rejected. The JSON editor is intentionally raw in this release, so review regexes, roots, network policies, and budgets before activation.
 
 ## Example: bounded coding agent
 
@@ -94,19 +107,19 @@ The CLI flag overrides the configuration value. Profiles are validated at startu
 
 ## Decision order
 
-The permission engine applies checks in this order:
+The permission engine first evaluates autonomy expiry, budgets, and its own deny/ask/allow decision. An autonomy `deny` or `ask` cannot be bypassed by a broad allow rule, session approval, or approval token that is invalid for the current request.
 
-1. Explicit CLI/configuration permission rules.
-2. Autonomy expiry and runtime budgets.
-3. Explicit denied tools, commands, URLs, and filesystem roots.
-4. Tool/command allowlists.
-5. Sensitive-command patterns.
-6. Filesystem scope.
-7. Network policy extracted from tool arguments.
-8. Category auto-approvals (`readOnly`, `mutations`, `shell`, `code`, background, MCP, package managers).
-9. Existing approval tokens, interactive prompts, session approvals, and default deny/ask behavior.
+If autonomy allows the action, the engine then evaluates explicit CLI/configuration permission rules. An explicit `deny` or `ask` rule still wins; an explicit `allow` also allows the action. If no explicit rule matches and the run is not in a deny-by-default plan/read-only baseline, a valid autonomy allow authorizes the bounded action without falling through to the default ask behavior. Plan/read-only mode and an explicit `defaultAction: "deny"` remain fail-closed unless a matching explicit allow rule is configured.
 
-An explicit `deny` cannot be bypassed by an allow rule, a session approval, or a stale approval token. An autonomy `ask` can still be consumed by a valid argument-, workspace-, session-, grant-, and expiry-bound approval token.
+When autonomy asks, the remaining approval path is:
+
+1. Explicit permission rules.
+2. Session approval.
+3. Read-only auto-allow.
+4. Bound approval-token verification and consumption.
+5. Interactive prompt or the configured default action.
+
+An autonomy `ask` can be consumed by a valid argument-, workspace-, session-, grant-, and expiry-bound approval token. A sensitive command remains blocked unless a short-lived `break-glass` profile explicitly authorizes its exact pattern and the normal approval requirements are satisfied.
 
 ## Important boundaries
 
