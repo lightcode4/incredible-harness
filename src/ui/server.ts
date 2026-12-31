@@ -13236,6 +13236,81 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Local ComfyUI / MLX Media Runtime Manager */
+      if (req.method === "GET" && url.pathname === "/api/media/engines") {
+        const comfyUrl = (process.env.COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/+$/, "");
+        let comfyOnline = false;
+        try {
+          const r = await fetch(`${comfyUrl}/system_stats`, { signal: AbortSignal.timeout(1200) });
+          comfyOnline = r.ok;
+        } catch {}
+        const { execFileSync } = await import("node:child_process");
+        const hasPython = (() => {
+          try { execFileSync(process.platform === "win32" ? "where" : "which", ["python3"], { stdio: "ignore" }); return true; } catch { return false; }
+        })();
+        const hasMlx = process.platform === "darwin" && process.arch === "arm64" && hasPython;
+        sendJson(res, 200, {
+          ok: true,
+          platform: process.platform,
+          arch: process.arch,
+          comfyui: { url: comfyUrl, online: comfyOnline },
+          mlx: { supported: hasMlx, platform: "apple-silicon" },
+          galleryDir: path.join(workspaceDir, ".harness", "media"),
+        });
+        return;
+      }
+
+      /* Mobile Companion Web App (/mobile) — zero-install phone UI over LAN */
+      if (req.method === "GET" && (url.pathname === "/mobile" || url.pathname === "/mobile/")) {
+        const mobileHtml = `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
+<title>LightCode⁴ · AI Terminal</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif}
+  body{background:#110f0b;color:#f6f0e2;min-height:100vh;display:flex;flex-direction:column;padding:16px;gap:14px}
+  .card{background:#1b1711;border:1px solid rgba(223,189,105,.2);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+  h1{font-size:18px;color:#dfbd69}
+  input,button{font:inherit;border-radius:10px;padding:10px 12px}
+  input{background:#110f0b;border:1px solid rgba(223,189,105,.28);color:#f6f0e2;width:100%}
+  button{background:#dfbd69;color:#14110b;font-weight:700;border:none;cursor:pointer}
+  .muted{font-size:12.5px;color:#958565}
+  .ok{color:#7bc47f;font-size:13px;font-weight:600}
+</style></head><body>
+  <h1>LightCode⁴ · AI Terminal</h1>
+  <div class="card" id="pairCard">
+    <div class="muted">Enter the 6-digit pairing code shown in LightCode⁴ (⌘K → Phone Remote Access).</div>
+    <input id="codeInp" inputmode="numeric" maxlength="6" placeholder="6-digit code"/>
+    <input id="nameInp" placeholder="Device name (e.g. My iPhone)" value="Mobile Phone"/>
+    <button id="pairBtn">Pair Device</button>
+    <div id="pairStatus" class="muted"></div>
+  </div>
+  <div class="card" id="pairedCard" style="display:none">
+    <div class="ok" id="pairedLbl">● Paired</div>
+    <div class="muted">Connected to your desktop LightCode⁴ engine over LAN.</div>
+  </div>
+<script>
+  document.getElementById("pairBtn").onclick = async () => {
+    const code = document.getElementById("codeInp").value.trim();
+    const deviceName = document.getElementById("nameInp").value.trim() || "Mobile Phone";
+    const st = document.getElementById("pairStatus");
+    st.textContent = "Pairing...";
+    const r = await fetch("/api/remote/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, deviceName }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d.ok) {
+      document.getElementById("pairCard").style.display = "none";
+      document.getElementById("pairedCard").style.display = "flex";
+      document.getElementById("pairedLbl").textContent = "● Paired as " + (d.device?.name || deviceName);
+    } else {
+      st.textContent = d.error || "Pairing failed";
+    }
+  };
+</script></body></html>`;
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(mobileHtml);
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);

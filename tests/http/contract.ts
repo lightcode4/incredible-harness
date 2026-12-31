@@ -1887,6 +1887,22 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("Local Media Engines (/api/media/engines) and Mobile Companion App (/mobile) enforce clean contracts", async () => {
+    const srv = await startTestServer();
+    try {
+      const eng = await srv.call("GET", "/api/media/engines");
+      expect(eng.status).toBe(200);
+      expect(eng.json?.ok).toBe(true);
+      expect(typeof (eng.json?.comfyui as { online?: boolean })?.online).toBe("boolean");
+
+      const mob = await srv.call("GET", "/mobile");
+      expect(mob.status).toBe(200);
+      expect(mob.text.includes("LightCode⁴ · AI Terminal")).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];
