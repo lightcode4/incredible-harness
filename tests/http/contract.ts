@@ -1923,6 +1923,27 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("Computer Control Guard status & Voice Sidecar supervisor enforce clean contracts", async () => {
+    const srv = await startTestServer();
+    try {
+      const cc = await srv.call("GET", "/api/computer-control/status");
+      expect(cc.status).toBe(200);
+      expect(cc.json?.ok).toBe(true);
+      expect(typeof cc.json?.blocked).toBe("boolean");
+
+      const vs = await srv.call("GET", "/api/voice/sidecar/status");
+      expect(vs.status).toBe(200);
+      expect(vs.json?.ok).toBe(true);
+      expect(typeof vs.json?.running).toBe("boolean");
+
+      const stop = await srv.call("POST", "/api/voice/sidecar/stop");
+      expect(stop.status).toBe(200);
+      expect(stop.json?.running).toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

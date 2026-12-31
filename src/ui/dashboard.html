@@ -42880,13 +42880,49 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
             <button type="button" class="btn" id="lvCloseBtn">Close</button>
           </div>
           <div id="lvBody" class="mono" style="font-size:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:12px;white-space:pre-wrap"></div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn primary" id="lvSidecarStartBtn">Start Sidecar</button>
+            <button type="button" class="btn" id="lvSidecarStopBtn">Stop Sidecar</button>
+            <button type="button" class="btn" id="lvSidecarSpeakBtn">Test Speak</button>
+            <span id="lvSidecarStatus" class="mono" style="font-size:11px;color:var(--text-3)"></span>
+          </div>
         </div>
       `;
       document.body.appendChild(bg);
       bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
       bg.querySelector("#lvCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      const refreshSidecar = async () => {
+        const stEl = bg.querySelector("#lvSidecarStatus");
+        try {
+          const sr = await fetch("/api/voice/sidecar/status");
+          const sd = await sr.json();
+          if (stEl) stEl.textContent = sd.running ? `Sidecar ON (:${sd.port}, pid ${sd.pid || "?"})` : "Sidecar OFF";
+        } catch {
+          if (stEl) stEl.textContent = "Sidecar status unavailable";
+        }
+      };
+      bg.querySelector("#lvSidecarStartBtn")?.addEventListener("click", async () => {
+        await fetch("/api/voice/sidecar/start", { method: "POST" }).catch(() => {});
+        await refreshSidecar();
+      });
+      bg.querySelector("#lvSidecarStopBtn")?.addEventListener("click", async () => {
+        await fetch("/api/voice/sidecar/stop", { method: "POST" }).catch(() => {});
+        await refreshSidecar();
+      });
+      bg.querySelector("#lvSidecarSpeakBtn")?.addEventListener("click", async () => {
+        const r = await fetch("/api/voice/sidecar/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: "LightCode4 local voice sidecar is online." }),
+        }).catch(() => null);
+        if (typeof window.toast === "function") {
+          window.toast(r && r.ok ? "Voice sidecar spoke test phrase" : "Start sidecar first to test TTS");
+        }
+      });
+      bg._refreshSidecar = refreshSidecar;
     }
     bg.classList.add("open");
+    if (typeof bg._refreshSidecar === "function") bg._refreshSidecar();
     const r = await fetch("/api/voice/local-status");
     const d = await r.json().catch(() => ({}));
     const body = bg.querySelector("#lvBody");
@@ -43384,7 +43420,17 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       const d = await r.json();
       enChk.checked = Boolean(d.enabled);
       netChk.checked = d.allowNetwork === false;
-      if (sub) sub.textContent = `Engine: ${d.engine || "none"} (${d.platform || "host"}) · Denies ~/.ssh, ~/.aws, ~/.gnupg`;
+      if (sub) {
+        let ccLine = "";
+        try {
+          const cr = await fetch("/api/computer-control/status");
+          if (cr.ok) {
+            const cd = await cr.json();
+            ccLine = ` · Computer Control Guard: ${cd.blocked ? "BLOCKED" : "READY"} (${cd.activeWindow?.appName || "desktop"})`;
+          }
+        } catch {}
+        sub.textContent = `Engine: ${d.engine || "none"} (${d.platform || "host"}) · Denies ~/.ssh, ~/.aws, ~/.gnupg${ccLine}`;
+      }
     } catch {}
   }
   async function save() {
@@ -43868,6 +43914,71 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     await fetch("/api/local-models/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
     if (typeof window.toast === "function") window.toast("Opened local models folder — drop any .gguf file here");
   });
+
+  window.openGgufQuantizeModal = async function openGgufQuantizeModal() {
+    let bg = document.getElementById("ggufQuantBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "ggufQuantBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:560px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">GGUF Quantize &amp; Abliterate Planner</strong>
+            <button type="button" class="btn" id="gqCloseBtn">Close</button>
+          </div>
+          <div id="gqStatus" class="mono" style="font-size:11.5px;color:var(--text-3)">Probing llama-quantize &amp; heretic…</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input id="gqPath" type="text" placeholder="/path/to/model.gguf" style="flex:1;min-width:220px" />
+            <select id="gqQuant" style="width:120px">
+              <option value="Q4_K_M">Q4_K_M</option>
+              <option value="Q5_K_M">Q5_K_M</option>
+              <option value="Q6_K">Q6_K</option>
+              <option value="Q8_0">Q8_0</option>
+              <option value="IQ4_XS">IQ4_XS</option>
+              <option value="IQ2_M">IQ2_M</option>
+            </select>
+            <button type="button" class="btn primary" id="gqPlanBtn">Build Plan</button>
+          </div>
+          <pre id="gqOut" class="mono" style="font-size:11.5px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px;white-space:pre-wrap;margin:0"></pre>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#gqCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#gqPlanBtn")?.addEventListener("click", async () => {
+        const inputPath = (bg.querySelector("#gqPath")?.value || "").trim();
+        const quant = (bg.querySelector("#gqQuant")?.value || "Q4_K_M").trim();
+        const out = bg.querySelector("#gqOut");
+        const r = await fetch("/api/models/quantize/plan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ inputPath, quant }),
+        }).catch(() => null);
+        const d = r ? await r.json().catch(() => ({})) : { ok: false, error: "Request failed" };
+        if (out) out.textContent = JSON.stringify(d, null, 2);
+      });
+    }
+    bg.classList.add("open");
+    const st = bg.querySelector("#gqStatus");
+    try {
+      const r = await fetch("/api/models/quantize/status");
+      const d = await r.json();
+      if (st) st.textContent = `llama-quantize: ${d.llamaQuantize ? "installed" : "not found"} · heretic: ${d.hereticAbliterate ? "installed" : "not found"}`;
+    } catch {
+      if (st) st.textContent = "Failed to probe local quantize binaries.";
+    }
+  };
+  const libGgufBtn = document.getElementById("libGgufBtn");
+  if (libGgufBtn && !document.getElementById("libQuantizeBtn") && libGgufBtn.parentElement) {
+    const qBtn = document.createElement("button");
+    qBtn.id = "libQuantizeBtn";
+    qBtn.type = "button";
+    qBtn.className = "btn";
+    qBtn.textContent = "Quantize / Abliterate";
+    qBtn.addEventListener("click", () => window.openGgufQuantizeModal());
+    libGgufBtn.parentElement.insertBefore(qBtn, libGgufBtn);
+  }
 
   async function loadLibrary() {
     try {

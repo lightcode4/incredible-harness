@@ -13351,6 +13351,133 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Computer Control Guard & Active Window Status */
+      if (req.method === "GET" && url.pathname === "/api/computer-control/status") {
+        const { getActiveWindowMac } = await import("../agent/computer-control-driver.ts");
+        const { isBlockedWindow } = await import("../agent/computer-control-guard.ts");
+        const activeWindow = await getActiveWindowMac().catch(() => ({ appName: "unknown" }));
+        const guard = isBlockedWindow(activeWindow);
+        sendJson(res, 200, {
+          ok: true,
+          platform: process.platform,
+          activeWindow,
+          blocked: guard.blocked,
+          reason: guard.reason ?? null,
+        });
+        return;
+      }
+
+      /* Local Voice Sidecar Supervisor (token-gated loopback, exits on stdin close) */
+      if (url.pathname.startsWith("/api/voice/sidecar/")) {
+        const g = globalThis as unknown as {
+          __lcVoiceSidecar?: { proc: import("node:child_process").ChildProcess | null; port: number; token: string; startedAt: number };
+        };
+        if (!g.__lcVoiceSidecar) {
+          g.__lcVoiceSidecar = { proc: null, port: 8131, token: "", startedAt: 0 };
+        }
+        const st = g.__lcVoiceSidecar;
+        const isAlive = Boolean(st.proc && st.proc.exitCode === null && !st.proc.killed);
+
+        if (req.method === "GET" && url.pathname === "/api/voice/sidecar/status") {
+          let health: Record<string, unknown> | null = null;
+          if (isAlive) {
+            try {
+              const r = await fetch(`http://127.0.0.1:${st.port}/health`, { signal: AbortSignal.timeout(1200) });
+              if (r.ok) health = (await r.json()) as Record<string, unknown>;
+            } catch { /* sidecar warming up */ }
+          }
+          sendJson(res, 200, {
+            ok: true,
+            running: isAlive,
+            port: st.port,
+            pid: isAlive ? st.proc?.pid ?? null : null,
+            startedAt: isAlive ? st.startedAt : null,
+            health,
+          });
+          return;
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/voice/sidecar/start") {
+          if (isAlive) {
+            sendJson(res, 200, { ok: true, running: true, port: st.port, pid: st.proc?.pid ?? null });
+            return;
+          }
+          const { spawn } = await import("node:child_process");
+          const crypto = await import("node:crypto");
+          const fs = await import("node:fs");
+          const scriptCandidates = [
+            path.join(workspaceDir, "scripts", "voice-sidecar.py"),
+            path.join(process.cwd(), "scripts", "voice-sidecar.py"),
+          ];
+          const scriptPath = scriptCandidates.find((p) => fs.existsSync(p));
+          if (!scriptPath) {
+            sendJson(res, 404, { ok: false, error: "scripts/voice-sidecar.py not found" });
+            return;
+          }
+          const token = crypto.randomBytes(24).toString("hex");
+          const port = st.port || 8131;
+          const proc = spawn("python3", [scriptPath], {
+            stdio: ["pipe", "pipe", "pipe"],
+            env: {
+              ...process.env,
+              LC_SIDECAR_TOKEN: token,
+              LC_SIDECAR_HOST: "127.0.0.1",
+              LC_SIDECAR_PORT: String(port),
+              LC_EXIT_ON_STDIN_CLOSE: "1",
+            },
+          });
+          st.proc = proc;
+          st.token = token;
+          st.port = port;
+          st.startedAt = Date.now();
+          proc.on("exit", () => {
+            if (st.proc === proc) st.proc = null;
+          });
+          await new Promise((r) => setTimeout(r, 350));
+          sendJson(res, 200, { ok: true, running: proc.exitCode === null, port, pid: proc.pid ?? null });
+          return;
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/voice/sidecar/stop") {
+          if (st.proc) {
+            try { st.proc.stdin?.end(); } catch { /* ignore */ }
+            try { st.proc.kill("SIGTERM"); } catch { /* ignore */ }
+            st.proc = null;
+          }
+          sendJson(res, 200, { ok: true, running: false });
+          return;
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/voice/sidecar/speak") {
+          const body = await readJsonBody<{ text?: string }>(req);
+          const text = String(body.text ?? "").trim();
+          if (!text) {
+            sendJson(res, 400, { ok: false, error: "text is required" });
+            return;
+          }
+          if (!isAlive) {
+            sendJson(res, 503, { ok: false, error: "Voice sidecar is not running. Start it first." });
+            return;
+          }
+          try {
+            const r = await fetch(`http://127.0.0.1:${st.port}/speak`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${st.token}`,
+              },
+              body: JSON.stringify({ text }),
+              signal: AbortSignal.timeout(4000),
+            });
+            const data = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+            sendJson(res, r.status, data);
+          } catch (err) {
+            sendJson(res, 502, { ok: false, error: String(err) });
+          }
+          return;
+        }
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);
