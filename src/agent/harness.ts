@@ -67,6 +67,14 @@ import type {
   ToolExecutionRecord,
   TurnTrigger,
 } from "./types.ts";
+import type { ModelEngine } from "./model-engine.ts";
+import type { Executor } from "./executor.ts";
+import type { SubagentManager } from "./subagent-manager.ts";
+import type { GitWorkflow } from "./git-workflow.ts";
+import type { MediaAgent } from "./media.ts";
+import type { VoiceAgent } from "./voice.ts";
+import type { RemoteControlAgent } from "./remote-control.ts";
+import type { RagMemory } from "./rag-memory.ts";
 
 export interface AgentHarnessOptions {
   provider: LLMProvider;
@@ -147,7 +155,51 @@ export interface AgentHarnessOptions {
   /**
    * Native vision bridge: when the active model is text-only and a turn has image
    * attachments, transcribe them to text (via a configurable OpenAI-compatible
-   * vision model) and substitute the text so the model can still "see". Omit to
+   * vision model) and substitute the text so the model can still
+  */
+  visionBridge?: VisionBridgeConfigInput;
+  /**
+   * Model engine for multi-engine model management and GPU/VRAM planning.
+   * Enables hot-swapping models, VRAM-aware loading, and parallel model execution.
+   */
+  modelEngine?: ModelEngine;
+  /**
+   * Executor for parallel, audited, approval-aware agent execution.
+   * Manages tool execution with approval gates, checkpoints, and audit logging.
+   */
+  executor?: Executor;
+  /**
+   * Subagent manager for parallel, audited, approval-aware agent executor.
+   * Manages subagent lifecycle, delegation, and coordination.
+   */
+  subagentManager?: SubagentManager;
+  /**
+   * Git workflow agent for coding-agent Git/test/diff workflows.
+   * Handles repo management, test execution, and diff-based verification.
+   */
+  gitWorkflow?: GitWorkflow;
+  /**
+   * Media generation agent for ComfyUI/MLX media generation and character training.
+   * Handles image/video generation, LoRA training, and media workflows.
+   */
+  mediaAgent?: MediaAgent;
+  /**
+   * Voice agent for local voice and computer-use agents.
+   * Handles speech-to-text, text-to-speech, and voice-based interactions.
+   */
+  voiceAgent?: VoiceAgent;
+  /**
+   * Remote control agent for LAN/Cloudflare mobile remote access.
+   * Handles remote device access, screen sharing, and remote execution.
+   */
+  remoteControl?: RemoteControlAgent;
+  /**
+   * RAG memory agent for durable conversations, memory compaction, and context management.
+   * Handles long-term memory, context compaction, and conversation history.
+   */
+  ragMemory?: RagMemory;
+  /**
+   * Optional vision bridge so text-only models can "see". Omit to
    * auto-resolve enablement + endpoint from `$VISION_API_KEY` / `$DASHSCOPE_API_KEY`
    * / `$DEEPSEEK_API_KEY` and the `VISION_BRIDGE_*` env vars.
    */
@@ -363,6 +415,14 @@ export class AgentHarness {
   /** Local span tracer (one per run when tracing is on). */
   readonly tracer?: Tracer;
   private readonly replayRecorder?: ReplayRecorder;
+  private modelEngine?: ModelEngine;
+  private executor?: Executor;
+  private subagentManager?: SubagentManager;
+  private gitWorkflow?: GitWorkflow;
+  private mediaAgent?: MediaAgent;
+  private voiceAgent?: VoiceAgent;
+  private remoteControl?: RemoteControlAgent;
+  private ragMemory?: RagMemory;
 
   constructor(options: AgentHarnessOptions) {
     this.provider = options.provider;
@@ -413,6 +473,14 @@ export class AgentHarness {
       ((options.tracing ?? true)
         ? new Tracer(this.workspaceDir, { sessionId: this.sessionId, otlpEndpoint: options.otelEndpoint })
         : undefined);
+    this.modelEngine = options.modelEngine;
+    this.executor = options.executor;
+    this.subagentManager = options.subagentManager;
+    this.gitWorkflow = options.gitWorkflow;
+    this.mediaAgent = options.mediaAgent;
+    this.voiceAgent = options.voiceAgent;
+    this.remoteControl = options.remoteControl;
+    this.ragMemory = options.ragMemory;
     if (options.initialMessages?.length) {
       this.context.setMessages(options.initialMessages.map((m) => ({ ...m })));
     }
