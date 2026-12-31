@@ -8275,6 +8275,13 @@
 .cyber-err-icon { font-size:18px }
 .btn.loading { opacity:.6;cursor:progress }
 .cyber-results { animation:cyberFadeIn .4s ease-out }
+.cy-xtools-warn { font-size:10.5px;color:var(--text-2);background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:6px 8px;margin:6px 0 }
+.cy-xtools-bar { display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px }
+.cy-xtools-bar #cyXtoolPick { max-width:300px;flex:1;min-width:180px }
+.cy-xtools-form { display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px 10px;margin-bottom:6px }
+.cy-xtools-f { display:flex;flex-direction:column;gap:2px;font-size:10.5px;color:var(--text-2) }
+.cy-xtools-f .inp { font-size:11px;padding:4px 6px }
+.cy-xtools-out { display:none;margin-top:6px;max-height:300px;overflow:auto;background:var(--surface-2);border:1px solid var(--border);padding:8px;border-radius:6px;font-size:10.5px;white-space:pre-wrap;word-break:break-word }
 input.err { outline:2px solid var(--red);animation:cyberShake .3s }
 @keyframes cyberShake { 0%,100% { transform:translateX(0) } 25% { transform:translateX(-4px) } 75% { transform:translateX(4px) } }
 </style>
@@ -11574,6 +11581,14 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
               <div id="cyberPythonPanel" style="margin-top:8px;display:none"></div>
               <pre id="cyberPythonOut" style="display:none;margin-top:6px;max-height:280px;overflow:auto;background:var(--surface-2);border:1px solid var(--border);padding:8px;border-radius:6px;font-size:10.5px;white-space:pre-wrap;word-break:break-word"></pre>
+              <div class="sec-sub">More recon &amp; scan tools</div>
+              <div class="cy-xtools-warn">Each tool runs a real scan, probe or lookup against the target you enter. They need offensive scope switched on and the admin role; without those the server returns a refusal, which is shown here. Host and URL fields are prefilled from the target box above.</div>
+              <div class="cy-xtools-bar">
+                <select class="inp mono" id="cyXtoolPick" aria-label="Pick a tool"></select>
+                <button class="btn" type="button" id="cyXtoolRunBtn">Run</button>
+              </div>
+              <div id="cyXtoolForm" class="cy-xtools-form"></div>
+              <pre id="cyXtoolOut" class="cy-xtools-out"></pre>
             </div>
             <!-- Lab Ops: live orchestration of the external toolchain -->
             <div class="card" style="padding:12px;margin-bottom:10px">
@@ -40082,6 +40097,106 @@ window.cyPyJwt = (kind) => {
   }
   window.cyPyCall("/api/cyber/jwt", { action: kind, token });
 };
+/* ── "More recon & scan tools": every /api/cyber tool that had a backend but no
+   control. One launcher reuses labOpsCall; the server enforces scope + admin. ── */
+(function initCyberExtraTools() {
+  const pick = document.getElementById("cyXtoolPick");
+  if (!pick || pick.dataset.ready) return;
+  pick.dataset.ready = "1";
+  const form = document.getElementById("cyXtoolForm");
+  const out = document.getElementById("cyXtoolOut");
+  const runBtn = document.getElementById("cyXtoolRunBtn");
+  // field: {k, t:text|num|csv|csvnum|select, ph, req, opts}
+  const F = (k, t, ph, req, opts) => ({ k, t: t || "text", ph: ph || "", req: !!req, opts });
+  const pretty = (k) => k.replace(/_/g, " ").replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()).trim();
+  const TOOLS = [
+    { g: "DNS & subdomains", l: "DNS records", path: "/api/cyber/dns", fields: [F("domain", "text", "example.com", true), F("recordTypes", "csv", "A, MX, TXT")] },
+    { g: "DNS & subdomains", l: "DNS zone transfer", path: "/api/cyber/dns/zonetransfer", fields: [F("domain", "text", "example.com", true)] },
+    { g: "DNS & subdomains", l: "Subdomain takeover (one host)", path: "/api/cyber/subtake", fields: [F("host", "text", "sub.example.com", true), F("timeout", "num", "seconds")] },
+    { g: "DNS & subdomains", l: "Subdomain takeover (many)", path: "/api/cyber/subtake/scan", fields: [F("domains", "csv", "a.example.com, b.example.com", true), F("timeout", "num", "seconds")] },
+    { g: "Web & directories", l: "Directory fuzz", path: "/api/cyber/dirfuzz", fields: [F("url", "text", "https://example.com", true), F("extensions", "csv", ".php, .bak"), F("threads", "num", "20"), F("timeout", "num", "seconds"), F("statusFilter", "csvnum", "200, 301, 403")] },
+    { g: "Web & directories", l: "Directory fuzz (recursive)", path: "/api/cyber/dirfuzz/recursive", fields: [F("url", "text", "https://example.com", true), F("depth", "num", "2")] },
+    { g: "Web & directories", l: "Exposed .git check", path: "/api/cyber/dirfuzz/git-exposure", fields: [F("url", "text", "https://example.com", true)] },
+    { g: "Web & directories", l: "Exposed .env check", path: "/api/cyber/dirfuzz/env-exposure", fields: [F("url", "text", "https://example.com", true)] },
+    { g: "Web & directories", l: "WAF detect", path: "/api/cyber/waf", fields: [F("url", "text", "https://example.com", true), F("timeout", "num", "seconds")] },
+    { g: "Web & directories", l: "CMS detect", path: "/api/cyber/cms", fields: [F("url", "text", "https://example.com", true), F("timeout", "num", "seconds")] },
+    { g: "Web & directories", l: "API fuzz", path: "/api/cyber/api-fuzz", fields: [F("url", "text", "https://example.com/api", true), F("methods", "csv", "GET, POST"), F("payloads", "csv")] },
+    { g: "TLS / SSL", l: "TLS full scan", path: "/api/cyber/ssl", fields: [F("host", "text", "example.com", true), F("port", "num", "443"), F("timeout", "num", "seconds")] },
+    { g: "TLS / SSL", l: "TLS certificate", path: "/api/cyber/ssl/cert", fields: [F("host", "text", "example.com", true), F("port", "num", "443")] },
+    { g: "TLS / SSL", l: "TLS grade", path: "/api/cyber/ssl/grade", fields: [F("host", "text", "example.com", true), F("port", "num", "443")] },
+    { g: "Cloud", l: "Cloud enum — S3 bucket", path: "/api/cyber/cloud-enum", fields: [F("bucket", "text", "my-bucket", true)] },
+    { g: "Cloud", l: "Cloud enum — Azure container", path: "/api/cyber/cloud-enum", fields: [F("container", "text", "my-container", true)] },
+    { g: "Cloud", l: "Cloud enum — discover by domain", path: "/api/cyber/cloud-enum", fields: [F("domain", "text", "example.com", true)] },
+    { g: "Cloud", l: "Cloud storage — one URL", path: "/api/cyber/cloud-storage", fields: [F("url", "text", "https://bucket.s3.amazonaws.com", true)] },
+    { g: "Cloud", l: "Cloud storage — by domain", path: "/api/cyber/cloud-storage", fields: [F("domain", "text", "example.com", true), F("knownUrls", "csv")] },
+    { g: "OSINT & breach", l: "OSINT — domain", path: "/api/cyber/osint", fields: [F("domain", "text", "example.com", true)] },
+    { g: "OSINT & breach", l: "OSINT — email", path: "/api/cyber/osint", fields: [F("email", "text", "name@example.com", true)] },
+    { g: "OSINT & breach", l: "OSINT — username", path: "/api/cyber/osint", fields: [F("username", "text", "handle", true)] },
+    { g: "OSINT & breach", l: "Breach check — email", path: "/api/cyber/breach-check", fields: [F("email", "text", "name@example.com", true)] },
+    { g: "OSINT & breach", l: "Breach check — password (k-anon)", path: "/api/cyber/breach-check", fields: [F("password", "text", "password to test", true)] },
+    { g: "Host & network scanners", l: "Vulnerability scan", path: "/api/cyber/vuln-scan", fields: [F("host", "text", "example.com", true), F("port", "num", "443")] },
+    { g: "Host & network scanners", l: "IoT scan", path: "/api/cyber/iot-scan", fields: [F("host", "text", "10.0.0.5", true), F("ports", "csvnum", "80, 554, 1883")] },
+    { g: "Host & network scanners", l: "SNMP scan", path: "/api/cyber/snmp-scan", fields: [F("host", "text", "10.0.0.5", true), F("communityStrings", "csv", "public, private")] },
+    { g: "Host & network scanners", l: "SMB scan", path: "/api/cyber/smb-scan", fields: [F("host", "text", "10.0.0.5", true)] },
+    { g: "Host & network scanners", l: "Wireless scan", path: "/api/cyber/wireless-scan", fields: [F("interface_", "text", "wlan0", true), F("timeout", "num", "seconds")] },
+    { g: "Code, deps & containers", l: "SAST — directory", path: "/api/cyber/sast", fields: [F("dir", "text", "src", true), F("exclude", "csv", "node_modules, dist")] },
+    { g: "Code, deps & containers", l: "SAST — one file", path: "/api/cyber/sast/file", fields: [F("file", "text", "src/app.ts", true)] },
+    { g: "Code, deps & containers", l: "Dependency check", path: "/api/cyber/deps-check", fields: [F("packageManager", "select", "", true, ["npm", "pip", "gem", "cargo", "go", "composer", "maven"]), F("dir", "text", "project dir (optional)")] },
+    { g: "Forensics", l: "Mobile app analyze (.apk/.ipa)", path: "/api/cyber/mobile-analyze", fields: [F("path", "text", "app.apk", true)] },
+    { g: "Forensics", l: "PCAP analyze", path: "/api/cyber/pcap-analyze", fields: [F("path", "text", "capture.pcap", true)] },
+    { g: "Payload & listener", l: "Generate payload", path: "/api/cyber/payload", fields: [F("type", "text", "reverse-shell", true), F("lhost", "text", "10.0.0.1", true), F("lport", "num", "4444", true)] },
+    { g: "Payload & listener", l: "Listener — start", path: "/api/cyber/listener", fields: [F("port", "num", "4444", true), F("protocol", "select", "", false, ["tcp", "udp"])] },
+    { g: "Payload & listener", l: "Listener — stop", path: "/api/cyber/listener", const: { action: "stop" }, fields: [F("port", "num", "4444", true)] },
+  ];
+  const groups = {};
+  TOOLS.forEach((t, i) => { (groups[t.g] = groups[t.g] || []).push([i, t.l]); });
+  pick.innerHTML = Object.keys(groups).map((g) =>
+    '<optgroup label="' + esc(g) + '">' + groups[g].map(([i, l]) => '<option value="' + i + '">' + esc(l) + "</option>").join("") + "</optgroup>").join("");
+  const targetVal = () => ((document.getElementById("cyberTargetInput") || {}).value || "").trim();
+  const hostFromTarget = () => { const v = targetVal(); if (!v) return ""; try { if (v.includes("://")) return new URL(v).hostname; } catch (e) {} return v.split("/")[0].split(":")[0]; };
+  const urlFromTarget = () => { const v = targetVal(); if (!v) return ""; return v.includes("://") ? v : "http://" + v.split("/")[0]; };
+  function renderForm() {
+    out.style.display = "none";
+    const t = TOOLS[+pick.value];
+    form.innerHTML = (t.fields || []).map((f) => {
+      const id = "cyx-" + f.k;
+      const label = "<span>" + esc(pretty(f.k)) + (f.req ? " *" : "") + "</span>";
+      if (f.t === "select") {
+        return '<label class="cy-xtools-f">' + label + '<select class="inp mono" id="' + id + '">' + f.opts.map((o) => "<option>" + esc(o) + "</option>").join("") + "</select></label>";
+      }
+      const pre = f.k === "url" ? urlFromTarget() : (f.k === "host" || f.k === "domain") ? hostFromTarget() : "";
+      return '<label class="cy-xtools-f">' + label + '<input class="inp mono" id="' + id + '" type="' + (f.t === "num" ? "number" : "text") + '" placeholder="' + esc(f.ph) + '" value="' + esc(pre) + '"></label>';
+    }).join("");
+  }
+  pick.addEventListener("change", renderForm);
+  renderForm();
+  function show(msg, err) { out.style.display = "block"; out.style.color = err ? "var(--red)" : ""; out.textContent = msg; }
+  runBtn.addEventListener("click", async () => {
+    const t = TOOLS[+pick.value];
+    const body = Object.assign({}, t.const || {});
+    const missing = [];
+    for (const f of t.fields || []) {
+      const el = document.getElementById("cyx-" + f.k);
+      const raw = el ? String(el.value).trim() : "";
+      if (!raw) { if (f.req) missing.push(pretty(f.k)); continue; }
+      if (f.t === "num") body[f.k] = Number(raw);
+      else if (f.t === "csv") body[f.k] = raw.split(",").map((x) => x.trim()).filter(Boolean);
+      else if (f.t === "csvnum") body[f.k] = raw.split(",").map((x) => Number(x.trim())).filter((n) => !Number.isNaN(n));
+      else body[f.k] = raw;
+    }
+    if (missing.length) { show("Fill in: " + missing.join(", "), true); return; }
+    runBtn.disabled = true;
+    show("Running " + t.l + " \u2026");
+    try {
+      const d = await window.labOpsCall(t.path, body);
+      const bad = d && (d.ok === false || d.error);
+      out.style.color = bad ? "var(--red)" : "";
+      const head = d && d.error ? "\u2716 " + d.error + (d.decision ? " (" + d.decision + ")" : "") : "\u2714 done";
+      out.textContent = head + "\n\n" + (typeof d === "string" ? d : JSON.stringify(d, null, 2));
+    } catch (e) { show((e && e.message) || String(e), true); }
+    runBtn.disabled = false;
+  });
+})();
 window.showCyberPythonTab = (tool) => {
   const panel = document.getElementById("cyberPythonPanel");
   const out = document.getElementById("cyberPythonOut");
