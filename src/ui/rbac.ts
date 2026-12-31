@@ -43,6 +43,8 @@ export const ROUTE_RULES: RouteRule[] = [
   { prefix: "/api/providers/health/reset", minRole: "admin" },
   { prefix: "/api/config", methods: ["POST", "PUT", "PATCH"], minRole: "admin", reason: "workspace configuration" },
   { prefix: "/api/settings", methods: ["POST", "PUT", "PATCH"], minRole: "admin" },
+  { prefix: "/api/modules", minRole: "admin", reason: "sync keys, sandbox runs and computer access" },
+  { prefix: "/api/security/sandbox", methods: ["POST"], minRole: "admin", reason: "workspace configuration" },
   { prefix: "/api/skills/integrity/trust", minRole: "admin", reason: "trusting skill content" },
   { prefix: "/api/cyber", minRole: "admin", reason: "offensive tooling" },
   { prefix: "/api/bughunter", minRole: "admin", reason: "offensive tooling" },

@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { readFile, writeFile, readdir, stat, rm, existsSync } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readFile, writeFile, readdir, stat, rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import path from "node:path";
 

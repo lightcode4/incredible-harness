@@ -4,7 +4,7 @@ import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { evaluateShellCommand } from "../filesystem-policy.ts";
-import { buildKernelSandboxCommand } from "./builtins.ts";
+import { buildKernelSandboxCommand, sandboxNetworkFor } from "./builtins.ts";
 import { planShellEgress } from "../process-egress.ts";
 import type { ToolDefinition, ToolOutput } from "../types.ts";
 
@@ -172,7 +172,7 @@ export const codeInterpreterTool: ToolDefinition<{
       egressProxy = egressPlan.proxy;
       const cmdToRun = useSandbox
         ? buildKernelSandboxCommand(runCmd, sandboxDir, {
-            network: egressPlan.sandboxNetwork,
+            network: sandboxNetworkFor(egressPlan.sandboxNetwork),
             writeRoots: [sandboxDir, "/tmp", "/private/tmp"],
           })
         : runCmd;

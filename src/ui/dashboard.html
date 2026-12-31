@@ -5765,6 +5765,37 @@
   }
   .modal-bg:not(.open) .modal { transform: translateY(6px) scale(0.985); opacity: 0; }
   .modal-bg.open .modal { transform: translateY(0) scale(1); opacity: 1; }
+  /* Modules panel */
+  .modal.mod-modal { width: min(760px, 94vw); max-width: none; max-height: 78vh; padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+  .mod-head { display: flex; align-items: center; justify-content: space-between; font-size: 15px; }
+  #modTabs { flex: none; }
+  #modBody { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding-right: 4px; }
+  #modBody > *, .mod-live > * { flex: none; }
+  #modMsg { font-size: 12.5px; min-height: 18px; flex: none; overflow-wrap: anywhere; }
+  #modSave { align-self: flex-start; }
+  .mod-intro { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); max-width: 68ch; }
+  .mod-live, .mod-sub { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; align-items: stretch; }
+  .mod-live { border: 1px solid var(--border); background: var(--surface-2); border-radius: 10px; padding: 12px; }
+  .mod-live > .btn, .mod-sub > .btn { align-self: flex-start; }
+  .mod-sub { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 4px; }
+  .mod-sub:first-child { border-top: 0; padding-top: 0; }
+  .mod-line, .mod-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .mod-line > span { color: var(--text-2); }
+  .mod-line > strong { font-weight: 600; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .mod-row { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--bg); overflow-wrap: anywhere; }
+  .mod-row small { color: var(--text-2); }
+  .mod-note { color: var(--text-2); line-height: 1.45; overflow-wrap: anywhere; }
+  .mod-note.warn { color: var(--red); }
+  .mod-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .mod-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 16px; align-items: end; }
+  .mod-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); min-width: 0; }
+  .mod-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-height: 32px; }
+  .mod-check input { accent-color: var(--accent); }
+  .mod-table { width: 100%; font-size: 12px; border-collapse: collapse; }
+  .mod-table th, .mod-table td { text-align: left; padding: 4px 0; border-bottom: 1px solid var(--border); }
+  .mod-table th:not(:first-child), .mod-table td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+  .mod-out { margin: 0; padding: 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); font-size: 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
   .lc-toast-stack {
     position: fixed; right: 20px; bottom: 78px; z-index: 9500;
     display: flex; flex-direction: column; gap: 8px; max-width: 360px; pointer-events: none;
@@ -9653,6 +9684,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
               <button class="btn" type="button" id="exportUsageCsvBtn" onclick="exportAnalyticsReport('csv')" title="Download daily spend, model totals &amp; tool latency as CSV">Export CSV</button>
               <button class="btn" type="button" id="exportUsageJsonBtn" onclick="exportAnalyticsReport('json')" title="Download full usage &amp; tool analytics as JSON">Export JSON</button>
+              <button class="btn" type="button" onclick="openModulesModal('billing')">Alerts &amp; reports</button>
               <button class="btn" id="refreshUsageBtn">Refresh</button>
             </div>
           </div>
@@ -13231,6 +13263,17 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 </div>
                 <div id="stLastCheckedText" style="font-size:11.5px;color:var(--text-3)">Last checked: Never</div>
                 <div id="stAutoUpdateNotes" style="display:none;font-size:12px;color:var(--text-2);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px;white-space:pre-wrap;max-height:160px;overflow:auto"></div>
+              </div>
+            </div>
+
+            <div class="st-sec-title" style="margin-top:20px">Modules</div>
+            <div class="st-group">
+              <div class="st-row" style="justify-content:space-between;align-items:center;gap:12px">
+                <div>
+                  <div class="st-row-title">Billing, cloud inference, OpenAI API, sync, file jail, sandbox, computer</div>
+                  <div style="font-size:11.5px;color:var(--text-3)">Each one is off until you turn it on</div>
+                </div>
+                <button type="button" class="btn" onclick="document.getElementById('appSettingsBg')?.classList.remove('open');openModulesModal()">Open</button>
               </div>
             </div>
 
@@ -43468,16 +43511,29 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
             ccLine = ` · Computer Control Guard: ${cd.blocked ? "BLOCKED" : "READY"} (${cd.activeWindow?.appName || "desktop"})`;
           }
         } catch {}
-        sub.textContent = `Engine: ${d.engine || "none"} (${d.platform || "host"}) · Denies ~/.ssh, ~/.aws, ~/.gnupg${ccLine}`;
+        sub.textContent = !d.available ? `No sandbox engine on this computer (${d.platform})` : `Engine: ${d.engine} (${d.platform || "host"}) · Denies ~/.ssh, ~/.aws, ~/.gnupg${ccLine}`;
       }
     } catch {}
   }
   async function save() {
-    await fetch("/api/security/sandbox", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled: enChk.checked, allowNetwork: !netChk.checked }),
-    }).catch(() => {});
+    try {
+      const r = await fetch("/api/security/sandbox", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: enChk.checked, allowNetwork: !netChk.checked }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`);
+      // The same setting is shown in two more places; a stale copy there would undo this one on save.
+      cachedSettingsConfig = { ...cachedSettingsConfig, sandboxCommands: d.enabled, allowShellNetwork: d.allowNetwork };
+      for (const id of ["cfgSandboxCmds", "stAdvSandbox"]) {
+        const el = document.getElementById(id);
+        if (el) el.checked = d.enabled;
+      }
+    } catch (e) {
+      await load();
+      if (sub) sub.textContent = e.message;
+    }
   }
   enChk.addEventListener("change", save);
   netChk.addEventListener("change", save);
@@ -44451,6 +44507,457 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   document.getElementById("libSearchInp")?.addEventListener("input", renderLibrary);
   document.querySelector('#modelsSecTabs [data-msec="library"]')?.addEventListener("click", loadLibrary);
   setTimeout(loadLibrary, 800);
+})();
+
+/* ── Modules: billing, cloud inference, OpenAI API, sync, file jail, native sandbox, computer access ── */
+(function initModulesPanel() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const money = (n) => "$" + (Number(n) || 0).toFixed(Number(n) >= 1 ? 2 : 4);
+  const size = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? (n / 1024).toFixed(1) + " KB" : n + " B";
+  const when = (t) => t ? new Date(t).toLocaleString() : "never";
+  const call = (path, method = "GET", body) =>
+    api("/api/modules" + path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+  const TABS = [
+    { id: "billing", label: "Billing" },
+    { id: "cloud", label: "Cloud inference" },
+    { id: "openai", label: "OpenAI API" },
+    { id: "sync", label: "Sync" },
+    { id: "jail", label: "File jail" },
+    { id: "sandbox", label: "Native sandbox" },
+    { id: "computer", label: "Computer" },
+  ];
+
+  /* type: check | text | secret | number | list | [[value, label], …]; `scale` converts what is shown to what is stored. */
+  const FIELDS = {
+    billing: [
+      ["enabled", "Turn on billing", "check"],
+      ["enableAlerts", "Alert me when spend passes a limit", "check"],
+      ["alertThreshold", "Limit (USD)", "number"],
+      ["alertPeriod", "Limit applies per", [["month", "Month"], ["day", "Day"]]],
+      ["alertWebhook", "Also send the alert to (optional)", "text", "https://…"],
+      ["endpoint", "Report address (optional)", "text", "https://…"],
+      ["apiKey", "Report key", "secret"],
+    ],
+    cloud: [
+      ["enabled", "Turn on cloud inference", "check"],
+      ["autoFailover", "Use the cloud when the local model fails", "check"],
+      ["localProvider", "Local provider", "text", "From Models → Routing"],
+      ["localModel", "Local model", "text", "From Models → Routing"],
+      ["provider", "Cloud provider", "text", "e.g. anthropic"],
+      ["modelId", "Cloud model", "text", "Provider default"],
+      ["localTimeoutMs", "Switch after silence of (seconds)", "number", "", 1000],
+      ["retryCount", "Extra cloud attempts", "number"],
+      ["maxConcurrency", "Cloud requests at once", "number"],
+    ],
+    openai: [
+      ["endpoint", "Server address", "text", "http://localhost:11434/v1"],
+      ["apiKey", "API key (if the server needs one)", "secret"],
+      ["model", "Model", "text"],
+      ["embeddingModel", "Embedding model", "text", "Same as model"],
+      ["temperature", "Temperature", "number", "Server default"],
+      ["maxTokens", "Max reply tokens", "number", "Server default"],
+      ["topP", "Top P", "number", "Server default"],
+      ["frequencyPenalty", "Frequency penalty", "number", "Server default"],
+      ["presencePenalty", "Presence penalty", "number", "Server default"],
+    ],
+    sync: [
+      ["enabled", "Turn on sync", "check"],
+      ["endpoint", "Hub address", "text", "http://192.168.1.20:4330"],
+      ["apiKey", "Hub key", "secret"],
+      ["passphrase", "Passphrase (same on every device)", "secret"],
+      ["space", "Space name (same on every device)", "text"],
+      ["conflictResolution", "When both devices changed something", [["merge", "Merge, or keep both"], ["last-write-wins", "Newest wins"], ["manual", "Ask me"]]],
+      ["intervalMs", "Sync every (minutes, 0 = only by hand)", "number", "", 60000],
+      ["realtime", "Fetch changes right away", "check"],
+      ["bidirectional", "Receive as well as send", "check"],
+      ["selectiveSync.messages", "Chats", "check"],
+      ["selectiveSync.models", "Model choices", "check"],
+      ["selectiveSync.settings", "Preferences", "check"],
+    ],
+    jail: [
+      ["maxSizeMB", "Size limit per jail (MB)", "number"],
+      ["maxFileCount", "File limit per jail", "number"],
+      ["autoCleanup", "Delete old files automatically", "check"],
+      ["maxAgeDays", "Old means unchanged for (days)", "number"],
+    ],
+    sandbox: [
+      ["enabled", "Turn on the native sandbox", "check"],
+      ["network", "Network", [["block", "Blocked"], ["allowlist", "Only listed hosts (macOS)"], ["allow", "Full access"]]],
+      ["allowedHosts", "Listed hosts", "list", "example.com, api.example.com"],
+      ["timeoutMs", "Stop after (seconds)", "number", "", 1000],
+      ["maxCpuSeconds", "Processor time limit (seconds, 0 = none)", "number"],
+      ["maxMemoryMB", "Memory limit (MB, 0 = none, Linux only)", "number"],
+    ],
+    computer: [
+      ["enabled", "Turn on computer access", "check"],
+      ["screenCapture.enabled", "Screenshots", "check"],
+      ["audioInput.enabled", "Microphone", "check"],
+      ["audioInput.device", "Microphone device", "text", "System default"],
+      ["audioOutput.enabled", "Play sound", "check"],
+      ["systemControl.enabled", "Run listed commands", "check"],
+      ["systemControl.allowedCommands", "Listed commands", "list", "uptime, sw_vers"],
+    ],
+  };
+
+  const INTRO = {
+    billing: "Adds spend alerts and cost reports to the usage log. Reports contain totals only, never prompts or replies.",
+    cloud: "Tries your local model first and sends the prompt to a cloud provider only if the local one fails. Chats with hybrid routing use these settings too. A model you picked by hand never moves to the cloud.",
+    openai: "Connects to any server with an OpenAI-style API, such as Ollama, LM Studio or vLLM.",
+    sync: "Keeps chats, model choices and preferences the same on several devices. Everything is encrypted with your passphrase before it leaves this device. Deleted chats are not deleted elsewhere.",
+    jail: "Separate folders with size limits. Files in a jail cannot link or point to anything outside it.",
+    sandbox: "Runs a command inside a file jail. It cannot change files anywhere else, read your home folder or see the app's keys.",
+    computer: "Everything here is off until you turn it on, and runs only when you press a button. Listed commands run with your full rights, not in the sandbox.",
+  };
+
+  let bg = null;
+  let active = "billing";
+  let settings = {};
+  let drawing = 0;
+  const $ = (sel) => bg.querySelector(sel);
+  const get = (obj, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+
+  function fieldHtml([path, label, type, hint = "", scale = 1]) {
+    const id = "mod-" + active + "-" + path.replace(/\./g, "-");
+    const value = get(settings[active], path);
+    if (type === "check") {
+      return `<label class="mod-check"><input type="checkbox" id="${id}" ${value ? "checked" : ""} /> <span>${esc(label)}</span></label>`;
+    }
+    let input;
+    if (Array.isArray(type)) {
+      input = `<select class="inp" id="${id}">${type.map(([v, l]) => `<option value="${v}" ${v === value ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+    } else if (type === "secret") {
+      const isSet = settings[active][path + "Set"];
+      input = `<input class="inp" type="password" autocomplete="new-password" id="${id}" placeholder="${isSet ? "Saved. Leave empty to keep it" : "Not set"}" />`;
+    } else {
+      const shown = type === "list" ? (value || []).join(", ") : type === "number" && value != null ? value / scale : value;
+      input = `<input class="inp" ${type === "number" ? 'type="number" step="any"' : 'type="text"'} id="${id}" value="${esc(shown)}" placeholder="${esc(hint)}" />`;
+    }
+    return `<label class="mod-field" for="${id}"><span>${esc(label)}</span>${input}</label>`;
+  }
+
+  function readForm() {
+    const out = {};
+    for (const [path, , type, , scale = 1] of FIELDS[active]) {
+      const el = $("#mod-" + active + "-" + path.replace(/\./g, "-"));
+      const value = type === "check" ? el.checked
+        : type === "number" ? (el.value.trim() === "" ? "" : Number(el.value) * scale)
+        : el.value;
+      const keys = path.split(".");
+      const last = keys.pop();
+      keys.reduce((o, k) => (o[k] ??= {}), out)[last] = value;
+    }
+    return out;
+  }
+
+  function say(text, bad) {
+    const el = $("#modMsg");
+    el.textContent = text || "";
+    el.style.color = bad ? "var(--red)" : "var(--text-2)";
+  }
+
+  /* Run an action from a button: one at a time, errors shown, button restored. */
+  function on(sel, work, busyText) {
+    const btn = $(sel);
+    if (!btn) return;
+    btn.addEventListener("click", async () => {
+      const label = btn.textContent;
+      btn.disabled = true;
+      if (busyText) btn.textContent = busyText;
+      say("");
+      try { await work(btn); } catch (e) { say(e.message || String(e), true); }
+      btn.disabled = false;
+      btn.textContent = label;
+    });
+  }
+
+  async function save() {
+    const module = active;
+    const res = await call("/settings", "POST", { module, settings: readForm() });
+    settings[module] = res.settings;
+    await draw();
+    say("Saved");
+  }
+
+  const line = (label, value) => `<div class="mod-line"><span>${esc(label)}</span><strong>${value}</strong></div>`;
+  const off = (what) => `<div class="mod-note">${esc(what)} is off. Turn it on below and save.</div>`;
+
+  const LIVE = {
+    async billing(box) {
+      const { status: s } = await call("/billing");
+      if (!s) return void (box.innerHTML = off("Billing"));
+      const cfg = settings.billing;
+      const rows = (list) => list.slice(0, 6).map((b) => `<tr><td>${esc(b.key)}</td><td>${b.runs}</td><td>${money(b.costUsd)}</td></tr>`).join("");
+      const hook = { none: "", sent: " The webhook was notified.", failed: " The webhook failed: " + (s.alert?.webhookError || "") }[s.alert?.webhook || "none"];
+      box.innerHTML =
+        (s.alert ? `<div class="mod-note warn">Spend passed your ${money(s.alert.thresholdUsd)} limit for ${esc(s.period)}.${esc(hook)}</div>` : "") +
+        line((cfg.alertPeriod === "day" ? "Today" : "This month") + " (UTC)", money(s.periodCostUsd) + (cfg.enableAlerts ? " of " + money(cfg.alertThreshold) : "")) +
+        line("All time", money(s.totalCostUsd)) +
+        (s.byProvider.length ? `<table class="mod-table"><thead><tr><th>Provider</th><th>Runs</th><th>Cost</th></tr></thead><tbody>${rows(s.byProvider)}</tbody></table>` : "") +
+        (cfg.endpoint ? '<button type="button" class="btn" id="modReport">Send report now</button>' : "");
+      on("#modReport", async () => { await call("/billing/report", "POST", {}); say("Report sent"); }, "Sending…");
+    },
+
+    async cloud(box) {
+      const s = await call("/cloud");
+      if (!s.enabled) return void (box.innerHTML = off("Cloud inference"));
+      box.innerHTML =
+        line("Local model server", s.localUp ? "running" : "not running") +
+        line("Next prompt goes to", { local: "the local model", cloud: "the cloud", none: "nowhere (no model available)" }[s.next]) +
+        '<textarea class="inp" id="modPrompt" rows="2" placeholder="Try a prompt" aria-label="Prompt"></textarea>' +
+        '<button type="button" class="btn" id="modRun">Send</button><pre class="mod-out" id="modOut" hidden></pre>';
+      on("#modRun", async () => {
+        const r = await call("/cloud/run", "POST", { prompt: $("#modPrompt").value });
+        out(r.text);
+        say(`Answered by ${r.provider} / ${r.model} (${r.ranOn}) in ${(r.latencyMs / 1000).toFixed(1)} s.` + (r.localError ? " Local model: " + r.localError : ""));
+      }, "Waiting…");
+    },
+
+    async openai(box) {
+      box.innerHTML =
+        '<div class="mod-actions"><button type="button" class="btn" id="modModels">Load models</button><select class="inp" id="modModelPick" hidden aria-label="Available models"></select></div>' +
+        '<textarea class="inp" id="modPrompt" rows="2" placeholder="Try a prompt" aria-label="Prompt"></textarea>' +
+        '<div class="mod-actions"><button type="button" class="btn" id="modChat">Chat</button><button type="button" class="btn" id="modComplete">Complete text</button><button type="button" class="btn" id="modEmbed">Embed</button></div>' +
+        '<pre class="mod-out" id="modOut" hidden></pre>';
+      on("#modModels", async () => {
+        const { models } = await call("/openai/models");
+        const pick = $("#modModelPick");
+        pick.hidden = false;
+        pick.innerHTML = '<option value="">Choose a model…</option>' + models.map((m) => `<option>${esc(m)}</option>`).join("");
+        pick.onchange = () => { if (pick.value) $("#mod-openai-model").value = pick.value; };
+        say(models.length + " models found. Save after choosing one.");
+      }, "Loading…");
+      on("#modChat", async () => {
+        const res = await fetch("/api/modules/openai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: $("#modPrompt").value }) });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Request failed (" + res.status + ")");
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buf = "", text = "";
+        out("");
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += value;
+          const parts = buf.split("\n\n");
+          buf = parts.pop();
+          for (const part of parts) {
+            const ev = JSON.parse(part.slice(6));
+            if (ev.type === "text_delta") out((text += ev.text));
+            if (ev.type === "error") throw new Error(ev.error);
+            if (ev.type === "done") say(ev.usage.totalTokens ? ev.usage.totalTokens + " tokens" : "Done");
+          }
+        }
+      }, "Answering…");
+      on("#modComplete", async () => out((await call("/openai/complete", "POST", { prompt: $("#modPrompt").value })).text), "Waiting…");
+      on("#modEmbed", async () => {
+        const r = await call("/openai/embeddings", "POST", { input: [$("#modPrompt").value] });
+        out("[" + r.vectors[0].slice(0, 8).map((n) => n.toFixed(4)).join(", ") + (r.vectors[0].length > 8 ? ", …" : "") + "]");
+        say(r.vectors[0].length + " dimensions from " + r.model);
+      }, "Waiting…");
+    },
+
+    async sync(box) {
+      const s = await call("/sync");
+      const hub = s.hub
+        ? '<div class="mod-note">This computer is a hub. On your other devices enter:</div>' +
+          line("Hub address", `<code>${esc((s.hub.lanUrls[0] || s.hub.url))}</code>`) + line("Hub key", `<code>${esc(s.hub.key)}</code>`) +
+          '<button type="button" class="btn" id="modHubStop">Stop hub</button>'
+        : '<div class="mod-actions"><button type="button" class="btn" id="modHubStart">Use this computer as the hub</button>' +
+          '<label class="mod-check"><input type="checkbox" id="modHubLan" checked /> <span>Let other devices on my network connect</span></label></div>';
+      const status = s.running
+        ? line("Connection", s.connected ? "working" : s.error ? esc(s.error) : "not tried yet") +
+          line("Last sync", esc(when(s.lastSyncTime))) + line("Waiting to be sent", s.pending) +
+          (s.lastReport?.skipped || []).map((k) => `<div class="mod-note warn">Not synced: ${esc(k.id)} (${esc(k.reason)})</div>`).join("") +
+          (s.conflicts || []).map((c) =>
+            `<div class="mod-row"><span><strong>${esc(c.id)}</strong><br><small>Here: ${esc(when(c.localUpdatedAt))} · Other device: ${esc(when(c.remoteUpdatedAt))}</small></span>` +
+            `<span class="mod-actions"><button type="button" class="btn" data-keep="local" data-id="${esc(c.id)}">Keep this device's</button><button type="button" class="btn" data-keep="remote" data-id="${esc(c.id)}">Use the other</button></span></div>`).join("") +
+          '<button type="button" class="btn" id="modSyncNow">Sync now</button>'
+        : s.error ? `<div class="mod-note warn">${esc(s.error)}</div>` : off("Sync");
+      box.innerHTML = status + `<div class="mod-sub">${hub}</div>`;
+      on("#modSyncNow", async () => {
+        const { report: r } = await call("/sync/now", "POST", {});
+        await draw();
+        say(`${r.pulled} received, ${r.pushed} sent, ${r.pending} waiting` + (r.conflicts.length ? `, ${r.conflicts.length} to decide` : ""));
+      }, "Syncing…");
+      on("#modHubStart", async () => { await call("/sync/hub/start", "POST", { lan: $("#modHubLan").checked }); await draw(); });
+      on("#modHubStop", async () => { await call("/sync/hub/stop", "POST", {}); await draw(); });
+      box.querySelectorAll("[data-keep]").forEach((b) => b.addEventListener("click", async () => {
+        try { await call("/sync/resolve", "POST", { id: b.dataset.id, keep: b.dataset.keep }); await draw(); } catch (e) { say(e.message, true); }
+      }));
+    },
+
+    async jail(box) {
+      const { jails } = await call("/jails");
+      box.innerHTML =
+        '<div class="mod-actions"><input class="inp" id="modJailName" placeholder="Name of a new jail" aria-label="Name of a new jail" /><button type="button" class="btn" id="modJailAdd">Create</button></div>' +
+        (jails.map((j) =>
+          `<div class="mod-row"><span><strong>${esc(j.id)}</strong><br><small>${size(j.usedBytes)} of ${size(j.maxBytes)} · ${j.usedFiles} of ${j.maxFiles} files</small></span>` +
+          `<span class="mod-actions"><button type="button" class="btn" data-open="${esc(j.id)}">Open</button><button type="button" class="btn danger" data-drop="${esc(j.id)}">Delete</button></span></div>`).join("") || '<div class="mod-note">No jails yet.</div>') +
+        '<div id="modJailFiles"></div>';
+      on("#modJailAdd", async () => { await call("/jails", "POST", { id: $("#modJailName").value.trim() }); await draw(); });
+      box.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => openJail(b.dataset.open).catch((e) => say(e.message, true))));
+      box.querySelectorAll("[data-drop]").forEach((b) => b.addEventListener("click", async () => {
+        const id = b.dataset.drop;
+        if (!(await lcConfirm({ title: "Delete jail", message: `Delete "${id}" and every file in it? This cannot be undone.`, okLabel: "Delete", danger: true }))) return;
+        try { await call("/jails/" + encodeURIComponent(id), "DELETE"); await draw(); } catch (e) { say(e.message, true); }
+      }));
+    },
+
+    async sandbox(box) {
+      const [s, { jails }] = await Promise.all([call("/sandbox"), call("/jails")]);
+      const names = { seatbelt: "macOS Seatbelt", bwrap: "Linux Bubblewrap", none: "none" };
+      box.innerHTML =
+        line("Engine", names[s.probe.engine]) +
+        line("Confinement check", s.probe.working ? "passed" : "failed") +
+        `<div class="mod-note ${s.probe.working ? "" : "warn"}">${esc(s.probe.detail)}</div>` +
+        (settings.sandbox.network === "allow" ? '<div class="mod-note warn">With full network access a command can also reach other apps on this computer, LightCode4 included.</div>' : "") +
+        (!s.enabled ? off("The native sandbox") : !jails.length ? '<div class="mod-note">Create a file jail first. Commands run inside one.</div>' :
+          `<div class="mod-actions"><select class="inp" id="modJailPick" aria-label="Jail">${jails.map((j) => `<option>${esc(j.id)}</option>`).join("")}</select>` +
+          '<input class="inp mono" id="modCmd" placeholder="Command, e.g. ls -la" aria-label="Command" style="flex:1" /><button type="button" class="btn" id="modCmdRun">Run</button></div><pre class="mod-out" id="modOut" hidden></pre>');
+      on("#modCmdRun", async () => {
+        const { result: r } = await call("/sandbox/run", "POST", { command: $("#modCmd").value, jail: $("#modJailPick").value });
+        out((r.stdout + (r.stderr ? (r.stdout ? "\n" : "") + r.stderr : "")) || "(no output)");
+        say((r.timedOut ? "Stopped: time limit reached" : r.exitCode === null ? "Stopped by " + r.signal : "Exit code " + r.exitCode) +
+          ` after ${(r.durationMs / 1000).toFixed(1)} s` + (r.truncated ? ". Output was cut" : "") + (r.overLimit ? ". The jail is now over its limit" : ""), r.overLimit || r.exitCode !== 0);
+      }, "Running…");
+    },
+
+    async computer(box) {
+      const { enabled, info: i } = await call("/computer");
+      const c = settings.computer;
+      const gb = (mb) => (mb / 1024).toFixed(1) + " GB";
+      box.innerHTML =
+        line("System", esc(i.os)) + line("Processor", esc(i.cpu.model) + ", " + i.cpu.cores + " cores" + (i.cpu.load1m === null ? "" : ", load " + i.cpu.load1m)) +
+        line("Memory", gb(i.memory.freeMB) + " free of " + gb(i.memory.totalMB)) + (i.disk ? line("Disk", gb(i.disk.freeMB) + " free of " + gb(i.disk.totalMB)) : "") +
+        (!enabled ? off("Computer access") :
+          '<div class="mod-actions">' +
+          (c.screenCapture.enabled ? '<button type="button" class="btn" id="modShot">Screenshot in 3 seconds</button>' : "") +
+          (c.audioInput.enabled ? '<button type="button" class="btn" id="modRec">Record 5 seconds</button>' : "") +
+          (c.audioOutput.enabled ? '<button type="button" class="btn" id="modPlay">Play a WAV file</button><input type="file" id="modWav" accept=".wav,audio/wav" hidden />' : "") + "</div>" +
+          (c.screenCapture.enabled ? '<div class="mod-note">Switch to the window you want before the 3 seconds are up. Screenshots are refused while a terminal, password manager or LightCode4 itself is in front, but other visible windows are included.</div>' : "") +
+          (c.systemControl.enabled ? '<div class="mod-actions"><input class="inp mono" id="modCmd" placeholder="Listed command and its arguments" aria-label="Command" style="flex:1" /><button type="button" class="btn" id="modCmdRun">Run</button></div>' : "") +
+          '<div id="modMedia"></div><pre class="mod-out" id="modOut" hidden></pre>');
+      on("#modShot", async () => {
+        const r = await call("/computer/screenshot", "POST", { delayMs: 3000 });
+        $("#modMedia").innerHTML = `<img alt="Screenshot" style="max-width:100%;border-radius:8px;border:1px solid var(--border)" src="data:${esc(r.mimeType)};base64,${r.dataBase64}" />`;
+      }, "Capturing…");
+      on("#modRec", async () => {
+        const r = await call("/computer/record", "POST", { durationMs: 5000 });
+        $("#modMedia").innerHTML = `<audio controls src="data:audio/wav;base64,${r.dataBase64}"></audio>`;
+      }, "Recording…");
+      if ($("#modPlay")) {
+        $("#modPlay").onclick = () => $("#modWav").click();
+        $("#modWav").onchange = async (e) => {
+          const file = e.target.files[0];
+          e.target.value = "";
+          if (!file) return;
+          const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+          say("Playing…");
+          try { await call("/computer/play", "POST", { dataBase64: url.slice(url.indexOf(",") + 1) }); say("Played"); } catch (err) { say(err.message, true); }
+        };
+      }
+      on("#modCmdRun", async () => {
+        const [command, ...args] = splitWords($("#modCmd").value);
+        const ok = await lcConfirm({ title: "Run on this computer", message: [command, ...args].join(" "), okLabel: "Run" });
+        if (!ok) return;
+        const { result: r } = await call("/computer/run", "POST", { command, args });
+        out(r.stdout + r.stderr || "(no output)");
+        say("Exit code " + r.exitCode, r.exitCode !== 0);
+      }, "Running…");
+    },
+  };
+
+  /* "a 'b c'" → ["a", "b c"]; quotes only group words, nothing is expanded. */
+  function splitWords(text) {
+    return [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+  }
+
+  function out(text) {
+    const el = $("#modOut");
+    el.hidden = false;
+    el.textContent = text;
+  }
+
+  async function openJail(id) {
+    const base = "/jails/" + encodeURIComponent(id);
+    const { files } = await call(base + "/files");
+    const box = $("#modJailFiles");
+    box.innerHTML = `<div class="mod-sub"><strong>${esc(id)}</strong>` +
+      files.filter((f) => f.type !== "directory").map((f) =>
+        `<div class="mod-row"><span><code>${esc(f.path)}</code><br><small>${f.type === "file" ? size(f.sizeBytes) : "link, not followed"}</small></span>` +
+        `<span class="mod-actions">${f.type === "file" ? `<button type="button" class="btn" data-read="${esc(f.path)}">Edit</button>` : ""}<button type="button" class="btn danger" data-rm="${esc(f.path)}">Delete</button></span></div>`).join("") +
+      '<input class="inp mono" id="modFilePath" placeholder="File name, e.g. notes/todo.txt" aria-label="File name" />' +
+      '<textarea class="inp mono" id="modFileText" rows="5" placeholder="Content" aria-label="Content"></textarea>' +
+      '<button type="button" class="btn" id="modFileSave">Save file</button></div>';
+    on("#modFileSave", async () => {
+      await call(base + "/file?path=" + encodeURIComponent($("#modFilePath").value.trim()), "PUT", { content: $("#modFileText").value });
+      await draw();
+      await openJail(id);
+      say("File saved");
+    });
+    box.querySelectorAll("[data-read]").forEach((b) => b.addEventListener("click", async () => {
+      try {
+        const f = await call(base + "/file?path=" + encodeURIComponent(b.dataset.read));
+        if (f.content === null) return say("This is not a text file (" + size(f.sizeBytes) + ").", true);
+        $("#modFilePath").value = f.path;
+        $("#modFileText").value = f.content;
+      } catch (e) { say(e.message, true); }
+    }));
+    box.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", async () => {
+      if (!(await lcConfirm({ title: "Delete file", message: `Delete "${b.dataset.rm}"?`, okLabel: "Delete", danger: true }))) return;
+      try { await call(base + "/file?path=" + encodeURIComponent(b.dataset.rm), "DELETE"); await draw(); await openJail(id); } catch (e) { say(e.message, true); }
+    }));
+  }
+
+  async function draw() {
+    const turn = ++drawing;
+    const tab = active;
+    $("#modTabs").innerHTML = TABS.map((t) => `<button type="button" role="tab" aria-selected="${t.id === tab}" class="${t.id === tab ? "active" : ""}" data-tab="${t.id}">${esc(t.label)}</button>`).join("");
+    $("#modTabs").querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { active = b.dataset.tab; say(""); draw(); }));
+    const live = document.createElement("div");
+    live.className = "mod-live";
+    $("#modBody").replaceChildren(live);
+    $("#modBody").insertAdjacentHTML("afterbegin", `<p class="mod-intro">${esc(INTRO[tab])}</p>`);
+    $("#modBody").insertAdjacentHTML("beforeend", `<div class="mod-form">${FIELDS[tab].map(fieldHtml).join("")}</div><button type="button" class="btn primary" id="modSave">Save settings</button>`);
+    on("#modSave", save, "Saving…");
+    live.textContent = "Loading…";
+    try {
+      await LIVE[tab](live);
+    } catch (e) {
+      // Another tab may have been opened while this one was loading.
+      if (turn === drawing) live.innerHTML = `<div class="mod-note warn">${esc(e.message)}</div>`;
+    }
+  }
+
+  window.openModulesModal = async function openModulesModal(tab) {
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "modulesBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal mod-modal" role="dialog" aria-modal="true" aria-labelledby="modTitle">
+          <div class="mod-head"><strong id="modTitle">Modules</strong><button type="button" class="btn" id="modClose">Close</button></div>
+          <div class="seg seg-scroll" id="modTabs" role="tablist"></div>
+          <div id="modBody"></div>
+          <div id="modMsg" role="status" aria-live="polite"></div>
+        </div>`;
+      document.body.appendChild(bg);
+      const close = () => bg.classList.remove("open");
+      bg.addEventListener("click", (e) => { if (e.target === bg) close(); });
+      $("#modClose").addEventListener("click", close);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && bg.classList.contains("open") && !document.getElementById("lcDialogBg")?.classList.contains("open")) close();
+      });
+    }
+    if (TABS.some((t) => t.id === tab)) active = tab;
+    bg.classList.add("open");
+    say("");
+    try {
+      settings = (await call("")).settings;
+      await draw();
+    } catch (e) { say(e.message, true); }
+  };
+
+  palCmds.push(...TABS.map((t) => ({ l: "Modules: " + t.label, k: "MOD", run: () => window.openModulesModal(t.id) })));
 })();
 
 </script>
