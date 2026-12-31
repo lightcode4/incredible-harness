@@ -13311,6 +13311,46 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* In-App GGUF Quantize & Abliteration Runner Status / Plan */
+      if (req.method === "GET" && url.pathname === "/api/models/quantize/status") {
+        const { execFileSync } = await import("node:child_process");
+        const hasBin = (bin: string): boolean => {
+          try { execFileSync(process.platform === "win32" ? "where" : "which", [bin], { stdio: "ignore" }); return true; } catch { return false; }
+        };
+        sendJson(res, 200, {
+          ok: true,
+          llamaQuantize: hasBin("llama-quantize"),
+          hereticAbliterate: hasBin("heretic"),
+          supportedQuants: ["Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "IQ4_XS", "IQ2_M"],
+          voiceSidecarScript: "scripts/voice-sidecar.py",
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/models/quantize/plan") {
+        const body = await readJsonBody<{ inputPath?: string; quant?: string }>(req);
+        const inputPath = String(body.inputPath ?? "").trim();
+        const quant = String(body.quant ?? "Q4_K_M").trim().toUpperCase();
+        if (!inputPath || !inputPath.toLowerCase().endsWith(".gguf")) {
+          sendJson(res, 400, { ok: false, error: "inputPath must be a .gguf file" });
+          return;
+        }
+        if (!/^[A-Z0-9_]+$/.test(quant)) {
+          sendJson(res, 400, { ok: false, error: "Invalid quantization type" });
+          return;
+        }
+        const outPath = inputPath.replace(/\.gguf$/i, `-${quant}.gguf`);
+        sendJson(res, 200, {
+          ok: true,
+          nonDestructive: outPath !== inputPath,
+          inputPath,
+          outputPath: outPath,
+          quant,
+          command: ["llama-quantize", "--allow-requantize", inputPath, outPath, quant],
+        });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);

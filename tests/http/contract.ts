@@ -1903,6 +1903,26 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       await srv.close();
     }
   });
+
+  test("GGUF Quantize/Abliterate status & non-destructive plan enforce clean contracts", async () => {
+    const srv = await startTestServer();
+    try {
+      const st = await srv.call("GET", "/api/models/quantize/status");
+      expect(st.status).toBe(200);
+      expect(st.json?.ok).toBe(true);
+      expect(Array.isArray(st.json?.supportedQuants)).toBe(true);
+
+      const bad = await srv.call("POST", "/api/models/quantize/plan", { inputPath: "/tmp/model.bin", quant: "Q4_K_M" });
+      expect(bad.status).toBe(400);
+
+      const plan = await srv.call("POST", "/api/models/quantize/plan", { inputPath: "/models/qwen-f16.gguf", quant: "Q4_K_M" });
+      expect(plan.status).toBe(200);
+      expect(plan.json?.nonDestructive).toBe(true);
+      expect(plan.json?.outputPath).toBe("/models/qwen-f16-Q4_K_M.gguf");
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];
