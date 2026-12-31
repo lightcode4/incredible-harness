@@ -9005,6 +9005,45 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                       </div>
                     </div>
 
+                    <!-- Inline Think Pill (FR-B07) -->
+                    <button type="button" class="model-pill-btn" id="composerThinkBtn" title="Toggle Thinking / Reasoning" style="gap:5px">
+                      <svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/></svg>
+                      <span>Think</span>
+                    </button>
+
+                    <!-- Inline Plugins Switchboard (REA / Caveman / Persona / Group Chat) -->
+                    <button type="button" class="model-pill-btn" id="composerPluginsBtn" title="Plugins: REA, Caveman Mode, Persona, Group Chat" style="gap:5px">
+                      <svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+                      <span>Plugins</span>
+                    </button>
+                    <div class="model-popover" id="composerPluginsPop" style="width:310px;padding:10px;gap:6px">
+                      <label style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:8px;cursor:pointer">
+                        <span style="font-size:12.5px"><strong>REA</strong> <span style="color:var(--text-3);font-size:11.5px">reverse engineering</span></span>
+                        <input type="checkbox" id="plgReaChk" />
+                      </label>
+                      <div style="border-top:1px solid var(--border)"></div>
+                      <label style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:8px;cursor:pointer">
+                        <span style="font-size:12.5px"><strong>Caveman Mode</strong> <span id="plgCaveLvlLbl" style="color:var(--accent);font-size:11.5px">Off</span></span>
+                        <input type="checkbox" id="plgCaveChk" />
+                      </label>
+                      <div id="plgCaveLevels" style="display:none;flex-direction:column;gap:3px;padding:0 6px 4px 6px">
+                        <button type="button" class="btn" data-cave-lvl="lite" style="justify-content:space-between;font-size:11.5px;padding:5px 9px"><span>Lite</span><span style="color:var(--text-3)">Slightly shorter</span></button>
+                        <button type="button" class="btn" data-cave-lvl="full" style="justify-content:space-between;font-size:11.5px;padding:5px 9px"><span>Full</span><span style="color:var(--text-3)">Very terse</span></button>
+                        <button type="button" class="btn" data-cave-lvl="ultra" style="justify-content:space-between;font-size:11.5px;padding:5px 9px"><span>Ultra</span><span style="color:var(--text-3)">Maximum brevity</span></button>
+                      </div>
+                      <div style="border-top:1px solid var(--border)"></div>
+                      <label style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:8px;cursor:pointer">
+                        <span style="font-size:12.5px"><strong>Persona</strong> <span id="plgPerLbl" style="color:var(--green);font-size:11.5px">Off</span></span>
+                        <input type="checkbox" id="plgPerChk" />
+                      </label>
+                      <div id="plgPerList" style="display:none;flex-direction:column;gap:2px;max-height:190px;overflow:auto;padding:0 4px 4px 4px"></div>
+                      <div style="border-top:1px solid var(--border)"></div>
+                      <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px">
+                        <span style="font-size:12.5px"><strong>Group chat</strong> <span style="color:var(--text-3);font-size:11.5px">several models</span></span>
+                        <button type="button" class="btn" id="plgGroupOpenBtn" style="padding:2px 9px;font-size:11px">Open</button>
+                      </div>
+                    </div>
+
                     <!-- Compact Model Pill -->
                     <button type="button" class="model-pill-btn" id="modelPopBtn" title="Model, Provider &amp; Response Style">
                       <span class="mv-dot is-hidden" id="modelPillVisionDot"></span>
@@ -43492,6 +43531,143 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       );
     }
   } catch {}
+})();
+
+// ── Inline Composer Think Pill, Plugins Switchboard & Unload All Models ──
+(function initComposerSwitchboardAndUnload() {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // 1. Inline Think Pill
+  const thinkBtn = document.getElementById("composerThinkBtn");
+  let thinkOn = localStorage.getItem("lc_think_enabled") !== "0";
+  function renderThink() {
+    if (!thinkBtn) return;
+    thinkBtn.style.borderColor = thinkOn ? "var(--accent)" : "";
+    thinkBtn.style.color = thinkOn ? "var(--accent)" : "";
+    thinkBtn.style.background = thinkOn ? "var(--accent-soft)" : "";
+  }
+  if (thinkBtn) {
+    renderThink();
+    thinkBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      thinkOn = !thinkOn;
+      localStorage.setItem("lc_think_enabled", thinkOn ? "1" : "0");
+      renderThink();
+      if (typeof window.toast === "function") window.toast(thinkOn ? "Thinking ON" : "Thinking OFF");
+    });
+  }
+
+  // 2. Inline Plugins Switchboard (REA / Caveman Lite·Full·Ultra / Persona / Group Chat)
+  const plgBtn = document.getElementById("composerPluginsBtn");
+  const plgPop = document.getElementById("composerPluginsPop");
+  const reaChk = document.getElementById("plgReaChk");
+  const caveChk = document.getElementById("plgCaveChk");
+  const caveLvls = document.getElementById("plgCaveLevels");
+  const caveLbl = document.getElementById("plgCaveLvlLbl");
+  const perChk = document.getElementById("plgPerChk");
+  const perList = document.getElementById("plgPerList");
+  const perLbl = document.getElementById("plgPerLbl");
+  const PERSONAS = [
+    "Helpful Assistant",
+    "Code Expert",
+    "Writing Coach",
+    "Research Analyst",
+    "Translator",
+    "No Filter",
+    "Devil's Advocate",
+    "Sigma Grindset",
+  ];
+
+  function renderPluginsState() {
+    if (reaChk) reaChk.checked = localStorage.getItem("lc_plg_rea") === "1";
+    const caveLvl = localStorage.getItem("lc_caveman_level") || "off";
+    const caveOn = caveLvl !== "off";
+    if (caveChk) caveChk.checked = caveOn;
+    if (caveLvls) caveLvls.style.display = caveOn ? "flex" : "none";
+    if (caveLbl) caveLbl.textContent = caveOn ? caveLvl.charAt(0).toUpperCase() + caveLvl.slice(1) : "Off";
+    caveLvls?.querySelectorAll("[data-cave-lvl]").forEach((b) => {
+      const active = b.getAttribute("data-cave-lvl") === caveLvl;
+      b.style.borderColor = active ? "var(--accent)" : "";
+      b.style.background = active ? "var(--accent-soft)" : "";
+    });
+    const activePer = localStorage.getItem("lc_active_persona_name") || "";
+    const perOn = Boolean(activePer);
+    if (perChk) perChk.checked = perOn;
+    if (perList) perList.style.display = perOn ? "flex" : "none";
+    if (perLbl) perLbl.textContent = perOn ? activePer : "Off";
+    if (perList) {
+      perList.innerHTML = PERSONAS.map((name) => {
+        const active = name === activePer;
+        return `<button type="button" class="btn" data-per-name="${esc(name)}" style="justify-content:flex-start;font-size:11.5px;padding:5px 9px;${active ? "border-color:var(--green);background:var(--green-soft);color:var(--green)" : ""}">${active ? "• " : ""}${esc(name)}</button>`;
+      }).join("");
+      perList.querySelectorAll("[data-per-name]").forEach((b) => {
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          localStorage.setItem("lc_active_persona_name", b.getAttribute("data-per-name") || "");
+          renderPluginsState();
+        });
+      });
+    }
+  }
+
+  plgBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    document.getElementById("modelPopover")?.classList.remove("open");
+    plgPop?.classList.toggle("open");
+    renderPluginsState();
+  });
+  plgPop?.addEventListener("click", (e) => e.stopPropagation());
+  document.addEventListener("click", () => plgPop?.classList.remove("open"));
+
+  reaChk?.addEventListener("change", () => {
+    localStorage.setItem("lc_plg_rea", reaChk.checked ? "1" : "0");
+  });
+  caveChk?.addEventListener("change", () => {
+    localStorage.setItem("lc_caveman_level", caveChk.checked ? "ultra" : "off");
+    renderPluginsState();
+  });
+  caveLvls?.querySelectorAll("[data-cave-lvl]").forEach((b) => {
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      localStorage.setItem("lc_caveman_level", b.getAttribute("data-cave-lvl") || "ultra");
+      renderPluginsState();
+    });
+  });
+  perChk?.addEventListener("change", () => {
+    localStorage.setItem("lc_active_persona_name", perChk.checked ? "No Filter" : "");
+    renderPluginsState();
+  });
+  document.getElementById("plgGroupOpenBtn")?.addEventListener("click", () => {
+    plgPop?.classList.remove("open");
+    if (typeof window.openCouncilModal === "function") window.openCouncilModal();
+  });
+
+  // 3. Unload All Models button at bottom of Model Popover
+  const mp = document.getElementById("modelPopover");
+  if (mp && !document.getElementById("mpUnloadAllBtn")) {
+    const div = document.createElement("div");
+    div.className = "mp-divider";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "mpUnloadAllBtn";
+    btn.className = "btn";
+    btn.style.cssText = "width:100%;justify-content:center;color:var(--red);border-color:rgba(229,115,104,0.3);font-size:12px;padding:6px 10px";
+    btn.textContent = "⏻ Unload all models";
+    btn.onclick = async () => {
+      btn.disabled = true;
+      btn.textContent = "Unloading...";
+      try {
+        const r = await fetch("/api/runtime/unload-all", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const d = await r.json().catch(() => ({}));
+        if (typeof window.toast === "function") window.toast(d.unloaded?.length ? `Unloaded ${d.unloaded.length} model(s)` : "All local models unloaded");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "⏻ Unload all models";
+      }
+    };
+    mp.appendChild(div);
+    mp.appendChild(btn);
+  }
 })();
 
 </script>

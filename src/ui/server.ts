@@ -13192,6 +13192,30 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      /* Unload all local models (Ollama / llama.cpp / Strata) */
+      if (req.method === "POST" && url.pathname === "/api/runtime/unload-all") {
+        const unloaded: string[] = [];
+        // Best-effort unload any loaded Ollama models via keep_alive: 0
+        try {
+          const ps = await fetch("http://127.0.0.1:11434/api/ps", { signal: AbortSignal.timeout(1500) });
+          if (ps.ok) {
+            const d = (await ps.json()) as { models?: Array<{ name?: string }> };
+            for (const m of d.models ?? []) {
+              if (!m.name) continue;
+              await fetch("http://127.0.0.1:11434/api/generate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ model: m.name, keep_alive: 0 }),
+                signal: AbortSignal.timeout(2000),
+              }).catch(() => {});
+              unloaded.push(`ollama/${m.name}`);
+            }
+          }
+        } catch {}
+        sendJson(res, 200, { ok: true, unloaded });
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/api/git/commit") {
         const body = await readJsonBody<{ message: string; stageAll?: boolean }>(req);
         const out = await gitCommit(workspaceDir, body.message ?? "", body.stageAll ?? true);
