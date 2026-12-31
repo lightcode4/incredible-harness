@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import { evaluateShellCommand } from "./filesystem-policy.ts";
-import { buildKernelSandboxCommand } from "./tools/builtins.ts";
+import { buildKernelSandboxCommand, sandboxNetworkFor } from "./tools/builtins.ts";
 import { planShellEgress } from "./process-egress.ts";
 import type { ToolDefinition } from "./types.ts";
 
@@ -231,11 +231,17 @@ export function createBackgroundTools(manager: BackgroundProcessManager): ToolDe
         sandboxEnabled: useSandbox,
         command: args.command,
       });
-      const sandboxCommand = useSandbox
-        ? buildKernelSandboxCommand(args.command, ctx.workspaceDir, {
-            network: egressPlan.sandboxNetwork,
-          })
-        : undefined;
+      let sandboxCommand: string | undefined;
+      if (useSandbox) {
+        try {
+          sandboxCommand = buildKernelSandboxCommand(args.command, ctx.workspaceDir, {
+            network: sandboxNetworkFor(egressPlan.sandboxNetwork),
+          });
+        } catch (error) {
+          await egressPlan.proxy?.close().catch(() => undefined);
+          return { content: error instanceof Error ? error.message : String(error), isError: true };
+        }
+      }
 
       const info = manager.start(args.command, ctx.workspaceDir, {
         env: egressPlan.env ?? process.env,

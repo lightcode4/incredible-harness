@@ -43,9 +43,22 @@ export const ROUTE_RULES: RouteRule[] = [
   { prefix: "/api/providers/health/reset", minRole: "admin" },
   { prefix: "/api/config", methods: ["POST", "PUT", "PATCH"], minRole: "admin", reason: "workspace configuration" },
   { prefix: "/api/settings", methods: ["POST", "PUT", "PATCH"], minRole: "admin" },
+  { prefix: "/api/modules", minRole: "admin", reason: "sync keys, sandbox runs and computer access" },
+  { prefix: "/api/security/sandbox", methods: ["POST"], minRole: "admin", reason: "workspace configuration" },
   { prefix: "/api/skills/integrity/trust", minRole: "admin", reason: "trusting skill content" },
   { prefix: "/api/cyber", minRole: "admin", reason: "offensive tooling" },
   { prefix: "/api/bughunter", minRole: "admin", reason: "offensive tooling" },
+  // Offensive endpoints under /api/security that run, install or register external
+  // tools, toggle offensive mode, or generate attack material — the same class as
+  // /api/cyber, so the same gate. Defensive reads (audit, dependencies, scanners,
+  // report.md, the tool list) stay at their default role.
+  { prefix: "/api/security/tools", methods: ["POST", "DELETE"], minRole: "admin", reason: "offensive tooling" },
+  { prefix: "/api/security/offensive-mode", methods: ["POST"], minRole: "admin", reason: "offensive tooling" },
+  { prefix: "/api/security/attack-vectors", methods: ["POST"], minRole: "admin", reason: "offensive tooling" },
+  { prefix: "/api/security/llm-suite", methods: ["POST"], minRole: "admin", reason: "offensive tooling" },
+  { prefix: "/api/security/lab-replay", methods: ["POST"], minRole: "admin", reason: "offensive tooling" },
+  // The security runtime runs tools and provisions container images end to end.
+  { prefix: "/api/security-runtime", minRole: "admin", reason: "offensive tooling" },
   { prefix: "/api/automations", methods: ["POST", "PATCH", "DELETE"], minRole: "admin" },
   { prefix: "/api/files/share", minRole: "member" },
   { prefix: "/api/file", methods: ["POST", "DELETE"], minRole: "member" },

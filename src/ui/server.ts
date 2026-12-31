@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants, createReadStream, existsSync } from "node:fs";
 import { access, mkdir, readdir, readFile, realpath, rm, stat, statfs, unlink, writeFile } from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
@@ -18,6 +18,10 @@ import {
   handleEgressGrantRoutes,
 } from "./routes/egress-grants.ts";
 import { handleAutonomyRoutes } from "./routes/autonomy.ts";
+import { handleModuleRoutes } from "./routes/modules.ts";
+import { ModuleServices } from "./module-services.ts";
+import { withFirstTokenTimeout } from "../agent/cloud-inference.ts";
+import { detectKernelSandboxEngine } from "../agent/tools/builtins.ts";
 import { SUPPORTED_TEMPLATE_VARIABLES, expandTemplateVariables } from "../agent/command-context.ts";
 import {
   SECURITY_TOOL_PACKS,
@@ -734,6 +738,8 @@ export interface DashboardServerOptions {
   serviceModelsFile?: string;
   /** Optional custom directory for global Chat sessions (defaults to ~/.lightcode4/chats). */
   globalChatSessionsDir?: string;
+  /** Optional custom directory for module settings and data (defaults to ~/.lightcode4/modules). */
+  modulesStateDir?: string;
 }
 
 type ApproveDecision =
@@ -1739,6 +1745,34 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         ]),
     });
 
+  const startModuleServices = (): Promise<ModuleServices> => {
+    // Captured now: a run that outlives a workspace switch must finish in its own workspace.
+    const dir = workspaceDir;
+    const projectId = createHash("sha256").update(path.resolve(dir)).digest("hex").slice(0, 24);
+    const tracker = usageTracker;
+    const budgets = projectBudgetStore;
+    return ModuleServices.start({
+      stateDir: path.join(options.modulesStateDir ?? path.join(os.homedir(), ".lightcode4", "modules"), projectId),
+      tracker,
+      chatSessions: globalChatStore,
+      codeSessions: sessionStore,
+      routing: routingConfig,
+      loadConfig: async () => (await loadHarnessConfig(dir)).config,
+      saveConfig: (config) =>
+        writeFile(path.join(path.resolve(dir), CONFIG_FILENAME), JSON.stringify(config, null, 2) + "\n", "utf8"),
+      resolveProvider: (spec) => resolveChatProvider(spec),
+      probeLocalServers: () => probeLocalServers(800),
+      estimateCostUsd: (usage, provider, model) => estimateUsageCostUsd(usage, provider, model),
+      budgetBlock: async () => {
+        const status = await budgets.evaluate("__global__", tracker);
+        return status.blocked ? status.message || "The budget cap has been reached." : null;
+      },
+      isSessionBusy: (id) => activeRuns.has(id),
+      notify: (entry) => void pushActivity({ kind: "automation", ...entry }),
+    });
+  };
+  let moduleServices = await startModuleServices();
+
   let automations = makeAutomations(workspaceDir);
   await automations.load();
 
@@ -1782,6 +1816,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     projectStore = new ProjectStore(workspaceDir);
     teamStore = new TeamStore(workspaceDir);
     usageTracker = new UsageTracker(workspaceDir);
+    await moduleServices.dispose();
+    moduleServices = await startModuleServices();
     codeIndex = new CodebaseIndex(workspaceDir);
     lspManager.setWorkspace(workspaceDir);
     await codeIndex.load();
@@ -3077,6 +3113,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         sendJson(res, 200, await installMarketplacePlugin(workspaceDir, plugin));
         return;
       }
+
+      /* Billing, cloud inference, OpenAI API, sync, file jail, native sandbox, computer access */
+      if (await handleModuleRoutes(req, res, url, { services: moduleServices, sendJson, readJsonBody })) return;
 
       /* Managed Agent Registry — extracted to src/ui/routes/managed-agents.ts */
       if (
@@ -13174,32 +13213,46 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       /* OS-Level Command Sandbox Policy (macOS Seatbelt / Linux Bubblewrap) */
+      // The switch edits the same `sandboxCommands` setting the shell tools obey.
       if (req.method === "GET" && url.pathname === "/api/security/sandbox") {
-        const sbPath = path.join(workspaceDir, ".harness", "sandbox.json");
-        let cfg = { enabled: false, allowNetwork: true };
-        try {
-          if (existsSync(sbPath)) {
-            const parsed = JSON.parse(await readFile(sbPath, "utf8")) as { enabled?: boolean; allowNetwork?: boolean };
-            cfg = { enabled: Boolean(parsed.enabled), allowNetwork: parsed.allowNetwork !== false };
-          }
-        } catch {}
-        const engine = process.platform === "darwin" ? "seatbelt" : process.platform === "linux" ? "bwrap" : "none";
-        sendJson(res, 200, { ok: true, platform: process.platform, engine, ...cfg });
+        const { config: sbCfg } = await loadHarnessConfig(workspaceDir);
+        const engine = detectKernelSandboxEngine();
+        sendJson(res, 200, {
+          ok: true,
+          platform: process.platform,
+          engine,
+          available: engine !== "none",
+          enabled: Boolean(sbCfg.sandboxCommands),
+          allowNetwork: Boolean(sbCfg.allowShellNetwork),
+        });
         return;
       }
 
       if (req.method === "POST" && url.pathname === "/api/security/sandbox") {
         const body = await readJsonBody<{ enabled?: boolean; allowNetwork?: boolean }>(req);
-        const sbPath = path.join(workspaceDir, ".harness", "sandbox.json");
-        await mkdir(path.dirname(sbPath), { recursive: true });
-        let cur = { enabled: false, allowNetwork: true };
-        try { if (existsSync(sbPath)) cur = { ...cur, ...JSON.parse(await readFile(sbPath, "utf8")) }; } catch {}
-        const next = {
-          enabled: typeof body.enabled === "boolean" ? body.enabled : cur.enabled,
-          allowNetwork: typeof body.allowNetwork === "boolean" ? body.allowNetwork : cur.allowNetwork,
+        if (body.enabled === true && detectKernelSandboxEngine() === "none") {
+          sendJson(res, 409, {
+            ok: false,
+            error:
+              process.platform === "linux"
+                ? "This computer has no sandbox engine. Install bubblewrap first."
+                : `The command sandbox is not supported on ${process.platform}.`,
+          });
+          return;
+        }
+        const { config: sbCfg } = await loadHarnessConfig(workspaceDir);
+        const next: HarnessConfig = {
+          ...sbCfg,
+          sandboxCommands: typeof body.enabled === "boolean" ? body.enabled : Boolean(sbCfg.sandboxCommands),
+          allowShellNetwork:
+            typeof body.allowNetwork === "boolean" ? body.allowNetwork : Boolean(sbCfg.allowShellNetwork),
         };
-        await writeFile(sbPath, JSON.stringify(next, null, 2) + "\n", "utf8");
-        sendJson(res, 200, { ok: true, ...next });
+        await writeFile(
+          path.join(path.resolve(workspaceDir), CONFIG_FILENAME),
+          JSON.stringify(next, null, 2) + "\n",
+          "utf8",
+        );
+        sendJson(res, 200, { ok: true, enabled: next.sandboxCommands, allowNetwork: next.allowShellNetwork });
         return;
       }
 
@@ -14559,6 +14612,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const { config } = await loadHarnessConfig(workspaceDir);
         const folderRules = configRulesToPermissionRules(config.permissions?.rules);
         process.env.HARNESS_SANDBOX_COMMANDS = config.sandboxCommands ? "1" : "0";
+        process.env.HARNESS_SANDBOX_NETWORK = config.allowShellNetwork ? "1" : "0";
 
         // Universal attachment processor: stages ANY file format & entire folders into
         // .harness/uploads/ so the agent can inspect them directly, extracts text for
@@ -15234,9 +15288,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
              an API this client does not speak (`openrouter:shell` over
              chat-completions), a model slug can be retired, a key can be dead —
              none of that means the turn is lost if another cloud is ready. */
+          const moduleFailover = moduleServices.chatFailover();
           const pickFallbackCloudSpecs = async (): Promise<Array<{ provider: string; model: string }>> => {
             if (!savedRouting.fallbackEnabled || body.offline || savedRouting.offlineLock) return [];
             const specs: Array<{ provider: string; model: string }> = [];
+            if (moduleFailover) {
+              // The Cloud inference module can only narrow what routing already allows.
+              if (!moduleFailover.allowed) return [];
+              if (moduleFailover.provider && !isLocalProvId(moduleFailover.provider)) {
+                specs.push({ provider: moduleFailover.provider, model: moduleFailover.model });
+              }
+            }
             if (savedRouting.fallbackProvider && !isLocalProvId(savedRouting.fallbackProvider)) {
               specs.push({ provider: savedRouting.fallbackProvider, model: savedRouting.fallbackModel || "" });
             }
@@ -15254,6 +15316,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           let provider: LLMProvider;
           try {
             provider = await resolveChatProvider(effectiveBody);
+            // Give up on a silent local model only when the turn can actually move on.
+            if (
+              moduleFailover &&
+              isLocalProvId(activeProviderId) &&
+              !explicitLocalPin &&
+              (await pickFallbackCloudSpec())
+            ) {
+              provider = withFirstTokenTimeout(provider, moduleFailover.localTimeoutMs);
+            }
           } catch (primaryErr) {
             const fbSpec = isLocalProvId(activeProviderId) && !explicitLocalPin ? await pickFallbackCloudSpec() : null;
             if (!fbSpec) throw primaryErr;
@@ -16086,6 +16157,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                       costUsd,
                     })
                     .catch(() => {});
+                  moduleServices.usageRecorded();
 
                   const latencyMs = Math.max(1, Date.now() - turnStartedAt);
                   const ttftMs = firstDeltaAt ? Math.max(1, firstDeltaAt - turnStartedAt) : undefined;
@@ -16301,6 +16373,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     reminderStore.stopAll();
     bgManager.stopAll();
     cancelMediaJob();
+    void moduleServices.dispose();
     terminal.close();
     lspManager.closeAll();
     closeAllMcp();

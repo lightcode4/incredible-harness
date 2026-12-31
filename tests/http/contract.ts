@@ -1866,13 +1866,20 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       expect(init.json?.enabled).toBe(false);
 
       const upd = await srv.call("POST", "/api/security/sandbox", { enabled: true, allowNetwork: false });
+      if (!init.json?.available) {
+        // Without an engine the switch must refuse, not claim a protection that is not there.
+        expect(upd.status).toBe(409);
+        expect((await srv.call("GET", "/api/security/sandbox")).json?.enabled).toBe(false);
+        return;
+      }
       expect(upd.status).toBe(200);
-      expect(upd.json?.enabled).toBe(true);
-      expect(upd.json?.allowNetwork).toBe(false);
 
       const after = await srv.call("GET", "/api/security/sandbox");
       expect(after.json?.enabled).toBe(true);
       expect(after.json?.allowNetwork).toBe(false);
+      // The switch must change the setting the shell tools read.
+      const settings = await srv.call("GET", "/api/settings");
+      expect(settings.json?.config?.sandboxCommands).toBe(true);
     } finally {
       await srv.close();
     }
@@ -2210,6 +2217,97 @@ else fs.writeFileSync(args[args.indexOf("--output") + 1], "png");
     } finally {
       comfy.closeAllConnections();
       await new Promise<void>((resolve) => comfy.close(() => resolve()));
+    }
+  });
+
+  test("Modules: off by default, secrets stay hidden, admin only, and unknown input is refused", async () => {
+    const srv = await startTestServer({
+      files: { ".harness/modules.json": JSON.stringify({ sync: { enabled: true } }) },
+    });
+    try {
+      const all = await srv.call("GET", "/api/modules");
+      expect(all.status).toBe(200);
+      for (const name of ["billing", "cloud", "sync", "sandbox", "computer"]) expect(all.json?.settings[name].enabled).toBe(false);
+      for (const [path, body] of [
+        ["/billing/report", {}], ["/cloud/run", { prompt: "x" }], ["/sync/now", {}],
+        ["/sandbox/run", { command: "id", jail: "a" }], ["/computer/screenshot", {}], ["/computer/run", { command: "id" }],
+      ] as const) {
+        expect((await srv.call("POST", `/api/modules${path}`, body)).status).toBe(400);
+      }
+      const saved = await srv.call("POST", "/api/modules/settings", { module: "sync", settings: { apiKey: "topsecretkey", passphrase: "my passphrase" } });
+      expect(saved.json?.settings.apiKeySet).toBe(true);
+      expect((await srv.call("GET", "/api/modules")).text.includes("topsecretkey")).toBe(false);
+      expect((await srv.call("POST", "/api/modules/settings", { module: "__proto__", settings: {} })).status).toBe(400);
+      expect((await srv.call("GET", "/api/modules/nope")).status).toBe(404);
+      const { requiredRoleFor } = await import("../../src/ui/rbac.ts");
+      expect(requiredRoleFor("GET", "/api/modules/sync").role).toBe("admin");
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("Modules: file jail and native sandbox work through the API", async () => {
+    const srv = await startTestServer();
+    try {
+      expect((await srv.call("POST", "/api/modules/jails", { id: "box" })).status).toBe(200);
+      expect((await srv.call("POST", "/api/modules/jails", { id: "../box" })).status).toBe(400);
+      const file = (p: string) => `/api/modules/jails/box/file?path=${encodeURIComponent(p)}`;
+      expect((await srv.call("PUT", file("a/b.txt"), { content: "hello" })).status).toBe(200);
+      expect((await srv.call("PUT", file("../../x"), { content: "x" })).status).toBe(400);
+      expect((await srv.call("GET", file("a/b.txt"))).json?.content).toBe("hello");
+      await srv.call("POST", "/api/modules/settings", { module: "sandbox", settings: { enabled: true } });
+      const status = await srv.call("GET", "/api/modules/sandbox");
+      const ran = await srv.call("POST", "/api/modules/sandbox/run", { command: "cat a/b.txt && echo made > c.txt", jail: "box" });
+      if (status.json?.probe.working) {
+        expect(ran.json?.result.stdout).toBe("hello");
+        expect((await srv.call("GET", file("c.txt"))).json?.content).toBe("made\n");
+      } else {
+        expect(ran.status).toBe(400);
+      }
+      expect((await srv.call("DELETE", "/api/modules/jails/box")).status).toBe(200);
+      expect((await srv.call("GET", file("a/b.txt"))).status).toBe(400);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("Modules: two apps sync chats through a hub started from the API", async () => {
+    const [a, b] = await Promise.all([startTestServer(), startTestServer()]);
+    try {
+      const hub = (await a.call("POST", "/api/modules/sync/hub/start", { port: 0 })).json!;
+      const { SessionStore } = await import("../../src/agent/session.ts");
+      const store = (srv: { dir: string }) => new SessionStore(path.join(srv.dir, ".harness", "test-global-chats"));
+      const says = (content: string, timestamp: number) => ({ role: "user" as const, content, timestamp });
+      await store(a).saveMessages("chat_1", [says("first", 1)]);
+      await store(a).updateMeta("chat_1", { title: "Plans" });
+      const settings = {
+        enabled: true, endpoint: hub.url, apiKey: hub.key, passphrase: "shared passphrase", intervalMs: 0,
+        selectiveSync: { messages: true, models: false, settings: false },
+      };
+      const now = async (srv: typeof a) => {
+        const r = await srv.call("POST", "/api/modules/sync/now", {});
+        if (r.status !== 200) throw new Error(r.text);
+        return r.json!.report;
+      };
+      for (const srv of [a, b]) await srv.call("POST", "/api/modules/settings", { module: "sync", settings });
+      expect((await now(a)).pushed).toBe(1);
+      expect((await now(b)).pulled).toBe(1);
+      expect((await store(b).loadMessages("chat_1"))[0]!.content).toBe("first");
+      expect((await store(b).getMeta("chat_1"))?.title).toBe("Plans");
+
+      // Different replies on both devices: neither may be lost.
+      await store(a).saveMessages("chat_1", [says("first", 1), says("from a", 5)]);
+      await store(b).saveMessages("chat_1", [says("first", 1), says("from b", 9)]);
+      await now(a);
+      await now(b);
+      await now(a);
+      for (const srv of [a, b]) {
+        const chats = await Promise.all((await store(srv).list()).map((s) => store(srv).loadMessages(s.sessionId)));
+        expect(chats.map((m) => m.at(-1)!.content).sort().join()).toBe("from a,from b");
+      }
+      expect((await now(b)).pending).toBe(0);
+    } finally {
+      await Promise.all([a.close(), b.close()]);
     }
   });
 });

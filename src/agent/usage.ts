@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename } from "node:fs/promises";
 import path from "node:path";
 
 export interface UsageRecord {
@@ -63,6 +63,18 @@ export class UsageTracker {
   async record(entry: UsageRecord): Promise<void> {
     await mkdir(path.dirname(this.filePath), { recursive: true });
     await appendFile(this.filePath, JSON.stringify(entry) + "\n", "utf8");
+  }
+
+  /** Move the current log aside and start empty. Returns the archive path, or null if there was no log. */
+  async archive(now = Date.now()): Promise<string | null> {
+    const target = this.filePath.replace(/\.jsonl$/, `-archive-${now}.jsonl`);
+    try {
+      await rename(this.filePath, target);
+      return target;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
   }
 
   async readAll(): Promise<UsageRecord[]> {
