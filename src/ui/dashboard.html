@@ -37919,6 +37919,14 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
       if (info.releaseUrl) window.open(info.releaseUrl, "_blank", "noopener");
       return;
     }
+    // Honor the "show what's new before / after updating" preferences.
+    const showWhatsNew = () => {
+      try {
+        if (typeof window.openWhatsNewModal === "function") window.openWhatsNewModal();
+        else if (typeof window.openAppSettings === "function") window.openAppSettings("whatsnew");
+      } catch (e) {}
+    };
+    if (appSettings.showWhatsNewBeforeUpdate !== false) showWhatsNew();
     updateBusy = true;
     const el = updateEls();
     if (el.installBtn) { el.installBtn.disabled = true; el.installBtn.textContent = "Installing…"; }
@@ -37930,7 +37938,8 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
         body: JSON.stringify({ beta: Boolean(appSettings.betaUpdates) }),
       });
       const out = await res.json();
-      if (!res.ok || !out.ok) {
+      const installedOk = res.ok && out.ok;
+      if (!installedOk) {
         setUpdateStatus("err", "Update failed — " + (out.error || ("HTTP " + res.status)));
       } else if (out.action === "replaced-binary") {
         setUpdateStatus("ok", "Installed " + out.latest + ". Restart LightCode⁴ to run it (previous build kept as .old).");
@@ -37938,6 +37947,7 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
         setUpdateStatus("ok", out.detail || "Update downloaded.");
       }
       await refreshUpdate(false);
+      if (installedOk && appSettings.showWhatsNewAfterUpdate !== false) showWhatsNew();
     } catch (err) {
       setUpdateStatus("err", "Update failed — " + (err && err.message ? err.message : "network error"));
     } finally {
