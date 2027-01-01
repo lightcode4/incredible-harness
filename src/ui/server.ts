@@ -21,6 +21,12 @@ import {
   saveRemoteTabName,
 } from "../agent/remote-tab.ts";
 import {
+  approvalFingerprint,
+  decidePhoneApproval,
+  phoneApprovalCard,
+  type PendingApprovalMeta,
+} from "../agent/remote-approvals.ts";
+import {
   loadExtraModelIds,
   mergeServersWithExtraIds,
 } from "../agent/extra-model-ids.ts";
@@ -1163,7 +1169,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     });
   });
   eventTriggerEngine.startWatchers();
-  const pendingApprovalMeta = new Map<string, { approvalId: string; sessionId: string; title: string; detail: string; ts: number }>();
+  const pendingApprovalMeta = new Map<string, PendingApprovalMeta>();
   let projectStore = new ProjectStore(workspaceDir);
   let teamStore = new TeamStore(workspaceDir);
   let usageTracker = new UsageTracker(workspaceDir);
@@ -4898,11 +4904,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         sendJson(res, 200, {
           workspace: path.basename(workspaceDir),
           sessionId: latest?.sessionId ?? null,
-          pendingApprovals: Array.from(pendingApprovalMeta.values()).map((p) => ({
-            id: p.approvalId,
-            toolName: p.title,
-            summary: p.detail,
-          })),
+          // Cards, not summaries: each one carries the verbatim command and the
+          // fingerprint of the request it will actually allow.
+          pendingApprovals: Array.from(pendingApprovalMeta.values()).map((p) => phoneApprovalCard(p)),
           messages,
         });
         return;
@@ -4913,17 +4917,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson(res, 401, { error: "Invalid Remote Control token" });
           return;
         }
-        const body = await readJsonBody<{ id: string; approved: boolean }>(req);
-        const pending = pendingApprovals.get(body.id);
-        if (!pending) {
-          sendJson(res, 404, { error: "Approval expired or not found" });
-          return;
-        }
-        clearTimeout(pending.timer);
-        pendingApprovals.delete(body.id);
-        pendingApprovalMeta.delete(body.id);
-        pending.resolve({ decision: body.approved ? "allow" : "deny" });
-        sendJson(res, 200, { ok: true });
+        const body = await readJsonBody<{ id?: unknown; approved?: unknown; fingerprint?: unknown }>(req);
+        const verdict = decidePhoneApproval(body, { pending: pendingApprovals, meta: pendingApprovalMeta });
+        sendJson(res, verdict.status, verdict.body);
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/rc/send") {
@@ -15555,12 +15551,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 allowMeta,
               });
 
+              // FR-G05: the phone must be able to see the exact command, and the
+              // decision must be bound to it, so the live request travels with the
+              // meta and the fingerprint is over the untouched tool name + args.
               pendingApprovalMeta.set(approvalId, {
                 approvalId,
                 sessionId,
                 title: allowMeta.title,
                 detail: diffPreview?.path || (typeof permReq.args.command === "string" ? permReq.args.command : JSON.stringify(permReq.args).slice(0, 140)),
                 ts: Date.now(),
+                request: { toolName: permReq.toolName, args: permReq.args as Record<string, unknown> },
+                fingerprint: approvalFingerprint(permReq.toolName, permReq.args),
               });
               const { decision, selectedHunks, pattern, feedback } = await new Promise<{
                 decision: ApproveDecision;

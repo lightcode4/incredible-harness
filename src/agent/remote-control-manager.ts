@@ -126,6 +126,7 @@ export function renderRemoteControlHtml(
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100dvh; display:flex; flex-direction:column; }
   header { padding:14px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; background:#111318; position:sticky; top:0; z-index:10; }
   .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:15px; }
+  .perm-cmd { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11.5px; line-height:1.45; color:#e5e7eb; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.10); border-radius:8px; padding:8px; margin:6px 0 0; white-space:pre-wrap; word-break:break-all; max-height:180px; overflow:auto; }
   .tabname { font-weight:600; font-size:12px; color:var(--muted); padding:2px 8px; border:1px solid var(--line, #2a2f3a); border-radius:999px; max-width:38vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dot { width:8px; height:8px; border-radius:999px; background:var(--accent); box-shadow:0 0 8px var(--accent); }
   .ws { font-size:12px; color:var(--muted); max-width:45vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -177,9 +178,15 @@ async function refresh() {
     const permList = document.getElementById("permList");
     if (data.pendingApprovals && data.pendingApprovals.length) {
       permCard.style.display = "block";
+      // The card shows what will actually run, not a label for it: the exact
+      // command, in full. Approve/Deny carry the fingerprint of that request so a
+      // stale card cannot spend an approval for a different one.
       permList.innerHTML = data.pendingApprovals.map(p =>
-        '<div class="perm-row"><div><strong>' + esc(p.toolName) + '</strong></div><div style="font-size:12px;color:#d1d5db;margin-top:4px">' + esc(p.summary || "") + '</div>' +
-        '<div class="perm-btns"><button class="btn-ok" data-approve="' + esc(p.id) + '">Approve</button><button class="btn-no" data-deny="' + esc(p.id) + '">Deny</button></div></div>'
+        '<div class="perm-row"><div><strong>' + esc(p.toolName) + '</strong></div>' +
+        '<pre class="perm-cmd">' + esc(p.command || p.summary || "") + '</pre>' +
+        (p.summary && p.summary !== p.command ? '<div style="font-size:11.5px;color:#9ca3af;margin-top:2px">' + esc(p.summary) + '</div>' : '') +
+        '<div class="perm-btns"><button class="btn-ok" data-approve="' + esc(p.id) + '" data-fp="' + esc(p.fingerprint || "") + '">Approve</button>' +
+        '<button class="btn-no" data-deny="' + esc(p.id) + '" data-fp="' + esc(p.fingerprint || "") + '">Deny</button></div></div>'
       ).join("");
     } else {
       permCard.style.display = "none";
@@ -191,10 +198,15 @@ async function refresh() {
       : '<div style="color:#9ca3af;font-size:13px">No messages yet. Send a prompt below!</div>';
   } catch (e) {}
 }
-async function decide(id, approved) {
-  await fetch("/api/rc/approve?token=" + encodeURIComponent(RC_TOKEN), {
-    method: "POST", headers, body: JSON.stringify({ id, approved })
+async function decide(id, approved, fingerprint) {
+  const r = await fetch("/api/rc/approve?token=" + encodeURIComponent(RC_TOKEN), {
+    method: "POST", headers, body: JSON.stringify({ id, approved, fingerprint })
   });
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    const box = document.getElementById("permCard");
+    if (box) box.insertAdjacentHTML("afterbegin", '<div style="font-size:12px;color:#fca5a5;margin-bottom:6px">' + esc(e.error || "That decision was refused") + '</div>');
+  }
   refresh();
 }
 document.getElementById("sendBtn").onclick = async () => {
@@ -210,8 +222,8 @@ document.getElementById("sendBtn").onclick = async () => {
 document.getElementById("permList").addEventListener("click", (e) => {
   const a = e.target.closest("[data-approve]");
   const d = e.target.closest("[data-deny]");
-  if (a) decide(a.getAttribute("data-approve"), true);
-  else if (d) decide(d.getAttribute("data-deny"), false);
+  if (a) decide(a.getAttribute("data-approve"), true, a.getAttribute("data-fp"));
+  else if (d) decide(d.getAttribute("data-deny"), false, d.getAttribute("data-fp"));
 });
 refresh();
 setInterval(refresh, 2500);

@@ -707,8 +707,15 @@
       "note": "A cloudflared runtime wrapper exists; tunnel exposure is not wired to a session with a public URL."
     },
     "FR-G05": {
-      "status": "missing",
-      "note": "Remote approvals to a phone are not implemented."
+      "status": "implemented",
+      "evidence": [
+        "test:phone approvals: a card carries the exact command and a fingerprint over it",
+        "test:phone approvals: the decision refuses a fake denial, a stale card, and a spent approval",
+        "test:phone approvals: a real dashboard sends the card to the phone and a denial leaves the workspace untouched",
+        "test:phone approvals: an approval from the phone runs the exact command, and a string \"false\" cannot allow",
+        "path:src/agent/remote-approvals.ts"
+      ],
+      "note": "the phone's feed carries one card per pending approval with the live tool name, the verbatim command/target and a fingerprint over tool+args, and POST /api/rc/approve decides through decidePhoneApproval: a non-boolean approved is a 400 (a truthy \"false\" used to allow), a fingerprint that no longer matches the pending request is a 409 and does not consume it, a spent or unknown id is a 404, and a real decision clears the 120s expiry handle and resolves the agent's own prompter; both directions run end to end against a real dashboard child process and a real OpenAI-compatible fake model — a denial with the workspace untouched, and an approval that writes the exact bytes"
     },
     "FR-G06": {
       "status": "out-of-scope",

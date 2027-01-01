@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 28 implemented, 60 partial, 22 missing,
+Current baseline (2027-01-01): 29 implemented, 60 partial, 21 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -102,7 +102,7 @@ Current baseline (2027-01-01): 28 implemented, 60 partial, 22 missing,
 | D models (18) | 4 | 10 | 4 | 0 |
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
-| G remote/cloud (9) | 2 | 3 | 2 | 2 |
+| G remote/cloud (9) | 3 | 3 | 1 | 2 |
 | A desktop shell (10) | 0 | 4 | 2 | 4 |
 | H operations (10) | 1 | 8 | 1 | 0 |
 
@@ -139,6 +139,24 @@ What moved this round, and why each movement is backed by something runnable:
   symlink) carries was "outside the workspace" even though it was inside. The
   lexical check now falls back to the canonical comparison before refusing, and
   traversal is still refused (the filesystem-policy suite is unchanged and green).
+- **FR-G05 remote approvals** (`missing` → `implemented`, and one of the fixes is
+  a safety bug) — new `src/agent/remote-approvals.ts`. The card the phone shows is
+  now the request itself: the live tool name, the **verbatim** command (or the
+  path plus the exact byte count for a write), and a fingerprint over the
+  untouched `tool + args`, with args canonicalised so key order cannot make the
+  same request look like a different one. `decidePhoneApproval` then refuses a
+  decision that does not match: a card whose fingerprint has drifted from the live
+  request gets a 409 and **does not consume** the approval, a spent or unknown id
+  gets a 404, and `approved` must be a real boolean — the old route did
+  `body.approved ? "allow" : "deny"`, so a phone posting the string `"false"`
+  (truthy) allowed the command. Denying clears the 120s expiry handle and resolves
+  the agent's own prompter, so "deny" means the bytes never appear rather than a
+  raced timeout. Four tests in `tests/unit/remote-approvals.ts`, two of which boot
+  the real dashboard child process against a real OpenAI-compatible fake model:
+  the card travels over `GET /api/rc/feed`, the denial travels back over
+  `POST /api/rc/approve`, and the workspace is asserted byte-for-byte before and
+  after. The phone page renders the command in a monospace block and carries the
+  fingerprint on both buttons.
 - **FR-G02 the phone tab has a name** (`missing` → `implemented`) — new
   `src/agent/remote-tab.ts`. The `/rc` page a phone opens now carries a name:
   `AI Terminal` by default, stored in `~/.lightcode4/remote-tab.json`, shown in
