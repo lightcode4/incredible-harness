@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import { loadHarnessConfig, resolveRuntimeProfile } from "./config.ts";
@@ -105,7 +105,15 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<{
 
     if (options.apiKey) {
       const auth = req.headers.authorization ?? "";
-      if (auth !== `Bearer ${options.apiKey}`) {
+      const prefix = "Bearer ";
+      const presented = auth.startsWith(prefix) ? auth.slice(prefix.length) : "";
+      // Constant-time comparison so a wrong key cannot be recovered by timing
+      // the 401 response (mirrors remote-control-manager.ts). Length is part of
+      // the secret, so equal-length buffers are required before timingSafeEqual.
+      const expected = Buffer.from(options.apiKey, "utf8");
+      const got = Buffer.from(presented, "utf8");
+      const ok = got.length === expected.length && timingSafeEqual(got, expected);
+      if (!ok) {
         sendJson(res, 401, { error: { message: "Invalid API key" } });
         return;
       }
