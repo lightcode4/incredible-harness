@@ -7,6 +7,7 @@ import { MockProvider } from "../../src/agent/providers/mock.ts";
 import { createBuiltinTools } from "../../src/agent/tools/builtins.ts";
 import { createClaudeAppTools } from "../../src/agent/tools/web.ts";
 import { readPdfTool } from "../../src/agent/tools/pdf.ts";
+import { readArchiveTool, readDocumentTool, readMediaTool } from "../../src/agent/tools/documents.ts";
 import { ToolRegistry } from "../../src/agent/tools/registry.ts";
 import {
   CHAT_TOOL_FLOOR,
@@ -105,7 +106,9 @@ export function register(th: TestHarness): void {
 
   th.test("tool floor: the chat tier checks the tools the chat prompt actually promises", () => {
     // The dashboard's global chat is web + artifacts + documents + task list.
-    const chatTools = new ToolRegistry().registerAll(createClaudeAppTools()).register(readPdfTool);
+    const chatTools = new ToolRegistry()
+      .registerAll(createClaudeAppTools())
+      .registerAll([readPdfTool, readDocumentTool, readArchiveTool, readMediaTool]);
     const harness = new AgentHarness(
       options({ tools: chatTools, capabilityFloor: "chat", surface: "dashboard chat session" }),
     );

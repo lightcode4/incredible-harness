@@ -46,7 +46,14 @@ export const CHAT_TOOL_FLOOR = [
   "web_search",
   "fetch_url",
   "create_artifact",
+  // The chat prompt promises PDFs/DOCX/PPTX/XLSX and archives by naming them, so
+  // the readers are part of the surface, not optional extras: chat has no shell
+  // and no read_file, and a reader that quietly disappears leaves a user with a
+  // model that says it read their deck.
   "read_pdf",
+  "read_document",
+  "read_archive",
+  "read_media",
   "task_write",
   "tool_search",
 ] as const;

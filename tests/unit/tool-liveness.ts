@@ -8,6 +8,7 @@ import { PermissionEngine, PermissionPresets } from "../../src/agent/permissions
 import { MockProvider } from "../../src/agent/providers/mock.ts";
 import { createBuiltinTools } from "../../src/agent/tools/builtins.ts";
 import { readPdfTool } from "../../src/agent/tools/pdf.ts";
+import { readArchiveTool, readDocumentTool, readMediaTool } from "../../src/agent/tools/documents.ts";
 import { ToolRegistry } from "../../src/agent/tools/registry.ts";
 import { createClaudeAppTools } from "../../src/agent/tools/web.ts";
 import { createTaskTool, TaskTracker } from "../../src/agent/tasks.ts";
@@ -198,7 +199,7 @@ export function register(th: TestHarness): void {
       try {
         const chatTools = new ToolRegistry()
           .registerAll(createClaudeAppTools())
-          .register(readPdfTool)
+          .registerAll([readPdfTool, readDocumentTool, readArchiveTool, readMediaTool])
           .register(createTaskTool(new TaskTracker()));
 
         const events: AgentEvent[] = [];
