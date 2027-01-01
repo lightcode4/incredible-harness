@@ -115,6 +115,15 @@ import {
   repairModels,
 } from "./agent/model-health.ts";
 import {
+  KNOWN_PROVIDERS,
+  addExtraModelId,
+  extraIdsFor,
+  loadExtraModelIds,
+  normalizeProvider,
+  removeExtraModelId,
+  validateModelId,
+} from "./agent/extra-model-ids.ts";
+import {
   defaultChatSessionsDir,
   importChatGPTExportIntoStore,
 } from "./agent/import-chatgpt.ts";
@@ -460,6 +469,62 @@ async function runImportCommand(file: string, flags: CliFlags): Promise<unknown>
 }
 
 /**
+ * `harness models ids list [--json]`
+ * `harness models ids add <provider> <model-id>`
+ * `harness models ids rm <provider> <model-id>`
+ *
+ * The half of FR-D13 that is not the picker: a server may serve a model it does
+ * not advertise, and this is how such an id gets recorded per provider.
+ */
+async function runModelIds(rest: string[], flags: CliFlags): Promise<void> {
+  const sub = (rest[0] ?? "list").toLowerCase();
+  if (sub === "add") {
+    const provider = rest[1];
+    const id = rest[2];
+    if (!provider || !id) {
+      console.log("Usage: harness models ids add <provider> <model-id>");
+      console.log(`  providers: ${KNOWN_PROVIDERS.join(", ")}`);
+      return;
+    }
+    try {
+      const store = await addExtraModelId({ provider, id });
+      console.log(ansi.green("Added:"), `${normalizeProvider(provider)} / ${validateModelId(id)}`);
+      console.log(ansi.dim(`${extraIdsFor(store, provider).length} manual id(s) for ${normalizeProvider(provider)}`));
+    } catch (error) {
+      console.log(ansi.red(error instanceof Error ? error.message : String(error)));
+    }
+    return;
+  }
+  if (sub === "rm" || sub === "remove") {
+    const provider = rest[1];
+    const id = rest[2];
+    if (!provider || !id) {
+      console.log("Usage: harness models ids rm <provider> <model-id>");
+      return;
+    }
+    const { removed } = await removeExtraModelId({ provider, id });
+    console.log(removed ? `Removed ${provider} / ${id}` : `No such manual id: ${provider} / ${id}`);
+    return;
+  }
+  const store = await loadExtraModelIds();
+  if (flags.json) {
+    console.log(JSON.stringify(store, null, 2));
+    return;
+  }
+  const providers = Object.keys(store.providers).sort();
+  if (!providers.length) {
+    console.log("No manual model ids. Add one with: harness models ids add <provider> <model-id>");
+    return;
+  }
+  for (const provider of providers) {
+    console.log(ansi.bold(provider));
+    for (const entry of store.providers[provider] ?? []) {
+      console.log(`  ${entry.id}${entry.label ? ansi.dim(`  (${entry.label})`) : ""}`);
+    }
+  }
+}
+
+/**
  * `harness models health [--dir <models>] [--repair] [--json]`
  *
  * Check re-hashes every model file against the local manifest; `--repair`
@@ -548,6 +613,8 @@ Usage:
                                      Show or change privacy settings and data folders
   harness models health [--repair] [--models-dir <dir>] [--json]
                                      Verify model-file checksums; --repair re-fetches bad files
+  harness models ids [list|add <provider> <id>|rm <provider> <id>]
+                                     Manage model ids a server serves but does not list
   harness test [filter]              Run the software test suite
   harness version                    Print the version and exit
   harness update [--check] [-y]      Check GitHub releases, then install the update
@@ -2050,6 +2117,10 @@ async function main(): Promise<void> {
     case "models":
       if (positional[0] === "health") {
         await runModelHealth(flags);
+        break;
+      }
+      if (positional[0] === "ids") {
+        await runModelIds(positional.slice(1), flags);
         break;
       }
       await runModelsDiscovery(flags);

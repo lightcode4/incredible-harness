@@ -15,6 +15,10 @@ import {
 } from "./routes/filesystem-grants.ts";
 import { handlePrivacyRoutes } from "./routes/privacy.ts";
 import {
+  loadExtraModelIds,
+  mergeServersWithExtraIds,
+} from "../agent/extra-model-ids.ts";
+import {
   checkModels as checkModelHealth,
   defaultModelsDir,
   httpDownloadToFile,
@@ -7294,10 +7298,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "GET" && url.pathname === "/api/models") {
         const saved = await loadLocalModelPaths();
         const extraDirs = [...(options.modelsDirs ?? []), ...saved.folders];
-        const [servers, discovered] = await Promise.all([
+        const [probedServers, discovered, extraStore] = await Promise.all([
           probeLocalServers(800),
           discoverLocalModelFiles(extraDirs),
+          loadExtraModelIds(),
         ]);
+        // Ids the server serves but does not advertise still have to be pickable.
+        const servers = mergeServersWithExtraIds(probedServers, extraStore);
 
         const byPath = new Map<string, { id: string; source: string; path: string; sizeBytes?: number; pinned?: boolean }>();
         for (const f of discovered) {
@@ -7342,6 +7349,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
         sendJson(res, 200, {
           servers,
+          extraModelIds: extraStore.providers,
           files: Array.from(byPath.values()),
           customFolders: saved.folders,
           pinnedFiles: saved.files,

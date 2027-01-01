@@ -92,14 +92,14 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 26 implemented, 60 partial, 24 missing,
+Current baseline (2027-01-01): 27 implemented, 60 partial, 23 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
 |---|---|---|---|---|
 | C agent/safety (27) | 14 | 11 | 0 | 2 |
 | B chat (18) | 5 | 11 | 2 | 0 |
-| D models (18) | 3 | 10 | 5 | 0 |
+| D models (18) | 4 | 10 | 4 | 0 |
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
 | G remote/cloud (9) | 1 | 3 | 3 | 2 |
@@ -171,6 +171,18 @@ What moved this round, and why each movement is backed by something runnable:
   recorded in the map: the hashes are trust-on-first-use — a file that was
   already corrupt the first time it was seen gets blessed, and there is no vendor
   signature to appeal to.
+- **FR-D13 extra model ids** (`missing` → `implemented`) — new
+  `src/agent/extra-model-ids.ts`: a per-provider list in
+  `~/.lightcode4/extra-model-ids.json`, merged into `/api/models` **beside**
+  what each engine advertised (manual entries marked `manual`, never duplicated)
+  and returned separately so the picker can label them. `harness models ids
+  list|add <provider> <id>|rm` manages them. Ids are validated as single tokens,
+  so whitespace/quotes/control characters are refused rather than ending up in a
+  request body. The half of the spec that usually gets skipped — "a chat to it
+  returns tokens" — is asserted for real: a local HTTP server that deliberately
+  advertises only `listed-model` answers a streaming chat to `my-org/my-model`,
+  and the test checks both that tokens arrive and that the request body carried
+  the id the user typed. Five tests.
 - **FR-H03 updates** (`missing` → `partial`) — the machinery existed all along
   (`src/agent/updater.ts`, digest-verified downloads, explicit install, rename
   swap with rollback) but the map had never been updated. It stays `partial`, not

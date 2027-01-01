@@ -468,8 +468,14 @@
       "note": "OpenAI-compatible providers are configurable; the unknown-field retry and context badge are not implemented."
     },
     "FR-D13": {
-      "status": "missing",
-      "note": "No manual extra model ids per provider."
+      "status": "implemented",
+      "evidence": [
+        "test:extra model ids: a manual id appears beside the server's own list and can be removed",
+        "test:extra model ids: a chat to a manually added id returns tokens",
+        "test:extra model ids: adding twice is idempotent and junk ids are refused",
+        "path:src/agent/extra-model-ids.ts"
+      ],
+      "note": "per-provider store at ~/.lightcode4/extra-model-ids.json; /api/models merges manual ids beside what each engine advertised (marked manual, never duplicated) and returns them separately; `harness models ids list|add|rm` manages them; ids are validated as single tokens so whitespace/quotes cannot reach a request body. Loading-path note: a chat to a manual id streams real tokens from an engine that never advertised it (asserted against a real HTTP server)"
     },
     "FR-D14": {
       "status": "partial",
