@@ -63,6 +63,7 @@ class Config:
         "wafw00f",
         "nuclei",
     ])
+    format: str = "text"
 
     @property
     def intensity_level(self) -> int:

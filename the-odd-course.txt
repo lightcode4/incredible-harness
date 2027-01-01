@@ -1,0 +1,152 @@
+[PERFECT CARTOGRAPHER]
+THE ODD COURSE
+On ashlar, parity, and the seam that runs wall to wall
+
+I. THE LINE IN THE MORTAR
+
+A hearthstone paver cuts basalt into blocks twice as long as wide: one unit by two. Laid edge to edge in a dry bed of sand and lime, the floor takes weight through its joints. Frost takes it the same way. Freeze the water under an unbroken seam and the line lifts like a wedge, dividing the floor into two slabs that rock against each other until the lip chips.
+
+A fault line is any straight interior line running from one outer wall to the opposite wall without passing through the middle of a single brick.
+
+Every mason knows the eye is pulled toward order. Four-way cross-joints align cleanly to a chalk line; a square court looks finished before a heel touches it. The frost keeps a simpler ledger. It does not care whether a seam looks straight on a drawing. It cares only whether a stone lies across the seam to hold the two halves shut.
+
+Before a brick is dropped into sand, the question holds a sharp edge: how small can a rectangular floor be without a single running seam, and what breaks when a mason squares it by adding one more row?
+
+II. WHAT ONE CUT DEMANDS
+
+Consider a rectangular floor of R rows by C columns of unit squares, laid wholly with one-by-two bricks. Total squares equal RC. Total bricks equal RC/2, so RC must be even. Set aside the lone brick of one by two, and assume both R and C are at least two.
+
+The grid contains R − 1 interior horizontal lines and C − 1 interior vertical lines. For the floor to stay whole without a fault, every one of those lines must be crossed by at least one brick.
+
+Each brick covers two adjacent squares. Therefore a brick lies across at most one interior line: a flat brick crosses one vertical line and no horizontal line; a standing brick crosses one horizontal line and no vertical line. No single stone does double duty.
+
+Draw a chalk mark along any interior line, dividing the floor into two smaller rectangles. Look at the side to the left of a vertical line, or above a horizontal line. Every brick resting wholly on that side covers two squares there—an even number. Every brick straddling the chalk mark contributes one square to that side.
+
+Parity decides the count. If the area on one side of the line is even, the number of bricks crossing that line must be even. It cannot be zero, or the fault opens from wall to wall. Therefore an even-sided cut demands at least two crossing bricks. If the area on one side is odd, the count must be odd; at least one brick must lie across it.
+
+Add those minimums across all interior lines—vertical and horizontal together. Because no brick crosses two lines, the floor must hold at least that many bricks in total. Where the total bricks equal the exact sum of the minimums, slack is zero: no cut may carry a spare stone, and no line may fall short by one.
+
+III. THIRTY
+
+Five rows by six columns holds thirty squares: fifteen bricks.
+
+Four horizontal lines run east to west. Each slices off a multiple of six squares—six, twelve, eighteen, twenty-four. Every multiple of six is even. Each horizontal line therefore demands at least two standing bricks: four lines times two equals eight.
+
+Five vertical lines run north to south. Each slices off a multiple of five squares—five, ten, fifteen, twenty, twenty-five. They alternate odd, even, odd, even, odd. Their minimums run one, two, one, two, one. Their sum is seven.
+
+Eight standing bricks plus seven flat bricks equals fifteen. Every stone in the floor has its assignment before the trowel is lifted. Zero slack remains.
+
+Out of 1,183 tilings of a fixed five-by-six grid with one-by-two bricks, only six escape a fault line. Those six collapse under reflection and half-turn into two patterns alone.
+
+The first admits no symmetry. Reflection across either axis and a half-turn yield four distinct orientations. It carries seven flat bricks, eight standing bricks, one four-way cross-joint, and three paired two-by-two blocks. No interior seam runs longer than four units.
+
+┌───────┬───────┬───┬───┐
+│       │       │   │   │
+├───┬───┴───┬───┤   │   │
+│   │       │   │   │   │
+│   ├───┬───┤   ├───┴───┤
+│   │   │   │   │       │
+├───┤   │   ├───┴───┬───┤
+│   │   │   │       │   │
+│   ├───┴───┼───────┤   │
+│   │       │       │   │
+└───┴───────┴───────┴───┘
+
+The second endures a half-turn unchanged, leaving two distinct orientations under reflection. Like the first, it uses seven flat bricks and eight standing bricks, and no interior seam exceeds four units. Its joints tighten around its center: two four-way cross-joints and four paired two-by-two blocks balance opposite corners.
+
+┌───────┬───┬───────┬───┐
+│       │   │       │   │
+├───┬───┤   ├───────┤   │
+│   │   │   │       │   │
+│   │   ├───┴───┬───┼───┤
+│   │   │       │   │   │
+├───┼───┴───┬───┤   │   │
+│   │       │   │   │   │
+│   ├───────┤   ├───┴───┤
+│   │       │   │       │
+└───┴───────┴───┴───────┘
+
+Check every line on either drawing with a finger. Across the four east-to-west lines, standing bricks straddle each cut: two, two, two, two. Across the five north-to-south lines, flat bricks straddle one, two, one, two, one. Not a single stone is idle. Rotate any paired two-by-two block ninety degrees and the line it crossed drops from two to zero, splitting the floor.
+
+IV. THE DEBT OF THE SQUARE
+
+The mason finishes the five-by-six hearth, stands back, and sees a court one row shy of a square. Thirty-six squares looks truer than thirty. Six by six gives three more bricks, six more tiles, and 6,728 tilings of a fixed grid instead of 1,183—more than five times the room to weave a bond.
+
+Add that sixth row. The count turns cold against the stone.
+
+On a six-by-six floor, every horizontal line separates a multiple of six squares: even. Five horizontal lines demand at least two standing bricks each—ten bricks. Every vertical line also separates a multiple of six squares: even. Five vertical lines demand at least two flat bricks each—ten bricks.
+
+Ten plus ten is twenty. The floor holds only eighteen bricks.
+
+Twenty exceeds eighteen. Not one of the 6,728 tilings of a six-by-six grid can close all ten lines. Every square six-by-six brick court, without exception, carries at least one straight seam running wall to wall.
+
+The arithmetic names the exact price of squaring the hearth. Adding three bricks granted three new crossings, raising supply from fifteen to eighteen. Changing the height from odd to even raised the demand on the three odd vertical lines from one to two (plus three) and introduced a fifth horizontal line needing two more (plus two). Debt rose by five while stone rose by three.
+
+Watch what happens when the builder squares the sound five-by-six pattern by laying three flat bricks along the north wall:
+
+┌───────┬───────┬───────┐
+│       │       │       │
+├───────┼───────┼───┬───┤
+│       │       │   │   │
+├───┬───┴───┬───┤   │   │
+│   │       │   │   │   │
+│   ├───┬───┤   ├───┴───┤
+│   │   │   │   │       │
+├───┤   │   ├───┴───┬───┤
+│   │   │   │       │   │
+│   ├───┴───┼───────┤   │
+│   │       │       │   │
+└───┴───────┴───────┴───┘
+
+Those three north bricks bridge vertical seams one, three, and five. The old vertical crossings—one, two, one, two, one—become two, two, two, two, two. Every north-to-south line is now locked twice. Every east-to-west line below the addition remains locked twice. And straight across the floor between the first row and the second, six units long from wall to wall, lies one unbroken crack. The course added to square the court cuts the new edge cleanly off the old body.
+
+Leave any single horizontal seam open on a six-by-six floor—one row from the north wall, two rows from it, or three down the center—and the remaining nine lines demand eighteen bricks, matching the supply with zero slack. All three single-fault floors exist. Frost can be confined to one chosen line. It cannot be locked out of the square.
+
+V. THE TWO BOUNDARIES
+
+The parity law settles every rectangular court of R rows by C columns (each at least two, with RC even). Two inequalities mark what cannot hold.
+
+When both R and C are even, every interior line divides an even area. Horizontal cuts demand at least 2(R − 1) standing bricks; vertical cuts demand at least 2(C − 1) flat bricks. For RC/2 bricks to pay that sum:
+
+    RC/2 ≥ 2R + 2C − 4
+    RC − 4R − 4C + 8 ≥ 0
+    (R − 4)(C − 4) ≥ 8
+
+When R is odd and C is even, the R − 1 horizontal lines still separate multiples of even C, demanding 2(R − 1) bricks. The C − 1 vertical lines alternate odd and even: C/2 odd cuts needing at least one brick, and C/2 − 1 even cuts needing at least two, totaling (3/2)C − 2. Requiring RC/2 to meet the sum yields:
+
+    RC/2 ≥ 2R + (3/2)C − 4
+    RC − 4R − 3C + 8 ≥ 0
+    (R − 3)(C − 4) ≥ 4
+
+Together these two bounds seal every narrow corridor. No two-row floor of two or more columns holds. No three-row floor of any length holds: at R equals three, the left side reads zero, short of four. No four-row floor of any length holds, even or odd: set four in the slot of C in the second bound or R in the first, and the left side collapses to zero.
+
+At five rows, 2(C − 4) must reach four, forcing C to at least six. Thus five by six stands below every other fault-free rectangle of more than one brick. Every even area below thirty fails outright. Thirty-two, thirty-four, thirty-six (including six by six), and thirty-eight all fail.
+
+Beyond the dead band, the ground opens again. Five by eight holds twenty bricks against a demand of eighteen—two spare. Six by seven holds twenty-one bricks against nineteen—two spare. And six by eight, where (6 − 4)(8 − 4) lands exactly on eight, closes all twelve seams with twenty-four bricks and zero slack:
+
+┌───────┬───────┬───────┬───┬───┐
+│       │       │       │   │   │
+├───────┼───────┼───┬───┤   │   │
+│       │       │   │   │   │   │
+├───┬───┴───┬───┤   │   ├───┴───┤
+│   │       │   │   │   │       │
+│   ├───┬───┤   ├───┴───┼───────┤
+│   │   │   │   │       │       │
+├───┤   │   ├───┴───┬───┴───┬───┤
+│   │   │   │       │       │   │
+│   ├───┴───┼───────┼───────┤   │
+│   │       │       │       │   │
+└───┴───────┴───────┴───────┴───┘
+
+Here twelve lines share twenty-four stones, two crossing every cut, north to south and east to west, with no room wasted and no seam left bare. Those two hyperbolas set the floor that nothing below them can breach; beyond them, verified examples stand at five by six, five by eight, six by seven, and six by eight.
+
+VI. WHAT THE ODD ROW HOLDS
+
+Walk out across a fresh court after the first hard freeze and look at the mortar lines. The eye trusts squareness. It assumes more stones buy more binding, that an even number divides cleanly, that adding a course widens safety.
+
+The arithmetic answers coldly. An even perimeter makes every interior cut split an even field, and every even field demands two stones in witness before it will close. Thirty-six has too much symmetry to spare a seam; thirty has the exact asymmetry required to hold. On the five-by-six hearth, three seams carry only one brick apiece—the exact places where a mason expecting evenness would lay another stone. Remove one row from the six-by-six square and the crack vanishes. Put the row back and the crack returns on a single line running six units through snow.
+
+The chalk string snaps across the frost. In the center of the yard lies the six-by-six floor, finished square, swept clean, every corner true, and already split from side to side. Beside it rests the smaller hearth, five stones by six, odd along one edge, held shut by three lone bricks lying flat across the odd seams.
+
+When night settles, snow finds the straight line first. It fills the unbroken seam of the square with a bright thin blade and breaks into nothing against the staggered edges of thirty.
+SEAL: PERFECT-CARTO-db28e878
