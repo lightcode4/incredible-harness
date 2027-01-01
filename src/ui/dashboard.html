@@ -11552,6 +11552,33 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <button type="button" class="btn" id="cyberExportBtn" onclick="cyberExportReport()" style="display:none" title="Download the last run as JSON">Export Report</button>
               </div>
             </div>
+            <!-- Break-glass: the single authority every gate reads (scope, approval, toolchain,
+                 arbitrary code, egress, unattended). Issue one, see exactly what it opened. -->
+            <div class="card" style="padding:12px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px">
+              <div>
+                <div class="sec-intro-t">Break-glass window</div>
+                <div class="sec-intro-d">One signed, expiring profile. Scope bypass, approval bypass, toolchain, arbitrary code, egress and unattended all read it — nothing else can open them.</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <input class="inp mono" id="bgReason" placeholder="reason (required) — e.g. authorized pentest, engagement #12" style="flex:1;min-width:260px;padding:7px 10px;font-size:12px" />
+                <input class="inp mono" id="bgFor" placeholder="30m" value="30m" style="width:80px;padding:7px 10px;font-size:12px" title="Duration: 90s, 30m, 2h (clamped to 24h)" />
+                <button type="button" class="btn primary" id="bgIssueBtn" onclick="issueBreakGlassWindow()">Open window</button>
+                <button type="button" class="btn" id="bgRevokeBtn" onclick="revokeBreakGlassWindow()">Close</button>
+              </div>
+              <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:var(--text-2)">
+                <label style="display:flex;align-items:center;gap:6px" title="Scanner actions run without a per-action yes. Separate from scope on purpose.">
+                  <input type="checkbox" id="bgApprovalBypass" /> Bypass approval
+                </label>
+                <label style="display:flex;align-items:center;gap:6px" title="Sweep exploit tooling without naming the modules.">
+                  <input type="checkbox" id="bgToolchain" /> Include toolchain
+                </label>
+                <label style="display:flex;align-items:center;gap:6px" title="Let unattended turns (cron/webhook/automation) and subagents use this window.">
+                  <input type="checkbox" id="bgUnattended" /> Allow unattended
+                </label>
+                <span id="bgStatus" style="color:var(--text-3)"></span>
+              </div>
+              <div id="bgReceipt" style="display:flex;flex-direction:column;gap:3px;font-size:11.5px"></div>
+            </div>
             <!-- Python lightcode4 engine: scoped by .harness/security-scope.json, which is the
                  same list the Scope card edits. Unrestricted needs offensive mode ON, and the
                  approval gate stays separate from it. -->
@@ -33372,7 +33399,7 @@ document.querySelectorAll("#secTabs button").forEach(btn => {
     /* btn.onclick replaces any inline handler, so the collapse check has to live
        in the switcher itself, after the pane is made visible. */
     if (t === "surface") { loadSecScope(); window.syncSurfaceSections && window.syncSurfaceSections(); }
-    if (t === "attack-vectors") { showCyberLabPane(); loadSecAttackScope(); refreshOffensiveMode(); }
+    if (t === "attack-vectors") { showCyberLabPane(); loadSecAttackScope(); refreshOffensiveMode(); refreshBreakGlass(); }
     if (t === "container-runtime") loadSecContainerCatalog();
     if (t === "bugbounty") { loadBugHunterState(); window.bbRenderFindings && bbRenderFindings(); window.bbLoadToolchain && bbLoadToolchain(); }
   };
@@ -34294,6 +34321,73 @@ window.showCyberLabPane = () => {
   if (eb) eb.style.display = "none";
 };
 
+window.refreshBreakGlass = async () => {
+  const status = document.getElementById("bgStatus");
+  const out = document.getElementById("bgReceipt");
+  const revoke = document.getElementById("bgRevokeBtn");
+  try {
+    const r = await fetch("/api/security/break-glass");
+    const j = await r.json();
+    if (revoke) revoke.disabled = !j.active;
+    if (status) {
+      status.textContent = j.active
+        ? "OPEN until " + new Date(j.profile.expiresAt).toLocaleTimeString()
+        : j.expired ? "expired " + new Date(j.profile?.expiresAt).toLocaleTimeString() : "closed";
+      status.style.color = j.active ? "var(--danger,#e5534b)" : "var(--text-3)";
+    }
+    if (!out) return;
+    if (!j.receipt) {
+      out.innerHTML = '<div style="color:var(--text-3)">No window: scope, approval, toolchain, arbitrary code and egress are all closed.</div>';
+      return;
+    }
+    const mark = { open: "✓", closed: "✕", derived: "·" };
+    const color = { open: "var(--ok,#2ea043)", closed: "var(--danger,#e5534b)", derived: "var(--text-3)" };
+    out.innerHTML = j.receipt.lines.map((l) =>
+      '<div style="display:flex;gap:8px"><span style="width:12px;color:' + color[l.state] + '">' + mark[l.state] + '</span>' +
+      '<span style="width:104px;color:var(--text-2)">' + l.layer + '</span>' +
+      '<span style="color:' + color[l.state] + '">' + l.detail + '</span></div>'
+    ).join("") + (j.receipt.fullyOpen
+      ? '<div style="margin-top:4px;color:var(--danger,#e5534b)">Every layer is open.</div>'
+      : '<div style="margin-top:4px;color:var(--text-3)">Not fully open — the ✕ layers stay enforced.</div>');
+  } catch (e) {
+    if (status) status.textContent = "unavailable";
+  }
+};
+window.issueBreakGlassWindow = async () => {
+  const reason = (document.getElementById("bgReason")?.value || "").trim();
+  if (!reason) { alert("A reason is required. It is recorded in the audit trail."); return; }
+  const body = {
+    action: "issue",
+    reason,
+    for: (document.getElementById("bgFor")?.value || "30m").trim(),
+    approvalBypass: document.getElementById("bgApprovalBypass")?.checked === true,
+    includeToolchain: document.getElementById("bgToolchain")?.checked === true,
+    allowUnattended: document.getElementById("bgUnattended")?.checked === true,
+  };
+  const btn = document.getElementById("bgIssueBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch("/api/security/break-glass", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) alert("Failed to open window: " + (j.error || r.status));
+    const inp = document.getElementById("bgReason"); if (inp) inp.value = "";
+  } catch (e) { alert("Failed to open window: " + e); }
+  finally { if (btn) btn.disabled = false; }
+  await window.refreshBreakGlass();
+  await refreshOffensiveMode();
+};
+window.revokeBreakGlassWindow = async () => {
+  try {
+    await fetch("/api/security/break-glass", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "revoke" }),
+    });
+  } catch (e) { alert("Failed to close window: " + e); }
+  await window.refreshBreakGlass();
+  await refreshOffensiveMode();
+};
 window.refreshOffensiveMode = async () => {
   const btn = document.getElementById("offensiveModeBtn");
   if (!btn) return;
@@ -34353,11 +34447,18 @@ window.runPythonSecurityScan = async () => {
 
     if (r.status === 403 && j.refused) {
       if (status) status.textContent = "refused";
+      const title = j.refused === "window-not-transferable"
+        ? "Refused: the window does not cover this turn"
+        : "Refused: no break-glass window";
+      const action = j.refused === "window-not-transferable"
+        ? ""
+        : '<button type="button" class="btn" style="margin-top:6px;font-size:11px" onclick="refreshBreakGlass()">Check the Break-glass card…</button>';
       note('<div class="cyber-error cyber-fade-in"><span class="cyber-err-icon">&#x26A0;</span><div>' +
-        '<strong>Refused: offensive mode is off</strong>' +
+        '<strong>' + esc(title) + '</strong>' +
         '<div style="font-size:11.5px;color:var(--text-2);margin-top:2px">' + esc(j.error || "") + '</div>' +
-        '<button type="button" class="btn" style="margin-top:6px;font-size:11px" onclick="toggleOffensiveMode()">Enable offensive mode…</button>' +
+        action +
         '</div></div>');
+      await window.refreshBreakGlass();
       return;
     }
     if (!j.ok) {
@@ -34368,7 +34469,7 @@ window.runPythonSecurityScan = async () => {
     }
 
     const mode = j.unrestricted ? "unrestricted (scope bypassed)" : "scoped";
-    const approval = j.approvalRequired ? "approval required" : "approval not required";
+    const approval = j.approvalBypass ? "approval bypassed by window" : j.approvalRequired ? "approval required" : "approval not required";
     const approved = (j.approvedActions || []).length ? "; approved " + j.approvedActions.join(", ") : "";
     const scope = j.scope && j.scope.hosts ? "scope: " + (j.scope.hosts.join(", ") || "none") : "";
     if (status) status.textContent = ((Date.now() - t0) / 1000).toFixed(2) + "s";

@@ -208,12 +208,13 @@ export async function handleSecurityScan(
 
     // 403, not 500: unrestricted without offensive mode is a refusal, and the
     // reason says how to enable it. The dashboard renders `error` either way.
-    if (outcome.refused === "offensive-mode-off") {
+    if (outcome.refused) {
       sendJson(res, 403, {
         ok: false,
         scanId,
         refused: outcome.refused,
         error: outcome.error,
+        breakGlass: outcome.breakGlass,
         scope: outcome.scope,
         durationMs: outcome.durationMs,
       });
@@ -238,6 +239,8 @@ export async function handleSecurityScan(
       errors: outcome.errors,
       unrestricted: outcome.unrestricted,
       scopeBypassed: outcome.scopeBypassed,
+      breakGlass: outcome.breakGlass,
+      approvalBypass: outcome.approvalBypass === true,
       approvalRequired: outcome.approvalRequired,
       approvedActions: outcome.approvedActions,
       scope: outcome.scope,

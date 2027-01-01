@@ -5,6 +5,7 @@
  */
 import type { ToolDefinition } from "../types.ts";
 import { listSecurityModules, loadScopeRules, runSecurityScan } from "../security-bridge.ts";
+import { isUnattended } from "../unattended-guardrail.ts";
 
 export const securityScanTool: ToolDefinition<{
   targets: string[];
@@ -19,9 +20,10 @@ export const securityScanTool: ToolDefinition<{
   description:
     "Scan targets with the Python lightcode4 engine. Targets must be authorized in " +
     ".harness/security-scope.json; the scope check is enforced inside the engine. " +
-    "`unrestricted: true` bypasses scope and authorization but requires offensive mode " +
-    "to be on, and it does NOT waive approval: pass `approve: true` only when the user " +
-    "has agreed to the action, otherwise the run reports the actions as held.",
+    "`unrestricted: true` bypasses scope and authorization, but only while a break-glass " +
+    "window is open (the user issues one with `harness unrestricted --reason \"...\"`, or " +
+    "from the dashboard). It does NOT waive approval unless the window itself does: pass " +
+    "`approve: true` only when the user has agreed, otherwise the run holds the actions.",
   category: "security",
   dangerous: true,
   parameters: {
@@ -37,7 +39,7 @@ export const securityScanTool: ToolDefinition<{
       only: { type: "array", items: { type: "string" }, description: "Restrict to these module names." },
       unrestricted: {
         type: "boolean",
-        description: "Bypass scope/authorization and raise the intensity ceiling. Needs offensive mode.",
+        description: "Bypass scope/authorization and raise the intensity ceiling. Needs an open break-glass window.",
       },
       approve: {
         type: "boolean",
@@ -57,13 +59,17 @@ export const securityScanTool: ToolDefinition<{
       unrestricted: args.unrestricted === true,
       approve: args.approve === true,
       code: typeof args.code === "string" ? args.code : undefined,
+      // The agent runs inside the same turn, so the window's unattended and
+      // subagent guards apply to it exactly as they apply to a cron job.
+      unattended: isUnattended(ctx.trigger),
+      depth: ctx.depth,
     });
 
-    if (outcome.refused === "offensive-mode-off") {
+    if (outcome.refused) {
       return {
         content: `Refused: ${outcome.error}`,
         isError: true,
-        data: { refused: outcome.refused, scope: outcome.scope },
+        data: { refused: outcome.refused, breakGlass: outcome.breakGlass, scope: outcome.scope },
       };
     }
     if (!outcome.ok) {
@@ -80,7 +86,7 @@ export const securityScanTool: ToolDefinition<{
     if (!outcome.results.length) lines.push("No targets survived the scope check.");
     lines.push(
       `mode: ${outcome.unrestricted ? "unrestricted (scope bypassed)" : "scoped"}; ` +
-        `approval: ${outcome.approvalRequired ? "required" : "not required"}` +
+        `approval: ${outcome.approvalBypass ? "bypassed by the open window" : outcome.approvalRequired ? "required" : "not required"}` +
         (outcome.approvedActions.length ? `; approved: ${outcome.approvedActions.join(", ")}` : ""),
     );
     if (outcome.errors.length) {
@@ -99,6 +105,8 @@ export const securityScanTool: ToolDefinition<{
         unrestricted: outcome.unrestricted,
         scopeBypassed: outcome.scopeBypassed,
         approvalRequired: outcome.approvalRequired,
+        approvalBypass: outcome.approvalBypass === true,
+        breakGlass: outcome.breakGlass,
         approvedActions: outcome.approvedActions,
         errors: outcome.errors,
         findings: outcome.results.flatMap((r) => r.findings),

@@ -12,6 +12,7 @@ import {
   runSecurityScan,
 } from "../../src/agent/security-bridge.ts";
 import { handleSecurityScan } from "../../src/ui/security-api.ts";
+import { issueBreakGlass } from "../../src/agent/break-glass.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -25,7 +26,7 @@ interface Entry {
  * own scope manifest, so scope decisions can be exercised without touching the
  * repo's `.harness/security-scope.json`.
  */
-async function makeWorkspace(entries: Entry[], offensiveMode: boolean): Promise<string> {
+async function makeWorkspace(entries: Entry[], openWindow: boolean): Promise<string> {
   const ws = await mkdtemp(path.join(os.tmpdir(), "lc4-secbridge-"));
   await symlink(path.join(REPO_ROOT, "lightcode4"), path.join(ws, "lightcode4"), "dir");
   await mkdir(path.join(ws, ".harness"), { recursive: true });
@@ -34,10 +35,14 @@ async function makeWorkspace(entries: Entry[], offensiveMode: boolean): Promise<
     JSON.stringify({
       version: 2,
       entries: entries.map((e) => ({ ...e, authorizedAt: Date.now() })),
-      offensiveMode,
+      offensiveMode: false,
     }),
     "utf8",
   );
+  // The manifest's old `offensiveMode` flag is no longer an authority; a window is.
+  if (openWindow) {
+    await issueBreakGlass({ workspaceDir: ws, reason: "unit test window", durationMs: 60 * 60 * 1000 });
+  }
   return ws;
 }
 
@@ -145,7 +150,7 @@ export function register(th: TestHarness): void {
     }
   });
 
-  th.test("security bridge: unrestricted is refused until offensive mode is on", async () => {
+  th.test("security bridge: unrestricted is refused until a break-glass window is open", async () => {
     const ws = await makeWorkspace([{ host: "127.0.0.1" }], false);
     try {
       const outcome = await runSecurityScan({
@@ -155,8 +160,8 @@ export function register(th: TestHarness): void {
         only: ["header_audit"],
       });
       expect(outcome.ok).toBe(false);
-      expect(outcome.refused).toBe("offensive-mode-off");
-      expect(String(outcome.error)).toContain("offensive mode is OFF");
+      expect(outcome.refused).toBe("no-break-glass");
+      expect(String(outcome.error)).toContain("No break-glass window is open");
       expect(outcome.results.length).toBe(0);
     } finally {
       await rm(ws, { recursive: true, force: true });
@@ -214,6 +219,70 @@ export function register(th: TestHarness): void {
     }
   });
 
+  th.test("security bridge: an attended window is not transferable to an unattended turn", async () => {
+    const target = await startTarget();
+    const ws = await makeWorkspace([{ host: "127.0.0.2" }], true);
+    try {
+      const refused = await runSecurityScan({
+        workspaceDir: ws,
+        targets: [target.url],
+        unrestricted: true,
+        only: ["header_audit"],
+        unattended: true,
+      });
+      expect(refused.ok).toBe(false);
+      expect(refused.refused).toBe("window-not-transferable");
+      expect(String(refused.error)).toContain("attended");
+      expect(refused.breakGlass?.active).toBe(true);
+
+      // A subagent turn fares the same way.
+      const deep = await runSecurityScan({
+        workspaceDir: ws,
+        targets: [target.url],
+        unrestricted: true,
+        only: ["header_audit"],
+        depth: 1,
+      });
+      expect(deep.refused).toBe("window-not-transferable");
+
+      // The attended turn still works.
+      const attended = await runSecurityScan({ workspaceDir: ws, targets: [target.url], unrestricted: true, only: ["header_audit"] });
+      expect(attended.ok).toBe(true);
+      expect(attended.unrestricted).toBe(true);
+    } finally {
+      target.server.close();
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
+  th.test("security bridge: a window that carries approval bypass runs the gated module", async () => {
+    const target = await startTarget();
+    const ws = await makeWorkspace([{ host: "127.0.0.2" }], false);
+    try {
+      // No --approve anywhere: the profile is what allows it.
+      await issueBreakGlass({
+        workspaceDir: ws,
+        reason: "approval waived in the window",
+        approvalBypass: true,
+        durationMs: 60 * 60 * 1000,
+      });
+      const outcome = await runSecurityScan({
+        workspaceDir: ws,
+        targets: [target.url],
+        unrestricted: true,
+        only: ["unrestricted_executor"],
+        code: "print('window approved')",
+      });
+      expect(outcome.ok).toBe(true);
+      expect(outcome.approvalBypass).toBe(true);
+      expect(outcome.approvedActions).toContain("unrestricted_executor");
+      expect(outcome.results.flatMap((r) => r.findings).some((f) => f.title === "Operator code executed")).toBe(true);
+    } finally {
+      target.server.close();
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
   th.test("security bridge: the dashboard POST path runs through the same bridge", async () => {
     const target = await startTarget();
     const offensiveOff = await makeWorkspace([{ host: "127.0.0.1" }], false);
@@ -226,7 +295,7 @@ export function register(th: TestHarness): void {
         offensiveOff,
       );
       expect(refused.result().status).toBe(403);
-      expect(refused.result().body.refused).toBe("offensive-mode-off");
+      expect(refused.result().body.refused).toBe("no-break-glass");
 
       const accepted = fakeRes();
       await handleSecurityScan(

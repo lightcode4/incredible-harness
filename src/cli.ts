@@ -221,9 +221,13 @@ async function createCliPermissionEngine(
   } = {},
 ): Promise<PermissionEngine> {
   const profilePath = flags.autonomyProfile ?? options.profilePath;
-  const autonomyProfile = profilePath
+  const configuredProfile = profilePath
     ? await loadAutonomyProfile(path.resolve(profilePath))
     : undefined;
+  // An open break-glass window outranks the configured profile, so one issuance
+  // reaches shell approval, path roots and egress — not only the scanner.
+  const { activeProfileOr } = await import("./agent/break-glass.ts");
+  const autonomyProfile = await activeProfileOr(path.resolve(flags.workspace), configuredProfile);
 
   if (flags.autoApprove && !autonomyProfile) {
     return PermissionPresets.allowAll();
@@ -464,6 +468,7 @@ Usage:
   harness security scan <targets...>  Scan through the Python engine, scoped to the workspace manifest
   harness security modules           List the Python scanner's modules
   harness security scope             Show the scope rules the scanner will enforce
+  harness unrestricted [status|off]  Issue/close the one break-glass window every layer reads
 
 Providers:
   Cloud:  openai | anthropic | gemini
@@ -1675,12 +1680,24 @@ async function cyberPythonCmd(positional: string[], flags: CliFlags): Promise<vo
 async function securityCmd(positional: string[], flags: CliFlags): Promise<void> {
   const sub = positional[0] ?? "help";
   const rest = positional.slice(1);
-  const targets = rest.filter((a) => !a.startsWith("--"));
-  const opt = (key: string): string | undefined => {
-    for (const a of rest) if (a.startsWith(`--${key}=`)) return a.slice(key.length + 3);
-    return undefined;
-  };
-  const has = (key: string): boolean => rest.some((a) => a === `--${key}` || a.startsWith(`--${key}=`));
+  // Flags take either `--k=v` or `--k v`; only bare words are targets, so a
+  // space-separated `--code 'src'` can never be mistaken for a host.
+  const spaceFlags = new Set(["code", "only", "intensity", "format", "reason", "for", "approver", "engagement"]);
+  const vals: Record<string, string> = {};
+  const bools = new Set<string>();
+  const targets: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (!a.startsWith("--")) { targets.push(a); continue; }
+    const eq = a.indexOf("=");
+    if (eq > 2) { vals[a.slice(2, eq)] = a.slice(eq + 1); continue; }
+    const key = a.slice(2);
+    const next = rest[i + 1];
+    if (spaceFlags.has(key) && next !== undefined && !next.startsWith("--")) { vals[key] = next; i++; }
+    else bools.add(key);
+  }
+  const opt = (key: string): string | undefined => vals[key];
+  const has = (key: string): boolean => key in vals || bools.has(key);
   const workspaceDir = path.resolve(flags.workspace);
   const { runSecurityScan, listSecurityModules, loadScopeRules } = await import("./agent/security-bridge.ts");
 
@@ -1708,7 +1725,10 @@ async function securityCmd(positional: string[], flags: CliFlags): Promise<void>
         console.log(JSON.stringify(scope, null, 2));
       } else {
         console.log(`Scope source: ${scope.source}`);
-        console.log(`  offensive mode: ${scope.offensiveMode ? "ON" : "off (unrestricted scans are refused)"}`);
+        console.log(`  break-glass:    ${scope.offensiveMode ? "OPEN (unrestricted scans allowed)" : "closed (unrestricted scans are refused)"}`);
+        if (scope.legacyOffensiveFlag && !scope.offensiveMode) {
+          console.log(`  note:           the manifest still has offensiveMode:true, which no longer grants anything — issue a window instead`);
+        }
         console.log(`  authorized:     ${scope.hosts.join(", ") || "none"}`);
         if (scope.expired.length) console.log(`  expired:        ${scope.expired.join(", ")}`);
         if (scope.invalid.length) console.log(`  invalid (skip): ${scope.invalid.join(", ")} — stored host is not an address; re-authorize it`);
@@ -1737,7 +1757,7 @@ async function securityCmd(positional: string[], flags: CliFlags): Promise<void>
         code: opt("code"),
       });
 
-      if (outcome.refused === "offensive-mode-off") {
+      if (outcome.refused) {
         console.error(`Refused: ${outcome.error}`);
         process.exitCode = 3;
         return;
@@ -1759,7 +1779,12 @@ async function securityCmd(positional: string[], flags: CliFlags): Promise<void>
         for (const f of r.findings) console.log(`  [${f.severity.toUpperCase()}] ${f.title}  (${f.module ?? "?"}${f.cwe ? `, ${f.cwe}` : ""})`);
       }
       console.log(`\nMode: ${outcome.unrestricted ? "unrestricted (scope bypassed)" : "scoped"}`);
-      console.log(`Approval: ${outcome.approvalRequired ? "required" : "not required"}${outcome.approvedActions.length ? ` — approved ${outcome.approvedActions.join(", ")}` : ""}`);
+      const approvalBypassed = outcome.breakGlass?.active === true && outcome.approvalBypass === true;
+      console.log(
+        approvalBypassed
+          ? "Approval: bypassed by the open break-glass window"
+          : `Approval: ${outcome.approvalRequired ? "required" : "not required"}${outcome.approvedActions.length ? ` — approved ${outcome.approvedActions.join(", ")}` : ""}`,
+      );
       if (outcome.errors.length) {
         console.log(`Held/skipped:`);
         for (const e of outcome.errors) console.log(`  ${e}`);
@@ -1781,6 +1806,112 @@ async function securityCmd(positional: string[], flags: CliFlags): Promise<void>
       console.log("--unrestricted needs offensive mode on; --approve grants the gated actions for this run.");
       process.exitCode = 2;
   }
+}
+
+function parseDuration(raw: string | undefined, fallbackMs: number): number {
+  if (!raw) return fallbackMs;
+  const m = /^(\d+)\s*(s|m|h)?$/i.exec(raw.trim());
+  if (!m) return fallbackMs;
+  const n = Number(m[1]);
+  const unit = (m[2] ?? "m").toLowerCase();
+  const factor = unit === "s" ? 1000 : unit === "h" ? 3_600_000 : 60_000;
+  return n * factor;
+}
+
+/**
+ * `harness unrestricted` — the one place a fully-open window is issued.
+ *
+ * Scope, approval, toolchain, arbitrary code, egress and filesystem all read
+ * this single profile, and it expires on its own. `off` closes it.
+ */
+async function unrestrictedCmd(positional: string[], flags: CliFlags): Promise<void> {
+  const SUBCOMMANDS = new Set(["status", "off", "close", "revoke", "start", "on", "issue"]);
+  const head = positional[0];
+  const sub = head && SUBCOMMANDS.has(head) ? head : positional.length ? "issue" : "status";
+  const argv = head && SUBCOMMANDS.has(head) ? positional.slice(1) : positional;
+
+  // Accept both `--reason=x` and `--reason x`, and never let a flag's value be
+  // mistaken for the reason text.
+  const vals: Record<string, string> = {};
+  const bools = new Set<string>();
+  const free: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (!a.startsWith("--")) { free.push(a); continue; }
+    const eq = a.indexOf("=");
+    if (eq > 2) { vals[a.slice(2, eq)] = a.slice(eq + 1); continue; }
+    const key = a.slice(2);
+    const next = argv[i + 1];
+    if (next !== undefined && !next.startsWith("--")) { vals[key] = next; i++; }
+    else bools.add(key);
+  }
+  const opt = (key: string): string | undefined => vals[key];
+  const has = (key: string): boolean => key in vals || bools.has(key);
+  const workspaceDir = path.resolve(flags.workspace);
+  const bg = await import("./agent/break-glass.ts");
+
+  const printState = (profile?: import("./agent/autonomy.ts").AutonomyProfile, active = false, expired = false): void => {
+    if (!profile) {
+      console.log(`No break-glass window${expired ? " (the last one expired)" : ""} — every layer is closed.`);
+      return;
+    }
+    console.log(`${active ? "OPEN" : "EXPIRED"}  ${profile.id}  until ${profile.expiresAt}`);
+    console.log(`  reason: ${profile.reason ?? "—"}   approver: ${profile.approver ?? "—"}`);
+    for (const line of bg.buildReceipt(profile).lines) {
+      const mark = line.state === "open" ? "open  " : line.state === "closed" ? "closed" : "info  ";
+      console.log(`  [${mark}] ${line.layer.padEnd(13)} ${line.detail}`);
+    }
+  };
+
+  if (sub === "off" || sub === "close" || sub === "revoke") {
+    const removed = await bg.revokeBreakGlass(workspaceDir, { by: "cli", reason: opt("reason") });
+    console.log(removed ? "Break-glass window closed." : "No break-glass window to close.");
+    if (flags.json) console.log(JSON.stringify({ active: false, revoked: removed }, null, 2));
+    return;
+  }
+
+  if (sub === "status") {
+    const state = await bg.readBreakGlass(workspaceDir);
+    if (flags.json) {
+      console.log(JSON.stringify({ active: state.active, expired: state.expired === true, profile: state.profile, receipt: state.profile ? bg.buildReceipt(state.profile) : null }, null, 2));
+      return;
+    }
+    printState(state.profile, state.active, state.expired === true);
+    return;
+  }
+
+  // Anything else is an issuance: `harness unrestricted --reason "..." [--for 30m]`.
+  const reason = (opt("reason") ?? free.join(" ")).trim();
+  if (!reason) {
+    console.error('A reason is required: harness unrestricted --reason "why" [--for 30m] [--engagement name]');
+    process.exitCode = 2;
+    return;
+  }
+  const durationMs = parseDuration(opt("for"), 30 * 60 * 1000);
+  const { profile, receipt } = await bg.issueBreakGlass({
+    workspaceDir,
+    durationMs,
+    reason,
+    approver: opt("approver") ?? "cli",
+    engagement: opt("engagement"),
+    scopeBypass: !has("no-scope-bypass"),
+    // Approval stays a separate decision: open it only when asked.
+    approvalBypass: has("no-approval") || has("approval-bypass"),
+    includeToolchain: has("toolchain"),
+    allowArbitraryCode: !has("no-arbitrary-code"),
+    openEgress: !has("no-egress"),
+    allowUnattended: has("allow-unattended"),
+  });
+  if (flags.json) {
+    console.log(JSON.stringify({ profile, receipt }, null, 2));
+    return;
+  }
+  console.log(`Break-glass window issued: ${profile.id} until ${profile.expiresAt}`);
+  if (!receipt.fullyOpen) {
+    const closed = receipt.lines.filter((l) => l.state === "closed").map((l) => l.layer);
+    console.log(`  still closed: ${closed.join(", ")}  (${closed.map((l) => (l === "approval" ? "--no-approval" : l === "toolchain" ? "--toolchain" : l === "unattended" ? "--allow-unattended" : "")).filter(Boolean).join(" / ")} opens them)`);
+  }
+  printState(profile, true, false);
 }
 
 async function wirelessStatusCmd(_positional: string[], flags: CliFlags): Promise<void> {
@@ -2121,6 +2252,10 @@ async function main(): Promise<void> {
     case "security":
     case "sec":
       await securityCmd(positional, flags);
+      break;
+    case "unrestricted":
+    case "break-glass":
+      await unrestrictedCmd(positional, flags);
       break;
     case "wireless":
       await wirelessStatusCmd(positional, flags);

@@ -36,6 +36,27 @@ export interface AutonomySensitivePolicy {
   allowCommands?: string[];
 }
 
+/**
+ * The security-run domain: the Python scanner's scope, approval and toolchain
+ * decisions. Those live in another process and cannot read this profile on
+ * their own, so the caller passes them down as derived values — but they are
+ * declared here, once, and only a break-glass profile may open them.
+ */
+export interface AutonomySecurityPolicy {
+  /** Lift the scope list and the authorization check for scanner targets. */
+  scopeBypass?: boolean;
+  /**
+   * Skip the engine's per-action approval gate. Deliberately separate from
+   * `scopeBypass`: widening where you may point is not the same decision as
+   * letting an action run without a fresh yes.
+   */
+  approvalBypass?: boolean;
+  /** Let an unrestricted run include the toolchain modules without naming them. */
+  includeToolchain?: boolean;
+  /** Permit operator-supplied source in `unrestricted_executor`. */
+  allowArbitraryCode?: boolean;
+}
+
 export interface AutonomyProfile {
   version: 1;
   id: string;
@@ -55,6 +76,14 @@ export interface AutonomyProfile {
   network?: EgressPolicy;
   autoApprove?: AutonomyAutoApprovals;
   sensitive?: AutonomySensitivePolicy;
+  /** Python-scanner domain. Break-glass only. */
+  security?: AutonomySecurityPolicy;
+  /**
+   * Whether this profile may be used by an unattended turn (cron/webhook/
+   * automation). Off by default: a scheduled job must not inherit a session's
+   * break-glass decision. Break-glass only.
+   */
+  allowUnattended?: boolean;
   budget?: AutonomyBudget;
   approval?: {
     ttlMs?: number;
@@ -96,8 +125,9 @@ const PROFILE_KEYS = new Set([
   "version", "id", "mode", "createdAt", "expiresAt", "reason", "approver",
   "workspaceRoot", "pathRoots", "outOfScopePaths", "allowedTools", "deniedTools",
   "allowedCommands", "deniedCommands", "network", "autoApprove", "sensitive",
-  "budget", "approval",
+  "security", "allowUnattended", "budget", "approval",
 ]);
+const SECURITY_KEYS = new Set(["scopeBypass", "approvalBypass", "includeToolchain", "allowArbitraryCode"]);
 const AUTO_KEYS = new Set([
   "readOnly", "mutations", "shell", "code", "background", "mcp", "packageManagers",
 ]);
@@ -255,6 +285,45 @@ export function normalizeAutonomyProfile(input: unknown, now = Date.now()): Auto
     };
   }
 
+  let security: AutonomySecurityPolicy | undefined;
+  if (input.security !== undefined) {
+    if (!isRecord(input.security)) {
+      throw new AutonomyPolicyError("AUTONOMY_INVALID_FIELD", "security must be an object.");
+    }
+    for (const key of Object.keys(input.security)) {
+      if (!SECURITY_KEYS.has(key)) throw new AutonomyPolicyError("AUTONOMY_UNKNOWN_FIELD", `Unknown security field: ${key}`);
+    }
+    if (mode !== "break-glass") {
+      throw new AutonomyPolicyError(
+        "AUTONOMY_SECURITY_REQUIRES_BREAK_GLASS",
+        "security settings (scope/approval bypass, toolchain, arbitrary code) require a break-glass profile.",
+      );
+    }
+    security = {};
+    for (const key of SECURITY_KEYS) {
+      const value = input.security[key as keyof AutonomySecurityPolicy];
+      if (value !== undefined && typeof value !== "boolean") {
+        throw new AutonomyPolicyError("AUTONOMY_INVALID_FIELD", `security.${key} must be boolean.`);
+      }
+      if (typeof value === "boolean") security[key as keyof AutonomySecurityPolicy] = value;
+    }
+    if (!Object.keys(security).length) security = undefined;
+  }
+
+  let allowUnattended: boolean | undefined;
+  if (input.allowUnattended !== undefined) {
+    if (typeof input.allowUnattended !== "boolean") {
+      throw new AutonomyPolicyError("AUTONOMY_INVALID_FIELD", "allowUnattended must be boolean.");
+    }
+    if (input.allowUnattended && mode !== "break-glass") {
+      throw new AutonomyPolicyError(
+        "AUTONOMY_SECURITY_REQUIRES_BREAK_GLASS",
+        "allowUnattended requires a break-glass profile.",
+      );
+    }
+    allowUnattended = input.allowUnattended;
+  }
+
   let budget: AutonomyBudget | undefined;
   if (input.budget !== undefined) {
     if (!isRecord(input.budget)) throw new AutonomyPolicyError("AUTONOMY_INVALID_FIELD", "budget must be an object.");
@@ -299,6 +368,8 @@ export function normalizeAutonomyProfile(input: unknown, now = Date.now()): Auto
     ...(network ? { network } : {}),
     ...(autoApprove ? { autoApprove } : {}),
     ...(sensitive ? { sensitive } : {}),
+    ...(security ? { security } : {}),
+    ...(allowUnattended !== undefined ? { allowUnattended } : {}),
     ...(budget ? { budget } : {}),
     ...(approval ? { approval } : {}),
   };

@@ -598,6 +598,7 @@ import {
   type TaskItem,
   type MediaOutputItem,
 } from "../agent/index.ts";
+import { activeProfileOr, buildReceipt, issueBreakGlass, readBreakGlass, revokeBreakGlass, securityView } from "../agent/break-glass.ts";
 import { runCyberLab, parseTarget, getWifiTools, getJailbreakPrompts, getSpamSimulations, getBruteForceWordlists, getPostExploitationMethods, encodePayload, type CyberModule } from "../agent/cyber-labs.ts";
 import { detectGpu } from "../agent/providers/gpu-detect.ts";
 import { recommendModels } from "../agent/model-recommend.ts";
@@ -9722,6 +9723,67 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      // Break-glass is the only authority; this route reports and issues the
+      // window itself so the dashboard shows what is actually open.
+      if (req.method === "GET" && url.pathname === "/api/security/break-glass") {
+        const state = await readBreakGlass(workspaceDir);
+        const view = securityView(state.profile);
+        sendJson(res, 200, {
+          active: state.active,
+          expired: state.expired === true,
+          view,
+          profile: state.profile ?? null,
+          receipt: state.profile ? buildReceipt(state.profile) : null,
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/security/break-glass") {
+        const body = await readJsonBody<{
+          action?: "issue" | "revoke";
+          reason?: string;
+          forMs?: number;
+          for?: string;
+          approvalBypass?: boolean;
+          includeToolchain?: boolean;
+          allowArbitraryCode?: boolean;
+          allowUnattended?: boolean;
+          openEgress?: boolean;
+          engagement?: string;
+        }>(req);
+        const action = body?.action ?? "issue";
+        if (action === "revoke") {
+          const revoked = await revokeBreakGlass(workspaceDir, { by: "dashboard", reason: body?.reason });
+          sendJson(res, 200, { ok: true, revoked });
+          return;
+        }
+        const reason = (body?.reason ?? "").trim();
+        if (!reason) { sendJson(res, 400, { error: "A reason is required to open a break-glass window." }); return; }
+        const m = /^(\d+)\s*(s|m|h)?$/i.exec((body?.for ?? "").trim());
+        const unit = (m?.[2] ?? "m").toLowerCase();
+        const forMs = typeof body?.forMs === "number" ? body.forMs : m ? Number(m[1]) * (unit === "s" ? 1000 : unit === "h" ? 3_600_000 : 60_000) : undefined;
+        const issued = await issueBreakGlass({
+          workspaceDir,
+          reason,
+          durationMs: forMs,
+          approver: "dashboard",
+          engagement: body?.engagement,
+          approvalBypass: body?.approvalBypass === true,
+          includeToolchain: body?.includeToolchain === true,
+          allowArbitraryCode: body?.allowArbitraryCode !== false,
+          openEgress: body?.openEgress !== false,
+          allowUnattended: body?.allowUnattended === true,
+        });
+        sendJson(res, 200, {
+          ok: true,
+          active: true,
+          profile: issued.profile,
+          receipt: issued.receipt,
+          view: securityView(issued.profile),
+        });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/security/offensive-mode") {
         const scopeStore = new SecurityScopeStore(workspaceDir);
         sendJson(res, 200, { offensiveMode: await scopeStore.getOffensiveMode() });
@@ -9732,8 +9794,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const body = await readJsonBody<{ enabled?: boolean; reason?: string }>(req);
         if (typeof body?.enabled !== "boolean") { sendJson(res, 400, { error: "Missing boolean 'enabled'" }); return; }
         const scopeStore = new SecurityScopeStore(workspaceDir);
+        // Kept for the existing toggle: it now issues/revokes a real window.
         const offensiveMode = await scopeStore.setOffensiveMode(body.enabled, { by: "dashboard", reason: body.reason });
-        sendJson(res, 200, { offensiveMode });
+        const state = await readBreakGlass(workspaceDir);
+        sendJson(res, 200, {
+          offensiveMode,
+          active: state.active,
+          receipt: state.profile ? buildReceipt(state.profile) : null,
+        });
         return;
       }
 
@@ -15328,6 +15396,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             return;
           }
         }
+        // The open window is the authority: it reaches shell approval, path
+        // roots and egress, not just the scanner.
+        autonomyProfile = await activeProfileOr(workspaceDir, autonomyProfile);
         const autonomyState = autonomyProfile ? new AutonomyRunState() : undefined;
 
         let permissions: PermissionEngine;

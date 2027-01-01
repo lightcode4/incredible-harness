@@ -4,6 +4,7 @@ import { appendFile, mkdir, open, readdir, readFile, stat, writeFile } from "nod
 import path from "node:path";
 import { promisify } from "node:util";
 import { PermissionEngine } from "./permissions.ts";
+import { issueBreakGlass, readBreakGlass, revokeBreakGlass, securityView } from "./break-glass.ts";
 import { scanPayloadForSecrets } from "./power-wave2.ts";
 import {
   runDefensiveSecurityAudit,
@@ -633,24 +634,41 @@ export class SecurityScopeStore {
   }
 
   /**
-   * Read the persisted offensive-mode flag (authoritative, from the manifest)
-   * and refresh the in-memory cache. Fail-closed: any read error → false.
+   * Offensive mode is a *view* of the break-glass profile: it is on exactly
+   * when an unexpired break-glass window has scopeBypass open. It used to be a
+   * separate boolean in this manifest, which meant "offensive mode ON" could be
+   * true while egress, approval and the scanner's scope list were all still
+   * closed. Fail-closed: any read error → false.
    */
   async getOffensiveMode(): Promise<boolean> {
-    const manifest = await this.loadManifest();
-    this.offensiveMode = manifest.offensiveMode === true;
+    const state = await readBreakGlass(path.dirname(path.dirname(this.filePath)));
+    this.offensiveMode = securityView(state.profile).unrestricted;
     return this.offensiveMode;
   }
 
   /**
-   * Turn offensive mode on/off, persist it to the manifest, refresh the cache,
-   * and append an audit record of the change. Returns the new state.
+   * Turn offensive mode on/off. On issues a break-glass window (default 30
+   * minutes) with scope bypass; off revokes it. Both are audited here and in
+   * the break-glass audit log, so there is one authority and two traces of it.
    */
-  async setOffensiveMode(enabled: boolean, opts: { by?: string; reason?: string } = {}): Promise<boolean> {
-    const manifest = await this.loadManifest();
-    manifest.offensiveMode = enabled === true;
-    await this.writeManifest(manifest);
-    this.offensiveMode = enabled === true;
+  async setOffensiveMode(enabled: boolean, opts: { by?: string; reason?: string; durationMs?: number; engagement?: string } = {}): Promise<boolean> {
+    const workspaceDir = path.dirname(path.dirname(this.filePath));
+    if (enabled) {
+      await issueBreakGlass({
+        workspaceDir,
+        durationMs: opts.durationMs ?? 30 * 60 * 1000,
+        reason: opts.reason?.trim() || "offensive mode enabled",
+        approver: opts.by?.trim() || "operator",
+        engagement: opts.engagement,
+        scopeBypass: true,
+        approvalBypass: false,
+        allowArbitraryCode: true,
+        openEgress: true,
+      });
+    } else {
+      await revokeBreakGlass(workspaceDir, { by: opts.by, reason: opts.reason });
+    }
+    this.offensiveMode = await this.getOffensiveMode();
     await this.appendAudit({
       id: `off_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
       ts: Date.now(),
@@ -669,19 +687,19 @@ export class SecurityScopeStore {
   }
 
   /**
-   * The gate for active/offensive operations. Reads the persisted flag and
-   * audits the decision. When offensive mode is off, every offensive action is
-   * refused (fail-closed) with an actionable reason; when on, the allow is
-   * logged so the engagement has a trail of what was run.
+   * The gate for active/offensive operations. Reads the break-glass authority
+   * and audits the decision. With no window open, every offensive action is
+   * refused (fail-closed) with a reason that says how to open one; with a
+   * window open, the allow is logged so the engagement has a trail.
    */
   async assertOffensiveAllowed(action: string): Promise<ScopeCheckResult> {
     const enabled = await this.getOffensiveMode();
     const decisionId = `dec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
     if (!enabled) {
       const reason =
-        `Offensive action "${action}" refused: offensive mode is OFF. ` +
-        `Enable it only after confirming written authorization for the target ` +
-        `(POST /api/security/offensive-mode {"enabled":true} or \`harness offensive-mode on\`).`;
+        `Offensive action "${action}" refused: no break-glass window is open. ` +
+        `Issue one only after confirming written authorization for the target ` +
+        `(\`harness unrestricted --reason "..."\`, or POST /api/security/offensive-mode {"enabled":true}).`;
       await this.appendAudit({
         id: decisionId,
         ts: Date.now(),

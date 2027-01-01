@@ -23,6 +23,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { SecurityScopeStore } from "./security-suite.ts";
+import { childAllowed, readBreakGlass, securityView } from "./break-glass.ts";
 
 /** The operations the Python registry puts behind `_gate`. */
 export const UNRESTRICTED_ACTIONS = [
@@ -53,15 +54,18 @@ export interface SecurityScanRequest {
   allowActive?: boolean;
   /** Restrict the run to these module names. */
   only?: string[];
-  /** Scope + authorization bypass, intensity ceiling raised to the max. */
+  /** Ask for scope + authorization bypass. Only honored while a break-glass window is open. */
   unrestricted?: boolean;
-  /** Operator consent for the gated unrestricted actions in this run. */
+  /** Ask to skip the per-action approval gate. Only honored while a window is open. */
   approve?: boolean;
   /** Which actions `approve` grants. Defaults to the selected ones, else all. */
   approveActions?: string[];
   /** Operator code for `unrestricted_executor`. */
   code?: string;
   timeoutMs?: number;
+  /** Provenance, so an unattended turn or a subagent cannot inherit a window. */
+  unattended?: boolean;
+  depth?: number;
 }
 
 export interface ScopeRuleSet {
@@ -76,12 +80,18 @@ export interface ScopeRuleSet {
   /** True when nothing authorizes, so the scan must deny every target. */
   failClosed: boolean;
   offensiveMode: boolean;
+  /** Set when the old `offensiveMode: true` flag is still in the manifest but grants nothing. */
+  legacyOffensiveFlag?: boolean;
   source: string;
 }
 
 export interface SecurityScanOutcome {
   ok: boolean;
-  refused?: "offensive-mode-off";
+  refused?: "no-break-glass" | "window-not-transferable";
+  /** The window the decision was made under, when there was one. */
+  breakGlass?: { active: boolean; expired?: boolean; expiresAt?: string; id?: string };
+  /** True when the open window itself waived the approval gate. */
+  approvalBypass?: boolean;
   error?: string;
   code: number;
   results: Array<{ target: string; findings: SecurityFinding[] }>;
@@ -171,7 +181,9 @@ export async function loadScopeRules(workspaceDir: string): Promise<ScopeRuleSet
     expired,
     invalid,
     failClosed,
-    offensiveMode: manifest.offensiveMode === true,
+    // The manifest's old boolean is inert: the window is the only truth.
+    offensiveMode: securityView((await readBreakGlass(workspaceDir)).profile).unrestricted,
+    legacyOffensiveFlag: manifest.offensiveMode === true,
     source: join(workspaceDir, ".harness", "security-scope.json"),
   };
 }
@@ -263,8 +275,9 @@ const SCAN_SCRIPT = [
   "    # Scope comes from the dashboard manifest, never from a permissive default.",
   "    cfg.scope_allow = list(payload.get('scopeAllow') or [])",
   "    cfg.scope_deny = list(payload.get('scopeDeny') or [])",
+  "    cfg.unrestricted_allow_arbitrary_code = bool(payload.get('allowArbitraryCode', False))",
   "    code = payload.get('code')",
-  "    if code:",
+  "    if code and cfg.unrestricted_allow_arbitrary_code:",
   "        cfg.unrestricted_code = code",
   "    engine = ScanEngine(cfg)",
   "    if payload.get('unrestricted'):",
@@ -353,15 +366,41 @@ export async function runSecurityScan(req: SecurityScanRequest): Promise<Securit
     return { ...base, error: "targets array required", durationMs: Date.now() - started };
   }
 
+  const bg = await readBreakGlass(workspaceDir);
+  const view = securityView(bg.profile);
   const unrestricted = req.unrestricted === true;
+  const guard = childAllowed(bg.profile, { unattended: req.unattended === true, depth: req.depth });
   if (unrestricted) {
+    if (!view.unrestricted) {
+      return {
+        ...base,
+        refused: "no-break-glass",
+        error:
+          bg.expired
+            ? `The break-glass window expired at ${bg.profile?.expiresAt}. Issue a new one (\`harness unrestricted --reason "..."\`) to bypass scope.`
+            : "No break-glass window is open, so scope bypass is refused. Issue one with `harness unrestricted --reason \"...\"` after confirming authorization for the target.",
+        breakGlass: { active: bg.active, expired: bg.expired === true, expiresAt: view.expiresAt, id: view.id },
+        durationMs: Date.now() - started,
+      };
+    }
+    if (!guard.ok) {
+      return {
+        ...base,
+        refused: "window-not-transferable",
+        error: String(guard.reason),
+        breakGlass: { active: bg.active, expiresAt: view.expiresAt, id: view.id },
+        durationMs: Date.now() - started,
+      };
+    }
+    // The store gate still audits the allow, so the trail survives the profile.
     const store = new SecurityScopeStore(workspaceDir);
     const check = await store.assertOffensiveAllowed(`python-scan:${req.targets.join(",")}`);
     if (!check.allowed) {
       return {
         ...base,
-        refused: "offensive-mode-off",
+        refused: "no-break-glass",
         error: check.reason,
+        breakGlass: { active: bg.active, expiresAt: view.expiresAt, id: view.id },
         durationMs: Date.now() - started,
       };
     }
@@ -373,14 +412,16 @@ export async function runSecurityScan(req: SecurityScanRequest): Promise<Securit
     if (!listed.ok) {
       return { ...base, error: `Could not list modules: ${listed.error}`, durationMs: Date.now() - started };
     }
+    // Sweeping exploit tooling is a named decision in the profile, not an
+    // implication of widening scope.
     only = listed.modules
       .map((m) => m.name)
-      .filter((name) => !(UNRESTRICTED_ACTIONS as readonly string[]).includes(name));
+      .filter((name) => view.includeToolchain || !(UNRESTRICTED_ACTIONS as readonly string[]).includes(name));
   }
 
   const gatedSelected = only.filter((name) => (UNRESTRICTED_ACTIONS as readonly string[]).includes(name));
   const approveActions =
-    req.approve === true
+    req.approve === true || view.approvalBypass
       ? (req.approveActions?.length ? req.approveActions.map(String) : gatedSelected.length ? gatedSelected : [...UNRESTRICTED_ACTIONS])
       : [];
 
@@ -404,7 +445,10 @@ export async function runSecurityScan(req: SecurityScanRequest): Promise<Securit
       bypassAuthorization: true,
       executionTime: unrestricted ? 3_600 : undefined,
       approveActions,
+      // Arbitrary source is its own switch in the profile, not a side effect of
+      // opening scope: passing code does nothing unless the window says so.
       code: req.code,
+      allowArbitraryCode: view.allowArbitraryCode,
     },
     timeoutMs,
   );
@@ -438,6 +482,8 @@ export async function runSecurityScan(req: SecurityScanRequest): Promise<Securit
       approvalRequired: data.approvalRequired !== false,
       approvedActions: Array.isArray(data.approvedActions) ? data.approvedActions : [],
       scope,
+      breakGlass: { active: bg.active, expiresAt: view.expiresAt, id: view.id },
+      approvalBypass: view.approvalBypass,
       durationMs: Date.now() - started,
     };
   } catch (e) {

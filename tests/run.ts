@@ -7822,7 +7822,7 @@ export async function runAllTests(filter?: string): Promise<number> {
   });
 
   describe("Offensive Mode Gate — fail-closed switch for active/offensive ops", () => {
-    test("defaults off, gates offensive actions, persists across stores, survives scope save & is audited", async () => {
+    test("defaults closed, issues a real window, persists across stores, survives scope save & is audited", async () => {
       await withTempWorkspace({}, async (dir) => {
         const store = new SecurityScopeStore(dir);
 
@@ -7831,9 +7831,10 @@ export async function runAllTests(filter?: string): Promise<number> {
         const denied = await store.assertOffensiveAllowed("wireless-evil-twin");
         expect(denied.allowed).toBe(false);
         expect(denied.decision).toBe("deny_offensive_disabled");
-        expect(String(denied.reason)).toContain("offensive mode is OFF");
+        // The refusal names the window, not a boolean flag.
+        expect(String(denied.reason)).toContain("no break-glass window is open");
 
-        // 2. Enable → persists to the manifest (a fresh store reads it back)
+        // 2. Enable → issues a break-glass window (a fresh store reads it back)
         expect(await store.setOffensiveMode(true, { by: "test" })).toBe(true);
         expect(await store.getOffensiveMode()).toBe(true);
         const reopened = new SecurityScopeStore(dir);
@@ -7844,7 +7845,7 @@ export async function runAllTests(filter?: string): Promise<number> {
         expect(allowed.allowed).toBe(true);
         expect(allowed.decision).toBe("allow_offensive");
 
-        // 4. A back-compat scope save() must NOT clobber offensiveMode
+        // 4. A back-compat scope save() must NOT clobber the open window
         await reopened.save(["example.com"]);
         expect(await reopened.getOffensiveMode()).toBe(true);
 
