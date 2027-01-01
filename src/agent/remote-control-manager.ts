@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import os from "node:os";
 import { qrSvg } from "./qr.ts";
+import { DEFAULT_REMOTE_TAB_NAME, escapeHtml } from "./remote-tab.ts";
 
 export interface RemoteControlStatus {
   enabled: boolean;
@@ -99,9 +100,17 @@ export class RemoteControlManager {
   }
 }
 
-/** Render a sleek, zero-dependency Mobile Remote Control (`/rc`) companion web app. */
-export function renderRemoteControlHtml(token: string, workspaceName: string): string {
+/**
+ * Render a sleek, zero-dependency Mobile Remote Control (`/rc`) companion web app.
+ * `tabName` is the phone tab's name (FR-G02): escaped, never interpolated raw.
+ */
+export function renderRemoteControlHtml(
+  token: string,
+  workspaceName: string,
+  tabName: string = DEFAULT_REMOTE_TAB_NAME,
+): string {
   const safeName = workspaceName.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const safeTab = escapeHtml(tabName || DEFAULT_REMOTE_TAB_NAME);
   const safeTok = JSON.stringify(token);
   return `<!doctype html>
 <html lang="en">
@@ -110,13 +119,14 @@ export function renderRemoteControlHtml(token: string, workspaceName: string): s
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="theme-color" content="#0d0e11" />
-<title>LightCode⁴ Remote Control</title>
+<title>${safeTab} · LightCode⁴</title>
 <style>
   :root { color-scheme: dark; --bg:#0d0e11; --card:#16181d; --border:#272a33; --text:#f3f4f6; --muted:#9ca3af; --accent:#34d399; --purple:#a78bfa; --danger:#f87171; }
   * { box-sizing:border-box; }
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100dvh; display:flex; flex-direction:column; }
   header { padding:14px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; background:#111318; position:sticky; top:0; z-index:10; }
   .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:15px; }
+  .tabname { font-weight:600; font-size:12px; color:var(--muted); padding:2px 8px; border:1px solid var(--line, #2a2f3a); border-radius:999px; max-width:38vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dot { width:8px; height:8px; border-radius:999px; background:var(--accent); box-shadow:0 0 8px var(--accent); }
   .ws { font-size:12px; color:var(--muted); max-width:45vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   main { flex:1; padding:14px; display:flex; flex-direction:column; gap:12px; max-width:720px; width:100%; margin:0 auto; }
@@ -137,7 +147,7 @@ export function renderRemoteControlHtml(token: string, workspaceName: string): s
 </head>
 <body>
   <header>
-    <div class="brand"><span class="dot"></span> LightCode⁴ /rc</div>
+    <div class="brand"><span class="dot"></span> LightCode⁴ /rc <span class="tabname" title="Phone tab name">${safeTab}</span></div>
     <div class="ws">${safeName}</div>
   </header>
   <main>

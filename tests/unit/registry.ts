@@ -45,6 +45,7 @@ import { register as registerMentions } from "./mentions.ts";
 import { register as registerPrivacy } from "./privacy.ts";
 import { register as registerModelHealth } from "./model-health.ts";
 import { register as registerExtraModelIds } from "./extra-model-ids.ts";
+import { register as registerRemoteTab } from "./remote-tab.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
 import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
@@ -116,6 +117,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerPrivacy(th);
   registerModelHealth(th);
   registerExtraModelIds(th);
+  registerRemoteTab(th);
   registerProcessEgress(th);
   registerMcpEgress(th);
   registerDashboardGovernance(th);

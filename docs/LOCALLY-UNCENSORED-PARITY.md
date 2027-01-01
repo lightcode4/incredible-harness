@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 27 implemented, 60 partial, 23 missing,
+Current baseline (2027-01-01): 28 implemented, 60 partial, 22 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -102,7 +102,7 @@ Current baseline (2027-01-01): 27 implemented, 60 partial, 23 missing,
 | D models (18) | 4 | 10 | 4 | 0 |
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
-| G remote/cloud (9) | 1 | 3 | 3 | 2 |
+| G remote/cloud (9) | 2 | 3 | 2 | 2 |
 | A desktop shell (10) | 0 | 4 | 2 | 4 |
 | H operations (10) | 1 | 8 | 1 | 0 |
 
@@ -139,6 +139,24 @@ What moved this round, and why each movement is backed by something runnable:
   symlink) carries was "outside the workspace" even though it was inside. The
   lexical check now falls back to the canonical comparison before refusing, and
   traversal is still refused (the filesystem-policy suite is unchanged and green).
+- **FR-G02 the phone tab has a name** (`missing` → `implemented`) — new
+  `src/agent/remote-tab.ts`. The `/rc` page a phone opens now carries a name:
+  `AI Terminal` by default, stored in `~/.lightcode4/remote-tab.json`, shown in
+  the browser `<title>` and as a badge beside the header brand, and editable from the desktop only
+  — `POST /api/rc/tab-name` refuses anything that did not arrive over loopback
+  (403), while `GET` needs the pairing token, so a phone can read the name but
+  not rename the tab out from under the person at the keyboard. The spec's two
+  clauses are asserted where they can actually fail: the token check runs
+  **before** any rendering (`remoteTabResponse` returns a 401 whose body holds no
+  `<title>`, no page and not the workspace name), and a name of
+  `<script>alert(1)</script>` is stored as the text the user typed but rendered as
+  `&lt;script&gt;`, leaving exactly one `<script>` element on the page. Names are
+  control-stripped and capped at 60 characters; a corrupt settings file falls
+  back to the default rather than throwing. Five tests in
+  `tests/unit/remote-tab.ts`, the last of which serves the same composition over
+  a **real HTTP server** and reads it back as a phone would — 200 with the custom
+  title, 401 with no page. The control centre gained a "Phone tab name" field so
+  this is reachable without curl.
 - **FR-G09 privacy controls** (`missing` → `implemented`) — new
   `src/agent/privacy.ts`: `memoryCloudOptIn`, `cloudTeasersEnabled` and
   `anonymousCounts`, all defaulting to **off**, persisted in

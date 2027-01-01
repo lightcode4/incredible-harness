@@ -25853,6 +25853,9 @@ async function renderControlCenterTab() {
           '<div class="cc-card">' +
             '<div class="cc-row"><strong style="color:var(--text)">Mobile Remote Control (/rc)</strong><span class="cc-chip">Offline</span></div>' +
             '<div style="font-size:11.5px;color:var(--text-3)">Pair your phone over LAN or Tailscale to watch live turns, approve/deny commands, and send prompts on the go.</div>' +
+            '<div class="cc-row" style="gap:6px"><span style="font-size:11.5px;color:var(--text-3)">Phone tab name</span>' +
+              '<input class="inp" id="ccRcTabName" style="height:30px;flex:1" value="' + esc(st.tabName || "AI Terminal") + '" placeholder="AI Terminal" />' +
+              '<button type="button" class="btn" onclick="ccSaveRcTabName()">Save</button></div>' +
             '<button type="button" class="btn primary" style="width:100%" onclick="ccStartRc()">Start Remote Control</button>' +
           '</div>';
       } else {
@@ -25861,6 +25864,9 @@ async function renderControlCenterTab() {
           '<div class="cc-card">' +
             '<div class="cc-row"><strong style="color:var(--text)">Mobile Remote Control (/rc)</strong><span class="cc-chip ok">Live</span></div>' +
             '<div class="cc-url">' + esc(primary) + '</div>' +
+            '<div class="cc-row" style="gap:6px"><span style="font-size:11.5px;color:var(--text-3)">Phone tab name</span>' +
+              '<input class="inp" id="ccRcTabName" style="height:30px;flex:1" value="' + esc(st.tabName || "AI Terminal") + '" placeholder="AI Terminal" />' +
+              '<button type="button" class="btn" onclick="ccSaveRcTabName()">Save</button></div>' +
             (st.qrSvg ? '<div style="display:flex;flex-direction:column;align-items:center;gap:4px;margin:6px 0">' +
               '<div style="background:#fff;padding:8px;border-radius:10px;line-height:0">' + st.qrSvg + '</div>' +
               '<div style="font-size:10.5px;color:var(--text-3)">Scan with your phone camera to pair</div></div>' : '') +
@@ -25977,6 +25983,14 @@ async function renderControlCenterTab() {
 
 window.ccStartRc = async () => { await fetch("/api/rc/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); renderControlCenterTab(); };
 window.ccStopRc = async () => { await fetch("/api/rc/stop", { method: "POST" }); renderControlCenterTab(); };
+window.ccSaveRcTabName = async () => {
+  const el = document.getElementById("ccRcTabName");
+  const tabName = (el && el.value ? el.value : "").trim();
+  const r = await fetch("/api/rc/tab-name", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tabName }) });
+  const data = await r.json().catch(() => ({}));
+  if (typeof showToast === "function") showToast(r.ok ? "Phone tab is now \u201c" + data.tabName + "\u201d" : (data.error || "Could not rename the phone tab"));
+  renderControlCenterTab();
+};
 window.ccAddSsh = async () => {
   const raw = (document.getElementById("ccSshHost")?.value || "").trim();
   if (!raw) return;

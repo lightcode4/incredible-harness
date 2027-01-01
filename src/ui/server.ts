@@ -15,6 +15,12 @@ import {
 } from "./routes/filesystem-grants.ts";
 import { handlePrivacyRoutes } from "./routes/privacy.ts";
 import {
+  loadRemoteTabName,
+  remoteTabResponse,
+  remoteTabSettings,
+  saveRemoteTabName,
+} from "../agent/remote-tab.ts";
+import {
   loadExtraModelIds,
   mergeServersWithExtraIds,
 } from "../agent/extra-model-ids.ts";
@@ -86,6 +92,15 @@ import { CuaConsentPolicy, DEFAULT_DENIED_CUA_APPS, getFrontmostAppName } from "
    out of the request closure so the next turn skips them instead of paying the
    same round trip. Cleared on restart, which is when the user is most likely to
    have fixed the preset. */
+
+/** True when the request came from this machine (used for desktop-only actions). */
+function isLoopbackAddress(req: import("node:http").IncomingMessage): boolean {
+  const remote = req.socket?.remoteAddress ?? "";
+  return REMOTE_LOOPBACK_HOSTS.has(remote);
+}
+
+const REMOTE_LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
 const learnedBadFallbacks = new Set<string>();
 
 function escapeExportHtml(input: string): string {
@@ -4811,7 +4826,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "GET" && url.pathname === "/api/rc/status") {
         const addr = server.address();
         const port = typeof addr === "object" && addr ? addr.port : 3333;
-        sendJson(res, 200, rcManager.status(port));
+        // The phone tab's name travels with the status so the control centre can
+        // prefill the field and the pairing card can say what the tab is called.
+        sendJson(res, 200, { ...rcManager.status(port), tabName: await loadRemoteTabName() });
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/rc/start") {
@@ -4827,13 +4844,42 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
       if (req.method === "GET" && url.pathname === "/rc") {
         const tok = url.searchParams.get("token") || "";
-        if (!rcManager.isTokenValid(tok)) {
-          res.writeHead(401, { "Content-Type": "text/plain; charset=utf-8" });
-          res.end("Invalid or expired Remote Control token. Start /rc in LightCode4 to get a fresh pairing link.");
+        // The token gate lives in `remoteTabResponse` so "unauthenticated never
+        // receives a page" is one rule, tested once, instead of a copy per route.
+        const answer = remoteTabResponse({
+          tokenValid: rcManager.isTokenValid(tok),
+          tabName: await loadRemoteTabName(),
+          workspaceName: path.basename(workspaceDir),
+          render: (tabName, workspaceName) => renderRemoteControlHtml(tok, workspaceName, tabName),
+        });
+        res.writeHead(answer.status, { "Content-Type": answer.contentType });
+        res.end(answer.body);
+        return;
+      }
+      // The phone tab's name (FR-G02): default "AI Terminal", overridable.
+      if (url.pathname === "/api/rc/tab-name") {
+        const tok = url.searchParams.get("token") || String(req.headers["x-lc4-rc-token"] || "");
+        if (req.method === "GET") {
+          if (!rcManager.isTokenValid(tok)) {
+            sendJson(res, 401, { ok: false, error: "Invalid Remote Control token" });
+            return;
+          }
+          sendJson(res, 200, { ok: true, ...(await remoteTabSettings()) });
           return;
         }
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(renderRemoteControlHtml(tok, path.basename(workspaceDir)));
+        if (req.method === "POST") {
+          // Renaming is a desktop-side action: the phone can read the name, only
+          // the machine running the harness can change it.
+          if (!isLoopbackAddress(req)) {
+            sendJson(res, 403, { ok: false, error: "Renaming the remote tab is only allowed from this machine" });
+            return;
+          }
+          const body = await readJsonBody<{ tabName?: string }>(req);
+          const saved = await saveRemoteTabName(String(body.tabName ?? ""));
+          sendJson(res, 200, { ok: true, ...saved });
+          return;
+        }
+        sendJson(res, 405, { ok: false, error: "Method not allowed" });
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/rc/feed") {

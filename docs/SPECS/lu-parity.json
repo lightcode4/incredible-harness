@@ -684,8 +684,16 @@
       "note": "Token issue/validate/revoke and a companion page are tested; code pairing with device rights is not."
     },
     "FR-G02": {
-      "status": "missing",
-      "note": "No phone terminal tab."
+      "status": "implemented",
+      "evidence": [
+        "test:remote tab: the default name is AI Terminal and it is what the page shows",
+        "test:remote tab: a custom name appears in the title after a reload, and the default is gone",
+        "test:remote tab: an unauthenticated request is refused and gets no page",
+        "test:remote tab: the name is text, not markup, and cannot grow unbounded",
+        "test:remote tab: the page the guard returns is served over real HTTP as a phone would read it",
+        "path:src/agent/remote-tab.ts"
+      ],
+      "note": "the phone tab opens on the harness's own server at /rc with a 12h passcode; its name defaults to \"AI Terminal\", is stored in ~/.lightcode4/remote-tab.json, escaped as text (a name of <script> shows up as characters), capped at 60 chars, and renamed from the desktop only (POST /api/rc/tab-name requires a loopback request); the token check runs before any rendering, so an unauthenticated /rc returns a 401 plain-text body with no title and no page"
     },
     "FR-G03": {
       "status": "missing",
