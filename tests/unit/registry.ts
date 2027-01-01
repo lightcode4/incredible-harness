@@ -38,6 +38,7 @@ import { register as registerToolLiveness } from "./tool-liveness.ts";
 import { register as registerApprovalLive } from "./approval-live.ts";
 import { register as registerSubagentPermissions } from "./subagent-permissions.ts";
 import { register as registerApprovalConsumption } from "./approval-consumption.ts";
+import { register as registerApprovalAgentLoop } from "./approval-agent-loop.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
 import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
@@ -102,6 +103,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerApprovalLive(th);
   registerSubagentPermissions(th);
   registerApprovalConsumption(th);
+  registerApprovalAgentLoop(th);
   registerProcessEgress(th);
   registerMcpEgress(th);
   registerDashboardGovernance(th);
