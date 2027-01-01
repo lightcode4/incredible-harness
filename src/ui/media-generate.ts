@@ -75,6 +75,19 @@ export function comfyBaseUrl(): string {
   return (process.env.COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/+$/, "");
 }
 
+/**
+ * Sanitize a requested image dimension before it reaches ComfyUI's
+ * EmptyLatentImage. An unvalidated value from /api/media/generate could be
+ * negative, zero, absurdly large (OOM on the local GPU), or not a multiple of
+ * 8 (which the latent space requires). Clamp to a sane range and snap to /8.
+ */
+export function clampDimension(value: unknown, fallback: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  const clamped = Math.max(64, Math.min(2048, Math.round(n)));
+  return Math.round(clamped / 8) * 8;
+}
+
 /* ── ComfyUI ─────────────────────────────────────────────────────────── */
 
 /** ComfyUI describes a dropdown as [[...names], {}] or, in newer versions, ["COMBO", { options }]. */
@@ -108,7 +121,11 @@ export function buildComfyGraph(
   graph.negative = { class_type: "CLIPTextEncode", inputs: { clip, text: String(req.negativePrompt || "") } };
   graph.latent = {
     class_type: "EmptyLatentImage",
-    inputs: { width: Number(req.width) || size, height: Number(req.height) || size, batch_size: 1 },
+    inputs: {
+      width: clampDimension(req.width, size),
+      height: clampDimension(req.height, size),
+      batch_size: 1,
+    },
   };
   graph.sampler = {
     class_type: "KSampler",
