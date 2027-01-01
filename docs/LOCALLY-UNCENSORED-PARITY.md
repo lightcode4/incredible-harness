@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 30 implemented, 60 partial, 20 missing,
+Current baseline (2027-01-01): 31 implemented, 60 partial, 19 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -103,7 +103,7 @@ Current baseline (2027-01-01): 30 implemented, 60 partial, 20 missing,
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
 | G remote/cloud (9) | 3 | 3 | 1 | 2 |
-| A desktop shell (10) | 1 | 4 | 1 | 4 |
+| A desktop shell (10) | 2 | 4 | 0 | 4 |
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
@@ -139,6 +139,21 @@ What moved this round, and why each movement is backed by something runnable:
   symlink) carries was "outside the workspace" even though it was inside. The
   lexical check now falls back to the canonical comparison before refusing, and
   traversal is still refused (the filesystem-policy suite is unchanged and green).
+- **FR-A03 surface state** (`missing` → `implemented`, and checked in a real
+  browser this time) — new `src/agent/surface-state.ts`, `GET/POST
+  /api/surface-state`, and capture/restore inside the dashboard's own
+  `switchView`. Leaving a view saves the scroll of its `.page` container, every
+  input/select value by id and the active model chip; entering restores them
+  **twice** — immediately and after the view's async content lands — because
+  Models is shorter on first paint and a single restore clamps the scroll to
+  nothing. The store merges per field, so the scroll-only report a debounced save
+  sends cannot wipe the filter reported a moment earlier; it is bounded (40
+  surfaces, 32 fields each, 64-char keys, 400-char values, clamped scroll) and
+  repaired on read. Three tests cover the merge rules, the bounds and a real HTTP
+  round trip including a server restart — and the feature was then driven for
+  real in Chromium: `qwen2.5-coder` in the Models search, family `DeepSeek`,
+  scrolled to 700, switched to Chat and back, and the filter and scroll were
+  unchanged; the same held after a full page reload.
 - **FR-A08 onboarding** (`missing` → `implemented`) — new `src/agent/onboarding.ts`
   plus a three-step overlay in the dashboard and `harness onboarding` for a
   headless machine. The state lives in `~/.lightcode4/onboarding.json`, and its

@@ -16057,8 +16057,67 @@ function animateViewIn(view) {
   }, 460);
 }
 
+/* ── FR-A03: surface state ───────────────────────────────────────────────────
+   Leaving a view saves its scroll, its filter/input values and its active chip;
+   arriving puts them back. The store is server-side so a reload behaves the same
+   way a view switch does, and restoring runs twice (immediately and after the
+   view's async content lands) because Models is shorter on first paint than it
+   is a second later — restoring scroll once would clamp to the empty page. */
+const surfaceCache = {};
+let activeSurface = (document.querySelector(".view.active")?.id || "view-chat").replace(/^view-/, "");
+let surfaceReady = fetch("/api/surface-state")
+  .then((r) => r.json())
+  .then((d) => { Object.assign(surfaceCache, d.surfaces || {}); })
+  .catch(() => {});
+
+function surfaceScroller(view) {
+  return view.querySelector(".page") || view.querySelector(".page-wrap") || view;
+}
+
+function captureSurface(id) {
+  const view = document.getElementById("view-" + id);
+  if (!view) return;
+  const fields = {};
+  view.querySelectorAll("input.inp[id], select.inp[id], textarea.inp[id]").forEach((el) => {
+    fields[el.id] = String(el.value == null ? "" : el.value);
+  });
+  const chipEl = view.querySelector(".lm-fchip.active");
+  const scroll = Math.round(surfaceScroller(view).scrollTop || 0);
+  const prev = surfaceCache[id] || {};
+  surfaceCache[id] = { ...prev, scroll, chip: chipEl ? chipEl.dataset.mf : prev.chip, fields: { ...(prev.fields || {}), ...fields } };
+  fetch("/api/surface-state/" + encodeURIComponent(id), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scroll, fields, chip: surfaceCache[id].chip }),
+  }).catch(() => {});
+}
+
+function restoreSurface(id) {
+  const view = document.getElementById("view-" + id);
+  const st = surfaceCache[id];
+  if (!view || !st) return;
+  const apply = () => {
+    if (st.fields) {
+      for (const [key, value] of Object.entries(st.fields)) {
+        const el = view.querySelector("#" + (window.CSS && CSS.escape ? CSS.escape(key) : key));
+        // Never fight the caret: an input the person is typing in keeps its text.
+        if (el && document.activeElement !== el) el.value = value;
+      }
+    }
+    if (st.chip) {
+      const chip = view.querySelector('.lm-fchip[data-mf="' + st.chip + '"]');
+      if (chip && !chip.classList.contains("active")) chip.click();
+    }
+    if (typeof st.scroll === "number") surfaceScroller(view).scrollTop = st.scroll;
+  };
+  apply();
+  setTimeout(apply, 400);
+  setTimeout(apply, 1200);
+}
+
 function switchView(name) {
   if (name === "studio") name = "skills"; // legacy alias
+  if (activeSurface && activeSurface !== name) captureSurface(activeSurface);
   closeSidebarPeek();
   document.querySelectorAll(".sb-btn[data-view]").forEach(b => b.classList.toggle("active", b.dataset.view === name));
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + name));
@@ -16075,7 +16134,13 @@ function switchView(name) {
   [...document.querySelectorAll(".seg.seg-scroll")].forEach(syncSegFade);
   syncDrawerHost();
   animateViewIn(document.getElementById("view-" + name));
+  activeSurface = name;
+  surfaceReady.then(() => restoreSurface(name));
 }
+
+// First paint: the view the page opened on goes back where it was too.
+surfaceReady.then(() => restoreSurface(activeSurface));
+window.addEventListener("beforeunload", () => { if (activeSurface) captureSurface(activeSurface); });
 
 document.querySelectorAll(".seg.seg-scroll").forEach(el => {
   el.addEventListener("scroll", () => syncSegFade(el), { passive: true });

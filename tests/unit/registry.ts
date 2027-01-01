@@ -48,6 +48,7 @@ import { register as registerExtraModelIds } from "./extra-model-ids.ts";
 import { register as registerRemoteTab } from "./remote-tab.ts";
 import { register as registerRemoteApprovals } from "./remote-approvals.ts";
 import { register as registerOnboarding } from "./onboarding.ts";
+import { register as registerSurfaceState } from "./surface-state.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
 import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
@@ -122,6 +123,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerRemoteTab(th);
   registerRemoteApprovals(th);
   registerOnboarding(th);
+  registerSurfaceState(th);
   registerProcessEgress(th);
   registerMcpEgress(th);
   registerDashboardGovernance(th);

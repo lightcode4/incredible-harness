@@ -12,8 +12,14 @@
       "note": "The dashboard has chat/agent/code as one conversation model with different policy; there are no six surfaces and no full-reload-free switching guarantee."
     },
     "FR-A03": {
-      "status": "missing",
-      "note": "Surface scroll/filter/input state is not preserved across navigation."
+      "status": "implemented",
+      "evidence": [
+        "test:surface state: leaving a view saves scroll, filters and chip, and a later save does not wipe them",
+        "test:surface state: junk is dropped and the file stays bounded",
+        "test:surface state: the dashboard's own transport saves it and keeps it across a restart",
+        "path:src/agent/surface-state.ts"
+      ],
+      "note": "switchView() captures the view being left (scroll of its .page container, every input/select value by id, the active .lm-fchip) and restores the one being entered, twice (immediately and after async content lands, since Models is shorter on first paint); the store is ~/.lightcode4/surface-state.json via GET/POST /api/surface-state, merging per field so a scroll-only save cannot wipe a filter, bounded (40 surfaces, 32 fields, 64-char keys, 400-char values, clamped scroll) and repaired on read (corrupt file reads empty, unknown ids dropped); verified in a real Chromium session: filter qwen2.5-coder + family DeepSeek + scroll 700 in Models survived a switch to Chat and back, and survived a full page reload"
     },
     "FR-A04": {
       "status": "partial",

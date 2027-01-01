@@ -15,6 +15,7 @@ import {
 } from "./routes/filesystem-grants.ts";
 import { handlePrivacyRoutes } from "./routes/privacy.ts";
 import { handleOnboardingRoutes } from "./routes/onboarding.ts";
+import { handleSurfaceStateRoutes } from "./routes/surface-state.ts";
 import {
   loadRemoteTabName,
   remoteTabResponse,
@@ -9782,6 +9783,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (await handlePrivacyRoutes(req, res, url, { sendJson, readJsonBody })) {
+        return;
+      }
+
+      // FR-A03: per-surface UI state (scroll, filters, inputs). Inert, but kept
+      // server-side so it survives a reload, not only a view switch.
+      if (
+        await handleSurfaceStateRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+        })
+      ) {
         return;
       }
 
