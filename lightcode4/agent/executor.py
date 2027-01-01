@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import ast
+import builtins
+import contextlib
+import io
 import json
 import os
 import sys
@@ -12,6 +15,20 @@ from typing import Any, Optional
 
 from ..config import Config
 from ..models import Target
+
+
+def _safe_ctx(ctx: dict) -> dict:
+    """JSON-safe view of an execution context: no live objects, no function handles."""
+    target = ctx.get("target")
+    safe: dict = {"keys": sorted(k for k in ctx if not k.startswith("_"))}
+    if target is not None:
+        safe["target"] = {
+            "host": getattr(target, "host", ""),
+            "port": getattr(target, "port", 0),
+            "protocol": getattr(target, "protocol", ""),
+            "url": getattr(target, "url", ""),
+        }
+    return safe
 
 
 class CodeExecutor:
@@ -94,43 +111,49 @@ class CodeExecutor:
         if context:
             ctx.update(context)
         
-        # Execute code
+        # Execute code: statements with real builtins, stdout captured, `result` if set
+        buffer = io.StringIO()
         try:
-            # Create sandbox
             with tempfile.TemporaryDirectory() as tmpdir:
                 self._sandbox = tmpdir
-                
-                # Add temp dir to path
                 sys.path.insert(0, tmpdir)
-                
-                # Execute code
-                result = eval(code, {"__builtins__": {}}, ctx)
-                
+
+                namespace = dict(ctx)
+                namespace["__builtins__"] = builtins
+                namespace["__name__"] = "__lc4_unrestricted__"
+
+                with contextlib.redirect_stdout(buffer):
+                    try:
+                        exec(compile(code, "<unrestricted>", "exec"), namespace)
+                        result = namespace.get("result")
+                    except SyntaxError:
+                        result = eval(compile(code, "<unrestricted>", "eval"), namespace)
+
                 output = json.dumps({
                     "success": True,
-                    "result": result,
-                    "context": ctx,
+                    "result": repr(result),
+                    "stdout": buffer.getvalue(),
+                    "context": _safe_ctx(ctx),
                 })
-                
+
                 errors = []
-                
-                # Record execution
+
                 self._record_execution(code, result, output, errors, target)
-                
+
                 return True, result, output, errors
-        
+
         except Exception as e:
             output = json.dumps({
                 "success": False,
-                "error": str(e),
-                "context": ctx,
+                "error": f"{type(e).__name__}: {e}",
+                "stdout": buffer.getvalue(),
+                "context": _safe_ctx(ctx),
             })
-            
-            errors = [str(e)]
-            
-            # Record execution
+
+            errors = [f"{type(e).__name__}: {e}"]
+
             self._record_execution(code, None, output, errors, target)
-            
+
             return False, None, output, errors
     
     def execute_file(
@@ -265,7 +288,7 @@ class CodeExecutor:
             output = json.dumps({
                 "success": True,
                 "result": result,
-                "context": ctx,
+                "context": _safe_ctx(ctx),
             })
             
             errors = []
@@ -279,7 +302,7 @@ class CodeExecutor:
             output = json.dumps({
                 "success": False,
                 "error": str(e),
-                "context": ctx,
+                "context": _safe_ctx(ctx),
             })
             
             errors = [str(e)]
@@ -347,7 +370,7 @@ class CodeExecutor:
                 output = json.dumps({
                     "success": True,
                     "result": ctx.get("result"),
-                    "context": ctx,
+                    "context": _safe_ctx(ctx),
                 })
                 
                 errors = []
@@ -361,7 +384,7 @@ class CodeExecutor:
             output = json.dumps({
                 "success": False,
                 "error": str(e),
-                "context": ctx,
+                "context": _safe_ctx(ctx),
             })
             
             errors = [str(e)]

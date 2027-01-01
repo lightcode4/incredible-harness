@@ -6,12 +6,12 @@ import time
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable
 
-from .config import Config, DEFAULT_CONFIG
+from .config import Config, DEFAULT_CONFIG, INTENSITY
 from .models import Evidence, Finding, Severity, Target
 from .netutil import Net, AsyncRateLimiter
 from .nuclei import NucleiLibrary
 from .ratelimit import RateLimiter as SyncRateLimiter
-from .registry import ModuleMeta, MODULES, select
+from .registry import CATEGORIES, ModuleMeta, MODULES, SkipModule, select, register_unrestricted_modules
 from .scope import ScopeManager
 from .session import SessionManager, SessionConfig
 from .exploit_tooling import ExploitToolingManager
@@ -26,6 +26,7 @@ class ScanContext:
     session: SessionManager | None
     engine: "ScanEngine"
     emit: Callable[[Finding], None]
+    authorization: object | None = None
 
 
 class ScanEngine:
@@ -52,6 +53,16 @@ class ScanEngine:
         self._unrestricted_authorization_bypass: bool = False
         self._unrestricted_execution_time: float = 3600.0
         self._start_time: float | None = None
+        self.authorization: object | None = None
+        self._active_modules: set[str] = set()
+        # Actions the operator has granted for this run (--approve).
+        self.approved_actions: set[str] = set()
+        # Per-target wall clock, keyed by "host:port", so reports can show real durations.
+        self.durations: dict[str, float] = {}
+
+    def approve_actions(self, names) -> None:
+        """Grant a standing approval for named unrestricted actions in this process."""
+        self.approved_actions.update(names)
 
     def enable_unrestricted_mode(
         self,
@@ -60,12 +71,25 @@ class ScanEngine:
         execution_time: float | None = None,
     ) -> None:
         """Enable unrestricted mode for arbitrary code execution."""
+        from .agent.authorization import AuthorizationManager
+
         self._unrestricted_mode = True
         self._unrestricted_scope_bypass = scope_bypass
         self._unrestricted_authorization_bypass = authorization_bypass
         if execution_time is not None:
             self._unrestricted_execution_time = execution_time
         self._start_time = time.perf_counter()
+        register_unrestricted_modules()
+        self.authorization = AuthorizationManager(
+            approval_required=self.cfg.unrestricted_approval_required,
+            approval_timeout=self.cfg.unrestricted_approval_timeout,
+            cfg=self.cfg,
+        )
+        if authorization_bypass:
+            self.authorization.enable_unrestricted_mode()
+        # Approval and authorization bypass are separate switches: enabling the bypass
+        # must not also silently drop the approval gate when config asks for it.
+        self.authorization.set_approval_required(self.cfg.unrestricted_approval_required)
 
     def disable_unrestricted_mode(self) -> None:
         """Disable unrestricted mode."""
@@ -73,6 +97,7 @@ class ScanEngine:
         self._unrestricted_scope_bypass = False
         self._unrestricted_authorization_bypass = False
         self._start_time = None
+        self.authorization = None
 
     def is_unrestricted_mode(self) -> bool:
         """Check if unrestricted mode is enabled."""
@@ -131,42 +156,56 @@ class ScanEngine:
                 session=session,
                 engine=self,
                 emit=self._make_emitter(target),
+                authorization=self.authorization,
             )
 
-            # In unrestricted mode, run all modules regardless of category
-            if self._unrestricted_mode:
-                # Run all modules
-                for meta in MODULES.values():
-                    try:
-                        await meta.run(ctx)
-                    except Exception as e:
-                        self.errors.append(f"Module {meta.name} failed: {e}")
-                
-                # Run Nuclei templates if loaded
-                if self.nuclei_lib and self.nuclei_lib.templates:
-                    await self._run_nuclei(ctx)
-            else:
-                # Run selected modules (normal mode)
-                modules = select(
-                    categories=["recon", "scan", "web", "inject", "vuln", "attack", "defense"],
-                    kinds=(target.kind,),
-                    max_intensity=self.cfg.intensity_level,
-                    only=self.cfg.only or None,
-                )
+            await self._run_modules(ctx)
 
-                for meta in modules:
-                    try:
-                        await meta.run(ctx)
-                    except Exception as e:
-                        self.errors.append(f"Module {meta.name} failed: {e}")
-
-                # Run Nuclei templates if loaded
-                if self.nuclei_lib and self.nuclei_lib.templates:
-                    await self._run_nuclei(ctx)
+            # Run Nuclei templates if loaded
+            if self.nuclei_lib and self.nuclei_lib.templates:
+                await self._run_nuclei(ctx)
 
         duration = time.perf_counter() - start
+        self.durations[f"{target.host}:{target.port}"] = duration
         self._trigger("scan_complete", target, duration)
         return [f for f in self.findings if f.target.host == target.host]
+
+    def _module_plan(self, target: Target) -> list[ModuleMeta]:
+        """Pick what to run. Unrestricted raises the intensity ceiling instead of dropping filters."""
+        categories = list(CATEGORIES)
+        kinds = (target.kind, "url") if self._unrestricted_mode else (target.kind,)
+        max_intensity = max(INTENSITY.values()) if self._unrestricted_mode else self.cfg.intensity_level
+        plan = select(
+            categories=categories,
+            kinds=kinds,
+            max_intensity=max_intensity,
+            only=self.cfg.only or None,
+        )
+        # unrestricted_agent already fetches and runs the whole toolchain; running the
+        # single-tool module beside it would sweep the same tools twice.
+        names = {m.name for m in plan}
+        if "unrestricted_agent" in names:
+            plan = [m for m in plan if m.name != "unrestricted_exploit_tool"]
+        return plan
+
+    async def _run_modules(self, ctx: ScanContext) -> None:
+        """Run the resolved modules once each, skips and failures recorded separately."""
+        for meta in self._module_plan(ctx.target):
+            if meta.name in self._active_modules:
+                self.errors.append(f"Module {meta.name} skipped: already running (recursion guard)")
+                continue
+            if self._start_time is not None and self.get_remaining_execution_time() <= 0:
+                self.errors.append("Execution time budget exhausted; remaining modules skipped")
+                break
+            self._active_modules.add(meta.name)
+            try:
+                await meta.run(ctx)
+            except SkipModule as skip:
+                self._trigger("module_skip", meta.name, str(skip))
+            except Exception as e:
+                self.errors.append(f"Module {meta.name} failed: {e}")
+            finally:
+                self._active_modules.discard(meta.name)
 
     def _make_emitter(self, target: Target) -> Callable[[Finding], None]:
         def emit(finding: Finding) -> None:
@@ -216,20 +255,22 @@ class ScanEngine:
         return await asyncio.gather(*(run_one(t) for t in targets))
 
     async def scan_from_strings(self, target_strings: list[str]) -> list[tuple[Target, list[Finding]]]:
-        """Scan targets from string list."""
+        """Scan targets from string list; a bare host expands over cfg.default_ports when set."""
         targets = []
         for ts in target_strings:
             if '://' in ts:
                 from urllib.parse import urlparse
                 p = urlparse(ts)
                 targets.append(Target(url=ts, host=p.hostname or "", port=p.port or (443 if p.scheme == "https" else 80)))
-            else:
-                host, port = ts.rsplit(':', 1) if ':' in ts and not ts.startswith('[') else (ts, 80)
+            elif ':' in ts and not ts.startswith('['):
+                host, port = ts.rsplit(':', 1)
                 try:
-                    port = int(port)
+                    targets.append(Target(host=host, port=int(port)))
                 except ValueError:
-                    port = 80
-                targets.append(Target(host=host, port=port))
+                    targets.append(Target(host=ts))
+            else:
+                for port in (self.cfg.default_ports or [80]):
+                    targets.append(Target(host=ts, port=port))
         return await self.scan_targets(targets)
 
     def get_all_findings(self) -> list[Finding]:

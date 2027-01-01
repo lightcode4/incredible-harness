@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from typing import List, Dict, Optional, Any
 from enum import Enum
@@ -15,6 +16,14 @@ class Severity(Enum):
     @property
     def rank(self) -> int:
         return {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}[self.value]
+
+    @classmethod
+    def from_rank(cls, rank: int) -> "Severity":
+        """Inverse of `rank`; unknown ranks clamp to INFO rather than raising."""
+        for member in cls:
+            if member.rank == rank:
+                return member
+        return cls.INFO
 
 
 class FindingType(Enum):
@@ -54,15 +63,38 @@ class Target:
 
 @dataclass
 class Finding:
-    id: str
-    type: FindingType
-    severity: Severity
-    title: str
-    description: str
-    target: Target
-    evidence: Dict[str, Any] = field(default_factory=dict)
-    remediation: Optional[str] = None
+    """One reported issue.
+
+    Built the way modules build it: module/title/severity/target/description plus
+    optional evidence, remediation, tags, cwe, confidence and cvss. ``target`` may
+    be a URL string or a Target; it is normalised in ``__post_init__``. ``id`` and
+    ``type`` are derived so every producer gets them for free, and both can still
+    be passed explicitly.
+    """
+
+    module: str = "unknown"
+    title: str = ""
+    severity: Severity = Severity.INFO
+    target: Target | str = ""
+    description: str = ""
+    evidence: Evidence | Dict[str, Any] | None = None
+    remediation: str = ""
     references: List[str] = field(default_factory=list)
+    tags: List[str] = field(default_factory=list)
+    cwe: str = ""
+    confidence: str = ""
+    cvss: Optional[float] = None
+    type: FindingType = FindingType.VULN
+    id: str = ""
+
+    def __post_init__(self) -> None:
+        if isinstance(self.target, str):
+            self.target = Target(url=self.target) if self.target else Target()
+        if not self.references and self.cwe:
+            self.references = [f"https://cwe.mitre.org/data/definitions/{self.cwe.split('-')[-1]}.html"]
+        if not self.id:
+            seed = f"{self.module}|{self.title}|{self.target.url}|{self.severity.value}"
+            self.id = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:12]
 
 @dataclass
 class ScanResult:

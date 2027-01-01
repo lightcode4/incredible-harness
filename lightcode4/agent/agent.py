@@ -48,8 +48,8 @@ class Agent:
             cfg=cfg,
         )
         
-        self._exploit_tools: list[str] = []
-        self._exploit_repos: list[str] = []
+        self._exploit_tools: list[str] = list(getattr(cfg, "unrestricted_exploit_tools", []))
+        self._exploit_repos: list[str] = list(getattr(cfg, "unrestricted_exploit_repos", []))
         self._downloaded_tools: list[str] = []
         self._execution_count: int = 0
         self._execution_history: list[dict[str, Any]] = []
@@ -346,57 +346,86 @@ class Agent:
         
         return success, result, output, errors
     
+    def _tool_argv(self, tool: str, target: Target) -> tuple[list[str] | None, str]:
+        """Build the real argv for a known tool. Returns (argv, problem)."""
+        url = target.url or f"{target.protocol}://{target.host}:{target.port}"
+        host = target.host
+
+        def wordlist(name: str) -> str | None:
+            candidate = os.path.join(self.cfg.data_dir, name)
+            return candidate if os.path.exists(candidate) else None
+
+        # Minimal, widely-compatible forms: no speculative flags, so a vendor CLI
+        # difference shows up as a real error instead of a silent no-op.
+        if tool in ("nuclei", "httpx"):
+            return [tool, "-u", url], ""
+        if tool in ("whatweb", "wafw00f"):
+            return [tool, url], ""
+        if tool == "dirsearch":
+            return ["dirsearch", "-u", url], ""
+        if tool == "subfinder":
+            return ["subfinder", "-d", host], ""
+        if tool == "amass":
+            return ["amass", "enum", "-d", host], ""
+        if tool in ("gau", "waybackurls"):
+            return [tool, host], ""
+        if tool in ("gobuster", "ffuf"):
+            wl = wordlist("dirs.txt")
+            if not wl:
+                return None, f"wordlist missing: {os.path.join(self.cfg.data_dir, 'dirs.txt')}"
+            if tool == "gobuster":
+                return ["gobuster", "dir", "-u", url, "-w", wl], ""
+            return ["ffuf", "-u", url.rstrip("/") + "/FUZZ", "-w", wl], ""
+        return None, f"no argv template for {tool}"
+
     async def run_exploit_tool(self, tool: str, target: Target) -> dict[str, Any]:
         """
-        Run an exploit tool against a target.
-        
-        Args:
-            tool: Tool name
-            target: Target to scan
-        
-        Returns:
-            Execution result
+        Run one exploit tool against a target.
+
+        Returns the tool, exit code and captured streams. A missing binary or a
+        missing wordlist is reported as a result, not raised.
         """
         self._execution_count += 1
-        
-        # Check authorization
-        if self.authorization.approval_required:
-            request_id = self.authorization.request_approval(
-                action="exploit_tool_execution",
-                description=f"Running exploit tool: {tool}",
-                target=target.host,
-            )
-            
-            # Auto-approve in unrestricted mode
-            if self._is_unrestricted:
-                self.authorization.auto_approve(request_id)
-        
-        # Run tool
+
+        if not shutil.which(tool):
+            return {"tool": tool, "target": target.host, "exit_code": 127,
+                    "stdout": "", "stderr": f"{tool} not installed"}
+
+        argv, problem = self._tool_argv(tool, target)
+        if argv is None:
+            return {"tool": tool, "target": target.host, "exit_code": 126,
+                    "stdout": "", "stderr": problem}
+
+        budget = min(120.0, self.cfg.unrestricted_max_execution_time)
         try:
-            result = await asyncio.create_subprocess_exec(
-                tool,
-                "-u", str(target.port),
-                "-t", target.host,
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            stdout, stderr = await result.communicate()
-            
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=budget)
+            except asyncio.TimeoutError:
+                proc.kill()
+                await proc.wait()
+                return {"tool": tool, "target": target.host, "exit_code": 124,
+                        "stdout": "", "stderr": f"timed out after {budget:.0f}s"}
+
             return {
                 "tool": tool,
                 "target": target.host,
-                "exit_code": result.returncode,
-                "stdout": stdout.decode(),
-                "stderr": stderr.decode(),
+                "exit_code": proc.returncode,
+                "stdout": stdout.decode(errors="replace"),
+                "stderr": stderr.decode(errors="replace"),
             }
-        
+
         except Exception as e:
             return {
                 "tool": tool,
                 "target": target.host,
                 "exit_code": -1,
                 "stdout": "",
-                "stderr": str(e),
+                "stderr": f"{type(e).__name__}: {e}",
             }
     
     async def run_all_exploit_tools(self, target: Target) -> list[dict[str, Any]]:

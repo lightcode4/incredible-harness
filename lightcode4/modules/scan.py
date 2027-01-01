@@ -66,7 +66,7 @@ async def tls_audit(ctx) -> None:
     port = ctx.target.port if ctx.target.port in (443, 8443) else 443
     meta = await tls_meta(ctx.target.host, port)
     if meta.get("error"):
-        if ctx.target.scheme == "https":
+        if ctx.target.protocol == "https":
             ctx.emit(Finding(
                 module="tls_audit", title="TLS handshake failed", severity=Severity.MEDIUM,
                 target=f"{ctx.target.host}:{port}", cwe="CWE-295",
@@ -151,7 +151,7 @@ async def header_audit(ctx) -> None:
 
     if missing:
         worst = max(meta[0].rank for meta in missing.values())
-        severity = Severity(worst) if worst else Severity.LOW
+        severity = Severity.from_rank(worst) if worst else Severity.LOW
         ctx.emit(Finding(
             module="header_audit", title=f"{len(missing)} security headers missing",
             severity=severity, target=ctx.target.url, cwe="CWE-693", confidence="certain",
@@ -181,7 +181,7 @@ async def header_audit(ctx) -> None:
             evidence=Evidence(response=resp.dump(500)), tags=["banner"],
         ))
 
-    if ctx.target.scheme == "https" and "strict-transport-security" not in present:
+    if ctx.target.protocol == "https" and "strict-transport-security" not in present:
         ctx.emit(Finding(
             module="header_audit", title="HSTS not enforced on HTTPS endpoint",
             severity=Severity.MEDIUM, target=ctx.target.url, cwe="CWE-319",
@@ -214,7 +214,7 @@ async def cookie_audit(ctx) -> None:
     worst = max(p[1].rank for p in problems)
     ctx.emit(Finding(
         module="cookie_audit", title="Weak cookie attributes",
-        severity=Severity(worst), target=ctx.target.url, cwe="CWE-614", confidence="certain",
+        severity=Severity.from_rank(worst), target=ctx.target.url, cwe="CWE-614", confidence="certain",
         description="Session cookies lack protections against theft and CSRF.",
         remediation="Set Secure, HttpOnly, and SameSite=Lax (or Strict) on all session cookies.",
         evidence=Evidence(response=resp.dump(700), extra={"issues": [p[0] for p in problems]}),

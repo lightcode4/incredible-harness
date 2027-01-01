@@ -1,6 +1,7 @@
 import json
 import csv
 import logging
+import sys
 from typing import List, Dict, Any, Optional, TextIO
 from datetime import datetime
 from dataclasses import asdict
@@ -57,7 +58,7 @@ class CSVReporter(Reporter):
     """CSV format reporter."""
 
     def report(self, results: List[ScanResult]):
-        writer = csv.writer(self.output)
+        writer = csv.writer(self.output or sys.stdout)
         writer.writerow([
             "target_host", "target_port", "target_protocol",
             "finding_id", "finding_type", "severity", "title",

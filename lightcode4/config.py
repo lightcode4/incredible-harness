@@ -33,6 +33,8 @@ class Config:
     storage_state: str | None = None
     nuclei_templates: list = field(default_factory=list)
     only: list[str] = field(default_factory=list)
+    # Ports used when a target line carries no port of its own.
+    default_ports: list[int] | None = None
     # Unrestricted mode flags
     unrestricted_enabled: bool = False
     unrestricted_bypass_scope: bool = True
@@ -42,6 +44,8 @@ class Config:
     unrestricted_approval_timeout: float = 300.0
     unrestricted_max_execution_time: float = 3600.0
     unrestricted_allow_arbitrary_code: bool = True
+    # Source handed to the unrestricted_executor module; empty means "nothing to run".
+    unrestricted_code: str | None = None
     unrestricted_exploit_repos: list[str] = field(default_factory=lambda: [
         "https://github.com/trufflesecurity/trufflehog",
         "https://github.com/jasongilbert/ffuf",
@@ -61,7 +65,6 @@ class Config:
         "gau",
         "whatweb",
         "wafw00f",
-        "nuclei",
     ])
     format: str = "text"
 
