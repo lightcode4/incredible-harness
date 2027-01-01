@@ -461,6 +461,9 @@ Usage:
   harness version                    Print the version and exit
   harness update [--check] [-y]      Check GitHub releases, then install the update
    harness recon <domain>             Run reconnaissance (subdomains, ports, fingerprints, DNS)
+  harness security scan <targets...>  Scan through the Python engine, scoped to the workspace manifest
+  harness security modules           List the Python scanner's modules
+  harness security scope             Show the scope rules the scanner will enforce
 
 Providers:
   Cloud:  openai | anthropic | gemini
@@ -1665,6 +1668,121 @@ async function cyberPythonCmd(positional: string[], flags: CliFlags): Promise<vo
   }
 }
 
+/**
+ * `harness security …` — the CLI face of the same bridge the dashboard and the
+ * agent use, so scope/approval/unrestricted mean one thing everywhere.
+ */
+async function securityCmd(positional: string[], flags: CliFlags): Promise<void> {
+  const sub = positional[0] ?? "help";
+  const rest = positional.slice(1);
+  const targets = rest.filter((a) => !a.startsWith("--"));
+  const opt = (key: string): string | undefined => {
+    for (const a of rest) if (a.startsWith(`--${key}=`)) return a.slice(key.length + 3);
+    return undefined;
+  };
+  const has = (key: string): boolean => rest.some((a) => a === `--${key}` || a.startsWith(`--${key}=`));
+  const workspaceDir = path.resolve(flags.workspace);
+  const { runSecurityScan, listSecurityModules, loadScopeRules } = await import("./agent/security-bridge.ts");
+
+  switch (sub) {
+    case "modules": {
+      const listed = await listSecurityModules(workspaceDir);
+      if (!listed.ok) {
+        console.error(`Failed: ${listed.error}`);
+        process.exitCode = 1;
+        return;
+      }
+      if (flags.json) {
+        console.log(JSON.stringify(listed.modules, null, 2));
+      } else {
+        for (const m of listed.modules) {
+          console.log(`  ${m.name.padEnd(24)} ${m.category.padEnd(9)} ${m.passive ? "passive" : "active "}  ${m.description}`);
+        }
+        console.log(`\n${listed.modules.length} module(s)`);
+      }
+      break;
+    }
+    case "scope": {
+      const scope = await loadScopeRules(workspaceDir);
+      if (flags.json) {
+        console.log(JSON.stringify(scope, null, 2));
+      } else {
+        console.log(`Scope source: ${scope.source}`);
+        console.log(`  offensive mode: ${scope.offensiveMode ? "ON" : "off (unrestricted scans are refused)"}`);
+        console.log(`  authorized:     ${scope.hosts.join(", ") || "none"}`);
+        if (scope.expired.length) console.log(`  expired:        ${scope.expired.join(", ")}`);
+        if (scope.invalid.length) console.log(`  invalid (skip): ${scope.invalid.join(", ")} — stored host is not an address; re-authorize it`);
+        if (scope.failClosed) console.log(`  fail-closed:    no unexpired host, every target will be refused`);
+        console.log(`  patterns:       ${scope.allow.join(" , ")}`);
+      }
+      break;
+    }
+    case "scan": {
+      if (targets.length === 0) {
+        console.error("Usage: harness security scan <target...> [--intensity=normal] [--active] [--only=a,b] [--unrestricted] [--approve] [--code=...] [--json]");
+        process.exitCode = 2;
+        return;
+      }
+      const only = (opt("only") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      const intensityRaw = opt("intensity") ?? "normal";
+      const intensity = intensityRaw === "passive" || intensityRaw === "aggressive" ? intensityRaw : "normal";
+      const outcome = await runSecurityScan({
+        workspaceDir,
+        targets,
+        intensity,
+        allowActive: has("active"),
+        only,
+        unrestricted: has("unrestricted"),
+        approve: has("approve"),
+        code: opt("code"),
+      });
+
+      if (outcome.refused === "offensive-mode-off") {
+        console.error(`Refused: ${outcome.error}`);
+        process.exitCode = 3;
+        return;
+      }
+      if (!outcome.ok) {
+        console.error(`Scan failed: ${outcome.error ?? ""}${outcome.stderr ? `\n${outcome.stderr}` : ""}`);
+        process.exitCode = 1;
+        return;
+      }
+
+      if (flags.json) {
+        console.log(JSON.stringify(outcome, null, 2));
+        break;
+      }
+
+      const findings = outcome.results.flatMap((r) => r.findings);
+      for (const r of outcome.results) {
+        console.log(`\n${r.target} — ${r.findings.length} finding(s)`);
+        for (const f of r.findings) console.log(`  [${f.severity.toUpperCase()}] ${f.title}  (${f.module ?? "?"}${f.cwe ? `, ${f.cwe}` : ""})`);
+      }
+      console.log(`\nMode: ${outcome.unrestricted ? "unrestricted (scope bypassed)" : "scoped"}`);
+      console.log(`Approval: ${outcome.approvalRequired ? "required" : "not required"}${outcome.approvedActions.length ? ` — approved ${outcome.approvedActions.join(", ")}` : ""}`);
+      if (outcome.errors.length) {
+        console.log(`Held/skipped:`);
+        for (const e of outcome.errors) console.log(`  ${e}`);
+      }
+      console.log(`${findings.length} finding(s) in ${(outcome.durationMs / 1000).toFixed(2)}s`);
+      // Nothing ran because every gated action was held: that is a refusal, not a clean scan.
+      if (findings.length === 0 && outcome.errors.some((e) => e.includes("held for approval"))) {
+        process.exitCode = 3;
+      }
+      break;
+    }
+    default:
+      console.log("Usage: harness security <scan|modules|scope> [...]");
+      console.log("  scan <target...>   [--intensity=passive|normal|aggressive] [--active] [--only=mod,mod]");
+      console.log("                     [--unrestricted] [--approve] [--code=<python>] [--json]");
+      console.log("  modules            List what the Python engine can run");
+      console.log("  scope              Show the scope rules and offensive-mode state");
+      console.log("\nThe scan is scoped by .harness/security-scope.json, the same list the dashboard edits.");
+      console.log("--unrestricted needs offensive mode on; --approve grants the gated actions for this run.");
+      process.exitCode = 2;
+  }
+}
+
 async function wirelessStatusCmd(_positional: string[], flags: CliFlags): Promise<void> {
   const status = await getWirelessStatus();
   if (flags.json) console.log(JSON.stringify(status, null, 2));
@@ -1999,6 +2117,10 @@ async function main(): Promise<void> {
     case "offensive-mode":
     case "offensive":
       await offensiveModeCmd(positional, flags);
+      break;
+    case "security":
+    case "sec":
+      await securityCmd(positional, flags);
       break;
     case "wireless":
       await wirelessStatusCmd(positional, flags);

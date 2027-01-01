@@ -11552,6 +11552,33 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <button type="button" class="btn" id="cyberExportBtn" onclick="cyberExportReport()" style="display:none" title="Download the last run as JSON">Export Report</button>
               </div>
             </div>
+            <!-- Python lightcode4 engine: scoped by .harness/security-scope.json, which is the
+                 same list the Scope card edits. Unrestricted needs offensive mode ON, and the
+                 approval gate stays separate from it. -->
+            <div class="card" style="padding:12px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px">
+              <div>
+                <div class="sec-intro-t">Python engine scan</div>
+                <div class="sec-intro-d">Runs the lightcode4 modules against the targets below. Scope comes from this workspace's scope list; every decision the engine makes is logged.</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <input class="inp mono" id="pyScanTargets" placeholder="https://127.0.0.1:8080, 10.0.0.5:443" style="flex:1;min-width:280px;padding:7px 10px;font-size:12px" />
+                <input class="inp mono" id="pyScanOnly" placeholder="modules (blank = all)" title="Comma-separated module names, e.g. header_audit,cors" style="width:180px;padding:7px 10px;font-size:12px" />
+                <button type="button" class="btn primary" id="pyScanBtn" onclick="runPythonSecurityScan()">Run Python Scan</button>
+              </div>
+              <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:var(--text-2)">
+                <label style="display:flex;align-items:center;gap:6px" title="Bypass the scope list and the authorization check, and raise the intensity ceiling. Requires offensive mode ON.">
+                  <input type="checkbox" id="pyScanUnrestricted" /> Unrestricted (scope bypass)
+                </label>
+                <label style="display:flex;align-items:center;gap:6px" title="Grant the gated unrestricted actions for this run. Without it they are held, not run.">
+                  <input type="checkbox" id="pyScanApprove" /> Approve gated actions
+                </label>
+                <label style="display:flex;align-items:center;gap:6px" title="Allow modules that send active probes.">
+                  <input type="checkbox" id="pyScanActive" /> Allow active probes
+                </label>
+                <span id="pyScanStatus" style="color:var(--text-3)"></span>
+              </div>
+              <div id="pyScanOut" style="display:flex;flex-direction:column;gap:6px"></div>
+            </div>
             <div class="card" style="padding:12px;margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
                 <strong class="sec-intro-t">Modules</strong>
@@ -34295,6 +34322,95 @@ window.toggleOffensiveMode = async () => {
 };
 window.cyberSelectAll = (on) => {
   document.querySelectorAll(".cyber-mod").forEach(cb => cb.checked = on);
+};
+
+/**
+ * Python lightcode4 engine scan. The server owns scope, approval and the
+ * unrestricted gate; this pane only reports what it decided.
+ */
+window.runPythonSecurityScan = async () => {
+  const btn = document.getElementById("pyScanBtn");
+  const out = document.getElementById("pyScanOut");
+  const status = document.getElementById("pyScanStatus");
+  const targets = (document.getElementById("pyScanTargets")?.value || "").split(/[\s,]+/).filter(Boolean);
+  if (!targets.length) { alert("Enter at least one target."); return; }
+  const unrestricted = document.getElementById("pyScanUnrestricted")?.checked === true;
+  const approve = document.getElementById("pyScanApprove")?.checked === true;
+  const allowActive = document.getElementById("pyScanActive")?.checked === true;
+  const only = (document.getElementById("pyScanOnly")?.value || "").split(",").map(s => s.trim()).filter(Boolean);
+  if (btn) { btn.disabled = true; btn.textContent = "Scanning…"; }
+  if (status) status.textContent = unrestricted ? "unrestricted scan…" : "scanning…";
+  if (out) out.innerHTML = "";
+  const t0 = Date.now();
+  const note = (html) => { if (out) out.innerHTML = html; };
+  try {
+    const r = await fetch("/api/security/scan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targets, only, unrestricted, approve, allowActive }),
+    });
+    const j = await r.json().catch(() => ({ ok: false, error: "Bad JSON from /api/security/scan" }));
+
+    if (r.status === 403 && j.refused) {
+      if (status) status.textContent = "refused";
+      note('<div class="cyber-error cyber-fade-in"><span class="cyber-err-icon">&#x26A0;</span><div>' +
+        '<strong>Refused: offensive mode is off</strong>' +
+        '<div style="font-size:11.5px;color:var(--text-2);margin-top:2px">' + esc(j.error || "") + '</div>' +
+        '<button type="button" class="btn" style="margin-top:6px;font-size:11px" onclick="toggleOffensiveMode()">Enable offensive mode…</button>' +
+        '</div></div>');
+      return;
+    }
+    if (!j.ok) {
+      if (status) status.textContent = "failed";
+      note('<div class="cyber-error cyber-fade-in"><span class="cyber-err-icon">&#x26A0;</span><div><strong>Scan failed</strong>' +
+        '<div style="font-size:11.5px;color:var(--text-2);margin-top:2px">' + esc(j.error || "unknown error") + '</div></div></div>');
+      return;
+    }
+
+    const mode = j.unrestricted ? "unrestricted (scope bypassed)" : "scoped";
+    const approval = j.approvalRequired ? "approval required" : "approval not required";
+    const approved = (j.approvedActions || []).length ? "; approved " + j.approvedActions.join(", ") : "";
+    const scope = j.scope && j.scope.hosts ? "scope: " + (j.scope.hosts.join(", ") || "none") : "";
+    if (status) status.textContent = ((Date.now() - t0) / 1000).toFixed(2) + "s";
+
+    const sections = [];
+    sections.push('<div class="sec-sub">' + esc(mode) + " · " + esc(approval + approved) + (scope ? " · " + esc(scope) : "") + '</div>');
+    for (const res of (j.results || [])) {
+      sections.push('<div class="sec-lbl">' + esc(res.target) + " — " + res.findings.length + ' finding(s)</div>');
+      if (!res.findings.length) {
+        sections.push('<div class="lm-row" style="color:var(--text-3);font-size:11.5px">No findings.</div>');
+      } else {
+        sections.push('<div class="pv-list">' + res.findings.map(f =>
+          '<div class="lm-card"><div class="lm-card-top"><div style="min-width:0;flex:1">' +
+          '<span class="cap-badge ' + (f.severity === "critical" || f.severity === "high" ? "bad" : f.severity === "medium" ? "warn" : "info") + '">' + esc(String(f.severity || "info").toUpperCase()) + '</span>' +
+          '<strong style="font-size:12px">' + esc(f.title || "") + '</strong>' +
+          '<span class="mono" style="font-size:10.5px;color:var(--accent);margin-left:6px">' + esc(f.module || "") + (f.cwe ? " · " + esc(f.cwe) : "") + '</span>' +
+          '</div></div>' +
+          (f.description ? '<div style="font-size:11.5px;color:var(--text-2)">' + esc(f.description) + '</div>' : '') +
+          (f.remediation ? '<div style="font-size:11px;color:var(--green);margin-top:3px">Fix: ' + esc(f.remediation) + '</div>' : '') +
+          '</div>').join("") + '</div>');
+      }
+    }
+    const held = (j.errors || []).filter(e => e.indexOf("held for approval") >= 0);
+    if (held.length) {
+      sections.push('<div class="sec-sub" style="color:var(--accent-sun)">Held for approval — tick “Approve gated actions” and rerun:</div>');
+      sections.push('<div class="pv-list">' + held.map(e => '<div class="lm-row mono" style="font-size:11px;color:var(--text-2)">' + esc(e) + '</div>').join("") + '</div>');
+    }
+    const otherErrors = (j.errors || []).filter(e => e.indexOf("held for approval") < 0);
+    if (otherErrors.length) {
+      sections.push('<div class="sec-sub">Skipped / errors</div>');
+      sections.push('<div class="pv-list">' + otherErrors.map(e => '<div class="lm-row mono" style="font-size:11px;color:var(--text-3)">' + esc(e) + '</div>').join("") + '</div>');
+    }
+    if (!(j.results || []).length) {
+      sections.push('<div class="sec-sub">No target survived the scope check.</div>');
+    }
+    note(sections.join(""));
+  } catch (e) {
+    if (status) status.textContent = "failed";
+    note('<div class="cyber-error cyber-fade-in"><strong>Scan failed</strong><div style="font-size:11.5px">' + esc(String(e)) + '</div></div>');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Run Python Scan"; }
+  }
 };
 
 window.parseCyberTarget = async () => {

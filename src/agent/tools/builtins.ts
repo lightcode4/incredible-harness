@@ -27,6 +27,7 @@ import {
 import { extractPdfPages } from "./pdf.ts";
 import { createComputerControlTool, createComputerScreenshotTool } from "./computer-use.ts";
 import { codeInterpreterTool } from "./code-interpreter.ts";
+import { createSecurityTools } from "./security.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
 
 /**
@@ -969,6 +970,9 @@ export function createBuiltinTools(): ToolDefinition[] {
     grepTool as ToolDefinition,
     shellTool as ToolDefinition,
     codeInterpreterTool as ToolDefinition,
+    // The Python scanner, reached through the same scope/approval bridge as the
+    // dashboard and CLI — the agent has no side channel into the engine.
+    ...createSecurityTools(),
     // Screen reach: look first, then act. Separate tools so a read-only capture
     // is never blocked by the same policy as a click.
     createComputerScreenshotTool() as ToolDefinition,

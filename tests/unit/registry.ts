@@ -19,6 +19,7 @@ import { register as registerSkillRetrieval } from "./skill-retrieval.ts";
 import { register as registerLocalOpenAIShim } from "./local-openai-shim.ts";
 import { register as registerToolchain } from "./toolchain.ts";
 import { register as registerSecurityRuntime } from "./security-runtime.ts";
+import { register as registerSecurityBridge } from "./security-bridge.ts";
 import { register as registerAutonomy } from "./autonomy.ts";
 import { register as registerAutonomyRoutes } from "./autonomy-routes.ts";
 import { register as registerCommandApprovals } from "./command-approvals.ts";
@@ -73,6 +74,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerLocalOpenAIShim(th);
   registerToolchain(th);
   registerSecurityRuntime(th);
+  registerSecurityBridge(th);
   registerAutonomy(th);
   registerAutonomyRoutes(th);
   registerCommandApprovals(th);

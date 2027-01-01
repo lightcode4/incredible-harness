@@ -1,14 +1,12 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { spawn } from "node:child_process";
 import {
   runFullAuditWithLifecycle,
   runSecretDeepScan,
   runDependencyLicenseAudit,
   runLlmAppSecuritySuite,
 } from "../agent/security-suite.ts";
+import { listSecurityModules, runSecurityScan } from "../agent/security-bridge.ts";
 
 interface SecurityScanBody {
   targets: string[];
@@ -17,6 +15,13 @@ interface SecurityScanBody {
   allowActive?: boolean;
   only?: string[];
   format?: "json" | "text" | "html";
+  /** Scope + authorization bypass. Requires offensive mode in the workspace manifest. */
+  unrestricted?: boolean;
+  /** Operator consent for the gated unrestricted actions in this run. */
+  approve?: boolean;
+  approveActions?: string[];
+  /** Source for `unrestricted_executor`. */
+  code?: string;
 }
 
 async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
@@ -34,54 +39,6 @@ function sendJson(res: ServerResponse, status: number, data: unknown): void {
     "Cache-Control": "no-store",
   });
   res.end(JSON.stringify(data));
-}
-
-function resolvePythonBin(workspaceDir: string): string {
-  const venvPy = join(workspaceDir, ".harness", "venv", "bin", "python3");
-  return existsSync(venvPy) ? venvPy : "python3";
-}
-
-function runPythonJson(
-  pythonCmd: string,
-  script: string,
-  workspaceDir: string,
-  stdinPayload?: unknown,
-  timeoutMs = 120_000,
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (code: number, stdout: string, stderr: string) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve({ code, stdout, stderr });
-    };
-
-    const proc = spawn(pythonCmd, ["-c", script], {
-      cwd: workspaceDir,
-      env: { ...process.env, PYTHONPATH: workspaceDir },
-    });
-
-    let stdout = "";
-    let stderr = "";
-    proc.stdout.on("data", (d) => (stdout += d.toString()));
-    proc.stderr.on("data", (d) => (stderr += d.toString()));
-    proc.on("error", (err) => finish(127, stdout, `Failed to spawn ${pythonCmd}: ${err.message}`));
-    proc.on("close", (code) => finish(code ?? 1, stdout, stderr));
-
-    const timer = setTimeout(() => {
-      try {
-        proc.kill("SIGTERM");
-      } catch {}
-      finish(124, stdout, stderr || `Timed out after ${timeoutMs}ms`);
-    }, timeoutMs);
-
-    if (stdinPayload !== undefined) {
-      proc.stdin.end(JSON.stringify(stdinPayload));
-    } else {
-      proc.stdin.end();
-    }
-  });
 }
 
 const VALID_INTENSITIES = new Set(["passive", "normal", "aggressive"]);
@@ -237,70 +194,55 @@ export async function handleSecurityScan(
   const targets = body.targets.map(String);
 
   try {
-    const pythonCmd = resolvePythonBin(workspaceDir);
-    const script = [
-      "import asyncio, json, sys",
-      "payload = json.loads(sys.stdin.read() or '{}')",
-      "sys.path.insert(0, payload['workspaceDir'])",
-      "import lightcode4.modules  # register built-in modules",
-      "from lightcode4.config import Config",
-      "from lightcode4.engine import ScanEngine",
-      "",
-      "async def main():",
-      "    cfg = Config()",
-      "    cfg.intensity = payload.get('intensity', 'normal')",
-      "    cfg.allow_active = bool(payload.get('allowActive', False))",
-      "    only = payload.get('only') or []",
-      "    if only:",
-      "        cfg.only = only",
-      "    engine = ScanEngine(cfg)",
-      "    results = await engine.scan_from_strings(payload.get('targets', []))",
-      "    out = []",
-      "    for target, findings in results:",
-      "        out.append({",
-      "            'target': getattr(target, 'url', '') or getattr(target, 'host', ''),",
-      "            'findings': [",
-      "                {",
-      "                    'id': getattr(f, 'id', None),",
-      "                    'module': getattr(f, 'module', None) or (getattr(f, 'type', None).value if hasattr(getattr(f, 'type', None), 'value') else None),",
-      "                    'title': getattr(f, 'title', ''),",
-      "                    'severity': f.severity.value if hasattr(f.severity, 'value') else str(f.severity),",
-      "                    'cwe': getattr(f, 'cwe', None),",
-      "                    'confidence': getattr(f, 'confidence', None),",
-      "                    'description': getattr(f, 'description', ''),",
-      "                    'remediation': getattr(f, 'remediation', None),",
-      "                    'refs': getattr(f, 'refs', None) or getattr(f, 'references', []),",
-      "                    'tags': getattr(f, 'tags', []),",
-      "                }",
-      "                for f in findings",
-      "            ],",
-      "        })",
-      "    print(json.dumps({'ok': True, 'scanId': payload['scanId'], 'results': out}))",
-      "",
-      "asyncio.run(main())",
-    ].join("\n");
-
-    const { code, stdout, stderr } = await runPythonJson(pythonCmd, script, workspaceDir, {
+    const outcome = await runSecurityScan({
       workspaceDir,
-      scanId,
+      targets,
       intensity,
       allowActive: Boolean(body.allowActive),
       only,
-      targets,
+      unrestricted: body.unrestricted === true,
+      approve: body.approve === true,
+      approveActions: Array.isArray(body.approveActions) ? body.approveActions.map(String) : undefined,
+      code: typeof body.code === "string" ? body.code : undefined,
     });
 
-    if (code !== 0) {
-      sendJson(res, 500, { ok: false, error: "Scan failed", details: stderr.slice(-2000) });
+    // 403, not 500: unrestricted without offensive mode is a refusal, and the
+    // reason says how to enable it. The dashboard renders `error` either way.
+    if (outcome.refused === "offensive-mode-off") {
+      sendJson(res, 403, {
+        ok: false,
+        scanId,
+        refused: outcome.refused,
+        error: outcome.error,
+        scope: outcome.scope,
+        durationMs: outcome.durationMs,
+      });
       return true;
     }
 
-    try {
-      const lastLine = stdout.trim().split("\n").pop() || "";
-      const data = JSON.parse(lastLine) as Record<string, unknown>;
-      sendJson(res, 200, { ...data, durationMs: Date.now() - startTime });
-    } catch {
-      sendJson(res, 500, { ok: false, error: "Failed to parse scan output", raw: stdout.slice(-2000) });
+    if (!outcome.ok) {
+      sendJson(res, 500, {
+        ok: false,
+        scanId,
+        error: outcome.error || "Scan failed",
+        details: outcome.stderr,
+        durationMs: outcome.durationMs,
+      });
+      return true;
     }
+
+    sendJson(res, 200, {
+      ok: true,
+      scanId,
+      results: outcome.results,
+      errors: outcome.errors,
+      unrestricted: outcome.unrestricted,
+      scopeBypassed: outcome.scopeBypassed,
+      approvalRequired: outcome.approvalRequired,
+      approvedActions: outcome.approvedActions,
+      scope: outcome.scope,
+      durationMs: outcome.durationMs || Date.now() - startTime,
+    });
   } catch (e) {
     sendJson(res, 500, { ok: false, error: String(e) });
   }
@@ -318,31 +260,12 @@ export async function handleSecurityModules(
   }
 
   try {
-    const pythonCmd = resolvePythonBin(workspaceDir);
-    const script = [
-      "import json, sys",
-      "payload = json.loads(sys.stdin.read() or '{}')",
-      "sys.path.insert(0, payload['workspaceDir'])",
-      "import lightcode4.modules  # register built-in modules",
-      "from lightcode4.registry import list_modules",
-      "mods = list_modules()",
-      "print(json.dumps([{'name': m.name, 'category': m.category, 'description': m.description, 'passive': m.passive, 'targets': m.targets, 'intensity': m.intensity} for m in mods]))",
-    ].join("\n");
-
-    const { code, stdout, stderr } = await runPythonJson(pythonCmd, script, workspaceDir, {
-      workspaceDir,
-    }, 30_000);
-
-    if (code !== 0) {
-      sendJson(res, 500, { ok: false, error: "Failed to list modules", details: stderr.slice(-1000) });
+    const listed = await listSecurityModules(workspaceDir);
+    if (!listed.ok) {
+      sendJson(res, 500, { ok: false, error: "Failed to list modules", details: listed.error });
       return true;
     }
-    try {
-      const data = JSON.parse(stdout.trim().split("\n").pop() || "[]");
-      sendJson(res, 200, { ok: true, modules: data });
-    } catch {
-      sendJson(res, 500, { ok: false, error: "Failed to parse modules output" });
-    }
+    sendJson(res, 200, { ok: true, modules: listed.modules });
   } catch (e) {
     sendJson(res, 500, { ok: false, error: String(e) });
   }
