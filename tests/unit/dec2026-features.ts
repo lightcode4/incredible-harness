@@ -63,6 +63,19 @@ export function register(th: TestHarness): void {
     expect(html.includes("LightCode⁴ /rc")).toBe(true);
     expect(html.includes("/api/rc/approve")).toBe(true);
 
+    // XSS hardening: feed/approval data is model- and tool-derived, so the
+    // companion page must escape every interpolated field through esc() and
+    // must not inline an approval id into an onclick string (quote breakout).
+    expect(html.includes("const esc = (s) =>")).toBe(true);
+    expect(html.includes("esc(p.summary")).toBe(true);
+    expect(html.includes("esc(p.toolName)")).toBe(true);
+    expect(html.includes("esc(m.role)")).toBe(true);
+    expect(html.includes("esc((m.content")).toBe(true);
+    // The unescaped sinks and the onclick-with-id form must be gone.
+    expect(html.includes("onclick=\"decide(")).toBe(false);
+    expect(html.includes("+ (p.summary || \"\") +")).toBe(false);
+    expect(html.includes(".replace(/</g,\"&lt;\").slice(0, 1200)")).toBe(false);
+
     rc.stop();
     expect(rc.isTokenValid(started.token)).toBe(false);
   });
