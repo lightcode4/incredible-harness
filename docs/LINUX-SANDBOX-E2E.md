@@ -74,6 +74,32 @@ most fundamental: a write-confinement failure makes every later result meaningle
   workspace before handing it to either engine, and `tests/unit/macos-sandbox.ts`
   reproduces the case by running inside `os.tmpdir()`.
 
+## Why the confinement tests write to `/var/tmp`, not `/etc`
+
+A write-refusal assertion only means something if the same write succeeds when
+nothing is in the way. `touch /etc/...` fails for an unprivileged run with or
+without bwrap, so it used to pass even on a machine where the sandbox could be
+removed entirely — and if the suite ever ran as root, that line would have
+written to the host for real.
+
+The suites now pick a location the user can write unconfined (`/var/tmp`, then
+`dirname($HOME)` on Linux; `/private/var/tmp`, `/var/tmp`, `/Users/Shared` on
+macOS), prove it with a control write from the test process, delete it, and then
+assert that the same write inside the sandbox leaves no bytes. Verified on the
+Linux box:
+
+```
+$ echo x > /var/tmp/probe            # unconfined: succeeds
+$ bwrap --ro-bind / / … /bin/sh -c 'echo x > /var/tmp/probe'
+/bin/sh: 1: cannot create /var/tmp/probe: Read-only file system
+```
+
+Two smaller versions of the same mistake were removed at the same time: an empty
+`ls $HOME` listing now requires `ls` to have exited 0 (otherwise a sandbox that
+refuses to start also "proves" the home directory is empty), and the seatbelt
+credential read carries a positive control — the same file is read unbounded by
+the test process first, so "unreadable" cannot be explained by a wrong path.
+
 ## Layer 15: how a route-less namespace still gets egress
 
 The old Linux plan had no honest answer. A proxy *inside* the namespace has no

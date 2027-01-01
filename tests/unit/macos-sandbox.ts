@@ -37,6 +37,31 @@ function profileFor(command: string, ws: string, overrides: Record<string, unkno
   return argv[argv.indexOf("-p") + 1] ?? "";
 }
 
+/**
+ * A path the user can write with no sandbox at all, but which the Seatbelt
+ * profile does not allow. `/etc` cannot carry this claim: writing it needs root,
+ * so an unprivileged confined attempt fails with or without a profile — the
+ * assertion would be decorative, and as root it would touch the host for real.
+ */
+async function hostWritablePath(): Promise<string> {
+  for (const dir of ["/private/var/tmp", "/var/tmp", "/Users/Shared"]) {
+    const candidate = path.join(
+      dir,
+      `lc4-seatbelt-write-${process.pid}-${Math.random().toString(36).slice(2, 8)}`,
+    );
+    try {
+      await writeFile(candidate, "control\n", "utf8");
+      await rm(candidate, { force: true });
+      return candidate;
+    } catch {
+      // Not writable here; try the next candidate rather than pretend.
+    }
+  }
+  throw new Error(
+    "no host-writable path outside the seatbelt allowlist was found, so the write-confinement claim cannot be tested on this machine",
+  );
+}
+
 function run(argv: string[], cwd: string): { code: number | null; out: string; err: string } {
   const [program, ...rest] = argv;
   const res = spawnSync(program!, rest, { cwd, encoding: "utf8", timeout: 30_000 });
@@ -117,10 +142,16 @@ export function register(th: TestHarness): void {
       expect(escaped.code === 0).toBe(false);
       expect(existsSync(outside)).toBe(false);
 
-      // A system path is blocked even though / is readable.
-      const etc = run(argvFor("touch /etc/lc4-should-not-exist", ws), ws);
-      expect(etc.code === 0).toBe(false);
-      expect(existsSync("/etc/lc4-should-not-exist")).toBe(false);
+      // A path the user can write unconfined, which the profile must refuse. The
+      // control write is what gives the refusal meaning.
+      const hostPath = await hostWritablePath();
+      await writeFile(hostPath, "control\n", "utf8");
+      expect(existsSync(hostPath)).toBe(true);
+      await rm(hostPath, { force: true });
+
+      const hostile = run(argvFor(`echo hostile > '${hostPath}'`, ws), ws);
+      expect(hostile.code === 0).toBe(false);
+      expect(existsSync(hostPath)).toBe(false);
     } finally {
       await rm(ws, { recursive: true, force: true });
     }
@@ -139,6 +170,10 @@ export function register(th: TestHarness): void {
       const visible = run(argvFor("cat visible.txt", ws), ws);
       expect(visible.code).toBe(0);
       expect(visible.out.trim()).toBe("workspace file");
+
+      // Positive control: the same file, same user, no profile. Without it an
+      // "unreadable" verdict could just mean the path was wrong all along.
+      expect(await readFile(path.join(probeDir, "secret.txt"), "utf8")).toContain("PRIVATE KEY");
 
       const secret = run(argvFor(`cat '${path.join(probeDir, "secret.txt")}'`, ws), ws);
       expect(secret.code === 0).toBe(false);

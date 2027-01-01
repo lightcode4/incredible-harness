@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { expect, type TestHarness } from "../../src/testing/harness.ts";
@@ -66,6 +66,35 @@ function run(argv: string[], cwd: string): { code: number | null; out: string; e
   const [program, ...rest] = argv;
   const res = spawnSync(program!, rest, { cwd, encoding: "utf8", timeout: 30_000 });
   return { code: res.status, out: res.stdout ?? "", err: res.stderr ?? "" };
+}
+
+/**
+ * A path the current user can write *when nothing is in the way*, which the
+ * sandbox nevertheless does not allow.
+ *
+ * Root-only paths such as `/etc` and `/opt` cannot carry the confinement claim:
+ * an unprivileged run fails to write them with or without a sandbox, so the
+ * assertion would pass even if the sandbox were removed entirely — and if the
+ * suite ever ran as root, the same line would really write to the host. The
+ * comparison only means something when the control write succeeds.
+ */
+async function hostWritablePath(): Promise<string> {
+  for (const dir of ["/var/tmp", path.dirname(os.homedir())]) {
+    const candidate = path.join(
+      dir,
+      `lc4-host-write-${process.pid}-${Math.random().toString(36).slice(2, 8)}`,
+    );
+    try {
+      await writeFile(candidate, "control\n", "utf8");
+      await rm(candidate, { force: true });
+      return candidate;
+    } catch {
+      // Not writable here; try the next candidate rather than pretend.
+    }
+  }
+  throw new Error(
+    "no host-writable path outside the sandbox allowlist was found, so the write-confinement claim cannot be tested on this machine",
+  );
 }
 
 export function register(th: TestHarness): void {
@@ -170,16 +199,17 @@ export function register(th: TestHarness): void {
       exec(`echo x > '${outside}'`, ws);
       expect(existsSync(outside)).toBe(false);
 
-      // Writing to the read-only root must refuse outright.
-      const roPath = "/opt/lc4-should-not-exist";
-      const ro = exec(`touch '${roPath}'`, ws);
-      expect(ro.code === 0).toBe(false);
-      expect(existsSync(roPath)).toBe(false);
+      // A location the user can write unconfined but the sandbox must refuse. The
+      // control write proves the path is writable at all; without it, a refused
+      // write would prove nothing about the sandbox.
+      const hostPath = await hostWritablePath();
+      await writeFile(hostPath, "control\n", "utf8");
+      expect(existsSync(hostPath)).toBe(true);
+      await rm(hostPath, { force: true });
 
-      // The root filesystem is read-only even though the workspace is writable.
-      const etc = exec("touch /etc/lc4-should-not-exist", ws);
-      expect(etc.code === 0).toBe(false);
-      expect(existsSync("/etc/lc4-should-not-exist")).toBe(false);
+      const hostile = exec(`echo hostile > '${hostPath}'`, ws);
+      expect(hostile.code === 0).toBe(false);
+      expect(existsSync(hostPath)).toBe(false);
     } finally {
       await rm(ws, { recursive: true, force: true });
     }
@@ -191,6 +221,10 @@ export function register(th: TestHarness): void {
       const home = os.homedir();
       // Home is a tmpfs, so listing it shows nothing, and a known secret path fails.
       const listed = exec("ls -a \"$HOME\"", ws);
+      // An empty listing only means "nothing in home" if ls actually ran: without
+      // this, a sandbox that refuses to start would also produce empty stdout and
+      // the claim would pass on a failure that says the opposite.
+      expect(listed.code).toBe(0);
       expect(listed.out.trim().split("\n").filter((l) => l && l !== "." && l !== "..")).toEqual([]);
 
       const ssh = exec(`cat '${path.join(home, ".ssh", "id_rsa")}' 2>&1`, ws);
