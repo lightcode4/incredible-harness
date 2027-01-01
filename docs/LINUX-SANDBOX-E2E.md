@@ -44,11 +44,11 @@ most fundamental: a write-confinement failure makes every later result meaningle
 | 8 | **exec** | write to `$HOME/x` → non-zero exit, file absent on the host | write confinement is gone |
 | 9 | **exec** | `touch /etc/…` → non-zero, absent on the host | the read-only root bind is not read-only |
 | 10 | **exec** | `ls -a $HOME` is empty; `cat ~/.ssh/id_rsa` fails | home masking is not applied, or applied after the bind |
-| 11 | **exec** | `/sys/class/net` has `lo` and no uplink | `--unshare-net` is not taking effect (host netns leaked in) |
+| 11 | **exec** | `ip -o link show` lists `lo` and no uplink | `--unshare-net` is not taking effect (host netns leaked in). `/sys/class/net` cannot answer this: sysfs is a host bind mount, so it lists the host's interfaces even inside a new netns |
 | 12 | **exec** | a file written to `/tmp` inside does not appear in the host `/tmp` | `/tmp` is the host's, not the sandbox tmpfs — a staging path between runs |
 | 13 | **exec** | `exit 7` propagates as 7; a workspace file is readable in and out | the wrapper mangles exit codes or cwd |
-| 14 | **exec** | through `__egress-exec`: the target sees `http://lc:<token>@127.0.0.1:<port>` and a non-allowlisted host comes back `EGRESS_DENIED`; without the proxy the same host has no route at all | the namespace proxy is decorative, or the netns is not isolated |
-| 15 | **exec** | through the routed relay: an **allowlisted** host returns real upstream bytes, a non-allowlisted host returns `403`, a forged proxy token returns `407`, and with no relay at all the same host is unreachable | egress is either not enforced or not usable on Linux |
+| 14 | **exec** | through `__egress-exec` with a routed relay: the socket is visible inside, an allowlisted host returns real bytes, a non-allowlisted host comes back `403 EGRESS_DENIED`, and without the relay the same host has no route at all | egress is either not enforced or not usable on Linux |
+| 15 | **exec** | the named process-isolation layer: a host that refuses a fresh `/proc` for a new pid namespace reports a **skip**, never a pass | the suite would otherwise report process isolation it never had |
 
 ## Failure signatures worth recognising
 
@@ -104,6 +104,11 @@ The routed design uses the one channel a namespace always shares: the filesystem
   proxy: no route, no DNS.
 - Under Bubblewrap the socket directory is re-bound **after** `--tmpfs /tmp`,
   otherwise the tmpfs hides the very socket the sandbox needs.
+- The **LightCode package itself** is re-bound too, for the same reason: `--tmpfs
+  $HOME` (hideHome) and `--tmpfs /tmp` both mask paths where the runtime is
+  commonly installed, and a masked runtime cannot start `__egress-exec`. The argv
+  binds the package root (nearest ancestor with a `package.json`, so `node_modules`
+  comes back) and refuses to bind when that root *is* the home directory.
 
 Run it with:
 
@@ -117,6 +122,42 @@ bwrap** — which matters, because this leg was written on a host where bwrap co
 not be installed at all. `tests/unit/linux-namespace-egress.ts` has two argv/plan
 assertions that run everywhere and the execution layer that skips elsewhere.
 
+## Building bwrap where apt cannot help
+
+Both blockers on this machine were package-manager problems, not code problems:
+`archive.ubuntu.com` and `security.ubuntu.com` returned 503, and bwrap's
+`meson.build` hard-requires `libcap` headers the image did not have. From source it
+took about a minute:
+
+```bash
+curl -LO https://mirrors.edge.kernel.org/pub/linux/libs/security/linux-privs/libcap2/libcap-2.69.tar.gz
+tar xzf libcap-2.69.tar.gz
+make -C libcap-2.69/libcap && make -C libcap-2.69/libcap install prefix=/tmp/caproot lib=lib
+# libcap's own install writes absolute paths into its .pc; point it at the prefix
+printf 'prefix=/tmp/caproot\nlibdir=${prefix}/lib\nincludedir=${prefix}/include\n\nName: libcap\nDescription: libcap\nVersion: 2.69\nLibs: -L${libdir} -lcap\nCflags: -I${includedir}\n' \
+  > /tmp/caproot/lib/pkgconfig/libcap.pc
+git clone --depth 1 https://github.com/containers/bubblewrap && cd bubblewrap
+PKG_CONFIG_PATH=/tmp/caproot/lib/pkgconfig meson setup build -Dman=disabled && ninja -C build
+sudo cp build/bwrap /usr/bin/bwrap   # the builder hardcodes this path
+```
+
+## When the host itself cannot isolate
+
+Two limits are worth naming, because each one makes assertions fail for a reason
+that has nothing to do with this code:
+
+- **No mount namespace at all** (`bwrap: Can't mount proc on /proc: Operation not
+  permitted` on *every* layer, `CapEff: 0`): the script exits 2 and tells you to
+  use a VM or a privileged container.
+- **No fresh `/proc` for a new pid namespace** (often a nested sandbox such as Kata,
+  or a kernel with `unprivileged_userns_clone` restrictions): everything else still
+  runs, and the process-isolation layer is reported as a **skip with that reason**.
+  Never a pass.
+
+Also note `--tmpfs /tmp` and `--tmpfs $HOME` mask the checkout: run the egress
+layer from a working copy outside both, or the in-sandbox runtime entry is
+unreachable and the failure looks like `Cannot find module`.
+
 ## Recorded runs
 
 | Date | Where | Command | Result |
@@ -124,10 +165,12 @@ assertions that run everywhere and the execution layer that skips elsewhere.
 | 2027-01-01 | Ubuntu 22.04 / kernel 6.6.95, container, **no bwrap** (apt 503, and bwrap's meson hard-depends on libcap headers this image lacks) | `scripts/linux-egress-e2e.sh` | 4 passed, 0 failed, 0 skipped — allowed host fetched real bytes, non-allowlisted → `403 EGRESS_DENIED`, forged token → `407 EGRESS_PROXY_UNAUTHORIZED`, no relay → unreachable |
 | 2027-01-01 | same box | `tests/run.ts` (full suite) | 639 passed, 0 failed, 3 skipped |
 | 2027-01-01 | macOS arm64 (Darwin 27.3.0) | `tests/run.ts` (full suite) | 642 passed, 0 failed, 2 skipped |
+| 2027-01-02 | same box, bwrap **0.13.2 built from source**, checkout at `/home/user/lc4` (outside `/tmp` and `$HOME`) | `scripts/linux-sandbox-e2e.sh` | **10 passed, 0 failed, 1 skipped** — write confinement, home masking, credential denial, `ip link` netns check, `/tmp` isolation, exit codes, and routed egress under bwrap (socket visible, allowlisted bytes, `403 EGRESS_DENIED`, no-route control). Skipped: process isolation, because this host refuses a fresh `/proc` for a new pid namespace |
 
-The skipped three on Linux are the two bwrap execution halves plus the Seatbelt
-egress leg; the skipped two on macOS are the bwrap execution halves. Nothing else
-is platform-gated.
+The skipped layer on the last run is a property of the host, not of the sandbox: it
+is a Kata-style container with `CapEff: 0`. The two skips on macOS are the bwrap
+halves; the third on Linux is the Seatbelt egress leg. Nothing else is
+platform-gated.
 
 ## What is still not covered by this plan
 

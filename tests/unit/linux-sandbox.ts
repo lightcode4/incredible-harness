@@ -1,11 +1,13 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { expect, type TestHarness } from "../../src/testing/harness.ts";
+import { createServer } from "node:http";
+import net from "node:net";
 import { buildKernelSandboxArgv } from "../../src/agent/tools/builtins.ts";
-import { encodeEgressPolicy } from "../../src/agent/process-egress.ts";
+import { startProcessEgressProxy } from "../../src/agent/process-egress.ts";
 
 /**
  * Linux / Bubblewrap leg of the sandbox.
@@ -20,6 +22,26 @@ import { encodeEgressPolicy } from "../../src/agent/process-egress.ts";
  */
 
 const BWRAP = "/usr/bin/bwrap";
+
+/**
+ * Can this host give bwrap a *process* namespace?
+ *
+ * Mounting a fresh `/proc` for a new pid namespace needs privileges a nested
+ * container usually does not have (Kata and similar sandboxes run with
+ * `CapEff: 0`), and it fails as `bwrap: Can't mount proc on /proc: Operation not
+ * permitted`. Every other layer works without it, so the choice is: run what can
+ * be run, and say plainly which layer did not run — never quietly weaken the
+ * sandbox and report green.
+ */
+function canIsolatePids(): boolean {
+  if (!existsSync(BWRAP)) return false;
+  const probe = spawnSync(
+    BWRAP,
+    ["--unshare-pid", "--proc", "/proc", "--ro-bind", "/", "/", "/bin/true"],
+    { stdio: "ignore", timeout: 20_000 },
+  );
+  return probe.status === 0;
+}
 
 const OPTIONS = {
   platform: "linux" as const,
@@ -120,21 +142,42 @@ export function register(th: TestHarness): void {
     return;
   }
 
+  const PID_ISOLATION = canIsolatePids();
+  const execOptions = (): Record<string, unknown> => ({ ...OPTIONS, isolateProcesses: PID_ISOLATION });
+  const execArgv = (command: string, ws: string, overrides: Record<string, unknown> = {}) =>
+    buildKernelSandboxArgv(["/bin/sh", "-c", command], ws, { ...execOptions(), ...overrides });
+  const exec = (command: string, ws: string, overrides: Record<string, unknown> = {}) =>
+    run(execArgv(command, ws, overrides), ws);
+
+  if (!PID_ISOLATION) {
+    th.skip(
+      "linux sandbox: the command runs in its own process namespace (this host refuses a fresh /proc for a new pid namespace — nested container with CapEff 0)",
+      () => undefined,
+    );
+  }
+
   th.test("linux sandbox: writes land inside the workspace and nowhere else", async () => {
     const ws = await mkdtemp(path.join(os.tmpdir(), "lc4-bwrap-"));
     try {
-      const inside = run(argvFor("echo in > inside.txt && cat inside.txt", ws), ws);
+      const inside = exec("echo in > inside.txt && cat inside.txt", ws);
       expect(inside.code).toBe(0);
       expect(inside.out.trim()).toBe("in");
       expect(existsSync(path.join(ws, "inside.txt"))).toBe(true);
 
+      // Writing into $HOME "succeeds" — it is a tmpfs — but the bytes must never
+      // reach the host. That is the confinement claim; an exit code is not.
       const outside = path.join(os.homedir(), `.lc4-escape-${process.pid}`);
-      const escaped = run(argvFor(`echo x > '${outside}'`, ws), ws);
-      expect(escaped.code === 0).toBe(false);
+      exec(`echo x > '${outside}'`, ws);
       expect(existsSync(outside)).toBe(false);
 
+      // Writing to the read-only root must refuse outright.
+      const roPath = "/opt/lc4-should-not-exist";
+      const ro = exec(`touch '${roPath}'`, ws);
+      expect(ro.code === 0).toBe(false);
+      expect(existsSync(roPath)).toBe(false);
+
       // The root filesystem is read-only even though the workspace is writable.
-      const etc = run(argvFor("touch /etc/lc4-should-not-exist", ws), ws);
+      const etc = exec("touch /etc/lc4-should-not-exist", ws);
       expect(etc.code === 0).toBe(false);
       expect(existsSync("/etc/lc4-should-not-exist")).toBe(false);
     } finally {
@@ -147,10 +190,10 @@ export function register(th: TestHarness): void {
     try {
       const home = os.homedir();
       // Home is a tmpfs, so listing it shows nothing, and a known secret path fails.
-      const listed = run(argvFor("ls -a \"$HOME\"", ws), ws);
+      const listed = exec("ls -a \"$HOME\"", ws);
       expect(listed.out.trim().split("\n").filter((l) => l && l !== "." && l !== "..")).toEqual([]);
 
-      const ssh = run(argvFor(`cat '${path.join(home, ".ssh", "id_rsa")}' 2>&1`, ws), ws);
+      const ssh = exec(`cat '${path.join(home, ".ssh", "id_rsa")}' 2>&1`, ws);
       expect(ssh.code === 0).toBe(false);
       expect(ssh.out).not.toContain("PRIVATE KEY");
     } finally {
@@ -161,15 +204,20 @@ export function register(th: TestHarness): void {
   th.test("linux sandbox: the network is only loopback, and /tmp does not leak out", async () => {
     const ws = await mkdtemp(path.join(os.tmpdir(), "lc4-bwrap-"));
     try {
-      const loop = run(argvFor("test -e /sys/class/net/lo; echo $?", ws), ws);
-      expect(loop.out.trim()).toBe("0");
-      const uplink = run(argvFor("test -e /sys/class/net/eth0 || test -e /sys/class/net/enp0s3; echo $?", ws), ws);
-      expect(uplink.out.trim()).not.toBe("0");
+      // Ask the namespace, not /sys: sysfs is a host bind mount, so
+      // /sys/class/net lists the *host's* interfaces even inside a new netns.
+      const links = exec("ip -o link show", ws);
+      expect(links.code).toBe(0);
+      expect(links.out).toContain("lo");
+      const uplink = ["eth0", "enp0s3", "ens3", "wlan0"].some((name) =>
+        new RegExp(`\\b${name}\\b`).test(links.out),
+      );
+      expect(uplink).toBe(false);
 
       // /tmp inside the sandbox is its own tmpfs: a file written there must not
       // appear on the host's /tmp.
       const marker = `lc4-tmp-leak-${process.pid}`;
-      const tmp = run(argvFor(`echo leaked > /tmp/${marker}`, ws), ws);
+      const tmp = exec(`echo leaked > /tmp/${marker}`, ws);
       expect(tmp.code).toBe(0);
       expect(existsSync(`/tmp/${marker}`)).toBe(false);
     } finally {
@@ -177,67 +225,102 @@ export function register(th: TestHarness): void {
     }
   });
 
-  th.test("linux sandbox: the namespace proxy is the only egress path, and it enforces the policy", async () => {
+  const runtimeEntry = path.resolve("src/cli.ts");
+  if (runtimeEntry.startsWith(os.tmpdir())) {
+    th.skip(
+      "linux sandbox: egress is routed out through a unix socket (run from a checkout outside /tmp: bwrap masks /tmp, so the runtime entry would be invisible)",
+      () => undefined,
+    );
+  }
+
+  th.test("linux sandbox: egress is routed out through a unix socket, and the policy is enforced outside", async () => {
     const ws = await mkdtemp(path.join(os.tmpdir(), "lc4-bwrap-"));
     const token = "linux-egress-token";
-    const port = 18_300 + (process.pid % 400);
-    const policy = { mode: "allowlist" as const, allowedDomains: ["api.example.com"] };
+    const relayPort = 18_300 + (process.pid % 400);
+    const socketDir = await mkdtemp(path.join(os.tmpdir(), "lc4-egress-"));
+    const socketPath = path.join(socketDir, "egress.sock");
+    const policy = { mode: "allowlist" as const, allowedDomains: ["127.0.0.1"], allowLocal: true };
+
+    // A host-local upstream the allowlist names. It is on the host side, which is
+    // exactly where the sandbox cannot route to on its own.
+    const upstream = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/plain" });
+      response.end("bwrap-upstream-bytes\n");
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+    const upstreamPort = (upstream.address() as net.AddressInfo).port;
+
+    const proxy = await startProcessEgressProxy({ policy, token, listenPath: socketPath });
+    await chmod(socketPath, 0o777);
+
     try {
-      // The launcher runs inside the isolated netns and starts the policy proxy
-      // there, so the target has a proxy to talk to but no route of its own.
       const argv = buildKernelSandboxArgv(
-        [
-          process.execPath,
-          "--experimental-strip-types",
-          path.resolve("src/cli.ts"),
-          "__egress-exec",
-          "--",
-          "/bin/sh",
-          "-c",
-          `printf '%s\\n' "$HTTPS_PROXY"; curl -sS -m 5 http://blocked.invalid/ ; echo " rc=$?"`,
-        ],
+        ["/bin/sh", "-c", "true"],
         ws,
         {
-          ...OPTIONS,
-          network: { kind: "namespace-proxy", port, token, policy, policyEncoded: encodeEgressPolicy(policy) },
+          ...execOptions(),
+          network: { kind: "namespace-relay", port: relayPort, token, upstreamPath: socketPath, socketDir },
           runtime: { execPath: process.execPath, entry: path.resolve("src/cli.ts") },
         },
       );
 
-      const proxied = await new Promise<{ code: number | null; out: string }>((resolve, reject) => {
-        const child = spawn(argv[0]!, argv.slice(1), {
-          cwd: ws,
-          env: { ...process.env, LC4_EGRESS_PORT: String(port), LC4_EGRESS_TOKEN: token, LC4_EGRESS_POLICY_B64: encodeEgressPolicy(policy) },
-          stdio: ["ignore", "pipe", "pipe"],
+      const inSandbox = (command: string) =>
+        new Promise<{ code: number | null; out: string }>((resolve, reject) => {
+          // The argv baked in `__egress-exec`, so rerun bwrap with a replaced target.
+          const cut = argv.indexOf("__egress-exec");
+          const head = argv.slice(0, cut + 1);
+          const full = [...head, "--", "/bin/sh", "-c", command];
+          const child = spawn(full[0]!, full.slice(1), {
+            cwd: ws,
+            env: {
+              ...process.env,
+              LC4_EGRESS_PORT: String(relayPort),
+              LC4_EGRESS_TOKEN: token,
+              LC4_EGRESS_UPSTREAM_SOCKET: socketPath,
+            },
+            stdio: ["ignore", "pipe", "pipe"],
+          });
+          let out = "";
+          child.stdout.on("data", (chunk) => (out += chunk.toString("utf8")));
+          child.stderr.on("data", (chunk) => (out += chunk.toString("utf8")));
+          child.once("error", reject);
+          child.once("close", (code) => resolve({ code, out }));
         });
-        let out = "";
-        child.stdout.on("data", (chunk) => (out += chunk.toString("utf8")));
-        child.stderr.on("data", (chunk) => (out += chunk.toString("utf8")));
-        child.once("error", reject);
-        child.once("close", (code) => resolve({ code, out }));
-      });
 
-      // The target saw a proxy URL...
-      expect(proxied.out).toContain(`http://lc:${token}@127.0.0.1:${port}`);
-      // ...and the non-allowlisted host was refused by that proxy, not by DNS luck.
-      expect(proxied.out).toContain("EGRESS_DENIED");
+      // The socket really is visible inside the sandbox, past `--tmpfs /tmp`.
+      const seen = await inSandbox(`test -S '${socketPath}' && echo socket-visible`);
+      expect(seen.out).toContain("socket-visible");
 
-      // Without the proxy the same host is unreachable at all: the netns has no route.
-      const direct = run(argvFor("curl -sS -m 3 http://blocked.invalid/ ; echo \" rc=$?\"", ws), ws);
-      expect(direct.out).toContain("rc=0").toBe(false);
+      // An allowlisted host returns real bytes through the relay and the proxy.
+      const allowed = await inSandbox(`curl -sS --max-time 10 http://127.0.0.1:${upstreamPort}/marker`);
+      expect(allowed.out).toContain("bwrap-upstream-bytes");
+
+      // A host outside the allowlist is refused by the proxy, not by luck.
+      const denied = await inSandbox(
+        `curl -sS --max-time 10 -w ' %{http_code}' http://blocked.invalid/`,
+      );
+      expect(denied.out).toContain("EGRESS_DENIED");
+      expect(denied.out).toContain("403");
+
+      // Without the relay the same allowlisted host is unreachable: no route.
+      const direct = exec(`curl -sS -m 3 http://127.0.0.1:${upstreamPort}/marker; echo " rc=$?"`, ws);
+      expect(direct.out.includes("rc=0")).toBe(false);
     } finally {
+      await proxy.close();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
       await rm(ws, { recursive: true, force: true });
+      await rm(socketDir, { recursive: true, force: true });
     }
   });
 
   th.test("linux sandbox: exit codes and workspace reads survive the wrapper", async () => {
     const ws = await mkdtemp(path.join(os.tmpdir(), "lc4-bwrap-"));
     try {
-      expect(run(argvFor("exit 7", ws), ws).code).toBe(7);
+      expect(exec("exit 7", ws).code).toBe(7);
       const { writeFile } = await import("node:fs/promises");
       const file = path.join(ws, "readable.txt");
       await writeFile(file, "content\n", "utf8");
-      const read = run(argvFor("cat readable.txt", ws), ws);
+      const read = exec("cat readable.txt", ws);
       expect(read.code).toBe(0);
       expect(read.out.trim()).toBe("content");
       expect((await readFile(file, "utf8")).trim()).toBe("content");

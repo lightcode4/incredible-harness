@@ -898,6 +898,7 @@ export function buildKernelSandboxArgv(
         throw new Error("Linux namespace egress requires the LightCode runtime entrypoint.");
       }
       args.push(
+        ...runtimeBind(options.runtime, homeDir),
         "--setenv", "LC4_EGRESS_PORT", String(namespaceProxy.port),
         "--setenv", "LC4_EGRESS_TOKEN", namespaceProxy.token,
         "--setenv", "LC4_EGRESS_POLICY_B64", namespaceProxy.policyEncoded,
@@ -920,6 +921,11 @@ export function buildKernelSandboxArgv(
       }
       args.push(
         "--ro-bind", relayProxy.socketDir, relayProxy.socketDir,
+        // The runtime entry has to stay reachable: it is commonly installed under
+        // $HOME (masked by --tmpfs when hideHome is on) or under /tmp (masked by
+        // its own tmpfs). Re-binding its directory after those masks is what lets
+        // the in-sandbox launcher start at all.
+        ...runtimeBind(options.runtime, homeDir),
         "--setenv", "LC4_EGRESS_PORT", String(relayProxy.port),
         "--setenv", "LC4_EGRESS_TOKEN", relayProxy.token,
         "--setenv", "LC4_EGRESS_UPSTREAM_SOCKET", relayProxy.upstreamPath,
@@ -936,6 +942,39 @@ export function buildKernelSandboxArgv(
     return args;
   }
   throw new SandboxUnavailableError(platform);
+}
+
+/**
+ * Re-bind the LightCode package after the home and /tmp masks.
+ *
+ * Both masks exist to hide the host's data, and both can hide the runtime itself:
+ * an install under $HOME or a checkout under /tmp becomes invisible, so
+ * `__egress-exec` cannot start and every sandboxed command fails for a reason that
+ * looks like a broken sandbox. Binding the package root (nearest ancestor with a
+ * `package.json`) also restores `node_modules`, which the launcher needs to boot.
+ *
+ * When that root *is* the masked home directory there is nothing narrower to bind,
+ * so this returns nothing rather than silently un-masking the whole home.
+ */
+function runtimeBind(
+  runtime: { execPath: string; entry: string } | undefined,
+  homeDir: string,
+): string[] {
+  if (!runtime?.entry) return [];
+  let dir = path.dirname(runtime.entry);
+  let root = "";
+  for (let depth = 0; depth < 6; depth += 1) {
+    if (existsSync(path.join(dir, "package.json"))) {
+      root = dir;
+      break;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  if (!root) root = path.dirname(runtime.entry);
+  if (!root || root === "/" || root === homeDir) return [];
+  return ["--ro-bind", root, root];
 }
 
 /** Quote one word for /bin/sh so that nothing inside it is expanded. */
