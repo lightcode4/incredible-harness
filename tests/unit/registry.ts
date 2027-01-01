@@ -35,6 +35,7 @@ import { register as registerMediaGraph } from "./media-graph.ts";
 import { register as registerComputerControlGuard } from "./computer-control-guard.ts";
 import { register as registerQr } from "./qr.ts";
 import { register as registerModelRecommend } from "./model-recommend.ts";
+import { register as registerPersonas } from "./personas.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -83,4 +84,5 @@ export function registerUnitSuites(th: TestHarness): void {
   registerComputerControlGuard(th);
   registerQr(th);
   registerModelRecommend(th);
+  registerPersonas(th);
 }

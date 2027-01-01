@@ -22294,7 +22294,16 @@ async function sendPrompt(overridePrompt, overrideMode, queueItemId, sendOpts = 
         projectId: state.activeProjectId || undefined,
         workspaceMode: tab.mode || state.workspaceMode,
         effort,
-        responseStyle,
+        responseStyle: (() => {
+          // An explicit style choice wins; otherwise the Caveman toggle maps to one.
+          if (responseStyle && responseStyle !== "normal") return responseStyle;
+          const lvl = localStorage.getItem("lc_caveman_level") || "off";
+          if (lvl === "ultra") return "ultracave";
+          if (lvl === "lite" || lvl === "full") return "caveman";
+          return responseStyle;
+        })(),
+        persona: localStorage.getItem("lc_active_persona_name") || undefined,
+        reaMode: localStorage.getItem("lc_plg_rea") === "1",
         provider: isGguf ? "gguf" : prov,
         model: isGguf ? "" : modVal,
         modelPath: isGguf ? (modVal || state.ggufPath) : "",

@@ -347,6 +347,9 @@ export {
 export {
   MemoryStore,
   RESPONSE_STYLES,
+  PERSONA_PRESETS,
+  personaInstruction,
+  REA_MODE_INSTRUCTION,
   loadWorkspaceRules,
   loadWorkspaceSkills,
   loadCustomSubagents,

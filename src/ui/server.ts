@@ -418,6 +418,8 @@ import {
   PromptToolCallingAdapter,
   ProviderKeyStore,
   RESPONSE_STYLES,
+  REA_MODE_INSTRUCTION,
+  personaInstruction,
   ReminderStore,
   SessionStore,
   SwarmCoordinator,
@@ -14611,6 +14613,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           workspaceMode?: "chat" | "code";
           effort?: "low" | "medium" | "high" | "extra" | "max";
           responseStyle?: string;
+          persona?: string;
+          reaMode?: boolean;
           provider?: string;
           model?: string;
           modelPath?: string;
@@ -15584,6 +15588,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const styleKey = (body.responseStyle || config.responseStyle || "normal").toLowerCase();
           const styleInstr = RESPONSE_STYLES[styleKey]?.instruction || "";
           const styleAddendum = styleInstr ? `\n\n## RESPONSE STYLE (${styleKey})\n${styleInstr}` : "";
+          // Composer quick-pick persona → real system-prompt steering.
+          const personaInstr = personaInstruction(body.persona);
+          const personaAddendum = personaInstr ? `\n\n## PERSONA (${String(body.persona).trim()})\n${personaInstr}` : "";
+          // REA (Reverse-Engineering Assistant) toggle.
+          const reaAddendum = body.reaMode ? `\n\n## REA MODE\n${REA_MODE_INSTRUCTION}` : "";
           const customAgentsAddendum = customSubagents.length
             ? `\n\n## CUSTOM SUB-AGENTS (.claude/agents)\nYou can call \`spawn_subagent\` with any of these specialized roles:\n${customSubagents.map((a) => `- \`${a.name}\`: ${a.description}`).join("\n")}`
             : "";
@@ -15658,7 +15667,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               : "";
 
           const enriched = await buildEnrichedSystemPrompt(
-            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + localRagBlock + recalledBlock + guardAddendum + attachedSkillsAddendum + variantAddendum + openuiAddendum,
+            basePrompt + planAddendum + langAddendum + styleAddendum + personaAddendum + reaAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + localRagBlock + recalledBlock + guardAddendum + attachedSkillsAddendum + variantAddendum + openuiAddendum,
             sessionWorkspaceDir,
             {
               ...(scopedSkillOpts ?? {}),
