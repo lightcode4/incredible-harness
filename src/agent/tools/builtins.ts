@@ -742,6 +742,13 @@ export type KernelSandboxNetwork =
       port: number;
       token: string;
       policyEncoded: string;
+    }
+  | {
+      kind: "namespace-relay";
+      port: number;
+      token: string;
+      upstreamPath: string;
+      socketDir: string;
     };
 
 export interface KernelSandboxOptions {
@@ -883,6 +890,7 @@ export function buildKernelSandboxArgv(
     }
 
     const namespaceProxy = options.network?.kind === "namespace-proxy" ? options.network : undefined;
+    const relayProxy = options.network?.kind === "namespace-relay" ? options.network : undefined;
     if (namespaceProxy) {
       const runtimeExec = options.runtime?.execPath ?? process.execPath;
       const runtimeEntry = options.runtime?.entry ?? process.argv[1];
@@ -893,6 +901,28 @@ export function buildKernelSandboxArgv(
         "--setenv", "LC4_EGRESS_PORT", String(namespaceProxy.port),
         "--setenv", "LC4_EGRESS_TOKEN", namespaceProxy.token,
         "--setenv", "LC4_EGRESS_POLICY_B64", namespaceProxy.policyEncoded,
+        "--chdir", ws,
+        runtimeExec,
+        runtimeEntry,
+        "__egress-exec",
+        "--",
+        ...argv,
+      );
+    } else if (relayProxy) {
+      // The proxy listens outside the sandbox; this process only runs a relay
+      // from its own loopback to the socket. Re-bind the socket directory after
+      // `--tmpfs /tmp`, because the socket normally lives under /tmp and would
+      // otherwise be hidden by that tmpfs.
+      const runtimeExec = options.runtime?.execPath ?? process.execPath;
+      const runtimeEntry = options.runtime?.entry ?? process.argv[1];
+      if (!runtimeEntry) {
+        throw new Error("Linux namespace egress requires the LightCode runtime entrypoint.");
+      }
+      args.push(
+        "--ro-bind", relayProxy.socketDir, relayProxy.socketDir,
+        "--setenv", "LC4_EGRESS_PORT", String(relayProxy.port),
+        "--setenv", "LC4_EGRESS_TOKEN", relayProxy.token,
+        "--setenv", "LC4_EGRESS_UPSTREAM_SOCKET", relayProxy.upstreamPath,
         "--chdir", ws,
         runtimeExec,
         runtimeEntry,

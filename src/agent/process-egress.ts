@@ -2,12 +2,16 @@ import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import net from "node:net";
+import { chmod, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { EgressPolicy } from "./types.ts";
 import { evaluateEgress } from "./egress-policy.ts";
 
 export type ProcessEgressMode =
   | "disabled"
   | "kernel-proxy"
+  | "namespace-relay"
   | "namespace-proxy"
   | "advisory-proxy"
   | "blocked";
@@ -25,6 +29,16 @@ export interface StartProcessEgressOptions {
   host?: string;
   port?: number;
   token?: string;
+  /**
+   * Listen on a unix socket instead of a TCP port.
+   *
+   * This is what lets a process inside a network namespace reach the policy
+   * proxy: the namespace has no route to the host, but a unix socket in the
+   * shared filesystem is openable from inside it. The policy and the upstream
+   * connection then live entirely outside the sandbox — the sandboxed side only
+   * ever pipes bytes to a dumb relay.
+   */
+  listenPath?: string;
 }
 
 export interface ShellEgressPlan {
@@ -40,6 +54,14 @@ export interface ShellEgressPlan {
         token: string;
         policy: EgressPolicy;
         policyEncoded: string;
+      }
+    | {
+        kind: "namespace-relay";
+        port: number;
+        token: string;
+        upstreamPath: string;
+        /** Directory the sandbox must be able to see the socket through. */
+        socketDir: string;
       };
   warning?: string;
 }
@@ -184,10 +206,28 @@ export async function startProcessEgressProxy(
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
+    if (options.listenPath) {
+      server.listen(options.listenPath, () => resolve());
+      return;
+    }
     server.listen(port ?? 0, host, resolve);
   });
 
   const address = server.address();
+  if (options.listenPath) {
+    // No TCP address: the caller advertises a relay, not this socket.
+    return {
+      host,
+      port: 0,
+      token,
+      url: `unix:${options.listenPath}`,
+      close: () =>
+        new Promise<void>((resolve) => {
+          server.close(() => resolve());
+          server.closeAllConnections?.();
+        }),
+    };
+  }
   if (!address || typeof address === "string") {
     server.close();
     throw new Error("Egress proxy did not bind to a TCP address.");
@@ -293,6 +333,13 @@ export function encodeEgressPolicy(policy: EgressPolicy): string {
   return Buffer.from(JSON.stringify(policy), "utf8").toString("base64url");
 }
 
+/** A private directory for an egress socket that the sandbox must be able to see. */
+async function mkdirTempSocketDir(): Promise<string> {
+  const root = await mkdtemp(path.join(tmpdir(), "lc4-egress-"));
+  await chmod(root, 0o755).catch(() => undefined);
+  return root;
+}
+
 async function reserveLoopbackPort(): Promise<number> {
   const server = net.createServer();
   await new Promise<void>((resolve, reject) => {
@@ -365,6 +412,108 @@ export async function runNamespaceEgressExec(
   });
 }
 
+export interface EgressRelay {
+  readonly port: number;
+  close: () => Promise<void>;
+}
+
+/**
+ * A byte relay: TCP on loopback (inside the namespace) → unix socket (outside it).
+ *
+ * It carries no policy, no credentials beyond what the client already holds, and
+ * no upstream connection of its own. Every decision still happens in the proxy on
+ * the far side of the socket, which is the whole point: a compromised or confused
+ * process inside the sandbox cannot talk itself past the policy, because the
+ * policy is not there to talk to.
+ */
+export async function startEgressRelay(options: {
+  listenPort: number;
+  upstreamPath: string;
+  host?: string;
+}): Promise<EgressRelay> {
+  const host = options.host ?? "127.0.0.1";
+  const server = net.createServer((client) => {
+    const upstream = net.connect(options.upstreamPath);
+    client.on("error", () => upstream.destroy());
+    upstream.on("error", () => client.destroy());
+    client.on("close", () => upstream.destroy());
+    upstream.on("close", () => client.destroy());
+    client.pipe(upstream);
+    upstream.pipe(client);
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(options.listenPort, host, resolve);
+  });
+
+  const address = server.address();
+  const port = address && typeof address === "object" ? address.port : options.listenPort;
+  return {
+    port,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections?.();
+      }),
+  };
+}
+
+/**
+ * The in-namespace half of a routed egress policy.
+ *
+ * A namespace has no route to the host, so a proxy bound on the host is
+ * unreachable from inside it and a proxy bound inside it has no upstream. The
+ * unix socket is the bridge that makes both halves possible at once: read
+ * `LC4_EGRESS_UPSTREAM_SOCKET` and `LC4_EGRESS_PORT`, start a relay on loopback,
+ * point the target's proxy variables at it, and run the target. When no socket is
+ * configured it throws instead of running the target without egress control.
+ */
+export async function runNamespaceEgressRelayExec(
+  targetArgv: string[],
+  options: { env?: NodeJS.ProcessEnv; cwd?: string } = {},
+): Promise<number> {
+  const env = options.env ?? process.env;
+  const socketPath = env.LC4_EGRESS_UPSTREAM_SOCKET;
+  const port = Number(env.LC4_EGRESS_PORT);
+  const token = env.LC4_EGRESS_TOKEN;
+  const argv = targetArgv[0] === "--" ? targetArgv.slice(1) : targetArgv;
+  if (!socketPath || !token || !Number.isInteger(port) || port <= 0 || port > 65535) {
+    throw new Error("Linux namespace egress relay received incomplete configuration.");
+  }
+  if (argv.length === 0) throw new Error("No target command was supplied.");
+
+  const relay = await startEgressRelay({ listenPort: port, upstreamPath: socketPath });
+  const proxyUrl = `http://lc:${token}@127.0.0.1:${relay.port}`;
+  const childEnv = buildEgressProxyEnvironment(proxyUrl, env, argv.join(" "));
+
+  return await new Promise<number>((resolve, reject) => {
+    const child = spawn(argv[0]!, argv.slice(1), {
+      cwd: options.cwd ?? process.cwd(),
+      env: childEnv,
+      stdio: "inherit",
+    });
+
+    const forwardSignal = (signal: NodeJS.Signals) => {
+      if (!child.killed) child.kill(signal);
+    };
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+      process.on(signal, forwardSignal);
+    }
+    child.once("error", (error) => {
+      void relay.close().finally(() => reject(error));
+    });
+    child.once("exit", (code, signal) => {
+      for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+        process.removeListener(sig, forwardSignal);
+      }
+      void relay
+        .close()
+        .finally(() => resolve(code ?? (signal ? 128 + Number(signal.slice(3)) : 1)));
+    });
+  });
+}
+
 /**
  * Decide how a shell call can be isolated. macOS Seatbelt can allow only the
  * loopback proxy while denying all other network. Linux bwrap currently uses
@@ -401,33 +550,48 @@ export async function planShellEgress(input: {
     const namespaceEnabled =
       input.linuxNamespaceProxy ?? process.env.HARNESS_LINUX_NAMESPACE_EGRESS === "1";
     if (namespaceEnabled) {
+      // A namespace has no route to the host, so the policy proxy cannot live in
+      // there (it would have no upstream) and cannot live on the host TCP either
+      // (nothing to route to it). The proxy therefore listens on a unix socket,
+      // which the namespace can open through the shared filesystem, and the
+      // sandboxed process runs a dumb relay from its loopback to that socket.
       const port = await reserveLoopbackPort();
       const token = randomBytes(24).toString("base64url");
-      const policyEncoded = encodeEgressPolicy(input.policy!);
+      const socketDir = await mkdirTempSocketDir();
+      const socketPath = path.join(socketDir, "egress.sock");
+      const proxy = await start({
+        policy: input.policy!,
+        token,
+        listenPath: socketPath,
+      });
+      // The socket is not the auth boundary — every request still carries the
+      // proxy token — so it may be open to the sandbox's uid mapping.
+      await chmod(socketPath, 0o777).catch(() => undefined);
       const proxyUrl = `http://lc:${token}@127.0.0.1:${port}`;
       const env = buildEgressProxyEnvironment(proxyUrl, process.env, input.command);
       env.LC4_EGRESS_PORT = String(port);
       env.LC4_EGRESS_TOKEN = token;
-      env.LC4_EGRESS_POLICY_B64 = policyEncoded;
+      env.LC4_EGRESS_UPSTREAM_SOCKET = socketPath;
       return {
-        mode: "namespace-proxy",
+        mode: "namespace-relay",
         env,
         proxy: {
-          host: "127.0.0.1",
-          port,
-          token,
+          ...proxy,
           url: proxyUrl,
-          close: async () => undefined,
+          close: async () => {
+            await proxy.close().catch(() => undefined);
+            await rm(socketDir, { recursive: true, force: true }).catch(() => undefined);
+          },
         },
         sandboxNetwork: {
-          kind: "namespace-proxy",
+          kind: "namespace-relay",
           port,
           token,
-          policy: input.policy!,
-          policyEncoded,
+          upstreamPath: socketPath,
+          socketDir,
         },
         warning:
-          "Linux egress uses an experimental in-namespace proxy. Verify loopback networking, the runtime entrypoint, and Bubblewrap behavior on the target kernel before relying on it for adversarial traffic.",
+          "Linux egress is enforced by a proxy outside the sandbox reached through a unix socket; the sandboxed process runs a dumb loopback relay. Direct traffic stays impossible because the namespace has no route and no DNS.",
       };
     }
 
@@ -435,7 +599,7 @@ export async function planShellEgress(input: {
       mode: "blocked",
       sandboxNetwork: { kind: "block" },
       warning:
-        "Linux command egress is blocked because an allowlist proxy cannot be reached from the isolated network namespace. Set HARNESS_LINUX_NAMESPACE_EGRESS=1 to use the experimental in-namespace proxy, or provision a namespace-local proxy/firewall/egress network.",
+        "Linux command egress is blocked because an allowlist proxy cannot be reached from the isolated network namespace. Set HARNESS_LINUX_NAMESPACE_EGRESS=1 to route the proxy over a unix socket instead, or provision a namespace-local proxy/firewall/egress network.",
     };
   }
 

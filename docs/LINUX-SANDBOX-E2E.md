@@ -48,6 +48,7 @@ most fundamental: a write-confinement failure makes every later result meaningle
 | 12 | **exec** | a file written to `/tmp` inside does not appear in the host `/tmp` | `/tmp` is the host's, not the sandbox tmpfs — a staging path between runs |
 | 13 | **exec** | `exit 7` propagates as 7; a workspace file is readable in and out | the wrapper mangles exit codes or cwd |
 | 14 | **exec** | through `__egress-exec`: the target sees `http://lc:<token>@127.0.0.1:<port>` and a non-allowlisted host comes back `EGRESS_DENIED`; without the proxy the same host has no route at all | the namespace proxy is decorative, or the netns is not isolated |
+| 15 | **exec** | through the routed relay: an **allowlisted** host returns real upstream bytes, a non-allowlisted host returns `403`, a forged proxy token returns `407`, and with no relay at all the same host is unreachable | egress is either not enforced or not usable on Linux |
 
 ## Failure signatures worth recognising
 
@@ -73,15 +74,56 @@ most fundamental: a write-confinement failure makes every later result meaningle
   workspace before handing it to either engine, and `tests/unit/macos-sandbox.ts`
   reproduces the case by running inside `os.tmpdir()`.
 
+## Layer 15: how a route-less namespace still gets egress
+
+The old Linux plan had no honest answer. A proxy *inside* the namespace has no
+upstream (same missing route as its client), and a proxy *on the host* is
+unreachable (no route into the namespace). Bridging with a veth pair needs
+`CAP_NET_ADMIN` in the host namespace, which ordinary containers refuse
+(`ip link add … type veth` → `Operation not permitted`).
+
+The routed design uses the one channel a namespace always shares: the filesystem.
+
+```
+  host                                    network namespace
+  ────                                    ─────────────────
+  proxy  ←── unix socket ←── relay 127.0.0.1:P ←── curl / npm / anything
+  (policy,          (dumb byte pipe,        (proxy env vars point at the relay)
+   token,            no policy, no
+   upstream)         upstream route)
+```
+
+- The **policy and the upstream connection stay outside the sandbox**. The
+  sandboxed process is handed a socket path and a port, never the policy
+  (`LC4_EGRESS_POLICY_B64` is no longer shipped in) and never a route.
+- The **relay holds no authority**. It pipes bytes; every request still has to
+  carry the proxy token, and a forged token gets `407` from the far side. There
+  is nothing inside the sandbox worth subverting because the decision is not made
+  there.
+- `--unshare-net` stays on, so direct traffic is impossible regardless of the
+  proxy: no route, no DNS.
+- Under Bubblewrap the socket directory is re-bound **after** `--tmpfs /tmp`,
+  otherwise the tmpfs hides the very socket the sandbox needs.
+
+Run it with:
+
+```bash
+scripts/linux-egress-e2e.sh
+```
+
+It needs Linux with `unshare -Urn` (loopback inside the namespace is brought up by
+a user namespace, so no host network capability is required) and **does not need
+bwrap** — which matters, because this leg was written on a host where bwrap could
+not be installed at all. `tests/unit/linux-namespace-egress.ts` has two argv/plan
+assertions that run everywhere and the execution layer that skips elsewhere.
+
 ## What is still not covered by this plan
 
-- **Reachable allowlisted host under the namespace proxy.** Layer 14 asserts that
-  the proxy is the only egress path and that it refuses what the policy refuses,
-  but *not* that an allowed host can be fetched: the proxy runs inside the netns,
-  so it has the same missing route as its client. nsenter into the namespace plus
-  an upstream on the host side is the missing piece; until then, treat an
-  allowlisted fetch as unproven on Linux and use Seatbelt (which proxies from the
-  host side) where egress actually has to work.
+- **The routed relay under Bubblewrap itself.** The argv says `--ro-bind <socket
+  dir> <socket dir>` after `--tmpfs /tmp` and `tests/unit/linux-namespace-egress.ts`
+  asserts that order, but no run has yet exercised bwrap with it end to end —
+  layer 15 runs the same relay through `unshare -n`. Treat "routed egress inside
+  bwrap" as argv-verified, not execution-verified, until that run exists.
 - ~~Seatbelt parity on macOS~~ — closed: `tests/unit/macos-sandbox.ts` runs the
   same layers (argv, write confinement, unreadable home, denied loopback, exit
   codes) on `sandbox-exec`, so both engines now have a scripted run.

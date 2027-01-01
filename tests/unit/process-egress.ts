@@ -247,7 +247,7 @@ export function register(th: TestHarness): void {
     }
   });
 
-  th.test("opt-in Linux namespace egress creates an in-sandbox proxy launcher", async () => {
+  th.test("opt-in Linux namespace egress routes the proxy over a unix socket", async () => {
     const policy: EgressPolicy = { mode: "allowlist", allowedDomains: ["api.example.com"] };
     const plan = await planShellEgress({
       policy,
@@ -257,11 +257,17 @@ export function register(th: TestHarness): void {
       linuxNamespaceProxy: true,
     });
 
-    if (plan.mode !== "namespace-proxy" || plan.sandboxNetwork?.kind !== "namespace-proxy") {
+    // The sandbox is handed a socket path and a relay port, never the policy: a
+    // proxy inside a route-less namespace has no upstream, so the enforcement
+    // point has to stay outside and the socket is the only channel into it.
+    if (plan.mode !== "namespace-relay" || plan.sandboxNetwork?.kind !== "namespace-relay") {
       throw new Error(`unexpected namespace plan: ${JSON.stringify(plan)}`);
     }
-    if (!plan.env?.LC4_EGRESS_PORT || !plan.env.LC4_EGRESS_TOKEN || !plan.env.LC4_EGRESS_POLICY_B64) {
-      throw new Error("namespace launcher environment was incomplete");
+    if (!plan.env?.LC4_EGRESS_PORT || !plan.env.LC4_EGRESS_TOKEN || !plan.env.LC4_EGRESS_UPSTREAM_SOCKET) {
+      throw new Error("namespace relay environment was incomplete");
+    }
+    if (plan.env.LC4_EGRESS_POLICY_B64 !== undefined) {
+      throw new Error("the policy must not be shipped into the sandbox");
     }
 
     const command = buildKernelSandboxCommand("curl https://api.example.com", "/tmp/ws", {
@@ -280,13 +286,17 @@ export function register(th: TestHarness): void {
       "--bind",
       "/tmp/ws",
       "__egress-exec",
-      "LC4_EGRESS_POLICY_B64",
-      encodeEgressPolicy(policy),
+      "LC4_EGRESS_UPSTREAM_SOCKET",
+      plan.sandboxNetwork.upstreamPath,
       "/bin/sh",
       "curl https://api.example.com",
     ]) {
       if (!command.includes(expected)) throw new Error(`Linux launcher missing ${expected}: ${command}`);
     }
+    if (command.includes("LC4_EGRESS_POLICY_B64")) {
+      throw new Error("the policy must not be shipped into the sandbox");
+    }
+    await plan.proxy?.close();
   });
 
   th.test("Linux namespace exec launches a proxy and exports proxy variables to its target", async () => {

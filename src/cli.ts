@@ -1935,8 +1935,16 @@ async function wirelessStatusCmd(_positional: string[], flags: CliFlags): Promis
 
 async function main(): Promise<void> {
   if (process.argv[2] === "__egress-exec") {
-    const { runNamespaceEgressExec } = await import("./agent/process-egress.ts");
-    process.exitCode = await runNamespaceEgressExec(process.argv.slice(3));
+    const { runNamespaceEgressExec, runNamespaceEgressRelayExec } = await import(
+      "./agent/process-egress.ts"
+    );
+    // Inside a network namespace there is no route to the host, so a proxy bound
+    // on the host is unreachable. When the caller supplies a unix-socket upstream
+    // the sandboxed process runs a dumb relay instead and the policy stays
+    // outside, in the proxy on the far side of that socket.
+    process.exitCode = process.env.LC4_EGRESS_UPSTREAM_SOCKET
+      ? await runNamespaceEgressRelayExec(process.argv.slice(3))
+      : await runNamespaceEgressExec(process.argv.slice(3));
     return;
   }
 
