@@ -150,7 +150,7 @@ What moved this round, and why each movement is backed by something runnable:
   `model` or `prompt` cannot leak them. The data folders are returned as real
   absolute paths with an `exists` flag, the cloud-deletion note ships as a
   constant quoted wherever a cloud offer appears, and the whole thing is
-  reachable from `GET/POST /api/privacy` and `harness privacy`. Eight tests in
+  reachable from `GET/POST /api/privacy` and `harness privacy`. Nine tests in
   `tests/unit/privacy.ts`, one of which poisons `fetch` around the *real*
   workspace `MemoryStore` to prove the claim holds for the store the agent
   actually uses.
