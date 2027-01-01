@@ -2386,6 +2386,42 @@ else fs.writeFileSync(args[args.indexOf("--output") + 1], "png");
       await srv.close();
     }
   });
+
+  test("Character lane: create, list, train (soft), and delete", async () => {
+    const srv = await startTestServer({ files: { "face1.png": "x", "face2.png": "x" } });
+    try {
+      // Validation: no name, no photos.
+      expect((await srv.call("POST", "/api/characters", { photos: ["face1.png"] })).status).toBe(400);
+      expect((await srv.call("POST", "/api/characters", { name: "Ada", photos: [] })).status).toBe(400);
+      // Path escape on a photo is refused.
+      expect((await srv.call("POST", "/api/characters", { name: "Ada", photos: ["../../etc/passwd"] })).status).toBe(403);
+
+      // Create succeeds and returns a record.
+      const created = await srv.call("POST", "/api/characters", { name: "Ada", photos: ["face1.png", "face2.png"] });
+      expect(created.status).toBe(200);
+      const id = created.json?.character?.id as string;
+      expect(typeof id).toBe("string");
+      expect(created.json?.character?.status).toBe("saved");
+
+      // It shows up in the list.
+      const list = await srv.call("GET", "/api/characters");
+      expect(list.status).toBe(200);
+      expect((list.json?.characters as Array<{ id: string }>).some((c) => c.id === id)).toBe(true);
+
+      // Training fails soft (no trainer in CI) or is accepted if one exists.
+      const train = await srv.call("POST", `/api/characters/${id}/train`, {});
+      expect([202, 503]).toContain(train.status);
+      if (train.status === 503) {
+        expect(String(train.json?.error ?? "").toLowerCase()).toContain("trainer");
+      }
+
+      // Delete it; deleting again is a 404.
+      expect((await srv.call("DELETE", `/api/characters/${id}`)).status).toBe(200);
+      expect((await srv.call("DELETE", `/api/characters/${id}`)).status).toBe(404);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

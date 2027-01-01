@@ -603,6 +603,14 @@ import { detectGpu } from "../agent/providers/gpu-detect.ts";
 import { recommendModels } from "../agent/model-recommend.ts";
 import { runEdit, editOutputName, type EditKind } from "./media-edit.ts";
 import {
+  buildCharacterRecord,
+  canTrain,
+  findCharacterTrainer,
+  loadCharacters,
+  saveCharacters,
+  validateCharacterInput,
+} from "./characters.ts";
+import {
   dirFuzz,
   dirFuzzRecursive,
   checkGitExposure,
@@ -14043,6 +14051,75 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             ? { outputPath: path.relative(workspaceDir, result.outputPath!) }
             : { error: result.error }),
         });
+        return;
+      }
+
+      // Create Studio — Character lane: a named subject from reference photos,
+      // saved now and trained into a LoRA later (training runs on the user's machine).
+      if (req.method === "GET" && url.pathname === "/api/characters") {
+        sendJson(res, 200, { ok: true, characters: await loadCharacters(workspaceDir) });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/characters") {
+        const body = await readJsonBody<{ name?: string; photos?: string[] }>(req);
+        const invalid = validateCharacterInput(body.name, body.photos);
+        if (invalid) {
+          sendJson(res, 400, { ok: false, error: invalid });
+          return;
+        }
+        const { config: chCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({
+          config: { connectedFolders: [] as string[] },
+        }));
+        // Every reference photo must resolve inside the workspace.
+        const photos: string[] = [];
+        for (const raw of body.photos!) {
+          try {
+            const abs = resolveSafePath(workspaceDir, raw, chCfg.connectedFolders);
+            photos.push(path.relative(workspaceDir, abs));
+          } catch (err) {
+            sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : "Access denied" });
+            return;
+          }
+        }
+        const character = buildCharacterRecord({ name: body.name!, photos }, randomUUID(), Date.now());
+        const list = await loadCharacters(workspaceDir);
+        list.push(character);
+        await saveCharacters(workspaceDir, list);
+        sendJson(res, 200, { ok: true, character });
+        return;
+      }
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/characters/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/characters/".length)).replace(/\/train$/, "");
+        const list = await loadCharacters(workspaceDir);
+        const next = list.filter((c) => c.id !== id);
+        if (next.length === list.length) {
+          sendJson(res, 404, { ok: false, error: "character not found" });
+          return;
+        }
+        await saveCharacters(workspaceDir, next);
+        sendJson(res, 200, { ok: true, removed: id });
+        return;
+      }
+      if (req.method === "POST" && /^\/api\/characters\/[^/]+\/train$/.test(url.pathname)) {
+        const id = decodeURIComponent(url.pathname.split("/")[3] ?? "");
+        const list = await loadCharacters(workspaceDir);
+        const character = list.find((c) => c.id === id);
+        if (!character) {
+          sendJson(res, 404, { ok: false, error: "character not found" });
+          return;
+        }
+        const trainer = await findCharacterTrainer();
+        if (!trainer) {
+          sendJson(res, 503, {
+            ok: false,
+            error: "No local LoRA trainer found — install one (e.g. ai-toolkit / sd-scripts) to train on this machine.",
+            canTrain: canTrain(character),
+          });
+          return;
+        }
+        character.status = "training";
+        await saveCharacters(workspaceDir, list);
+        sendJson(res, 202, { ok: true, status: "training", canTrain: canTrain(character) });
         return;
       }
 
