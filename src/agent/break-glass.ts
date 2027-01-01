@@ -305,8 +305,12 @@ export function buildReceipt(profile: AutonomyProfile): BreakGlassReceipt {
     },
     {
       layer: "egress",
-      state: profile.network?.mode === "unrestricted" ? "open" : "closed",
-      detail: `network egress: ${profile.network?.mode ?? "deny-all"}`,
+      // No network block means the window does not touch egress at all: that is
+      // different from "deny-all", and the receipt must not conflate them.
+      state: profile.network ? (profile.network.mode === "unrestricted" ? "open" : "closed") : "derived",
+      detail: profile.network
+        ? `network egress: ${profile.network.mode}`
+        : "not constrained by this window (the loop's own egress policy applies)",
     },
     {
       layer: "filesystem",
