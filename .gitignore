@@ -3,6 +3,11 @@ dist/
 release/
 .cache/
 .harness/tool-outputs/
+# The break-glass authority file and its audit log: machine state, never history.
+.harness/autonomy-break-glass.json
+.harness/autonomy-break-glass.json.*.tmp
+.harness/break-glass-audit.jsonl
+.harness/security-scope.json.bak-*
 .harness/repomix-pack.*
 .harness/sessions/
 .harness/checkpoints/
