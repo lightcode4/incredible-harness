@@ -18,7 +18,15 @@ import { buildKernelSandboxArgv, detectKernelSandboxEngine } from "../../src/age
 
 const SEATBELT = "/usr/bin/sandbox-exec";
 
-const OPTIONS = { network: { kind: "deny" as const }, isolateProcesses: true, hideHome: true };
+// `platform` is pinned: this half is the Seatbelt *profile string*, so it must build
+// the same profile on every OS. Without the pin the suite on Linux silently falls
+// into the bwrap branch and fails for a reason that has nothing to do with macOS.
+const OPTIONS = {
+  platform: "darwin" as const,
+  network: { kind: "deny" as const },
+  isolateProcesses: true,
+  hideHome: true,
+};
 
 function argvFor(command: string, ws: string, overrides: Record<string, unknown> = {}): string[] {
   return buildKernelSandboxArgv(["/bin/sh", "-c", command], ws, { ...OPTIONS, ...overrides });
@@ -41,7 +49,9 @@ export function register(th: TestHarness): void {
     const profile = profileFor("echo hi", ws);
     const argv = argvFor("echo hi", ws);
 
-    expect(detectKernelSandboxEngine("darwin")).toBe("seatbelt");
+    // Detection is stubbed rather than probed: the point here is "Darwin + a
+    // sandbox-exec present resolves to Seatbelt", not this machine's inventory.
+    expect(detectKernelSandboxEngine("darwin", () => true)).toBe("seatbelt");
     expect(argv[0]).toBe(SEATBELT);
     expect(argv[1]).toBe("-p");
     expect(profile).toContain("(version 1)");
