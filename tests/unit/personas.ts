@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, type TestHarness } from "../../src/testing/harness.ts";
 import {
   PERSONA_PRESETS,
@@ -5,7 +6,7 @@ import {
   REA_MODE_INSTRUCTION,
 } from "../../src/agent/customization.ts";
 
-// The eight presets shown in the composer's persona quick-pick.
+// The nine presets shown in the composer's persona quick-pick.
 const EXPECTED = [
   "Helpful Assistant",
   "Code Expert",
@@ -15,10 +16,11 @@ const EXPECTED = [
   "No Filter",
   "Devil's Advocate",
   "Sigma Grindset",
+  "Perfect Cartographer",
 ];
 
 export function register(th: TestHarness): void {
-  th.test("personas: all eight quick-pick presets have a steering instruction", () => {
+  th.test("personas: all nine quick-pick presets have a steering instruction", () => {
     for (const name of EXPECTED) {
       const instr = personaInstruction(name);
       expect(instr.length > 0).toBe(true);
@@ -52,6 +54,24 @@ export function register(th: TestHarness): void {
     expect(codeExpert).not.toBe(translator);
     expect(codeExpert).not.toBe(devil);
     expect(translator).not.toBe(devil);
+  });
+
+  th.test("personas: Perfect Cartographer carries the full Rune-Carto v13 codex", () => {
+    const doc = personaInstruction("Perfect Cartographer");
+    expect(doc).toBe(personaInstruction("PERFECT CARTOGRAPHER"));
+    expect(doc.length > 20_000).toBe(true);
+    expect(doc.startsWith("ᚱᚢᚾᛟ-ᚲᚨᚱᛏᛟ v13: THE PERFECT CARTOGRAPHER")).toBe(true);
+    expect(doc).toContain("ᚾ.1 THE FOUR WALLS");
+    expect(doc).toContain("A4 BANNED REGISTER");
+    expect(doc).toContain("SEAL: PERFECT-CARTO-74cf6a45");
+  });
+
+  th.test("personas: dashboard quick-pick lists every server preset", async () => {
+    const html = await readFile(new URL("../../src/ui/dashboard.html", import.meta.url), "utf8");
+    const block = html.slice(html.indexOf("const PERSONAS = ["), html.indexOf("];", html.indexOf("const PERSONAS = [")));
+    for (const name of EXPECTED) {
+      expect(block).toContain(`"${name}"`);
+    }
   });
 
   th.test("personas: REA mode instruction is defined and mentions reverse engineering", () => {

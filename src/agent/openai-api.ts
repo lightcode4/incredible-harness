@@ -1,146 +1,191 @@
-/**
- * OpenAI-Compatible API
- * 
- * Provides an OpenAI-compatible local model API endpoint.
- * Supports streaming, tool calls, and vision inputs.
- */
-
-import type { Message, ToolDefinition, ProviderResponse } from "./types.ts";
+import { endpointPath, parseEndpoint } from "./outbound-endpoint.ts";
+import { ProviderApiError } from "./provider-errors.ts";
+import { OpenAIProvider } from "./providers/openai.ts";
+import type {
+  Message,
+  ProviderRequest,
+  ProviderResponse,
+  ProviderToolSpec,
+  StreamChunk,
+  TokenUsage,
+} from "./types.ts";
 
 export interface OpenAIApiConfig {
-  /** Local model endpoint. */
+  /** Base address including the version, e.g. http://localhost:11434/v1 */
   endpoint?: string;
-  /** API key (optional for local). */
   apiKey?: string;
-  /** Model name. */
   model?: string;
-  /** Enable streaming. */
-  streaming?: boolean;
-  /** Maximum tokens per request. */
+  embeddingModel?: string;
   maxTokens?: number;
-  /** Temperature. */
   temperature?: number;
-  /** Top P. */
   topP?: number;
-  /** Frequency penalty. */
   frequencyPenalty?: number;
-  /** Presence penalty. */
   presencePenalty?: number;
-  /** Enable tool calling. */
-  enableTools?: boolean;
-  /** Tool definitions. */
-  tools?: ToolDefinition[];
-  /** Enable vision. */
-  enableVision?: boolean;
+  timeoutMs?: number;
 }
 
-export interface OpenAIApi {
-  config: OpenAIApiConfig;
-  chat(messages: Array<{ role: string; content: string }>, tools?: ToolDefinition[]): Promise<ProviderResponse>;
-  chatStream(messages: Array<{ role: string; content: string }>, tools?: ToolDefinition[]): AsyncIterable<ProviderResponse>;
-  completions(prompt: string, tools?: ToolDefinition[]): Promise<ProviderResponse>;
-  embeddings(input: string[]): Promise<number[]>;
+export interface EmbeddingsResult {
+  model: string;
+  vectors: number[][];
+  usage: TokenUsage;
 }
 
-export class OpenAIApi implements OpenAIApi {
-  private config: OpenAIApiConfig;
-  private readonly DEFAULT_ENDPOINT = "http://localhost:11434/v1";
+export const DEFAULT_OPENAI_API_ENDPOINT = "http://localhost:11434/v1";
 
-  constructor(config?: OpenAIApiConfig) {
-    this.config = {
-      endpoint: config?.endpoint || this.DEFAULT_ENDPOINT,
-      apiKey: config?.apiKey,
-      model: config?.model,
-      streaming: config?.streaming ?? true,
-      maxTokens: config?.maxTokens,
-      temperature: config?.temperature,
-      topP: config?.topP,
-      frequencyPenalty: config?.frequencyPenalty,
-      presencePenalty: config?.presencePenalty,
-      enableTools: config?.enableTools ?? true,
-      tools: config?.tools,
-      enableVision: config?.enableVision ?? false,
-    };
+/** Client for any server that speaks the OpenAI HTTP API (Ollama, LM Studio, vLLM, OpenAI itself…). */
+export class OpenAIApi {
+  readonly endpoint: string;
+  private readonly config: OpenAIApiConfig;
+  private readonly provider: OpenAIProvider;
+
+  constructor(config: OpenAIApiConfig = {}) {
+    this.config = config;
+    this.endpoint = parseEndpoint(config.endpoint || DEFAULT_OPENAI_API_ENDPOINT, "Server address")
+      .toString()
+      .replace(/\/+$/, "");
+    this.provider = new OpenAIProvider({
+      name: "openai-api",
+      baseUrl: this.endpoint,
+      // Explicitly empty when unset: the provider would otherwise send OPENAI_API_KEY to this server.
+      apiKey: config.apiKey ?? "",
+      defaultModel: config.model || "",
+    });
   }
 
-  async chat(
-    messages: Array<{ role: string; content: string }>,
-    tools?: ToolDefinition[],
-  ): Promise<ProviderResponse> {
-    // Simulate chat response
-    const response: ProviderResponse = {
-      content: messages.find((m) => m.role === "user")?.content || "Hello!",
-      toolCalls: this.config.enableTools && tools ? tools.map((t) => ({
-        id: crypto.randomUUID(),
-        name: t.name,
-        arguments: {},
-      })) : [],
-      usage: {
-        inputTokens: 100,
-        outputTokens: 50,
-        totalTokens: 150,
-        cacheReadTokens: 0,
-        cacheCreationTokens: 0,
-      },
-      timestamp: Date.now(),
-    };
-    return response;
+  chat(messages: Message[], tools: ProviderToolSpec[] = [], signal?: AbortSignal): Promise<ProviderResponse> {
+    return this.provider.complete(this.request(messages, tools, this.signal(signal)));
   }
 
+  /** Yields text as it arrives; the generator's return value is the complete response. */
   async *chatStream(
-    messages: Array<{ role: string; content: string }>,
-    tools?: ToolDefinition[],
-  ): AsyncIterable<ProviderResponse> {
-    // Simulate streaming response
-    const response: ProviderResponse = {
-      content: "",
-      toolCalls: this.config.enableTools && tools ? tools.map((t) => ({
-        id: crypto.randomUUID(),
-        name: t.name,
-        arguments: {},
-      })) : [],
-      usage: {
-        inputTokens: 100,
-        outputTokens: 50,
-        totalTokens: 150,
-        cacheReadTokens: 0,
-        cacheCreationTokens: 0,
-      },
-      timestamp: Date.now(),
-    };
-    yield response;
+    messages: Message[],
+    tools: ProviderToolSpec[] = [],
+    signal?: AbortSignal,
+  ): AsyncGenerator<StreamChunk, ProviderResponse, void> {
+    return yield* this.provider.stream(this.request(messages, tools, signal));
   }
 
-  async completions(
-    prompt: string,
-    tools?: ToolDefinition[],
-  ): Promise<ProviderResponse> {
-    // Simulate completions response
-    const response: ProviderResponse = {
-      content: prompt,
-      toolCalls: this.config.enableTools && tools ? tools.map((t) => ({
-        id: crypto.randomUUID(),
-        name: t.name,
-        arguments: {},
-      })) : [],
-      usage: {
-        inputTokens: 100,
-        outputTokens: 50,
-        totalTokens: 150,
-        cacheReadTokens: 0,
-        cacheCreationTokens: 0,
-      },
-      timestamp: Date.now(),
-    };
-    return response;
+  /** The older plain-text endpoint, for base models without a chat template. */
+  async completions(prompt: string, signal?: AbortSignal): Promise<{ text: string; usage: TokenUsage }> {
+    const data = await this.post<{ choices?: Array<{ text?: string }>; usage?: RawUsage }>(
+      "/completions",
+      { model: this.requireModel(), prompt, ...this.sampling(), ...this.limits() },
+      signal,
+    );
+    const text = data.choices?.[0]?.text;
+    if (typeof text !== "string") throw new Error("The server's reply contained no completion text.");
+    return { text, usage: toUsage(data.usage) };
   }
 
-  async embeddings(input: string[]): Promise<number[]> {
-    // Simulate embeddings
-    return input.map(() => Array(768).fill(0));
+  /** One vector per input, in input order. */
+  async embeddings(input: string[], signal?: AbortSignal): Promise<EmbeddingsResult> {
+    if (input.length === 0) return { model: "", vectors: [], usage: toUsage(undefined) };
+    const model = this.config.embeddingModel || this.requireModel();
+    const data = await this.post<{
+      model?: string;
+      data?: Array<{ index?: number; embedding?: number[] }>;
+      usage?: RawUsage;
+    }>("/embeddings", { model, input }, signal);
+    const vectors: number[][] = [];
+    (data.data ?? []).forEach((row, i) => {
+      if (Array.isArray(row.embedding)) vectors[row.index ?? i] = row.embedding;
+    });
+    if (vectors.length !== input.length || vectors.includes(undefined as never)) {
+      throw new Error(`The server returned ${data.data?.length ?? 0} vectors for ${input.length} texts.`);
+    }
+    return { model: data.model ?? model, vectors, usage: toUsage(data.usage) };
+  }
+
+  async listModels(signal?: AbortSignal): Promise<string[]> {
+    const res = await fetch(endpointPath(this.endpoint, "/models"), {
+      headers: this.headers(),
+      signal: signal ?? AbortSignal.timeout(8_000),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new ProviderApiError(res.status, text, "Model list");
+    const data = parse<{ data?: Array<{ id?: string }> }>(text);
+    return (data.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === "string");
+  }
+
+  private request(messages: Message[], tools: ProviderToolSpec[], signal?: AbortSignal): ProviderRequest {
+    return {
+      model: this.requireModel(),
+      messages,
+      tools,
+      temperature: this.config.temperature,
+      maxTokens: this.config.maxTokens,
+      providerParams: this.sampling(),
+      signal,
+    };
+  }
+
+  private sampling(): Record<string, unknown> {
+    const { topP, frequencyPenalty, presencePenalty } = this.config;
+    return {
+      ...(topP !== undefined ? { top_p: topP } : {}),
+      ...(frequencyPenalty !== undefined ? { frequency_penalty: frequencyPenalty } : {}),
+      ...(presencePenalty !== undefined ? { presence_penalty: presencePenalty } : {}),
+    };
+  }
+
+  private limits(): Record<string, unknown> {
+    const { temperature, maxTokens } = this.config;
+    return {
+      ...(temperature !== undefined ? { temperature } : {}),
+      ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
+    };
+  }
+
+  private requireModel(): string {
+    if (!this.config.model) throw new Error("Choose a model first.");
+    return this.config.model;
+  }
+
+  private headers(): Record<string, string> {
+    return {
+      "Content-Type": "application/json",
+      ...(this.config.apiKey ? { Authorization: `Bearer ${this.config.apiKey}` } : {}),
+    };
+  }
+
+  private signal(outer?: AbortSignal): AbortSignal {
+    const limit = AbortSignal.timeout(this.config.timeoutMs ?? 300_000);
+    return outer ? AbortSignal.any([outer, limit]) : limit;
+  }
+
+  private async post<T>(suffix: string, body: unknown, signal?: AbortSignal): Promise<T> {
+    const res = await fetch(endpointPath(this.endpoint, suffix), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify(body),
+      signal: this.signal(signal),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new ProviderApiError(res.status, text, "OpenAI-compatible server");
+    return parse<T>(text);
   }
 }
 
-export function createOpenAIApi(config?: OpenAIApiConfig): OpenAIApi | undefined {
+interface RawUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+}
+
+function toUsage(raw: RawUsage | undefined): TokenUsage {
+  const inputTokens = raw?.prompt_tokens ?? 0;
+  const outputTokens = raw?.completion_tokens ?? 0;
+  return { inputTokens, outputTokens, totalTokens: raw?.total_tokens ?? inputTokens + outputTokens };
+}
+
+function parse<T>(text: string): T {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error("The server's reply was not JSON. Check that the address ends in /v1.");
+  }
+}
+
+export function createOpenAIApi(config: OpenAIApiConfig = {}): OpenAIApi {
   return new OpenAIApi(config);
 }

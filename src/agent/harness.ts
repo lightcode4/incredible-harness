@@ -44,20 +44,6 @@ import { createBuiltinTools } from "./tools/builtins.ts";
 import { ToolRegistry } from "./tools/registry.ts";
 import { installToolSearch } from "./tools/tool-search.ts";
 import { createAgentControlTool } from "./tools/agent-control.ts";
-import { ModelEngine, createModelEngine } from "./model-engine.ts";
-import { GpuVramPlanning, createGpuVramPlanning } from "./gpu-vram-planning.ts";
-import { CloudInferenceManager, createCloudInferenceManager } from "./cloud-inference.ts";
-import { BillingManager, createBillingManager } from "./billing.ts";
-import { SyncManager, createSyncManager } from "./sync.ts";
-import { OpenAIApi, createOpenAIApi } from "./openai-api.ts";
-import { FileJail, createFileJail } from "./file-jail.ts";
-import { NativeSandbox, createNativeSandbox } from "./native-sandbox.ts";
-import { WholeComputerAgent, createWholeComputerAgent } from "./whole-computer.ts";
-import { RemoteControlAgent, createRemoteControlAgent } from "./remote-control.ts";
-import { RagMemory, createRagMemory } from "./rag-memory.ts";
-import { GitWorkflow, createGitWorkflow } from "./git-workflow.ts";
-import { MediaAgent, createMediaAgent } from "./media.ts";
-import { VoiceAgent, createVoiceAgent } from "./voice.ts";
 import {
   bridgeImageAttachments,
   isImageAttachment,
@@ -81,22 +67,14 @@ import type {
   ToolExecutionRecord,
   TurnTrigger,
 } from "./types.ts";
-import type { ModelEngine, GpuVramPlanning, VRAMPlan, GPUInfo } from "./model-engine.ts";
+import type { ModelEngine } from "./model-engine.ts";
 import type { Executor } from "./executor.ts";
 import type { SubagentManager } from "./subagent-manager.ts";
 import type { GitWorkflow } from "./git-workflow.ts";
 import type { MediaAgent } from "./media.ts";
 import type { VoiceAgent } from "./voice.ts";
-import type { RemoteAgent } from "./remote-control.ts";
+import type { RemoteControlAgent } from "./remote-control.ts";
 import type { RagMemory } from "./rag-memory.ts";
-import type { CloudInferenceManager } from "./cloud-inference.ts";
-import type { BillingManager } from "./billing.ts";
-import type { SyncManager } from "./sync.ts";
-import type { OpenAIApi } from "./openai-api.ts";
-import type { FileJail } from "./file-jail.ts";
-import type { NativeSandbox } from "./native-sandbox.ts";
-import type { WholeComputerAgent } from "./whole-computer.ts";
-import type { ModelTier } from "./model-engine.ts";
 
 export interface AgentHarnessOptions {
   provider: LLMProvider;
@@ -186,37 +164,10 @@ export interface AgentHarnessOptions {
    */
   modelEngine?: ModelEngine;
   /**
-   * GPU/VRAM planning configuration for multi-engine model management.
-   * Enables automatic VRAM-aware model loading, hot-swapping, and parallel execution.
-   */
-  gpuVramPlanning?: {
-    /** Enable automatic VRAM-aware model loading. */
-    enabled?: boolean;
-    /** Maximum VRAM to use in GB. */
-    maxVramGb?: number;
-    /** Minimum VRAM to use in GB. */
-    minVramGb?: number;
-    /** Preferred GPU device index (0 = primary). */
-    preferredDeviceIndex?: number;
-    /** Enable model parallelism across multiple GPUs. */
-    enableModelParallelism?: boolean;
-    /** Model parallelism chunk size in MB. */
-    modelParallelismChunkSizeMb?: number;
-    /** Auto-sum free VRAM across all GPUs for multi-GPU planning. */
-    sumMultiGpuFreeVram?: boolean;
-    /** Offload layers to CPU when VRAM is constrained. */
-    enableCpuOffload?: boolean;
-  };
-  /**
    * Executor for parallel, audited, approval-aware agent execution.
    * Manages tool execution with approval gates, checkpoints, and audit logging.
    */
   executor?: Executor;
-  /**
-   * Model engine for multi-engine model management with GPU/VRAM planning.
-   * Handles model loading, unloading, hot-swapping, and VRAM planning.
-   */
-  modelEngine?: ModelEngine;
   /**
    * Subagent manager for parallel, audited, approval-aware agent executor.
    * Manages subagent lifecycle, delegation, and coordination.
@@ -247,38 +198,6 @@ export interface AgentHarnessOptions {
    * Handles long-term memory, context compaction, and conversation history.
    */
   ragMemory?: RagMemory;
-  /**
-   * GPU/VRAM planning for multi-GPU setups and memory optimization.
-   */
-  gpuVramPlanning?: GpuVramPlanning;
-  /**
-   * Cloud inference manager for optional cloud inference, billing, and synchronization.
-   */
-  cloudInference?: CloudInferenceManager;
-  /**
-   * Billing manager for tracking model usage costs.
-   */
-  billingManager?: BillingManager;
-  /**
-   * Sync manager for cross-device synchronization.
-   */
-  syncManager?: SyncManager;
-  /**
-   * OpenAI-compatible API client for external model endpoints.
-   */
-  openAIApi?: OpenAIApi;
-  /**
-   * File jail for per-chat filesystem isolation.
-   */
-  fileJail?: FileJail;
-  /**
-   * Native sandbox for optional native sandboxing.
-   */
-  nativeSandbox?: NativeSandbox;
-  /**
-   * Whole-computer access agent for optional whole-computer access.
-   */
-  wholeComputer?: WholeComputerAgent;
   /**
    * Optional vision bridge so text-only models can "see". Omit to
    * auto-resolve enablement + endpoint from `$VISION_API_KEY` / `$DASHSCOPE_API_KEY`
@@ -504,14 +423,6 @@ export class AgentHarness {
   private voiceAgent?: VoiceAgent;
   private remoteControl?: RemoteControlAgent;
   private ragMemory?: RagMemory;
-  private gpuVramPlanning?: GpuVramPlanning;
-  private cloudInference?: CloudInferenceManager;
-  private billingManager?: BillingManager;
-  private syncManager?: SyncManager;
-  private openAIApi?: OpenAIApi;
-  private fileJail?: FileJail;
-  private nativeSandbox?: NativeSandbox;
-  private wholeComputer?: WholeComputerAgent;
 
   constructor(options: AgentHarnessOptions) {
     this.provider = options.provider;
@@ -570,14 +481,6 @@ export class AgentHarness {
     this.voiceAgent = options.voiceAgent;
     this.remoteControl = options.remoteControl;
     this.ragMemory = options.ragMemory;
-    this.gpuVramPlanning = options.gpuVramPlanning;
-    this.cloudInference = options.cloudInference;
-    this.billingManager = options.billingManager;
-    this.syncManager = options.syncManager;
-    this.openAIApi = options.openAIApi;
-    this.fileJail = options.fileJail;
-    this.nativeSandbox = options.nativeSandbox;
-    this.wholeComputer = options.wholeComputer;
     if (options.initialMessages?.length) {
       this.context.setMessages(options.initialMessages.map((m) => ({ ...m })));
     }
@@ -625,169 +528,6 @@ export class AgentHarness {
 
   isPlanMode(): boolean {
     return this.planMode;
-  }
-
-  /**
-   * Load a model into the model engine with GPU/VRAM planning.
-   * @param modelId - The model ID to load.
-   * @param config - Optional model configuration.
-   * @returns The loaded model configuration.
-   */
-  async loadModel(modelId: string, config?: Partial<ModelConfig>): Promise<ModelConfig> {
-    if (!this.modelEngine) {
-      throw new Error("ModelEngine not initialized. Call createModelEngine() and pass it to AgentHarness.");
-    }
-
-    const existing = this.modelEngine.models.get(modelId);
-    if (existing) {
-      return existing;
-    }
-
-    const defaultConfig: ModelConfig = {
-      id: modelId,
-      name: modelId,
-      path: config?.path || modelId,
-      quantization: config?.quantization || "q4_0",
-      engine: config?.engine || "auto",
-      gpuIndex: config?.gpuIndex ?? 0,
-      memoryMB: config?.memoryMB,
-      contextLength: config?.contextLength,
-      temperature: config?.temperature,
-      maxTokens: config?.maxTokens,
-      systemPrompt: config?.systemPrompt,
-      family: config?.family,
-      tier: config?.tier,
-      supportsVision: config?.supportsVision,
-      supportsThinking: config?.supportsThinking,
-    };
-
-    await this.modelEngine.loadModel(modelId, defaultConfig);
-    this.modelEngine.models.set(modelId, defaultConfig);
-    return defaultConfig;
-  }
-
-  /**
-   * Unload a model from the model engine to free VRAM.
-   * @param modelId - The model ID to unload.
-   */
-  async unloadModel(modelId: string): Promise<void> {
-    if (!this.modelEngine) {
-      return;
-    }
-
-    await this.modelEngine.unloadModel(modelId);
-    this.modelEngine.models.delete(modelId);
-  }
-
-  /**
-   * Switch the active model for the current session.
-   * @param modelId - The model ID to switch to.
-   */
-  async switchModel(modelId: string): Promise<void> {
-    if (!this.modelEngine) {
-      throw new Error("ModelEngine not initialized.");
-    }
-
-    const currentModel = this.modelEngine.getActiveModel();
-    if (currentModel === modelId) {
-      return;
-    }
-
-    if (currentModel) {
-      await this.modelEngine.unloadModel(currentModel);
-    }
-
-    await this.loadModel(modelId);
-    this.model = modelId;
-  }
-
-  /**
-   * Get the active model ID.
-   * @returns The active model ID or null.
-   */
-  getActiveModel(): string | null {
-    if (!this.modelEngine) {
-      return null;
-    }
-    return this.modelEngine.getActiveModel();
-  }
-
-  /**
-   * Plan VRAM usage for a list of models.
-   * @param models - List of model configurations.
-   * @returns VRAM plans for each model.
-   */
-  async planVRAM(models: ModelConfig[]): Promise<VRAMPlan[]> {
-    if (!this.modelEngine) {
-      return [];
-    }
-    return this.modelEngine.planVRAM(models);
-  }
-
-  /**
-   * Get GPU information.
-   * @returns GPU info or null.
-   */
-  getGPUInfo(): GPUInfo | null {
-    if (!this.modelEngine) {
-      return null;
-    }
-    return this.modelEngine.getGPUInfo();
-  }
-
-  /**
-   * Get GPU/VRAM planning configuration.
-   * @returns GpuVramPlanning instance or null.
-   */
-  getGpuVramPlanning(): GpuVramPlanning | null {
-    if (!this.modelEngine) {
-      return null;
-    }
-    return this.modelEngine.gpuVramPlanning;
-  }
-
-  /**
-   * Checkpoint the current model state.
-   * @returns Checkpoint ID.
-   */
-  async checkpointModel(): Promise<string> {
-    if (!this.modelEngine) {
-      throw new Error("ModelEngine not initialized.");
-    }
-    return this.modelEngine.checkpoint();
-  }
-
-  /**
-   * Restore a model from a checkpoint.
-   * @param checkpointId - The checkpoint ID to restore.
-   */
-  async restoreModelCheckpoint(checkpointId: string): Promise<void> {
-    if (!this.modelEngine) {
-      throw new Error("ModelEngine not initialized.");
-    }
-    await this.modelEngine.restoreCheckpoint(checkpointId);
-  }
-
-  /**
-   * Get model usage statistics.
-   * @param modelId - The model ID to get stats for.
-   * @returns Usage stats or undefined.
-   */
-  getModelUsage(modelId: string): { tokens: number; costUsd: number } | undefined {
-    if (!this.modelEngine) {
-      return undefined;
-    }
-    return this.modelEngine.modelUsage.get(modelId);
-  }
-
-  /**
-   * Clear model usage statistics.
-   */
-  clearModelUsage(): void {
-    if (!this.modelEngine) {
-      return;
-    }
-    this.modelEngine.modelUsage.clear();
   }
 
   /** True when a proposed plan is awaiting the user's inline approval. */

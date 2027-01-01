@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CAVEMAN_RESPONSE_STYLES } from "./caveman.ts";
 import { loadHydratedContextSummary } from "./folder-import.ts";
+import { PERFECT_CARTOGRAPHER_PERSONA } from "./personas/perfect-cartographer.ts";
 import { buildSkillSystemPromptBlock } from "./skill-router.ts";
 import {
   buildFullLevelSkillsPromptSection,
@@ -178,6 +179,10 @@ export const PERSONA_PRESETS: Record<string, { label: string; instruction: strin
     label: "Sigma Grindset",
     instruction:
       "Respond with terse, high-agency, no-excuses energy. Short punchy lines, bias to action, zero fluff. Tell the user the move and why it wins. Keep it motivating but still technically correct.",
+  },
+  "perfect cartographer": {
+    label: "Perfect Cartographer",
+    instruction: PERFECT_CARTOGRAPHER_PERSONA,
   },
 };
 

@@ -62,7 +62,7 @@ import {
   transcribeAudioDetailed,
 } from "../agent/tools/media.ts";
 import { SshSessionManager, createSshTools } from "../agent/ssh-session.ts";
-import { RemoteControlManager, renderRemoteControlHtml } from "../agent/remote-control-manager.ts";
+import { RemoteControlManager, renderRemoteControlHtml } from "../agent/remote-control.ts";
 import { SwarmBoardStore, createSwarmTools } from "../agent/swarm-board.ts";
 import { CredentialProxy, createCredentialProxyTool } from "../agent/credential-proxy.ts";
 import { ProjectTrustStore } from "../agent/project-trust.ts";

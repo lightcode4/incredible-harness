@@ -47,16 +47,6 @@ export interface RemoteAgent {
   executeWithApproval(sessionId: string, command: string): Promise<{ success: boolean; output: string }>;
 }
 
-export interface RemoteControlAgent {
-  start(port: number, publicBaseUrl?: string): RemoteControlStatus;
-  stop(): RemoteControlStatus;
-  isTokenValid(token: string | null | undefined): boolean;
-  status(): RemoteControlStatus;
-  renderHtml(): string;
-  sendPrompt(prompt: string): Promise<void>;
-  approveRequest(requestId: string, approved: boolean): Promise<void>;
-}
-
 export class RemoteAgent {
   private config: RemoteConfig;
   private sessions: Map<string, RemoteSession> = new Map();
@@ -274,68 +264,4 @@ export class RemoteAgent {
 export function createRemoteAgent(config: RemoteConfig): RemoteAgent {
   return new RemoteAgent();
 }
-
-// RemoteControlAgent implementation for harness integration
-export class RemoteControlAgent {
-  private manager: any = null;
-  private readonly status: RemoteControlStatus = { enabled: false, urls: [] };
-
-  constructor() {}
-
-  start(port: number, publicBaseUrl?: string): RemoteControlStatus {
-    const mgr = new RemoteControlManager();
-    this.manager = mgr;
-    return mgr.start(port, publicBaseUrl);
-  }
-
-  stop(): RemoteControlStatus {
-    return this.manager?.stop() ?? this.status;
-  }
-
-  isTokenValid(token: string | null | undefined): boolean {
-    return this.manager?.isTokenValid(token) ?? false;
-  }
-
-  status(): RemoteControlStatus {
-    return this.manager?.status(0) ?? this.status;
-  }
-
-  renderHtml(): string {
-    return this.manager?.renderRemoteControlHtml() ?? "";
-  }
-
-  async sendPrompt(prompt: string): Promise<void> {
-    if (this.manager) {
-      // Send to active remote control session
-      try {
-        const res = await fetch(this.status().urls[0], {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt }),
-        });
-        if (res.ok) await res.text();
-      } catch {
-        // Ignore network errors
-      }
-    }
-  }
-
-  async approveRequest(requestId: string, approved: boolean): Promise<void> {
-    if (this.manager) {
-      try {
-        const res = await fetch(this.status().urls[0], {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: requestId, approved }),
-        });
-        if (res.ok) await res.text();
-      } catch {
-        // Ignore network errors
-      }
-    }
-  }
-}
-
-export function createRemoteControlAgent(): RemoteControlAgent {
-  return new RemoteControlAgent();
-}
+export * from "./remote-control-manager.ts";

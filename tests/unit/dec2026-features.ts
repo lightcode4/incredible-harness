@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, type TestHarness } from "../../src/testing/harness.ts";
 import { SshSessionManager, buildSshBaseArgs, validateSshTarget } from "../../src/agent/ssh-session.ts";
-import { RemoteControlManager, renderRemoteControlHtml } from "../../src/agent/remote-control-manager.ts";
+import { RemoteControlManager, renderRemoteControlHtml } from "../../src/agent/remote-control.ts";
 import { SwarmBoardStore, createSwarmTools } from "../../src/agent/swarm-board.ts";
 import { CredentialProxy } from "../../src/agent/credential-proxy.ts";
 import { ProjectTrustStore } from "../../src/agent/project-trust.ts";
