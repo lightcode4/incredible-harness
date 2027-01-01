@@ -171,6 +171,19 @@ What moved this round, and why each movement is backed by something runnable:
   `tests/unit/onboarding.ts`, two of which boot the real dashboard: first boot
   asks and serves a page containing the gate, the second boot on the same profile
   does not, and an already-configured workspace answers `adoptedFromConfig`.
+
+  Building this turned up a second, older first-run sheet: the dashboard's
+  "Quick 3-step setup" welcome modal, which opened itself off a `localStorage` flag
+  plus "no provider has a key yet". Two independent gates for one condition is
+  wrong in both directions — a fresh profile got both prompts stacked, and a
+  profile that already had a key got neither even though onboarding had never run.
+  The newer gate is now the only one that opens itself, because it is the one whose
+  answer is recorded; the old sheet survives as a manual entry from Settings →
+  Review intro and no longer writes a `localStorage` flag that claims completion.
+  The dashboard test asserts the retired flag is absent from the served page, so
+  it cannot quietly come back. Driven for real in Chromium on a fresh profile:
+  one dialog, mode → engine → Finish, both prompts gone, and gone again after a
+  reload, with `harness.config.json` naming `ollama`/`llama3.1:8b`.
 - **FR-G05 remote approvals** (`missing` → `implemented`, and one of the fixes is
   a safety bug) — new `src/agent/remote-approvals.ts`. The card the phone shows is
   now the request itself: the live tool name, the **verbatim** command (or the

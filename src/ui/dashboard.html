@@ -33361,7 +33361,9 @@ document.getElementById("welBrowseFolderBtn").onclick = async () => {
 };
 
 function finishWelcomeWizard() {
-  localStorage.setItem("lightcode4-welcomed-v1", "1");
+  /* No localStorage flag: closing this sheet is only "closed", and completion is
+     the onboarding.json record the server keeps. Reopening it later asks nothing
+     it should not. */
   document.getElementById("welcomeBg").classList.remove("open");
   switchView("chat");
 }
@@ -40259,12 +40261,14 @@ const _runDeferredBoot = () => {
     setInterval(sendPresenceHeartbeat, 20_000);
     startRamMeter();
   });
-  loadModels().then(() => {
-    const hasAnyKey = apiProvidersCache.some(p => p.hasKey);
-    if (!IS_POPOUT_WIN && !localStorage.getItem("lightcode4-welcomed-v1") && !hasAnyKey) {
-      openWelcomeWizard();
-    }
-  });
+  /* First run is decided in exactly one place: the /api/onboarding gate at the end
+     of this file, which reads ~/.lightcode4/onboarding.json. The old welcome sheet
+     used to open itself here off localStorage plus "no key configured", which
+     meant a profile could get both prompts (or neither, once a key existed but
+     onboarding had never run, or the reverse: localStorage cleared, onboarding
+     done). It is still reachable by hand from Settings → Review intro; it just no
+     longer competes for the first screen. */
+  loadModels();
 };
 if (typeof requestIdleCallback === "function") {
   requestIdleCallback(_runDeferredBoot, { timeout: 240 });

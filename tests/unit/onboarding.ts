@@ -210,6 +210,13 @@ export function register(th: TestHarness): void {
       expect(html.includes("lc4OnboardBg")).toBe(true);
       expect(html.includes("/api/onboarding/complete")).toBe(true);
 
+      /* Exactly one thing decides first run. The retired welcome sheet used to
+         open itself off localStorage plus "no provider has a key yet", so a fresh
+         profile showed two competing prompts, and a profile whose key was already
+         configured showed none even though onboarding had never run. Its flag must
+         not be back. */
+      expect(html.includes("lightcode4-welcomed-v1")).toBe(false);
+
       // Walk the flow the UI walks.
       await post(port, "/api/onboarding/mode", { mode: "local" });
       await post(port, "/api/onboarding/engine", {
