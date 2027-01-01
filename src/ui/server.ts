@@ -597,6 +597,8 @@ import {
   type MediaOutputItem,
 } from "../agent/index.ts";
 import { runCyberLab, parseTarget, getWifiTools, getJailbreakPrompts, getSpamSimulations, getBruteForceWordlists, getPostExploitationMethods, encodePayload, type CyberModule } from "../agent/cyber-labs.ts";
+import { detectGpu } from "../agent/providers/gpu-detect.ts";
+import { recommendModels } from "../agent/model-recommend.ts";
 import {
   dirFuzz,
   dirFuzzRecursive,
@@ -12873,14 +12875,56 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           // Music
           { id: "ace-step-1.5-turbo", category: "music", tier: "mainstream", name: "ACE-Step 1.5 Turbo", hfRepo: "ACE-Step/ACE-Step-v1-3.5B", sizeGb: 9.4, minRamGb: 24, purposes: ["music"], quants: ["FP16 · 9.4 GB"], tags: ["Vocals", "Instrumental"], notes: "Songs with vocals or instrumentals from a style prompt and your lyrics." },
         ];
-        const catalog = rawCatalog.map((m) => ({
-          ...m,
-          fit: totalRamGb >= m.minRamGb + 4 ? "Runs on this Mac" : totalRamGb >= m.minRamGb ? "Tight fit" : `Needs ${m.minRamGb} GB memory`,
-          fitsMachine: totalRamGb >= m.minRamGb,
-        }));
+        // Detect the GPU so the fit verdict and the recommendation account for
+        // VRAM, not RAM alone. Falls back gracefully when no GPU is present.
+        const gpu = await detectGpu().catch(() => null);
+        const rec = recommendModels(rawCatalog, {
+          totalRamBytes: os.totalmem(),
+          freeRamBytes: os.freemem(),
+          vramTotalBytes: gpu?.vramTotalBytes ?? 0,
+          vramFreeBytes: gpu?.vramFreeBytes ?? null,
+          platform: process.platform,
+        });
+        const byId = new Map(rec.items.map((it) => [it.id, it]));
+        const catalog = rawCatalog.map((m) => {
+          const r = byId.get(m.id);
+          return {
+            ...m,
+            fit: r?.fit ?? "Needs more memory",
+            fitsMachine: r?.fitsMachine ?? false,
+            fitsVram: r?.fitsVram ?? false,
+            score: r?.score ?? 0,
+            recommended: m.id === rec.recommended,
+          };
+        });
+        // First run if no local GGUF model is installed in the usual locations.
+        const firstRun = await (async () => {
+          const dirs = [
+            path.join(os.homedir(), "Models"),
+            path.join(os.homedir(), "models"),
+            path.join(os.homedir(), ".lightcode4", "models"),
+            path.join(workspaceDir, ".harness", "models"),
+          ];
+          for (const dir of dirs) {
+            const names = await readdir(dir).catch(() => [] as string[]);
+            if (names.some((n) => n.toLowerCase().endsWith(".gguf"))) return false;
+            // One level deep (models are often in a per-model subfolder).
+            for (const n of names) {
+              const inner = await readdir(path.join(dir, n)).catch(() => [] as string[]);
+              if (inner.some((f) => f.toLowerCase().endsWith(".gguf"))) return false;
+            }
+          }
+          return true;
+        })();
         sendJson(res, 200, {
           ok: true,
           totalRamGb,
+          vramGb: rec.hardware.vramGb,
+          hasGpu: rec.hardware.hasGpu,
+          machine: rec.hardware.machine,
+          recommended: rec.recommended,
+          reason: rec.reason,
+          firstRun,
           loraDir: path.join(os.homedir(), ".lightcode4", "loras"),
           catalog,
         });

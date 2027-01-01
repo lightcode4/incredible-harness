@@ -42715,16 +42715,16 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     const r = await fetch("/api/models/curated-local");
     const d = await r.json().catch(() => ({ catalog: [], totalRamGb: 0 }));
     const ramEl = bg.querySelector("#clmRamInfo");
-    if (ramEl) ramEl.textContent = `Detected Machine RAM: ${d.totalRamGb} GB · Runs locally via llama.cpp / Strata / Ollama`;
+    if (ramEl) ramEl.textContent = `Detected: ${d.totalRamGb} GB RAM${d.hasGpu ? ` · ${d.vramGb} GB GPU` : ""}${d.reason ? ` · ★ ${d.reason}` : ""}`;
     const grid = bg.querySelector("#clmGrid");
     if (!grid) return;
     grid.innerHTML = (d.catalog || []).map((m) => {
-      const fitColor = m.fit === "Fits Easily" ? "var(--green)" : m.fit === "Fits Tight" ? "var(--amber)" : "var(--text-3)";
+      const fitColor = (m.fit === "Runs fast on GPU" || m.fit === "Runs on this machine") ? "var(--green)" : m.fit === "Tight fit" ? "var(--amber)" : "var(--text-3)";
       return `
-        <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:12px;display:flex;flex-direction:column;justify-content:space-between;gap:8px">
+        <div style="border:1px solid ${m.recommended ? "color-mix(in srgb,var(--green) 45%,var(--border))" : "var(--border)"};background:var(--surface-2);border-radius:10px;padding:12px;display:flex;flex-direction:column;justify-content:space-between;gap:8px">
           <div>
             <div style="display:flex;justify-content:space-between;gap:6px;align-items:center">
-              <strong style="font-size:13px">${esc(m.name)}</strong>
+              <strong style="font-size:13px">${m.recommended ? '<span title="Recommended for your hardware" style="color:var(--green)">★ </span>' : ""}${esc(m.name)}</strong>
               <span class="mono" style="font-size:10.5px;color:${fitColor}">${esc(m.fit)}</span>
             </div>
             <div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:2px">${m.sizeGb} GB · ${(m.tags || []).map(esc).join(" · ")}</div>
@@ -44007,7 +44007,7 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     const fitsBtn = document.getElementById("libFitsBtn");
     if (!grid) return;
 
-    if (fitsBtn) fitsBtn.textContent = `Fits my Mac ${libData.totalRamGb} GB`;
+    if (fitsBtn) fitsBtn.textContent = `Fits my ${(libData.machine || "this machine").replace(/^this /, "")} ${libData.totalRamGb} GB${libData.hasGpu ? ` · ${libData.vramGb} GB GPU` : ""}`;
     if (titleEl) titleEl.textContent = TITLES[curCat][0];
     if (subEl) subEl.textContent = TITLES[curCat][1];
 
@@ -44068,14 +44068,25 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       return;
     }
 
-    grid.innerHTML = items.map((m) => {
-      const dotColor = m.fit === "Runs on this Mac" ? "var(--green)" : m.fit === "Tight fit" ? "#3b82f6" : "var(--amber)";
+    const recModel = (libData.catalog || []).find((m) => m.recommended);
+    const banner = recModel && libData.reason
+      ? `<div class="card" style="grid-column:1/-1;padding:12px 14px;display:flex;align-items:center;gap:10px;border:1px solid color-mix(in srgb,var(--green) 40%,var(--border));background:color-mix(in srgb,var(--green) 8%,transparent)">
+           <span style="font-size:18px">★</span>
+           <div style="min-width:0">
+             <div style="font-size:12.5px;font-weight:600">Recommended for your hardware${libData.firstRun ? " · first run" : ""}</div>
+             <div style="font-size:11.5px;color:var(--text-2);margin-top:2px">${esc(libData.reason)}</div>
+           </div>
+         </div>`
+      : "";
+
+    grid.innerHTML = banner + items.map((m) => {
+      const dotColor = (m.fit === "Runs fast on GPU" || m.fit === "Runs on this machine") ? "var(--green)" : m.fit === "Tight fit" ? "#3b82f6" : "var(--amber)";
       const quantOpts = (m.quants || []).map((q) => `<option>${esc(q)}</option>`).join("");
       return `
-        <div class="card" style="padding:14px;display:flex;flex-direction:column;justify-content:space-between;gap:10px">
+        <div class="card" style="padding:14px;display:flex;flex-direction:column;justify-content:space-between;gap:10px${m.recommended ? ";border:1px solid color-mix(in srgb,var(--green) 45%,var(--border))" : ""}">
           <div>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-              <strong style="font-size:14px">${esc(m.name)}</strong>
+              <strong style="font-size:14px">${m.recommended ? '<span title="Recommended for your hardware" style="color:var(--green)">★ </span>' : ""}${esc(m.name)}</strong>
               <span class="mono" style="font-size:10px;padding:2px 6px;border-radius:999px;background:var(--surface-2);color:var(--text-3)">${esc(m.tier)}</span>
             </div>
             <div style="font-size:12px;color:var(--text-2);margin-top:4px;line-height:1.4">${esc(m.notes)}</div>

@@ -2326,6 +2326,36 @@ else fs.writeFileSync(args[args.indexOf("--output") + 1], "png");
       await Promise.all([a.close(), b.close()]);
     }
   });
+
+  test("GET /api/models/curated-local recommends one chat model for the detected hardware", async () => {
+    const srv = await startTestServer();
+    try {
+      const res = await srv.call("GET", "/api/models/curated-local");
+      expect(res.status).toBe(200);
+      expect(res.json?.ok).toBe(true);
+      expect(typeof res.json?.totalRamGb).toBe("number");
+      expect(typeof res.json?.reason).toBe("string");
+      expect((res.json?.reason ?? "").length > 0).toBe(true);
+      expect(typeof res.json?.firstRun).toBe("boolean");
+
+      const catalog = res.json?.catalog as Array<{ id: string; category: string; fit: string; fitsMachine: boolean; recommended: boolean }>;
+      expect(Array.isArray(catalog)).toBe(true);
+      // Exactly one model is flagged recommended, and it matches the top-level id.
+      const flagged = catalog.filter((m) => m.recommended);
+      expect(flagged.length).toBe(1);
+      expect(flagged[0]!.id).toBe(res.json?.recommended);
+      // The headline recommendation is always a chat model, never image/video/music.
+      expect(flagged[0]!.category).toBe("chat");
+      // Every entry carries a VRAM-aware fit verdict and a machine-fit boolean.
+      const FITS = new Set(["Runs fast on GPU", "Runs on this machine", "Tight fit", "Needs more memory"]);
+      for (const m of catalog) {
+        expect(FITS.has(m.fit)).toBe(true);
+        expect(typeof m.fitsMachine).toBe("boolean");
+      }
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];
