@@ -1,6 +1,6 @@
 import { createServer, Server } from "node:http";
 import { WebSocketServer } from "ws";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { execFile } from "node:child_process";
 import { readFile, writeFile, mkdir, readdir, stat } from "node:fs/promises";
 import { promisify } from "node:util";
@@ -17,6 +17,11 @@ export interface RemoteConfig {
   cloudflareToken?: string;
   cloudflareZone?: string;
   lanBroadcast?: string;
+  /**
+   * Access token required on the WebSocket upgrade URL (`?token=…`) before any
+   * command may be executed. Generated if omitted; exposed via `accessToken`.
+   */
+  accessToken?: string;
 }
 
 export interface RemoteSession {
@@ -58,9 +63,29 @@ export class RemoteAgent {
   private server: Server | null = null;
   private wsServer: any | null = null;
   private readonly sessionDir: string;
+  private wsToken = "";
 
   constructor() {
     this.sessionDir = path.join(process.cwd(), ".harness", "remote");
+  }
+
+  /** The access token a WebSocket client must present (`?token=…`) to control this agent. */
+  get accessToken(): string {
+    return this.wsToken;
+  }
+
+  /** Constant-time check of the token on a WebSocket upgrade URL. */
+  private verifyWsToken(url: string | undefined): boolean {
+    if (!this.wsToken) return false;
+    let presented = "";
+    try {
+      presented = new URL(url ?? "", "http://localhost").searchParams.get("token") ?? "";
+    } catch {
+      presented = "";
+    }
+    const a = Buffer.from(this.wsToken, "utf8");
+    const b = Buffer.from(presented, "utf8");
+    return a.length === b.length && timingSafeEqual(a, b);
   }
 
   async init(): Promise<void> {
@@ -69,6 +94,7 @@ export class RemoteAgent {
 
   async start(config: RemoteConfig): Promise<RemoteSession> {
     this.config = config;
+    this.wsToken = config.accessToken || randomBytes(24).toString("base64url");
     const id = randomUUID();
     const session: RemoteSession = {
       id,
@@ -96,11 +122,33 @@ export class RemoteAgent {
 
     // Start WebSocket server for real-time control
     this.wsServer = new WebSocketServer({ server: this.server });
-    this.wsServer.on("connection", (ws) => {
-      ws.on("message", (data) => {
-        const message = JSON.parse(data.toString());
-        if (message.type === "execute") {
-          this.execute(message.command).then(output => {
+    this.wsServer.on("connection", (ws: any, req: any) => {
+      // Reject any connection that does not present the access token. Without
+      // this the WS server is an unauthenticated `bash -c` RCE for anyone who
+      // can reach config.host:config.port.
+      if (!this.verifyWsToken(req?.url)) {
+        try {
+          ws.close(1008, "unauthorized");
+        } catch {
+          /* already closing */
+        }
+        return;
+      }
+      ws.on("message", (data: any) => {
+        let message: { type?: string; command?: unknown };
+        try {
+          message = JSON.parse(data.toString());
+        } catch {
+          return;
+        }
+        if (message.type === "execute" && typeof message.command === "string") {
+          // Honor the session's execute permission, same as executeWithApproval.
+          const session = Array.from(this.sessions.values()).pop();
+          if (!session || !session.permissions.includes("execute")) {
+            ws.send(JSON.stringify({ type: "error", data: "execute permission denied" }));
+            return;
+          }
+          this.execute(message.command).then((output) => {
             ws.send(JSON.stringify({ type: "output", data: output }));
           });
         }

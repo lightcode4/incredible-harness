@@ -375,6 +375,9 @@ export {
 export {
   MemoryStore,
   RESPONSE_STYLES,
+  PERSONA_PRESETS,
+  personaInstruction,
+  REA_MODE_INSTRUCTION,
   loadWorkspaceRules,
   loadWorkspaceSkills,
   loadCustomSubagents,
@@ -1259,3 +1262,31 @@ export {
   getBuiltinSkill,
   type BuiltinSkillDefinition,
 } from "./builtin-skills.ts";
+export {
+  BillingManager,
+  createBillingManager,
+  type BillingAlert,
+  type BillingConfig,
+  type BillingStatus,
+} from "./billing.ts";
+export {
+  CloudInference,
+  createCloudInference,
+  withFirstTokenTimeout,
+  type CloudInferenceConfig,
+  type CloudUsage,
+  type HybridResult,
+} from "./cloud-inference.ts";
+export { OpenAIApi, createOpenAIApi, type OpenAIApiConfig } from "./openai-api.ts";
+export {
+  SyncManager,
+  createSyncManager,
+  type SyncAdapter,
+  type SyncConfig,
+  type SyncItem,
+  type SyncReport,
+} from "./sync.ts";
+export { startSyncHub, type SyncHub } from "./sync-hub.ts";
+export { FileJail, FileJailError, createFileJail, type FileJailConfig } from "./file-jail.ts";
+export { NativeSandbox, createNativeSandbox, type NativeSandboxConfig, type SandboxProbe } from "./native-sandbox.ts";
+export { WholeComputer, createWholeComputer, type SystemInfo, type WholeComputerConfig } from "./whole-computer.ts";

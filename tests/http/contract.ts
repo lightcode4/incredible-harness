@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { TestHarness, expect } from "../../src/testing/harness.ts";
@@ -8,7 +10,8 @@ import { buildStrataLaunchArgs, parseStrataLogLine } from "../../src/agent/strat
 import { buildLlamaServerArgs } from "../../src/agent/providers/llamacpp-runtime.ts";
 import { revertDiffHunk } from "../../src/agent/tools/builtins.ts";
 import { selectReleaseAssetForPlatform } from "../../src/agent/security-toolchain.ts";
-import { startTestServer } from "../lib/support.ts";
+import { generateWithComfy } from "../../src/ui/media-generate.ts";
+import { eventually, startTestServer, type TestServer } from "../lib/support.ts";
 
 /**
  * HTTP contract tests: these boot the real dashboard server and speak to it over
@@ -1736,6 +1739,22 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
 
       const rev = await srv.call("DELETE", `/api/remote/devices/${encodeURIComponent(devId)}`);
       expect(rev.status).toBe(200);
+
+      // The 6-digit code is crypto-random and well-formed.
+      expect(/^\d{6}$/.test(code)).toBe(true);
+
+      // Brute-force guard: a wrong code is rejected, and after 5 failures the
+      // endpoint locks (429) instead of allowing unlimited guesses. A 7-digit
+      // value is always wrong (length mismatch) regardless of the live code.
+      const wrong = "1234567";
+      for (let i = 0; i < 4; i++) {
+        const r = await srv.call("POST", "/api/remote/pair", { code: wrong, deviceName: "x" });
+        expect(r.status).toBe(401);
+      }
+      const fifth = await srv.call("POST", "/api/remote/pair", { code: wrong, deviceName: "x" });
+      expect(fifth.status).toBe(401); // the 5th failure trips the lock
+      const locked = await srv.call("POST", "/api/remote/pair", { code: wrong, deviceName: "x" });
+      expect(locked.status).toBe(429); // now locked out
     } finally {
       await srv.close();
     }
@@ -1863,13 +1882,20 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       expect(init.json?.enabled).toBe(false);
 
       const upd = await srv.call("POST", "/api/security/sandbox", { enabled: true, allowNetwork: false });
+      if (!init.json?.available) {
+        // Without an engine the switch must refuse, not claim a protection that is not there.
+        expect(upd.status).toBe(409);
+        expect((await srv.call("GET", "/api/security/sandbox")).json?.enabled).toBe(false);
+        return;
+      }
       expect(upd.status).toBe(200);
-      expect(upd.json?.enabled).toBe(true);
-      expect(upd.json?.allowNetwork).toBe(false);
 
       const after = await srv.call("GET", "/api/security/sandbox");
       expect(after.json?.enabled).toBe(true);
       expect(after.json?.allowNetwork).toBe(false);
+      // The switch must change the setting the shell tools read.
+      const settings = await srv.call("GET", "/api/settings");
+      expect(settings.json?.config?.sandboxCommands).toBe(true);
     } finally {
       await srv.close();
     }
@@ -2000,12 +2026,478 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
       const msJobs = await srv.call("GET", "/api/media/engines/setup/jobs");
       expect(msJobs.status).toBe(200);
       expect(Array.isArray(msJobs.json?.jobs)).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
 
-      const badGen = await srv.call("POST", "/api/media/generate", { prompt: "" });
-      expect(badGen.status).toBe(400);
+  /** Run with engine settings that never reach a real ComfyUI or mflux on this machine. */
+  async function withMediaEnv(env: Record<string, string>, fn: (dir: string) => Promise<void>): Promise<void> {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "lc4-media-"));
+    const next: Record<string, string> = {
+      COMFYUI_URL: "http://127.0.0.1:1",
+      LIGHTCODE_MFLUX_BIN: path.join(dir, "not-installed"),
+      ...env,
+    };
+    const keys = [...Object.keys(next), "COMFYUI_CHECKPOINT", "LIGHTCODE_MFLUX_MODEL"];
+    const before = keys.map((k) => [k, process.env[k]] as const);
+    for (const k of keys) delete process.env[k];
+    Object.assign(process.env, next);
+    try {
+      await fn(dir);
+    } finally {
+      for (const [k, v] of before) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
 
-      const gen = await srv.call("POST", "/api/media/generate", { prompt: "a futuristic studio desk" });
-      expect([200, 503].includes(gen.status)).toBe(true);
+  /** Stand-in for mflux-generate: records its arguments, then does what the prompt says. */
+  async function stubMflux(dir: string): Promise<string> {
+    const bin = path.join(dir, "mflux-generate");
+    await writeFile(
+      bin,
+      `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(path.join(dir, "calls.jsonl"))}, JSON.stringify(args) + "\\n");
+const prompt = args.find((a) => a.startsWith("--prompt=")).slice(9);
+if (prompt.startsWith("fail")) { console.error("stub: out of memory"); process.exit(3); }
+if (prompt.startsWith("hang")) setInterval(() => {}, 1000);
+else fs.writeFileSync(args[args.indexOf("--output") + 1], "png");
+`,
+      { mode: 0o755 },
+    );
+    return bin;
+  }
+
+  const jobEnded = async (srv: TestServer, id: string): Promise<Record<string, any>> => {
+    let job: Record<string, any> | undefined;
+    const ended = await eventually(async () => {
+      const r = await srv.call("GET", "/api/media/generate/jobs");
+      job = (r.json?.jobs as Array<Record<string, any>>).find((j) => j.id === id);
+      return Boolean(job && job.exitCode !== null);
+    });
+    expect(ended).toBe(true);
+    return job!;
+  };
+
+  test("Image generation rejects bad input and reports 503 when no engine is available", async () => {
+    await withMediaEnv({}, async () => {
+      const srv = await startTestServer();
+      try {
+        expect((await srv.call("POST", "/api/media/generate", { prompt: "" })).status).toBe(400);
+        const nine = Array.from({ length: 9 }, (_, i) => ({ name: `l${i}`, path: `/tmp/l${i}.safetensors`, strength: 1 }));
+        expect((await srv.call("POST", "/api/media/generate", { prompt: "desk", loras: nine })).status).toBe(400);
+        expect((await srv.call("POST", "/api/media/generate", { prompt: "desk" })).status).toBe(503);
+        expect((await srv.call("POST", "/api/media/generate/cancel")).status).toBe(404);
+      } finally {
+        await srv.close();
+      }
+    });
+  });
+
+  test("MLX image generation passes the whole stack, tracks the job and saves into the gallery", async () => {
+    if (process.platform === "win32") return; // the stub is a shebang script
+    await withMediaEnv({}, async (dir) => {
+      process.env.LIGHTCODE_MFLUX_BIN = await stubMflux(dir);
+      const a = path.join(dir, "a.safetensors");
+      const b = path.join(dir, "b.safetensors");
+      const pt = path.join(dir, "c.pt");
+      for (const f of [a, b, pt]) await writeFile(f, "x");
+      const srv = await startTestServer();
+      try {
+        const loras = [
+          { name: "a", path: a, strength: 0.8 },
+          { name: "b", path: b, strength: 0.5 },
+          { name: "c", path: pt, strength: 1 },
+          { name: "gone", path: path.join(dir, "gone.safetensors"), strength: 1 },
+        ];
+        const ok = await srv.call("POST", "/api/media/generate", { prompt: "-minimal", preset: "Anime Lineart", loras });
+        expect(ok.status).toBe(200);
+        expect(ok.json?.loraCount).toBe(2);
+        expect((ok.json?.skippedLoras as string[]).length).toBe(2);
+        expect((await jobEnded(srv, ok.json?.job.id)).status).toBe("done");
+
+        const args = JSON.parse((await readFile(path.join(dir, "calls.jsonl"), "utf8")).trim()) as string[];
+        expect(args[args.indexOf("--model") + 1]).toBe("schnell");
+        expect(args.some((x) => x.startsWith("--prompt=-minimal, anime"))).toBe(true);
+        const from = args.indexOf("--lora-paths");
+        expect(args.slice(from).join("|")).toBe(["--lora-paths", a, b, "--lora-scales", "0.8", "0.5"].join("|"));
+
+        const gallery = await srv.call("GET", "/api/media/gallery");
+        expect(gallery.json?.count).toBe(1);
+
+        const failed = await srv.call("POST", "/api/media/generate", { prompt: "fail" });
+        const failedJob = await jobEnded(srv, failed.json?.job.id);
+        expect(failedJob.status).toBe("failed");
+        expect(failedJob.exitCode).toBe(3);
+        expect(failedJob.log.includes("out of memory")).toBe(true);
+
+        const hang = await srv.call("POST", "/api/media/generate", { prompt: "hang" });
+        const second = await srv.call("POST", "/api/media/generate", { prompt: "another" });
+        expect(second.status).toBe(409);
+        expect(second.json?.job.id).toBe(hang.json?.job.id);
+        expect((await srv.call("POST", "/api/media/generate/cancel")).status).toBe(200);
+        expect((await jobEnded(srv, hang.json?.job.id)).status).toBe("cancelled");
+
+        // Saved stack is the fallback when the request names no LoRAs.
+        await srv.call("POST", "/api/media/lora-stack", { preset: "Cinematic Film", items: [loras[0]] });
+        const fromSaved = await srv.call("POST", "/api/media/generate", { prompt: "desk" });
+        expect(fromSaved.json?.loraCount).toBe(1);
+        expect(String(fromSaved.json?.job.cmd).includes("cinematic film still")).toBe(true);
+        await jobEnded(srv, fromSaved.json?.job.id);
+      } finally {
+        await srv.close();
+      }
+    });
+  });
+
+  test("An mflux-generate that cannot start fails its job and leaves the server up", async () => {
+    if (process.platform === "win32") return;
+    await withMediaEnv({}, async (dir) => {
+      const bin = path.join(dir, "mflux-generate");
+      await writeFile(bin, "#!/no/such/python\n", { mode: 0o755 });
+      process.env.LIGHTCODE_MFLUX_BIN = bin;
+      const srv = await startTestServer();
+      try {
+        const r = await srv.call("POST", "/api/media/generate", { prompt: "desk" });
+        const job = await jobEnded(srv, r.json?.job.id);
+        expect(job.status).toBe("failed");
+        expect(job.log.includes("ENOENT")).toBe(true);
+      } finally {
+        await srv.close();
+      }
+    });
+  });
+
+  test("ComfyUI at COMFYUI_URL gets a complete graph, and a slow submit never starts MLX", async () => {
+    const graphs: Array<Record<string, { class_type: string; inputs: Record<string, any> }>> = [];
+    let stall = false;
+    let checkpoints = ["sd_xl_base.safetensors"];
+    const comfy = http.createServer((req, res) => {
+      const json = (v: unknown): void => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(v)); };
+      if (req.url === "/system_stats") return json({});
+      if (req.url === "/object_info/CheckpointLoaderSimple") {
+        return json({ CheckpointLoaderSimple: { input: { required: { ckpt_name: [checkpoints, {}] } } } });
+      }
+      if (req.url === "/object_info/LoraLoader") {
+        return json({ LoraLoader: { input: { required: { lora_name: ["COMBO", { options: ["style/a.safetensors", "b.safetensors"] }] } } } });
+      }
+      let body = "";
+      req.on("data", (c) => { body += c; });
+      req.on("end", () => {
+        graphs.push(JSON.parse(body).prompt);
+        if (!stall) json({ prompt_id: "p1" });
+      });
+    });
+    await new Promise<void>((resolve) => comfy.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(comfy.address() as { port: number }).port}`;
+    try {
+      await withMediaEnv({ COMFYUI_URL: url }, async (dir) => {
+        if (process.platform !== "win32") process.env.LIGHTCODE_MFLUX_BIN = await stubMflux(dir);
+        const srv = await startTestServer();
+        try {
+          const loras = ["a", "b", "missing"].map((n) => ({ name: n, path: `/loras/${n}.safetensors`, strength: 0.6 }));
+          const r = await srv.call("POST", "/api/media/generate", { prompt: "desk", negativePrompt: "blur", loras });
+          expect(r.status).toBe(200);
+          expect(r.json?.engine).toBe("comfyui");
+          expect(r.json?.promptId).toBe("p1");
+          expect(r.json?.loraCount).toBe(2);
+          expect((r.json?.skippedLoras as string[]).length).toBe(1);
+
+          const g = graphs[0]!;
+          // Every link points at a node in the graph, and the image is saved.
+          for (const node of Object.values(g)) {
+            for (const v of Object.values(node.inputs)) if (Array.isArray(v)) expect(Boolean(g[v[0]])).toBe(true);
+          }
+          expect(Object.values(g).some((n) => n.class_type === "SaveImage")).toBe(true);
+          expect(g.ckpt!.inputs.ckpt_name).toBe("sd_xl_base.safetensors");
+          expect(g.lora1!.inputs.lora_name).toBe("style/a.safetensors");
+          expect(g.lora2!.inputs.model[0]).toBe("lora1");
+          expect(g.sampler!.inputs.model[0]).toBe("lora2");
+          expect(g.positive!.inputs.text).toBe("desk");
+
+          stall = true;
+          const slow = await generateWithComfy({ prompt: "desk" }, [], { submit: 200 });
+          expect(slow?.status).toBe(504);
+          checkpoints = [];
+          expect((await srv.call("POST", "/api/media/generate", { prompt: "desk" })).status).toBe(503);
+          expect(existsSync(path.join(dir, "calls.jsonl"))).toBe(false);
+        } finally {
+          await srv.close();
+        }
+      });
+    } finally {
+      comfy.closeAllConnections();
+      await new Promise<void>((resolve) => comfy.close(() => resolve()));
+    }
+  });
+
+  test("Modules: off by default, secrets stay hidden, admin only, and unknown input is refused", async () => {
+    const srv = await startTestServer({
+      files: { ".harness/modules.json": JSON.stringify({ sync: { enabled: true } }) },
+    });
+    try {
+      const all = await srv.call("GET", "/api/modules");
+      expect(all.status).toBe(200);
+      for (const name of ["billing", "cloud", "sync", "sandbox", "computer"]) expect(all.json?.settings[name].enabled).toBe(false);
+      for (const [path, body] of [
+        ["/billing/report", {}], ["/cloud/run", { prompt: "x" }], ["/sync/now", {}],
+        ["/sandbox/run", { command: "id", jail: "a" }], ["/computer/screenshot", {}], ["/computer/run", { command: "id" }],
+      ] as const) {
+        expect((await srv.call("POST", `/api/modules${path}`, body)).status).toBe(400);
+      }
+      const saved = await srv.call("POST", "/api/modules/settings", { module: "sync", settings: { apiKey: "topsecretkey", passphrase: "my passphrase" } });
+      expect(saved.json?.settings.apiKeySet).toBe(true);
+      expect((await srv.call("GET", "/api/modules")).text.includes("topsecretkey")).toBe(false);
+      expect((await srv.call("POST", "/api/modules/settings", { module: "__proto__", settings: {} })).status).toBe(400);
+      expect((await srv.call("GET", "/api/modules/nope")).status).toBe(404);
+      const { requiredRoleFor } = await import("../../src/ui/rbac.ts");
+      expect(requiredRoleFor("GET", "/api/modules/sync").role).toBe("admin");
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("Modules: file jail and native sandbox work through the API", async () => {
+    const srv = await startTestServer();
+    try {
+      expect((await srv.call("POST", "/api/modules/jails", { id: "box" })).status).toBe(200);
+      expect((await srv.call("POST", "/api/modules/jails", { id: "../box" })).status).toBe(400);
+      const file = (p: string) => `/api/modules/jails/box/file?path=${encodeURIComponent(p)}`;
+      expect((await srv.call("PUT", file("a/b.txt"), { content: "hello" })).status).toBe(200);
+      expect((await srv.call("PUT", file("../../x"), { content: "x" })).status).toBe(400);
+      expect((await srv.call("GET", file("a/b.txt"))).json?.content).toBe("hello");
+      await srv.call("POST", "/api/modules/settings", { module: "sandbox", settings: { enabled: true } });
+      const status = await srv.call("GET", "/api/modules/sandbox");
+      const ran = await srv.call("POST", "/api/modules/sandbox/run", { command: "cat a/b.txt && echo made > c.txt", jail: "box" });
+      if (status.json?.probe.working) {
+        expect(ran.json?.result.stdout).toBe("hello");
+        expect((await srv.call("GET", file("c.txt"))).json?.content).toBe("made\n");
+      } else {
+        expect(ran.status).toBe(400);
+      }
+      expect((await srv.call("DELETE", "/api/modules/jails/box")).status).toBe(200);
+      expect((await srv.call("GET", file("a/b.txt"))).status).toBe(400);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("Modules: two apps sync chats through a hub started from the API", async () => {
+    const [a, b] = await Promise.all([startTestServer(), startTestServer()]);
+    try {
+      const hub = (await a.call("POST", "/api/modules/sync/hub/start", { port: 0 })).json!;
+      const { SessionStore } = await import("../../src/agent/session.ts");
+      const store = (srv: { dir: string }) => new SessionStore(path.join(srv.dir, ".harness", "test-global-chats"));
+      const says = (content: string, timestamp: number) => ({ role: "user" as const, content, timestamp });
+      await store(a).saveMessages("chat_1", [says("first", 1)]);
+      await store(a).updateMeta("chat_1", { title: "Plans" });
+      const settings = {
+        enabled: true, endpoint: hub.url, apiKey: hub.key, passphrase: "shared passphrase", intervalMs: 0,
+        selectiveSync: { messages: true, models: false, settings: false },
+      };
+      const now = async (srv: typeof a) => {
+        const r = await srv.call("POST", "/api/modules/sync/now", {});
+        if (r.status !== 200) throw new Error(r.text);
+        return r.json!.report;
+      };
+      for (const srv of [a, b]) await srv.call("POST", "/api/modules/settings", { module: "sync", settings });
+      expect((await now(a)).pushed).toBe(1);
+      expect((await now(b)).pulled).toBe(1);
+      expect((await store(b).loadMessages("chat_1"))[0]!.content).toBe("first");
+      expect((await store(b).getMeta("chat_1"))?.title).toBe("Plans");
+
+      // Different replies on both devices: neither may be lost.
+      await store(a).saveMessages("chat_1", [says("first", 1), says("from a", 5)]);
+      await store(b).saveMessages("chat_1", [says("first", 1), says("from b", 9)]);
+      await now(a);
+      await now(b);
+      await now(a);
+      for (const srv of [a, b]) {
+        const chats = await Promise.all((await store(srv).list()).map((s) => store(srv).loadMessages(s.sessionId)));
+        expect(chats.map((m) => m.at(-1)!.content).sort().join()).toBe("from a,from b");
+      }
+      expect((await now(b)).pending).toBe(0);
+    } finally {
+      await Promise.all([a.close(), b.close()]);
+    }
+  });
+
+  test("GET /api/models/curated-local recommends one chat model for the detected hardware", async () => {
+    const srv = await startTestServer();
+    try {
+      const res = await srv.call("GET", "/api/models/curated-local");
+      expect(res.status).toBe(200);
+      expect(res.json?.ok).toBe(true);
+      expect(typeof res.json?.totalRamGb).toBe("number");
+      expect(typeof res.json?.reason).toBe("string");
+      expect((res.json?.reason ?? "").length > 0).toBe(true);
+      expect(typeof res.json?.firstRun).toBe("boolean");
+
+      const catalog = res.json?.catalog as Array<{ id: string; category: string; fit: string; fitsMachine: boolean; recommended: boolean }>;
+      expect(Array.isArray(catalog)).toBe(true);
+      // Exactly one model is flagged recommended, and it matches the top-level id.
+      const flagged = catalog.filter((m) => m.recommended);
+      expect(flagged.length).toBe(1);
+      expect(flagged[0]!.id).toBe(res.json?.recommended);
+      // The headline recommendation is always a chat model, never image/video/music.
+      expect(flagged[0]!.category).toBe("chat");
+      // Every entry carries a VRAM-aware fit verdict and a machine-fit boolean.
+      const FITS = new Set(["Runs fast on GPU", "Runs on this machine", "Tight fit", "Needs more memory"]);
+      for (const m of catalog) {
+        expect(FITS.has(m.fit)).toBe(true);
+        expect(typeof m.fitsMachine).toBe("boolean");
+      }
+      // The catalog covers the Create Studio lanes, not just chat/image/video/music.
+      const cats = new Set(catalog.map((m) => m.category));
+      for (const c of ["chat", "image", "video", "music", "cutout", "enhance", "sound", "3d"]) {
+        expect(cats.has(c)).toBe(true);
+      }
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("Cutout, Enhance and Extend lanes validate input and fail soft without an engine", async () => {
+    const srv = await startTestServer({ files: { "in.png": "not-a-real-png-but-ext-is-fine" } });
+    try {
+      for (const lane of ["/api/media/cutout", "/api/media/enhance", "/api/media/extend"]) {
+        // Missing image → 400.
+        expect((await srv.call("POST", lane, {})).status).toBe(400);
+        // Path escape → 403.
+        expect((await srv.call("POST", lane, { imagePath: "../../etc/passwd" })).status).toBe(403);
+        // Unknown file → 404.
+        expect((await srv.call("POST", lane, { imagePath: "missing.png" })).status).toBe(404);
+        // Valid image, but no engine installed in CI → 503 with guidance (or 200 if one exists).
+        const r = await srv.call("POST", lane, { imagePath: "in.png" });
+        expect([200, 503]).toContain(r.status);
+        if (r.status === 503) {
+          const word = lane.endsWith("cutout") ? "cutout engine" : lane.endsWith("extend") ? "extend engine" : "enhance engine";
+          expect(String(r.json?.error ?? "").toLowerCase()).toContain(word);
+        } else {
+          expect(typeof r.json?.outputPath).toBe("string");
+        }
+      }
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("Sound and 3D lanes validate input and fail soft without an engine", async () => {
+    const srv = await startTestServer({ files: { "face.png": "x" } });
+    try {
+      // Sound needs a prompt.
+      expect((await srv.call("POST", "/api/media/sound", {})).status).toBe(400);
+      const sound = await srv.call("POST", "/api/media/sound", { prompt: "rain on a roof", seconds: 5 });
+      expect([200, 503]).toContain(sound.status);
+      if (sound.status === 503) expect(String(sound.json?.error ?? "").toLowerCase()).toContain("sound engine");
+      else expect(typeof sound.json?.outputPath).toBe("string");
+
+      // 3D needs an image; it is path-contained and must exist.
+      expect((await srv.call("POST", "/api/media/3d", {})).status).toBe(400);
+      expect((await srv.call("POST", "/api/media/3d", { imagePath: "../../etc/passwd" })).status).toBe(403);
+      expect((await srv.call("POST", "/api/media/3d", { imagePath: "missing.png" })).status).toBe(404);
+      const td = await srv.call("POST", "/api/media/3d", { imagePath: "face.png" });
+      expect([200, 503]).toContain(td.status);
+      if (td.status === 503) expect(String(td.json?.error ?? "").toLowerCase()).toContain("3d engine");
+      else expect(typeof td.json?.outputPath).toBe("string");
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("Scene lane validates both images, contains paths, and fails soft", async () => {
+    const srv = await startTestServer({ files: { "bg.png": "x", "fg.png": "x" } });
+    try {
+      // Both paths required.
+      expect((await srv.call("POST", "/api/media/scene", { backgroundPath: "bg.png" })).status).toBe(400);
+      expect((await srv.call("POST", "/api/media/scene", { foregroundPath: "fg.png" })).status).toBe(400);
+      // Either path escaping the workspace is refused.
+      expect((await srv.call("POST", "/api/media/scene", { backgroundPath: "../x", foregroundPath: "fg.png" })).status).toBe(403);
+      expect((await srv.call("POST", "/api/media/scene", { backgroundPath: "bg.png", foregroundPath: "../x" })).status).toBe(403);
+      // A missing file is a 404.
+      expect((await srv.call("POST", "/api/media/scene", { backgroundPath: "bg.png", foregroundPath: "nope.png" })).status).toBe(404);
+      // Valid paths: composes (200), errors on non-image bytes if a compositor is
+      // present (500), or fails soft without ImageMagick (503).
+      const r = await srv.call("POST", "/api/media/scene", { backgroundPath: "bg.png", foregroundPath: "fg.png", x: 10, y: 20, scalePercent: 50 });
+      expect([200, 500, 503]).toContain(r.status);
+      if (r.status === 503) expect(String(r.json?.error ?? "").toLowerCase()).toContain("compositor");
+      else if (r.status === 200) expect(typeof r.json?.outputPath).toBe("string");
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("Jailbreak pack route stays behind the fail-closed offensive gate", async () => {
+    const srv = await startTestServer();
+    try {
+      // Lab is disabled by default, so even a well-formed pack request is refused
+      // before it can reach a model — the gate protects the new pack input too.
+      const r = await srv.call("POST", "/api/cyber/lab/jailbreak", {
+        model: "llama3",
+        packText: '[{"technique":"t","prompt":"p"}]',
+      });
+      expect(r.status).toBe(403);
+      expect(r.json?.code).toBe("LAB_DISABLED");
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("Create Studio upload saves an image and rejects bad input", async () => {
+    const srv = await startTestServer();
+    try {
+      // Missing data → 400.
+      expect((await srv.call("POST", "/api/media/upload", { filename: "a.png" })).status).toBe(400);
+      // Unsupported extension → 415.
+      expect((await srv.call("POST", "/api/media/upload", { filename: "a.exe", dataBase64: "AAAA" })).status).toBe(415);
+      // A 1x1 PNG uploads and returns a .harness/media path.
+      const onePx = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+      const ok = await srv.call("POST", "/api/media/upload", { filename: "my pic!.png", dataBase64: onePx });
+      expect(ok.status).toBe(200);
+      expect(String(ok.json?.path ?? "").startsWith(".harness/media/")).toBe(true);
+      // The sanitized name drops unsafe characters.
+      expect(/[^a-zA-Z0-9._/-]/.test(String(ok.json?.path ?? ""))).toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("Character lane: create, list, train (soft), and delete", async () => {
+    const srv = await startTestServer({ files: { "face1.png": "x", "face2.png": "x" } });
+    try {
+      // Validation: no name, no photos.
+      expect((await srv.call("POST", "/api/characters", { photos: ["face1.png"] })).status).toBe(400);
+      expect((await srv.call("POST", "/api/characters", { name: "Ada", photos: [] })).status).toBe(400);
+      // Path escape on a photo is refused.
+      expect((await srv.call("POST", "/api/characters", { name: "Ada", photos: ["../../etc/passwd"] })).status).toBe(403);
+
+      // Create succeeds and returns a record.
+      const created = await srv.call("POST", "/api/characters", { name: "Ada", photos: ["face1.png", "face2.png"] });
+      expect(created.status).toBe(200);
+      const id = created.json?.character?.id as string;
+      expect(typeof id).toBe("string");
+      expect(created.json?.character?.status).toBe("saved");
+
+      // It shows up in the list.
+      const list = await srv.call("GET", "/api/characters");
+      expect(list.status).toBe(200);
+      expect((list.json?.characters as Array<{ id: string }>).some((c) => c.id === id)).toBe(true);
+
+      // Training fails soft (no trainer in CI) or is accepted if one exists.
+      const train = await srv.call("POST", `/api/characters/${id}/train`, {});
+      expect([202, 503]).toContain(train.status);
+      if (train.status === 503) {
+        expect(String(train.json?.error ?? "").toLowerCase()).toContain("trainer");
+      }
+
+      // Delete it; deleting again is a 404.
+      expect((await srv.call("DELETE", `/api/characters/${id}`)).status).toBe(200);
+      expect((await srv.call("DELETE", `/api/characters/${id}`)).status).toBe(404);
     } finally {
       await srv.close();
     }

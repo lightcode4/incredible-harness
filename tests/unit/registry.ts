@@ -25,9 +25,22 @@ import { register as registerCommandApprovals } from "./command-approvals.ts";
 import { register as registerFilesystemPolicy } from "./filesystem-policy.ts";
 import { register as registerEgressPolicy } from "./egress-policy.ts";
 import { register as registerPythonAgentAudit } from "./python-agent-audit.ts";
+import { register as registerModules } from "./modules.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
 import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
+import { register as registerGatewayAuth } from "./gateway-auth.ts";
+import { register as registerRemoteAgentAuth } from "./remote-agent-auth.ts";
+import { register as registerMediaGraph } from "./media-graph.ts";
+import { register as registerComputerControlGuard } from "./computer-control-guard.ts";
+import { register as registerQr } from "./qr.ts";
+import { register as registerModelRecommend } from "./model-recommend.ts";
+import { register as registerPersonas } from "./personas.ts";
+import { register as registerMediaEdit } from "./media-edit.ts";
+import { register as registerCharacters } from "./characters.ts";
+import { register as registerPromptPack } from "./prompt-pack.ts";
+import { register as registerMediaLanes } from "./media-lanes.ts";
+import { register as registerMediaScene } from "./media-scene.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -69,4 +82,17 @@ export function registerUnitSuites(th: TestHarness): void {
   registerMcpEgress(th);
   registerDashboardGovernance(th);
   registerPythonAgentAudit(th);
+  registerModules(th);
+  registerGatewayAuth(th);
+  registerRemoteAgentAuth(th);
+  registerMediaGraph(th);
+  registerComputerControlGuard(th);
+  registerQr(th);
+  registerModelRecommend(th);
+  registerPersonas(th);
+  registerMediaEdit(th);
+  registerCharacters(th);
+  registerPromptPack(th);
+  registerMediaLanes(th);
+  registerMediaScene(th);
 }

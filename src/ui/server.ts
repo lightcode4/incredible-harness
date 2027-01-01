@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { constants as fsConstants, createReadStream, existsSync } from "node:fs";
 import { access, mkdir, readdir, readFile, realpath, rm, stat, statfs, unlink, writeFile } from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
@@ -18,6 +18,10 @@ import {
   handleEgressGrantRoutes,
 } from "./routes/egress-grants.ts";
 import { handleAutonomyRoutes } from "./routes/autonomy.ts";
+import { handleModuleRoutes } from "./routes/modules.ts";
+import { ModuleServices } from "./module-services.ts";
+import { withFirstTokenTimeout } from "../agent/cloud-inference.ts";
+import { detectKernelSandboxEngine } from "../agent/tools/builtins.ts";
 import { SUPPORTED_TEMPLATE_VARIABLES, expandTemplateVariables } from "../agent/command-context.ts";
 import {
   SECURITY_TOOL_PACKS,
@@ -298,6 +302,19 @@ import {
   shareUrlFor,
 } from "../agent/artifact-sharing.ts";
 import { evaluateRequestGuard } from "./request-guard.ts";
+import {
+  MAX_LORAS,
+  MFLUX_PACKAGE,
+  applyPreset,
+  cancelMediaJob,
+  comfyBaseUrl,
+  findMfluxBin,
+  generateWithComfy,
+  generateWithMflux,
+  listMediaJobs,
+  normalizeLoras,
+  type GenerateRequest,
+} from "./media-generate.ts";
 import { checkRouteAccess } from "./rbac.ts";
 import { conflictPayload, etagFor, normalizeEtag, tryThreeWayMerge } from "./conflicts.ts";
 import type { TeamRole } from "../agent/team.ts";
@@ -401,6 +418,8 @@ import {
   PromptToolCallingAdapter,
   ProviderKeyStore,
   RESPONSE_STYLES,
+  REA_MODE_INSTRUCTION,
+  personaInstruction,
   ReminderStore,
   SessionStore,
   SwarmCoordinator,
@@ -580,6 +599,19 @@ import {
   type MediaOutputItem,
 } from "../agent/index.ts";
 import { runCyberLab, parseTarget, getWifiTools, getJailbreakPrompts, getSpamSimulations, getBruteForceWordlists, getPostExploitationMethods, encodePayload, type CyberModule } from "../agent/cyber-labs.ts";
+import { detectGpu } from "../agent/providers/gpu-detect.ts";
+import { recommendModels } from "../agent/model-recommend.ts";
+import { runEdit, editOutputName, type EditKind } from "./media-edit.ts";
+import { runLane, laneOutputName } from "./media-lanes.ts";
+import { runScene, sceneOutputName } from "./media-scene.ts";
+import {
+  buildCharacterRecord,
+  canTrain,
+  findCharacterTrainer,
+  loadCharacters,
+  saveCharacters,
+  validateCharacterInput,
+} from "./characters.ts";
 import {
   dirFuzz,
   dirFuzzRecursive,
@@ -721,6 +753,8 @@ export interface DashboardServerOptions {
   serviceModelsFile?: string;
   /** Optional custom directory for global Chat sessions (defaults to ~/.lightcode4/chats). */
   globalChatSessionsDir?: string;
+  /** Optional custom directory for module settings and data (defaults to ~/.lightcode4/modules). */
+  modulesStateDir?: string;
 }
 
 type ApproveDecision =
@@ -751,6 +785,23 @@ interface PendingApproval {
 interface SessionAllowRule {
   tool: string;
   pattern?: string;
+}
+
+/**
+ * Constant-time string equality for secrets (bearer tokens, pairing codes), so a
+ * wrong value cannot be recovered by timing the rejection. Length is part of the
+ * secret, so unequal-length inputs fail before timingSafeEqual (which throws on
+ * mismatched buffer lengths).
+ */
+function secretEquals(a: string, b: string): boolean {
+  const ba = Buffer.from(a, "utf8");
+  const bb = Buffer.from(b, "utf8");
+  return ba.length === bb.length && timingSafeEqual(ba, bb);
+}
+
+/** A cryptographically-random 6-digit pairing code (zero-padded). */
+function genPairCode(): string {
+  return String(randomInt(0, 1_000_000)).padStart(6, "0");
 }
 
 function extractAllowMeta(
@@ -1726,6 +1777,34 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         ]),
     });
 
+  const startModuleServices = (): Promise<ModuleServices> => {
+    // Captured now: a run that outlives a workspace switch must finish in its own workspace.
+    const dir = workspaceDir;
+    const projectId = createHash("sha256").update(path.resolve(dir)).digest("hex").slice(0, 24);
+    const tracker = usageTracker;
+    const budgets = projectBudgetStore;
+    return ModuleServices.start({
+      stateDir: path.join(options.modulesStateDir ?? path.join(os.homedir(), ".lightcode4", "modules"), projectId),
+      tracker,
+      chatSessions: globalChatStore,
+      codeSessions: sessionStore,
+      routing: routingConfig,
+      loadConfig: async () => (await loadHarnessConfig(dir)).config,
+      saveConfig: (config) =>
+        writeFile(path.join(path.resolve(dir), CONFIG_FILENAME), JSON.stringify(config, null, 2) + "\n", "utf8"),
+      resolveProvider: (spec) => resolveChatProvider(spec),
+      probeLocalServers: () => probeLocalServers(800),
+      estimateCostUsd: (usage, provider, model) => estimateUsageCostUsd(usage, provider, model),
+      budgetBlock: async () => {
+        const status = await budgets.evaluate("__global__", tracker);
+        return status.blocked ? status.message || "The budget cap has been reached." : null;
+      },
+      isSessionBusy: (id) => activeRuns.has(id),
+      notify: (entry) => void pushActivity({ kind: "automation", ...entry }),
+    });
+  };
+  let moduleServices = await startModuleServices();
+
   let automations = makeAutomations(workspaceDir);
   await automations.load();
 
@@ -1769,6 +1848,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     projectStore = new ProjectStore(workspaceDir);
     teamStore = new TeamStore(workspaceDir);
     usageTracker = new UsageTracker(workspaceDir);
+    await moduleServices.dispose();
+    moduleServices = await startModuleServices();
     codeIndex = new CodebaseIndex(workspaceDir);
     lspManager.setWorkspace(workspaceDir);
     await codeIndex.load();
@@ -3064,6 +3145,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         sendJson(res, 200, await installMarketplacePlugin(workspaceDir, plugin));
         return;
       }
+
+      /* Billing, cloud inference, OpenAI API, sync, file jail, native sandbox, computer access */
+      if (await handleModuleRoutes(req, res, url, { services: moduleServices, sendJson, readJsonBody })) return;
 
       /* Managed Agent Registry — extracted to src/ui/routes/managed-agents.ts */
       if (
@@ -12674,7 +12758,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const g = globalThis as Record<string, unknown>;
         const expected = String(g.__lcLocalRouterToken || process.env.LIGHTCODE_LOCAL_API_TOKEN || "").trim();
         const auth = String(req.headers.authorization || "");
-        if (!expected || auth !== `Bearer ${expected}`) {
+        if (!expected || !secretEquals(auth, `Bearer ${expected}`)) {
           sendJson(res, 401, { error: { message: "Invalid or missing Bearer token for local router", type: "auth_error" } });
           return;
         }
@@ -12695,7 +12779,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const g = globalThis as Record<string, unknown>;
         const state = (g.__lcRemoteState ??= {
           enabled: false,
-          code: String(Math.floor(100000 + Math.random() * 900000)),
+          code: genPairCode(),
           secret: randomBytes(32).toString("hex"),
           devices: [] as Array<{ id: string; name: string; pairedAt: number; permissions: { chat: boolean; files: boolean; shell: boolean } }>,
         }) as { enabled: boolean; code: string; secret: string; devices: Array<{ id: string; name: string; pairedAt: number; permissions: { chat: boolean; files: boolean; shell: boolean } }> };
@@ -12709,13 +12793,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const g = globalThis as Record<string, unknown>;
         const state = (g.__lcRemoteState ??= {
           enabled: false,
-          code: String(Math.floor(100000 + Math.random() * 900000)),
+          code: genPairCode(),
           secret: randomBytes(32).toString("hex"),
           devices: [] as Array<{ id: string; name: string; pairedAt: number; permissions: { chat: boolean; files: boolean; shell: boolean } }>,
         }) as { enabled: boolean; code: string; secret: string; devices: Array<{ id: string; name: string; pairedAt: number; permissions: { chat: boolean; files: boolean; shell: boolean } }> };
         if (typeof body.enabled === "boolean") state.enabled = body.enabled;
         if (body.rotateCode) {
-          state.code = String(Math.floor(100000 + Math.random() * 900000));
+          state.code = genPairCode();
           state.secret = randomBytes(32).toString("hex");
         }
         sendJson(res, 200, { ok: true, enabled: state.enabled, code: state.code, devices: state.devices });
@@ -12731,10 +12815,30 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson(res, 403, { ok: false, error: "Remote pairing is disabled" });
           return;
         }
-        if (String(body.code ?? "").trim() !== state.code) {
+        // Rate-limit the 6-digit code: without a cap it is brute-forceable
+        // (~10^6 space). After 5 failures lock for 60s AND rotate the code, so
+        // each window faces a fresh secret. Compare is constant-time.
+        const now = Date.now();
+        const s = state as typeof state & { failedPairAttempts?: number; pairLockedUntil?: number };
+        if (s.pairLockedUntil && now < s.pairLockedUntil) {
+          sendJson(res, 429, {
+            ok: false,
+            error: "Too many failed attempts. Pairing is locked; rotate the code and wait a minute.",
+          });
+          return;
+        }
+        if (!secretEquals(String(body.code ?? "").trim(), state.code)) {
+          s.failedPairAttempts = (s.failedPairAttempts ?? 0) + 1;
+          if (s.failedPairAttempts >= 5) {
+            s.pairLockedUntil = now + 60_000;
+            s.failedPairAttempts = 0;
+            state.code = genPairCode();
+          }
           sendJson(res, 401, { ok: false, error: "Invalid 6-digit pairing code" });
           return;
         }
+        s.failedPairAttempts = 0;
+        s.pairLockedUntil = 0;
         const dev = {
           id: `dev_${randomBytes(6).toString("hex")}`,
           name: String(body.deviceName || "Mobile Device").slice(0, 60),
@@ -12743,7 +12847,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         };
         state.devices.push(dev);
         // Rotate one-time code after successful pairing
-        state.code = String(Math.floor(100000 + Math.random() * 900000));
+        state.code = genPairCode();
         sendJson(res, 200, { ok: true, device: dev });
         return;
       }
@@ -12783,15 +12887,72 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           { id: "wan-2.2-ti2v-5b", category: "video", tier: "unfiltered", name: "Wan 2.2 TI2V 5B 8-bit", hfRepo: "Wan-AI/Wan2.2-TI2V-5B", sizeGb: 18.3, minRamGb: 32, purposes: ["video"], quants: ["8-bit · 18.3 GB"], tags: ["T2V", "I2V"], notes: "720p from text or image in one 5B model." },
           // Music
           { id: "ace-step-1.5-turbo", category: "music", tier: "mainstream", name: "ACE-Step 1.5 Turbo", hfRepo: "ACE-Step/ACE-Step-v1-3.5B", sizeGb: 9.4, minRamGb: 24, purposes: ["music"], quants: ["FP16 · 9.4 GB"], tags: ["Vocals", "Instrumental"], notes: "Songs with vocals or instrumentals from a style prompt and your lyrics." },
+          // Cutout (background removal)
+          { id: "u2net", category: "cutout", tier: "mainstream", name: "U²-Net", hfRepo: "skytnt/u2net", sizeGb: 0.2, minRamGb: 4, purposes: ["cutout"], quants: ["FP32 · 0.2 GB"], tags: ["Fast", "Background"], notes: "Lightweight one-click background removal. Runs on any Mac." },
+          { id: "rmbg-2.0", category: "cutout", tier: "mainstream", name: "RMBG 2.0", hfRepo: "briaai/RMBG-2.0", sizeGb: 0.9, minRamGb: 6, purposes: ["cutout"], quants: ["FP16 · 0.9 GB"], tags: ["Accurate", "Background"], notes: "High-accuracy subject cutout with clean edges." },
+          { id: "birefnet", category: "cutout", tier: "mainstream", name: "BiRefNet", hfRepo: "ZhengPeng7/BiRefNet", sizeGb: 1.0, minRamGb: 8, purposes: ["cutout"], quants: ["FP16 · 1.0 GB"], tags: ["Hair", "Fine detail"], notes: "Best-in-class edges for hair and fine detail." },
+          // Enhance (upscale)
+          { id: "real-esrgan-x4", category: "enhance", tier: "mainstream", name: "Real-ESRGAN x4", hfRepo: "ai-forever/Real-ESRGAN", sizeGb: 0.07, minRamGb: 4, purposes: ["enhance"], quants: ["FP32 · 67 MB"], tags: ["4x", "Photo"], notes: "General 4× photo upscaler. Runs on every Mac." },
+          { id: "4x-ultrasharp", category: "enhance", tier: "mainstream", name: "4x-UltraSharp", hfRepo: "Kim2091/UltraSharp", sizeGb: 0.07, minRamGb: 4, purposes: ["enhance"], quants: ["FP32 · 67 MB"], tags: ["4x", "Crisp"], notes: "Crisp 4× upscales for art and illustration." },
+          { id: "swinir-l", category: "enhance", tier: "mainstream", name: "SwinIR-L", hfRepo: "caidas/swin2SR-classical-sr-x4-64", sizeGb: 0.2, minRamGb: 8, purposes: ["enhance"], quants: ["FP16 · 0.2 GB"], tags: ["4x", "Detail"], notes: "Transformer upscaler with strong texture recovery." },
+          // Sound (SFX)
+          { id: "stable-audio-open", category: "sound", tier: "unfiltered", name: "Stable Audio Open", hfRepo: "stabilityai/stable-audio-open-1.0", sizeGb: 4.5, minRamGb: 16, purposes: ["sound"], quants: ["FP16 · 4.5 GB"], tags: ["SFX", "44.1kHz"], notes: "Sound effects and short samples from a text prompt." },
+          { id: "audiogen-medium", category: "sound", tier: "mainstream", name: "AudioGen Medium", hfRepo: "facebook/audiogen-medium", sizeGb: 1.5, minRamGb: 8, purposes: ["sound"], quants: ["FP16 · 1.5 GB"], tags: ["SFX", "Foley"], notes: "Everyday sound effects and foley from text." },
+          // 3D (text / image → 3D)
+          { id: "triposr", category: "3d", tier: "mainstream", name: "TripoSR", hfRepo: "stabilityai/TripoSR", sizeGb: 1.6, minRamGb: 8, purposes: ["3d"], quants: ["FP16 · 1.6 GB"], tags: ["Image→3D", "Fast"], notes: "Single image to a textured 3D mesh in seconds." },
+          { id: "hunyuan3d-2", category: "3d", tier: "mainstream", name: "Hunyuan3D 2", hfRepo: "tencent/Hunyuan3D-2", sizeGb: 8.0, minRamGb: 16, purposes: ["3d"], quants: ["FP16 · 8.0 GB"], tags: ["Image→3D", "PBR"], notes: "High-quality textured meshes with PBR materials." },
+          { id: "trellis", category: "3d", tier: "mainstream", name: "TRELLIS", hfRepo: "microsoft/TRELLIS-image-large", sizeGb: 10.0, minRamGb: 16, purposes: ["3d"], quants: ["FP16 · 10.0 GB"], tags: ["Image→3D", "Gaussian"], notes: "Detailed 3D assets from one image (mesh + Gaussians)." },
         ];
-        const catalog = rawCatalog.map((m) => ({
-          ...m,
-          fit: totalRamGb >= m.minRamGb + 4 ? "Runs on this Mac" : totalRamGb >= m.minRamGb ? "Tight fit" : `Needs ${m.minRamGb} GB memory`,
-          fitsMachine: totalRamGb >= m.minRamGb,
-        }));
+        // Detect the GPU so the fit verdict and the recommendation account for
+        // VRAM, not RAM alone. Falls back gracefully when no GPU is present.
+        const gpu = await detectGpu().catch(() => null);
+        const rec = recommendModels(rawCatalog, {
+          totalRamBytes: os.totalmem(),
+          freeRamBytes: os.freemem(),
+          vramTotalBytes: gpu?.vramTotalBytes ?? 0,
+          vramFreeBytes: gpu?.vramFreeBytes ?? null,
+          platform: process.platform,
+        });
+        const byId = new Map(rec.items.map((it) => [it.id, it]));
+        const catalog = rawCatalog.map((m) => {
+          const r = byId.get(m.id);
+          return {
+            ...m,
+            fit: r?.fit ?? "Needs more memory",
+            fitsMachine: r?.fitsMachine ?? false,
+            fitsVram: r?.fitsVram ?? false,
+            score: r?.score ?? 0,
+            recommended: m.id === rec.recommended,
+          };
+        });
+        // First run if no local GGUF model is installed in the usual locations.
+        const firstRun = await (async () => {
+          const dirs = [
+            path.join(os.homedir(), "Models"),
+            path.join(os.homedir(), "models"),
+            path.join(os.homedir(), ".lightcode4", "models"),
+            path.join(workspaceDir, ".harness", "models"),
+          ];
+          for (const dir of dirs) {
+            const names = await readdir(dir).catch(() => [] as string[]);
+            if (names.some((n) => n.toLowerCase().endsWith(".gguf"))) return false;
+            // One level deep (models are often in a per-model subfolder).
+            for (const n of names) {
+              const inner = await readdir(path.join(dir, n)).catch(() => [] as string[]);
+              if (inner.some((f) => f.toLowerCase().endsWith(".gguf"))) return false;
+            }
+          }
+          return true;
+        })();
         sendJson(res, 200, {
           ok: true,
           totalRamGb,
+          vramGb: rec.hardware.vramGb,
+          hasGpu: rec.hardware.hasGpu,
+          machine: rec.hardware.machine,
+          recommended: rec.recommended,
+          reason: rec.reason,
+          firstRun,
           loraDir: path.join(os.homedir(), ".lightcode4", "loras"),
           catalog,
         });
@@ -13161,32 +13322,46 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       /* OS-Level Command Sandbox Policy (macOS Seatbelt / Linux Bubblewrap) */
+      // The switch edits the same `sandboxCommands` setting the shell tools obey.
       if (req.method === "GET" && url.pathname === "/api/security/sandbox") {
-        const sbPath = path.join(workspaceDir, ".harness", "sandbox.json");
-        let cfg = { enabled: false, allowNetwork: true };
-        try {
-          if (existsSync(sbPath)) {
-            const parsed = JSON.parse(await readFile(sbPath, "utf8")) as { enabled?: boolean; allowNetwork?: boolean };
-            cfg = { enabled: Boolean(parsed.enabled), allowNetwork: parsed.allowNetwork !== false };
-          }
-        } catch {}
-        const engine = process.platform === "darwin" ? "seatbelt" : process.platform === "linux" ? "bwrap" : "none";
-        sendJson(res, 200, { ok: true, platform: process.platform, engine, ...cfg });
+        const { config: sbCfg } = await loadHarnessConfig(workspaceDir);
+        const engine = detectKernelSandboxEngine();
+        sendJson(res, 200, {
+          ok: true,
+          platform: process.platform,
+          engine,
+          available: engine !== "none",
+          enabled: Boolean(sbCfg.sandboxCommands),
+          allowNetwork: Boolean(sbCfg.allowShellNetwork),
+        });
         return;
       }
 
       if (req.method === "POST" && url.pathname === "/api/security/sandbox") {
         const body = await readJsonBody<{ enabled?: boolean; allowNetwork?: boolean }>(req);
-        const sbPath = path.join(workspaceDir, ".harness", "sandbox.json");
-        await mkdir(path.dirname(sbPath), { recursive: true });
-        let cur = { enabled: false, allowNetwork: true };
-        try { if (existsSync(sbPath)) cur = { ...cur, ...JSON.parse(await readFile(sbPath, "utf8")) }; } catch {}
-        const next = {
-          enabled: typeof body.enabled === "boolean" ? body.enabled : cur.enabled,
-          allowNetwork: typeof body.allowNetwork === "boolean" ? body.allowNetwork : cur.allowNetwork,
+        if (body.enabled === true && detectKernelSandboxEngine() === "none") {
+          sendJson(res, 409, {
+            ok: false,
+            error:
+              process.platform === "linux"
+                ? "This computer has no sandbox engine. Install bubblewrap first."
+                : `The command sandbox is not supported on ${process.platform}.`,
+          });
+          return;
+        }
+        const { config: sbCfg } = await loadHarnessConfig(workspaceDir);
+        const next: HarnessConfig = {
+          ...sbCfg,
+          sandboxCommands: typeof body.enabled === "boolean" ? body.enabled : Boolean(sbCfg.sandboxCommands),
+          allowShellNetwork:
+            typeof body.allowNetwork === "boolean" ? body.allowNetwork : Boolean(sbCfg.allowShellNetwork),
         };
-        await writeFile(sbPath, JSON.stringify(next, null, 2) + "\n", "utf8");
-        sendJson(res, 200, { ok: true, ...next });
+        await writeFile(
+          path.join(path.resolve(workspaceDir), CONFIG_FILENAME),
+          JSON.stringify(next, null, 2) + "\n",
+          "utf8",
+        );
+        sendJson(res, 200, { ok: true, enabled: next.sandboxCommands, allowNetwork: next.allowShellNetwork });
         return;
       }
 
@@ -13238,7 +13413,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       /* Local ComfyUI / MLX Media Runtime Manager */
       if (req.method === "GET" && url.pathname === "/api/media/engines") {
-        const comfyUrl = (process.env.COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/+$/, "");
+        const comfyUrl = comfyBaseUrl();
         let comfyOnline = false;
         try {
           const r = await fetch(`${comfyUrl}/system_stats`, { signal: AbortSignal.timeout(1200) });
@@ -13691,7 +13866,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const isAppleSilicon = process.platform === "darwin" && process.arch === "arm64";
         const engine = isAppleSilicon ? "mlx" : "comfyui";
         const steps = isAppleSilicon
-          ? ["python3 -m venv ~/.lightcode4/mlx-env", "~/.lightcode4/mlx-env/bin/pip install -U mlx mflux"]
+          ? ["python3 -m venv ~/.lightcode4/mlx-env", `~/.lightcode4/mlx-env/bin/pip install -U mlx ${MFLUX_PACKAGE}`]
           : ["git clone --depth 1 https://github.com/comfyanonymous/ComfyUI ~/.lightcode4/ComfyUI", "python3 -m pip install -r ~/.lightcode4/ComfyUI/requirements.txt"];
         sendJson(res, 200, {
           ok: true,
@@ -13763,7 +13938,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const body = await readJsonBody<{ kind?: string }>(req);
           const isAppleSilicon = process.platform === "darwin" && process.arch === "arm64";
           const cmd = isAppleSilicon
-            ? "python3 -m venv ~/.lightcode4/mlx-env && ~/.lightcode4/mlx-env/bin/pip install -U mlx mflux"
+            ? `python3 -m venv ~/.lightcode4/mlx-env && ~/.lightcode4/mlx-env/bin/pip install -U mlx ${MFLUX_PACKAGE}`
             : "git clone --depth 1 https://github.com/comfyanonymous/ComfyUI ~/.lightcode4/ComfyUI && python3 -m pip install -r ~/.lightcode4/ComfyUI/requirements.txt";
           const { spawn } = await import("node:child_process");
           const job = {
@@ -13787,75 +13962,307 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         }
       }
 
-      /* Live ComfyUI / MLX Image Generation Runner (uses saved LoRA stack) */
+      /* Live ComfyUI / MLX Image Generation Runner (see media-generate.ts) */
+      if (req.method === "GET" && url.pathname === "/api/media/generate/jobs") {
+        sendJson(res, 200, { ok: true, jobs: listMediaJobs() });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/media/generate/cancel") {
+        const cancelled = cancelMediaJob();
+        sendJson(res, cancelled ? 200 : 404, cancelled ? { ok: true } : { ok: false, error: "No image is being generated" });
+        return;
+      }
       if (req.method === "POST" && url.pathname === "/api/media/generate") {
-        const fs = await import("node:fs");
-        const os = await import("node:os");
-        const body = await readJsonBody<{ prompt?: string; negativePrompt?: string; width?: number; height?: number; steps?: number }>(req);
+        const body = await readJsonBody<GenerateRequest & { preset?: string; loras?: unknown }>(req);
         const prompt = String(body.prompt ?? "").trim();
         if (!prompt) {
           sendJson(res, 400, { ok: false, error: "prompt is required" });
           return;
         }
-        const stackFile = path.join(workspaceDir, ".harness", "lora-stack.json");
-        let loraStack: Array<{ name: string; path: string; strength: number }> = [];
+        // The caller's stack and preset win; whatever it leaves out comes from the saved stack.
+        let saved: { preset?: unknown; items?: unknown } = {};
         try {
-          if (fs.existsSync(stackFile)) {
-            const parsed = JSON.parse(fs.readFileSync(stackFile, "utf8"));
-            if (Array.isArray(parsed.items)) loraStack = parsed.items;
-          }
-        } catch {}
-
-        // 1. Try local ComfyUI (:8188)
-        try {
-          const ping = await fetch("http://127.0.0.1:8188/system_stats", { signal: AbortSignal.timeout(1000) });
-          if (ping.ok) {
-            const graph = {
-              prompt: {
-                "1": { class_type: "CLIPTextEncode", inputs: { text: prompt } },
-                "2": { class_type: "CLIPTextEncode", inputs: { text: String(body.negativePrompt || "") } },
-              },
-            };
-            const submit = await fetch("http://127.0.0.1:8188/prompt", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(graph),
-              signal: AbortSignal.timeout(5000),
-            });
-            const data = (await submit.json().catch(() => ({}))) as Record<string, unknown>;
-            sendJson(res, submit.ok ? 200 : submit.status, {
-              ok: submit.ok,
-              engine: "comfyui",
-              promptId: data.prompt_id ?? null,
-              loraCount: loraStack.length,
-            });
-            return;
-          }
-        } catch { /* ComfyUI offline, try MLX */ }
-
-        // 2. Try Apple Silicon MLX (mflux-generate)
-        const mfluxBin = path.join(os.homedir(), ".lightcode4", "mlx-env", "bin", "mflux-generate");
-        if (process.platform === "darwin" && fs.existsSync(mfluxBin)) {
-          const galleryDir = path.join(workspaceDir, ".harness", "media-gallery");
-          fs.mkdirSync(galleryDir, { recursive: true });
-          const outFile = path.join(galleryDir, `mlx_${Date.now()}.png`);
-          const { spawn } = await import("node:child_process");
-          const args = ["--prompt", prompt, "--steps", String(Math.max(1, Math.min(50, Number(body.steps || 4)))), "--output", outFile];
-          for (const l of loraStack) {
-            if (l.path && fs.existsSync(l.path)) {
-              args.push("--lora-paths", l.path, "--lora-scales", String(l.strength));
-            }
-          }
-          spawn(mfluxBin, args, { detached: true, stdio: "ignore" }).unref();
-          sendJson(res, 200, { ok: true, engine: "mlx", outputPath: outFile, loraCount: loraStack.length });
+          saved = JSON.parse(await readFile(path.join(workspaceDir, ".harness", "lora-stack.json"), "utf8")) ?? {};
+        } catch { /* nothing saved yet */ }
+        const loras = normalizeLoras(body.loras ?? saved.items);
+        if (loras.length > MAX_LORAS) {
+          sendJson(res, 400, { ok: false, error: `At most ${MAX_LORAS} LoRAs can be used at once (${loras.length} selected)` });
           return;
         }
+        const request: GenerateRequest = { ...body, prompt: applyPreset(prompt, body.preset ?? saved.preset) };
 
-        sendJson(res, 503, {
-          ok: false,
-          error: "No local media engine running (start ComfyUI on :8188 or run MLX setup in Models -> Library)",
-          loraCount: loraStack.length,
+        let reply = await generateWithComfy(request, loras);
+        if (!reply) {
+          const mfluxBin = findMfluxBin();
+          if (mfluxBin) reply = generateWithMflux(mfluxBin, workspaceDir, request, loras);
+        }
+        if (!reply) {
+          reply = {
+            status: 503,
+            body: {
+              ok: false,
+              error: `No local media engine running (start ComfyUI at ${comfyBaseUrl()} or run MLX setup in Models -> Library)`,
+              loraCount: loras.length,
+            },
+          };
+        }
+        sendJson(res, reply.status, reply.body);
+        return;
+      }
+
+      // Create Studio drag-drop upload: save a base64 image into .harness/media
+      // so the editing lanes can work on it by workspace-relative path.
+      if (req.method === "POST" && url.pathname === "/api/media/upload") {
+        const body = await readJsonBody<{ filename?: string; dataBase64?: string }>(req);
+        const data = String(body.dataBase64 ?? "").replace(/^data:[^;]+;base64,/, "");
+        if (!data) {
+          sendJson(res, 400, { ok: false, error: "dataBase64 is required" });
+          return;
+        }
+        const rawName = String(body.filename ?? "upload.png");
+        const ext = (path.extname(rawName) || ".png").toLowerCase();
+        if (![".png", ".jpg", ".jpeg", ".webp", ".gif"].includes(ext)) {
+          sendJson(res, 415, { ok: false, error: "Unsupported image type" });
+          return;
+        }
+        const safeBase = path.basename(rawName, path.extname(rawName)).replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 60) || "upload";
+        const buf = Buffer.from(data, "base64");
+        if (buf.length === 0 || buf.length > 32 * 1024 * 1024) {
+          sendJson(res, 400, { ok: false, error: "image is empty or larger than 32 MB" });
+          return;
+        }
+        const mediaDir = path.join(workspaceDir, ".harness", "media");
+        await mkdir(mediaDir, { recursive: true });
+        const outName = `${safeBase}-${Date.now().toString(36)}${ext}`;
+        await writeFile(path.join(mediaDir, outName), buf);
+        sendJson(res, 200, { ok: true, path: path.join(".harness", "media", outName) });
+        return;
+      }
+
+      // Create Studio image-editing lanes: Cutout (background removal),
+      // Enhance (upscale) and Extend (generative outpaint). Each takes a
+      // workspace image and writes a new one.
+      if (
+        req.method === "POST" &&
+        (url.pathname === "/api/media/cutout" || url.pathname === "/api/media/enhance" || url.pathname === "/api/media/extend")
+      ) {
+        const kind: EditKind = url.pathname.endsWith("cutout")
+          ? "cutout"
+          : url.pathname.endsWith("extend")
+            ? "extend"
+            : "enhance";
+        const body = await readJsonBody<{ imagePath?: string; scale?: number }>(req);
+        const rawPath = String(body.imagePath ?? "").trim();
+        if (!rawPath) {
+          sendJson(res, 400, { ok: false, error: "imagePath is required" });
+          return;
+        }
+        const { config: editCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({
+          config: { connectedFolders: [] as string[] },
+        }));
+        let inputAbs: string;
+        try {
+          inputAbs = resolveSafePath(workspaceDir, rawPath, editCfg.connectedFolders);
+        } catch (err) {
+          sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : "Access denied" });
+          return;
+        }
+        if (!classifyMediaFile(inputAbs, true)) {
+          sendJson(res, 415, { ok: false, error: "Unsupported image type" });
+          return;
+        }
+        const inputStat = await stat(inputAbs).catch(() => null);
+        if (!inputStat || !inputStat.isFile()) {
+          sendJson(res, 404, { ok: false, error: "image not found" });
+          return;
+        }
+        const scale = body.scale === 2 ? 2 : 4;
+        const mediaDir = path.join(workspaceDir, ".harness", "media");
+        await mkdir(mediaDir, { recursive: true });
+        const outputAbs = path.join(mediaDir, editOutputName(inputAbs, kind, scale));
+        const result = await runEdit(kind, inputAbs, outputAbs, { scale });
+        sendJson(res, result.status, {
+          ok: result.ok,
+          ...(result.ok
+            ? { outputPath: path.relative(workspaceDir, result.outputPath!) }
+            : { error: result.error }),
         });
+        return;
+      }
+
+      // Create Studio — Sound lane: text prompt → audio clip on this machine.
+      if (req.method === "POST" && url.pathname === "/api/media/sound") {
+        const body = await readJsonBody<{ prompt?: string; seconds?: number }>(req);
+        const prompt = String(body.prompt ?? "").trim();
+        if (!prompt) {
+          sendJson(res, 400, { ok: false, error: "prompt is required" });
+          return;
+        }
+        const soundDir = path.join(workspaceDir, ".harness", "media");
+        await mkdir(soundDir, { recursive: true });
+        const outputAbs = path.join(soundDir, laneOutputName(prompt, "sound"));
+        const result = await runLane("sound", prompt, outputAbs, { seconds: body.seconds });
+        sendJson(res, result.status, {
+          ok: result.ok,
+          ...(result.ok ? { outputPath: path.relative(workspaceDir, result.outputPath!) } : { error: result.error }),
+        });
+        return;
+      }
+
+      // Create Studio — 3D lane: reference image → mesh (.glb) on this machine.
+      if (req.method === "POST" && url.pathname === "/api/media/3d") {
+        const body = await readJsonBody<{ imagePath?: string }>(req);
+        const rawPath = String(body.imagePath ?? "").trim();
+        if (!rawPath) {
+          sendJson(res, 400, { ok: false, error: "imagePath is required" });
+          return;
+        }
+        const { config: tdCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({
+          config: { connectedFolders: [] as string[] },
+        }));
+        let inputAbs: string;
+        try {
+          inputAbs = resolveSafePath(workspaceDir, rawPath, tdCfg.connectedFolders);
+        } catch (err) {
+          sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : "Access denied" });
+          return;
+        }
+        if (!classifyMediaFile(inputAbs, true)) {
+          sendJson(res, 415, { ok: false, error: "Unsupported image type" });
+          return;
+        }
+        const tdStat = await stat(inputAbs).catch(() => null);
+        if (!tdStat || !tdStat.isFile()) {
+          sendJson(res, 404, { ok: false, error: "image not found" });
+          return;
+        }
+        const tdDir = path.join(workspaceDir, ".harness", "media");
+        await mkdir(tdDir, { recursive: true });
+        const outputAbs = path.join(tdDir, laneOutputName(path.basename(inputAbs), "model3d"));
+        const result = await runLane("model3d", inputAbs, outputAbs);
+        sendJson(res, result.status, {
+          ok: result.ok,
+          ...(result.ok ? { outputPath: path.relative(workspaceDir, result.outputPath!) } : { error: result.error }),
+        });
+        return;
+      }
+
+      // Create Studio — Scene lane: composite a foreground onto a background.
+      if (req.method === "POST" && url.pathname === "/api/media/scene") {
+        const body = await readJsonBody<{
+          backgroundPath?: string;
+          foregroundPath?: string;
+          x?: number;
+          y?: number;
+          scalePercent?: number;
+        }>(req);
+        const bgRaw = String(body.backgroundPath ?? "").trim();
+        const fgRaw = String(body.foregroundPath ?? "").trim();
+        if (!bgRaw || !fgRaw) {
+          sendJson(res, 400, { ok: false, error: "backgroundPath and foregroundPath are required" });
+          return;
+        }
+        const { config: scCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({
+          config: { connectedFolders: [] as string[] },
+        }));
+        const resolveImage = async (raw: string): Promise<{ abs: string } | { err: { status: number; msg: string } }> => {
+          let abs: string;
+          try {
+            abs = resolveSafePath(workspaceDir, raw, scCfg.connectedFolders);
+          } catch (err) {
+            return { err: { status: 403, msg: err instanceof Error ? err.message : "Access denied" } };
+          }
+          if (!classifyMediaFile(abs, true)) return { err: { status: 415, msg: "Unsupported image type" } };
+          const st = await stat(abs).catch(() => null);
+          if (!st || !st.isFile()) return { err: { status: 404, msg: "image not found" } };
+          return { abs };
+        };
+        const bg = await resolveImage(bgRaw);
+        if ("err" in bg) { sendJson(res, bg.err.status, { ok: false, error: bg.err.msg }); return; }
+        const fg = await resolveImage(fgRaw);
+        if ("err" in fg) { sendJson(res, fg.err.status, { ok: false, error: fg.err.msg }); return; }
+
+        const sceneDir = path.join(workspaceDir, ".harness", "media");
+        await mkdir(sceneDir, { recursive: true });
+        const outputAbs = path.join(sceneDir, sceneOutputName(bg.abs));
+        const result = await runScene(bg.abs, fg.abs, outputAbs, {
+          x: body.x,
+          y: body.y,
+          scalePercent: body.scalePercent,
+        });
+        sendJson(res, result.status, {
+          ok: result.ok,
+          ...(result.ok ? { outputPath: path.relative(workspaceDir, result.outputPath!) } : { error: result.error }),
+        });
+        return;
+      }
+
+      // Create Studio — Character lane: a named subject from reference photos,
+      // saved now and trained into a LoRA later (training runs on the user's machine).
+      if (req.method === "GET" && url.pathname === "/api/characters") {
+        sendJson(res, 200, { ok: true, characters: await loadCharacters(workspaceDir) });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/characters") {
+        const body = await readJsonBody<{ name?: string; photos?: string[] }>(req);
+        const invalid = validateCharacterInput(body.name, body.photos);
+        if (invalid) {
+          sendJson(res, 400, { ok: false, error: invalid });
+          return;
+        }
+        const { config: chCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({
+          config: { connectedFolders: [] as string[] },
+        }));
+        // Every reference photo must resolve inside the workspace.
+        const photos: string[] = [];
+        for (const raw of body.photos!) {
+          try {
+            const abs = resolveSafePath(workspaceDir, raw, chCfg.connectedFolders);
+            photos.push(path.relative(workspaceDir, abs));
+          } catch (err) {
+            sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : "Access denied" });
+            return;
+          }
+        }
+        const character = buildCharacterRecord({ name: body.name!, photos }, randomUUID(), Date.now());
+        const list = await loadCharacters(workspaceDir);
+        list.push(character);
+        await saveCharacters(workspaceDir, list);
+        sendJson(res, 200, { ok: true, character });
+        return;
+      }
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/characters/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/characters/".length)).replace(/\/train$/, "");
+        const list = await loadCharacters(workspaceDir);
+        const next = list.filter((c) => c.id !== id);
+        if (next.length === list.length) {
+          sendJson(res, 404, { ok: false, error: "character not found" });
+          return;
+        }
+        await saveCharacters(workspaceDir, next);
+        sendJson(res, 200, { ok: true, removed: id });
+        return;
+      }
+      if (req.method === "POST" && /^\/api\/characters\/[^/]+\/train$/.test(url.pathname)) {
+        const id = decodeURIComponent(url.pathname.split("/")[3] ?? "");
+        const list = await loadCharacters(workspaceDir);
+        const character = list.find((c) => c.id === id);
+        if (!character) {
+          sendJson(res, 404, { ok: false, error: "character not found" });
+          return;
+        }
+        const trainer = await findCharacterTrainer();
+        if (!trainer) {
+          sendJson(res, 503, {
+            ok: false,
+            error: "No local LoRA trainer found — install one (e.g. ai-toolkit / sd-scripts) to train on this machine.",
+            canTrain: canTrain(character),
+          });
+          return;
+        }
+        character.status = "training";
+        await saveCharacters(workspaceDir, list);
+        sendJson(res, 202, { ok: true, status: "training", canTrain: canTrain(character) });
         return;
       }
 
@@ -14488,6 +14895,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           workspaceMode?: "chat" | "code";
           effort?: "low" | "medium" | "high" | "extra" | "max";
           responseStyle?: string;
+          persona?: string;
+          reaMode?: boolean;
           provider?: string;
           model?: string;
           modelPath?: string;
@@ -14570,6 +14979,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const { config } = await loadHarnessConfig(workspaceDir);
         const folderRules = configRulesToPermissionRules(config.permissions?.rules);
         process.env.HARNESS_SANDBOX_COMMANDS = config.sandboxCommands ? "1" : "0";
+        process.env.HARNESS_SANDBOX_NETWORK = config.allowShellNetwork ? "1" : "0";
 
         // Universal attachment processor: stages ANY file format & entire folders into
         // .harness/uploads/ so the agent can inspect them directly, extracts text for
@@ -15245,9 +15655,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
              an API this client does not speak (`openrouter:shell` over
              chat-completions), a model slug can be retired, a key can be dead —
              none of that means the turn is lost if another cloud is ready. */
+          const moduleFailover = moduleServices.chatFailover();
           const pickFallbackCloudSpecs = async (): Promise<Array<{ provider: string; model: string }>> => {
             if (!savedRouting.fallbackEnabled || body.offline || savedRouting.offlineLock) return [];
             const specs: Array<{ provider: string; model: string }> = [];
+            if (moduleFailover) {
+              // The Cloud inference module can only narrow what routing already allows.
+              if (!moduleFailover.allowed) return [];
+              if (moduleFailover.provider && !isLocalProvId(moduleFailover.provider)) {
+                specs.push({ provider: moduleFailover.provider, model: moduleFailover.model });
+              }
+            }
             if (savedRouting.fallbackProvider && !isLocalProvId(savedRouting.fallbackProvider)) {
               specs.push({ provider: savedRouting.fallbackProvider, model: savedRouting.fallbackModel || "" });
             }
@@ -15265,6 +15683,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           let provider: LLMProvider;
           try {
             provider = await resolveChatProvider(effectiveBody);
+            // Give up on a silent local model only when the turn can actually move on.
+            if (
+              moduleFailover &&
+              isLocalProvId(activeProviderId) &&
+              !explicitLocalPin &&
+              (await pickFallbackCloudSpec())
+            ) {
+              provider = withFirstTokenTimeout(provider, moduleFailover.localTimeoutMs);
+            }
           } catch (primaryErr) {
             const fbSpec = isLocalProvId(activeProviderId) && !explicitLocalPin ? await pickFallbackCloudSpec() : null;
             if (!fbSpec) throw primaryErr;
@@ -15443,6 +15870,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const styleKey = (body.responseStyle || config.responseStyle || "normal").toLowerCase();
           const styleInstr = RESPONSE_STYLES[styleKey]?.instruction || "";
           const styleAddendum = styleInstr ? `\n\n## RESPONSE STYLE (${styleKey})\n${styleInstr}` : "";
+          // Composer quick-pick persona → real system-prompt steering.
+          const personaInstr = personaInstruction(body.persona);
+          const personaAddendum = personaInstr ? `\n\n## PERSONA (${String(body.persona).trim()})\n${personaInstr}` : "";
+          // REA (Reverse-Engineering Assistant) toggle.
+          const reaAddendum = body.reaMode ? `\n\n## REA MODE\n${REA_MODE_INSTRUCTION}` : "";
           const customAgentsAddendum = customSubagents.length
             ? `\n\n## CUSTOM SUB-AGENTS (.claude/agents)\nYou can call \`spawn_subagent\` with any of these specialized roles:\n${customSubagents.map((a) => `- \`${a.name}\`: ${a.description}`).join("\n")}`
             : "";
@@ -15517,7 +15949,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               : "";
 
           const enriched = await buildEnrichedSystemPrompt(
-            basePrompt + planAddendum + langAddendum + styleAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + localRagBlock + recalledBlock + guardAddendum + attachedSkillsAddendum + variantAddendum + openuiAddendum,
+            basePrompt + planAddendum + langAddendum + styleAddendum + personaAddendum + reaAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + localRagBlock + recalledBlock + guardAddendum + attachedSkillsAddendum + variantAddendum + openuiAddendum,
             sessionWorkspaceDir,
             {
               ...(scopedSkillOpts ?? {}),
@@ -16097,6 +16529,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                       costUsd,
                     })
                     .catch(() => {});
+                  moduleServices.usageRecorded();
 
                   const latencyMs = Math.max(1, Date.now() - turnStartedAt);
                   const ttftMs = firstDeltaAt ? Math.max(1, firstDeltaAt - turnStartedAt) : undefined;
@@ -16311,6 +16744,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     eventTriggerEngine.stop();
     reminderStore.stopAll();
     bgManager.stopAll();
+    cancelMediaJob();
+    void moduleServices.dispose();
     terminal.close();
     lspManager.closeAll();
     closeAllMcp();

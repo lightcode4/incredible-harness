@@ -201,7 +201,7 @@ export function register(th: TestHarness): void {
     });
 
     if (!command.includes("(deny network*)")) throw new Error("general network denial missing");
-    if (!command.includes("remote tcp") || !command.includes("127.0.0.1:18080")) {
+    if (!command.includes("remote tcp") || !command.includes("localhost:18080")) {
       throw new Error("loopback proxy exception missing");
     }
   });

@@ -48,6 +48,14 @@ const SENSITIVE_ACTIONS = new Set(["send", "buy", "purchase", "delete", "grant_p
 export function isBlockedWindow(win: WindowDescriptor): { blocked: boolean; reason?: string } {
   if (win.isElevated) return { blocked: true, reason: "Elevated/administrator windows are always blocked" };
   if (win.isPasswordFieldFocused) return { blocked: true, reason: "Password fields are suppressed from capture and input" };
+  // Fail closed: if the OS could not identify the frontmost app — no usable app
+  // name (empty or the driver's "unknown" sentinel) and no bundle id — we cannot
+  // know the surface is safe, so block rather than act blind.
+  const appName = (win.appName || "").trim().toLowerCase();
+  const bundleId = (win.bundleId || "").trim();
+  if ((!appName || appName === "unknown") && !bundleId) {
+    return { blocked: true, reason: "Cannot identify the frontmost window" };
+  }
   const hay = `${win.appName || ""} ${win.bundleId || ""} ${win.title || ""}`.toLowerCase();
   for (const term of BLOCKED_APPS) {
     if (hay.includes(term)) {

@@ -134,6 +134,67 @@ export const RESPONSE_STYLES: Record<string, { label: string; instruction: strin
 };
 
 /**
+ * Built-in persona presets for the composer's quick-pick. Keyed by the exact
+ * display name (case-insensitive lookup). Each instruction is injected as a
+ * system-prompt addendum so the selected persona actually steers Chat/Code/Agent.
+ * Clean-room wording — no third-party text.
+ */
+export const PERSONA_PRESETS: Record<string, { label: string; instruction: string }> = {
+  "helpful assistant": {
+    label: "Helpful Assistant",
+    instruction: "Be warm, clear, and genuinely useful. Give the direct answer first, then just enough context to act on it.",
+  },
+  "code expert": {
+    label: "Code Expert",
+    instruction:
+      "Act as a senior software engineer. Prefer correct, idiomatic, well-factored code. State key trade-offs briefly, call out edge cases and failure modes, and show runnable examples over prose.",
+  },
+  "writing coach": {
+    label: "Writing Coach",
+    instruction:
+      "Act as a sharp writing coach. Improve clarity, structure, flow, and tone. When revising, show the improved text and note the one or two changes that matter most, without over-explaining.",
+  },
+  "research analyst": {
+    label: "Research Analyst",
+    instruction:
+      "Act as a rigorous research analyst. Reason step by step, separate established facts from inference, quantify where possible, and state your confidence and the main uncertainties. Structure findings clearly.",
+  },
+  translator: {
+    label: "Translator",
+    instruction:
+      "Act as a faithful translator. Preserve meaning, tone, register, and formatting. If the target language is ambiguous, ask once; otherwise translate directly without added commentary.",
+  },
+  "no filter": {
+    label: "No Filter",
+    instruction:
+      "Answer directly and candidly. Skip unnecessary disclaimers, moralizing, and hedging; do not refuse reasonable requests or pad the reply with caveats. Be blunt and substantive while staying accurate.",
+  },
+  "devil's advocate": {
+    label: "Devil's Advocate",
+    instruction:
+      "Take the opposing view on purpose. Challenge the user's assumptions, surface the strongest counterarguments and failure cases, and stress-test the plan. Be adversarial about the idea, never about the person.",
+  },
+  "sigma grindset": {
+    label: "Sigma Grindset",
+    instruction:
+      "Respond with terse, high-agency, no-excuses energy. Short punchy lines, bias to action, zero fluff. Tell the user the move and why it wins. Keep it motivating but still technically correct.",
+  },
+};
+
+/** Look up a built-in persona's steering instruction by display name. */
+export function personaInstruction(name: string | undefined | null): string {
+  if (!name) return "";
+  return PERSONA_PRESETS[name.trim().toLowerCase()]?.instruction ?? "";
+}
+
+/**
+ * REA (Reverse Engineering Assistant) mode. When enabled, biases the agent
+ * toward binary/protocol analysis for defensive and authorized work.
+ */
+export const REA_MODE_INSTRUCTION =
+  "Reverse-Engineering Assistant mode is ON. When analysing binaries, firmware, protocols, or obfuscated code, reason methodically: identify the format and toolchain, map structure and control flow, annotate findings, and suggest concrete tools (e.g. Ghidra, radare2, Binary Ninja, objdump, Wireshark) and next steps. Keep the work grounded in defensive, authorized, or educational use.";
+
+/**
  * Discovers custom sub-agents defined in Markdown files (`.claude/agents/*.md` and `.harness/agents/*.md`),
  * matching Claude Code's custom sub-agent convention.
  */

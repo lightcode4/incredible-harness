@@ -1,5 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import os from "node:os";
+import { qrSvg } from "./qr.ts";
 
 export interface RemoteControlStatus {
   enabled: boolean;
@@ -8,6 +9,8 @@ export interface RemoteControlStatus {
   expiresAt?: number;
   urls: string[];
   primaryUrl?: string;
+  /** Scannable QR code (SVG) encoding primaryUrl, so a phone can pair by camera. */
+  qrSvg?: string;
 }
 
 /** Discover reachable LAN and Tailscale IPv4 addresses for mobile pairing. */
@@ -83,13 +86,15 @@ export class RemoteControlManager {
     for (const h of hosts) {
       urls.push(`http://${h}:${port}/rc?token=${encodeURIComponent(this.token)}`);
     }
+    const primaryUrl = urls[0];
     return {
       enabled: true,
       token: this.token,
       startedAt: this.startedAt,
       expiresAt: this.expiresAt,
       urls,
-      primaryUrl: urls[0],
+      primaryUrl,
+      qrSvg: primaryUrl ? qrSvg(primaryUrl, { scale: 4 }) : undefined,
     };
   }
 }
@@ -152,6 +157,7 @@ export function renderRemoteControlHtml(token: string, workspaceName: string): s
 <script>
 const RC_TOKEN = ${safeTok};
 const headers = { "Content-Type": "application/json", "X-LC4-RC-Token": RC_TOKEN };
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 async function refresh() {
   try {
     const r = await fetch("/api/rc/feed?token=" + encodeURIComponent(RC_TOKEN));
@@ -162,8 +168,8 @@ async function refresh() {
     if (data.pendingApprovals && data.pendingApprovals.length) {
       permCard.style.display = "block";
       permList.innerHTML = data.pendingApprovals.map(p =>
-        '<div class="perm-row"><div><strong>' + p.toolName + '</strong></div><div style="font-size:12px;color:#d1d5db;margin-top:4px">' + (p.summary || "") + '</div>' +
-        '<div class="perm-btns"><button class="btn-ok" onclick="decide(\\'' + p.id + '\\',true)">Approve</button><button class="btn-no" onclick="decide(\\'' + p.id + '\\',false)">Deny</button></div></div>'
+        '<div class="perm-row"><div><strong>' + esc(p.toolName) + '</strong></div><div style="font-size:12px;color:#d1d5db;margin-top:4px">' + esc(p.summary || "") + '</div>' +
+        '<div class="perm-btns"><button class="btn-ok" data-approve="' + esc(p.id) + '">Approve</button><button class="btn-no" data-deny="' + esc(p.id) + '">Deny</button></div></div>'
       ).join("");
     } else {
       permCard.style.display = "none";
@@ -171,7 +177,7 @@ async function refresh() {
     const feed = document.getElementById("feed");
     const msgs = data.messages || [];
     feed.innerHTML = msgs.length
-      ? msgs.slice(-16).map(m => '<div class="msg ' + m.role + '"><strong>' + m.role + ':</strong> ' + (m.content || "").replace(/</g,"&lt;").slice(0, 1200) + '</div>').join("")
+      ? msgs.slice(-16).map(m => '<div class="msg ' + (m.role === "user" ? "user" : "assistant") + '"><strong>' + esc(m.role) + ':</strong> ' + esc((m.content || "").slice(0, 1200)) + '</div>').join("")
       : '<div style="color:#9ca3af;font-size:13px">No messages yet. Send a prompt below!</div>';
   } catch (e) {}
 }
@@ -191,6 +197,12 @@ document.getElementById("sendBtn").onclick = async () => {
   });
   setTimeout(refresh, 500);
 };
+document.getElementById("permList").addEventListener("click", (e) => {
+  const a = e.target.closest("[data-approve]");
+  const d = e.target.closest("[data-deny]");
+  if (a) decide(a.getAttribute("data-approve"), true);
+  else if (d) decide(d.getAttribute("data-deny"), false);
+});
 refresh();
 setInterval(refresh, 2500);
 </script>

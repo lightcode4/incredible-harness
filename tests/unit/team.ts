@@ -147,6 +147,28 @@ export function register(th: TestHarness): void {
       expect(requiredRoleFor("POST", "/api/team/members").role).toBe("admin");
       expect(requiredRoleFor("GET", "/api/team").role).toBe("viewer");
       expect(requiredRoleFor("POST", "/api/cyber/run").role).toBe("admin");
+      // Offensive endpoints under /api/security and the whole security runtime need admin,
+      // like /api/cyber; defensive reads under /api/security stay open.
+      expect(requiredRoleFor("POST", "/api/security/tools/run").role).toBe("admin");
+      expect(requiredRoleFor("POST", "/api/security/tools/install").role).toBe("admin");
+      expect(requiredRoleFor("DELETE", "/api/security/tools/register/x").role).toBe("admin");
+      expect(requiredRoleFor("POST", "/api/security/offensive-mode").role).toBe("admin");
+      expect(requiredRoleFor("POST", "/api/security/attack-vectors").role).toBe("admin");
+      expect(requiredRoleFor("POST", "/api/security/llm-suite").role).toBe("admin");
+      expect(requiredRoleFor("POST", "/api/security-runtime/run").role).toBe("admin");
+      expect(requiredRoleFor("POST", "/api/security-runtime/provision/image").role).toBe("admin");
+      expect(requiredRoleFor("GET", "/api/security/tools").role).toBe("viewer");
+      expect(requiredRoleFor("GET", "/api/security/audit").role).toBe("viewer");
+      expect(requiredRoleFor("GET", "/api/security/offensive-mode").role).toBe("viewer");
+
+      // Remote-access control is admin: enabling exposes the device to phones,
+      // and the GETs reveal secrets (pairing code, local API token).
+      expect(requiredRoleFor("POST", "/api/remote/pairing").role).toBe("admin");
+      expect(requiredRoleFor("GET", "/api/remote/pairing").role).toBe("admin");
+      expect(requiredRoleFor("GET", "/api/local-router/status").role).toBe("admin");
+      // ...but the phone's code-authenticated pairing endpoint must NOT be
+      // swept up by the /api/remote/pairing rule (it is a different path).
+      expect(requiredRoleFor("POST", "/api/remote/pair").role).toBe("member");
     });
 
     test("access checks allow the local owner but stop a viewer and an unknown member", () => {

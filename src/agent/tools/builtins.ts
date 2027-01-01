@@ -640,11 +640,17 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
       sandboxEnabled: useSandbox,
       command: args.command,
     });
-    const cmdToRun = useSandbox
-      ? buildKernelSandboxCommand(args.command, ctx.workspaceDir, {
-          network: egressPlan.sandboxNetwork,
-        })
-      : args.command;
+    let cmdToRun = args.command;
+    if (useSandbox) {
+      try {
+        cmdToRun = buildKernelSandboxCommand(args.command, ctx.workspaceDir, {
+          network: sandboxNetworkFor(egressPlan.sandboxNetwork),
+        });
+      } catch (error) {
+        await egressPlan.proxy?.close().catch(() => undefined);
+        return { content: error instanceof Error ? error.message : String(error), isError: true };
+      }
+    }
     try {
       const result = await new Promise<{
         content: string;
@@ -719,82 +725,128 @@ export const listDirTool: ToolDefinition<{ path?: string; dir?: string; maxDepth
   },
 };
 
+export type KernelSandboxNetwork =
+  | { kind: "block" }
+  | { kind: "allow" }
+  | { kind: "loopback-proxy"; port: number }
+  | {
+      kind: "namespace-proxy";
+      port: number;
+      token: string;
+      policyEncoded: string;
+    };
+
+export interface KernelSandboxOptions {
+  platform?: NodeJS.Platform;
+  homeDir?: string;
+  network?: KernelSandboxNetwork;
+  /** Write roots for tools with their own ephemeral scratch directory. */
+  writeRoots?: string[];
+  /** Hide the contents of the whole home directory (except `workspaceDir`), not just credential folders. */
+  hideHome?: boolean;
+  /** Give the command its own process list (Linux). */
+  isolateProcesses?: boolean;
+  bwrapPath?: string;
+  fileExists?: (path: string) => boolean;
+  runtime?: { execPath: string; entry: string };
+}
+
+/** The OS sandbox was requested but this machine has no engine for it. */
+export class SandboxUnavailableError extends Error {
+  constructor(platform: string) {
+    super(
+      platform === "linux"
+        ? "The command sandbox is on, but Bubblewrap (bwrap) is not installed, so the command was not run. Install bubblewrap or turn the sandbox off in Settings."
+        : `The command sandbox is on, but it is not supported on ${platform}, so the command was not run. Turn the sandbox off in Settings to run commands without it.`,
+    );
+    this.name = "SandboxUnavailableError";
+  }
+}
+
+const MAC_SANDBOX_EXEC = "/usr/bin/sandbox-exec";
+const LINUX_BWRAP = "/usr/bin/bwrap";
+
+/** Which sandbox engine this machine has, without running anything. */
+export function detectKernelSandboxEngine(
+  platform: NodeJS.Platform = process.platform,
+  fileExists: (path: string) => boolean = existsSync,
+): "seatbelt" | "bwrap" | "none" {
+  if (platform === "darwin" && fileExists(MAC_SANDBOX_EXEC)) return "seatbelt";
+  if (platform === "linux" && fileExists(LINUX_BWRAP)) return "bwrap";
+  return "none";
+}
+
+/** Network rule for sandboxed shell tools: an egress plan wins, then the workspace setting. */
+export function sandboxNetworkFor(planned: KernelSandboxNetwork | undefined): KernelSandboxNetwork | undefined {
+  return planned ?? (process.env.HARNESS_SANDBOX_NETWORK === "1" ? { kind: "allow" } : undefined);
+}
+
 /**
- * Build an OS kernel-level sandboxed shell command:
+ * Build the argv of an OS kernel-level sandboxed process:
  * - macOS: Seatbelt (`sandbox-exec`) denying network, credential dirs (~/.ssh, ~/.aws, ~/.gnupg, ~/.kube),
  *   and writes outside workspaceDir + /tmp.
- * - Linux: Bubblewrap (`bwrap`) when installed, with `--unshare-net`, read-only root, writable workspace,
+ * - Linux: Bubblewrap (`bwrap`), with `--unshare-net`, read-only root, writable workspace,
  *   and tmpfs masking over credential directories.
+ *
+ * Throws {@link SandboxUnavailableError} when there is no engine: a command the user
+ * asked to confine must never quietly run unconfined.
  */
-export function buildKernelSandboxCommand(
-  command: string,
+export function buildKernelSandboxArgv(
+  argv: string[],
   workspaceDir: string,
-  options: {
-    platform?: NodeJS.Platform;
-    homeDir?: string;
-    network?:
-      | { kind: "block" }
-      | { kind: "loopback-proxy"; port: number }
-      | {
-          kind: "namespace-proxy";
-          port: number;
-          token: string;
-          policyEncoded: string;
-        };
-    /** Write roots for tools with their own ephemeral scratch directory. */
-    writeRoots?: string[];
-    bwrapPath?: string;
-    fileExists?: (path: string) => boolean;
-    runtime?: { execPath: string; entry: string };
-  } = {},
-): string {
+  options: KernelSandboxOptions = {},
+): string[] {
   const platform = options.platform ?? process.platform;
   const homeDir = options.homeDir ?? os.homedir();
   if (platform === "darwin") {
     const esc = (p: string) => p.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-    const escapedRoot = esc(workspaceDir);
     const sensitiveSubpaths = [".ssh", ".aws", ".gnupg", ".kube"]
       .map((d) => `(subpath "${esc(path.posix.join(homeDir, d))}")`)
       .join(" ");
     const sensitiveLiterals = [".netrc", ".git-credentials"]
       .map((f) => `(literal "${esc(path.posix.join(homeDir, f))}")`)
       .join(" ");
-    const networkRules = ["(deny network*)"];
+    const networkRules = options.network?.kind === "allow" ? [] : ["(deny network*)"];
     if (options.network?.kind === "loopback-proxy") {
-      networkRules.push(
-        `(allow network* (remote tcp "127.0.0.1:${options.network.port}"))`,
-      );
+      // Seatbelt only accepts "localhost" or "*" here; an IP makes it reject the whole profile.
+      networkRules.push(`(allow network* (remote tcp "localhost:${options.network.port}"))`);
     }
     const writePaths = (options.writeRoots ?? [workspaceDir, "/tmp", "/private/tmp"])
       .map((writeRoot) => `(subpath "${esc(writeRoot)}")`)
       .join(" ");
+    // Later rules win in Seatbelt, so the credential denial stays last among the read rules.
+    const homeRules = options.hideHome
+      ? [
+          `(deny file-read-data (subpath "${esc(homeDir)}"))`,
+          `(allow file-read-data (subpath "${esc(workspaceDir)}"))`,
+        ]
+      : [];
     const sandboxProfile = [
       "(version 1)",
       "(allow default)",
       ...networkRules,
+      ...homeRules,
       `(deny file-read* ${sensitiveSubpaths} ${sensitiveLiterals})`,
       "(deny file-write*)",
       `(allow file-write* ${writePaths} (literal "/dev/null"))`,
     ].join("");
-    return `/usr/bin/sandbox-exec -p ${JSON.stringify(sandboxProfile)} /bin/sh -c ${JSON.stringify(command)}`;
+    return [MAC_SANDBOX_EXEC, "-p", sandboxProfile, ...argv];
   }
-  const bwrapPath = options.bwrapPath ?? "/usr/bin/bwrap";
+  const bwrapPath = options.bwrapPath ?? LINUX_BWRAP;
   const fileExists = options.fileExists ?? existsSync;
   if (platform === "linux" && fileExists(bwrapPath)) {
-    const args = [
-      bwrapPath,
-      "--die-with-parent",
-      "--unshare-net",
-      "--ro-bind", "/", "/",
-      "--dev", "/dev",
-      "--proc", "/proc",
-      "--tmpfs", "/tmp",
-      "--bind", workspaceDir, workspaceDir,
-    ];
-    for (const secretDir of [".ssh", ".aws", ".gnupg", ".kube"]) {
-      const full = path.join(homeDir, secretDir);
-      if (fileExists(full)) {
-        args.push("--tmpfs", full);
+    const args = [bwrapPath, "--die-with-parent"];
+    if (options.network?.kind !== "allow") args.push("--unshare-net");
+    if (options.isolateProcesses) args.push("--unshare-pid");
+    args.push("--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp");
+    if (options.hideHome) args.push("--tmpfs", homeDir);
+    args.push("--bind", workspaceDir, workspaceDir);
+    if (!options.hideHome) {
+      for (const secretDir of [".ssh", ".aws", ".gnupg", ".kube"]) {
+        const full = path.join(homeDir, secretDir);
+        if (fileExists(full)) {
+          args.push("--tmpfs", full);
+        }
       }
     }
 
@@ -814,16 +866,32 @@ export function buildKernelSandboxCommand(
         runtimeEntry,
         "__egress-exec",
         "--",
-        "/bin/sh",
-        "-c",
-        command,
+        ...argv,
       );
     } else {
-      args.push("--chdir", workspaceDir, "/bin/sh", "-c", command);
+      args.push("--chdir", workspaceDir, ...argv);
     }
-    return args.map((a) => JSON.stringify(a)).join(" ");
+    return args;
   }
-  return command;
+  throw new SandboxUnavailableError(platform);
+}
+
+/** Quote one word for /bin/sh so that nothing inside it is expanded. */
+export function shellQuote(word: string): string {
+  return `'${word.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * {@link buildKernelSandboxArgv} as a single shell command line. Every word is
+ * single-quoted: with double quotes, `$(...)` in the command would be expanded by
+ * the outer shell, i.e. run before the sandbox exists.
+ */
+export function buildKernelSandboxCommand(
+  command: string,
+  workspaceDir: string,
+  options: KernelSandboxOptions = {},
+): string {
+  return buildKernelSandboxArgv(["/bin/sh", "-c", command], workspaceDir, options).map(shellQuote).join(" ");
 }
 
 export const runShellTool: ToolDefinition<{ command: string; timeoutMs?: number }> = {
