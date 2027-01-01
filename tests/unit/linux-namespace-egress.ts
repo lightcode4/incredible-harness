@@ -187,8 +187,8 @@ export function register(th: TestHarness): void {
       });
     };
 
-    const relayCommand = (url: string) =>
-      `${process.execPath} --experimental-strip-types ${runner} curl -sS ${url}`;
+    const relayCommand = (args: string) =>
+      `${process.execPath} --experimental-strip-types ${runner} curl -sS ${args}`;
 
     try {
       const allowedPort = await freePort();
@@ -199,8 +199,13 @@ export function register(th: TestHarness): void {
       // Same relay, a host outside the allowlist: the decision is made outside the
       // sandbox and the refusal comes back through the socket.
       const deniedPort = await freePort();
-      const denied = await runInside(relayCommand("http://blocked.example.test/"), {}, deniedPort);
+      const denied = await runInside(
+        relayCommand("-s -w '%{http_code}' http://blocked.example.test/"),
+        {},
+        deniedPort,
+      );
       expect(denied.output.includes("403")).toBe(true);
+      expect(denied.output.includes("EGRESS_DENIED")).toBe(true);
       expect(denied.output.includes(marker)).toBe(false);
 
       // Without the relay there is no route at all — the namespace is not
@@ -215,14 +220,19 @@ export function register(th: TestHarness): void {
       expect(control.output.includes(marker)).toBe(false);
 
       // The relay is not the authorizer: a client that fakes the token is refused
-      // by the proxy on the far side of the socket.
+      // by the proxy on the far side of the socket. `--proxy` without credentials
+      // makes curl send only the forged header, so this really is a wrong token.
       const forgedPort = await freePort();
       const forged = await runInside(
-        `${process.execPath} --experimental-strip-types ${runner} curl -sS -o /dev/null -w '%{http_code}' -H 'proxy-authorization: Basic bGM6d3Jvbmc=' http://127.0.0.1:${upstreamPort}/marker`,
+        relayCommand(
+          `-s -w '%{http_code}' --proxy-header 'proxy-authorization: Basic bGM6d3Jvbmc=' --proxy http://127.0.0.1:${forgedPort} http://127.0.0.1:${upstreamPort}/marker`,
+        ),
         {},
         forgedPort,
       );
       expect(forged.output.includes("407")).toBe(true);
+      expect(forged.output.includes("EGRESS_PROXY_UNAUTHORIZED")).toBe(true);
+      expect(forged.output.includes(marker)).toBe(false);
     } finally {
       await proxy.close();
       await new Promise<void>((resolve) => upstream.close(() => resolve()));
