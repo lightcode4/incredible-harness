@@ -3502,6 +3502,9 @@ export async function runAllTests(filter?: string): Promise<number> {
         const subTool = createSubagentTool({
           parentTools: baseTools,
           getParentMessages: () => parentRef?.getMessages() ?? [],
+          // The child inherits the parent session's engine; this parent is
+          // allow-all, so the writable subagent in step 3 may edit its worktree.
+          getParentPermissions: () => parentRef?.permissions,
           createProvider: (role) => {
             if (role === "explore") {
               return new MockProvider([

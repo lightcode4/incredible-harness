@@ -5,7 +5,7 @@ import { loadHarnessConfig, resolveRuntimeProfile } from "./config.ts";
 import { buildEnrichedSystemPrompt } from "./customization.ts";
 import { AgentHarness } from "./harness.ts";
 import { getManagedAgentRegistry } from "./agent-registry.ts";
-import { PermissionPresets } from "./permissions.ts";
+import { PermissionEngine, PermissionPresets } from "./permissions.ts";
 import { ToolRegistry } from "./tools/registry.ts";
 import type { LLMProvider, Message, ToolDefinition } from "./types.ts";
 
@@ -26,6 +26,13 @@ export interface SubagentToolOptions {
   maxTurns?: number;
   /** Max concurrent live children per parent agent (default: 8). Guards runaway fan-out. */
   maxChildren?: number;
+  /**
+   * The parent's permission engine. A writable child inherits it so that the
+   * user's approvals, scope and break-glass window still apply inside the child;
+   * without it a child used to fall back to allow-all, which quietly punched a
+   * hole through every gate the parent had.
+   */
+  getParentPermissions?: () => PermissionEngine | undefined;
 }
 
 const BUILTIN_SUBAGENT_PROMPTS: Record<BuiltinSubagentType, { systemPrompt: string; defaultReadOnly: boolean }> = {
@@ -208,6 +215,17 @@ export function createSubagentTool(
         branch: createdWorktree?.branch,
       });
 
+      // A read-only child may only narrow further. A writable child runs under
+      // the parent's engine when one is available, so scope, approvals and the
+      // break-glass window (which denies depth > 0 unless the window allows
+      // unattended work) are evaluated by the same policy object. With no parent
+      // engine it asks and fails closed, because nothing can prompt.
+      const parentPermissions = options.getParentPermissions?.();
+      const childPermissions = isReadOnly
+        ? PermissionPresets.readOnly()
+        : parentPermissions ??
+          new PermissionEngine({ defaultAction: "ask", allowReadOnly: true });
+
       const controller = new AbortController();
       registry.attachController(record.id, controller);
       const signal = ctx.signal
@@ -228,7 +246,8 @@ export function createSubagentTool(
           tools: childTools,
           initialMessages,
           agentId: record.id,
-          permissions: isReadOnly ? PermissionPresets.readOnly() : PermissionPresets.allowAll(),
+          permissions: childPermissions,
+          trigger: ctx.trigger,
           maxTurns: options.maxTurns ?? rtProfile.subagentMaxTurns,
           depth: ctx.depth + 1,
           hooks: {

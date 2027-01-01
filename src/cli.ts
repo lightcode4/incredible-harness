@@ -729,7 +729,14 @@ async function runChat(flags: CliFlags): Promise<void> {
     .register(readArchiveTool)
     .register(readMediaTool)
     .register(createCodeSearchTool(codeIndex));
-  tools.register(createSubagentTool({ parentTools: tools, createProvider: () => provider }));
+  tools.register(
+    createSubagentTool({
+      parentTools: tools,
+      createProvider: () => provider,
+      // The child inherits this session's engine: same approvals, same window.
+      getParentPermissions: () => permEngine,
+    }),
+  );
   tools.registerAll(createSkillRouterTools(flags.workspace, tools));
   const mcpClients = await attachMcpServers(tools, config);
   const rtProfile = resolveRuntimeProfile(config);

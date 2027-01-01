@@ -15910,6 +15910,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 model: config.subagentModel || undefined,
                 createProvider: () => provider,
                 getParentMessages: () => activeHarness?.getMessages() ?? [],
+                // The child runs under the same engine as this session, so a
+                // grant or a break-glass window means the same thing inside it.
+                getParentPermissions: () => activeHarness?.permissions,
               }),
             );
           }
