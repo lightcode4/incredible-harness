@@ -2362,10 +2362,10 @@ else fs.writeFileSync(args[args.indexOf("--output") + 1], "png");
     }
   });
 
-  test("Cutout and Enhance lanes validate input and fail soft without an engine", async () => {
+  test("Cutout, Enhance and Extend lanes validate input and fail soft without an engine", async () => {
     const srv = await startTestServer({ files: { "in.png": "not-a-real-png-but-ext-is-fine" } });
     try {
-      for (const lane of ["/api/media/cutout", "/api/media/enhance"]) {
+      for (const lane of ["/api/media/cutout", "/api/media/enhance", "/api/media/extend"]) {
         // Missing image → 400.
         expect((await srv.call("POST", lane, {})).status).toBe(400);
         // Path escape → 403.
@@ -2376,12 +2376,35 @@ else fs.writeFileSync(args[args.indexOf("--output") + 1], "png");
         const r = await srv.call("POST", lane, { imagePath: "in.png" });
         expect([200, 503]).toContain(r.status);
         if (r.status === 503) {
-          const word = lane.endsWith("cutout") ? "cutout engine" : "enhance engine";
+          const word = lane.endsWith("cutout") ? "cutout engine" : lane.endsWith("extend") ? "extend engine" : "enhance engine";
           expect(String(r.json?.error ?? "").toLowerCase()).toContain(word);
         } else {
           expect(typeof r.json?.outputPath).toBe("string");
         }
       }
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test("Sound and 3D lanes validate input and fail soft without an engine", async () => {
+    const srv = await startTestServer({ files: { "face.png": "x" } });
+    try {
+      // Sound needs a prompt.
+      expect((await srv.call("POST", "/api/media/sound", {})).status).toBe(400);
+      const sound = await srv.call("POST", "/api/media/sound", { prompt: "rain on a roof", seconds: 5 });
+      expect([200, 503]).toContain(sound.status);
+      if (sound.status === 503) expect(String(sound.json?.error ?? "").toLowerCase()).toContain("sound engine");
+      else expect(typeof sound.json?.outputPath).toBe("string");
+
+      // 3D needs an image; it is path-contained and must exist.
+      expect((await srv.call("POST", "/api/media/3d", {})).status).toBe(400);
+      expect((await srv.call("POST", "/api/media/3d", { imagePath: "../../etc/passwd" })).status).toBe(403);
+      expect((await srv.call("POST", "/api/media/3d", { imagePath: "missing.png" })).status).toBe(404);
+      const td = await srv.call("POST", "/api/media/3d", { imagePath: "face.png" });
+      expect([200, 503]).toContain(td.status);
+      if (td.status === 503) expect(String(td.json?.error ?? "").toLowerCase()).toContain("3d engine");
+      else expect(typeof td.json?.outputPath).toBe("string");
     } finally {
       await srv.close();
     }

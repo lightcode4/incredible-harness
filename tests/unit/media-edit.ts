@@ -26,6 +26,17 @@ export function register(th: TestHarness): void {
     ]);
   });
 
+  th.test("media-edit: extend emits a PNG with an -extended suffix and an outpaint-factor argv", () => {
+    expect(editOutputName("/w/scene.jpg", "extend")).toBe("scene-extended.png");
+    expect(buildEditArgs("extend", "sd-outpaint", "/in.png", "/out.png", { scale: 3 })).toEqual([
+      "/in.png", "-o", "/out.png", "-f", "3",
+    ]);
+    // Default factor is 2 when none is given.
+    expect(buildEditArgs("extend", "sd-outpaint", "/in.png", "/out.png")).toEqual([
+      "/in.png", "-o", "/out.png", "-f", "2",
+    ]);
+  });
+
   th.test("media-edit: invalid enhance scale falls back to 4x", () => {
     const args = buildEditArgs("enhance", "realesrgan-ncnn-vulkan", "/in.png", "/out.png", { scale: 7 });
     expect(args[args.length - 1]).toBe("4");

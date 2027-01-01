@@ -39,6 +39,7 @@ import { register as registerPersonas } from "./personas.ts";
 import { register as registerMediaEdit } from "./media-edit.ts";
 import { register as registerCharacters } from "./characters.ts";
 import { register as registerPromptPack } from "./prompt-pack.ts";
+import { register as registerMediaLanes } from "./media-lanes.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -91,4 +92,5 @@ export function registerUnitSuites(th: TestHarness): void {
   registerMediaEdit(th);
   registerCharacters(th);
   registerPromptPack(th);
+  registerMediaLanes(th);
 }

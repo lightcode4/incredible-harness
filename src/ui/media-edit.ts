@@ -15,16 +15,27 @@ import { promisify } from "node:util";
 
 const execFileP = promisify(execFile);
 
-export type EditKind = "cutout" | "enhance";
+export type EditKind = "cutout" | "enhance" | "extend";
 
 /** Candidate CLI binaries for each lane, in preference order. */
 const ENGINE_BINS: Record<EditKind, string[]> = {
   cutout: ["rembg"],
   enhance: ["realesrgan-ncnn-vulkan", "realesrgan"],
+  // Generative outpaint needs a diffusion backend; there is no single standard
+  // binary, so an operator points at their own CLI via HARNESS_OUTPAINT_CLI.
+  extend: ["sd-outpaint", "outpaint"],
+};
+
+/** Optional env var holding an absolute path to a user-supplied CLI for a lane. */
+const ENGINE_ENV: Partial<Record<EditKind, string>> = {
+  extend: "HARNESS_OUTPAINT_CLI",
 };
 
 /** Locate a lane's engine binary on PATH, or null if none is installed. */
 export async function findEditEngine(kind: EditKind): Promise<string | null> {
+  const envVar = ENGINE_ENV[kind];
+  const override = envVar ? (process.env[envVar] || "").trim() : "";
+  if (override) return override;
   const probe = process.platform === "win32" ? "where" : "which";
   for (const bin of ENGINE_BINS[kind]) {
     try {
@@ -42,9 +53,9 @@ export async function findEditEngine(kind: EditKind): Promise<string | null> {
 export function editOutputName(inputPath: string, kind: EditKind, scale = 4): string {
   const ext = path.extname(inputPath);
   const base = path.basename(inputPath, ext);
-  const suffix = kind === "cutout" ? "-cutout" : `-x${scale}`;
-  // Cutout always emits PNG (needs alpha); enhance keeps the source extension.
-  const outExt = kind === "cutout" ? ".png" : ext || ".png";
+  const suffix = kind === "cutout" ? "-cutout" : kind === "extend" ? "-extended" : `-x${scale}`;
+  // Cutout and extend emit PNG (alpha / fresh canvas); enhance keeps the source extension.
+  const outExt = kind === "enhance" ? ext || ".png" : ".png";
   return `${base}${suffix}${outExt}`;
 }
 
@@ -62,6 +73,11 @@ export function buildEditArgs(
   if (kind === "cutout") {
     // rembg i <input> <output>
     return ["i", inputAbs, outputAbs];
+  }
+  if (kind === "extend") {
+    // Generative outpaint CLI contract: <input> -o <output> [-f <factor>]
+    const factor = opts.scale && opts.scale > 1 ? opts.scale : 2;
+    return [inputAbs, "-o", outputAbs, "-f", String(factor)];
   }
   // Real-ESRGAN (ncnn): -i in -o out -s <scale>
   const scale = opts.scale === 2 ? 2 : 4;
@@ -95,7 +111,9 @@ export async function runEdit(
     const how =
       kind === "cutout"
         ? "install `rembg` (pip install rembg) or get a Cutout model in Models"
-        : "install Real-ESRGAN or get an Enhance model in Models";
+        : kind === "extend"
+          ? "set HARNESS_OUTPAINT_CLI to a diffusion outpaint CLI, or get an Extend model in Models"
+          : "install Real-ESRGAN or get an Enhance model in Models";
     return { ok: false, status: 503, error: `No local ${kind} engine found — ${how}.` };
   }
   try {

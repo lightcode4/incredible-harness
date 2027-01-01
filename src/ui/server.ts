@@ -602,6 +602,7 @@ import { runCyberLab, parseTarget, getWifiTools, getJailbreakPrompts, getSpamSim
 import { detectGpu } from "../agent/providers/gpu-detect.ts";
 import { recommendModels } from "../agent/model-recommend.ts";
 import { runEdit, editOutputName, type EditKind } from "./media-edit.ts";
+import { runLane, laneOutputName } from "./media-lanes.ts";
 import {
   buildCharacterRecord,
   canTrain,
@@ -14037,13 +14038,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      // Create Studio image-editing lanes: Cutout (background removal) and
-      // Enhance (upscale). Both take a workspace image and write a new one.
+      // Create Studio image-editing lanes: Cutout (background removal),
+      // Enhance (upscale) and Extend (generative outpaint). Each takes a
+      // workspace image and writes a new one.
       if (
         req.method === "POST" &&
-        (url.pathname === "/api/media/cutout" || url.pathname === "/api/media/enhance")
+        (url.pathname === "/api/media/cutout" || url.pathname === "/api/media/enhance" || url.pathname === "/api/media/extend")
       ) {
-        const kind: EditKind = url.pathname.endsWith("cutout") ? "cutout" : "enhance";
+        const kind: EditKind = url.pathname.endsWith("cutout")
+          ? "cutout"
+          : url.pathname.endsWith("extend")
+            ? "extend"
+            : "enhance";
         const body = await readJsonBody<{ imagePath?: string; scale?: number }>(req);
         const rawPath = String(body.imagePath ?? "").trim();
         if (!rawPath) {
@@ -14079,6 +14085,63 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           ...(result.ok
             ? { outputPath: path.relative(workspaceDir, result.outputPath!) }
             : { error: result.error }),
+        });
+        return;
+      }
+
+      // Create Studio — Sound lane: text prompt → audio clip on this machine.
+      if (req.method === "POST" && url.pathname === "/api/media/sound") {
+        const body = await readJsonBody<{ prompt?: string; seconds?: number }>(req);
+        const prompt = String(body.prompt ?? "").trim();
+        if (!prompt) {
+          sendJson(res, 400, { ok: false, error: "prompt is required" });
+          return;
+        }
+        const soundDir = path.join(workspaceDir, ".harness", "media");
+        await mkdir(soundDir, { recursive: true });
+        const outputAbs = path.join(soundDir, laneOutputName(prompt, "sound"));
+        const result = await runLane("sound", prompt, outputAbs, { seconds: body.seconds });
+        sendJson(res, result.status, {
+          ok: result.ok,
+          ...(result.ok ? { outputPath: path.relative(workspaceDir, result.outputPath!) } : { error: result.error }),
+        });
+        return;
+      }
+
+      // Create Studio — 3D lane: reference image → mesh (.glb) on this machine.
+      if (req.method === "POST" && url.pathname === "/api/media/3d") {
+        const body = await readJsonBody<{ imagePath?: string }>(req);
+        const rawPath = String(body.imagePath ?? "").trim();
+        if (!rawPath) {
+          sendJson(res, 400, { ok: false, error: "imagePath is required" });
+          return;
+        }
+        const { config: tdCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({
+          config: { connectedFolders: [] as string[] },
+        }));
+        let inputAbs: string;
+        try {
+          inputAbs = resolveSafePath(workspaceDir, rawPath, tdCfg.connectedFolders);
+        } catch (err) {
+          sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : "Access denied" });
+          return;
+        }
+        if (!classifyMediaFile(inputAbs, true)) {
+          sendJson(res, 415, { ok: false, error: "Unsupported image type" });
+          return;
+        }
+        const tdStat = await stat(inputAbs).catch(() => null);
+        if (!tdStat || !tdStat.isFile()) {
+          sendJson(res, 404, { ok: false, error: "image not found" });
+          return;
+        }
+        const tdDir = path.join(workspaceDir, ".harness", "media");
+        await mkdir(tdDir, { recursive: true });
+        const outputAbs = path.join(tdDir, laneOutputName(path.basename(inputAbs), "model3d"));
+        const result = await runLane("model3d", inputAbs, outputAbs);
+        sendJson(res, result.status, {
+          ok: result.ok,
+          ...(result.ok ? { outputPath: path.relative(workspaceDir, result.outputPath!) } : { error: result.error }),
         });
         return;
       }

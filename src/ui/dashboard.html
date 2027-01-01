@@ -42820,9 +42820,12 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
             <strong style="font-size:14.5px">Create Studio</strong>
             <button type="button" class="btn" id="csCloseBtn">Close</button>
           </div>
-          <div class="seg" id="csTabs" style="display:flex;gap:4px">
+          <div class="seg" id="csTabs" style="display:flex;gap:4px;flex-wrap:wrap">
             <button type="button" class="active" data-cs-tab="cutout">Cutout</button>
             <button type="button" data-cs-tab="enhance">Enhance</button>
+            <button type="button" data-cs-tab="extend">Extend</button>
+            <button type="button" data-cs-tab="sound">Sound</button>
+            <button type="button" data-cs-tab="threeD">3D</button>
             <button type="button" data-cs-tab="character">Character</button>
           </div>
           <div id="csPane" style="min-height:260px"></div>
@@ -42883,11 +42886,12 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       setStatus("");
       if (!pane) return;
 
-      if (tab === "cutout" || tab === "enhance") {
-        const isCut = tab === "cutout";
+      if (tab === "cutout" || tab === "enhance" || tab === "extend") {
+        const label = tab === "cutout" ? "Remove the background" : tab === "extend" ? "Extend the canvas (outpaint)" : "Upscale an image";
+        const working = tab === "cutout" ? "Removing background on your machine…" : tab === "extend" ? "Outpainting on your machine…" : "Upscaling on your machine…";
         pane.innerHTML = `
-          ${dropZone("csEditInput", isCut ? "Remove the background" : "Upscale an image", false)}
-          ${isCut ? "" : `<div style="display:flex;align-items:center;gap:8px;margin-top:10px"><span style="font-size:12px;color:var(--text-2)">Scale</span><select id="csScale" class="inp" style="width:auto"><option value="4">4×</option><option value="2">2×</option></select></div>`}
+          ${dropZone("csEditInput", label, false)}
+          ${tab === "enhance" ? `<div style="display:flex;align-items:center;gap:8px;margin-top:10px"><span style="font-size:12px;color:var(--text-2)">Scale</span><select id="csScale" class="inp" style="width:auto"><option value="4">4×</option><option value="2">2×</option></select></div>` : ""}
           <div id="csEditOut"></div>`;
         wireDrop("csEditInput", async (files) => {
           const out = bg.querySelector("#csEditOut");
@@ -42895,14 +42899,63 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
           try {
             setStatus("Uploading…");
             const imagePath = await uploadFile(files[0]);
-            setStatus(isCut ? "Removing background on your machine…" : "Upscaling on your machine…");
-            const scale = Number(bg.querySelector("#csScale")?.value || 4);
+            setStatus(working);
+            // Enhance reads a 2/4 scale; extend uses a gentle 2× outpaint; cutout ignores it.
+            const scale = tab === "enhance" ? Number(bg.querySelector("#csScale")?.value || 4) : 2;
             const r = await fetch("/api/media/" + tab, {
               method: "POST", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ imagePath, scale }),
             });
             const d = await r.json().catch(() => ({ ok: false, error: "request failed" }));
             if (d.ok) { setStatus("Done · saved to " + d.outputPath); if (out) out.innerHTML = resultImg(d.outputPath); }
+            else setStatus((r.status === 503 ? "Engine not set up: " : "Error: ") + (d.error || "failed"));
+          } catch (e) { setStatus("Error: " + (e?.message || e)); }
+        });
+        return;
+      }
+
+      if (tab === "sound") {
+        pane.innerHTML = `
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <textarea id="csSoundPrompt" placeholder="Describe a sound — e.g. 'rain on a tin roof, distant thunder'" style="width:100%;box-sizing:border-box;min-height:70px;font-size:12.5px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);resize:vertical"></textarea>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span style="font-size:12px;color:var(--text-2)">Length</span>
+              <select id="csSoundSecs" class="inp" style="width:auto"><option value="5">5s</option><option value="10" selected>10s</option><option value="20">20s</option></select>
+              <button type="button" class="btn primary" id="csSoundGen">Generate sound</button>
+            </div>
+            <div id="csSoundOut"></div>
+          </div>`;
+        bg.querySelector("#csSoundGen")?.addEventListener("click", async () => {
+          const prompt = (bg.querySelector("#csSoundPrompt")?.value || "").trim();
+          const out = bg.querySelector("#csSoundOut");
+          if (out) out.innerHTML = "";
+          if (!prompt) { setStatus("Enter a sound prompt first."); return; }
+          try {
+            setStatus("Generating sound on your machine…");
+            const r = await fetch("/api/media/sound", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt, seconds: Number(bg.querySelector("#csSoundSecs")?.value || 10) }) });
+            const d = await r.json().catch(() => ({ ok: false, error: "request failed" }));
+            if (d.ok) { setStatus("Done · saved to " + d.outputPath); if (out) out.innerHTML = `<audio controls src="${mediaUrl(d.outputPath)}" style="width:100%;margin-top:10px"></audio><div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:4px">${esc(d.outputPath)}</div>`; }
+            else setStatus((r.status === 503 ? "Engine not set up: " : "Error: ") + (d.error || "failed"));
+          } catch (e) { setStatus("Error: " + (e?.message || e)); }
+        });
+        return;
+      }
+
+      if (tab === "threeD") {
+        pane.innerHTML = `
+          ${dropZone("csTdInput", "Turn a photo into a 3D mesh", false)}
+          <div style="font-size:11px;color:var(--text-3);margin-top:6px">A single front-facing object works best. Output is a .glb mesh.</div>
+          <div id="csTdOut"></div>`;
+        wireDrop("csTdInput", async (files) => {
+          const out = bg.querySelector("#csTdOut");
+          if (out) out.innerHTML = "";
+          try {
+            setStatus("Uploading…");
+            const imagePath = await uploadFile(files[0]);
+            setStatus("Reconstructing a 3D mesh on your machine…");
+            const r = await fetch("/api/media/3d", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ imagePath }) });
+            const d = await r.json().catch(() => ({ ok: false, error: "request failed" }));
+            if (d.ok) { setStatus("Done · saved to " + d.outputPath); if (out) out.innerHTML = `<div style="margin-top:10px"><a class="btn primary" href="${mediaUrl(d.outputPath)}" download>Download mesh (.glb)</a><div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:4px">${esc(d.outputPath)}</div></div>`; }
             else setStatus((r.status === 503 ? "Engine not set up: " : "Error: ") + (d.error || "failed"));
           } catch (e) { setStatus("Error: " + (e?.message || e)); }
         });
@@ -42985,6 +43038,9 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
         { l: "Open Create Studio Gallery", k: "MEDIA", run: () => window.openCreateGalleryModal() },
         { l: "Create Studio: Cutout (remove background)", k: "MEDIA", run: () => window.openCreateStudioModal("cutout") },
         { l: "Create Studio: Enhance (upscale)", k: "MEDIA", run: () => window.openCreateStudioModal("enhance") },
+        { l: "Create Studio: Extend (outpaint)", k: "MEDIA", run: () => window.openCreateStudioModal("extend") },
+        { l: "Create Studio: Sound (text → audio)", k: "MEDIA", run: () => window.openCreateStudioModal("sound") },
+        { l: "Create Studio: 3D (image → mesh)", k: "MEDIA", run: () => window.openCreateStudioModal("threeD") },
         { l: "Create Studio: Character (face → LoRA)", k: "MEDIA", run: () => window.openCreateStudioModal("character") },
       );
     }
