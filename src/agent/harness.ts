@@ -48,6 +48,7 @@ import { createBuiltinTools } from "./tools/builtins.ts";
 import { ToolRegistry } from "./tools/registry.ts";
 import { installToolSearch } from "./tools/tool-search.ts";
 import { createAgentControlTool } from "./tools/agent-control.ts";
+import { createTaskTool, TaskTracker } from "./tasks.ts";
 import {
   bridgeImageAttachments,
   isImageAttachment,
@@ -378,6 +379,9 @@ export class AgentHarness {
   readonly permissions: PermissionEngine;
   /** Shared approval store, so a token issued elsewhere can be consumed here. */
   readonly approvalStore: CommandApprovalStore;
+  /** The session task list behind `task_write`, created lazily on first use. */
+  private taskTracker?: TaskTracker;
+  private taskTrackerHydrated = false;
   readonly context: ContextManager;
   readonly sessionStore?: SessionStore;
   readonly checkpoints?: CheckpointManager;
@@ -510,6 +514,19 @@ export class AgentHarness {
     if (!this.tools.get("agent_control")) {
       this.tools.register(createAgentControlTool());
     }
+    // `task_write` used to exist only where the dashboard composed its own
+    // registry, so a plain `harness run` / TUI session had no todo list at all.
+    // Registering it here puts it on every entry point that builds a harness
+    // (CLI, TUI, gateway, subagent, mission control) — one place, all of them.
+    if (!this.tools.get("task_write")) {
+      this.tools.register(createTaskTool(this.getTaskTracker()));
+    }
+  }
+
+  /** The live session task list (shared by every harness turn in this session). */
+  getTaskTracker(): TaskTracker {
+    this.taskTracker ??= new TaskTracker();
+    return this.taskTracker;
   }
 
   /** Get or switch the active model ID (useful for hot-swapping models mid-session). */
@@ -624,6 +641,18 @@ export class AgentHarness {
     options?: { signal?: AbortSignal; attachments?: ImageAttachment[] },
   ): AsyncGenerator<AgentEvent, AgentRunResult, void> {
     const startedAt = Date.now();
+    if (!this.taskTrackerHydrated) {
+      // A resumed session should not look like a blank checklist: the plan a
+      // previous turn wrote is on disk, and `task_write` overwrites the whole
+      // list, so it has to start from what is stored.
+      this.taskTrackerHydrated = true;
+      try {
+        const stored = await loadSessionTasks(this.workspaceDir, this.sessionId);
+        if (stored.length > 0) this.getTaskTracker().set(stored);
+      } catch {
+        // No prior plan (or an unreadable one) is not a run-stopping error.
+      }
+    }
     if (!this.calibrationLoaded) {
       // Load the persisted correction before any budget decision is made.
       await this.tokenCalibration.load().catch(() => undefined);

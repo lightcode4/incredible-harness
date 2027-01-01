@@ -92,12 +92,12 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 19 implemented, 58 partial, 35 missing,
-9 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
+Current baseline (2027-01-01): 21 implemented, 59 partial, 30 missing,
+11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
 |---|---|---|---|---|
-| C agent/safety (27) | 11 | 10 | 6 | 0 |
+| C agent/safety (27) | 13 | 11 | 1 | 2 |
 | B chat (18) | 4 | 11 | 3 | 0 |
 | D models (18) | 2 | 10 | 6 | 0 |
 | E voice (12) | 1 | 5 | 5 | 1 |
@@ -105,6 +105,15 @@ Current baseline (2027-01-01): 19 implemented, 58 partial, 35 missing,
 | G remote/cloud (9) | 0 | 3 | 4 | 2 |
 | A desktop shell (10) | 0 | 4 | 2 | 4 |
 | H operations (10) | 0 | 7 | 2 | 1 |
+
+Two of those are recent, and both closed an *entry-point* gap rather than a
+product gap: `task_write` (the LU todo list) existed but was registered only by
+the dashboard's own registry, so `harness run` and the TUI had no todo list at
+all, and `run_tests` did not exist — the agent ran `shell` and re-read the log to
+find the exit code. Both now hang off `AgentHarness` / `createBuiltinTools`, so
+one registration reaches the CLI, TUI, gateway, dashboard and subagents.
+`tests/unit/entry-parity.ts` asserts that, and asserts the test tool's verdict
+against a real child process's true exit status.
 
 The harness's real strength is the security spine (C) — approval, sandboxing,
 egress, audit, scope — which is why it is the only group with double-digit

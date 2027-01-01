@@ -31,6 +31,7 @@ import { register as registerEgressPolicy } from "./egress-policy.ts";
 import { register as registerPythonAgentAudit } from "./python-agent-audit.ts";
 import { register as registerModules } from "./modules.ts";
 import { register as registerLuParity } from "./lu-parity.ts";
+import { register as registerEntryParity } from "./entry-parity.ts";
 import { register as registerSubagentPermissions } from "./subagent-permissions.ts";
 import { register as registerApprovalConsumption } from "./approval-consumption.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
@@ -90,6 +91,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerFilesystemPolicy(th);
   registerEgressPolicy(th);
   registerLuParity(th);
+  registerEntryParity(th);
   registerSubagentPermissions(th);
   registerApprovalConsumption(th);
   registerProcessEgress(th);

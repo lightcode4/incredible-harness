@@ -27,6 +27,7 @@ import {
 import { extractPdfPages } from "./pdf.ts";
 import { createComputerControlTool, createComputerScreenshotTool } from "./computer-use.ts";
 import { codeInterpreterTool } from "./code-interpreter.ts";
+import { runTestsTool } from "./tests.ts";
 import { createSecurityTools } from "./security.ts";
 import type { ImageAttachment, ToolDefinition } from "../types.ts";
 
@@ -686,6 +687,10 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
                 isError: true,
                 metadata: {
                   processEgress: egressPlan.mode,
+                  // Structured exit status: a caller that needs the code should
+                  // not have to parse it back out of "Exit code 1\n..." text.
+                  exitCode: typeof error.code === "number" ? error.code : 1,
+                  timedOut: error.killed === true,
                   ...(egressPlan.warning ? { egressWarning: egressPlan.warning } : {}),
                 },
               });
@@ -695,6 +700,8 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
                 isError: false,
                 metadata: {
                   processEgress: egressPlan.mode,
+                  exitCode: 0,
+                  timedOut: false,
                   ...(egressPlan.warning ? { egressWarning: egressPlan.warning } : {}),
                 },
               });
@@ -1001,5 +1008,10 @@ export function createBuiltinTools(): ToolDefinition[] {
     // is never blocked by the same policy as a click.
     createComputerScreenshotTool() as ToolDefinition,
     createComputerControlTool() as unknown as ToolDefinition,
+    // Structured test verdicts. The shell tool could always run a test suite;
+    // this one also knows which command the project declares and what the
+    // output means, so failures come back as counts and failing lines instead
+    // of a 3000-line log the model has to re-read.
+    runTestsTool as ToolDefinition,
   ];
 }

@@ -245,8 +245,12 @@
       ]
     },
     "FR-C10": {
-      "status": "missing",
-      "note": "No run_tests tool; shell/exec tools return raw output, not a structured pass/fail receipt."
+      "status": "implemented",
+      "evidence": [
+        "test:run_tests: a failing suite comes back as counts and failing lines, matching the real exit code",
+        "path:src/agent/tools/tests.ts"
+      ],
+      "note": "Detected or explicit command, structured exit code and counts, failing lines fed back as the tool result. Registered in the shared builtin set, so every entry point gets it."
     },
     "FR-C11": {
       "status": "partial",
@@ -273,8 +277,13 @@
       "note": "planMode blocks every mutation until approval, and a plan canvas exists; the approve-and-run flow has no behavioural test."
     },
     "FR-C14": {
-      "status": "missing",
-      "note": "No todo_write tool or task list surfaced in the run."
+      "status": "implemented",
+      "evidence": [
+        "test:task_write: the checklist persists per session and blocks dependents",
+        "test:task_write: a resumed session starts from the plan already on disk",
+        "path:src/agent/tasks.ts"
+      ],
+      "note": "Named task_write rather than todo_write; a dependency-aware list persisted per session and reloaded on resume, registered by the harness itself instead of one entry point."
     },
     "FR-C15": {
       "status": "implemented",
@@ -299,8 +308,12 @@
       ]
     },
     "FR-C18": {
-      "status": "missing",
-      "note": "No repo-map builder under a size limit, and no separate architect model routing."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/rag.ts",
+        "path:src/agent/swarm.ts"
+      ],
+      "note": "A BM25 plus symbol code index and an Architect role in the swarm exist; there is no size-limited repo map injected into Code mode and no separate architect model route."
     },
     "FR-C19": {
       "status": "partial",
@@ -319,7 +332,7 @@
     },
     "FR-C21": {
       "status": "missing",
-      "note": "No @-mention file resolver."
+      "note": "No @-mention resolution in a composer: the agent reaches files through read_file/grep instead, and there is no path picker or mention UI."
     },
     "FR-C22": {
       "status": "partial",
@@ -353,12 +366,12 @@
       "note": "Scheduled jobs exist and inherit the window; a watcher that cannot change settings is not asserted."
     },
     "FR-C26": {
-      "status": "missing",
-      "note": "No REA plugin packaging."
+      "status": "out-of-scope",
+      "note": "No plugin marketplace. REA's delivery model (pinned dependency install from inside the app) is replaced here by skills and MCP servers, which the harness does support."
     },
     "FR-C27": {
-      "status": "missing",
-      "note": "No Neurons/slider plugin."
+      "status": "out-of-scope",
+      "note": "Neuron/steering-vector sliders are a local-weights tuning UI; this harness drives models through their own API and has no weights to tweak."
     },
     "FR-D01": {
       "status": "partial",
