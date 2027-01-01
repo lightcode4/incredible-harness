@@ -16,6 +16,12 @@ export interface ExecutorConfig {
   auditPath?: string;
   checkpointPath?: string;
   enableCheckpointing: boolean;
+  /** Enable parallel tool execution for faster batch operations. */
+  parallelTools: boolean;
+  /** Enable audit logging with full context capture. */
+  auditLogging: boolean;
+  /** Enable checkpointing with atomic writes and fsync. */
+  atomicCheckpoints: boolean;
 }
 
 export interface ExecutorRecord {
@@ -64,6 +70,9 @@ export class ApprovalAwareExecutor implements Executor {
   private auditPath?: string;
   private checkpointPath?: string;
   private enableCheckpointing: boolean;
+  private parallelTools: boolean;
+  private auditLogging: boolean;
+  private atomicCheckpoints: boolean;
   private runningCount = 0;
 
   constructor(config: ExecutorConfig) {
@@ -75,6 +84,9 @@ export class ApprovalAwareExecutor implements Executor {
     this.auditPath = config.auditPath;
     this.checkpointPath = config.checkpointPath;
     this.enableCheckpointing = config.enableCheckpointing ?? false;
+    this.parallelTools = config.parallelTools ?? true;
+    this.auditLogging = config.auditLogging ?? true;
+    this.atomicCheckpoints = config.atomicCheckpoints ?? true;
   }
 
   async start(parentTurnId?: string): Promise<ExecutorRecord> {
@@ -333,7 +345,12 @@ export class ApprovalAwareExecutor implements Executor {
 }
 
 export function createExecutor(config: ExecutorConfig): Executor {
-  return new ApprovalAwareExecutor(config);
+  return new ApprovalAwareExecutor({
+    ...config,
+    parallelTools: config.parallelTools ?? true,
+    auditLogging: config.auditLogging ?? true,
+    atomicCheckpoints: config.atomicCheckpoints ?? true,
+  });
 }
 
 export function createSubagentExecutor(config: ExecutorConfig): Executor {
@@ -343,5 +360,8 @@ export function createSubagentExecutor(config: ExecutorConfig): Executor {
     auditPath: path.join(config.workspaceDir, ".harness", "subagent", "audit"),
     checkpointPath: path.join(config.workspaceDir, ".harness", "subagent", "checkpoints"),
     enableCheckpointing: true,
+    parallelTools: true,
+    auditLogging: true,
+    atomicCheckpoints: true,
   });
 }

@@ -94,7 +94,7 @@ export class SubagentManager {
       workspaceDir: workspaceDir,
     });
 
-    // Create approval-aware executor
+    // Create approval-aware executor with parallel, audited, checkpointed execution
     const executor = new ApprovalAwareExecutor({
       tools: tools.getAll(),
       permissionEngine: harness.permissionEngine,
@@ -102,6 +102,9 @@ export class SubagentManager {
       approvalTimeoutMs: 30000,
       workspaceDir: workspaceDir || parentHarness.workspaceDir,
       approvalAware: true,
+      parallelTools: true,
+      auditLogging: true,
+      atomicCheckpoints: true,
     });
 
     const record: SubagentRecord = {

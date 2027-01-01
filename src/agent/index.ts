@@ -8,6 +8,34 @@ export {
   formatHostOs,
   type AgentHarnessOptions,
 } from "./harness.ts";
+export {
+  CloudInference,
+  createCloudInference,
+} from "./cloud-inference.ts";
+export {
+  BillingManager,
+  createBillingManager,
+} from "./billing.ts";
+export {
+  SyncManager,
+  createSyncManager,
+} from "./sync.ts";
+export {
+  OpenAIApi,
+  createOpenAIApi,
+} from "./openai-api.ts";
+export {
+  FileJail,
+  createFileJail,
+} from "./file-jail.ts";
+export {
+  NativeSandbox,
+  createNativeSandbox,
+} from "./native-sandbox.ts";
+export {
+  WholeComputer,
+  createWholeComputer,
+} from "./whole-computer.ts";
 export { ContextManager, estimateTokens, type ContextManagerOptions } from "./context.ts";
 export {
   AutonomyPolicyError,
@@ -520,10 +548,10 @@ export {
   type SshExecResult,
 } from "./ssh-session.ts";
 export {
-  RemoteControlManager,
-  discoverReachableHosts,
-  renderRemoteControlHtml,
-  type RemoteControlStatus,
+  RemoteAgent,
+  RemoteControlAgent,
+  createRemoteAgent,
+  type RemoteConfig,
 } from "./remote-control.ts";
 export {
   SwarmBoardStore,
@@ -1024,6 +1052,19 @@ export {
   type ModelRelayStatus,
   type ModelRelayOptions,
 } from "./model-relay.ts";
+export {
+  ModelEngine,
+  createModelEngine,
+  type ModelEngineConfig,
+  type ModelConfig,
+  type GPUInfo,
+  type VRAMPlan,
+} from "./model-engine.ts";
+export {
+  WholeComputerAgent,
+  createWholeComputerAgent,
+  type WholeComputerConfig,
+} from "./whole-computer.ts";
 export {
   CURATED_GGUF_MODELS,
   resolveCuratedOrUrl,

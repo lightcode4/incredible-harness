@@ -223,16 +223,14 @@ function parseGitDiff(output: string): GitDiff {
         diff.content[currentFile] = fileContent.join("\n");
       }
       // Extract file path
-      const match = line.match(/diff --git a\/(.+) b\/(.+)/);
+      const match = line.match(/diff --git a\/([^ ]+) b\/([^ ]+)/);
       if (match) {
-        currentFile = match[1].replace("a/", "");
+        currentFile = match[1].replace(/^a\//, "");
         fileContent = [];
       }
     } else if (line.startsWith("+++ b/")) {
-      const match = line.match(/+++ b\/(.+)/);
-      if (match) {
-        currentFile = match[1].replace("b/", "");
-      }
+      const parts = line.split(" ");
+      currentFile = parts[2];
     } else if (line.startsWith("index")) {
       // New file
       if (!currentFile) {

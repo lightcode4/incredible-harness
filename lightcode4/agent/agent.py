@@ -547,11 +547,12 @@ class Agent:
         # Run modules
         for module in modules:
             try:
-                result = await module.run(target)
-                results.append(result)
+                result = await module(ctx=target)
+                if result is not None:
+                    results.append(result)
             except Exception as e:
                 results.append({
-                    "module": module.name,
+                    "module": module.__name__,
                     "error": str(e),
                 })
         

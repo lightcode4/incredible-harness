@@ -1,15 +1,16 @@
 import argparse
+import asyncio
 import sys
 import os
 from typing import List, Optional
 
-from .config import Config, load_config
-from .engine import ScanEngine, EngineConfig, DEFAULT_ENGINE
+from .config import Config, DEFAULT_CONFIG
+from .engine import ScanEngine
 from .models import Target, Severity, FindingType
 from .scope import ScopeManager
 from .ratelimit import RateLimiter, RateLimitConfig
 from .reporting import get_reporter
-from .registry import DEFAULT_REGISTRY
+
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -66,6 +67,20 @@ Examples:
     # Config command
     config_parser = subparsers.add_parser("config", help="Show configuration")
     config_parser.add_argument("--show", action="store_true", help="Show current config")
+
+    # Unrestricted mode command
+    unrestricted_parser = subparsers.add_parser("unrestricted", help="Enable unrestricted mode")
+    unrestricted_parser.add_argument("--enable", action="store_true", help="Enable unrestricted mode")
+    unrestricted_parser.add_argument("--disable", action="store_true", help="Disable unrestricted mode")
+    unrestricted_parser.add_argument("--approval-required", action="store_true", help="Require approval for actions")
+    unrestricted_parser.add_argument("--approval-timeout", type=float, help="Approval timeout in seconds")
+    unrestricted_parser.add_argument("--scope-bypass", action="store_true", help="Bypass scope checks")
+    unrestricted_parser.add_argument("--auth-bypass", action="store_true", help="Bypass authorization checks")
+    unrestricted_parser.add_argument("--auto-download", action="store_true", help="Auto-download exploit tooling")
+    unrestricted_parser.add_argument("--arbitrary-code", action="store_true", help="Allow arbitrary code execution")
+    unrestricted_parser.add_argument("--targets", nargs="*", help="Targets to attack")
+    unrestricted_parser.add_argument("--file", help="File containing targets")
+    unrestricted_parser.add_argument("--mode", choices=["approval", "no-approval"], default="no-approval", help="Approval mode: approval or no-approval")
 
     return parser
 
@@ -188,6 +203,109 @@ def run_config(args) -> int:
     print(f"Logging: {config.enable_logging} ({config.log_level})")
     return 0
 
+
+def run_unrestricted(args) -> int:
+    """Handle unrestricted mode CLI command."""
+    from .config import Config, DEFAULT_CONFIG
+    from .engine import ScanEngine
+    from .agent import Agent
+    from .agent.authorization import AuthorizationManager
+    from .agent.executor import CodeExecutor
+    from .exploit_tooling import ExploitToolingManager
+    from .models import Target
+    from .reporting import get_reporter
+    
+    cfg = DEFAULT_CONFIG
+    
+    # Parse unrestricted flags
+    cfg.unrestricted_enabled = args.enable
+    cfg.unrestricted_approval_required = args.approval_required
+    cfg.unrestricted_approval_timeout = args.approval_timeout if args.approval_timeout else cfg.unrestricted_approval_timeout
+    cfg.unrestricted_bypass_scope = args.scope_bypass
+    cfg.unrestricted_bypass_authorization = args.auth_bypass
+    cfg.unrestricted_auto_download_exploits = args.auto_download
+    cfg.unrestricted_allow_arbitrary_code = args.arbitrary_code
+    
+    # Handle --mode flag for approval/no-approval switch
+    if args.mode == "approval":
+        cfg.unrestricted_approval_required = True
+    elif args.mode == "no-approval":
+        cfg.unrestricted_approval_required = False
+    
+    # Parse targets
+    targets = args.targets if args.targets else []
+    if args.file:
+        try:
+            with open(args.file) as f:
+                targets.extend(line.strip() for line in f if line.strip())
+        except Exception as e:
+            print(f"Error reading targets file: {e}", file=sys.stderr)
+    
+    if not targets:
+        print("No targets specified. Use --targets or --file.", file=sys.stderr)
+        return 1
+    
+    # Initialize components
+    engine = ScanEngine(cfg)
+    agent = Agent(cfg)
+    auth_mgr = AuthorizationManager(
+        approval_required=cfg.unrestricted_approval_required,
+        approval_timeout=cfg.unrestricted_approval_timeout,
+        cfg=cfg,
+    )
+    executor = CodeExecutor(cfg)
+    exploit_mgr = ExploitToolingManager(cfg)
+    
+    # Enable unrestricted mode
+    engine.enable_unrestricted_mode(
+        scope_bypass=cfg.unrestricted_bypass_scope,
+        authorization_bypass=cfg.unrestricted_bypass_authorization,
+    )
+    
+    # Set up agent with unrestricted components
+    agent.authorization = auth_mgr
+    agent.executor = executor
+    agent.set_exploit_tools(cfg.unrestricted_exploit_tools)
+    agent.set_exploit_repos(cfg.unrestricted_exploit_repos)
+    
+    # Auto-download exploit tooling
+    if cfg.unrestricted_auto_download_exploits:
+        print("Auto-downloading exploit tooling...")
+        asyncio.run(exploit_mgr.download_all_tools())
+    
+    # Enable unrestricted mode on agent
+    agent.enable_unrestricted()
+    
+    print(f"Unrestricted mode ENABLED")
+    print(f"  Scope bypass: {cfg.unrestricted_bypass_scope}")
+    print(f"  Authorization bypass: {cfg.unrestricted_bypass_authorization}")
+    print(f"  Arbitrary code execution: {cfg.unrestricted_allow_arbitrary_code}")
+    print(f"  Approval required: {cfg.unrestricted_approval_required}")
+    print(f"  Approval timeout: {cfg.unrestricted_approval_timeout}s")
+    print(f"  Targets: {targets}")
+    print(f"  Exploit tools: {cfg.unrestricted_exploit_tools}")
+    print(f"  Exploit repos: {cfg.unrestricted_exploit_repos}")
+    
+    # Run unrestricted scan
+    print("\nStarting unrestricted scan...")
+    try:
+        results = asyncio.run(engine.scan_from_strings(targets))
+        findings = []
+        for target, target_findings in results:
+            findings.extend(target_findings)
+        
+        print(f"\nScan complete. Found {len(findings)} findings.")
+        
+        # Report findings
+        from .reporting import get_reporter
+        reporter = get_reporter(cfg.format)
+        reporter.report(findings)
+        
+        return 0
+    except Exception as e:
+        print(f"Error during unrestricted scan: {e}", file=sys.stderr)
+        return 1
+
 def main() -> int:
     parser = create_parser()
     args = parser.parse_args()
@@ -204,6 +322,8 @@ def main() -> int:
         return run_scope(args)
     elif args.command == "config":
         return run_config(args)
+    elif args.command == "unrestricted":
+        return run_unrestricted(args)
 
     print(f"Unknown command: {args.command}", file=sys.stderr)
     return 1

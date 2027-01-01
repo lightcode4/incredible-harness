@@ -386,3 +386,6 @@ export class MediaGenerator {
 export function createMediaGenerator(config: MediaConfig): MediaGenerator {
   return new MediaGenerator(config);
 }
+
+export { MediaGenerator as MediaAgent };
+export { createMediaGenerator as createMediaAgent };
