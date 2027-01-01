@@ -603,6 +603,7 @@ import { detectGpu } from "../agent/providers/gpu-detect.ts";
 import { recommendModels } from "../agent/model-recommend.ts";
 import { runEdit, editOutputName, type EditKind } from "./media-edit.ts";
 import { runLane, laneOutputName } from "./media-lanes.ts";
+import { runScene, sceneOutputName } from "./media-scene.ts";
 import {
   buildCharacterRecord,
   canTrain,
@@ -14139,6 +14140,56 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         await mkdir(tdDir, { recursive: true });
         const outputAbs = path.join(tdDir, laneOutputName(path.basename(inputAbs), "model3d"));
         const result = await runLane("model3d", inputAbs, outputAbs);
+        sendJson(res, result.status, {
+          ok: result.ok,
+          ...(result.ok ? { outputPath: path.relative(workspaceDir, result.outputPath!) } : { error: result.error }),
+        });
+        return;
+      }
+
+      // Create Studio — Scene lane: composite a foreground onto a background.
+      if (req.method === "POST" && url.pathname === "/api/media/scene") {
+        const body = await readJsonBody<{
+          backgroundPath?: string;
+          foregroundPath?: string;
+          x?: number;
+          y?: number;
+          scalePercent?: number;
+        }>(req);
+        const bgRaw = String(body.backgroundPath ?? "").trim();
+        const fgRaw = String(body.foregroundPath ?? "").trim();
+        if (!bgRaw || !fgRaw) {
+          sendJson(res, 400, { ok: false, error: "backgroundPath and foregroundPath are required" });
+          return;
+        }
+        const { config: scCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({
+          config: { connectedFolders: [] as string[] },
+        }));
+        const resolveImage = async (raw: string): Promise<{ abs: string } | { err: { status: number; msg: string } }> => {
+          let abs: string;
+          try {
+            abs = resolveSafePath(workspaceDir, raw, scCfg.connectedFolders);
+          } catch (err) {
+            return { err: { status: 403, msg: err instanceof Error ? err.message : "Access denied" } };
+          }
+          if (!classifyMediaFile(abs, true)) return { err: { status: 415, msg: "Unsupported image type" } };
+          const st = await stat(abs).catch(() => null);
+          if (!st || !st.isFile()) return { err: { status: 404, msg: "image not found" } };
+          return { abs };
+        };
+        const bg = await resolveImage(bgRaw);
+        if ("err" in bg) { sendJson(res, bg.err.status, { ok: false, error: bg.err.msg }); return; }
+        const fg = await resolveImage(fgRaw);
+        if ("err" in fg) { sendJson(res, fg.err.status, { ok: false, error: fg.err.msg }); return; }
+
+        const sceneDir = path.join(workspaceDir, ".harness", "media");
+        await mkdir(sceneDir, { recursive: true });
+        const outputAbs = path.join(sceneDir, sceneOutputName(bg.abs));
+        const result = await runScene(bg.abs, fg.abs, outputAbs, {
+          x: body.x,
+          y: body.y,
+          scalePercent: body.scalePercent,
+        });
         sendJson(res, result.status, {
           ok: result.ok,
           ...(result.ok ? { outputPath: path.relative(workspaceDir, result.outputPath!) } : { error: result.error }),

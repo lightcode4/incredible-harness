@@ -42824,6 +42824,7 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
             <button type="button" class="active" data-cs-tab="cutout">Cutout</button>
             <button type="button" data-cs-tab="enhance">Enhance</button>
             <button type="button" data-cs-tab="extend">Extend</button>
+            <button type="button" data-cs-tab="scene">Scene</button>
             <button type="button" data-cs-tab="sound">Sound</button>
             <button type="button" data-cs-tab="threeD">3D</button>
             <button type="button" data-cs-tab="character">Character</button>
@@ -42906,6 +42907,49 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
               method: "POST", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ imagePath, scale }),
             });
+            const d = await r.json().catch(() => ({ ok: false, error: "request failed" }));
+            if (d.ok) { setStatus("Done · saved to " + d.outputPath); if (out) out.innerHTML = resultImg(d.outputPath); }
+            else setStatus((r.status === 503 ? "Engine not set up: " : "Error: ") + (d.error || "failed"));
+          } catch (e) { setStatus("Error: " + (e?.message || e)); }
+        });
+        return;
+      }
+
+      if (tab === "scene") {
+        pane.innerHTML = `
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <div>${dropZone("csSceneBg", "Background", false)}<div id="csSceneBgPath" class="mono" style="font-size:9.5px;color:var(--text-3);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div></div>
+            <div>${dropZone("csSceneFg", "Foreground (e.g. a Cutout)", false)}<div id="csSceneFgPath" class="mono" style="font-size:9.5px;color:var(--text-3);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <span style="font-size:12px;color:var(--text-2)">X</span><input id="csSceneX" class="inp" type="number" value="0" style="width:72px" />
+            <span style="font-size:12px;color:var(--text-2)">Y</span><input id="csSceneY" class="inp" type="number" value="0" style="width:72px" />
+            <span style="font-size:12px;color:var(--text-2)">FG scale %</span><input id="csSceneScale" class="inp" type="number" value="100" min="1" max="500" style="width:80px" />
+            <button type="button" class="btn primary" id="csSceneGo" disabled>Compose</button>
+          </div>
+          <div id="csSceneOut"></div>`;
+        let bgPath = null, fgPath = null;
+        const goBtn = bg.querySelector("#csSceneGo");
+        const refreshGo = () => { goBtn.disabled = !(bgPath && fgPath); };
+        wireDrop("csSceneBg", async (files) => {
+          try { setStatus("Uploading background…"); bgPath = await uploadFile(files[0]); bg.querySelector("#csSceneBgPath").textContent = bgPath; setStatus("Background ready."); refreshGo(); }
+          catch (e) { setStatus("Error: " + (e?.message || e)); }
+        });
+        wireDrop("csSceneFg", async (files) => {
+          try { setStatus("Uploading foreground…"); fgPath = await uploadFile(files[0]); bg.querySelector("#csSceneFgPath").textContent = fgPath; setStatus("Foreground ready."); refreshGo(); }
+          catch (e) { setStatus("Error: " + (e?.message || e)); }
+        });
+        goBtn?.addEventListener("click", async () => {
+          const out = bg.querySelector("#csSceneOut");
+          if (out) out.innerHTML = "";
+          try {
+            setStatus("Compositing on your machine…");
+            const r = await fetch("/api/media/scene", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+              backgroundPath: bgPath, foregroundPath: fgPath,
+              x: Number(bg.querySelector("#csSceneX")?.value || 0),
+              y: Number(bg.querySelector("#csSceneY")?.value || 0),
+              scalePercent: Number(bg.querySelector("#csSceneScale")?.value || 100),
+            }) });
             const d = await r.json().catch(() => ({ ok: false, error: "request failed" }));
             if (d.ok) { setStatus("Done · saved to " + d.outputPath); if (out) out.innerHTML = resultImg(d.outputPath); }
             else setStatus((r.status === 503 ? "Engine not set up: " : "Error: ") + (d.error || "failed"));
@@ -43039,6 +43083,7 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
         { l: "Create Studio: Cutout (remove background)", k: "MEDIA", run: () => window.openCreateStudioModal("cutout") },
         { l: "Create Studio: Enhance (upscale)", k: "MEDIA", run: () => window.openCreateStudioModal("enhance") },
         { l: "Create Studio: Extend (outpaint)", k: "MEDIA", run: () => window.openCreateStudioModal("extend") },
+        { l: "Create Studio: Scene (composite)", k: "MEDIA", run: () => window.openCreateStudioModal("scene") },
         { l: "Create Studio: Sound (text → audio)", k: "MEDIA", run: () => window.openCreateStudioModal("sound") },
         { l: "Create Studio: 3D (image → mesh)", k: "MEDIA", run: () => window.openCreateStudioModal("threeD") },
         { l: "Create Studio: Character (face → LoRA)", k: "MEDIA", run: () => window.openCreateStudioModal("character") },

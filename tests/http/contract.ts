@@ -2410,6 +2410,28 @@ else fs.writeFileSync(args[args.indexOf("--output") + 1], "png");
     }
   });
 
+  test("Scene lane validates both images, contains paths, and fails soft", async () => {
+    const srv = await startTestServer({ files: { "bg.png": "x", "fg.png": "x" } });
+    try {
+      // Both paths required.
+      expect((await srv.call("POST", "/api/media/scene", { backgroundPath: "bg.png" })).status).toBe(400);
+      expect((await srv.call("POST", "/api/media/scene", { foregroundPath: "fg.png" })).status).toBe(400);
+      // Either path escaping the workspace is refused.
+      expect((await srv.call("POST", "/api/media/scene", { backgroundPath: "../x", foregroundPath: "fg.png" })).status).toBe(403);
+      expect((await srv.call("POST", "/api/media/scene", { backgroundPath: "bg.png", foregroundPath: "../x" })).status).toBe(403);
+      // A missing file is a 404.
+      expect((await srv.call("POST", "/api/media/scene", { backgroundPath: "bg.png", foregroundPath: "nope.png" })).status).toBe(404);
+      // Valid paths: composes (200), errors on non-image bytes if a compositor is
+      // present (500), or fails soft without ImageMagick (503).
+      const r = await srv.call("POST", "/api/media/scene", { backgroundPath: "bg.png", foregroundPath: "fg.png", x: 10, y: 20, scalePercent: 50 });
+      expect([200, 500, 503]).toContain(r.status);
+      if (r.status === 503) expect(String(r.json?.error ?? "").toLowerCase()).toContain("compositor");
+      else if (r.status === 200) expect(typeof r.json?.outputPath).toBe("string");
+    } finally {
+      await srv.close();
+    }
+  });
+
   test("Jailbreak pack route stays behind the fail-closed offensive gate", async () => {
     const srv = await startTestServer();
     try {
