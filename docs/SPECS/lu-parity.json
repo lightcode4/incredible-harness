@@ -1,0 +1,587 @@
+{
+  "features": {
+    "FR-A01": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-A02": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-A03": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-A04": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-A05": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-A06": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-A07": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-A08": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-A09": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-A10": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B01": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B02": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B03": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B04": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B05": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B06": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B07": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B08": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B09": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B10": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B11": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B12": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B13": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B14": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B15": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B16": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B17": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-B18": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-C01": {
+      "status": "partial",
+      "evidence": [
+        "path:src/ui/server.ts"
+      ],
+      "note": "Agent mode is a per-session tool policy; there is no first-message sandbox/folder prompt."
+    },
+    "FR-C02": {
+      "status": "implemented",
+      "evidence": [
+        "test:guard: budget enforces step and time limits",
+        "path:src/agent/harness.ts"
+      ]
+    },
+    "FR-C03": {
+      "status": "implemented",
+      "evidence": [
+        "test:command approvals consume the exact tool, arguments, workspace and session",
+        "test:security bridge: unrestricted bypasses scope, and does not bypass approval",
+        "path:src/agent/permissions.ts"
+      ]
+    },
+    "FR-C04": {
+      "status": "partial",
+      "evidence": [
+        "path:src/ui/server.ts"
+      ],
+      "note": "The approval_request event carries the command, a diff preview and allow metadata; the one-time/folder/always tiers are not implemented or asserted."
+    },
+    "FR-C05": {
+      "status": "implemented",
+      "evidence": [
+        "test:autonomy enforces explicit tool and URL deny rules",
+        "path:src/agent/permissions.ts"
+      ]
+    },
+    "FR-C06": {
+      "status": "implemented",
+      "evidence": [
+        "test:hard-denied credential and startup paths remain blocked even with grants",
+        "path:src/agent/filesystem-policy.ts"
+      ]
+    },
+    "FR-C07": {
+      "status": "implemented",
+      "evidence": [
+        "path:src/agent/tools/builtins.ts",
+        "path:scripts/linux-sandbox-e2e.sh",
+        "test:macos sandbox: the profile denies network, writes and credentials by default",
+        "test:linux sandbox: the argv confines home, network and process namespace",
+        "test:linux sandbox: a machine with no bwrap refuses instead of running unconfined"
+      ]
+    },
+    "FR-C08": {
+      "status": "implemented",
+      "evidence": [
+        "test:filesystem policy blocks traversal and enforces connected roots",
+        "test:approvals remain bound to active filesystem grants and sensitive capabilities",
+        "path:src/agent/filesystem-policy.ts"
+      ]
+    },
+    "FR-C09": {
+      "status": "implemented",
+      "evidence": [
+        "test:background commands receive proxy environment and close their proxy on exit",
+        "path:src/agent/bg-process.ts"
+      ]
+    },
+    "FR-C10": {
+      "status": "missing",
+      "note": "No run_tests tool; shell/exec tools return raw output, not a structured pass/fail receipt."
+    },
+    "FR-C11": {
+      "status": "partial",
+      "evidence": [
+        "test:auto-checkpoints before edit_file and restores cleanly on undo",
+        "path:src/agent/checkpoint.ts"
+      ],
+      "note": "Checkpointing and diff rendering exist; hunk-level staged apply with review mode does not."
+    },
+    "FR-C12": {
+      "status": "partial",
+      "evidence": [
+        "test:auto-checkpoints before edit_file and restores cleanly on undo",
+        "path:src/agent/checkpoint.ts"
+      ],
+      "note": "File rewind is tested; chat rewind to before a message is not."
+    },
+    "FR-C13": {
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/harness.ts",
+        "path:src/agent/plan-canvas.ts"
+      ],
+      "note": "planMode blocks every mutation until approval, and a plan canvas exists; the approve-and-run flow has no behavioural test."
+    },
+    "FR-C14": {
+      "status": "missing",
+      "note": "No todo_write tool or task list surfaced in the run."
+    },
+    "FR-C15": {
+      "status": "implemented",
+      "evidence": [
+        "test:subagents: a writable child inherits the parent's ask mode and is denied without a prompt",
+        "test:spawn_subagent refuses unbounded fan-out under one parent",
+        "path:src/agent/subagent.ts"
+      ]
+    },
+    "FR-C16": {
+      "status": "implemented",
+      "evidence": [
+        "test:skill-retrieval \u2014 exact canonical name anchors the cited skill first",
+        "path:src/agent/skills-loader.ts"
+      ]
+    },
+    "FR-C17": {
+      "status": "implemented",
+      "evidence": [
+        "test:stdio MCP servers receive an explicit egress proxy environment",
+        "path:src/agent/mcp.ts"
+      ]
+    },
+    "FR-C18": {
+      "status": "missing",
+      "note": "No repo-map builder under a size limit, and no separate architect model routing."
+    },
+    "FR-C19": {
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/loop-guard.ts"
+      ],
+      "note": "A loop guard module exists; nothing asserts that repeated near-identical calls stop the run."
+    },
+    "FR-C20": {
+      "status": "implemented",
+      "evidence": [
+        "test:autonomy budgets stop additional tool calls",
+        "test:guard: budget enforces step and time limits",
+        "path:src/agent/harness.ts"
+      ]
+    },
+    "FR-C21": {
+      "status": "missing",
+      "note": "No @-mention file resolver."
+    },
+    "FR-C22": {
+      "status": "partial",
+      "evidence": [
+        "test:Universal file reader handles images",
+        "path:src/agent/tools/media.ts"
+      ],
+      "note": "Local image reading with a vision attachment is tested; that it never reaches the network is not."
+    },
+    "FR-C23": {
+      "status": "partial",
+      "evidence": [
+        "test:Computer use \u2014 chords parse into flags",
+        "path:src/agent/computer-control-driver.ts"
+      ],
+      "note": "Chord and coordinate handling is tested; per-chat consent, physical-mouse pause and step budgets are not."
+    },
+    "FR-C24": {
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/browser.ts"
+      ],
+      "note": "Browser control exists; the password-field and form-submit approval rules are not asserted."
+    },
+    "FR-C25": {
+      "status": "partial",
+      "evidence": [
+        "test:break-glass: an automation turn is denied the same window at the loop",
+        "path:src/agent/automation.ts"
+      ],
+      "note": "Scheduled jobs exist and inherit the window; a watcher that cannot change settings is not asserted."
+    },
+    "FR-C26": {
+      "status": "missing",
+      "note": "No REA plugin packaging."
+    },
+    "FR-C27": {
+      "status": "missing",
+      "note": "No Neurons/slider plugin."
+    },
+    "FR-D01": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D02": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D03": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D04": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D05": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D06": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D07": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D08": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D09": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D10": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D11": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D12": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D13": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D14": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D15": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D16": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D17": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-D18": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-E01": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-E02": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-E03": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-E04": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-E05": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-E06": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-E07": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-E08": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-E09": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-E10": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-E11": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-E12": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F01": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F02": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F03": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F04": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F05": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F06": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F07": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F08": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F09": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F10": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F11": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F12": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F13": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F14": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F15": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F16": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-F17": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-G01": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-G02": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-G03": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-G04": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-G05": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-G06": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-G07": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-G08": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-G09": {
+      "status": "unassessed",
+      "note": "Not judged yet \u2014 the sweep is incremental."
+    },
+    "FR-H01": {
+      "status": "partial",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ],
+      "note": "The dashboard has a settings panel; LU's seven-section catalog of 79 labelled settings does not exist."
+    },
+    "FR-H02": {
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/platform-wave2.ts",
+        "path:src/agent/session.ts"
+      ],
+      "note": "Portable session bundle export/import exists; automatic backup with a recovery note does not."
+    },
+    "FR-H03": {
+      "status": "missing",
+      "note": "No signed updater; docs/SIGNING.md covers macOS distribution, not update verification."
+    },
+    "FR-H04": {
+      "status": "missing",
+      "note": "No bundled release notes."
+    },
+    "FR-H05": {
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/tracing.ts"
+      ],
+      "note": "Spans and tool exit codes/durations are recorded; the version stamp on every log line is not asserted."
+    },
+    "FR-H06": {
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/creator-plugins.ts"
+      ],
+      "note": "Plugin records exist; per-plugin switches that survive a restart are not asserted."
+    },
+    "FR-H07": {
+      "status": "partial",
+      "evidence": [
+        "test:MCP pool reuses unchanged connections and restarts egress/disable/delete changes",
+        "path:src/agent/mcp.ts"
+      ],
+      "note": "Per-server enable/disable is tested through the pool; a single inventory view is not."
+    },
+    "FR-H08": {
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/gateway.ts"
+      ],
+      "note": "The local gateway exists; per-key UI management and the 'token never in exports' rule are not asserted."
+    },
+    "FR-H09": {
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/gateway.ts"
+      ],
+      "note": "An OpenAI-compatible gateway fronts local engines; on-demand model load and /v1/models completeness are untested."
+    },
+    "FR-H10": {
+      "status": "out-of-scope",
+      "note": "Windows uninstaller and OS data-folder inventory are not part of this harness."
+    }
+  }
+}

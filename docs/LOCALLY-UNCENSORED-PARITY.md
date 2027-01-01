@@ -70,3 +70,24 @@ authorized engagement, or shell-string bypass of fixed-argument validation.
 They may only appear inside an explicitly authorized, audited, scoped runtime
 with one-time approvals, target/argument/engagement binding, egress controls, and
 revocation/expiry.
+
+## Machine-checked coverage
+
+The spec's "one acceptance test per feature" claim is only worth something if a
+stranger can falsify it, so it lives in a map with resolving evidence:
+
+    node --experimental-strip-types scripts/lu-parity.ts          # validate + report
+    node --experimental-strip-types scripts/lu-parity.ts --list   # per-feature status
+    node --experimental-strip-types scripts/lu-parity.ts --freshen  # pick up new spec IDs
+
+`docs/SPECS/lu-parity.json` holds one entry per `FR-x` in
+`docs/SPECS/LU-BEHAVIOURAL-SPEC.md` (121 today). `implemented` and `partial`
+entries must cite evidence that resolves — `test:<substring of a registered test
+title>` or `path:<repo-relative path>` — so renaming a test or deleting a module
+breaks the suite instead of the claim. `unassessed` is an honest "not judged
+yet"; it is not a synonym for `missing`.
+
+Current baseline (2027-01-01): 11 implemented, 17 partial, 8 missing,
+1 out-of-scope, 84 unassessed. The assessed set is the security spine (group C
+agent/safety and group H operations), which is where this harness actually makes
+claims; groups A, B, D, E, F and G are still unjudged rather than assumed absent.
