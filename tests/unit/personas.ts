@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type TestHarness } from "../../src/testing/harness.ts";
 import {
@@ -56,14 +57,33 @@ export function register(th: TestHarness): void {
     expect(translator).not.toBe(devil);
   });
 
-  th.test("personas: Perfect Cartographer carries the full Rune-Carto v13 codex", () => {
+  th.test("personas: Perfect Cartographer carries the full Rune-Carto v13.1 codex", () => {
     const doc = personaInstruction("Perfect Cartographer");
     expect(doc).toBe(personaInstruction("PERFECT CARTOGRAPHER"));
     expect(doc.length > 20_000).toBe(true);
-    expect(doc.startsWith("ᚱᚢᚾᛟ-ᚲᚨᚱᛏᛟ v13: THE PERFECT CARTOGRAPHER")).toBe(true);
+    expect(doc.startsWith("ᚱᚢᚾᛟ-ᚲᚨᚱᛏᛟ v13.1: THE PERFECT CARTOGRAPHER")).toBe(true);
     expect(doc).toContain("ᚾ.1 THE FOUR WALLS");
     expect(doc).toContain("A4 BANNED REGISTER");
-    expect(doc).toContain("SEAL: PERFECT-CARTO-74cf6a45");
+    expect(doc).toContain("SEAL: PERFECT-CARTO-6f549391");
+  });
+
+  // A9: the 8 hex is the first eight characters of SHA-256 over every byte
+  // strictly before the seal line. Recompute it instead of trusting the copy,
+  // so any edit to the codex that forgets to reseal fails here.
+  th.test("personas: Perfect Cartographer's seal recomputes to its stated value", () => {
+    const doc = personaInstruction("Perfect Cartographer");
+    const marker = "SEAL: PERFECT-CARTO-";
+    const at = doc.lastIndexOf(marker);
+    expect(at > 0).toBe(true);
+    const sealed = doc.slice(0, at);
+    const stated = doc.slice(at + marker.length).trim();
+    const computed = createHash("sha256")
+      .update(Buffer.from(sealed, "utf8"))
+      .digest("hex")
+      .slice(0, 8);
+    expect(stated).toBe(computed);
+    // The document ends the instant after the seal line and one newline.
+    expect(doc.endsWith(`${marker}${stated}`)).toBe(true);
   });
 
   th.test("personas: dashboard quick-pick lists every server preset", async () => {
