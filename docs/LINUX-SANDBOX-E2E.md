@@ -117,6 +117,18 @@ bwrap** — which matters, because this leg was written on a host where bwrap co
 not be installed at all. `tests/unit/linux-namespace-egress.ts` has two argv/plan
 assertions that run everywhere and the execution layer that skips elsewhere.
 
+## Recorded runs
+
+| Date | Where | Command | Result |
+|---|---|---|---|
+| 2027-01-01 | Ubuntu 22.04 / kernel 6.6.95, container, **no bwrap** (apt 503, and bwrap's meson hard-depends on libcap headers this image lacks) | `scripts/linux-egress-e2e.sh` | 4 passed, 0 failed, 0 skipped — allowed host fetched real bytes, non-allowlisted → `403 EGRESS_DENIED`, forged token → `407 EGRESS_PROXY_UNAUTHORIZED`, no relay → unreachable |
+| 2027-01-01 | same box | `tests/run.ts` (full suite) | 639 passed, 0 failed, 3 skipped |
+| 2027-01-01 | macOS arm64 (Darwin 27.3.0) | `tests/run.ts` (full suite) | 642 passed, 0 failed, 2 skipped |
+
+The skipped three on Linux are the two bwrap execution halves plus the Seatbelt
+egress leg; the skipped two on macOS are the bwrap execution halves. Nothing else
+is platform-gated.
+
 ## What is still not covered by this plan
 
 - **The routed relay under Bubblewrap itself.** The argv says `--ro-bind <socket
