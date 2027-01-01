@@ -7,6 +7,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { SensitiveGrantKind } from "./filesystem-policy.ts";
 
@@ -289,6 +290,11 @@ function normalizeSensitiveKinds(
  * from `issue()` and are never written to disk. Approval records are bound to
  * tool, exact canonical arguments, workspace, session, risk, expiry and uses.
  */
+/** Where issued approvals live when a caller does not choose a path. */
+export function defaultCommandApprovalFilePath(): string {
+  return path.join(os.homedir(), ".lightcode4", "command-approvals.json");
+}
+
 export class CommandApprovalStore {
   private readonly filePath?: string;
   private readonly records = new Map<string, CommandApprovalRecord>();
@@ -308,6 +314,7 @@ export class CommandApprovalStore {
     token: string;
     approval: CommandApprovalRecord;
   } {
+    this.refreshFromDisk();
     const now = input.now ?? Date.now();
     const ttl = clampInteger(
       input.expiresInMs ?? DEFAULT_TTL_MS,
@@ -366,7 +373,26 @@ export class CommandApprovalStore {
     return { token, approval: { ...record } };
   }
 
+  /**
+   * Re-read the store file. Two processes legitimately share it: the dashboard
+   * issues the approval, the agent turn consumes it. An in-memory-only lookup
+   * would report "unknown token" for an approval the user just granted.
+   */
+  reload(): void {
+    if (!this.filePath) return;
+    this.records.clear();
+    this.tokenIndex.clear();
+    this.load();
+  }
+
+  private refreshFromDisk(): void {
+    if (this.filePath) this.reload();
+  }
+
   consume(input: ConsumeCommandApprovalInput): ConsumedCommandApproval {
+    // The issuing process may be a different one (dashboard vs agent turn), and
+    // persisting a stale map would drop its records. Start from disk every time.
+    this.refreshFromDisk();
     const now = input.now ?? Date.now();
     const token = input.token?.trim();
     if (!token) {
@@ -555,6 +581,7 @@ export class CommandApprovalStore {
   }
 
   revoke(id: string, now = Date.now()): CommandApprovalRecord {
+    this.refreshFromDisk();
     const record = this.records.get(id);
     if (!record) {
       throw new CommandApprovalError(
@@ -571,6 +598,7 @@ export class CommandApprovalStore {
   }
 
   list(now = Date.now()): CommandApprovalRecord[] {
+    this.refreshFromDisk();
     this.pruneExpired(now);
     return [...this.records.values()]
       .map((record) => ({ ...record }))

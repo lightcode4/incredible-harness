@@ -18,6 +18,10 @@ import {
   extractHttpUrls,
   getEgressGrantStore,
 } from "./egress-policy.ts";
+import {
+  CommandApprovalStore,
+  defaultCommandApprovalFilePath,
+} from "./command-approvals.ts";
 import { PermissionEngine, PermissionPresets } from "./permissions.ts";
 import { fitPromptSections, type PromptSection } from "./prompt-budget.ts";
 import { getProviderCircuitBreaker } from "./providers/circuit-breaker.ts";
@@ -103,6 +107,13 @@ export interface AgentHarnessOptions {
   /** Include built-in filesystem & shell tools when `tools` is omitted (default: true). */
   includeBuiltins?: boolean;
   permissions?: PermissionEngine;
+  /** Legacy alias for `permissions`; accepted so a caller cannot silently lose its engine. */
+  permissionEngine?: PermissionEngine;
+  /**
+   * One approval store per process, shared with the dashboard routes so an
+   * approval issued in the UI can be consumed by the turn that asked for it.
+   */
+  approvalStore?: CommandApprovalStore;
   context?: ContextManager;
   sessionStore?: SessionStore;
   sessionId?: string;
@@ -377,6 +388,8 @@ export class AgentHarness {
   readonly provider: LLMProvider;
   readonly tools: ToolRegistry;
   readonly permissions: PermissionEngine;
+  /** Shared approval store, so a token issued elsewhere can be consumed here. */
+  readonly approvalStore: CommandApprovalStore;
   readonly context: ContextManager;
   readonly sessionStore?: SessionStore;
   readonly checkpoints?: CheckpointManager;
@@ -450,7 +463,18 @@ export class AgentHarness {
       options.egressPolicyStore ?? getEgressGrantStore(this.workspaceDir);
     this.sessionId = options.sessionId ?? `sess_${randomUUID().slice(0, 8)}`;
     this.trigger = options.trigger;
-    this.permissions = options.permissions ?? PermissionPresets.allowAll();
+    this.approvalStore =
+      options.approvalStore ??
+      new CommandApprovalStore({ filePath: defaultCommandApprovalFilePath() });
+    const injected = options.permissions ?? options.permissionEngine;
+    this.permissions = injected ?? PermissionPresets.allowAll();
+    if (injected) {
+      // A supplied engine still has to be able to verify a token, otherwise the
+      // approval the user granted is unusable and the turn re-asks forever.
+      injected.useApprovalStore(this.approvalStore);
+    } else {
+      this.permissions = PermissionPresets.allowAllWithStore(this.approvalStore);
+    }
     this.context = options.context ?? new ContextManager();
     this.sessionStore = options.sessionStore;
     this.checkpoints = options.checkpoints;

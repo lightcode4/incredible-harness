@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import os from "node:os";
 import path from "node:path";
 import {
   CommandApprovalError,
   CommandApprovalStore,
+  defaultCommandApprovalFilePath,
   type CommandApprovalRisk,
 } from "../../agent/command-approvals.ts";
 import {
@@ -113,9 +113,12 @@ function statusForError(error: unknown): number {
   return 400;
 }
 
-export function defaultCommandApprovalFilePath(): string {
-  return path.join(os.homedir(), ".lightcode4", "command-approvals.json");
-}
+/**
+ * Re-exported from the agent layer: the dashboard and the agent process must
+ * agree on one file, or an approval issued in the UI is unverifiable in the turn
+ * that asked for it.
+ */
+export { defaultCommandApprovalFilePath };
 
 export async function handleCommandApprovalRoutes(
   req: IncomingMessage,

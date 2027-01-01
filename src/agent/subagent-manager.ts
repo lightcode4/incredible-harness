@@ -87,7 +87,7 @@ export class SubagentManager {
       approvalStore: parentHarness.approvalStore,
       sessionStore: parentHarness.sessionStore,
       contextManager: parentHarness.contextManager,
-      permissionEngine: new PermissionEngine({
+      permissions: new PermissionEngine({
         rules: [{ toolName: "*", action: "ask" }],
         defaultAction: "ask",
       }),
@@ -97,7 +97,7 @@ export class SubagentManager {
     // Create approval-aware executor
     const executor = new ApprovalAwareExecutor({
       tools: tools.getAll(),
-      permissionEngine: harness.permissionEngine,
+      permissionEngine: harness.permissions,
       maxConcurrent: 3,
       approvalTimeoutMs: 30000,
       workspaceDir: workspaceDir || parentHarness.workspaceDir,

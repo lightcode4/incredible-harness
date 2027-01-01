@@ -49,7 +49,7 @@ export class PermissionEngine {
   private readonly defaultAction: PermissionAction;
   private readonly allowReadOnly: boolean;
   private readonly prompter?: ApprovalPrompter;
-  private readonly approvalStore?: CommandApprovalStore;
+  private approvalStore?: CommandApprovalStore;
   private readonly autonomyProfile?: AutonomyProfile;
   private readonly autonomyState?: AutonomyRunState;
   private readonly sessionApprovals = new Set<string>();
@@ -136,6 +136,16 @@ export class PermissionEngine {
     }
 
     return { action: this.defaultAction };
+  }
+
+  /**
+   * Attach the approval store after construction. Engines are often built by a
+   * preset or by the dashboard before the store exists; without this, every
+   * supplied token is rejected as "no verifiable approval store".
+   */
+  useApprovalStore(store: CommandApprovalStore): this {
+    if (!this.approvalStore) this.approvalStore = store;
+    return this;
   }
 
   private recordAllowedToolCall(): void {
@@ -238,6 +248,11 @@ export const PermissionPresets = {
   /** Only allow read-only tools; deny all mutations and shell commands. */
   readOnly(): PermissionEngine {
     return new PermissionEngine({ defaultAction: "deny", allowReadOnly: true });
+  },
+
+  /** Allow everything, with approvals still verifiable if one is supplied. */
+  allowAllWithStore(store: CommandApprovalStore): PermissionEngine {
+    return new PermissionEngine({ defaultAction: "allow", allowReadOnly: true, approvalStore: store });
   },
 
   /** Auto-allow read-only tools; prompt before writes or shell execution. */
