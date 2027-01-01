@@ -6,7 +6,8 @@ import { runWorkspaceCommand } from "./git.ts";
 import { loadHarnessConfig, resolveRuntimeProfile } from "./config.ts";
 import { buildEnrichedSystemPrompt } from "./customization.ts";
 import { AgentHarness } from "./harness.ts";
-import { PermissionPresets } from "./permissions.ts";
+import { PermissionEngine, PermissionPresets } from "./permissions.ts";
+import { readBreakGlass, unattendedAllowed } from "./break-glass.ts";
 import { UnattendedGuardrailStore } from "./unattended-guardrail.ts";
 import type { LLMProvider } from "./types.ts";
 
@@ -232,22 +233,40 @@ export class AutomationEngine {
           this.workspaceDir,
           { skillLoadDepth: rtProfile.skillLoadDepth, skillPreloadScope: rtProfile.skillPreloadScope },
         ).catch(() => ({ systemPrompt: undefined }));
-        const harness = new AgentHarness({
-          provider: this.createProvider(),
-          effort: rtProfile.effort,
-          parallelTools: rtProfile.parallelTools,
-          systemPrompt: enrichedAuto.systemPrompt,
-          workspaceDir: this.workspaceDir,
-          trigger: "automation",
-          permissions:
-            job.action.readOnly === false
-              ? PermissionPresets.allowAll()
-              : PermissionPresets.readOnly(),
-          maxTurns: rtProfile.automationMaxTurns,
-        });
-        const res = await harness.run(`${job.action.prompt}\n\nTrigger context: ${reason}`);
-        status = res.stopReason === "error" ? "error" : "ok";
-        output = res.error ? `Error: ${res.error}` : res.output;
+        // A writable job normally runs with allow-all, which carries no profile at
+        // all — so it would never see a break-glass window, its expiry, or the
+        // attended-only rule. An open window outranks the job's own preset.
+        let permissions: PermissionEngine;
+        const window = await readBreakGlass(this.workspaceDir);
+        if (job.action.readOnly !== false) {
+          permissions = PermissionPresets.readOnly();
+        } else if (window.active && window.profile) {
+          permissions = new PermissionEngine({ autonomyProfile: window.profile, defaultAction: "allow", allowReadOnly: true });
+        } else {
+          permissions = PermissionPresets.allowAll();
+        }
+
+        if (window.active && !unattendedAllowed(window.profile)) {
+          // Fail the job with one clear sentence instead of a pile of denials.
+          status = "error";
+          output =
+            "A break-glass window is open, but it was issued for an attended session, " +
+            "so this unattended job cannot use it. Re-issue it with allowUnattended to permit this.";
+        } else {
+          const harness = new AgentHarness({
+            provider: this.createProvider(),
+            effort: rtProfile.effort,
+            parallelTools: rtProfile.parallelTools,
+            systemPrompt: enrichedAuto.systemPrompt,
+            workspaceDir: this.workspaceDir,
+            trigger: "automation",
+            permissions,
+            maxTurns: rtProfile.automationMaxTurns,
+          });
+          const res = await harness.run(`${job.action.prompt}\n\nTrigger context: ${reason}`);
+          status = res.stopReason === "error" ? "error" : "ok";
+          output = res.error ? `Error: ${res.error}` : res.output;
+        }
       }
 
       const record: AutomationRunRecord = {

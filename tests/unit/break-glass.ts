@@ -406,6 +406,45 @@ export function register(th: TestHarness): void {
     }
   });
 
+  th.test("break-glass: a writable automation job cannot use an attended-only window", async () => {
+    const ws = await tempWorkspace();
+    try {
+      const { AutomationEngine } = await import("../../src/agent/automation.ts");
+      const { MockProvider } = await import("../../src/agent/providers/mock.ts");
+      const { existsSync } = await import("node:fs");
+
+      await issueBreakGlass({ workspaceDir: ws, reason: "attended only", approvalBypass: true });
+      const engine = new AutomationEngine({
+        workspaceDir: ws,
+        createProvider: () =>
+          new MockProvider([
+            { content: "go", toolCalls: [{ id: "c1", name: "shell", arguments: { command: "printf x > job.txt" } }] },
+            { content: "done" },
+          ]),
+      });
+      const job = await engine.addJob({
+        name: "job",
+        enabled: false,
+        trigger: { type: "interval", intervalSeconds: 60 },
+        action: { type: "agent", prompt: "write the file", readOnly: false },
+      });
+
+      const refused = await engine.runJob(job.id, "test");
+      expect(refused.status).toBe("error");
+      expect(String(refused.output)).toContain("attended");
+      expect(existsSync(path.join(ws, "job.txt"))).toBe(false);
+
+      // Re-issued for unattended use, the same job runs.
+      await issueBreakGlass({ workspaceDir: ws, reason: "cron allowed", approvalBypass: true, allowUnattended: true });
+      const ran = await engine.runJob(job.id, "test");
+      expect(ran.status).toBe("ok");
+      expect(existsSync(path.join(ws, "job.txt"))).toBe(true);
+      engine.stopAll();
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
   th.test("break-glass: the receipt says what is actually open", () => {
     const profile = normalizeAutonomyProfile(
       {
