@@ -601,6 +601,7 @@ import {
 import { runCyberLab, parseTarget, getWifiTools, getJailbreakPrompts, getSpamSimulations, getBruteForceWordlists, getPostExploitationMethods, encodePayload, type CyberModule } from "../agent/cyber-labs.ts";
 import { detectGpu } from "../agent/providers/gpu-detect.ts";
 import { recommendModels } from "../agent/model-recommend.ts";
+import { runEdit, editOutputName, type EditKind } from "./media-edit.ts";
 import {
   dirFuzz,
   dirFuzzRecursive,
@@ -13996,6 +13997,52 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           };
         }
         sendJson(res, reply.status, reply.body);
+        return;
+      }
+
+      // Create Studio image-editing lanes: Cutout (background removal) and
+      // Enhance (upscale). Both take a workspace image and write a new one.
+      if (
+        req.method === "POST" &&
+        (url.pathname === "/api/media/cutout" || url.pathname === "/api/media/enhance")
+      ) {
+        const kind: EditKind = url.pathname.endsWith("cutout") ? "cutout" : "enhance";
+        const body = await readJsonBody<{ imagePath?: string; scale?: number }>(req);
+        const rawPath = String(body.imagePath ?? "").trim();
+        if (!rawPath) {
+          sendJson(res, 400, { ok: false, error: "imagePath is required" });
+          return;
+        }
+        const { config: editCfg } = await loadHarnessConfig(workspaceDir).catch(() => ({
+          config: { connectedFolders: [] as string[] },
+        }));
+        let inputAbs: string;
+        try {
+          inputAbs = resolveSafePath(workspaceDir, rawPath, editCfg.connectedFolders);
+        } catch (err) {
+          sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : "Access denied" });
+          return;
+        }
+        if (!classifyMediaFile(inputAbs, true)) {
+          sendJson(res, 415, { ok: false, error: "Unsupported image type" });
+          return;
+        }
+        const inputStat = await stat(inputAbs).catch(() => null);
+        if (!inputStat || !inputStat.isFile()) {
+          sendJson(res, 404, { ok: false, error: "image not found" });
+          return;
+        }
+        const scale = body.scale === 2 ? 2 : 4;
+        const mediaDir = path.join(workspaceDir, ".harness", "media");
+        await mkdir(mediaDir, { recursive: true });
+        const outputAbs = path.join(mediaDir, editOutputName(inputAbs, kind, scale));
+        const result = await runEdit(kind, inputAbs, outputAbs, { scale });
+        sendJson(res, result.status, {
+          ok: result.ok,
+          ...(result.ok
+            ? { outputPath: path.relative(workspaceDir, result.outputPath!) }
+            : { error: result.error }),
+        });
         return;
       }
 

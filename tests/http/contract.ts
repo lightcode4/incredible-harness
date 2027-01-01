@@ -2361,6 +2361,31 @@ else fs.writeFileSync(args[args.indexOf("--output") + 1], "png");
       await srv.close();
     }
   });
+
+  test("Cutout and Enhance lanes validate input and fail soft without an engine", async () => {
+    const srv = await startTestServer({ files: { "in.png": "not-a-real-png-but-ext-is-fine" } });
+    try {
+      for (const lane of ["/api/media/cutout", "/api/media/enhance"]) {
+        // Missing image → 400.
+        expect((await srv.call("POST", lane, {})).status).toBe(400);
+        // Path escape → 403.
+        expect((await srv.call("POST", lane, { imagePath: "../../etc/passwd" })).status).toBe(403);
+        // Unknown file → 404.
+        expect((await srv.call("POST", lane, { imagePath: "missing.png" })).status).toBe(404);
+        // Valid image, but no engine installed in CI → 503 with guidance (or 200 if one exists).
+        const r = await srv.call("POST", lane, { imagePath: "in.png" });
+        expect([200, 503]).toContain(r.status);
+        if (r.status === 503) {
+          const word = lane.endsWith("cutout") ? "cutout engine" : "enhance engine";
+          expect(String(r.json?.error ?? "").toLowerCase()).toContain(word);
+        } else {
+          expect(typeof r.json?.outputPath).toBe("string");
+        }
+      }
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 const filter = process.argv[2];

@@ -36,6 +36,7 @@ import { register as registerComputerControlGuard } from "./computer-control-gua
 import { register as registerQr } from "./qr.ts";
 import { register as registerModelRecommend } from "./model-recommend.ts";
 import { register as registerPersonas } from "./personas.ts";
+import { register as registerMediaEdit } from "./media-edit.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -85,4 +86,5 @@ export function registerUnitSuites(th: TestHarness): void {
   registerQr(th);
   registerModelRecommend(th);
   registerPersonas(th);
+  registerMediaEdit(th);
 }
