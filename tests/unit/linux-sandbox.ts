@@ -1,10 +1,11 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { expect, type TestHarness } from "../../src/testing/harness.ts";
 import { buildKernelSandboxArgv } from "../../src/agent/tools/builtins.ts";
+import { encodeEgressPolicy } from "../../src/agent/process-egress.ts";
 
 /**
  * Linux / Bubblewrap leg of the sandbox.
@@ -171,6 +172,59 @@ export function register(th: TestHarness): void {
       const tmp = run(argvFor(`echo leaked > /tmp/${marker}`, ws), ws);
       expect(tmp.code).toBe(0);
       expect(existsSync(`/tmp/${marker}`)).toBe(false);
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
+  th.test("linux sandbox: the namespace proxy is the only egress path, and it enforces the policy", async () => {
+    const ws = await mkdtemp(path.join(os.tmpdir(), "lc4-bwrap-"));
+    const token = "linux-egress-token";
+    const port = 18_300 + (process.pid % 400);
+    const policy = { mode: "allowlist" as const, allowedDomains: ["api.example.com"] };
+    try {
+      // The launcher runs inside the isolated netns and starts the policy proxy
+      // there, so the target has a proxy to talk to but no route of its own.
+      const argv = buildKernelSandboxArgv(
+        [
+          process.execPath,
+          "--experimental-strip-types",
+          path.resolve("src/cli.ts"),
+          "__egress-exec",
+          "--",
+          "/bin/sh",
+          "-c",
+          `printf '%s\\n' "$HTTPS_PROXY"; curl -sS -m 5 http://blocked.invalid/ ; echo " rc=$?"`,
+        ],
+        ws,
+        {
+          ...OPTIONS,
+          network: { kind: "namespace-proxy", port, token, policy, policyEncoded: encodeEgressPolicy(policy) },
+          runtime: { execPath: process.execPath, entry: path.resolve("src/cli.ts") },
+        },
+      );
+
+      const proxied = await new Promise<{ code: number | null; out: string }>((resolve, reject) => {
+        const child = spawn(argv[0]!, argv.slice(1), {
+          cwd: ws,
+          env: { ...process.env, LC4_EGRESS_PORT: String(port), LC4_EGRESS_TOKEN: token, LC4_EGRESS_POLICY_B64: encodeEgressPolicy(policy) },
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        let out = "";
+        child.stdout.on("data", (chunk) => (out += chunk.toString("utf8")));
+        child.stderr.on("data", (chunk) => (out += chunk.toString("utf8")));
+        child.once("error", reject);
+        child.once("close", (code) => resolve({ code, out }));
+      });
+
+      // The target saw a proxy URL...
+      expect(proxied.out).toContain(`http://lc:${token}@127.0.0.1:${port}`);
+      // ...and the non-allowlisted host was refused by that proxy, not by DNS luck.
+      expect(proxied.out).toContain("EGRESS_DENIED");
+
+      // Without the proxy the same host is unreachable at all: the netns has no route.
+      const direct = run(argvFor("curl -sS -m 3 http://blocked.invalid/ ; echo \" rc=$?\"", ws), ws);
+      expect(direct.out).toContain("rc=0").toBe(false);
     } finally {
       await rm(ws, { recursive: true, force: true });
     }

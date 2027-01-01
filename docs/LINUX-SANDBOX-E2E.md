@@ -47,6 +47,7 @@ most fundamental: a write-confinement failure makes every later result meaningle
 | 11 | **exec** | `/sys/class/net` has `lo` and no uplink | `--unshare-net` is not taking effect (host netns leaked in) |
 | 12 | **exec** | a file written to `/tmp` inside does not appear in the host `/tmp` | `/tmp` is the host's, not the sandbox tmpfs — a staging path between runs |
 | 13 | **exec** | `exit 7` propagates as 7; a workspace file is readable in and out | the wrapper mangles exit codes or cwd |
+| 14 | **exec** | through `__egress-exec`: the target sees `http://lc:<token>@127.0.0.1:<port>` and a non-allowlisted host comes back `EGRESS_DENIED`; without the proxy the same host has no route at all | the namespace proxy is decorative, or the netns is not isolated |
 
 ## Failure signatures worth recognising
 
@@ -74,10 +75,13 @@ most fundamental: a write-confinement failure makes every later result meaningle
 
 ## What is still not covered by this plan
 
-- **Namespace egress proxy** (`network.kind: "namespace-proxy"`): the argv path
-  exists (`__egress-exec` + `LC4_EGRESS_*` env), but nothing asserts that an
-  allowed host is reachable and a denied one is not. That needs a Linux run plus
-  a local policy server, and belongs in the same script as a second phase.
+- **Reachable allowlisted host under the namespace proxy.** Layer 14 asserts that
+  the proxy is the only egress path and that it refuses what the policy refuses,
+  but *not* that an allowed host can be fetched: the proxy runs inside the netns,
+  so it has the same missing route as its client. nsenter into the namespace plus
+  an upstream on the host side is the missing piece; until then, treat an
+  allowlisted fetch as unproven on Linux and use Seatbelt (which proxies from the
+  host side) where egress actually has to work.
 - ~~Seatbelt parity on macOS~~ — closed: `tests/unit/macos-sandbox.ts` runs the
   same layers (argv, write confinement, unreadable home, denied loopback, exit
   codes) on `sandbox-exec`, so both engines now have a scripted run.

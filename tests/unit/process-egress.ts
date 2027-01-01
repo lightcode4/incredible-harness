@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import http from "node:http";
 import net from "node:net";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -11,7 +12,7 @@ import {
   runNamespaceEgressExec,
   startProcessEgressProxy,
 } from "../../src/agent/process-egress.ts";
-import { buildKernelSandboxCommand } from "../../src/agent/tools/builtins.ts";
+import { buildKernelSandboxArgv, buildKernelSandboxCommand } from "../../src/agent/tools/builtins.ts";
 import { codeInterpreterTool } from "../../src/agent/tools/code-interpreter.ts";
 import { BackgroundProcessManager, createBackgroundTools } from "../../src/agent/bg-process.ts";
 import type { EgressPolicy, ToolContext, ToolDefinition, ToolOutput } from "../../src/agent/types.ts";
@@ -25,6 +26,30 @@ function listen(server: http.Server): Promise<number> {
       if (typeof address === "string" || !address) reject(new Error("missing port"));
       else resolve(address.port);
     });
+  });
+}
+
+interface RunResult {
+  code: number | null;
+  out: string;
+}
+
+/**
+ * Async on purpose: the proxy under test lives in this process, so a
+ * spawnSync would block the event loop that has to answer the request.
+ */
+function run(command: string, args: string[], options: { env?: NodeJS.ProcessEnv; cwd?: string } = {}): Promise<RunResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd: options.cwd,
+      env: options.env ?? process.env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    child.stdout.on("data", (chunk) => (out += chunk.toString("utf8")));
+    child.stderr.on("data", (chunk) => (out += chunk.toString("utf8")));
+    child.once("error", reject);
+    child.once("close", (code) => resolve({ code, out }));
   });
 }
 
@@ -345,6 +370,142 @@ export function register(th: TestHarness): void {
     } finally {
       if (original === undefined) delete process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT;
       else process.env.HARNESS_COMMAND_EGRESS_ENFORCEMENT = original;
+    }
+  });
+
+  th.test("a real curl client gets through the proxy only for allowlisted hosts", async () => {
+    const upstream = http.createServer((_request, response) => response.end("upstream-ok"));
+    const upstreamPort = await listen(upstream);
+    const proxy = await startProcessEgressProxy({
+      policy: { mode: "allowlist", allowLocal: true },
+      token: "curl-token",
+    });
+
+    try {
+      const env = buildEgressProxyEnvironment(proxy.url, { ...process.env, PATH: process.env.PATH ?? "" }, "curl");
+      const allowed = await run("curl", ["-sS", "-m", "5", `http://127.0.0.1:${upstreamPort}/`], { env });
+      if (allowed.code !== 0 || !allowed.out.includes("upstream-ok")) {
+        throw new Error(`curl did not reach the allowlisted host through the proxy: ${JSON.stringify(allowed)}`);
+      }
+
+      // The proxy refuses before any socket is opened, so this host need not resolve.
+      const denied = await run("curl", ["-sS", "-m", "5", "http://blocked.invalid/"], { env });
+      if (!denied.out.includes("EGRESS_DENIED")) {
+        throw new Error(`curl bypassed the policy proxy: ${JSON.stringify(denied)}`);
+      }
+    } finally {
+      await proxy.close();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
+
+  th.test("macOS Seatbelt reaches the proxy port and no other port", async () => {
+    if (process.platform !== "darwin") {
+      th.skip("macOS Seatbelt egress: needs sandbox-exec (Darwin only)", () => undefined);
+      return;
+    }
+
+    const ws = await mkdtemp(path.join(os.tmpdir(), "lc4-egress-seatbelt-"));
+    const upstream = http.createServer((_request, response) => response.end("upstream-ok"));
+    const upstreamPort = await listen(upstream);
+    const proxy = await startProcessEgressProxy({
+      policy: { mode: "allowlist", allowLocal: true },
+      token: "seatbelt-token",
+    });
+    // A second listener that the profile does not name: direct traffic to it must
+    // fail. It speaks HTTP, because a bare socket makes curl prefer HTTP/0.9 and
+    // refuse the response, turning the control into a false failure.
+    const decoy = http.createServer((_request, response) => response.end("decoy-reachable"));
+    const decoyPort = await listen(decoy);
+
+    try {
+      const argv = buildKernelSandboxArgv(
+        ["/bin/sh", "-c", `curl -sS -m 5 http://127.0.0.1:${upstreamPort}/ ; echo " rc=$?"`],
+        ws,
+        {
+          platform: "darwin",
+          sandboxExecPath: "/usr/bin/sandbox-exec",
+          fileExists: () => true,
+          homeDir: os.homedir(),
+          network: { kind: "loopback-proxy", port: proxy.port },
+        },
+      );
+      const env = {
+        ...buildEgressProxyEnvironment(proxy.url, process.env, "curl"),
+        PATH: process.env.PATH ?? "",
+      };
+      const command = await run(argv[0]!, argv.slice(1), { env, cwd: ws });
+      if (!command.out.includes("upstream-ok") || !command.out.includes("rc=0")) {
+        throw new Error(`sandboxed curl could not use the loopback proxy: ${JSON.stringify(command)}`);
+      }
+
+      // Control: the same request succeeds outside the sandbox, so the denial
+      // below cannot be an artifact of a broken curl invocation.
+      const control = await run("curl", ["-sS", "-m", "5", `http://127.0.0.1:${decoyPort}/`], {
+        env: { ...process.env, PATH: process.env.PATH ?? "" },
+      });
+      if (!control.out.includes("decoy-reachable")) {
+        throw new Error(`decoy listener was unreachable even without the sandbox: ${JSON.stringify(control)}`);
+      }
+
+      const direct = await run(
+        argv[0]!,
+        buildKernelSandboxArgv(
+          ["/bin/sh", "-c", `curl -sS -m 3 http://127.0.0.1:${decoyPort}/ ; echo " rc=$?"`],
+          ws,
+          {
+            platform: "darwin",
+            sandboxExecPath: "/usr/bin/sandbox-exec",
+            fileExists: () => true,
+            homeDir: os.homedir(),
+            network: { kind: "loopback-proxy", port: proxy.port },
+          },
+        ).slice(1),
+        { env: { ...process.env, PATH: process.env.PATH ?? "" }, cwd: ws },
+      );
+      if (direct.out.includes("decoy-reachable") || direct.out.includes("rc=0")) {
+        throw new Error(`sandboxed curl reached an unnamed port: ${JSON.stringify(direct)}`);
+      }
+    } finally {
+      await proxy.close();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+      await new Promise<void>((resolve) => decoy.close(() => resolve()));
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
+  th.test("the namespace launcher refuses to run a target without proxy configuration", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "lc4-egress-guard-"));
+    try {
+      const env = { ...process.env };
+      delete env.LC4_EGRESS_PORT;
+      delete env.LC4_EGRESS_TOKEN;
+      delete env.LC4_EGRESS_POLICY_B64;
+      const result = await run(
+        process.execPath,
+        [
+          "--experimental-strip-types",
+          path.resolve("src/cli.ts"),
+          "__egress-exec",
+          "--",
+          "/bin/sh",
+          "-c",
+          "touch ran-without-policy",
+        ],
+        { env, cwd: dir },
+      );
+      if (result.code === 0) {
+        throw new Error(`launcher exited 0 without a policy: ${JSON.stringify(result)}`);
+      }
+      if (!result.out.includes("incomplete proxy configuration")) {
+        throw new Error(`launcher did not explain the refusal: ${JSON.stringify(result)}`);
+      }
+      const files = await import("node:fs/promises").then((fs) => fs.readdir(dir));
+      if (files.includes("ran-without-policy")) {
+        throw new Error("the target ran even though the namespace launcher had no policy");
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 
