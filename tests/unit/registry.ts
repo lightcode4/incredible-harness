@@ -43,6 +43,7 @@ import { register as registerChatgptImport } from "./chatgpt-import.ts";
 import { register as registerWhatsNew } from "./whats-new.ts";
 import { register as registerMentions } from "./mentions.ts";
 import { register as registerPrivacy } from "./privacy.ts";
+import { register as registerModelHealth } from "./model-health.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
 import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
@@ -112,6 +113,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerWhatsNew(th);
   registerMentions(th);
   registerPrivacy(th);
+  registerModelHealth(th);
   registerProcessEgress(th);
   registerMcpEgress(th);
   registerDashboardGovernance(th);

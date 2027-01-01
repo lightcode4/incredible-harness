@@ -92,14 +92,14 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 25 implemented, 60 partial, 25 missing,
+Current baseline (2027-01-01): 26 implemented, 60 partial, 24 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
 |---|---|---|---|---|
 | C agent/safety (27) | 14 | 11 | 0 | 2 |
 | B chat (18) | 5 | 11 | 2 | 0 |
-| D models (18) | 2 | 10 | 6 | 0 |
+| D models (18) | 3 | 10 | 5 | 0 |
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
 | G remote/cloud (9) | 1 | 3 | 3 | 2 |
@@ -154,6 +154,23 @@ What moved this round, and why each movement is backed by something runnable:
   `tests/unit/privacy.ts`, one of which poisons `fetch` around the *real*
   workspace `MemoryStore` to prove the claim holds for the store the agent
   actually uses.
+- **FR-D18 model health check / repair** (`missing` → `implemented`) — new
+  `src/agent/model-health.ts`. `checkModels` re-hashes every `.gguf` /
+  `.safetensors` file against a manifest of `sha256` + source URL and reports
+  four separate buckets — **healthy**, **corrupt**, **missing**, **recorded** —
+  because "hashed it for the first time" is not the same claim as "verified it".
+  `repairModels` re-fetches only corrupt-or-missing entries that have a recorded
+  source, re-hashes what it downloaded before calling it repaired, deletes bytes
+  that came back wrong instead of leaving a file that looks loadable, and refuses
+  to invent a URL when no source was recorded. `harness pull` now writes the
+  source URL into the manifest (without that, repair can only ever say "no source
+  recorded"); `harness models health [--repair]` and
+  `GET/POST /api/models/health` expose it. Six tests, with a **real local HTTP
+  server** as the transport so "fetched only that shard" is asserted against the
+  request log and a wrong-bytes download is exercised for real. Honest limit
+  recorded in the map: the hashes are trust-on-first-use — a file that was
+  already corrupt the first time it was seen gets blessed, and there is no vendor
+  signature to appeal to.
 - **FR-H03 updates** (`missing` → `partial`) — the machinery existed all along
   (`src/agent/updater.ts`, digest-verified downloads, explicit install, rename
   swap with rollback) but the map had never been updated. It stays `partial`, not

@@ -107,6 +107,14 @@ import { APP_VERSION, APP_NAME } from "./agent/version.ts";
 import { releaseNotesView, renderReleaseNotes } from "./agent/whats-new.ts";
 import { privacyView, renderPrivacy, savePrivacySettings } from "./agent/privacy.ts";
 import {
+  checkModels,
+  defaultModelsDir,
+  httpDownloadToFile,
+  recordModelFile,
+  renderHealthReport,
+  repairModels,
+} from "./agent/model-health.ts";
+import {
   defaultChatSessionsDir,
   importChatGPTExportIntoStore,
 } from "./agent/import-chatgpt.ts";
@@ -151,6 +159,7 @@ interface CliFlags {
   modelPath?: string;
   baseUrl?: string;
   modelsDir?: string;
+  repair?: boolean;
   promptTools: boolean;
   workspace: string;
   workspaceExplicit: boolean;
@@ -203,6 +212,7 @@ function parseArgs(argv: string[]): { command: string; positional: string[]; fla
     else if (arg === "--autonomy-profile" && argv[i + 1]) flags.autonomyProfile = argv[++i]!;
     else if (arg === "--plan") flags.plan = true;
     else if (arg === "--check") flags.checkOnly = true;
+    else if (arg === "--repair") flags.repair = true;
     else if (arg === "--force") flags.forceUpdate = true;
     else if (arg === "--json") flags.json = true;
     else if (arg === "--trials" && argv[i + 1]) flags.trials = Number(argv[++i]) || 1;
@@ -449,6 +459,39 @@ async function runImportCommand(file: string, flags: CliFlags): Promise<unknown>
   return result;
 }
 
+/**
+ * `harness models health [--dir <models>] [--repair] [--json]`
+ *
+ * Check re-hashes every model file against the local manifest; `--repair`
+ * re-fetches only what is corrupt or missing, and only when the manifest
+ * recorded where it came from.
+ */
+async function runModelHealth(flags: CliFlags): Promise<void> {
+  const modelsDir = flags.modelsDir ?? defaultModelsDir();
+  const report = await checkModels({ modelsDir });
+  if (flags.json) {
+    const result = flags.repair ? await repairModels(report, { modelsDir, download: httpDownloadToFile }) : undefined;
+    console.log(JSON.stringify(result ? { report, repair: result } : report, null, 2));
+    return;
+  }
+  console.log(renderHealthReport(report));
+  if (!flags.repair) {
+    if (!report.ok) console.log("\nRun `harness models health --repair` to re-fetch the files listed above.");
+    return;
+  }
+  const result = await repairModels(report, { modelsDir, download: httpDownloadToFile });
+  console.log();
+  if (result.downloaded.length) console.log(`Re-fetched ${result.downloaded.length} file(s): ${result.downloaded.map((d) => d.name).join(", ")}`);
+  for (const bad of result.failed) console.log(ansi.yellow(`  not repaired: ${bad.name} — ${bad.reason}`));
+  for (const bad of result.stillBad) console.log(ansi.red(`  still bad: ${bad.name} — ${bad.reason}`));
+  if (!result.downloaded.length && !result.failed.length && !result.stillBad.length) {
+    console.log("Nothing to repair.");
+  } else {
+    const after = await checkModels({ modelsDir });
+    console.log(after.ok ? "\nAll model files now match their checksums." : "\nSome files still do not match — see above.");
+  }
+}
+
 async function runModelsDiscovery(flags: CliFlags): Promise<void> {
   const extraDirs = flags.modelsDir ? [flags.modelsDir] : [];
   const [servers, files] = await Promise.all([
@@ -503,6 +546,8 @@ Usage:
   harness import <conversations.json>  Import a ChatGPT export as chats
   harness privacy [--json] [cloud-memory on|off] [counts on|off]
                                      Show or change privacy settings and data folders
+  harness models health [--repair] [--models-dir <dir>] [--json]
+                                     Verify model-file checksums; --repair re-fetches bad files
   harness test [filter]              Run the software test suite
   harness version                    Print the version and exit
   harness update [--check] [-y]      Check GitHub releases, then install the update
@@ -2003,6 +2048,10 @@ async function main(): Promise<void> {
       await runDemo();
       break;
     case "models":
+      if (positional[0] === "health") {
+        await runModelHealth(flags);
+        break;
+      }
       await runModelsDiscovery(flags);
       break;
     case "whatsnew":
@@ -2078,6 +2127,17 @@ async function main(): Promise<void> {
         },
       });
       console.log(`\n${ansi.green("Saved:")} ${done.path}`);
+      // Record where these bytes came from, so `models health --repair` has a
+      // source to re-fetch from later instead of guessing one.
+      try {
+        await recordModelFile({
+          modelsDir: path.dirname(done.path),
+          file: done.path,
+          sourceUrl: resolved.url,
+        });
+      } catch (error) {
+        console.log(ansi.dim(`(not recorded in the checksum manifest: ${error instanceof Error ? error.message : String(error)})`));
+      }
       break;
     }
     case "chat":

@@ -15,6 +15,12 @@ import {
 } from "./routes/filesystem-grants.ts";
 import { handlePrivacyRoutes } from "./routes/privacy.ts";
 import {
+  checkModels as checkModelHealth,
+  defaultModelsDir,
+  httpDownloadToFile,
+  repairModels,
+} from "../agent/model-health.ts";
+import {
   getEgressGrantStore,
   handleEgressGrantRoutes,
 } from "./routes/egress-grants.ts";
@@ -7452,6 +7458,27 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         } catch {
           sendJson(res, 404, { ok: false, error: `Path not found on disk: ${abs}` });
         }
+        return;
+      }
+
+      // FR-D18: "Check files" / "Repair" for installed model files. GET runs the
+      // check; POST {repair:true} re-fetches only the corrupt/missing files that
+      // have a recorded source, then re-checks so the answer is not a promise.
+      if ((req.method === "GET" || req.method === "POST") && url.pathname === "/api/models/health") {
+        const modelsDir = url.searchParams.get("dir") || defaultModelsDir();
+        const report = await checkModelHealth({ modelsDir });
+        if (req.method === "GET") {
+          sendJson(res, 200, { ok: true, report });
+          return;
+        }
+        const body = await readJsonBody<{ repair?: boolean }>(req).catch(() => ({ repair: false }));
+        if (!body.repair) {
+          sendJson(res, 200, { ok: true, report });
+          return;
+        }
+        const repair = await repairModels(report, { modelsDir, download: httpDownloadToFile });
+        const after = await checkModelHealth({ modelsDir });
+        sendJson(res, 200, { ok: true, report, repair, after });
         return;
       }
 

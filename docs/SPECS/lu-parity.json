@@ -496,8 +496,15 @@
       "note": "VRAM planning and eviction are tested; named GPU roles and exclusive mode are not."
     },
     "FR-D18": {
-      "status": "missing",
-      "note": "No model checksum check/repair."
+      "status": "implemented",
+      "evidence": [
+        "test:model health: corrupting one shard names exactly that shard, and repair fetches only it",
+        "test:model health: a missing shard is re-fetched, and repair never guesses a source",
+        "test:model health: a repair that fetches the wrong bytes is a failure and leaves nothing on disk",
+        "test:model health: a first check establishes the baseline and says the hashes are unverified",
+        "path:src/agent/model-health.ts"
+      ],
+      "note": "checkModels re-hashes every .gguf/.safetensors file against a manifest of sha256 + source URL, reported in four separate buckets (healthy / corrupt / missing / recorded); repair re-fetches only corrupt-or-missing entries that have a recorded source, refuses to invent a URL, and re-hashes what it downloaded before calling it repaired. Hashes are trust-on-first-use — no vendor signature — and every entry says so; `harness pull` records the source URL, and GET/POST /api/models/health expose check and repair"
     },
     "FR-E01": {
       "status": "partial",
