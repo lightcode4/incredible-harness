@@ -400,21 +400,29 @@ export function createComputerControlTool(): ToolDefinition<ComputerControlArgs>
       // Enforce per-app Computer-Use consent + LU window blocklist guardrail
       if (platform === "macos" && process.env.LIGHTCODE_SKIP_CUA_CONSENT !== "1") {
         const frontApp = await getFrontmostAppName().catch(() => null);
-        if (frontApp) {
-          const guardVerdict = isBlockedWindow({ appName: frontApp });
-          if (guardVerdict.blocked) {
-            return {
-              content: `Computer Control Guard blocked "${frontApp}": ${guardVerdict.reason}`,
-              isError: true,
-            };
-          }
-          const verdict = await new CuaConsentPolicy().evaluate(frontApp);
-          if (verdict.decision === "deny") {
-            return {
-              content: `Computer Use blocked for frontmost app "${frontApp}": ${verdict.reason}`,
-              isError: true,
-            };
-          }
+        // Fail closed: if we cannot identify the frontmost app we cannot know it
+        // is safe to act on, so refuse rather than click/type blind. (Previously
+        // a null frontApp skipped the whole guard and the action proceeded.)
+        if (!frontApp) {
+          return {
+            content:
+              "Computer Control Guard blocked: cannot identify the frontmost app (grant Screen Recording / Accessibility permission, then retry).",
+            isError: true,
+          };
+        }
+        const guardVerdict = isBlockedWindow({ appName: frontApp });
+        if (guardVerdict.blocked) {
+          return {
+            content: `Computer Control Guard blocked "${frontApp}": ${guardVerdict.reason}`,
+            isError: true,
+          };
+        }
+        const verdict = await new CuaConsentPolicy().evaluate(frontApp);
+        if (verdict.decision === "deny") {
+          return {
+            content: `Computer Use blocked for frontmost app "${frontApp}": ${verdict.reason}`,
+            isError: true,
+          };
         }
       }
 

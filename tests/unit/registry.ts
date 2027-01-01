@@ -32,6 +32,7 @@ import { register as registerDashboardGovernance } from "./dashboard-governance.
 import { register as registerGatewayAuth } from "./gateway-auth.ts";
 import { register as registerRemoteAgentAuth } from "./remote-agent-auth.ts";
 import { register as registerMediaGraph } from "./media-graph.ts";
+import { register as registerComputerControlGuard } from "./computer-control-guard.ts";
 import type { TestHarness } from "../../src/testing/harness.ts";
 
 /**
@@ -77,4 +78,5 @@ export function registerUnitSuites(th: TestHarness): void {
   registerGatewayAuth(th);
   registerRemoteAgentAuth(th);
   registerMediaGraph(th);
+  registerComputerControlGuard(th);
 }
