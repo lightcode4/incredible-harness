@@ -92,17 +92,17 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 23 implemented, 60 partial, 27 missing,
+Current baseline (2027-01-01): 25 implemented, 60 partial, 25 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
 |---|---|---|---|---|
-| C agent/safety (27) | 13 | 11 | 1 | 2 |
+| C agent/safety (27) | 14 | 11 | 0 | 2 |
 | B chat (18) | 5 | 11 | 2 | 0 |
 | D models (18) | 2 | 10 | 6 | 0 |
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
-| G remote/cloud (9) | 0 | 3 | 4 | 2 |
+| G remote/cloud (9) | 1 | 3 | 3 | 2 |
 | A desktop shell (10) | 0 | 4 | 2 | 4 |
 | H operations (10) | 1 | 8 | 1 | 0 |
 
@@ -118,6 +118,42 @@ What moved this round, and why each movement is backed by something runnable:
   as data, `harness whatsnew [n] [--json]`. Tests poison `fetch`, require a real
   title and a >60-char detail on every entry, and spawn the CLI to prove the
   command works with no network.
+- **FR-C21 `@` mentions** (`missing` → `implemented`, and it was not merely an
+  ID-card correction) — the resolver already existed, the claim did not hold in
+  three places, and each was fixed rather than relabelled. (1) The block carried
+  the file's *text* but not its *path*, so the agent could read a copy and still
+  could not open, edit or diff the file — the spec's acceptance ("the model reads
+  that exact file") was unmet. `<context>` blocks now carry `path="<absolute
+  real path>"`, and the test takes that path and drives `read_file` with it.
+  (2) Containment was lexical, so a symlink inside the workspace pointing at
+  `~/.ssh` passed and got inlined; containment is now judged on `realpath`, and a
+  refused mention is reported with a reason (surfaced as a dashboard activity
+  line) instead of disappearing. (3) A >24 000-char file was sliced with no
+  marker, so the model believed it had the whole file; blocks now say
+  `truncated="true"` and end with the real length. A binary read as UTF-8 is
+  refused instead of inlined as mojibake. Seven tests in
+  `tests/unit/mentions.ts`.
+- While wiring (1) a real macOS bug fell out: `resolveToolPath` rejected any path
+  that only differed from the granted root by `/var` ↔ `/private/var`
+  canonicalization — i.e. the canonical path a mention block (or any resolved
+  symlink) carries was "outside the workspace" even though it was inside. The
+  lexical check now falls back to the canonical comparison before refusing, and
+  traversal is still refused (the filesystem-policy suite is unchanged and green).
+- **FR-G09 privacy controls** (`missing` → `implemented`) — new
+  `src/agent/privacy.ts`: `memoryCloudOptIn`, `cloudTeasersEnabled` and
+  `anonymousCounts`, all defaulting to **off**, persisted in
+  `~/.lightcode4/privacy.json`, with a corrupt or hand-edited file falling back
+  to the defaults rather than to "on". The opt-in is enforced in the write path,
+  not in a panel: with it off (or with no endpoint configured) a memory is
+  written to disk and `fetch` is never called — the spec's own test. Anonymous
+  counts are built from an action-name **allow-list**, so an event carrying
+  `model` or `prompt` cannot leak them. The data folders are returned as real
+  absolute paths with an `exists` flag, the cloud-deletion note ships as a
+  constant quoted wherever a cloud offer appears, and the whole thing is
+  reachable from `GET/POST /api/privacy` and `harness privacy`. Eight tests in
+  `tests/unit/privacy.ts`, one of which poisons `fetch` around the *real*
+  workspace `MemoryStore` to prove the claim holds for the store the agent
+  actually uses.
 - **FR-H03 updates** (`missing` → `partial`) — the machinery existed all along
   (`src/agent/updater.ts`, digest-verified downloads, explicit install, rename
   swap with rollback) but the map had never been updated. It stays `partial`, not

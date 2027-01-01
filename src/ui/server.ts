@@ -13,6 +13,7 @@ import {
   getFilesystemGrantStore,
   handleFilesystemGrantRoutes,
 } from "./routes/filesystem-grants.ts";
+import { handlePrivacyRoutes } from "./routes/privacy.ts";
 import {
   getEgressGrantStore,
   handleEgressGrantRoutes,
@@ -9702,6 +9703,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      if (await handlePrivacyRoutes(req, res, url, { sendJson, readJsonBody })) {
+        return;
+      }
+
       if (
         await handleEgressGrantRoutes(req, res, url, {
           workspaceDir,
@@ -16255,6 +16260,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 : `Injected ${preprocessed.resolvedContexts.length} @context block(s)`,
               detail: preprocessed.resolvedContexts.map((c) => c.source).join(", ") || preprocessed.matchedCommand?.sourcePath,
               status: "ok",
+              sessionId,
+            });
+          }
+
+          // A refused mention must not vanish silently: the user typed `@x`, got no
+          // block, and would otherwise assume the model has the file.
+          if (preprocessed.rejectedMentions?.length) {
+            pushActivity({
+              kind: "session",
+              title: `Skipped ${preprocessed.rejectedMentions.length} @mention(s)`,
+              detail: preprocessed.rejectedMentions
+                .map((r: { mention: string; reason: string }) => `${r.mention}: ${r.reason}`)
+                .join(" · "),
+              status: "error",
               sessionId,
             });
           }

@@ -4389,8 +4389,13 @@ export async function runAllTests(filter?: string): Promise<number> {
           expect(sources.includes("workspace-rules")).toBe(true);
           expect(sources.some((s) => s.includes("runPipeline"))).toBe(true);
           expect(sources.includes("https://docs.example.com")).toBe(true);
-          expect(multi.finalPrompt).toContain('<context source="src/engine.ts">');
+          expect(multi.finalPrompt).toContain('<context source="src/engine.ts" path="');
           expect(multi.finalPrompt).toContain("Works great");
+          // A file block hands the agent a readable path, and that path is the file itself.
+          const fileBlock = multi.resolvedContexts.find((c) => c.source === "src/engine.ts");
+          expect(typeof fileBlock?.path).toBe("string");
+          expect(await stat(fileBlock!.path!)).toBeTruthy();
+          expect((await readFile(fileBlock!.path!, "utf8")).includes("runPipeline")).toBe(true);
         },
       );
     });

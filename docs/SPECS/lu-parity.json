@@ -336,8 +336,14 @@
       ]
     },
     "FR-C21": {
-      "status": "missing",
-      "note": "No @-mention resolution in a composer: the agent reaches files through read_file/grep instead, and there is no path picker or mention UI."
+      "status": "implemented",
+      "evidence": [
+        "test:@mention: file block carries a resolved path and read_file returns that exact file",
+        "test:@mention: a symlink pointing outside the workspace is refused, not inlined",
+        "test:@mention: truncation is declared in-band instead of silently dropping the tail",
+        "path:src/agent/command-context.ts"
+      ],
+      "note": "the composer palette offers @git/@diff/@state/@rules/@repo/@browser/@github/@https plus workspace files; a file mention inlines the file and carries its real absolute path so the agent can read/edit it, folders list one level, oversize files are truncated in-band, and a symlink resolving outside the workspace is refused with a reason instead of inlined"
     },
     "FR-C22": {
       "status": "partial",
@@ -699,8 +705,15 @@
       "note": "Cloud provider failures surface as errors; a named outage notice with no silent downgrade is not asserted."
     },
     "FR-G09": {
-      "status": "missing",
-      "note": "No privacy controls for anonymous counts or cloud memory opt-in."
+      "status": "implemented",
+      "evidence": [
+        "test:privacy: cloud opt-in off means a new memory stays on disk and no payload leaves",
+        "test:privacy: anonymous counts never carry which model, nor a prompt",
+        "test:privacy: the real workspace memory store writes to disk and touches no network",
+        "test:privacy: the HTTP routes read the view and refuse a non-boolean toggle",
+        "path:src/agent/privacy.ts"
+      ],
+      "note": "settings memoryCloudOptIn / cloudTeasersEnabled / anonymousCounts default to off, live in ~/.lightcode4/privacy.json, and are gated in the write path (opt-in plus a configured endpoint, else nothing leaves); counts are built from an action-name whitelist so a model name or prompt cannot reach the wire; GET/POST /api/privacy and `harness privacy` expose the toggles, the real data folders and the cloud-deletion note"
     },
     "FR-H01": {
       "status": "partial",

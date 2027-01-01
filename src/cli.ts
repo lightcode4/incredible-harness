@@ -105,6 +105,7 @@ import { startDeauth, startEvilTwin, getWirelessStatus } from "./modules/wireles
 import { SecurityScopeStore } from "./agent/security-suite.ts";
 import { APP_VERSION, APP_NAME } from "./agent/version.ts";
 import { releaseNotesView, renderReleaseNotes } from "./agent/whats-new.ts";
+import { privacyView, renderPrivacy, savePrivacySettings } from "./agent/privacy.ts";
 import {
   defaultChatSessionsDir,
   importChatGPTExportIntoStore,
@@ -500,6 +501,8 @@ Usage:
   harness benchmark [--html out.html] Run the multi-model benchmark matrix
   harness whatsnew [n] [--json]     Show bundled release notes (works offline)
   harness import <conversations.json>  Import a ChatGPT export as chats
+  harness privacy [--json] [cloud-memory on|off] [counts on|off]
+                                     Show or change privacy settings and data folders
   harness test [filter]              Run the software test suite
   harness version                    Print the version and exit
   harness update [--check] [-y]      Check GitHub releases, then install the update
@@ -2026,6 +2029,29 @@ async function main(): Promise<void> {
       }
       const result = await runImportCommand(path.resolve(file), flags);
       if (flags.json) console.log(JSON.stringify(result, null, 2));
+      break;
+    }
+    case "privacy": {
+      // Settings live outside the workspace on purpose: they describe this
+      // machine's data, not this repo's.
+      const sub = positional[0];
+      const value = positional[1];
+      if (sub === "cloud-memory" || sub === "counts") {
+        if (value !== "on" && value !== "off") {
+          console.log(`Usage: harness privacy ${sub} on|off`);
+          break;
+        }
+        const key = sub === "cloud-memory" ? "memoryCloudOptIn" : "anonymousCounts";
+        const saved = await savePrivacySettings({ [key]: value === "on" });
+        console.log(`${key} is now ${saved[key] ? "on" : "off"}`);
+        break;
+      }
+      const view = await privacyView();
+      if (flags.json) {
+        console.log(JSON.stringify(view, null, 2));
+        break;
+      }
+      console.log(renderPrivacy(view));
       break;
     }
     case "pull": {

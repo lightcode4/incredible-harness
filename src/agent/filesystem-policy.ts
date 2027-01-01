@@ -257,17 +257,23 @@ export async function resolveToolPath(
     : path.resolve(root, expanded);
 
   const roots = [root, ...(options.allowedDirs ?? []).map((d) => path.resolve(d))];
+  // macOS /tmp and some Linux temp layouts are symlinks. Canonicalize granted
+  // roots as well as the target so a grant for /var/.../tmp also covers /private/.../tmp.
+  const canonicalRoots = await Promise.all(roots.map((candidate) => realExistingAncestor(candidate)));
+  const realCandidate = await realExistingAncestor(absPath);
   const lexicalRoot = roots.find((candidate) => isPathWithin(candidate, absPath));
-  if (!lexicalRoot) {
+  // A path that misses the lexical check can still be legitimately inside: on
+  // macOS `/var/x` canonicalizes to `/private/var/x`, so a caller holding the
+  // canonical form (an @mention block, a tool result, a resolved symlink) was
+  // rejected even though it pointed at a granted root. Accept it when either the
+  // lexical or the canonical comparison says it is inside.
+  if (!lexicalRoot && !canonicalRoots.some((candidate) => isPathWithin(candidate, realCandidate))) {
     throw new FilesystemPolicyError(
       "FS_PATH_ESCAPE",
       `Path escapes the granted workspace roots: ${raw}`,
       absPath,
     );
   }
-  // macOS /tmp and some Linux temp layouts are symlinks. Canonicalize granted
-  // roots as well as the target so a grant for /var/.../tmp also covers /private/.../tmp.
-  const canonicalRoots = await Promise.all(roots.map((candidate) => realExistingAncestor(candidate)));
 
   const sensitiveClass = classifySensitivePath(absPath);
   if (sensitiveClass === "hard-deny") {

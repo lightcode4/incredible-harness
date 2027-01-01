@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile, realpath as fsRealpath, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -36,11 +36,28 @@ export interface ResolvedContextBlock {
   source: string;
   kind: string;
   content: string;
+  /**
+   * Absolute, real path of the file/folder the block came from, when there is one.
+   * Carried so the model can act on the file with tools (`read_file`, `edit_file`)
+   * instead of only having been handed its text — a content block with no path is
+   * information the agent cannot use.
+   */
+  path?: string;
+  /** True when `content` is a prefix and the block says so in-band. */
+  truncated?: boolean;
+}
+
+/** A mention that resolved to nothing, with the reason, so the UI can say why. */
+export interface RejectedMention {
+  mention: string;
+  reason: string;
 }
 
 export interface PromptPreprocessResult {
   originalPrompt: string;
   finalPrompt: string;
+  /** Mentions that were refused, e.g. a symlink pointing outside the workspace. */
+  rejectedMentions?: RejectedMention[];
   matchedCommand?: {
     name: string;
     args: string;
@@ -75,6 +92,19 @@ function execGitSafe(cwd: string, args: string[], timeout = 3500): Promise<strin
       resolve(!err ? out.trim() : "");
     });
   });
+}
+
+/**
+ * Heuristic binary sniff on a string already decoded as UTF-8: a NUL byte or a
+ * heavy share of replacement characters means we are looking at bytes, not text.
+ */
+export function looksBinary(text: string): boolean {
+  if (text.includes("\u0000")) return true;
+  const sample = text.slice(0, 8000);
+  if (!sample.length) return false;
+  let bad = 0;
+  for (const ch of sample) if (ch === "\uFFFD") bad += 1;
+  return bad / sample.length > 0.02;
 }
 
 function isInsideRoot(root: string, target: string): boolean {
@@ -419,8 +449,11 @@ export async function resolveAtMentions(
   prompt: string,
   workspaceDir: string,
   hooks?: MentionResolverHooks,
-): Promise<{ finalPrompt: string; contexts: ResolvedContextBlock[] }> {
+): Promise<{ finalPrompt: string; contexts: ResolvedContextBlock[]; rejected: RejectedMention[] }> {
   const root = path.resolve(workspaceDir);
+  // Containment is judged on real paths, not on the string the user typed. A
+  // lexical check passes for a symlink inside the repo that points at ~/.ssh.
+  const realRoot = await fsRealpath(root).catch(() => root);
   const fetchFn = hooks?.fetchImpl ?? fetch;
 
   // Match @tokens preceded by start-of-string or whitespace/open-paren/backtick (avoids user@email.com!)
@@ -436,10 +469,11 @@ export async function resolveAtMentions(
   }
 
   if (targets.length === 0) {
-    return { finalPrompt: prompt, contexts: [] };
+    return { finalPrompt: prompt, contexts: [], rejected: [] };
   }
 
   const contexts: ResolvedContextBlock[] = [];
+  const rejected: RejectedMention[] = [];
 
   for (const target of targets.slice(0, 10)) {
     const lower = target.toLowerCase();
@@ -580,19 +614,42 @@ export async function resolveAtMentions(
     const candidateAbs = path.resolve(root, target);
     if (isInsideRoot(root, candidateAbs)) {
       try {
-        const st = await stat(candidateAbs);
+        // `realpath` follows symlinks before the containment test, so an @mention
+        // of a link cannot pull a file from outside the workspace into the prompt.
+        const realAbs = await fsRealpath(candidateAbs);
+        if (!isInsideRoot(realRoot, realAbs)) {
+          rejected.push({
+            mention: `@${target}`,
+            reason: "resolves outside the workspace (symlink) — not loaded",
+          });
+          continue;
+        }
+        const st = await stat(realAbs);
         if (st.isFile() && st.size <= 250_000) {
-          const content = (await readFile(candidateAbs, "utf8")).slice(0, 24_000);
+          const raw = await readFile(realAbs, "utf8");
+          // A binary read as utf8 is noise that looks like content. Refuse and say
+          // so, rather than inlining mojibake the model will try to interpret.
+          if (looksBinary(raw)) {
+            rejected.push({ mention: `@${target}`, reason: "binary file — attach it instead" });
+            continue;
+          }
+          const limit = 24_000;
+          const truncated = raw.length > limit;
+          const content = truncated
+            ? `${raw.slice(0, limit)}\n... [truncated: showing ${limit} of ${raw.length} characters; the rest is on disk at the path above]`
+            : raw;
           contexts.push({
             mention: `@${target}`,
             source: path.relative(root, candidateAbs).replaceAll("\\", "/") || target,
             kind: "file",
             content,
+            path: realAbs,
+            ...(truncated ? { truncated: true } : {}),
           });
           continue;
         }
         if (st.isDirectory()) {
-          const entries = await readdir(candidateAbs, { withFileTypes: true });
+          const entries = await readdir(realAbs, { withFileTypes: true });
           const listing = entries
             .filter((e) => e.name !== "node_modules" && e.name !== ".git")
             .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
@@ -604,7 +661,12 @@ export async function resolveAtMentions(
             source: (path.relative(root, candidateAbs).replaceAll("\\", "/") || ".") + "/",
             kind: "folder",
             content: listing || "(empty directory)",
+            path: realAbs,
           });
+          continue;
+        }
+        if (st.size > 250_000) {
+          rejected.push({ mention: `@${target}`, reason: "larger than 250 KB — read it with a tool instead" });
           continue;
         }
       } catch {
@@ -625,16 +687,24 @@ export async function resolveAtMentions(
   }
 
   if (contexts.length === 0) {
-    return { finalPrompt: prompt, contexts: [] };
+    return { finalPrompt: prompt, contexts: [], rejected };
   }
 
+  // The path travels with the block: the model can now read, edit or diff the
+  // exact file it was handed, instead of only having seen a copy of its text.
   const header = contexts
-    .map((c) => `<context source="${c.source}">\n${c.content}\n</context>`)
+    .map((c) => {
+      const attrs = [`source="${c.source}"`];
+      if (c.path) attrs.push(`path="${c.path}"`);
+      if (c.truncated) attrs.push(`truncated="true"`);
+      return `<context ${attrs.join(" ")}>\n${c.content}\n</context>`;
+    })
     .join("\n\n");
 
   return {
     finalPrompt: `${header}\n\n${prompt}`,
     contexts,
+    rejected,
   };
 }
 
@@ -649,10 +719,11 @@ export async function preprocessPromptWithCommandsAndMentions(
   hooks?: MentionResolverHooks,
 ): Promise<PromptPreprocessResult> {
   const slash = await expandSlashCommand(rawPrompt, workspaceDir);
-  const { finalPrompt, contexts } = await resolveAtMentions(slash.expandedPrompt, workspaceDir, hooks);
+  const { finalPrompt, contexts, rejected } = await resolveAtMentions(slash.expandedPrompt, workspaceDir, hooks);
   return {
     originalPrompt: rawPrompt,
     finalPrompt,
+    rejectedMentions: rejected,
     matchedCommand:
       slash.matched && slash.command
         ? { name: slash.command.name, args: slash.args, sourcePath: slash.command.sourcePath }
