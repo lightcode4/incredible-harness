@@ -68,3 +68,27 @@ were narrowed on purpose and now say so:
 `tests/unit/entry-parity.ts` covers the same class from the other end: `run_tests`
 and `task_write` must exist on whichever registry the CLI builds, and the test
 tool's verdict is checked against a real child process's exit status.
+
+## Presence is not liveness
+
+The floor proves a tool is on the registry. It cannot prove the tool does
+anything: the approval store was present on every surface and still dead, because
+nothing read it. `tests/unit/tool-liveness.ts` closes that gap with one assertion
+per core tool, driven through a real `AgentHarness` turn (dispatch, permission
+check, tool record, result formatting) and checked against an effect that outlives
+the turn:
+
+| Tool | Observed effect |
+|---|---|
+| `write_file` / `edit_file` | bytes on disk, read back independently of the tool result |
+| `read_file` / `list_files` / `grep` | the marker from the file appears in the tool record |
+| `run_shell` | `STDOUT` from a process that actually ran |
+| `run_tests` | the declared command resolved, real exit status, and a failing suite arrives as `isError` with `exitCode: 1` |
+| `task_write` | `.harness/tasks/<session>.json` on disk, through a turn |
+| `tool_search` | a deferred tool is absent from the provider specs before, present after |
+
+The chat surface is checked the same way against the tools its prompt promises: a
+loopback HTTP server for `fetch_url` (bytes, not a schema), and `create_artifact`
+must emit `artifact_created` on the stream. A read-only engine must read and be
+*refused* on write; an `ask` engine must refuse and say why, so the model reads a
+denial instead of quietly skipping.

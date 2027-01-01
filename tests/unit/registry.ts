@@ -33,6 +33,7 @@ import { register as registerModules } from "./modules.ts";
 import { register as registerLuParity } from "./lu-parity.ts";
 import { register as registerEntryParity } from "./entry-parity.ts";
 import { register as registerToolFloor } from "./tool-floor.ts";
+import { register as registerToolLiveness } from "./tool-liveness.ts";
 import { register as registerSubagentPermissions } from "./subagent-permissions.ts";
 import { register as registerApprovalConsumption } from "./approval-consumption.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
@@ -94,6 +95,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerLuParity(th);
   registerEntryParity(th);
   registerToolFloor(th);
+  registerToolLiveness(th);
   registerSubagentPermissions(th);
   registerApprovalConsumption(th);
   registerProcessEgress(th);
