@@ -57,6 +57,11 @@ export function register(th: TestHarness): void {
     expect(Boolean(started.token)).toBe(true);
     expect(started.primaryUrl?.startsWith("https://lc4.example.ts.net/rc?token=")).toBe(true);
     expect(rc.isTokenValid(started.token)).toBe(true);
+
+    // The status carries a scannable QR (SVG) for the primary pairing URL.
+    expect(started.qrSvg?.startsWith("<svg")).toBe(true);
+    expect(started.qrSvg?.includes("</svg>")).toBe(true);
+    expect((started.qrSvg ?? "").includes("<rect")).toBe(true);
     expect(rc.isTokenValid("wrong-token")).toBe(false);
 
     const html = renderRemoteControlHtml(started.token!, "my-repo");

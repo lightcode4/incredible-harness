@@ -1,5 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import os from "node:os";
+import { qrSvg } from "./qr.ts";
 
 export interface RemoteControlStatus {
   enabled: boolean;
@@ -8,6 +9,8 @@ export interface RemoteControlStatus {
   expiresAt?: number;
   urls: string[];
   primaryUrl?: string;
+  /** Scannable QR code (SVG) encoding primaryUrl, so a phone can pair by camera. */
+  qrSvg?: string;
 }
 
 /** Discover reachable LAN and Tailscale IPv4 addresses for mobile pairing. */
@@ -83,13 +86,15 @@ export class RemoteControlManager {
     for (const h of hosts) {
       urls.push(`http://${h}:${port}/rc?token=${encodeURIComponent(this.token)}`);
     }
+    const primaryUrl = urls[0];
     return {
       enabled: true,
       token: this.token,
       startedAt: this.startedAt,
       expiresAt: this.expiresAt,
       urls,
-      primaryUrl: urls[0],
+      primaryUrl,
+      qrSvg: primaryUrl ? qrSvg(primaryUrl, { scale: 4 }) : undefined,
     };
   }
 }

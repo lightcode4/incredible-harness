@@ -25785,6 +25785,9 @@ async function renderControlCenterTab() {
           '<div class="cc-card">' +
             '<div class="cc-row"><strong style="color:var(--text)">Mobile Remote Control (/rc)</strong><span class="cc-chip ok">Live</span></div>' +
             '<div class="cc-url">' + esc(primary) + '</div>' +
+            (st.qrSvg ? '<div style="display:flex;flex-direction:column;align-items:center;gap:4px;margin:6px 0">' +
+              '<div style="background:#fff;padding:8px;border-radius:10px;line-height:0">' + st.qrSvg + '</div>' +
+              '<div style="font-size:10.5px;color:var(--text-3)">Scan with your phone camera to pair</div></div>' : '') +
             '<div style="display:flex;gap:6px">' +
               '<button type="button" class="btn" style="flex:1" onclick="navigator.clipboard?.writeText(' + JSON.stringify(primary) + ');if(typeof showToast===\'function\')showToast(\'Copied /rc link\')">Copy Pairing Link</button>' +
               '<button type="button" class="btn danger" onclick="ccStopRc()">Revoke</button>' +
