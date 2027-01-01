@@ -39,6 +39,8 @@ import { register as registerApprovalLive } from "./approval-live.ts";
 import { register as registerSubagentPermissions } from "./subagent-permissions.ts";
 import { register as registerApprovalConsumption } from "./approval-consumption.ts";
 import { register as registerApprovalAgentLoop } from "./approval-agent-loop.ts";
+import { register as registerChatgptImport } from "./chatgpt-import.ts";
+import { register as registerWhatsNew } from "./whats-new.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
 import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
@@ -104,6 +106,8 @@ export function registerUnitSuites(th: TestHarness): void {
   registerSubagentPermissions(th);
   registerApprovalConsumption(th);
   registerApprovalAgentLoop(th);
+  registerChatgptImport(th);
+  registerWhatsNew(th);
   registerProcessEgress(th);
   registerMcpEgress(th);
   registerDashboardGovernance(th);

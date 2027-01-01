@@ -38,6 +38,14 @@ export interface SessionMetaRecord {
   tags?: string[];
   /** Optional cost code / billing tag for this chat. */
   costCode?: string;
+  /** Set for chats that came from another chatbot's export (e.g. "chatgpt"). */
+  importedFrom?: string;
+  /** When the import ran (ISO), distinct from when the conversation happened. */
+  importedAt?: string;
+  /** Original conversation time (ISO) preserved by the importer. */
+  createdAt?: string;
+  /** How many images were replaced by a placeholder during import. */
+  imagePlaceholders?: number;
 }
 
 export interface SessionSearchHit {

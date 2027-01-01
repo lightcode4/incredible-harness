@@ -77,7 +77,7 @@
     "FR-B04": {
       "status": "implemented",
       "evidence": [
-        "test:Multimodal \u2014 GeminiProvider sends native inlineData for audio & video and text for text attachments"
+        "test:Multimodal — GeminiProvider sends native inlineData for audio & video and text for text attachments"
       ],
       "note": "Image parts are tested per provider; the engine --mmproj reload path is not."
     },
@@ -96,7 +96,7 @@
     "FR-B07": {
       "status": "partial",
       "evidence": [
-        "test:DeepSeek V4 \u2014 thinking effort maps onto low/high/max, never medium"
+        "test:DeepSeek V4 — thinking effort maps onto low/high/max, never medium"
       ],
       "note": "Effort mapping is tested for one provider; the thinking switch, thought budget and folded rendering are not."
     },
@@ -166,8 +166,13 @@
       "note": "Token accounting and prompt sections exist; there is no context list UI or /usage receipt."
     },
     "FR-B17": {
-      "status": "missing",
-      "note": "No ChatGPT export importer."
+      "status": "implemented",
+      "evidence": [
+        "test:chatgpt import: five conversations become five chats with their own titles and dates",
+        "test:chatgpt import: an export is written into chats that list, load and keep their dates",
+        "path:src/agent/import-chatgpt.ts"
+      ],
+      "note": "parses conversations.json (mapping graph + current_node), preserves per-message timestamps, replaces images with a placeholder note; imports never fetch anything, and re-importing overwrites the same chat ids"
     },
     "FR-B18": {
       "status": "partial",
@@ -296,7 +301,7 @@
     "FR-C16": {
       "status": "implemented",
       "evidence": [
-        "test:skill-retrieval \u2014 exact canonical name anchors the cited skill first",
+        "test:skill-retrieval — exact canonical name anchors the cited skill first",
         "path:src/agent/skills-loader.ts"
       ]
     },
@@ -345,7 +350,7 @@
     "FR-C23": {
       "status": "partial",
       "evidence": [
-        "test:Computer use \u2014 chords parse into flags",
+        "test:Computer use — chords parse into flags",
         "path:src/agent/computer-control-driver.ts"
       ],
       "note": "Chord and coordinate handling is tested; per-chat consent, physical-mouse pause and step budgets are not."
@@ -398,7 +403,7 @@
     "FR-D05": {
       "status": "implemented",
       "evidence": [
-        "test:gguf \u2014 reads architecture, layers, context, and experts from the header",
+        "test:gguf — reads architecture, layers, context, and experts from the header",
         "path:src/agent/local-inventory.ts"
       ],
       "note": "Header metadata is tested; the compatibility badges are not rendered."
@@ -420,8 +425,8 @@
     "FR-D08": {
       "status": "implemented",
       "evidence": [
-        "test:resident pool \u2014 release parks the server warm; re-acquire reuses it, no restart",
-        "test:resident pool \u2014 the RAM budget evicts parked models to fit a new one",
+        "test:resident pool — release parks the server warm; re-acquire reuses it, no restart",
+        "test:resident pool — the RAM budget evicts parked models to fit a new one",
         "path:src/agent/lmstudio.ts"
       ],
       "note": "Engine start/stop, idle unload and one-shot restart are implemented for local backends."
@@ -479,7 +484,7 @@
       "status": "partial",
       "evidence": [
         "test:fit: VRAM-aware budget uses the larger of RAM and VRAM",
-        "test:gpu \u2014 unified memory and unknown VRAM defer to the runtime default",
+        "test:gpu — unified memory and unknown VRAM defer to the runtime default",
         "path:src/agent/gpu-vram-planning.ts"
       ],
       "note": "VRAM planning and eviction are tested; named GPU roles and exclusive mode are not."
@@ -654,7 +659,7 @@
     "FR-G01": {
       "status": "partial",
       "evidence": [
-        "test:Dec 2026 \u2014 Mobile Remote Control (/rc) issues, validates, revokes tokens and renders companion HTML",
+        "test:Dec 2026 — Mobile Remote Control (/rc) issues, validates, revokes tokens and renders companion HTML",
         "path:src/agent/remote-control.ts"
       ],
       "note": "Token issue/validate/revoke and a companion page are tested; code pairing with device rights is not."
@@ -713,12 +718,20 @@
       "note": "Portable session bundle export/import exists; automatic backup with a recovery note does not."
     },
     "FR-H03": {
-      "status": "missing",
-      "note": "No signed updater; docs/SIGNING.md covers macOS distribution, not update verification."
+      "status": "partial",
+      "evidence": [
+        "test:downloadAsset verifies a sha256 digest and rejects a mismatch",
+        "path:src/agent/updater.ts"
+      ],
+      "note": "digest-verified download, explicit install (no auto-update), rename-swap with rollback, cached checks. Not built: a cryptographic signature over the release payload independent of GitHub's API, so a compromised repo could serve a digest matching its own payload."
     },
     "FR-H04": {
-      "status": "missing",
-      "note": "No bundled release notes."
+      "status": "implemented",
+      "evidence": [
+        "test:what's new: entries render offline and nothing reaches the network",
+        "test:what's new: `harness whatsnew` prints them from the CLI with no network",
+        "path:src/agent/whats-new.ts"
+      ]
     },
     "FR-H05": {
       "status": "partial",

@@ -92,19 +92,38 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 21 implemented, 59 partial, 30 missing,
+Current baseline (2027-01-01): 23 implemented, 60 partial, 27 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
 |---|---|---|---|---|
 | C agent/safety (27) | 13 | 11 | 1 | 2 |
-| B chat (18) | 4 | 11 | 3 | 0 |
+| B chat (18) | 5 | 11 | 2 | 0 |
 | D models (18) | 2 | 10 | 6 | 0 |
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
 | G remote/cloud (9) | 0 | 3 | 4 | 2 |
 | A desktop shell (10) | 0 | 4 | 2 | 4 |
-| H operations (10) | 0 | 7 | 2 | 1 |
+| H operations (10) | 1 | 8 | 1 | 0 |
+
+What moved this round, and why each movement is backed by something runnable:
+
+- **FR-B17 import** (`implemented`) — `src/agent/import-chatgpt.ts` reads
+  `conversations.json`, walks `mapping`/`current_node` back to the root, keeps
+  per-message timestamps, and replaces every image with a placeholder note rather
+  than fetching it. `harness import <file>`. Tests: five conversations in, titles,
+  dates and placeholders out; re-import is idempotent; a poisoned `fetch` is never
+  called.
+- **FR-H04 what's new** (`implemented`) — `src/agent/whats-new.ts` ships the notes
+  as data, `harness whatsnew [n] [--json]`. Tests poison `fetch`, require a real
+  title and a >60-char detail on every entry, and spawn the CLI to prove the
+  command works with no network.
+- **FR-H03 updates** (`missing` → `partial`) — the machinery existed all along
+  (`src/agent/updater.ts`, digest-verified downloads, explicit install, rename
+  swap with rollback) but the map had never been updated. It stays `partial`, not
+  `implemented`, because the digest comes from the same API that serves the
+  payload: no signature independent of GitHub, so a compromised repo could serve
+  a digest matching its own bytes.
 
 Two of those are recent, and both closed an *entry-point* gap rather than a
 product gap: `task_write` (the LU todo list) existed but was registered only by

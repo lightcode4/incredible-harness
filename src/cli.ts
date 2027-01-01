@@ -104,6 +104,11 @@ import { deployFarm } from "./modules/android.ts";
 import { startDeauth, startEvilTwin, getWirelessStatus } from "./modules/wireless.ts";
 import { SecurityScopeStore } from "./agent/security-suite.ts";
 import { APP_VERSION, APP_NAME } from "./agent/version.ts";
+import { releaseNotesView, renderReleaseNotes } from "./agent/whats-new.ts";
+import {
+  defaultChatSessionsDir,
+  importChatGPTExportIntoStore,
+} from "./agent/import-chatgpt.ts";
 import { checkForUpdate, describeUpdate, downloadAsset, installUpdate, isPackagedBinary } from "./agent/updater.ts";
 import { quickRecon, type ReconResult, type PortResult } from "./modules/recon.ts";
 import {
@@ -411,6 +416,38 @@ async function runUpdateCommand(flags: CliFlags): Promise<void> {
   }
 }
 
+/**
+ * `harness import <conversations.json>` — another chatbot's export, as chats.
+ *
+ * Images are not fetched: each one becomes a placeholder in the transcript that
+ * says it stayed in the export. Re-running the same import overwrites the same
+ * chats instead of piling up copies, so "try again" is always safe.
+ */
+async function runImportCommand(file: string, flags: CliFlags): Promise<unknown> {
+  // LC4_CHATS_DIR lets a caller (or an import test) point the import at an
+  // isolated chat store instead of the real one; the default is the same folder
+  // the dashboard lists.
+  const store = new SessionStore(process.env.LC4_CHATS_DIR || defaultChatSessionsDir());
+  const result = await importChatGPTExportIntoStore({
+    source: file,
+    store,
+    onChat: (chat) => {
+      if (flags.json) return;
+      const when = new Date(chat.createdAt).toISOString().slice(0, 10);
+      const images = chat.imageCount > 0 ? ` · ${chat.imageCount} image placeholder(s)` : "";
+      console.log(`${ansi.green("imported")} ${chat.id}  ${when}  ${chat.title} (${chat.messages.length} messages${images})`);
+    },
+  });
+  if (!flags.json) {
+    console.log();
+    console.log(ansi.dim(`${result.written.length} chat(s) written to ${defaultChatSessionsDir()}`));
+    for (const skip of result.skipped) {
+      console.log(ansi.yellow(`  skipped ${skip.id}: ${skip.reason}`));
+    }
+  }
+  return result;
+}
+
 async function runModelsDiscovery(flags: CliFlags): Promise<void> {
   const extraDirs = flags.modelsDir ? [flags.modelsDir] : [];
   const [servers, files] = await Promise.all([
@@ -461,6 +498,8 @@ Usage:
   harness watch "<command>" [flags]  Watch workspace files and auto-run a command on save
   harness eval [suite.ts] [flags]    Run an LLM evaluation suite & scorecard
   harness benchmark [--html out.html] Run the multi-model benchmark matrix
+  harness whatsnew [n] [--json]     Show bundled release notes (works offline)
+  harness import <conversations.json>  Import a ChatGPT export as chats
   harness test [filter]              Run the software test suite
   harness version                    Print the version and exit
   harness update [--check] [-y]      Check GitHub releases, then install the update
@@ -1963,6 +2002,32 @@ async function main(): Promise<void> {
     case "models":
       await runModelsDiscovery(flags);
       break;
+    case "whatsnew":
+    case "whats-new": {
+      // Offline by construction: the notes travel with the binary.
+      const limit = positional[0] ? Number(positional[0]) : undefined;
+      const view = releaseNotesView(Number.isFinite(limit) ? limit : undefined);
+      if (flags.json) {
+        console.log(JSON.stringify(view, null, 2));
+        break;
+      }
+      console.log(ansi.bold(`${APP_NAME} ${view.current} — what's new`));
+      console.log(ansi.dim(`${view.count} entr${view.count === 1 ? "y" : "ies"} bundled · readable offline`));
+      console.log();
+      console.log(renderReleaseNotes(view.entries));
+      break;
+    }
+    case "import": {
+      const file = positional[0];
+      if (!file) {
+        console.log("Usage: harness import <conversations.json> [--dir <chats-dir>] [--json]");
+        console.log("  Reads a ChatGPT export and writes each conversation as a chat.");
+        break;
+      }
+      const result = await runImportCommand(path.resolve(file), flags);
+      if (flags.json) console.log(JSON.stringify(result, null, 2));
+      break;
+    }
     case "pull": {
       const targetArg = positional[0];
       if (!targetArg) {
