@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, type TestHarness } from "../../src/testing/harness.ts";
 
@@ -43,5 +44,36 @@ export function register(th: TestHarness): void {
     // Rotation spot-check: the security spine must not drift back to "unassessed".
     const line = run.stdout.split("\n").find((l) => l.startsWith("FR-C07")) ?? "";
     expect(line.includes("implemented")).toBe(true);
+  });
+
+  th.test("LU parity: every judged feature carries the reason it is not implemented", () => {
+    const map = JSON.parse(readFileSync(path.resolve("docs/SPECS/lu-parity.json"), "utf8")) as {
+      features: Record<string, { status: string; evidence?: string[]; note?: string }>;
+    };
+    const allowed = new Set([
+      "implemented",
+      "partial",
+      "missing",
+      "out-of-scope",
+      "unassessed",
+    ]);
+    const problems: string[] = [];
+
+    for (const [id, entry] of Object.entries(map.features)) {
+      if (!allowed.has(entry.status)) problems.push(`${id}: unknown status ${entry.status}`);
+      if (entry.status === "implemented" && !(entry.evidence?.length ?? 0)) {
+        problems.push(`${id}: implemented with no evidence`);
+      }
+      // A "partial"/"missing"/"out-of-scope" verdict without a note is unarguable:
+      // the reader cannot tell what is absent or why it does not apply.
+      if (entry.status !== "implemented" && (entry.note ?? "").trim().length < 20) {
+        problems.push(`${id}: ${entry.status} with no explanatory note`);
+      }
+    }
+
+    const unassessed = Object.values(map.features).filter((e) => e.status === "unassessed");
+    if (unassessed.length > 0) problems.push(`${unassessed.length} features still unjudged`);
+
+    expect(problems.join("\n")).toBe("");
   });
 }

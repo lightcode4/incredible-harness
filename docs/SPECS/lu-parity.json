@@ -1,116 +1,180 @@
 {
   "features": {
     "FR-A01": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "out-of-scope",
+      "note": "LightCode4 is a CLI plus a loopback dashboard, not a Tauri single-window app with a Rust supervisor."
     },
     "FR-A02": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/ui/server.ts"
+      ],
+      "note": "The dashboard has chat/agent/code as one conversation model with different policy; there are no six surfaces and no full-reload-free switching guarantee."
     },
     "FR-A03": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "Surface scroll/filter/input state is not preserved across navigation."
     },
     "FR-A04": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ],
+      "note": "The dashboard ships one theme; per-chat backgrounds, layout modes and chat zoom are absent."
     },
     "FR-A05": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "out-of-scope",
+      "note": "No menu-bar/tray surface."
     },
     "FR-A06": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/bg-process.ts"
+      ],
+      "note": "Child processes are killed with their parent and exit codes are reported; there is no supervised engine lifecycle."
     },
     "FR-A07": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "out-of-scope",
+      "note": "No custom URL scheme."
     },
     "FR-A08": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No first-run onboarding."
     },
     "FR-A09": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "out-of-scope",
+      "note": "Shortcut help is a desktop-shell concern."
     },
     "FR-A10": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/tracing.ts"
+      ],
+      "note": "Structured logs and spans exist; the version stamp on every line and redaction bounds are not asserted."
     },
     "FR-B01": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/providers/mock.ts",
+        "path:src/agent/gateway.ts"
+      ],
+      "note": "Streaming exists per provider; the LU Engine backend and qualified-ID routing do not."
     },
     "FR-B02": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "implemented",
+      "evidence": [
+        "test:a dismissed session keeps its messages and loses only its rail row",
+        "path:src/agent/session.ts"
+      ]
     },
     "FR-B03": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/vision-bridge.ts"
+      ],
+      "note": "Attachments reach providers; the 50 MB limit, HEIC conversion and 'unreadable' labelling are not implemented."
     },
     "FR-B04": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "implemented",
+      "evidence": [
+        "test:Multimodal \u2014 GeminiProvider sends native inlineData for audio & video and text for text attachments"
+      ],
+      "note": "Image parts are tested per provider; the engine --mmproj reload path is not."
     },
     "FR-B05": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "test:personas: all nine quick-pick presets have a steering instruction",
+        "path:src/agent/personas"
+      ],
+      "note": "Persona presets and lookup are tested; greeting, per-persona sampling and read-only-while-active are not."
     },
     "FR-B06": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No multi-model group chat."
     },
     "FR-B07": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "test:DeepSeek V4 \u2014 thinking effort maps onto low/high/max, never medium"
+      ],
+      "note": "Effort mapping is tested for one provider; the thinking switch, thought budget and folded rendering are not."
     },
     "FR-B08": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/caveman.ts"
+      ],
+      "note": "Caveman text modes exist; emoji auto-replace and the four strengths are not wired to chat."
     },
     "FR-B09": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "implemented",
+      "evidence": [
+        "path:src/agent/tools/web.ts",
+        "path:src/agent/harness.ts"
+      ],
+      "note": "Chat runs with the full tool registry and a tool-capable provider, so web tools are callable in plain chat."
     },
     "FR-B10": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/tools/web.ts"
+      ],
+      "note": "A web search tool exists; the provider order, numbered citations and user-agent override do not."
     },
     "FR-B11": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/tools/web.ts"
+      ],
+      "note": "Fetched content is injected as tool output, not as instructions; strict-URL confirmation for invented URLs is absent."
     },
     "FR-B12": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/system-memory.ts",
+        "path:src/agent/rag-memory.ts"
+      ],
+      "note": "Memory stores exist; automatic extraction, pinning and per-chat off-switches are not asserted."
     },
     "FR-B13": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "implemented",
+      "evidence": [
+        "path:src/agent/rag.ts",
+        "path:src/agent/rag-memory.ts"
+      ],
+      "note": "Chunking, embedding and per-turn retrieval exist; citation-to-page fidelity is unverified."
     },
     "FR-B14": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/context.ts",
+        "path:src/agent/prompt-budget.ts"
+      ],
+      "note": "Prompt budgeting and folding exist; a single-summary compaction marker across repeated compactions is not implemented."
     },
     "FR-B15": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No message branching or in-place answer editing."
     },
     "FR-B16": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/context.ts",
+        "path:src/agent/tokenizer.ts"
+      ],
+      "note": "Token accounting and prompt sections exist; there is no context list UI or /usage receipt."
     },
     "FR-B17": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No ChatGPT export importer."
     },
     "FR-B18": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/tools/media.ts"
+      ],
+      "note": "Media generation tools are callable from any turn; inline chat playback and background continuation are not."
     },
     "FR-C01": {
       "status": "partial",
@@ -297,228 +361,328 @@
       "note": "No Neurons/slider plugin."
     },
     "FR-D01": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/local-inventory.ts"
+      ],
+      "note": "Local model inventory and GGUF probing exist; there is no two-view manager or live meter UI."
     },
     "FR-D02": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/version.ts"
+      ],
+      "note": "Asset download with sha256 verification exists for updates; model downloads with resume are not implemented."
     },
     "FR-D03": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No Hugging Face/CivitAI source picker or revision selection."
     },
     "FR-D04": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No model uninstall with a shared-file inventory."
     },
     "FR-D05": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "implemented",
+      "evidence": [
+        "test:gguf \u2014 reads architecture, layers, context, and experts from the header",
+        "path:src/agent/local-inventory.ts"
+      ],
+      "note": "Header metadata is tested; the compatibility badges are not rendered."
     },
     "FR-D06": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/local-model-paths.ts"
+      ],
+      "note": "Model paths are configurable; multi-machine shared storage is not."
     },
     "FR-D07": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/local-inventory.ts"
+      ],
+      "note": "A GGUF on disk can be inventoried by path; the import flow is not asserted."
     },
     "FR-D08": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "implemented",
+      "evidence": [
+        "test:resident pool \u2014 release parks the server warm; re-acquire reuses it, no restart",
+        "test:resident pool \u2014 the RAM budget evicts parked models to fit a new one",
+        "path:src/agent/lmstudio.ts"
+      ],
+      "note": "Engine start/stop, idle unload and one-shot restart are implemented for local backends."
     },
     "FR-D09": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/local-inventory.ts",
+        "path:src/agent/gpu-vram-planning.ts"
+      ],
+      "note": "Context/threads/GPU layers are planned and passed; read-back verification from the engine is not asserted."
     },
     "FR-D10": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/local-inventory.ts"
+      ],
+      "note": "Ollama is discovered and probed; pull/ETA/cancellable load are not implemented."
     },
     "FR-D11": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "test:LM Studio",
+        "path:src/agent/lmstudio.ts"
+      ],
+      "note": "LM Studio is detected on its default port and listed."
     },
     "FR-D12": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/gateway.ts"
+      ],
+      "note": "OpenAI-compatible providers are configurable; the unknown-field retry and context badge are not implemented."
     },
     "FR-D13": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No manual extra model ids per provider."
     },
     "FR-D14": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "test:OpenAI client chats, streams, completes, embeds and lists models over HTTP"
+      ],
+      "note": "An embeddings call is tested through the OpenAI client; the dedicated :8128 embedding engine is not provisioned."
     },
     "FR-D15": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No quantize wrapper."
     },
     "FR-D16": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No abliteration pipeline."
     },
     "FR-D17": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "test:fit: VRAM-aware budget uses the larger of RAM and VRAM",
+        "test:gpu \u2014 unified memory and unknown VRAM defer to the runtime default",
+        "path:src/agent/gpu-vram-planning.ts"
+      ],
+      "note": "VRAM planning and eviction are tested; named GPU roles and exclusive mode are not."
     },
     "FR-D18": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No model checksum check/repair."
     },
     "FR-E01": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/voice.ts"
+      ],
+      "note": "TTS/STT backends are resolved (OS or OpenAI-compatible); pinned model downloads with ETA are absent."
     },
     "FR-E02": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/voice.ts"
+      ],
+      "note": "Only discrete synthesis/transcription calls exist; there is no streaming session with VAD turn detection."
     },
     "FR-E03": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No push-to-talk input path."
     },
     "FR-E04": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No barge-in interruption handling."
     },
     "FR-E05": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No spoken-command grammar."
     },
     "FR-E06": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/voice.ts"
+      ],
+      "note": "TTS text is sanitised before synthesis; thought-budget retries are not implemented."
     },
     "FR-E07": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "Voice sessions cannot call tools."
     },
     "FR-E08": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/voice.ts"
+      ],
+      "note": "Sentence-by-sentence playback and voice selection are not implemented; single-shot synthesis only."
     },
     "FR-E09": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/voice.ts"
+      ],
+      "note": "Dictation transcribes through a configured STT backend; composer integration and Escape-to-drop are absent."
     },
     "FR-E10": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "implemented",
+      "evidence": [
+        "path:src/agent/voice.ts"
+      ],
+      "note": "External OpenAI-compatible speech endpoints are the supported backend path."
     },
     "FR-E11": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No voice session bound to a chat."
     },
     "FR-E12": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "out-of-scope",
+      "note": "There is no sidecar process to isolate; the dashboard already binds loopback."
     },
     "FR-F01": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/tools/media.ts"
+      ],
+      "note": "Image generation is callable as a tool; there is no Create studio surface or local engine selection."
     },
     "FR-F02": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/tools/media.ts"
+      ],
+      "note": "An edit/inpaint tool accepts a source image; painted-mask persistence is absent."
     },
     "FR-F03": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/tools/media.ts"
+      ],
+      "note": "Upscale exists with a factor and model choice."
     },
     "FR-F04": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "implemented",
+      "evidence": [
+        "test:media-edit: cutout output is always a PNG with a -cutout suffix",
+        "path:src/agent/tools/media.ts"
+      ],
+      "note": "Cutout produces a transparent PNG; the macOS Vision fast path is not implemented."
     },
     "FR-F05": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No image-to-video animation tab."
     },
     "FR-F06": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/tools/media.ts"
+      ],
+      "note": "Text-to-video tools exist; a dedicated Video tab with model routing does not."
     },
     "FR-F07": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No motion transfer or talking-character pipeline."
     },
     "FR-F08": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/tools/media.ts"
+      ],
+      "note": "Music generation is callable; length control and guide tracks are not."
     },
     "FR-F09": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No 3D generation: neither TripoSR, Stable Fast 3D nor TRELLIS is wired, and there is no prompt/picture/video-to-3D tool."
     },
     "FR-F10": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No character objects: there is nothing to hold per-character photos, and the Image/Swap/Motion/Talk actions do not exist as a tab."
     },
     "FR-F11": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No character/LoRA training."
     },
     "FR-F12": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "test:media: steps stay clamped to 1..50 and the LoRA chain is wired",
+        "path:src/agent/tools/media.ts"
+      ],
+      "note": "A LoRA chain is wired into image requests; a managed stack with rename/hide is absent."
     },
     "FR-F13": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No ComfyUI workflow import with parameter mapping."
     },
     "FR-F14": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/gallery.ts"
+      ],
+      "note": "A gallery module exists; folders, tags and how-it-was-made metadata are not implemented."
     },
     "FR-F15": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/tools/media.ts"
+      ],
+      "note": "Per-run timeouts exist; a queued job view with step counters does not."
     },
     "FR-F16": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "out-of-scope",
+      "note": "No cloud media marketplace."
     },
     "FR-F17": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No ComfyUI install/attach/repair."
     },
     "FR-G01": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "test:Dec 2026 \u2014 Mobile Remote Control (/rc) issues, validates, revokes tokens and renders companion HTML",
+        "path:src/agent/remote-control.ts"
+      ],
+      "note": "Token issue/validate/revoke and a companion page are tested; code pairing with device rights is not."
     },
     "FR-G02": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No phone terminal tab."
     },
     "FR-G03": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No phone lanes: chat, voice and agent runs are not exposed over the companion page with per-lane shell/code rights."
     },
     "FR-G04": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/cloudflared-runtime.ts"
+      ],
+      "note": "A cloudflared runtime wrapper exists; tunnel exposure is not wired to a session with a public URL."
     },
     "FR-G05": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "Remote approvals to a phone are not implemented."
     },
     "FR-G06": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "out-of-scope",
+      "note": "No cloud account, credits or subscription."
     },
     "FR-G07": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "out-of-scope",
+      "note": "No cloud pricing surface: runs are charged by the configured provider, so there is no price preview, daily free quota or flash-model accounting to reproduce."
     },
     "FR-G08": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "partial",
+      "evidence": [
+        "path:src/agent/cloud-inference.ts"
+      ],
+      "note": "Cloud provider failures surface as errors; a named outage notice with no silent downgrade is not asserted."
     },
     "FR-G09": {
-      "status": "unassessed",
-      "note": "Not judged yet \u2014 the sweep is incremental."
+      "status": "missing",
+      "note": "No privacy controls for anonymous counts or cloud memory opt-in."
     },
     "FR-H01": {
       "status": "partial",

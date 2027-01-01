@@ -85,9 +85,30 @@ stranger can falsify it, so it lives in a map with resolving evidence:
 entries must cite evidence that resolves — `test:<substring of a registered test
 title>` or `path:<repo-relative path>` — so renaming a test or deleting a module
 breaks the suite instead of the claim. `unassessed` is an honest "not judged
-yet"; it is not a synonym for `missing`.
+yet"; it is not a synonym for `missing`. Three suite assertions keep the map
+honest: evidence must resolve, the ID set must match the spec exactly, and no
+feature may sit in `unassessed`, in an unknown status, in `implemented` without
+evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
+absent. That last gate means `--freshen` on a spec that grew new features turns
+the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 11 implemented, 17 partial, 8 missing,
-1 out-of-scope, 84 unassessed. The assessed set is the security spine (group C
-agent/safety and group H operations), which is where this harness actually makes
-claims; groups A, B, D, E, F and G are still unjudged rather than assumed absent.
+Current baseline (2027-01-01): 19 implemented, 58 partial, 35 missing,
+9 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
+
+| Group | Implemented | Partial | Missing | Out-of-scope |
+|---|---|---|---|---|
+| C agent/safety (27) | 11 | 10 | 6 | 0 |
+| B chat (18) | 4 | 11 | 3 | 0 |
+| D models (18) | 2 | 10 | 6 | 0 |
+| E voice (12) | 1 | 5 | 5 | 1 |
+| F create (17) | 1 | 8 | 7 | 1 |
+| G remote/cloud (9) | 0 | 3 | 4 | 2 |
+| A desktop shell (10) | 0 | 4 | 2 | 4 |
+| H operations (10) | 0 | 7 | 2 | 1 |
+
+The harness's real strength is the security spine (C) — approval, sandboxing,
+egress, audit, scope — which is why it is the only group with double-digit
+`implemented`. Everything else is honest `partial` (a callable primitive, not the
+LU product surface) or `missing` (no implementation at all). `out-of-scope`
+marks desktop-shell and cloud-commerce features that a CLI-plus-dashboard harness
+is not trying to reproduce.
