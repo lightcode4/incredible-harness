@@ -270,6 +270,142 @@ export function register(th: TestHarness): void {
     }
   });
 
+  th.test("break-glass: an unattended turn or a subagent cannot ride an attended window", async () => {
+    const ws = await tempWorkspace();
+    try {
+      const { PermissionEngine } = await import("../../src/agent/permissions.ts");
+      await issueBreakGlass({ workspaceDir: ws, reason: "hands off", approvalBypass: true });
+      const profile = await activeProfileOr(ws);
+      const engine = new PermissionEngine({ autonomyProfile: profile, defaultAction: "ask" });
+      const shell = (extra: Record<string, unknown>) =>
+        engine.resolveAction({
+          toolName: "shell",
+          args: { command: "ls -la" },
+          readOnly: false,
+          dangerous: true,
+          workspaceDir: ws,
+          sessionId: "s1",
+          ...extra,
+        });
+
+      // No trigger / user turn: the window applies.
+      expect(shell({ trigger: "user" }).action).toBe("allow");
+      expect(shell({ trigger: undefined }).action).toBe("allow");
+
+      // Every unattended provenance is refused, with the reason naming why.
+      for (const trigger of ["cron", "webhook", "automation"] as const) {
+        const refused = shell({ trigger });
+        expect(refused.action).toBe("deny");
+        expect(String(refused.reason)).toContain("attended");
+      }
+
+      // A subagent does not inherit it either.
+      const child = shell({ depth: 1 });
+      expect(child.action).toBe("deny");
+      expect(String(child.reason)).toContain("subagent");
+
+      // Re-issuing with allowUnattended makes the same turn work — and only then.
+      await issueBreakGlass({ workspaceDir: ws, reason: "cron ok", approvalBypass: true, allowUnattended: true });
+      const opened = new PermissionEngine({ autonomyProfile: await activeProfileOr(ws), defaultAction: "ask" });
+      const allowed = opened.resolveAction({
+        toolName: "shell",
+        args: { command: "ls -la" },
+        readOnly: false,
+        dangerous: true,
+        workspaceDir: ws,
+        sessionId: "s1",
+        trigger: "cron",
+        depth: 1,
+      });
+      expect(allowed.action).toBe("allow");
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
+  th.test("break-glass: a live agent turn runs under the window, and expiry stops the next call", async () => {
+    const ws = await tempWorkspace();
+    try {
+      const { AgentHarness } = await import("../../src/agent/harness.ts");
+      const { MockProvider } = await import("../../src/agent/providers/mock.ts");
+      const { PermissionEngine } = await import("../../src/agent/permissions.ts");
+      const { existsSync } = await import("node:fs");
+
+      await issueBreakGlass({ workspaceDir: ws, reason: "live run", approvalBypass: true });
+      const profile = await activeProfileOr(ws);
+      const shell = (cmd: string, id: string) => ({
+        id,
+        name: "shell" as const,
+        arguments: { command: cmd },
+      });
+
+      const provider = new MockProvider((_req, idx) => {
+        if (idx === 0) return { content: "step 1", toolCalls: [shell("printf a > a.txt", "c1")] };
+        if (idx === 1) {
+          // The window dies between two tool calls; nothing re-reads the file.
+          profile!.expiresAt = new Date(Date.now() - 1000).toISOString();
+          return { content: "step 2", toolCalls: [shell("printf b > b.txt", "c2")] };
+        }
+        return { content: "done" };
+      });
+
+      const harness = new AgentHarness({
+        provider,
+        workspaceDir: ws,
+        sessionId: "live-1",
+        trigger: "user",
+        permissions: new PermissionEngine({ autonomyProfile: profile, defaultAction: "ask" }),
+      });
+      await harness.run("run both steps");
+
+      // First call: no prompter anywhere, and it still executed.
+      expect(existsSync(path.join(ws, "a.txt"))).toBe(true);
+      // Second call: the same engine, same object, now expired.
+      expect(existsSync(path.join(ws, "b.txt"))).toBe(false);
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
+  th.test("break-glass: an automation turn is denied the same window at the loop", async () => {
+    const ws = await tempWorkspace();
+    try {
+      const { AgentHarness } = await import("../../src/agent/harness.ts");
+      const { MockProvider } = await import("../../src/agent/providers/mock.ts");
+      const { PermissionEngine } = await import("../../src/agent/permissions.ts");
+      const { existsSync } = await import("node:fs");
+      const runOnce = async (trigger: "automation" | "user") => {
+        const profile = await activeProfileOr(ws);
+        const harness = new AgentHarness({
+          provider: new MockProvider([
+            { content: "go", toolCalls: [{ id: "c1", name: "shell", arguments: { command: `printf ${trigger} > ${trigger}.txt` } }] },
+            { content: "done" },
+          ]),
+          workspaceDir: ws,
+          sessionId: `s-${trigger}`,
+          trigger,
+          permissions: new PermissionEngine({ autonomyProfile: profile, defaultAction: "ask" }),
+        });
+        await harness.run("run it");
+      };
+
+      await issueBreakGlass({ workspaceDir: ws, reason: "attended only", approvalBypass: true });
+      await runOnce("automation");
+      expect(existsSync(path.join(ws, "automation.txt"))).toBe(false);
+
+      // Positive control: the attended turn is fine.
+      await runOnce("user");
+      expect(existsSync(path.join(ws, "user.txt"))).toBe(true);
+
+      // Re-issue with allowUnattended: the automation turn now runs.
+      await issueBreakGlass({ workspaceDir: ws, reason: "cron allowed", approvalBypass: true, allowUnattended: true });
+      await runOnce("automation");
+      expect(existsSync(path.join(ws, "automation.txt"))).toBe(true);
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
   th.test("break-glass: the receipt says what is actually open", () => {
     const profile = normalizeAutonomyProfile(
       {

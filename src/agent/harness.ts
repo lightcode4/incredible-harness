@@ -1173,6 +1173,8 @@ export class AgentHarness {
           sensitiveAccess,
           targetPaths: collectToolPaths(safeArguments),
           urls: [...extractHttpUrls(safeArguments)],
+          trigger: this.trigger,
+          depth: this.depth,
         };
         let permResult = await this.permissions.check(permReq);
         // Plan-mode gate: block every mutating tool until the user approves, no matter

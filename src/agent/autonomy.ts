@@ -104,6 +104,10 @@ export interface AutonomyEvaluationContext {
   /** Explicit URLs; otherwise HTTP(S) strings are extracted from args. */
   urls?: string[];
   command?: string;
+  /** Nobody is watching this turn (cron/webhook/automation). */
+  unattended?: boolean;
+  /** 0 = root session; >0 = subagent. */
+  depth?: number;
 }
 
 export interface AutonomyDecision {
@@ -508,6 +512,18 @@ export function evaluateAutonomy(
   }
   const budgetViolation = state?.budgetViolation(profile, now);
   if (budgetViolation) return { action: "deny", reason: budgetViolation };
+
+  // A break-glass window is issued for a human at a keyboard. An unattended turn
+  // (cron/webhook/automation) or a subagent must not inherit it: whatever the
+  // window auto-approves would otherwise run off a payload nobody vetted.
+  if (profile.mode === "break-glass" && !profile.allowUnattended && (ctx.unattended || (ctx.depth ?? 0) > 0)) {
+    return {
+      action: "deny",
+      reason: ctx.unattended
+        ? "Break-glass is issued for an attended session; an unattended turn cannot use it. Re-issue with allowUnattended to permit this."
+        : "A subagent does not inherit break-glass; issue a window in the subagent's own turn if it needs one.",
+    };
+  }
 
   const deniedTool = matchesAny(profile.deniedTools, ctx.toolName);
   if (deniedTool) return { action: "deny", reason: `Tool "${ctx.toolName}" is denied by autonomy profile.`, matched: deniedTool };

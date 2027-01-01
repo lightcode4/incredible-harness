@@ -215,6 +215,10 @@ export interface PermissionRequest {
   egressGrantIds?: string[];
   /** Active sensitive file/shell capabilities for the current session. */
   sensitiveAccess?: SensitiveGrantKind[];
+  /** Provenance of this turn: drives the unattended rule for autonomy profiles. */
+  trigger?: TurnTrigger;
+  /** 0 = root session; >0 = subagent depth. */
+  depth?: number;
   /** Filesystem targets extracted or supplied by the tool adapter. */
   targetPaths?: string[];
   /** HTTP(S) URLs extracted or supplied by the tool adapter. */

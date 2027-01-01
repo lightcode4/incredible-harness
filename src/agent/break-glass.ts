@@ -320,7 +320,9 @@ export function buildReceipt(profile: AutonomyProfile): BreakGlassReceipt {
     {
       layer: "unattended",
       state: profile.allowUnattended ? "open" : "closed",
-      detail: profile.allowUnattended ? "cron/webhook/automation may use this window" : "attended turns only",
+      detail: profile.allowUnattended
+        ? "cron/webhook/automation turns and subagents may use this window"
+        : "attended turns only — unattended turns and subagents are denied, scanner included",
     },
     {
       layer: "expiry",

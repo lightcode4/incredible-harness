@@ -97,6 +97,8 @@ export class PermissionEngine {
           sessionId: req.sessionId,
           targetPaths: req.targetPaths,
           urls: req.urls,
+          unattended: req.trigger === "cron" || req.trigger === "webhook" || req.trigger === "automation",
+          depth: req.depth,
         },
         this.autonomyState,
       );
