@@ -10413,6 +10413,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <button type="button" class="btn" data-lib-cat="image" style="justify-content:space-between;font-size:12.5px"><span>Image</span><span class="mono" id="libCnt-image">0</span></button>
                 <button type="button" class="btn" data-lib-cat="video" style="justify-content:space-between;font-size:12.5px"><span>Video</span><span class="mono" id="libCnt-video">0</span></button>
                 <button type="button" class="btn" data-lib-cat="music" style="justify-content:space-between;font-size:12.5px"><span>Music</span><span class="mono" id="libCnt-music">0</span></button>
+                <button type="button" class="btn" data-lib-cat="cutout" style="justify-content:space-between;font-size:12.5px"><span>Cutout</span><span class="mono" id="libCnt-cutout">0</span></button>
+                <button type="button" class="btn" data-lib-cat="enhance" style="justify-content:space-between;font-size:12.5px"><span>Enhance</span><span class="mono" id="libCnt-enhance">0</span></button>
+                <button type="button" class="btn" data-lib-cat="sound" style="justify-content:space-between;font-size:12.5px"><span>Sound</span><span class="mono" id="libCnt-sound">0</span></button>
+                <button type="button" class="btn" data-lib-cat="3d" style="justify-content:space-between;font-size:12.5px"><span>3D</span><span class="mono" id="libCnt-3d">0</span></button>
                 <button type="button" class="btn" data-lib-cat="loras" style="justify-content:space-between;font-size:12.5px"><span>LoRAs</span><span class="mono" id="libCnt-loras">0</span></button>
                 <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:4px">
                   <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-3)">
@@ -44004,6 +44008,10 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     image: ["Image models", "The models that make your images. They run locally."],
     video: ["Video models", "The models that make your videos. They run locally."],
     music: ["Music models", "The models that make your tracks, vocals or instrumentals."],
+    cutout: ["Cutout models", "Remove backgrounds and isolate subjects. They run locally."],
+    enhance: ["Enhance models", "Upscale and sharpen images. They run locally."],
+    sound: ["Sound models", "Make sound effects and short samples from a prompt."],
+    "3d": ["3D models", "Turn an image into a textured 3D mesh. They run locally."],
     loras: ["LoRAs", "Small add-ons that give an image model a style or a subject."],
   };
 
@@ -44020,7 +44028,7 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     if (titleEl) titleEl.textContent = TITLES[curCat][0];
     if (subEl) subEl.textContent = TITLES[curCat][1];
 
-    ["chat", "image", "video", "music"].forEach((c) => {
+    ["chat", "image", "video", "music", "cutout", "enhance", "sound", "3d"].forEach((c) => {
       const el = document.getElementById(`libCnt-${c}`);
       if (el) el.textContent = String((libData.catalog || []).filter((m) => m.category === c).length);
     });

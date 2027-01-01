@@ -12876,6 +12876,21 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           { id: "wan-2.2-ti2v-5b", category: "video", tier: "unfiltered", name: "Wan 2.2 TI2V 5B 8-bit", hfRepo: "Wan-AI/Wan2.2-TI2V-5B", sizeGb: 18.3, minRamGb: 32, purposes: ["video"], quants: ["8-bit · 18.3 GB"], tags: ["T2V", "I2V"], notes: "720p from text or image in one 5B model." },
           // Music
           { id: "ace-step-1.5-turbo", category: "music", tier: "mainstream", name: "ACE-Step 1.5 Turbo", hfRepo: "ACE-Step/ACE-Step-v1-3.5B", sizeGb: 9.4, minRamGb: 24, purposes: ["music"], quants: ["FP16 · 9.4 GB"], tags: ["Vocals", "Instrumental"], notes: "Songs with vocals or instrumentals from a style prompt and your lyrics." },
+          // Cutout (background removal)
+          { id: "u2net", category: "cutout", tier: "mainstream", name: "U²-Net", hfRepo: "skytnt/u2net", sizeGb: 0.2, minRamGb: 4, purposes: ["cutout"], quants: ["FP32 · 0.2 GB"], tags: ["Fast", "Background"], notes: "Lightweight one-click background removal. Runs on any Mac." },
+          { id: "rmbg-2.0", category: "cutout", tier: "mainstream", name: "RMBG 2.0", hfRepo: "briaai/RMBG-2.0", sizeGb: 0.9, minRamGb: 6, purposes: ["cutout"], quants: ["FP16 · 0.9 GB"], tags: ["Accurate", "Background"], notes: "High-accuracy subject cutout with clean edges." },
+          { id: "birefnet", category: "cutout", tier: "mainstream", name: "BiRefNet", hfRepo: "ZhengPeng7/BiRefNet", sizeGb: 1.0, minRamGb: 8, purposes: ["cutout"], quants: ["FP16 · 1.0 GB"], tags: ["Hair", "Fine detail"], notes: "Best-in-class edges for hair and fine detail." },
+          // Enhance (upscale)
+          { id: "real-esrgan-x4", category: "enhance", tier: "mainstream", name: "Real-ESRGAN x4", hfRepo: "ai-forever/Real-ESRGAN", sizeGb: 0.07, minRamGb: 4, purposes: ["enhance"], quants: ["FP32 · 67 MB"], tags: ["4x", "Photo"], notes: "General 4× photo upscaler. Runs on every Mac." },
+          { id: "4x-ultrasharp", category: "enhance", tier: "mainstream", name: "4x-UltraSharp", hfRepo: "Kim2091/UltraSharp", sizeGb: 0.07, minRamGb: 4, purposes: ["enhance"], quants: ["FP32 · 67 MB"], tags: ["4x", "Crisp"], notes: "Crisp 4× upscales for art and illustration." },
+          { id: "swinir-l", category: "enhance", tier: "mainstream", name: "SwinIR-L", hfRepo: "caidas/swin2SR-classical-sr-x4-64", sizeGb: 0.2, minRamGb: 8, purposes: ["enhance"], quants: ["FP16 · 0.2 GB"], tags: ["4x", "Detail"], notes: "Transformer upscaler with strong texture recovery." },
+          // Sound (SFX)
+          { id: "stable-audio-open", category: "sound", tier: "unfiltered", name: "Stable Audio Open", hfRepo: "stabilityai/stable-audio-open-1.0", sizeGb: 4.5, minRamGb: 16, purposes: ["sound"], quants: ["FP16 · 4.5 GB"], tags: ["SFX", "44.1kHz"], notes: "Sound effects and short samples from a text prompt." },
+          { id: "audiogen-medium", category: "sound", tier: "mainstream", name: "AudioGen Medium", hfRepo: "facebook/audiogen-medium", sizeGb: 1.5, minRamGb: 8, purposes: ["sound"], quants: ["FP16 · 1.5 GB"], tags: ["SFX", "Foley"], notes: "Everyday sound effects and foley from text." },
+          // 3D (text / image → 3D)
+          { id: "triposr", category: "3d", tier: "mainstream", name: "TripoSR", hfRepo: "stabilityai/TripoSR", sizeGb: 1.6, minRamGb: 8, purposes: ["3d"], quants: ["FP16 · 1.6 GB"], tags: ["Image→3D", "Fast"], notes: "Single image to a textured 3D mesh in seconds." },
+          { id: "hunyuan3d-2", category: "3d", tier: "mainstream", name: "Hunyuan3D 2", hfRepo: "tencent/Hunyuan3D-2", sizeGb: 8.0, minRamGb: 16, purposes: ["3d"], quants: ["FP16 · 8.0 GB"], tags: ["Image→3D", "PBR"], notes: "High-quality textured meshes with PBR materials." },
+          { id: "trellis", category: "3d", tier: "mainstream", name: "TRELLIS", hfRepo: "microsoft/TRELLIS-image-large", sizeGb: 10.0, minRamGb: 16, purposes: ["3d"], quants: ["FP16 · 10.0 GB"], tags: ["Image→3D", "Gaussian"], notes: "Detailed 3D assets from one image (mesh + Gaussians)." },
         ];
         // Detect the GPU so the fit verdict and the recommendation account for
         // VRAM, not RAM alone. Falls back gracefully when no GPU is present.

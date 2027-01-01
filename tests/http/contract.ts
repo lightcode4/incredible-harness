@@ -2352,6 +2352,11 @@ else fs.writeFileSync(args[args.indexOf("--output") + 1], "png");
         expect(FITS.has(m.fit)).toBe(true);
         expect(typeof m.fitsMachine).toBe("boolean");
       }
+      // The catalog covers the Create Studio lanes, not just chat/image/video/music.
+      const cats = new Set(catalog.map((m) => m.category));
+      for (const c of ["chat", "image", "video", "music", "cutout", "enhance", "sound", "3d"]) {
+        expect(cats.has(c)).toBe(true);
+      }
     } finally {
       await srv.close();
     }
