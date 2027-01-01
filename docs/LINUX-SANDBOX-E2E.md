@@ -66,6 +66,11 @@ most fundamental: a write-confinement failure makes every later result meaningle
 - **`bwrap` installed somewhere other than `/usr/bin/bwrap`** — the builder
   hardcodes that path. The script fails early rather than reporting "sandbox
   unavailable" at runtime.
+- **A workspace under a symlinked path** (e.g. `/var` → `/private/var` on macOS,
+  `/tmp` → `/private/tmp`): the kernel compares real paths, so a lexical path
+  silently denies every write. `buildKernelSandboxArgv` canonicalizes the
+  workspace before handing it to either engine, and `tests/unit/macos-sandbox.ts`
+  reproduces the case by running inside `os.tmpdir()`.
 
 ## What is still not covered by this plan
 
@@ -73,8 +78,8 @@ most fundamental: a write-confinement failure makes every later result meaningle
   exists (`__egress-exec` + `LC4_EGRESS_*` env), but nothing asserts that an
   allowed host is reachable and a denied one is not. That needs a Linux run plus
   a local policy server, and belongs in the same script as a second phase.
-- **Seatbelt parity on macOS** for the same list — the argv half asserts the
-  profile string, but assertions 7–13 have only been run manually via
-  `runProbe()`, not in the suite.
+- ~~Seatbelt parity on macOS~~ — closed: `tests/unit/macos-sandbox.ts` runs the
+  same layers (argv, write confinement, unreadable home, denied loopback, exit
+  codes) on `sandbox-exec`, so both engines now have a scripted run.
 - **Docker Desktop / WSL2 bring-up** (GPU passthrough on the 4090 box, the
   `host.docker.internal` difference): separate from bwrap, see `STATE.md`.

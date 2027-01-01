@@ -1,5 +1,5 @@
 import { exec } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -792,6 +792,23 @@ export function sandboxNetworkFor(planned: KernelSandboxNetwork | undefined): Ke
  * Throws {@link SandboxUnavailableError} when there is no engine: a command the user
  * asked to confine must never quietly run unconfined.
  */
+/**
+ * The path the kernel will actually see.
+ *
+ * On macOS `/var` is a symlink to `/private/var`, so a workspace under
+ * `os.tmpdir()` is handed to Seatbelt as `/var/folders/...` while the kernel
+ * compares it against `/private/var/folders/...`: every write is denied and the
+ * sandbox looks broken. Canonicalize first, keep the lexical form as a second
+ * allowed root so a caller that still uses it is not surprised.
+ */
+function canonicalPath(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
 export function buildKernelSandboxArgv(
   argv: string[],
   workspaceDir: string,
@@ -812,7 +829,11 @@ export function buildKernelSandboxArgv(
       // Seatbelt only accepts "localhost" or "*" here; an IP makes it reject the whole profile.
       networkRules.push(`(allow network* (remote tcp "localhost:${options.network.port}"))`);
     }
-    const writePaths = (options.writeRoots ?? [workspaceDir, "/tmp", "/private/tmp"])
+    const writeRoots = (options.writeRoots ?? [workspaceDir, "/tmp", "/private/tmp"]).flatMap((root) => {
+      const canonical = canonicalPath(root);
+      return canonical === root ? [root] : [root, canonical];
+    });
+    const writePaths = [...new Set(writeRoots)]
       .map((writeRoot) => `(subpath "${esc(writeRoot)}")`)
       .join(" ");
     // Later rules win in Seatbelt, so the credential denial stays last among the read rules.
@@ -836,12 +857,15 @@ export function buildKernelSandboxArgv(
   const bwrapPath = options.bwrapPath ?? LINUX_BWRAP;
   const fileExists = options.fileExists ?? existsSync;
   if (platform === "linux" && fileExists(bwrapPath)) {
+    // Same reasoning as the Seatbelt branch: bind the path the kernel resolves,
+    // otherwise a workspace under /var/... mounts nothing and cwd fails.
+    const ws = canonicalPath(workspaceDir);
     const args = [bwrapPath, "--die-with-parent"];
     if (options.network?.kind !== "allow") args.push("--unshare-net");
     if (options.isolateProcesses) args.push("--unshare-pid");
     args.push("--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp");
     if (options.hideHome) args.push("--tmpfs", homeDir);
-    args.push("--bind", workspaceDir, workspaceDir);
+    args.push("--bind", ws, ws);
     if (!options.hideHome) {
       for (const secretDir of [".ssh", ".aws", ".gnupg", ".kube"]) {
         const full = path.join(homeDir, secretDir);
@@ -862,7 +886,7 @@ export function buildKernelSandboxArgv(
         "--setenv", "LC4_EGRESS_PORT", String(namespaceProxy.port),
         "--setenv", "LC4_EGRESS_TOKEN", namespaceProxy.token,
         "--setenv", "LC4_EGRESS_POLICY_B64", namespaceProxy.policyEncoded,
-        "--chdir", workspaceDir,
+        "--chdir", ws,
         runtimeExec,
         runtimeEntry,
         "__egress-exec",
@@ -870,7 +894,7 @@ export function buildKernelSandboxArgv(
         ...argv,
       );
     } else {
-      args.push("--chdir", workspaceDir, ...argv);
+      args.push("--chdir", ws, ...argv);
     }
     return args;
   }

@@ -22,6 +22,7 @@ import { register as registerSecurityRuntime } from "./security-runtime.ts";
 import { register as registerSecurityBridge } from "./security-bridge.ts";
 import { register as registerBreakGlass } from "./break-glass.ts";
 import { register as registerLinuxSandbox } from "./linux-sandbox.ts";
+import { register as registerMacosSandbox } from "./macos-sandbox.ts";
 import { register as registerAutonomy } from "./autonomy.ts";
 import { register as registerAutonomyRoutes } from "./autonomy-routes.ts";
 import { register as registerCommandApprovals } from "./command-approvals.ts";
@@ -79,6 +80,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerSecurityBridge(th);
   registerBreakGlass(th);
   registerLinuxSandbox(th);
+  registerMacosSandbox(th);
   registerAutonomy(th);
   registerAutonomyRoutes(th);
   registerCommandApprovals(th);
