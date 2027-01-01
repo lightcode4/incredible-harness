@@ -16065,6 +16065,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               otelEndpoint: config.otelEndpoint,
               replayRecorder: config.replayRecord ? new ReplayRecorder(sessionWorkspaceDir, sessionId) : undefined,
               tools,
+              // Chat mode is deliberately tool-light (no folder edits, no shell)
+              // and code mode is a full agent; each declares the surface its own
+              // system prompt promises, so a tool named in the prompt but never
+              // registered fails at construction instead of in a user's turn.
+              capabilityFloor: workspaceMode === "chat" ? "chat" : "core",
+              surface: `dashboard ${workspaceMode} session`,
               sessionStore: activeSessionStore,
               sessionId,
               maxTurns: rtProfile.maxTurns,

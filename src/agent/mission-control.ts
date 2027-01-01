@@ -514,6 +514,10 @@ export class MissionControlManager {
         workspaceDir: record.workspaceDir,
         tools: registry,
         permissions,
+        // `ask` autonomy hands the mission a read-only slice of the builtins, so
+        // it declares the read-only floor instead of failing the core one.
+        capabilityFloor: record.autonomy === "ask" ? "readonly" : "core",
+        surface: `mission control (${record.autonomy})`,
         maxTurns: rtProfile.maxRuntime ? Math.max(maxTurns, rtProfile.maxTurns) : maxTurns,
         hooks: {
           beforeTurn: async () => {

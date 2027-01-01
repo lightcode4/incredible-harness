@@ -1809,6 +1809,10 @@ export async function runAllTests(filter?: string): Promise<number> {
       const harness = new AgentHarness({
         provider: ollama,
         includeBuiltins: false,
+        // Fixture: this test is about the provider transport, so the harness
+        // deliberately has no tool surface at all.
+        capabilityFloor: "none",
+        surface: "ollama provider fixture",
       });
       const res = await harness.run("Say hi");
       expect(res.output).toBe("Hello from Ollama!");
@@ -2088,6 +2092,9 @@ export async function runAllTests(filter?: string): Promise<number> {
         tools,
         parallelTools: true,
         permissions: PermissionPresets.allowAll(),
+        // Fixture: one bespoke tool isolates parallel dispatch, nothing else.
+        capabilityFloor: "none",
+        surface: "parallel dispatch fixture",
       });
 
       const start = Date.now();
@@ -2306,6 +2313,9 @@ export async function runAllTests(filter?: string): Promise<number> {
         provider,
         tools,
         permissions: PermissionPresets.allowAll(),
+        // Fixture: isolates artifact events and attachment forwarding.
+        capabilityFloor: "none",
+        surface: "artifact fixture",
       });
 
       const seenTypes: string[] = [];
@@ -2483,6 +2493,9 @@ export async function runAllTests(filter?: string): Promise<number> {
           provider,
           tools: mockShotTool,
           permissions: PermissionPresets.allowAll(),
+          // Fixture: a mock screenshot tool isolates vision forwarding.
+          capabilityFloor: "none",
+          surface: "screenshot forwarding fixture",
         });
         const res = await harness.run("Check the browser page visually");
         expect(res.output).toContain("rendered page");
@@ -4505,7 +4518,14 @@ export async function runAllTests(filter?: string): Promise<number> {
             { content: "Invoice total verified: 108.75" },
           ]);
 
-          const harness = new AgentHarness({ provider, workspaceDir: dir, tools });
+          // Fixture: skill tools only, so progressive disclosure is what is under test.
+          const harness = new AgentHarness({
+            provider,
+            workspaceDir: dir,
+            tools,
+            capabilityFloor: "none",
+            surface: "skill disclosure fixture",
+          });
           const runRes = await harness.run("Parse invoice totals and validate schema");
           expect(runRes.stopReason).toBe("completed");
           expect(runRes.toolRecords[0]?.output.content).toContain("SECRET_LEVEL2_MARKER_NOT_IN_LEVEL1");

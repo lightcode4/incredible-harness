@@ -244,6 +244,10 @@ export function createSubagentTool(
           systemPrompt: enrichedSub.systemPrompt,
           workspaceDir: runDir,
           tools: childTools,
+          // The child clones the parent's registry, so it inherits whatever floor
+          // the parent cleared — declared here so the source audit can see it.
+          capabilityFloor: isReadOnly ? "readonly" : "core",
+          surface: `subagent (${args.role})`,
           initialMessages,
           agentId: record.id,
           permissions: childPermissions,

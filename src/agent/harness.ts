@@ -49,6 +49,7 @@ import { ToolRegistry } from "./tools/registry.ts";
 import { installToolSearch } from "./tools/tool-search.ts";
 import { createAgentControlTool } from "./tools/agent-control.ts";
 import { createTaskTool, TaskTracker } from "./tasks.ts";
+import { checkToolFloor, ToolFloorError, type CapabilityFloor } from "./tool-floor.ts";
 import {
   bridgeImageAttachments,
   isImageAttachment,
@@ -105,6 +106,15 @@ export interface AgentHarnessOptions {
   tools?: ToolRegistry | ToolDefinition[];
   /** Include built-in filesystem & shell tools when `tools` is omitted (default: true). */
   includeBuiltins?: boolean;
+  /**
+   * Minimum tool surface this harness must hold (default "core"). A surface that
+   * is deliberately narrower — a read-only subagent, a fixed eval tool set —
+   * must pass "readonly" or "none"; anything else fails at construction rather
+   * than failing later as a missing capability nobody notices.
+   */
+  capabilityFloor?: CapabilityFloor;
+  /** Label used in floor errors so the message names the door you came in by. */
+  surface?: string;
   permissions?: PermissionEngine;
   /** Legacy alias for `permissions`; accepted so a caller cannot silently lose its engine. */
   permissionEngine?: PermissionEngine;
@@ -520,6 +530,16 @@ export class AgentHarness {
     // (CLI, TUI, gateway, subagent, mission control) — one place, all of them.
     if (!this.tools.get("task_write")) {
       this.tools.register(createTaskTool(this.getTaskTracker()));
+    }
+
+    // Last, so it judges the registry that will actually run — after builtins,
+    // tool_search, agent_control and task_write have all had their chance.
+    const floor = checkToolFloor(
+      options.capabilityFloor ?? "core",
+      this.tools.list().map((tool) => tool.name),
+    );
+    if (!floor.ok) {
+      throw new ToolFloorError(floor.floor, floor.missing, options.surface ?? "this harness");
     }
   }
 
