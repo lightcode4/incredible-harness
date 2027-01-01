@@ -1739,6 +1739,22 @@ describe("HTTP contract — file versioning, artifacts, shares, team, observabil
 
       const rev = await srv.call("DELETE", `/api/remote/devices/${encodeURIComponent(devId)}`);
       expect(rev.status).toBe(200);
+
+      // The 6-digit code is crypto-random and well-formed.
+      expect(/^\d{6}$/.test(code)).toBe(true);
+
+      // Brute-force guard: a wrong code is rejected, and after 5 failures the
+      // endpoint locks (429) instead of allowing unlimited guesses. A 7-digit
+      // value is always wrong (length mismatch) regardless of the live code.
+      const wrong = "1234567";
+      for (let i = 0; i < 4; i++) {
+        const r = await srv.call("POST", "/api/remote/pair", { code: wrong, deviceName: "x" });
+        expect(r.status).toBe(401);
+      }
+      const fifth = await srv.call("POST", "/api/remote/pair", { code: wrong, deviceName: "x" });
+      expect(fifth.status).toBe(401); // the 5th failure trips the lock
+      const locked = await srv.call("POST", "/api/remote/pair", { code: wrong, deviceName: "x" });
+      expect(locked.status).toBe(429); // now locked out
     } finally {
       await srv.close();
     }

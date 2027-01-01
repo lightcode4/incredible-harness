@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { constants as fsConstants, createReadStream, existsSync } from "node:fs";
 import { access, mkdir, readdir, readFile, realpath, rm, stat, statfs, unlink, writeFile } from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
@@ -770,6 +770,23 @@ interface PendingApproval {
 interface SessionAllowRule {
   tool: string;
   pattern?: string;
+}
+
+/**
+ * Constant-time string equality for secrets (bearer tokens, pairing codes), so a
+ * wrong value cannot be recovered by timing the rejection. Length is part of the
+ * secret, so unequal-length inputs fail before timingSafeEqual (which throws on
+ * mismatched buffer lengths).
+ */
+function secretEquals(a: string, b: string): boolean {
+  const ba = Buffer.from(a, "utf8");
+  const bb = Buffer.from(b, "utf8");
+  return ba.length === bb.length && timingSafeEqual(ba, bb);
+}
+
+/** A cryptographically-random 6-digit pairing code (zero-padded). */
+function genPairCode(): string {
+  return String(randomInt(0, 1_000_000)).padStart(6, "0");
 }
 
 function extractAllowMeta(
@@ -12726,7 +12743,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const g = globalThis as Record<string, unknown>;
         const expected = String(g.__lcLocalRouterToken || process.env.LIGHTCODE_LOCAL_API_TOKEN || "").trim();
         const auth = String(req.headers.authorization || "");
-        if (!expected || auth !== `Bearer ${expected}`) {
+        if (!expected || !secretEquals(auth, `Bearer ${expected}`)) {
           sendJson(res, 401, { error: { message: "Invalid or missing Bearer token for local router", type: "auth_error" } });
           return;
         }
@@ -12747,7 +12764,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const g = globalThis as Record<string, unknown>;
         const state = (g.__lcRemoteState ??= {
           enabled: false,
-          code: String(Math.floor(100000 + Math.random() * 900000)),
+          code: genPairCode(),
           secret: randomBytes(32).toString("hex"),
           devices: [] as Array<{ id: string; name: string; pairedAt: number; permissions: { chat: boolean; files: boolean; shell: boolean } }>,
         }) as { enabled: boolean; code: string; secret: string; devices: Array<{ id: string; name: string; pairedAt: number; permissions: { chat: boolean; files: boolean; shell: boolean } }> };
@@ -12761,13 +12778,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const g = globalThis as Record<string, unknown>;
         const state = (g.__lcRemoteState ??= {
           enabled: false,
-          code: String(Math.floor(100000 + Math.random() * 900000)),
+          code: genPairCode(),
           secret: randomBytes(32).toString("hex"),
           devices: [] as Array<{ id: string; name: string; pairedAt: number; permissions: { chat: boolean; files: boolean; shell: boolean } }>,
         }) as { enabled: boolean; code: string; secret: string; devices: Array<{ id: string; name: string; pairedAt: number; permissions: { chat: boolean; files: boolean; shell: boolean } }> };
         if (typeof body.enabled === "boolean") state.enabled = body.enabled;
         if (body.rotateCode) {
-          state.code = String(Math.floor(100000 + Math.random() * 900000));
+          state.code = genPairCode();
           state.secret = randomBytes(32).toString("hex");
         }
         sendJson(res, 200, { ok: true, enabled: state.enabled, code: state.code, devices: state.devices });
@@ -12783,10 +12800,30 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson(res, 403, { ok: false, error: "Remote pairing is disabled" });
           return;
         }
-        if (String(body.code ?? "").trim() !== state.code) {
+        // Rate-limit the 6-digit code: without a cap it is brute-forceable
+        // (~10^6 space). After 5 failures lock for 60s AND rotate the code, so
+        // each window faces a fresh secret. Compare is constant-time.
+        const now = Date.now();
+        const s = state as typeof state & { failedPairAttempts?: number; pairLockedUntil?: number };
+        if (s.pairLockedUntil && now < s.pairLockedUntil) {
+          sendJson(res, 429, {
+            ok: false,
+            error: "Too many failed attempts. Pairing is locked; rotate the code and wait a minute.",
+          });
+          return;
+        }
+        if (!secretEquals(String(body.code ?? "").trim(), state.code)) {
+          s.failedPairAttempts = (s.failedPairAttempts ?? 0) + 1;
+          if (s.failedPairAttempts >= 5) {
+            s.pairLockedUntil = now + 60_000;
+            s.failedPairAttempts = 0;
+            state.code = genPairCode();
+          }
           sendJson(res, 401, { ok: false, error: "Invalid 6-digit pairing code" });
           return;
         }
+        s.failedPairAttempts = 0;
+        s.pairLockedUntil = 0;
         const dev = {
           id: `dev_${randomBytes(6).toString("hex")}`,
           name: String(body.deviceName || "Mobile Device").slice(0, 60),
@@ -12795,7 +12832,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         };
         state.devices.push(dev);
         // Rotate one-time code after successful pairing
-        state.code = String(Math.floor(100000 + Math.random() * 900000));
+        state.code = genPairCode();
         sendJson(res, 200, { ok: true, device: dev });
         return;
       }
