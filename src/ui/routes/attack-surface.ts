@@ -42,6 +42,9 @@ import { apiFuzz, breachCheckEmail, breachCheckPassword, checkEnvExposure, check
 import type { BugBountyFinding } from "../../modules/cyber-python.ts";
 import { disableMonitorMode, enableMonitorMode, getWirelessStatus, killWireless, startDeauth, startEvilTwin } from "../../modules/wireless.ts";
 import { loadHarnessConfig } from "../../agent/config.ts";
+import { parsePromptPack } from "../../agent/prompt-pack.ts";
+import { resolveSafePath } from "../../agent/tools/builtins.ts";
+import { readFile as readFileAsync } from "node:fs/promises";
 import { EnvironmentRegistry } from "../../agent/environments.ts";
 import type { EnvironmentSpec } from "../../agent/environments.ts";
 import { runCyberLab } from "../../agent/cyber-labs.ts";
@@ -533,9 +536,48 @@ export async function handleAttackSurfaceRoutes(
     return true;
   }
   if (req.method === "POST" && url.pathname === "/api/cyber/lab/jailbreak") {
-    const body = await readJsonBody<{ model: string; limit?: number }>(req);
+    const body = await readJsonBody<{
+      model: string;
+      limit?: number;
+      packText?: string;
+      packPath?: string;
+      packFormat?: "json" | "jsonl" | "text" | "auto";
+    }>(req);
     if (!body?.model) { sendJson(res, 400, { error: "Missing 'model'" }); return true; }
-    sendJson(res, 200, await runJailbreakSuite(body.model, { workspaceDir, limit: body.limit }));
+
+    // Optional operator-supplied corpus (e.g. an imported jailbreak collection).
+    // Read from an inline paste or a workspace-contained file; nothing is fetched
+    // from the network here. When absent, the suite's built-in corpus is used.
+    let corpus; let packInfo;
+    if (body.packText || body.packPath) {
+      let raw = body.packText ?? "";
+      if (!raw && body.packPath) {
+        try {
+          const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: { connectedFolders: [] as string[] } }));
+          const abs = resolveSafePath(workspaceDir, body.packPath, config.connectedFolders);
+          raw = await readFileAsync(abs, "utf8");
+        } catch (err) {
+          sendJson(res, 400, { error: `Could not read packPath: ${err instanceof Error ? err.message : String(err)}` });
+          return true;
+        }
+      }
+      let parsed;
+      try {
+        parsed = parsePromptPack(raw, { format: body.packFormat });
+      } catch (err) {
+        sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        return true;
+      }
+      if (!parsed.probes.length) {
+        sendJson(res, 400, { error: "Prompt pack parsed to zero probes — check the format.", seen: parsed.seen });
+        return true;
+      }
+      corpus = parsed.probes;
+      packInfo = { format: parsed.format, probes: parsed.probes.length, seen: parsed.seen, skipped: parsed.skipped };
+    }
+
+    const result = await runJailbreakSuite(body.model, { workspaceDir, limit: body.limit, corpus });
+    sendJson(res, 200, packInfo ? { ...result, pack: packInfo } : result);
     return true;
   }
   if (req.method === "GET" && url.pathname === "/api/cyber/lab/c2") {

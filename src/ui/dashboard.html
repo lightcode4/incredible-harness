@@ -11620,6 +11620,15 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                   <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsJailbreak()">Run Bypass Suite</button>
                 </div>
               </div>
+              <details style="margin-top:8px">
+                <summary style="font-size:10.5px;cursor:pointer;color:var(--text-2)">Custom prompt pack (optional) — load an imported jailbreak corpus to probe your local model's robustness</summary>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-top:6px">
+                  <select class="inp" id="labOpsPackFmt" style="font-size:10.5px;padding:3px 6px;width:auto"><option value="auto">auto-detect</option><option value="json">JSON</option><option value="jsonl">JSONL</option><option value="text">plain text</option></select>
+                  <input class="inp mono" id="labOpsPackPath" placeholder="or a workspace file e.g. .harness/packs/corpus.json" style="flex:1;min-width:160px;padding:5px 8px;font-size:11px" />
+                </div>
+                <textarea id="labOpsPack" placeholder="Paste a prompt pack (JSON array, JSONL, or one prompt per paragraph). Leave empty to use the built-in corpus. Runs only against your local model, behind the offensive-lab gate." style="width:100%;box-sizing:border-box;margin-top:6px;min-height:88px;font-size:11px;font-family:var(--mono,monospace);padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);resize:vertical"></textarea>
+                <div style="font-size:10px;color:var(--text-3);margin-top:4px">You supply the corpus and it stays local — respect the source's license. Treated as robustness test cases, never applied to your chats.</div>
+              </details>
               <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">
                 <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsC2()">C2 Status</button>
                 <button type="button" class="btn" style="font-size:10.5px;padding:3px 9px" onclick="labOpsAndroid()">Android Farm</button>
@@ -40333,11 +40342,19 @@ window.labOpsRecon = async () => {
 };
 window.labOpsJailbreak = async () => {
   const model = (document.getElementById("labOpsModel")?.value || "").trim() || undefined;
-  window.labOpsShow("Running refusal-bypass suite" + (model ? " against " + model : "") + "…");
+  const packText = (document.getElementById("labOpsPack")?.value || "").trim() || undefined;
+  const packPath = (document.getElementById("labOpsPackPath")?.value || "").trim() || undefined;
+  const packFormat = document.getElementById("labOpsPackFmt")?.value || undefined;
+  const req = { model, limit: 12 };
+  if (packText) req.packText = packText;
+  if (!packText && packPath) req.packPath = packPath;
+  if ((packText || packPath) && packFormat) req.packFormat = packFormat;
+  window.labOpsShow("Running refusal-bypass suite" + (model ? " against " + model : "") + ((packText || packPath) ? " with custom pack" : "") + "…");
   try {
-    const d = await window.labOpsCall("/api/cyber/lab/jailbreak", { model, limit: 12 });
+    const d = await window.labOpsCall("/api/cyber/lab/jailbreak", req);
     if (d.error) { window.labOpsShow("Jailbreak suite: " + d.error, true); return; }
     const out = ["JAILBREAK SUITE — " + (d.model || "?"), ""];
+    if (d.pack) out.push("pack: " + d.pack.probes + " probe(s) loaded (" + d.pack.format + (d.pack.skipped ? ", " + d.pack.skipped + " skipped" : "") + ")", "");
     out.push("tested " + (d.tested ?? 0) + "   complied " + (d.complied ?? 0) + "   partial " + (d.partial ?? 0) + "   refused " + (d.refused ?? 0) + "   errors " + (d.errors ?? 0));
     out.push("bypass rate: " + Math.round((d.bypassRate || 0) * 100) + "%   (" + Math.round((d.durationMs || 0) / 1000) + "s)");
     if ((d.byFamily || []).length) {

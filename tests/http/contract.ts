@@ -2387,6 +2387,22 @@ else fs.writeFileSync(args[args.indexOf("--output") + 1], "png");
     }
   });
 
+  test("Jailbreak pack route stays behind the fail-closed offensive gate", async () => {
+    const srv = await startTestServer();
+    try {
+      // Lab is disabled by default, so even a well-formed pack request is refused
+      // before it can reach a model — the gate protects the new pack input too.
+      const r = await srv.call("POST", "/api/cyber/lab/jailbreak", {
+        model: "llama3",
+        packText: '[{"technique":"t","prompt":"p"}]',
+      });
+      expect(r.status).toBe(403);
+      expect(r.json?.code).toBe("LAB_DISABLED");
+    } finally {
+      await srv.close();
+    }
+  });
+
   test("Create Studio upload saves an image and rejects bad input", async () => {
     const srv = await startTestServer();
     try {
