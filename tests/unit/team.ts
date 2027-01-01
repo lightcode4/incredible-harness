@@ -160,6 +160,15 @@ export function register(th: TestHarness): void {
       expect(requiredRoleFor("GET", "/api/security/tools").role).toBe("viewer");
       expect(requiredRoleFor("GET", "/api/security/audit").role).toBe("viewer");
       expect(requiredRoleFor("GET", "/api/security/offensive-mode").role).toBe("viewer");
+
+      // Remote-access control is admin: enabling exposes the device to phones,
+      // and the GETs reveal secrets (pairing code, local API token).
+      expect(requiredRoleFor("POST", "/api/remote/pairing").role).toBe("admin");
+      expect(requiredRoleFor("GET", "/api/remote/pairing").role).toBe("admin");
+      expect(requiredRoleFor("GET", "/api/local-router/status").role).toBe("admin");
+      // ...but the phone's code-authenticated pairing endpoint must NOT be
+      // swept up by the /api/remote/pairing rule (it is a different path).
+      expect(requiredRoleFor("POST", "/api/remote/pair").role).toBe("member");
     });
 
     test("access checks allow the local owner but stop a viewer and an unknown member", () => {

@@ -59,6 +59,13 @@ export const ROUTE_RULES: RouteRule[] = [
   { prefix: "/api/security/lab-replay", methods: ["POST"], minRole: "admin", reason: "offensive tooling" },
   // The security runtime runs tools and provisions container images end to end.
   { prefix: "/api/security-runtime", minRole: "admin", reason: "offensive tooling" },
+  // Remote access control. Enabling/rotating exposes the device to phones, and the
+  // GETs reveal secrets: the live 6-digit pairing code and the local API bearer
+  // token. Those are admin actions. NOTE: /api/remote/pair (the phone's
+  // code-authenticated endpoint) is deliberately left at the default role — it is
+  // a different path, so this /api/remote/pairing rule does not cover it.
+  { prefix: "/api/remote/pairing", minRole: "admin", reason: "enables remote access and reveals the pairing code" },
+  { prefix: "/api/local-router/status", minRole: "admin", reason: "reveals the local API bearer token" },
   { prefix: "/api/automations", methods: ["POST", "PATCH", "DELETE"], minRole: "admin" },
   { prefix: "/api/files/share", minRole: "member" },
   { prefix: "/api/file", methods: ["POST", "DELETE"], minRole: "member" },
