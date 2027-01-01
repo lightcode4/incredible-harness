@@ -42788,11 +42788,187 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     `).join("");
   };
 
+  // ── Create Studio: tabbed image lanes (Cutout · Enhance · Character) ──
+  window.openCreateStudioModal = async function openCreateStudioModal(initialTab) {
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const mediaUrl = (p) => "/api/media?path=" + encodeURIComponent(p);
+    let bg = document.getElementById("createStudioBg");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "createStudioBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:720px;width:94vw;padding:16px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Create Studio</strong>
+            <button type="button" class="btn" id="csCloseBtn">Close</button>
+          </div>
+          <div class="seg" id="csTabs" style="display:flex;gap:4px">
+            <button type="button" class="active" data-cs-tab="cutout">Cutout</button>
+            <button type="button" data-cs-tab="enhance">Enhance</button>
+            <button type="button" data-cs-tab="character">Character</button>
+          </div>
+          <div id="csPane" style="min-height:260px"></div>
+          <div id="csStatus" class="mono" style="font-size:11.5px;color:var(--text-3);white-space:pre-wrap;overflow-wrap:anywhere"></div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
+      bg.querySelector("#csCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelectorAll("[data-cs-tab]").forEach((b) => b.addEventListener("click", () => renderCsTab(b.getAttribute("data-cs-tab"))));
+    }
+
+    const statusEl = () => bg.querySelector("#csStatus");
+    const setStatus = (t) => { const s = statusEl(); if (s) s.textContent = t || ""; };
+
+    // Read a File into a data URL and upload it into .harness/media.
+    const uploadFile = async (file) => {
+      const dataBase64 = await new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result || ""));
+        fr.onerror = () => reject(new Error("read failed"));
+        fr.readAsDataURL(file);
+      });
+      const r = await fetch("/api/media/upload", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name, dataBase64 }),
+      });
+      const d = await r.json().catch(() => ({ ok: false, error: "upload failed" }));
+      if (!d.ok) throw new Error(d.error || "upload failed");
+      return d.path;
+    };
+
+    // A reusable drop zone that returns picked File(s) via a callback.
+    const dropZone = (id, label, multiple) => `
+      <label for="${id}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1.5px dashed var(--border);border-radius:12px;padding:26px;cursor:pointer;text-align:center" data-drop="${id}">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 20h16"/></svg>
+        <div style="font-size:12.5px;color:var(--text-2)">${label}</div>
+        <div style="font-size:10.5px;color:var(--text-3)">Drop ${multiple ? "images" : "an image"} here, or click to browse · PNG / JPG / WebP</div>
+        <input id="${id}" type="file" accept="image/*" ${multiple ? "multiple" : ""} hidden />
+      </label>`;
+
+    const wireDrop = (id, onFiles) => {
+      const input = bg.querySelector("#" + id);
+      const zone = bg.querySelector(`[data-drop="${id}"]`);
+      input?.addEventListener("change", () => { if (input.files?.length) onFiles([...input.files]); });
+      if (zone) {
+        ["dragover", "dragenter"].forEach((ev) => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.style.borderColor = "var(--accent)"; }));
+        ["dragleave", "drop"].forEach((ev) => zone.addEventListener(ev, () => { zone.style.borderColor = ""; }));
+        zone.addEventListener("drop", (e) => { e.preventDefault(); const fs = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith("image/")); if (fs.length) onFiles(fs); });
+      }
+    };
+
+    const resultImg = (p) => `<div style="margin-top:10px"><img src="${mediaUrl(p)}" alt="result" style="max-width:100%;max-height:260px;border-radius:10px;background:#fff" /><div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:4px">${esc(p)}</div></div>`;
+
+    function renderCsTab(tab) {
+      bg.querySelectorAll("[data-cs-tab]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-cs-tab") === tab));
+      const pane = bg.querySelector("#csPane");
+      setStatus("");
+      if (!pane) return;
+
+      if (tab === "cutout" || tab === "enhance") {
+        const isCut = tab === "cutout";
+        pane.innerHTML = `
+          ${dropZone("csEditInput", isCut ? "Remove the background" : "Upscale an image", false)}
+          ${isCut ? "" : `<div style="display:flex;align-items:center;gap:8px;margin-top:10px"><span style="font-size:12px;color:var(--text-2)">Scale</span><select id="csScale" class="inp" style="width:auto"><option value="4">4×</option><option value="2">2×</option></select></div>`}
+          <div id="csEditOut"></div>`;
+        wireDrop("csEditInput", async (files) => {
+          const out = bg.querySelector("#csEditOut");
+          if (out) out.innerHTML = "";
+          try {
+            setStatus("Uploading…");
+            const imagePath = await uploadFile(files[0]);
+            setStatus(isCut ? "Removing background on your machine…" : "Upscaling on your machine…");
+            const scale = Number(bg.querySelector("#csScale")?.value || 4);
+            const r = await fetch("/api/media/" + tab, {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ imagePath, scale }),
+            });
+            const d = await r.json().catch(() => ({ ok: false, error: "request failed" }));
+            if (d.ok) { setStatus("Done · saved to " + d.outputPath); if (out) out.innerHTML = resultImg(d.outputPath); }
+            else setStatus((r.status === 503 ? "Engine not set up: " : "Error: ") + (d.error || "failed"));
+          } catch (e) { setStatus("Error: " + (e?.message || e)); }
+        });
+        return;
+      }
+
+      // Character tab
+      pane.innerHTML = `
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <input id="csCharName" class="inp" placeholder="Character name (e.g. Ada)" style="font-size:12.5px" />
+          ${dropZone("csCharPhotos", "Add 4–30 photos of one face", true)}
+          <div id="csCharThumbs" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+          <button type="button" class="btn primary" id="csCharCreate" disabled>Create character</button>
+          <div style="border-top:1px solid var(--border);padding-top:8px;font-size:11.5px;color:var(--text-3)">Saved characters</div>
+          <div id="csCharList" style="display:flex;flex-direction:column;gap:6px"></div>
+        </div>`;
+      let pending = [];
+      const thumbs = bg.querySelector("#csCharThumbs");
+      const createBtn = bg.querySelector("#csCharCreate");
+      const refreshCreate = () => { createBtn.disabled = !(bg.querySelector("#csCharName")?.value.trim() && pending.length); };
+      bg.querySelector("#csCharName")?.addEventListener("input", refreshCreate);
+      wireDrop("csCharPhotos", async (files) => {
+        setStatus(`Uploading ${files.length} photo(s)…`);
+        try {
+          for (const f of files.slice(0, 30)) {
+            const p = await uploadFile(f);
+            pending.push(p);
+            if (thumbs) { const im = document.createElement("img"); im.src = mediaUrl(p); im.style.cssText = "width:46px;height:46px;object-fit:cover;border-radius:8px"; thumbs.appendChild(im); }
+          }
+          setStatus(`${pending.length} photo(s) ready.`);
+          refreshCreate();
+        } catch (e) { setStatus("Error: " + (e?.message || e)); }
+      });
+      createBtn?.addEventListener("click", async () => {
+        const name = bg.querySelector("#csCharName")?.value.trim();
+        try {
+          setStatus("Saving character…");
+          const r = await fetch("/api/characters", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, photos: pending }) });
+          const d = await r.json().catch(() => ({ ok: false, error: "failed" }));
+          if (d.ok) { setStatus(`Saved "${name}".`); pending = []; if (thumbs) thumbs.innerHTML = ""; bg.querySelector("#csCharName").value = ""; refreshCreate(); loadChars(); }
+          else setStatus("Error: " + (d.error || "failed"));
+        } catch (e) { setStatus("Error: " + (e?.message || e)); }
+      });
+      const loadChars = async () => {
+        const list = bg.querySelector("#csCharList");
+        if (!list) return;
+        const d = await fetch("/api/characters").then((r) => r.json()).catch(() => ({ characters: [] }));
+        const chars = d.characters || [];
+        list.innerHTML = chars.length ? chars.map((c) => `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:8px">
+            <div style="min-width:0"><strong style="font-size:12.5px">${esc(c.name)}</strong> <span class="mono" style="font-size:10px;color:var(--text-3)">${esc(c.status)} · ${(c.photos||[]).length} photo(s)</span></div>
+            <div style="display:flex;gap:5px;flex-shrink:0">
+              <button type="button" class="btn" data-ch-train="${esc(c.id)}" style="padding:2px 8px;font-size:11px">Train</button>
+              <button type="button" class="btn danger" data-ch-del="${esc(c.id)}" style="padding:2px 8px;font-size:11px">Delete</button>
+            </div>
+          </div>`).join("") : '<div style="font-size:11px;color:var(--text-3)">No characters yet.</div>';
+        list.querySelectorAll("[data-ch-train]").forEach((b) => b.addEventListener("click", async () => {
+          setStatus("Starting training…");
+          const r = await fetch(`/api/characters/${encodeURIComponent(b.getAttribute("data-ch-train"))}/train`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+          const d2 = await r.json().catch(() => ({}));
+          setStatus(r.status === 202 ? "Training started on this machine." : (r.status === 503 ? "Trainer not set up: " + (d2.error || "") : "Error: " + (d2.error || "failed")));
+          loadChars();
+        }));
+        list.querySelectorAll("[data-ch-del]").forEach((b) => b.addEventListener("click", async () => {
+          await fetch(`/api/characters/${encodeURIComponent(b.getAttribute("data-ch-del"))}`, { method: "DELETE" });
+          loadChars();
+        }));
+      };
+      loadChars();
+    }
+
+    bg.classList.add("open");
+    renderCsTab(initialTab || "cutout");
+  };
+
   try {
     if (Array.isArray(window.PALETTE_CMDS)) {
       window.PALETTE_CMDS.push(
         { l: "Curated Local Models (Zero API Keys)", k: "LOCAL", run: () => window.openCuratedLocalModels() },
         { l: "Open Create Studio Gallery", k: "MEDIA", run: () => window.openCreateGalleryModal() },
+        { l: "Create Studio: Cutout (remove background)", k: "MEDIA", run: () => window.openCreateStudioModal("cutout") },
+        { l: "Create Studio: Enhance (upscale)", k: "MEDIA", run: () => window.openCreateStudioModal("enhance") },
+        { l: "Create Studio: Character (face → LoRA)", k: "MEDIA", run: () => window.openCreateStudioModal("character") },
       );
     }
   } catch {}

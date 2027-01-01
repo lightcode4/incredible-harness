@@ -14008,6 +14008,35 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      // Create Studio drag-drop upload: save a base64 image into .harness/media
+      // so the editing lanes can work on it by workspace-relative path.
+      if (req.method === "POST" && url.pathname === "/api/media/upload") {
+        const body = await readJsonBody<{ filename?: string; dataBase64?: string }>(req);
+        const data = String(body.dataBase64 ?? "").replace(/^data:[^;]+;base64,/, "");
+        if (!data) {
+          sendJson(res, 400, { ok: false, error: "dataBase64 is required" });
+          return;
+        }
+        const rawName = String(body.filename ?? "upload.png");
+        const ext = (path.extname(rawName) || ".png").toLowerCase();
+        if (![".png", ".jpg", ".jpeg", ".webp", ".gif"].includes(ext)) {
+          sendJson(res, 415, { ok: false, error: "Unsupported image type" });
+          return;
+        }
+        const safeBase = path.basename(rawName, path.extname(rawName)).replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 60) || "upload";
+        const buf = Buffer.from(data, "base64");
+        if (buf.length === 0 || buf.length > 32 * 1024 * 1024) {
+          sendJson(res, 400, { ok: false, error: "image is empty or larger than 32 MB" });
+          return;
+        }
+        const mediaDir = path.join(workspaceDir, ".harness", "media");
+        await mkdir(mediaDir, { recursive: true });
+        const outName = `${safeBase}-${Date.now().toString(36)}${ext}`;
+        await writeFile(path.join(mediaDir, outName), buf);
+        sendJson(res, 200, { ok: true, path: path.join(".harness", "media", outName) });
+        return;
+      }
+
       // Create Studio image-editing lanes: Cutout (background removal) and
       // Enhance (upscale). Both take a workspace image and write a new one.
       if (

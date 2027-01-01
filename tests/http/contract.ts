@@ -2387,6 +2387,25 @@ else fs.writeFileSync(args[args.indexOf("--output") + 1], "png");
     }
   });
 
+  test("Create Studio upload saves an image and rejects bad input", async () => {
+    const srv = await startTestServer();
+    try {
+      // Missing data → 400.
+      expect((await srv.call("POST", "/api/media/upload", { filename: "a.png" })).status).toBe(400);
+      // Unsupported extension → 415.
+      expect((await srv.call("POST", "/api/media/upload", { filename: "a.exe", dataBase64: "AAAA" })).status).toBe(415);
+      // A 1x1 PNG uploads and returns a .harness/media path.
+      const onePx = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+      const ok = await srv.call("POST", "/api/media/upload", { filename: "my pic!.png", dataBase64: onePx });
+      expect(ok.status).toBe(200);
+      expect(String(ok.json?.path ?? "").startsWith(".harness/media/")).toBe(true);
+      // The sanitized name drops unsafe characters.
+      expect(/[^a-zA-Z0-9._/-]/.test(String(ok.json?.path ?? ""))).toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
+
   test("Character lane: create, list, train (soft), and delete", async () => {
     const srv = await startTestServer({ files: { "face1.png": "x", "face2.png": "x" } });
     try {
