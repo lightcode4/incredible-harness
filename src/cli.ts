@@ -107,6 +107,14 @@ import { APP_VERSION, APP_NAME } from "./agent/version.ts";
 import { releaseNotesView, renderReleaseNotes } from "./agent/whats-new.ts";
 import { privacyView, renderPrivacy, savePrivacySettings } from "./agent/privacy.ts";
 import {
+  chooseMode,
+  finishOnboarding,
+  loadOnboarding,
+  onboardingFile,
+  resetOnboarding,
+  setEngine,
+} from "./agent/onboarding.ts";
+import {
   checkModels,
   defaultModelsDir,
   httpDownloadToFile,
@@ -168,6 +176,8 @@ interface CliFlags {
   modelPath?: string;
   baseUrl?: string;
   modelsDir?: string;
+  apiKeyEnv?: string;
+  reset?: boolean;
   repair?: boolean;
   promptTools: boolean;
   workspace: string;
@@ -210,6 +220,8 @@ function parseArgs(argv: string[]): { command: string; positional: string[]; fla
     else if (arg === "--model-path" && argv[i + 1]) flags.modelPath = argv[++i]!;
     else if (arg === "--base-url" && argv[i + 1]) flags.baseUrl = argv[++i]!;
     else if (arg === "--models-dir" && argv[i + 1]) flags.modelsDir = argv[++i]!;
+    else if (arg === "--api-key-env" && argv[i + 1]) flags.apiKeyEnv = argv[++i]!;
+    else if (arg === "--reset") flags.reset = true;
     else if (arg === "--prompt-tools") flags.promptTools = true;
     else if (arg === "--workspace" && argv[i + 1]) {
       flags.workspace = path.resolve(argv[++i]!);
@@ -611,6 +623,9 @@ Usage:
   harness import <conversations.json>  Import a ChatGPT export as chats
   harness privacy [--json] [cloud-memory on|off] [counts on|off]
                                      Show or change privacy settings and data folders
+  harness onboarding [--json] [--reset]
+  harness onboarding local|cloud [--provider p --model m --base-url u]
+                                     First-run setup: mode, engine, and write it to config
   harness models health [--repair] [--models-dir <dir>] [--json]
                                      Verify model-file checksums; --repair re-fetches bad files
   harness models ids [list|add <provider> <id>|rm <provider> <id>]
@@ -2172,6 +2187,56 @@ async function main(): Promise<void> {
         break;
       }
       console.log(renderPrivacy(view));
+      break;
+    }
+    case "onboarding": {
+      // FR-A08. `harness onboarding` reports the first-run state; the flags are
+      // the same flow the dashboard overlay drives, for a headless machine.
+      if (flags.reset) {
+        const state = await resetOnboarding();
+        console.log(flags.json ? JSON.stringify(state, null, 2) : "Onboarding reset — it will ask again on the next launch.");
+        break;
+      }
+      const modeArg = positional[0];
+      if (modeArg === "local" || modeArg === "cloud") {
+        await chooseMode(modeArg);
+        const provider = flags.provider;
+        const model = flags.model;
+        if (!provider || !model) {
+          console.log(`Mode set to ${modeArg}. Choose an engine next: harness onboarding ${modeArg} --provider <p> --model <m>${modeArg === "cloud" ? " --base-url <https url>" : ""}`);
+          break;
+        }
+        await setEngine({
+          provider,
+          model,
+          baseUrl: flags.baseUrl,
+          apiKeyEnv: flags.apiKeyEnv,
+          modelPath: flags.modelPath,
+        });
+        const result = await finishOnboarding(flags.workspace);
+        console.log(
+          flags.json
+            ? JSON.stringify(result.state, null, 2)
+            : `Onboarding complete — ${result.state.engine?.provider}/${result.state.engine?.model}` +
+                (result.changed.length ? ` (config updated: ${result.changed.join(", ")})` : ""),
+        );
+        break;
+      }
+      const state = await loadOnboarding();
+      if (flags.json) {
+        console.log(JSON.stringify({ state, needOnboarding: !state.onboardingDone }, null, 2));
+        break;
+      }
+      console.log(`Onboarding: ${state.onboardingDone ? "done" : "not finished"}`);
+      console.log(`  mode:   ${state.appMode ?? "(not chosen)"}`);
+      console.log(`  engine: ${state.engine ? `${state.engine.provider}/${state.engine.model}` : "(not chosen)"}`);
+      if (state.completedAt) console.log(`  finished: ${new Date(state.completedAt).toISOString()}`);
+      console.log(`  file:   ${onboardingFile()}`);
+      if (!state.onboardingDone) {
+        console.log("\nFinish it from the dashboard on first load, or headless:");
+        console.log("  harness onboarding local --provider ollama --model llama3.1 --base-url http://127.0.0.1:11434/v1");
+        console.log("  harness onboarding cloud --provider openai --model gpt-4o-mini --base-url https://api.openai.com/v1 --api-key-env OPENAI_API_KEY");
+      }
       break;
     }
     case "pull": {

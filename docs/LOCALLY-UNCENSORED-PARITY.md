@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 29 implemented, 60 partial, 21 missing,
+Current baseline (2027-01-01): 30 implemented, 60 partial, 20 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -103,7 +103,7 @@ Current baseline (2027-01-01): 29 implemented, 60 partial, 21 missing,
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
 | G remote/cloud (9) | 3 | 3 | 1 | 2 |
-| A desktop shell (10) | 0 | 4 | 2 | 4 |
+| A desktop shell (10) | 1 | 4 | 1 | 4 |
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
@@ -139,6 +139,23 @@ What moved this round, and why each movement is backed by something runnable:
   symlink) carries was "outside the workspace" even though it was inside. The
   lexical check now falls back to the canonical comparison before refusing, and
   traversal is still refused (the filesystem-policy suite is unchanged and green).
+- **FR-A08 onboarding** (`missing` → `implemented`) — new `src/agent/onboarding.ts`
+  plus a three-step overlay in the dashboard and `harness onboarding` for a
+  headless machine. The state lives in `~/.lightcode4/onboarding.json`, and its
+  reading rules are the feature: a missing file asks, a truncated file asks, a file
+  claiming `"onboardingDone": "yes"` asks, and `done` requires a real mode **and**
+  a real engine — an onboarding a stray `{}` could silence is not an onboarding.
+  Finishing writes provider/model/baseUrl into `harness.config.json`, so the
+  spec's "straight to Chat" means the next turn runs the picked model rather than
+  that a modal stopped appearing. Two refusals are deliberate: a cloud endpoint
+  must be https unless it is loopback (a bearer token over cleartext is worse than
+  an unfinished setup), and the key is stored as the **name** of an environment
+  variable, never as a secret. In the other direction, a workspace that already
+  names a provider and model is adopted once and recorded, instead of asking
+  someone to re-pick the engine their machine is already running. Five tests in
+  `tests/unit/onboarding.ts`, two of which boot the real dashboard: first boot
+  asks and serves a page containing the gate, the second boot on the same profile
+  does not, and an already-configured workspace answers `adoptedFromConfig`.
 - **FR-G05 remote approvals** (`missing` → `implemented`, and one of the fixes is
   a safety bug) — new `src/agent/remote-approvals.ts`. The card the phone shows is
   now the request itself: the live tool name, the **verbatim** command (or the

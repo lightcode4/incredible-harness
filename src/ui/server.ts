@@ -14,6 +14,7 @@ import {
   handleFilesystemGrantRoutes,
 } from "./routes/filesystem-grants.ts";
 import { handlePrivacyRoutes } from "./routes/privacy.ts";
+import { handleOnboardingRoutes } from "./routes/onboarding.ts";
 import {
   loadRemoteTabName,
   remoteTabResponse,
@@ -9781,6 +9782,19 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (await handlePrivacyRoutes(req, res, url, { sendJson, readJsonBody })) {
+        return;
+      }
+
+      // FR-A08: first-run onboarding. Mutations are this-machine-only, because
+      // they decide which model the machine runs.
+      if (
+        await handleOnboardingRoutes(req, res, url, {
+          workspaceDir,
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+        })
+      ) {
         return;
       }
 

@@ -38,8 +38,16 @@
       "note": "No custom URL scheme."
     },
     "FR-A08": {
-      "status": "missing",
-      "note": "No first-run onboarding."
+      "status": "implemented",
+      "evidence": [
+        "test:onboarding: a fresh or damaged profile asks, and never claims to be done",
+        "test:onboarding: the steps refuse junk, cleartext remotes, and missing files",
+        "test:onboarding: finishing writes the engine into harness.config.json and survives a reload",
+        "test:onboarding: a real dashboard asks on first boot, and not on the relaunch",
+        "test:onboarding: an already-configured workspace is recorded as onboarded instead of asked again",
+        "path:src/agent/onboarding.ts"
+      ],
+      "note": "first run asks local vs cloud (remote OpenAI-compatible endpoint) then engine/model, in a dashboard overlay and as `harness onboarding`; state lives in ~/.lightcode4/onboarding.json where a missing, truncated or hand-edited file reads as not done and done requires a real mode plus engine; finishing writes provider/model/baseUrl into harness.config.json so the next turn runs what was picked; a workspace already configured is adopted once instead of being asked again; a cloud endpoint must be https unless it is loopback, and the key is recorded only as an environment-variable name"
     },
     "FR-A09": {
       "status": "out-of-scope",

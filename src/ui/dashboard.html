@@ -45632,6 +45632,226 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   palCmds.push(...TABS.map((t) => ({ l: "Modules: " + t.label, k: "MOD", run: () => window.openModulesModal(t.id) })));
 })();
 
+/* ── FR-A08: first-run onboarding ────────────────────────────────────────────
+   One flow, three steps, asked exactly once. Which road (this machine or a
+   remote endpoint), then the engine, then a summary that writes the choice into
+   harness.config.json — so "finished" means the next turn uses that model
+   rather than merely that a screen was dismissed. "Skip for now" deliberately
+   does not set onboardingDone: skipping is not finishing, and the spec says the
+   flow runs once *when it is finished*. */
+(() => {
+  let root = null;
+  const draft = { mode: null, engine: null, models: null };
+
+  const el = (html) => {
+    const d = document.createElement("div");
+    d.innerHTML = html.trim();
+    return d.firstElementChild;
+  };
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function close() {
+    if (root) root.remove();
+    root = null;
+  }
+
+  function shell(inner) {
+    if (!root) {
+      root = el(`<div id="lc4OnboardBg" style="position:fixed;inset:0;z-index:9999;background:rgba(12,14,20,.72);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:24px">
+        <div role="dialog" aria-modal="true" aria-labelledby="lc4ObTitle" style="width:min(560px,100%);max-height:88vh;overflow:auto;background:var(--surface,#1a1d24);border:1px solid var(--border,rgba(255,255,255,.12));border-radius:16px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.45)">
+          <div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3,#8b96a8)">First run</div>
+          <h2 id="lc4ObTitle" style="margin:4px 0 2px;font-size:19px;color:var(--text,#e7ecf3)">Welcome to LightCode⁴</h2>
+          <div id="lc4ObBody"></div>
+          <div id="lc4ObMsg" role="status" aria-live="polite" style="font-size:12px;color:#fca5a5;margin-top:8px"></div>
+        </div>
+      </div>`);
+      document.body.appendChild(root);
+    }
+    const body = root.querySelector("#lc4ObBody");
+    body.innerHTML = inner;
+    root.querySelector("#lc4ObMsg").textContent = "";
+    return body;
+  }
+
+  const say = (msg) => {
+    const m = root && root.querySelector("#lc4ObMsg");
+    if (m) m.textContent = msg || "";
+  };
+
+  const stepDot = (n) => ["1 Mode", "2 Engine", "3 Finish"]
+    .map((label, i) => `<span style="font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--border,rgba(255,255,255,.14));color:${i + 1 === n ? "var(--text,#e7ecf3)" : "var(--text-3,#8b96a8)"};background:${i + 1 === n ? "rgba(223,189,105,.16)" : "transparent"}">${label}</span>`)
+    .join(" ");
+
+  function drawMode() {
+    const body = shell(`
+      <div style="display:flex;gap:6px;margin:10px 0 14px">${stepDot(1)}</div>
+      <p style="font-size:13px;color:var(--text-2,#c3ccd9);margin:0 0 12px">
+        Where should the models run? You can change this later in Settings.
+      </p>
+      <div style="display:grid;gap:10px">
+        <button type="button" class="btn" data-mode="local" style="text-align:left;padding:12px">
+          <strong>Local — on this machine</strong><br><span style="font-size:12px;color:var(--text-3,#8b96a8)">Ollama, LM Studio, llama.cpp or a .gguf you already have. Nothing leaves the computer.</span>
+        </button>
+        <button type="button" class="btn" data-mode="cloud" style="text-align:left;padding:12px">
+          <strong>Cloud endpoint — remote</strong><br><span style="font-size:12px;color:var(--text-3,#8b96a8)">Any OpenAI-compatible API. The key stays in an environment variable, never in a file.</span>
+        </button>
+      </div>
+      <div style="margin-top:12px"><button type="button" class="btn" id="lc4ObSkip" style="font-size:12px;opacity:.75">Skip for now</button></div>
+    `);
+    body.querySelectorAll("[data-mode]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const mode = b.getAttribute("data-mode");
+        try {
+          const r = await fetch("/api/onboarding/mode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) });
+          const data = await r.json();
+          if (!r.ok) return say(data.error || "Could not save the choice");
+          draft.mode = mode;
+          drawEngine();
+        } catch (e) { say(e.message); }
+      })
+    );
+    body.querySelector("#lc4ObSkip").addEventListener("click", close);
+  }
+
+  function optionList(kind) {
+    const rows = [];
+    if (kind === "local") {
+      const servers = (draft.models && draft.models.servers) || [];
+      for (const s of servers) {
+        if (!s.online) continue;
+        for (const m of (s.models || [])) {
+          rows.push({ provider: s.name, model: m, baseUrl: s.baseUrl, label: `${s.name} · ${m}` });
+        }
+      }
+      for (const f of ((draft.models && draft.models.files) || []).slice(0, 12)) {
+        rows.push({ provider: "llamacpp", model: f.id, modelPath: f.path, label: `${f.id}  (${f.source})` });
+      }
+    }
+    return rows;
+  }
+
+  function drawEngine() {
+    const local = draft.mode === "local";
+    const body = shell(`
+      <div style="display:flex;gap:6px;margin:10px 0 14px">${stepDot(2)}</div>
+      <p style="font-size:13px;color:var(--text-2,#c3ccd9);margin:0 0 12px">
+        ${local ? "Pick the model this machine already has. Nothing was found? Type an id and point at the server address." : "Point at your endpoint. The key is read from an environment variable at run time."}
+      </p>
+      <div id="lc4ObForm" style="display:grid;gap:8px"></div>
+      <div style="margin-top:12px;display:flex;gap:8px">
+        <button type="button" class="btn" id="lc4ObBack">Back</button>
+        <button type="button" class="btn primary" id="lc4ObNext">Continue</button>
+      </div>
+      <div style="margin-top:8px"><button type="button" class="btn" id="lc4ObSkip2" style="font-size:12px;opacity:.75">Skip for now</button></div>
+    `);
+    const form = body.querySelector("#lc4ObForm");
+    const input = (id, label, value, placeholder) => `
+      <label style="font-size:12px;color:var(--text-3,#8b96a8)">${label}
+        <input class="inp" id="${id}" style="height:32px;width:100%;margin-top:2px" value="${esc(value || "")}" placeholder="${esc(placeholder || "")}" />
+      </label>`;
+
+    if (local) {
+      const rows = optionList("local");
+      form.innerHTML = rows.length
+        ? `<label style="font-size:12px;color:var(--text-3,#8b96a8)">Found on this machine
+             <select class="inp" id="lc4ObPick" style="height:32px;width:100%;margin-top:2px">
+               <option value="">Choose…</option>
+               ${rows.map((r, i) => `<option value="${i}">${esc(r.label)}</option>`).join("")}
+             </select></label>
+           <div style="font-size:11px;color:var(--text-3,#8b96a8)">or enter it yourself</div>
+           ${input("lc4ObProvider", "Provider", "", "ollama · lmstudio · llamacpp · vllm")}
+           ${input("lc4ObModel", "Model", "", "llama3.1:8b")}
+           ${input("lc4ObBase", "Server URL (optional)", "", "http://127.0.0.1:11434/v1")}`
+        : `<div style="font-size:12px;color:var(--text-3,#8b96a8)">No local model was detected. That is fine — type what you plan to run, or install Ollama and come back.</div>
+           ${input("lc4ObProvider", "Provider", "ollama", "ollama · lmstudio · llamacpp · vllm")}
+           ${input("lc4ObModel", "Model", "", "llama3.1:8b")}
+           ${input("lc4ObBase", "Server URL", "", "http://127.0.0.1:11434/v1")}`;
+      const pick = form.querySelector("#lc4ObPick");
+      if (pick) pick.addEventListener("change", () => {
+        const row = rows[Number(pick.value)];
+        if (!row) return;
+        form.querySelector("#lc4ObProvider").value = row.provider;
+        form.querySelector("#lc4ObModel").value = row.model;
+        form.querySelector("#lc4ObBase").value = row.baseUrl || "";
+      });
+    } else {
+      form.innerHTML =
+        input("lc4ObProvider", "Provider", "openai", "openai · anthropic · openai-compatible") +
+        input("lc4ObBase", "Base URL", "https://api.openai.com/v1", "https://…") +
+        input("lc4ObModel", "Model", "gpt-4o-mini", "gpt-4o-mini") +
+        input("lc4ObKeyEnv", "Key environment variable", "OPENAI_API_KEY", "OPENAI_API_KEY");
+    }
+
+    body.querySelector("#lc4ObBack").addEventListener("click", drawMode);
+    body.querySelector("#lc4ObSkip2").addEventListener("click", close);
+    body.querySelector("#lc4ObNext").addEventListener("click", async () => {
+      const val = (id) => (form.querySelector("#" + id)?.value || "").trim();
+      const engine = {
+        provider: val("lc4ObProvider"),
+        model: val("lc4ObModel"),
+        baseUrl: val("lc4ObBase") || undefined,
+        apiKeyEnv: local ? undefined : val("lc4ObKeyEnv") || undefined,
+      };
+      try {
+        const r = await fetch("/api/onboarding/engine", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(engine) });
+        const data = await r.json();
+        if (!r.ok) return say(data.error || "That engine was refused");
+        draft.engine = data.state.engine;
+        drawReview();
+      } catch (e) { say(e.message); }
+    });
+  }
+
+  function drawReview() {
+    const e = draft.engine || {};
+    const body = shell(`
+      <div style="display:flex;gap:6px;margin:10px 0 14px">${stepDot(3)}</div>
+      <p style="font-size:13px;color:var(--text-2,#c3ccd9);margin:0 0 10px">This is what LightCode⁴ will run. Finishing writes it to <code>harness.config.json</code>.</p>
+      <div style="font-size:13px;line-height:1.7;color:var(--text,#e7ecf3);background:rgba(255,255,255,.04);border:1px solid var(--border,rgba(255,255,255,.12));border-radius:10px;padding:10px 12px">
+        <div><span style="color:var(--text-3,#8b96a8)">Mode</span> &nbsp;${esc(draft.mode)}</div>
+        <div><span style="color:var(--text-3,#8b96a8)">Provider</span> &nbsp;${esc(e.provider)}</div>
+        <div><span style="color:var(--text-3,#8b96a8)">Model</span> &nbsp;${esc(e.model)}</div>
+        ${e.baseUrl ? `<div><span style="color:var(--text-3,#8b96a8)">Endpoint</span> &nbsp;${esc(e.baseUrl)}</div>` : ""}
+        ${e.modelPath ? `<div><span style="color:var(--text-3,#8b96a8)">Weights</span> &nbsp;${esc(e.modelPath)}</div>` : ""}
+        ${e.apiKeyEnv ? `<div><span style="color:var(--text-3,#8b96a8)">Key from</span> &nbsp;$${esc(e.apiKeyEnv)}</div>` : ""}
+      </div>
+      <div style="margin-top:14px;display:flex;gap:8px">
+        <button type="button" class="btn" id="lc4ObBack2">Back</button>
+        <button type="button" class="btn primary" id="lc4ObFinish">Finish setup</button>
+      </div>
+    `);
+    body.querySelector("#lc4ObBack2").addEventListener("click", drawEngine);
+    body.querySelector("#lc4ObFinish").addEventListener("click", async () => {
+      try {
+        const r = await fetch("/api/onboarding/complete", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const data = await r.json();
+        if (!r.ok) return say(data.error || "Could not finish");
+        if (typeof showToast === "function") showToast("Setup complete — " + (e.provider || "") + "/" + (e.model || ""));
+        close();
+      } catch (err) { say(err.message); }
+    });
+  }
+
+  // Load the model inventory once, before the local step needs it.
+  async function preload() {
+    try { draft.models = await fetch("/api/models").then((r) => r.json()); } catch { draft.models = null; }
+  }
+
+  (async () => {
+    let state;
+    try { state = await fetch("/api/onboarding").then((r) => r.json()); } catch { return; }
+    if (!state || !state.needOnboarding) return;
+    await preload();
+    draft.mode = state.state?.appMode || null;
+    draft.engine = state.state?.engine || null;
+    if (draft.mode && draft.engine) drawReview();
+    else if (draft.mode) drawEngine();
+    else drawMode();
+  })();
+
+  window.lc4OpenOnboarding = () => { draft.mode = null; draft.engine = null; preload().then(drawMode); };
+})();
+
 </script>
 </body>
 </html>
