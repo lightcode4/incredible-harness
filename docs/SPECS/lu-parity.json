@@ -761,11 +761,16 @@
       ]
     },
     "FR-F14": {
-      "status": "partial",
+      "status": "implemented",
       "evidence": [
-        "path:src/agent/gallery.ts"
+        "test:gallery: over HTTP the T-F14 arc holds",
+        "test:gallery: hiding takes it out of the default view",
+        "test:gallery: nothing is capped",
+        "test:gallery: a PNG's own ComfyUI metadata is read back",
+        "path:src/agent/media-gallery.ts",
+        "path:src/ui/routes/media-gallery.ts"
       ],
-      "note": "A gallery module exists; folders, tags and how-it-was-made metadata are not implemented."
+      "note": "A catalogue file beside the media (not an in-memory list) that adopts every media file present, with no cap; folders in the user's order and tags with counts; hidden and trashed as states that keep the file; how-it-was-made metadata read out of the PNG's own ComfyUI tEXt chunk via the same mapParams the workflow importer uses; delete, open-location, and restore from a ComfyUI output folder including subfolders."
     },
     "FR-F15": {
       "status": "partial",

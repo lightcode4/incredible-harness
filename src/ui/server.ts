@@ -23,6 +23,7 @@ import { handleSourceRoutes } from "./routes/model-sources.ts";
 import { handleGroupChatRoutes } from "./routes/group-chat.ts";
 import { handleComfyWorkflowRoutes } from "./routes/comfy-workflow.ts";
 import { handleMediaEngineRoutes } from "./routes/media-engine.ts";
+import { handleMediaGalleryRoutes } from "./routes/media-gallery.ts";
 import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
 import { handleVoiceSessionRoutes } from "./routes/voice-session.ts";
 import { handleVoiceToolRoutes } from "./routes/voice-tools.ts";
@@ -10057,6 +10058,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       // draft until Connect; a start really spawns the engine and puts a token
       // gate in front of the port LC4 advertises.
       if (await handleMediaEngineRoutes(req, res, url, { sendJson, readJsonBody, isLoopback: isLoopbackAddress })) {
+        return;
+      }
+
+      // FR-F14: the media gallery. Every file in the media folder is catalogued
+      // with the metadata it carries, folders and tags are the user's, and hidden
+      // is a state rather than a deletion.
+      if (
+        await handleMediaGalleryRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          workspaceDir: () => workspaceDir,
+        })
+      ) {
         return;
       }
 

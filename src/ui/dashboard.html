@@ -45180,6 +45180,148 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   // FR-F13: ComfyUI workflows in Create. Import maps the workflow's own
   // parameters; Validate is the traffic light against the engine that is running
   // now; Run waits for the engine's history to name the files it wrote.
+  // FR-F14: the media gallery. Every file in the media folder is listed with the
+  // metadata it carries, folders and tags are the user's own, and hiding keeps the
+  // file — the default view hides it, the Hidden tab is the only place it shows.
+  window.openMediaLibraryModal = async function openMediaLibraryModal() {
+    let bg = document.getElementById("mediaLibraryBg");
+    let state = { filter: "default", tag: "", items: [], folders: [], tags: [], counts: {} };
+
+    function setOut(text) {
+      const out = bg.querySelector("#mlOut");
+      if (out) out.textContent = text;
+    }
+    const qs = () => {
+      const p = new URLSearchParams({ filter: state.filter });
+      if (state.tag) p.set("tag", state.tag);
+      return p.toString();
+    };
+    async function load() {
+      const res = await fetch(`/api/media/library?${qs()}`).then((r) => r.json()).catch(() => null);
+      if (!res || !res.ok) { setOut(`Cannot load the gallery: ${(res && res.error) || "no response"}`); return; }
+      state.items = res.items || [];
+      state.folders = res.folders || [];
+      state.tags = res.tags || [];
+      state.counts = res.counts || {};
+      render();
+      setOut(`${state.items.length} shown · ${state.counts.all || 0} kept in total`);
+    }
+    async function act(route, body) {
+      const res = await fetch(route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+        .then((r) => r.json())
+        .catch(() => null);
+      if (!res || !res.ok) { setOut(`Refused: ${(res && res.error) || "no response"}`); return null; }
+      await load();
+      return res;
+    }
+    function render() {
+      const tabs = bg.querySelector("#mlTabs");
+      if (tabs) {
+        tabs.innerHTML = ["default", "hidden", "trash", "all"].map((f) => {
+          const label = f === "default" ? "Gallery" : f === "hidden" ? "Hidden" : f === "trash" ? "Trash" : "All";
+          const n = state.counts[f] || 0;
+          const on = state.filter === f;
+          return `<button type="button" class="btn ml-tab" data-filter="${f}" style="${on ? "border-color:var(--accent);background:var(--accent-soft)" : ""}">${label} <span class="mono" style="font-size:10px;color:var(--text-3)">${n}</span></button>`;
+        }).join("");
+        tabs.querySelectorAll(".ml-tab").forEach((b) => b.addEventListener("click", () => {
+          state.filter = b.getAttribute("data-filter");
+          load();
+        }));
+      }
+      const chips = bg.querySelector("#mlTags");
+      if (chips) {
+        chips.innerHTML = [`<button type="button" class="btn ml-chip" data-tag="" style="${state.tag ? "" : "border-color:var(--accent)"}">all tags</button>`]
+          .concat(state.tags.map((t) => `<button type="button" class="btn ml-chip" data-tag="${t.tag}" style="${state.tag === t.tag ? "border-color:var(--accent)" : ""}">${t.tag} <span class="mono" style="font-size:10px;color:var(--text-3)">${t.count}</span></button>`))
+          .join("");
+        chips.querySelectorAll(".ml-chip").forEach((b) => b.addEventListener("click", () => {
+          state.tag = b.getAttribute("data-tag") || "";
+          load();
+        }));
+      }
+      const grid = bg.querySelector("#mlGrid");
+      if (!grid) return;
+      if (!state.items.length) {
+        grid.innerHTML = `<div style="font-size:12px;color:var(--text-3)">${state.filter === "hidden" ? "Nothing hidden." : state.filter === "trash" ? "Trash is empty." : "Nothing here yet — press Scan."}</div>`;
+        return;
+      }
+      grid.innerHTML = state.items.map((it) => `
+        <div class="ml-card" data-id="${it.id}" style="border:1px solid var(--border);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:5px">
+          ${it.kind === "image" ? `<img src="${it.url}" alt="" style="width:100%;height:96px;object-fit:cover;border-radius:6px" />` : `<div class="mono" style="height:96px;display:grid;place-items:center;font-size:10.5px;color:var(--text-3)">${it.kind}</div>`}
+          <div class="mono" style="font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${it.file}</div>
+          <div style="font-size:11px;color:var(--text-2)">${it.metadataRow}</div>
+          <div class="mono" style="font-size:10px;color:var(--text-3)">${it.folder}${it.tags.length ? " · " + it.tags.join(", ") : ""}</div>
+          <div style="display:flex;gap:4px;flex-wrap:wrap">
+            <button type="button" class="btn ml-hide" style="font-size:10.5px;padding:2px 6px">${it.hidden ? "Unhide" : "Hide"}</button>
+            <button type="button" class="btn ml-tag" style="font-size:10.5px;padding:2px 6px">Tag</button>
+            <button type="button" class="btn ml-folder" style="font-size:10.5px;padding:2px 6px">Folder</button>
+            <button type="button" class="btn ml-trash" style="font-size:10.5px;padding:2px 6px">${it.trashedAt ? "Restore" : "Trash"}</button>
+            <button type="button" class="btn ml-delete" style="font-size:10.5px;padding:2px 6px">Delete</button>
+          </div>
+        </div>`).join("");
+      grid.querySelectorAll(".ml-card").forEach((card) => {
+        const id = card.getAttribute("data-id");
+        const item = state.items.find((i) => i.id === id);
+        card.querySelector(".ml-hide").addEventListener("click", () => act("/api/media/library/hide", { id, hidden: !item.hidden }));
+        card.querySelector(".ml-tag").addEventListener("click", () => {
+          const tag = window.prompt("Tag for this picture:", (item.tags || [])[0] || "");
+          if (tag) act("/api/media/library/tag", { id, tag });
+        });
+        card.querySelector(".ml-folder").addEventListener("click", () => {
+          const folder = window.prompt("Folder:", item.folder || "");
+          if (folder) act("/api/media/library/folder", { id, folder });
+        });
+        card.querySelector(".ml-trash").addEventListener("click", () =>
+          act(item.trashedAt ? "/api/media/library/restore" : "/api/media/library/trash", { id }));
+        card.querySelector(".ml-delete").addEventListener("click", () => {
+          if (window.confirm("Delete this file for good?")) act("/api/media/library/delete", { id });
+        });
+      });
+    }
+
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "mediaLibraryBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:880px;width:95vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Gallery</strong>
+            <button type="button" class="btn" id="mlCloseBtn">Close</button>
+          </div>
+          <div class="mono" style="font-size:10.5px;color:var(--text-3)">Every result is kept. Model, seed and steps are read from the file itself. Hiding keeps the file; Trash holds it until you delete.</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn" id="mlScanBtn">Scan folder</button>
+            <button type="button" class="btn" id="mlImportBtn">Restore from ComfyUI output</button>
+            <div id="mlTabs" style="display:flex;gap:6px"></div>
+          </div>
+          <div id="mlTags" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+          <div id="mlGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-height:420px;overflow:auto"></div>
+          <div id="mlOut" class="mono" style="font-size:11px;color:var(--text-3)"></div>
+        </div>`;
+      document.body.appendChild(bg);
+      bg.querySelector("#mlCloseBtn").addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#mlScanBtn").addEventListener("click", async () => {
+        setOut("Reading the media folder…");
+        const res = await fetch("/api/media/library/scan", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+          .then((r) => r.json()).catch(() => null);
+        if (!res || !res.ok) { setOut("Scan failed."); return; }
+        await load();
+      });
+      bg.querySelector("#mlImportBtn").addEventListener("click", async () => {
+        const dir = window.prompt("ComfyUI output folder:", "");
+        if (!dir) return;
+        setOut(`Restoring from ${dir}…`);
+        const res = await fetch("/api/media/library/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir }) })
+          .then((r) => r.json()).catch(() => null);
+        if (!res || !res.ok) { setOut(`Refused: ${(res && res.error) || "no response"}`); return; }
+        await load();
+        setOut(`restored ${res.imported.length} · skipped ${res.skipped.length}`);
+      });
+    }
+    bg.classList.add("open");
+    await load();
+  };
+
   // FR-F17: local media engines. The path/python/gpu rows are a draft — they only
   // take effect when Connect is pressed — and the engine LC4 starts answers only
   // to LC4: the URL shown here refuses a plain curl.
@@ -45781,6 +45923,14 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     wfBtn.textContent = "Workflows";
     wfBtn.addEventListener("click", () => window.openWorkflowModal && window.openWorkflowModal());
     libGgufBtn.parentElement.insertBefore(wfBtn, libGgufBtn);
+
+    const mlBtn = document.createElement("button");
+    mlBtn.id = "libMediaLibraryBtn";
+    mlBtn.type = "button";
+    mlBtn.className = "btn";
+    mlBtn.textContent = "Gallery";
+    mlBtn.addEventListener("click", () => window.openMediaLibraryModal && window.openMediaLibraryModal());
+    libGgufBtn.parentElement.insertBefore(mlBtn, libGgufBtn);
 
     const meBtn = document.createElement("button");
     meBtn.id = "libMediaEngineBtn";

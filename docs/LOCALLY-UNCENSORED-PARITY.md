@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 44 implemented, 61 partial, 5 missing,
+Current baseline (2027-01-02): 45 implemented, 60 partial, 5 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -101,12 +101,32 @@ Current baseline (2027-01-02): 44 implemented, 61 partial, 5 missing,
 | B chat (18) | 7 | 11 | 0 | 0 |
 | D models (18) | 7 | 10 | 1 | 0 |
 | E voice (12) | 6 | 5 | 0 | 1 |
-| F create (17) | 3 | 8 | 5 | 1 |
+| F create (17) | 4 | 7 | 5 | 1 |
 | G remote/cloud (9) | 3 | 4 | 0 | 2 |
 | A desktop shell (10) | 2 | 4 | 0 | 4 |
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-F14 gallery** (`partial` → `implemented`) —
+  `src/agent/media-gallery.ts` with `src/ui/routes/media-gallery.ts` and a Gallery
+  panel. The catalogue is a file beside the media, not a list in memory that a
+  restart empties, and `scan()` adopts every media file present — which is how "no
+  200-entry cap" is a property of the store rather than a promise: the test writes
+  250 images and gets 250 rows, and the 250th is present. How-it-was-made metadata
+  is not a form the user fills in: ComfyUI writes its API graph into a PNG `tEXt`
+  chunk named `prompt`, so the gallery reads that chunk and maps it with the same
+  `mapParams` the workflow importer uses, and the test's metadata row shows
+  `juggernaut-xl.safetensors · seed 771482 · 28 steps` for a file it wrote, not for
+  a row it inserted. Hidden, trashed and deleted are three distinct states — hiding
+  keeps the file (the test checks the bytes are still on disk), the default view is
+  `!hidden && !trashed`, and the hidden and trash tabs are the only way to see
+  those, which is exactly T-F14. Folders keep the user's order and tags carry
+  counts; deleting a row deletes the file; "restore what ComfyUI saved in its
+  output folder" walks subfolders, copies what is missing and skips what is already
+  catalogued. Three mutations (default filter ignoring `hidden`, metadata row
+  dropping the seed, scan capped at 200) each turned the suite red. The panel is
+  asserted at served-page level only; this round did not drive it in a browser.
 
 - **FR-F17 local media engines** (`missing` → `implemented`) —
   `src/agent/media-engine.ts` with `src/ui/routes/media-engine.ts` and a Media
