@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 43 implemented, 61 partial, 6 missing,
+Current baseline (2027-01-02): 44 implemented, 61 partial, 5 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -101,12 +101,37 @@ Current baseline (2027-01-02): 43 implemented, 61 partial, 6 missing,
 | B chat (18) | 7 | 11 | 0 | 0 |
 | D models (18) | 7 | 10 | 1 | 0 |
 | E voice (12) | 6 | 5 | 0 | 1 |
-| F create (17) | 2 | 8 | 6 | 1 |
+| F create (17) | 3 | 8 | 5 | 1 |
 | G remote/cloud (9) | 3 | 4 | 0 | 2 |
 | A desktop shell (10) | 2 | 4 | 0 | 4 |
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-F17 local media engines** (`missing` → `implemented`) —
+  `src/agent/media-engine.ts` with `src/ui/routes/media-engine.ts` and a Media
+  engine panel in the toolbar. Detection reads the disk and claims only checkouts
+  whose `main.py` is there; it starts nothing, which is what makes installing a
+  separate engine beside a detected one safe. A separate install is its own record
+  with its own port pair, and the test checks the second install does not collide
+  with the first. **The path field is a draft**: `editDraft` touches the draft,
+  `commit` is what Connect does, and the test asserts a typed path leaves the
+  committed path where it was — reverting that one line turns both the unit test
+  and the HTTP test red. GPU choice is a plan, not a flag: `auto` pins one card,
+  `--cuda-device` and `CUDA_VISIBLE_DEVICES` are in the argv, a two-card split is
+  **one process per card** on its own port (that is what actually divides work),
+  and a split with one card says it is on that card alone instead of pretending.
+  No card at all is `cpu` **with the sentence saying why**, and an explicit `cpu`
+  says it was chosen. "Answers only to LC4" is a listener, not a doc line: the
+  engine binds a private loopback port, the advertised URL is a gate that returns
+  403 without LC4's token — the tests assert 403 untokened, 403 with a wrong token,
+  200 tokened with the engine's real response coming back, and 502 when nothing is
+  behind the gate. A start that exits is reported `failed` with its exit code and
+  output rather than as a running engine holding a dead URL. The engine used in
+  these tests is a stand-in interpreter set through the configurable `python`
+  field (that is how a venv is pointed at), **not ComfyUI itself** — so this proves
+  the install/attach/gate behaviour, not that ComfyUI's model graph runs. The panel
+  is asserted at served-page level only; this round did not drive it in a browser.
 
 - **FR-F13 workflows** (`missing` → `implemented`) —
   `src/agent/comfy-workflow.ts` with `src/ui/routes/comfy-workflow.ts`, and a

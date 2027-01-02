@@ -45180,6 +45180,143 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   // FR-F13: ComfyUI workflows in Create. Import maps the workflow's own
   // parameters; Validate is the traffic light against the engine that is running
   // now; Run waits for the engine's history to name the files it wrote.
+  // FR-F17: local media engines. The path/python/gpu rows are a draft — they only
+  // take effect when Connect is pressed — and the engine LC4 starts answers only
+  // to LC4: the URL shown here refuses a plain curl.
+  window.openMediaEngineModal = async function openMediaEngineModal() {
+    let bg = document.getElementById("mediaEngineBg");
+    let last = null;
+
+    function setOut(text) {
+      const out = bg.querySelector("#meOut");
+      if (out) out.textContent = text;
+    }
+    function render() {
+      const box = bg.querySelector("#meBody");
+      if (!box) return;
+      if (!last) { box.textContent = "Not checked yet."; return; }
+      const draft = last.draft || {};
+      const committed = last.committed || {};
+      const plan = last.plan || {};
+      const rows = (status) => (status || []).map((e) => `<div style="display:grid;grid-template-columns:1fr 70px 90px;gap:6px;font-size:11.5px;padding:2px 0;border-top:1px solid var(--border)">
+          <span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e.path}</span>
+          <span class="mono" style="color:var(--text-3)">${e.source || "detected"}</span>
+          <span class="mono" style="color:${e.status === "running" ? "var(--green)" : "var(--text-3)"};text-align:right">${e.status || "stopped"}</span>
+        </div>`).join("");
+      const running = (last.running || []).map((r) => `<div style="margin:6px 0;font-size:11.5px">
+          <div><strong>${r.id}</strong> <span class="mono">${r.url}</span></div>
+          <div class="mono" style="color:var(--text-3)">engine :${r.port} · gate :${r.gatePort} · token ${String(r.token || "").slice(0, 8)}…</div>
+        </div>`).join("");
+      const drift = last.pendingChanges
+        ? `<div style="color:var(--warning,#c98a15);font-size:11.5px;margin:4px 0">draft differs from what is committed — press Connect to apply</div>`
+        : "";
+      box.innerHTML = `<div class="mono" style="font-size:10.5px;color:var(--text-3);margin-bottom:4px">committed: ${committed.path || "—"}</div>${drift}
+        <div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:6px">gpu plan: ${plan.mode || "—"}${plan.devices && plan.devices.length ? " · card " + plan.devices.map((d) => d.index).join("+") : ""}</div>
+        ${last.fallbackReason ? `<div style="font-size:11.5px;color:var(--text-3)">${last.fallbackReason}</div>` : ""}
+        <div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:8px">detected</div>${rows(last.detected) || '<div style="font-size:11.5px;color:var(--text-3)">none on this machine</div>'}
+        ${running ? `<div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:8px">running</div>${running}` : ""}`;
+    }
+
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "mediaEngineBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:720px;width:95vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Media engine (ComfyUI)</strong>
+            <button type="button" class="btn" id="meCloseBtn">Close</button>
+          </div>
+          <div class="mono" style="font-size:10.5px;color:var(--text-3)">The path stays a draft until Connect. CPU fallback states its reason. An engine LC4 starts is reachable only on the gate port, with LC4's token.</div>
+          <div style="display:grid;grid-template-columns:120px 1fr;gap:6px;align-items:center">
+            <span class="mono" style="font-size:10.5px;color:var(--text-3)">path</span>
+            <input id="mePath" type="text" placeholder="directory containing main.py" />
+            <span class="mono" style="font-size:10.5px;color:var(--text-3)">python</span>
+            <input id="mePython" type="text" placeholder="python3, or a venv interpreter" />
+            <span class="mono" style="font-size:10.5px;color:var(--text-3)">gpu mode</span>
+            <select id="meGpuMode">
+              <option value="auto">auto</option>
+              <option value="cuda">cuda (one card)</option>
+              <option value="cuda-split">cuda-split (two cards)</option>
+              <option value="cpu">cpu</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn" id="meDetectBtn">Detect</button>
+            <button type="button" class="btn primary" id="meConnectBtn">Connect</button>
+            <button type="button" class="btn" id="meStopBtn">Stop</button>
+            <button type="button" class="btn" id="meDiagnoseBtn">Repair check</button>
+          </div>
+          <div id="meBody" style="max-height:280px;overflow:auto;font-size:12px">Not checked yet.</div>
+          <div id="meOut" class="mono" style="font-size:11px;color:var(--text-3)"></div>
+        </div>`;
+      document.body.appendChild(bg);
+
+      const pathValue = () => (bg.querySelector("#mePath").value || "").trim();
+      const pythonValue = () => (bg.querySelector("#mePython").value || "").trim();
+      const modeValue = () => bg.querySelector("#meGpuMode").value;
+      const get = () => fetch("/api/media/engine/status").then((r) => r.json()).catch(() => null);
+      const post = (route, body) =>
+        fetch(route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+          .then((r) => r.json())
+          .catch(() => null);
+
+      bg.querySelector("#meCloseBtn").addEventListener("click", () => bg.classList.remove("open"));
+
+      bg.querySelector("#meDetectBtn").addEventListener("click", async () => {
+        setOut("Reading the machine…");
+        const res = await get();
+        if (!res) { setOut("No response from the harness."); return; }
+        last = res;
+        if (!bg.querySelector("#mePath").value && res.committed && res.committed.path) bg.querySelector("#mePath").value = res.committed.path;
+        render();
+        setOut(`${(res.detected || []).length} detected · ${(res.running || []).length} running`);
+      });
+
+      bg.querySelector("#meConnectBtn").addEventListener("click", async () => {
+        setOut("Committing the draft and starting the engine…");
+        const res = await post("/api/media/engine/connect", {
+          path: pathValue() || undefined,
+          python: pythonValue() || undefined,
+          gpuMode: modeValue(),
+        });
+        if (!res) { setOut("No response from the harness."); return; }
+        if (!res.ok) {
+          const why = (res.engines || []).map((e) => e.reason).filter(Boolean).join("; ");
+          setOut(`Did not start: ${why || "unknown reason"}`);
+          last = await get();
+          render();
+          return;
+        }
+        const first = (res.engines || [])[0] || {};
+        setOut(`running · ${first.url || "no url"} · gpu ${res.plan && res.plan.mode}`);
+        last = await get();
+        render();
+      });
+
+      bg.querySelector("#meStopBtn").addEventListener("click", async () => {
+        const ids = ((last && last.running) || []).map((r) => r.id);
+        if (!ids.length) { setOut("Nothing running."); return; }
+        for (const id of ids) await post("/api/media/engine/stop", { id });
+        last = await get();
+        render();
+        setOut(`stopped ${ids.length} engine(s)`);
+      });
+
+      bg.querySelector("#meDiagnoseBtn").addEventListener("click", async () => {
+        setOut("Checking the path…");
+        const res = await post("/api/media/engine/diagnose", { path: pathValue() || undefined, python: pythonValue() || undefined });
+        if (!res) { setOut("No response from the harness."); return; }
+        const lines = (res.problems || []).map((p) => `${p.code}: ${p.detail} → ${p.fix}`);
+        setOut(res.healthy ? "path looks like a ComfyUI checkout" : lines.join("\n"));
+      });
+    }
+    bg.classList.add("open");
+    const snapshot = await get();
+    if (snapshot) { last = snapshot; render(); }
+    if (!last) setOut("Detect first, then set the path and press Connect.");
+  };
+
   window.openWorkflowModal = async function openWorkflowModal() {
     let bg = document.getElementById("workflowBg");
     let imported = null;
@@ -45644,6 +45781,14 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     wfBtn.textContent = "Workflows";
     wfBtn.addEventListener("click", () => window.openWorkflowModal && window.openWorkflowModal());
     libGgufBtn.parentElement.insertBefore(wfBtn, libGgufBtn);
+
+    const meBtn = document.createElement("button");
+    meBtn.id = "libMediaEngineBtn";
+    meBtn.type = "button";
+    meBtn.className = "btn";
+    meBtn.textContent = "Media engine";
+    meBtn.addEventListener("click", () => window.openMediaEngineModal && window.openMediaEngineModal());
+    libGgufBtn.parentElement.insertBefore(meBtn, libGgufBtn);
 
     const lsBtn = document.createElement("button");
     lsBtn.id = "libLoraStackBtn";

@@ -779,8 +779,16 @@
       "note": "No cloud media marketplace."
     },
     "FR-F17": {
-      "status": "missing",
-      "note": "No ComfyUI install/attach/repair."
+      "status": "implemented",
+      "note": "Read-only detection of checkouts on disk, a separate install with its own ports and gate next to a detected one, draft config that only commits on Connect, per-engine GPU pinning, a two-card split as one process per card, CPU fallback with the reason stated, repair diagnosis, and a token gate in front of the engine's private port so the advertised port refuses anything without LC4's token.",
+      "evidence": [
+        "test:media engines: over HTTP the T-F17 arc holds",
+        "test:media engines: a start really serves, and the port LC4 advertises refuses anyone without its token",
+        "test:media engines: the path field only takes effect on Connect",
+        "test:media engines: GPU choice is a plan",
+        "path:src/agent/media-engine.ts",
+        "path:src/ui/routes/media-engine.ts"
+      ]
     },
     "FR-G01": {
       "status": "partial",
