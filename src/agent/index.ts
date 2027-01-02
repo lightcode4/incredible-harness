@@ -110,6 +110,17 @@ export {
   type PythonSourceFile,
 } from "./python-agent-audit.ts";
 export {
+  PluginSwitchStore,
+  PLUGIN_DEFS,
+  PLUGIN_IDS,
+  defaultPluginState,
+  pluginSwitchesPath,
+  type PluginDef,
+  type PluginId,
+  type PluginState,
+  type PluginSwitchesState,
+} from "./plugin-switches.ts";
+export {
   UiPrefsStore,
   UI_PREF_KEYS,
   uiPrefsPath,

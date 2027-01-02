@@ -27,6 +27,8 @@ import { handleMediaGalleryRoutes } from "./routes/media-gallery.ts";
 import { handleLocalApiRoutes } from "./routes/local-api.ts";
 import { handleRunLogRoutes } from "./routes/run-log.ts";
 import { handleChatRowRoutes } from "./routes/chat-rows.ts";
+import { handlePluginSwitchRoutes } from "./routes/plugin-switches.ts";
+import { handleContextBudgetRoutes } from "./routes/context-budget.ts";
 import { handleUiPrefsRoutes } from "./routes/ui-prefs.ts";
 import { relativeTime } from "./routes/chat-rows.ts";
 import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
@@ -485,6 +487,7 @@ import {
   ReminderStore,
   SessionStore,
   UiPrefsStore,
+  PluginSwitchStore,
   SwarmCoordinator,
   TaskTracker,
   loadSessionTasks,
@@ -1184,6 +1187,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   }
   let sessionStore = new SessionStore(path.join(workspaceDir, ".harness", "sessions"));
   const uiPrefsStore = new UiPrefsStore(workspaceDir);
+  const pluginSwitchStore = new PluginSwitchStore(workspaceDir);
   // Claude-style global Chat history: personal Chats live in ~/.lightcode4/chats/ so switching
   // coding repositories never hides or loses Chat threads, while Code sessions stay scoped per repo.
   const globalChatStore = new SessionStore(
@@ -10042,6 +10046,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       // with its own window; mutations are this-machine-only because they spend
       // the local GPU.
       if (
+        url.pathname.startsWith("/api/group-chat/") &&
+        !(await pluginSwitchStore.isEnabled("group-chat"))
+      ) {
+        // FR-H06: the switch is not decoration. Off means the endpoint refuses.
+        sendJson(res, 409, { ok: false, error: "Group chat is switched off in Settings → Plugins" });
+        return;
+      }
+      if (
         await handleGroupChatRoutes(req, res, url, {
           sendJson,
           readJsonBody,
@@ -10082,6 +10094,44 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           readJsonBody,
           isLoopback: isLoopbackAddress,
           workspaceDir: () => workspaceDir,
+        })
+      ) {
+        return;
+      }
+
+      // FR-U10: the composer's context chip — live used/total, and a window
+      // change that actually reloads the model.
+      if (
+        await handleContextBudgetRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          workspaceDir,
+          model: async () => {
+            try {
+              const cfg = JSON.parse(await readFile(path.join(workspaceDir, "harness.config.json"), "utf8")) as { model?: string };
+              return String(cfg.model || "llama3.1:8b");
+            } catch {
+              return "llama3.1:8b";
+            }
+          },
+          messages: async (sessionId: string) => {
+            const r = await resolveStoreForSessionId(sessionId);
+            if (!r.exists) return [];
+            return (await r.store.loadMessages(sessionId)) as unknown as Array<{ role?: string; content?: unknown }>;
+          },
+        })
+      ) {
+        return;
+      }
+
+      // FR-H06: six plugin switches, each with the settings that hang under it.
+      if (
+        await handlePluginSwitchRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          switches: pluginSwitchStore,
+          isLoopback: isLoopbackAddress,
         })
       ) {
         return;
@@ -13681,6 +13731,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       /* Personas & System-Prompt Presets */
+      if (req.method === "GET" && url.pathname === "/api/personas" && !(await pluginSwitchStore.isEnabled("persona"))) {
+        sendJson(res, 409, { ok: false, error: "Personas are switched off in Settings → Plugins", personas: [] });
+        return;
+      }
       if (req.method === "GET" && url.pathname === "/api/personas") {
         const defaults = [
           { id: "architect", name: "Principal Architect", systemPrompt: "Focus on clean architecture, minimal diffs, edge cases, and maintainability.", builtin: true },
@@ -14469,6 +14523,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (req.method === "POST" && url.pathname === "/api/media/generate/cancel") {
         const cancelled = cancelMediaJob();
         sendJson(res, cancelled ? 200 : 404, cancelled ? { ok: true } : { ok: false, error: "No image is being generated" });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/media/generate" && !(await pluginSwitchStore.isEnabled("create"))) {
+        sendJson(res, 409, { ok: false, error: "Create is switched off in Settings → Plugins" });
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/media/generate") {
@@ -16382,14 +16440,21 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const langAddendum = config.replyLanguage
             ? `\n\n## REPLY LANGUAGE\nAlways reply in ${config.replyLanguage}.`
             : "";
-          const styleKey = (body.responseStyle || config.responseStyle || "normal").toLowerCase();
+          const switches = await pluginSwitchStore.all();
+          // FR-H06: caveman off means the terse styles are simply not applied —
+          // the switch cannot be bypassed by sending responseStyle from a client.
+          const requestedStyle = (body.responseStyle || config.responseStyle || "normal").toLowerCase();
+          const styleKey = !switches.caveman.enabled && requestedStyle !== "normal" && RESPONSE_STYLES[requestedStyle] && /cave/i.test(requestedStyle)
+            ? "normal"
+            : requestedStyle;
           const styleInstr = RESPONSE_STYLES[styleKey]?.instruction || "";
           const styleAddendum = styleInstr ? `\n\n## RESPONSE STYLE (${styleKey})\n${styleInstr}` : "";
           // Composer quick-pick persona → real system-prompt steering.
           const personaInstr = personaInstruction(body.persona);
           const personaAddendum = personaInstr ? `\n\n## PERSONA (${String(body.persona).trim()})\n${personaInstr}` : "";
           // REA (Reverse-Engineering Assistant) toggle.
-          const reaAddendum = body.reaMode ? `\n\n## REA MODE\n${REA_MODE_INSTRUCTION}` : "";
+          // FR-H06: with REA switched off the mode instruction is never assembled.
+          const reaAddendum = body.reaMode && switches.rea.enabled ? `\n\n## REA MODE\n${REA_MODE_INSTRUCTION}` : "";
           const customAgentsAddendum = customSubagents.length
             ? `\n\n## CUSTOM SUB-AGENTS (.claude/agents)\nYou can call \`spawn_subagent\` with any of these specialized roles:\n${customSubagents.map((a) => `- \`${a.name}\`: ${a.description}`).join("\n")}`
             : "";

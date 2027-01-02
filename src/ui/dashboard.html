@@ -7382,6 +7382,13 @@
   transition: background 0.14s, color 0.14s, border-color 0.14s;
 }
 .st-nav-btn:hover { background: var(--hover); color: var(--text); }
+/* FR-H06: the settings folded under a plugin switch. */
+.pl-row { align-items: flex-start; }
+.pl-row .pl-disc { margin-top: 6px; border: 1px solid var(--border); background: transparent; color: var(--text-3); font: inherit; font-size: 10.5px; padding: 2px 8px; border-radius: 999px; cursor: pointer; }
+.pl-row .pl-disc:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.pl-set { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--surface) 60%, transparent); display: flex; flex-direction: column; gap: 7px; }
+.pl-set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 11.5px; color: var(--text-2); font-family: var(--mono); }
+.pl-set-row input[type="number"], .pl-set-row input[type="text"], .pl-set-row select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 11px; max-width: 150px; }
 .st-nav-btn.active {
   background: var(--accent-soft);
   color: var(--text);
@@ -9027,6 +9034,14 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                     <button type="button" class="model-pill-btn" id="composerPluginsBtn" title="Plugins: REA, Caveman Mode, Persona, Group Chat" style="gap:5px">
                       <svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
                       <span>Plugins</span>
+                    </button>
+                    <!-- FR-U10: live context usage. The tooltip states the reload rule
+                         so changing it is never a surprise. -->
+                    <button type="button" class="model-pill-btn" id="ctxChipBtn"
+                      title="Context used / window · Changing this reloads the model so the new window takes effect now."
+                      style="gap:5px">
+                      <svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9"/><path d="M21 3v6h-6"/></svg>
+                      <span id="ctxChipLabel">Context —</span>
                     </button>
                     <div class="model-popover" id="composerPluginsPop" style="width:310px;padding:10px;gap:6px">
                       <label style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:8px;cursor:pointer">
@@ -12628,6 +12643,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 3v4M21 5h-4M4 17v3M5.5 18.5h-3"/></svg>
           <span>What's New</span>
         </button>
+        <button type="button" class="st-nav-btn" data-st-tab="plugins">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M9 3v4M15 3v4"/><rect x="4" y="7" width="16" height="10" rx="2"/><path d="M9 17v4M15 17v4"/></svg>
+          <span>Plugins</span>
+        </button>
         <button type="button" class="st-nav-btn" data-st-tab="about">
           <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
           <span>About</span>
@@ -13281,6 +13300,15 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           </div>
 
           <!-- TAB 5: ABOUT -->
+          <!-- FR-H06: one row per plugin, one switch each, settings folded under it. -->
+          <div class="st-tab" id="stTab-plugins">
+            <h2 class="st-h1">Plugins</h2>
+            <p class="st-sub">Every plugin has one row: a switch that turns the capability on or off for real, and the settings that belong to it. The state is stored in your workspace, so it is the same after a restart.</p>
+            <div class="st-group" id="stPluginRows">
+              <div class="st-row"><div class="st-row-col"><div class="st-row-desc" id="stPluginEmpty">Loading plugins…</div></div></div>
+            </div>
+          </div>
+
           <div class="st-tab" id="stTab-about">
             <div class="st-about-hero">
               <div class="st-about-icon" id="abtLogo">
@@ -16046,6 +16074,99 @@ document.addEventListener("keydown", (e) => {
     }
   }
 });
+
+
+/* ══ FR-H06 · Plugin switches ═══════════════════════════════════════════════
+   One row per plugin: a switch, and the settings that hang under it. The switch
+   is a real gate — the server refuses the capability when it is off — and the
+   state lives in the workspace so a restart does not reset it. */
+window.loadPluginSwitches = async () => {
+  const host = document.getElementById("stPluginRows");
+  if (!host) return;
+  let data = null;
+  try {
+    const r = await fetch("/api/plugins/switches");
+    if (r.ok) data = await r.json();
+  } catch {}
+  if (!data) {
+    host.innerHTML = '<div class="st-row"><div class="st-row-col"><div class="st-row-desc">Could not read the plugin switches. Settings → Plugins needs the local server.</div></div></div>';
+    return;
+  }
+  const openIds = new Set(Array.from(host.querySelectorAll(".pl-row.is-open")).map(r => r.dataset.plugin));
+  host.innerHTML = data.defs.map(def => {
+    const st = data.state[def.id] || { enabled: true, settings: {} };
+    const open = openIds.has(def.id);
+    const settings = (def.settings || []).map(spec => {
+      const val = st.settings?.[spec.key];
+      if (spec.kind === "boolean") {
+        return '<label class="pl-set-row"><span>' + esc(spec.key) + '</span>' +
+          '<label class="lc-toggle-switch"><input type="checkbox" data-pl-set="' + esc(spec.key) + '"' + (val ? " checked" : "") + ' /><span class="lc-toggle-track"></span></label></label>';
+      }
+      if (spec.kind === "number") {
+        return '<label class="pl-set-row"><span>' + esc(spec.key) + '</span>' +
+          '<input type="number" data-pl-set="' + esc(spec.key) + '" value="' + esc(String(val ?? spec.default)) + '" min="' + spec.min + '" max="' + spec.max + '" /></label>';
+      }
+      const opts = (spec.values || []);
+      if (opts.length) {
+        return '<label class="pl-set-row"><span>' + esc(spec.key) + '</span>' +
+          '<select data-pl-set="' + esc(spec.key) + '">' + opts.map(o => '<option value="' + esc(o) + '"' + (o === val ? " selected" : "") + '>' + esc(o) + '</option>').join("") + '</select></label>';
+      }
+      return '<label class="pl-set-row"><span>' + esc(spec.key) + '</span>' +
+        '<input type="text" data-pl-set="' + esc(spec.key) + '" value="' + esc(String(val ?? "")) + '" /></label>';
+    }).join("");
+    return '<div class="st-row pl-row' + (open ? " is-open" : "") + '" data-plugin="' + esc(def.id) + '">' +
+      '<div class="st-row-col">' +
+        '<div class="st-row-title">' + esc(def.label) + '</div>' +
+        '<div class="st-row-desc">' + esc(def.description) + '</div>' +
+        (def.settings.length
+          ? '<button type="button" class="pl-disc" data-pl-disc="1" aria-expanded="' + String(open) + '">' +
+              (open ? "Hide settings" : "Settings (" + def.settings.length + ")") + '</button>' +
+            '<div class="pl-set" style="display:' + (open ? "block" : "none") + '">' + settings + '</div>'
+          : '') +
+      '</div>' +
+      '<label class="lc-toggle-switch" title="Switch ' + esc(def.label) + ' on or off">' +
+        '<input type="checkbox" data-pl-switch="1"' + (st.enabled ? " checked" : "") + ' /><span class="lc-toggle-track"></span>' +
+      '</label>' +
+    '</div>';
+  }).join("") || '<div class="st-row"><div class="st-row-col"><div class="st-row-desc">No plugins.</div></div></div>';
+
+  const push = async (id, patch, row) => {
+    try {
+      const r = await fetch("/api/plugins/switches/" + encodeURIComponent(id), {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { say("Could not save this switch: " + (d.error || r.status)); window.loadPluginSwitches(); return; }
+    } catch { say("Could not reach the local server to save this switch."); }
+  };
+
+  host.querySelectorAll(".pl-row").forEach(row => {
+    const id = row.dataset.plugin;
+    const sw = row.querySelector('[data-pl-switch="1"]');
+    if (sw) sw.onchange = () => push(id, { enabled: sw.checked });
+    const disc = row.querySelector('[data-pl-disc="1"]');
+    if (disc) disc.onclick = () => {
+      const on = !row.classList.contains("is-open");
+      row.classList.toggle("is-open", on);
+      const box = row.querySelector(".pl-set");
+      if (box) box.style.display = on ? "block" : "none";
+      disc.setAttribute("aria-expanded", String(on));
+      disc.textContent = on ? "Hide settings" : "Settings (" + row.querySelectorAll('[data-pl-set]').length + ")";
+    };
+    row.querySelectorAll("[data-pl-set]").forEach(inp => {
+      const key = inp.dataset.plSet;
+      const send = () => {
+        let v;
+        if (inp.type === "checkbox") v = inp.checked;
+        else if (inp.type === "number") v = Number(inp.value);
+        else v = inp.value;
+        push(id, { settings: { [key]: v } });
+      };
+      inp.onchange = send;
+      if (inp.type === "text") inp.onblur = send;
+    });
+  });
+};
 
 const DRAWER_EL = document.getElementById("rightDrawer");
 const drawerHomeParent = DRAWER_EL ? DRAWER_EL.parentElement : null;
@@ -38255,6 +38376,7 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
     document.querySelectorAll(".st-tab").forEach(t => t.classList.toggle("active", t.id === "stTab-" + tabName));
     if (tabName === "memory" && typeof window.loadMemoryLedger === "function") window.loadMemoryLedger();
     if (tabName === "about" && typeof window.runSystemDoctor === "function") window.runSystemDoctor();
+    if (tabName === "plugins" && typeof window.loadPluginSwitches === "function") window.loadPluginSwitches();
   }
 
   document.querySelectorAll(".st-nav-btn").forEach(b => {
@@ -44726,6 +44848,46 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     });
   }
 
+  // 1b. FR-U10 · the context chip. Live used/window for the open chat, and a
+  // window change that says out loud whether the model was reloaded.
+  const ctxChipBtn = document.getElementById("ctxChipBtn");
+  const ctxChipLabel = document.getElementById("ctxChipLabel");
+  let ctxLastUsage = null;
+  async function refreshContextChip() {
+    if (!ctxChipLabel) return;
+    const sid = (window.state && state.activeTabId) ? state.activeTabId : "default";
+    try {
+      const r = await fetch("/api/context/usage?sessionId=" + encodeURIComponent(sid));
+      if (!r.ok) return;
+      const d = await r.json();
+      ctxLastUsage = d.usage;
+      ctxChipLabel.textContent = "Context " + d.usage.label;
+      ctxChipBtn.title = "Context window " + d.usage.label + " · model " + d.usage.model +
+        (d.usage.pinnedWindow ? " (window set by you)" : "") + " · " + d.changeNote;
+    } catch {}
+  }
+  window.refreshContextChip = refreshContextChip;
+  ctxChipBtn?.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const current = ctxLastUsage ? ctxLastUsage.total : 8192;
+    const raw = window.prompt("Context window in tokens. This reloads the model so the new window takes effect now.", String(current));
+    if (raw === null) return;
+    const tokens = Number(raw);
+    if (!Number.isFinite(tokens) || tokens < 512) { say("A window needs at least 512 tokens."); return; }
+    try {
+      const r = await fetch("/api/context/window", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tokens, sessionId: (window.state && state.activeTabId) ? state.activeTabId : "default" }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { say("Could not change the window: " + (d.error || r.status)); return; }
+      say(d.statement || (d.reloaded ? "Reloaded." : "Saved; applies on the next load."));
+      await refreshContextChip();
+    } catch { say("Could not reach the local server to change the window."); }
+  });
+  document.addEventListener("lc4:session-changed", () => { refreshContextChip(); });
+  refreshContextChip();
+
   // 2. Inline Plugins Switchboard (REA / Caveman Lite·Full·Ultra / Persona / Group Chat)
   const plgBtn = document.getElementById("composerPluginsBtn");
   const plgPop = document.getElementById("composerPluginsPop");
@@ -44780,26 +44942,55 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     }
   }
 
+  /* FR-H06 · the composer switchboard and Settings → Plugins are two views of
+     one truth. The workspace wins: opening the popover reads it, and a change
+     here writes it, so a switch flipped in either place gates the same way. */
+  async function syncPluginSwitchesFromServer() {
+    try {
+      const r = await fetch("/api/plugins/switches");
+      if (!r.ok) return;
+      const d = await r.json();
+      window.lcPluginState = d.state;
+      const rea = d.state.rea && d.state.rea.enabled;
+      const cave = d.state.caveman && d.state.caveman.enabled;
+      const caveLvl = d.state.caveman && d.state.caveman.settings ? String(d.state.caveman.settings.level || "full") : "full";
+      try {
+        localStorage.setItem("lc_plg_rea", rea ? "1" : "0");
+        localStorage.setItem("lc_caveman_level", cave ? caveLvl : "off");
+      } catch {}
+      renderPluginsState();
+    } catch {}
+  }
+  window.syncPluginSwitchesFromServer = syncPluginSwitchesFromServer;
+  const pushPluginSwitch = (id, patch) => {
+    fetch("/api/plugins/switches/" + encodeURIComponent(id), {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+    }).catch(() => {});
+  };
   plgBtn?.addEventListener("click", (e) => {
     e.stopPropagation();
     document.getElementById("modelPopover")?.classList.remove("open");
     plgPop?.classList.toggle("open");
     renderPluginsState();
+    syncPluginSwitchesFromServer();
   });
   plgPop?.addEventListener("click", (e) => e.stopPropagation());
   document.addEventListener("click", () => plgPop?.classList.remove("open"));
 
   reaChk?.addEventListener("change", () => {
     localStorage.setItem("lc_plg_rea", reaChk.checked ? "1" : "0");
+    pushPluginSwitch("rea", { enabled: reaChk.checked });
   });
   caveChk?.addEventListener("change", () => {
     localStorage.setItem("lc_caveman_level", caveChk.checked ? "ultra" : "off");
+    pushPluginSwitch("caveman", { enabled: caveChk.checked });
     renderPluginsState();
   });
   caveLvls?.querySelectorAll("[data-cave-lvl]").forEach((b) => {
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       localStorage.setItem("lc_caveman_level", b.getAttribute("data-cave-lvl") || "ultra");
+      pushPluginSwitch("caveman", { enabled: true, settings: { level: b.getAttribute("data-cave-lvl") || "ultra" } });
       renderPluginsState();
     });
   });

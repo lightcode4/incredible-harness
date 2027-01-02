@@ -67,6 +67,8 @@ import { register as registerLocalApi } from "./local-api.ts";
 import { register as registerRunLog } from "./run-log.ts";
 import { register as registerChatRows } from "./chat-rows.ts";
 import { register as registerUiPrefs } from "./ui-prefs.ts";
+import { register as registerPluginSwitches } from "./plugin-switches.ts";
+import { register as registerContextBudget } from "./context-budget.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
 import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
@@ -160,6 +162,8 @@ export function registerUnitSuites(th: TestHarness): void {
   registerRunLog(th);
   registerChatRows(th);
   registerUiPrefs(th);
+  registerPluginSwitches(th);
+  registerContextBudget(th);
   registerProcessEgress(th);
   registerMcpEgress(th);
   registerDashboardGovernance(th);

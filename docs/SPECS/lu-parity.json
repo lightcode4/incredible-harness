@@ -913,11 +913,15 @@
       "note": "A failing shell step returns its exit code and duration (what the transcript prints) and also lands in <workspace>/.harness/logs/harness.log as one line: timestamp, v<version>, level, event, then k=v fields — the version is on every line, not in a header, so a pasted log names its build. Credentials are redacted at write time and again at read time (Bearer/sk-/ghp_/xox/LC4 tokens, token=/api_key=/password= query and flag forms, PEM bodies), because old lines may predate a pattern. Append-only across restarts, capped by dropping whole lines with a log.capped marker, and readable over /api/diagnostics/log with the set of versions found in the tail."
     },
     "FR-H06": {
-      "status": "partial",
+      "status": "implemented",
+      "note": "Settings → Plugins is one row per plugin (Create, REA, Neurons, Caveman, Persona, Group chat): a switch, a disclosure that folds the settings under it, and per-plugin validated settings. State is stored in the workspace (.harness/plugin-switches.json), so it survives a restart — the test restarts the real UI twice and reads every switch back. The switches are gates, not decoration: group-chat, personas, Create's render and the REA/Caveman prompt addenda all refuse or drop when switched off, and the test asserts the 409s. The composer switchboard writes the same store, so both views agree. Caveat: Neurons has no engine in this build — its switch and its steps setting persist and are validated, but nothing consumes them yet, and its row says so.",
       "evidence": [
-        "path:src/agent/creator-plugins.ts"
-      ],
-      "note": "Plugin records exist; per-plugin switches that survive a restart are not asserted."
+        "test:plugin switches: six rows, each with settings",
+        "test:plugin switches: over HTTP the T-H06 arc holds",
+        "path:src/agent/plugin-switches.ts",
+        "path:src/ui/routes/plugin-switches.ts",
+        "path:src/ui/dashboard.html"
+      ]
     },
     "FR-H07": {
       "status": "partial",
@@ -1037,10 +1041,14 @@
       ]
     },
     "FR-U10": {
-      "status": "partial",
-      "note": "A context control exists, but live `used/total` usage and the 'reloads the model' explanation are not shown together, and the reload is not asserted.",
+      "status": "implemented",
+      "note": "The composer carries a `Context used/window` chip fed by GET /api/context/usage, which sums the open chat's real messages through a token estimator and takes the window from the model (llama 3.1 → 131072) or from a window the user pinned. Changing it posts /api/context/window, which stores the pin in .harness/context.json and then really reloads the engine: Ollama unload (keep_alive 0) then load with options.num_ctx, both asserted against a recording fake engine. When no engine answers, the reply says the window takes effect on the next load instead of claiming a reload. The reload sentence rides with the number in the API and the chip's tooltip, so the chip cannot appear without it. Estimator is chars/3.6, so the figure is an estimate rather than a tokenizer count.",
       "evidence": [
-        "path:src/ui/dashboard.html"
+        "test:context budget: usage is the conversation's own size",
+        "test:context budget: changing the window reloads the model",
+        "test:context budget: over HTTP the chip reports this chat's numbers",
+        "path:src/agent/context-budget.ts",
+        "path:src/ui/routes/context-budget.ts"
       ]
     },
     "FR-U11": {

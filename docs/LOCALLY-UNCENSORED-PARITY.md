@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 49 implemented, 73 partial, 22 missing,
+Current baseline (2027-01-02): 51 implemented, 71 partial, 22 missing,
 11 out-of-scope, 0 unassessed — all 155 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -104,8 +104,8 @@ Current baseline (2027-01-02): 49 implemented, 73 partial, 22 missing,
 | F create (18) | 4 | 7 | 6 | 1 |
 | G remote/cloud (9) | 3 | 4 | 0 | 2 |
 | A desktop shell (12) | 2 | 6 | 0 | 4 |
-| H operations (10) | 3 | 6 | 0 | 1 |
-| U interface (19) | 2 | 10 | 7 | 0 |
+| H operations (10) | 4 | 5 | 0 | 1 |
+| U interface (19) | 3 | 9 | 7 | 0 |
 | L settings/pickers (12) | 0 | 3 | 9 | 0 |
 
 The spec itself grew from 121 to 155 features this round: the attached revision
@@ -119,6 +119,23 @@ claimed `implemented`, because claiming one would need a test that fails when th
 behaviour is removed, and none of these has one yet.
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-H06 plugin switches** (`partial` → `implemented`) — `src/agent/plugin-switches.ts`
+  with `src/ui/routes/plugin-switches.ts` and a Settings → Plugins panel. Six rows,
+  a switch and a folded settings block each, stored in the workspace and read back
+  after two real UI restarts. The switches gate for real — group chat, personas,
+  Create's render and the REA/Caveman prompt addenda all close, asserted as 409s —
+  and the composer switchboard writes the same store instead of a second copy in
+  `localStorage`. Honest caveat kept in the note: **Neurons has no engine in this
+  build**, so its switch persists and validates but nothing consumes it.
+
+- **FR-U10 context control** (`partial` → `implemented`) — `src/agent/context-budget.ts`
+  with `src/ui/routes/context-budget.ts` and a composer chip. The chip's numbers are
+  the open chat's own messages (720 chars → 200 tokens, asserted), the window is the
+  model's (llama 3.1 → 131072, not a flat 32K) or one the user pinned. Changing it
+  reloads the engine for real: a recording fake Ollama proves unload (`keep_alive 0`)
+  then load (`options.num_ctx`), and when nothing answers the reply says the window
+  applies on the next load rather than claiming a reload that did not happen.
 
 - **FR-U02 collapsible rail** (`partial` → `implemented`) — `src/agent/ui-prefs.ts`
   with `src/ui/routes/ui-prefs.ts`. The rail collapsed before, but the state lived
