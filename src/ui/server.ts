@@ -20,6 +20,7 @@ import { handleModelUninstallRoutes } from "./routes/model-uninstall.ts";
 import { handleQuantizeRoutes } from "./routes/quantize.ts";
 import { handleAbliterateRoutes } from "./routes/abliterate.ts";
 import { handleSourceRoutes } from "./routes/model-sources.ts";
+import { branchFrom, branchSessionId, editInPlace } from "../agent/message-branch.ts";
 import {
   loadRemoteTabName,
   remoteTabResponse,
@@ -12000,6 +12001,78 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sessionId: id,
         });
         sendJson(res, 200, { sessionId: id, messages: sliced, count: sliced.length });
+        return;
+      }
+
+      // FR-B15: edit a message in place without re-sending it or dropping what
+      // follows, and branch from a message without touching the source thread.
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/sessions/") &&
+        url.pathname.endsWith("/edit-message")
+      ) {
+        const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length, -"/edit-message".length));
+        const body = await readJsonBody<{ index?: number; content?: string; note?: string }>(req);
+        const resolved = await resolveStoreForSessionId(id);
+        try {
+          const result = await editInPlace(resolved.store, {
+            sessionId: id,
+            index: Number(body.index),
+            content: String(body.content ?? ""),
+            note: body.note ? String(body.note) : undefined,
+          });
+          if (!result.unchanged) {
+            pushActivity({
+              kind: "session",
+              title: `Edited message ${result.index} in ${id}`,
+              detail: `${result.followingMessagesKept} later message(s) kept · not re-sent to the model`,
+              status: "ok",
+              sessionId: id,
+            });
+          }
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/sessions/") &&
+        url.pathname.endsWith("/branch-from")
+      ) {
+        const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length, -"/branch-from".length));
+        const body = await readJsonBody<{ index?: number; newSessionId?: string }>(req);
+        const resolved = await resolveStoreForSessionId(id);
+        try {
+          const index = Number(body.index);
+          const existingIds = (await resolved.store.list().catch(() => [] as Array<{ sessionId: string }>)).map(
+            (x) => x.sessionId,
+          );
+          const newSessionId = String(body.newSessionId ?? "").trim() || branchSessionId(id, index, existingIds);
+          const result = await branchFrom(resolved.store, { sessionId: id, index, newSessionId });
+          const srcMeta = resolved.meta ?? (await resolved.store.getMeta(id));
+          await branchGraph
+            .recordBranch({
+              sessionId: result.sessionId,
+              parentId: id,
+              forkAtMsgIdx: index,
+              kind: "fork",
+              title: `${srcMeta?.title || id} (branch @ ${index})`,
+            })
+            .catch(() => {});
+          pushActivity({
+            kind: "session",
+            title: `Branched ${id} at message ${index}`,
+            detail: `${result.inherited} of ${result.sourceMessageCount} messages carried · source unchanged`,
+            status: "ok",
+            sessionId: result.sessionId,
+          });
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
         return;
       }
 

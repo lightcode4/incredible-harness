@@ -92,13 +92,13 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 35 implemented, 61 partial, 14 missing,
+Current baseline (2027-01-02): 36 implemented, 61 partial, 13 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
 |---|---|---|---|---|
 | C agent/safety (27) | 14 | 11 | 0 | 2 |
-| B chat (18) | 5 | 11 | 2 | 0 |
+| B chat (18) | 6 | 11 | 1 | 0 |
 | D models (18) | 7 | 10 | 1 | 0 |
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
@@ -107,6 +107,27 @@ Current baseline (2027-01-02): 35 implemented, 61 partial, 14 missing,
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-B15 branch and edit** (`missing` → `implemented`) —
+  `src/agent/message-branch.ts` plus two session routes. Editing is in place:
+  `/api/sessions/{id}/edit-message` rewrites exactly one message, the transcript
+  length is unchanged, the messages after it are byte-identical, and
+  `reSentToModel` is `false` — an edit corrects the record, it is not a new turn.
+  The original wording is kept as a revision on the message, so a correction is
+  reversible without a second store; editing twice stacks revisions instead of
+  losing the first. Tool and system messages are refused, because editing one
+  would make the log lie about what ran; a whitespace-only edit is refused as
+  deletion; a bad index names the thread's length rather than failing deeper.
+  Branching is one call: `/api/sessions/{id}/branch-from` copies `0..index` into a
+  new session, records lineage in both the JSONL header and the session index (so
+  the branch appears in the thread list *and* the branch graph), and refuses to
+  reuse the source id or to write into a thread that already holds messages. The
+  source is hashed before and after and the result reports `sourceUnchanged`, so
+  "the original path stays intact" is checked rather than claimed. In the UI the
+  per-answer pencil calls `edit-message` and re-paints; the user-turn editor now
+  offers **Save in place** beside **Branch & send**, and the old
+  fork-then-truncate path is gone. `/rewind` still exists for deliberate
+  truncation — editing simply no longer uses it.
 
 - **FR-D03 sources and revisions** (`missing` → `implemented`) —
   `src/agent/model-sources.ts` plus `src/ui/routes/model-sources.ts`. Both sources

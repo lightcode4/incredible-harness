@@ -18719,7 +18719,8 @@ function buildReplyActionsBar(msg, idx) {
     '<button class="reply-act" data-a="copy" title="Copy reply" aria-label="Copy reply">' + ACT_COPY_SVG + '</button>' +
     '<button class="reply-act' + (isBookmarked ? ' is-bookmarked' : '') + '" data-a="bookmark" title="' + (isBookmarked ? 'Remove bookmark' : 'Bookmark reply in jump bar') + '" aria-label="Bookmark reply">' + (isBookmarked ? ACT_STAR_FILL_SVG : ACT_STAR_SVG) + '</button>' +
     '<button class="reply-act" data-a="retry" title="Regenerate &amp; keep previous draft as variant" aria-label="Regenerate">' + ACT_RETRY_SVG + '</button>' +
-    '<button class="reply-act" data-a="fork" title="Fork from here" aria-label="Fork from here">' + ACT_FORK_SVG + '</button>' +
+    '<button class="reply-act" data-a="edit" title="Edit this answer in place (nothing after it is dropped, and it is not re-sent)" aria-label="Edit answer in place">' + ACT_EDIT_SVG + '</button>' +
+    '<button class="reply-act" data-a="fork" title="Branch from here (the original path stays intact)" aria-label="Fork from here">' + ACT_FORK_SVG + '</button>' +
     '<button class="reply-act" data-a="speak" title="Read aloud" aria-label="Read aloud">' + ACT_SPEAK_SVG + '</button>' +
     (vCount > 1
       ? '<span class="variant-pager" title="Switch between generated draft variants">' +
@@ -18767,6 +18768,7 @@ function buildReplyActionsBar(msg, idx) {
     b.title = nowBm ? "Remove bookmark" : "Bookmark reply in jump bar";
   };
   bar.querySelector('[data-a="retry"]').onclick = () => window.retryAssistantAt(idx);
+  bar.querySelector('[data-a="edit"]').onclick = () => window.editReplyInPlace(idx);
   bar.querySelector('[data-a="fork"]').onclick = () => forkFromMessage(idx);
   bar.querySelector('[data-a="speak"]').onclick = e => window.readReplyAloud(e.currentTarget, msg.content || "");
   const vPrev = bar.querySelector('[data-a="v-prev"]');
@@ -21413,8 +21415,8 @@ function openInlineEditBranch(turnEl, msgIdx, originalText) {
   box.innerHTML =
     '<textarea></textarea>' +
     '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">' +
-      '<span style="font-size:11px;color:var(--text-3)">Saving starts a new branch from this message</span>' +
-      '<div style="display:flex;gap:6px"><button class="btn" data-a="cancel">Cancel</button><button class="btn primary" data-a="save">Save</button></div>' +
+      '<span style="font-size:11px;color:var(--text-3)">"Save in place" fixes the wording and leaves the rest of the thread alone; "Branch &amp; send" starts a new thread from here</span>' +
+      '<div style="display:flex;gap:6px"><button class="btn" data-a="cancel">Cancel</button><button class="btn" data-a="branch">Branch &amp; send</button><button class="btn primary" data-a="save">Save in place</button></div>' +
     '</div>';
   const ta = box.querySelector("textarea");
   ta.value = originalText;
@@ -21422,18 +21424,43 @@ function openInlineEditBranch(turnEl, msgIdx, originalText) {
   turnEl.appendChild(box);
   ta.focus();
   box.querySelector('[data-a="cancel"]').onclick = () => renderActiveThread();
+
+  // In place: one message changes, nothing is dropped, nothing is re-sent.
   box.querySelector('[data-a="save"]').onclick = async () => {
-    const edited = ta.value.trim();
-    if (!edited) return;
-    // Fork a brand-new branch tab truncated right before msgIdx, then send edited prompt!
-    const forkRes = await fetch("/api/sessions/" + encodeURIComponent(tab.id) + "/fork", { method: "POST" }).then(r => r.json());
-    const newId = forkRes.sessionId || ("branch_" + Math.random().toString(36).slice(2, 7));
-    await fetch("/api/sessions/" + encodeURIComponent(newId) + "/rewind", {
+    const edited = ta.value;
+    if (!edited.trim()) return;
+    const res = await fetch("/api/sessions/" + encodeURIComponent(tab.id) + "/edit-message", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messageIndex: msgIdx }),
-    });
-    const newTab = makeNewTab(newId, edited.slice(0, 26));
+      body: JSON.stringify({ index: msgIdx, content: edited }),
+    }).then((r) => r.json()).catch(() => null);
+    if (!res || !res.ok) {
+      if (typeof showToast === "function") showToast("Edit refused: " + ((res && res.error) || "no response"), "warn");
+      return;
+    }
+    const target = tab.messages[msgIdx];
+    if (target) { target.content = edited; target.revisions = res.revisions; }
+    tab._paintedCount = -1;
+    renderActiveThread();
+    if (typeof showToast === "function") {
+      showToast("Edited in place · " + res.followingMessagesKept + " later message(s) kept · not re-sent", "ok");
+    }
+  };
+
+  // Branch: the original stays as it was, and the edited prompt is sent on a new path.
+  box.querySelector('[data-a="branch"]').onclick = async () => {
+    const edited = ta.value.trim();
+    if (!edited) return;
+    const br = await fetch("/api/sessions/" + encodeURIComponent(tab.id) + "/branch-from", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ index: Math.max(0, msgIdx - 1) }),
+    }).then((r) => r.json()).catch(() => null);
+    if (!br || !br.ok) {
+      if (typeof showToast === "function") showToast("Branch failed: " + ((br && br.error) || "no response"), "warn");
+      return;
+    }
+    const newTab = makeNewTab(br.sessionId, edited.slice(0, 26));
     newTab.messages = tab.messages.slice(0, msgIdx);
     state.tabs.push(newTab);
     state.activeTabId = newTab.id;
@@ -21461,15 +21488,62 @@ function askRewindConfirm(turnEl, msgIdx) {
 }
 
 async function forkFromMessage(msgIdx) {
+  // Branching used to fork the whole thread and then truncate the copy. It is now
+  // one call that copies the prefix, so the original is read and never written.
+  await branchFromMessage(msgIdx);
+}
+
+/* FR-B15 · Edit an answer in place. The server rewrites one message and keeps the
+   rest; this only re-paints what the server says it now holds. Nothing is re-sent,
+   because an edit is a correction to the transcript, not a new turn. */
+window.editReplyInPlace = async function editReplyInPlace(msgIdx) {
   const tab = activeTab();
-  const forkRes = await fetch("/api/sessions/" + encodeURIComponent(tab.id) + "/fork", { method: "POST" }).then(r => r.json());
-  const newId = forkRes.sessionId;
-  await fetch("/api/sessions/" + encodeURIComponent(newId) + "/rewind", {
+  if (tab.streaming) return;
+  const target = tab.messages[msgIdx];
+  if (!target) return;
+  if (target.role !== "assistant" && target.role !== "user") {
+    if (typeof showToast === "function") showToast("Only answers and your own prompts can be edited", "warn");
+    return;
+  }
+  const draft = window.prompt("Edit this message. Nothing after it is removed, and it is not sent again.", target.content || "");
+  if (draft === null) return;
+  if (draft.trim() === String(target.content || "").trim()) return;
+  const res = await fetch("/api/sessions/" + encodeURIComponent(tab.id) + "/edit-message", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messageIndex: msgIdx + 1 }),
-  });
-  await window.openSavedInTab(newId);
+    body: JSON.stringify({ index: msgIdx, content: draft }),
+  }).then((r) => r.json()).catch(() => null);
+  if (!res || !res.ok) {
+    if (typeof showToast === "function") showToast("Edit refused: " + ((res && res.error) || "no response"), "warn");
+    return;
+  }
+  target.content = draft;
+  target.revisions = res.revisions;
+  tab._paintedCount = -1;
+  renderActiveThread();
+  if (typeof showToast === "function") {
+    showToast(
+      "Edited in place · " + res.followingMessagesKept + " later message(s) kept · not re-sent",
+      "ok",
+    );
+  }
+};
+
+/* Branch from a message: a new thread holding everything up to it, with the
+   original thread untouched. This is the branch half of the spec, and it is one
+   server call so the source is never written. */
+async function branchFromMessage(msgIdx) {
+  const tab = activeTab();
+  const res = await fetch("/api/sessions/" + encodeURIComponent(tab.id) + "/branch-from", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ index: msgIdx }),
+  }).then((r) => r.json()).catch(() => null);
+  if (!res || !res.ok) {
+    if (typeof showToast === "function") showToast("Branch failed: " + ((res && res.error) || "no response"), "warn");
+    return;
+  }
+  await window.openSavedInTab(res.sessionId);
 }
 
 /* Edit & Rewind an Earlier Message */

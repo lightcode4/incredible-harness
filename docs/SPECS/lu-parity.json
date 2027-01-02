@@ -168,8 +168,16 @@
       "note": "Prompt budgeting and folding exist; a single-summary compaction marker across repeated compactions is not implemented."
     },
     "FR-B15": {
-      "status": "missing",
-      "note": "No message branching or in-place answer editing."
+      "status": "implemented",
+      "evidence": [
+        "test:branch and edit: an edit rewrites one message and leaves the rest byte-identical",
+        "test:branch and edit: an edit refuses tool output, an empty body and a missing message",
+        "test:branch and edit: a branch is a prefix in a new session and the original transcript keeps its hash",
+        "test:branch and edit: a branch refuses to overwrite a thread, reuse the source, or start past the end",
+        "test:branch and edit: the HTTP routes edit and branch a real saved thread",
+        "path:src/agent/message-branch.ts"
+      ],
+      "note": "Editing is now in-place and honest: /api/sessions/{id}/edit-message rewrites exactly one message, the transcript length is unchanged, the messages after it are byte-identical, and reSentToModel is false — an edit is a correction to the record, not a new turn. The original wording is kept in revisions on the message, so a correction is reversible without a second store. Tool and system messages are refused, because editing one would make the log lie about what ran; empty edits are refused as deletion; out-of-range indexes name the length instead of failing deeper. Branching is /api/sessions/{id}/branch-from: one call copies messages 0..index into a new session, records lineage (branchedFrom/branchedAt) in both the JSONL header and the session index so the branch appears in the thread list and the branch graph, and refuses to reuse the source id or to write into a thread that already has messages. The source transcript is hashed before and after and the branch reports sourceUnchanged, so 'the original path stays intact' is checked rather than claimed. The UI's per-answer pencil calls edit-message and re-paints; the user-turn editor offers 'Save in place' (edit-message, nothing dropped) next to 'Branch & send' (branch-from, then send on the new path), and the old fork-then-truncate path is gone. Take over: /rewind still exists for deliberate truncation, but editing no longer uses it."
     },
     "FR-B16": {
       "status": "partial",
