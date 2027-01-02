@@ -1139,9 +1139,16 @@
       ]
     },
     "FR-L07": {
-      "status": "missing",
-      "note": "No Small-Model Mode profile next to the context chip.",
-      "evidence": []
+      "status": "implemented",
+      "note": "A Lean chip sits next to the context chip in the composer. GET/POST /api/settings/small-model reports and toggles one persisted switch (<ws>/.harness/small-model.json, tmp+rename, anything but {enabled:boolean} reads as off) and, because the report is computed from the workspace's configured model, the chip can say 'Lean n/a' with the reason before the user wonders why nothing changed. The profile is not a label: for a 3B–8B model the chat turn defers every tool outside a core set (read_file, write_file, edit_file, list_dir, run_shell, grep, task_write, web_search) plus tool_search, which is never deferred — the deferral goes through the real ToolRegistry.markDeferred, so those schemas leave toProviderSpecs until tool_search activates one — and appends a compact rule block (one tool call per turn, the exact enabled tool list, tool_search as the way back) plus a 'Steps so far' recap built from this session's own tool calls, read from the session store on every turn. Outside 3B–8B, or when the id names no parameter count, the plan is empty and states the reason: a 70B model is told 'the lean profile is for 3B–8B models; llama-3.1-70b-instruct is 70B, so nothing changed'. Not covered: the profile does not change sampling parameters or context size, and it is not applied to sub-agents or spawned harnesses (only the main turn).",
+      "evidence": [
+        "test:small model: 3B–8B is read from the id",
+        "test:small model: deferring really shrinks the provider tool list",
+        "test:small model: the switch persists across a restart",
+        "path:src/agent/small-model.ts",
+        "path:src/ui/routes/small-model.ts",
+        "path:src/ui/dashboard.html"
+      ]
     },
     "FR-L08": {
       "status": "implemented",

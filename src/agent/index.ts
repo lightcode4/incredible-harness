@@ -129,6 +129,20 @@ export {
   type PickerModelRow,
 } from "./model-backends.ts";
 export {
+  SmallModelStore,
+  planSmallModelMode,
+  isSmallModel,
+  parseParamsBillions,
+  summarizeSteps,
+  collectSteps,
+  smallModelPath,
+  SMALL_MODEL_CORE_TOOLS,
+  SMALL_MODEL_MIN_BILLIONS,
+  SMALL_MODEL_MAX_BILLIONS,
+  type SmallModelPlan,
+  type ChatLikeMessage,
+} from "./small-model.ts";
+export {
   PluginSwitchStore,
   PLUGIN_DEFS,
   PLUGIN_IDS,

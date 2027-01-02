@@ -31,6 +31,7 @@ import { handlePluginSwitchRoutes } from "./routes/plugin-switches.ts";
 import { handleContextBudgetRoutes } from "./routes/context-budget.ts";
 import { handleUnusedModelRoutes } from "./routes/unused-models.ts";
 import { handleModelBackendRoutes } from "./routes/model-backends.ts";
+import { handleSmallModelRoutes } from "./routes/small-model.ts";
 import { handleUiPrefsRoutes } from "./routes/ui-prefs.ts";
 import { relativeTime } from "./routes/chat-rows.ts";
 import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
@@ -490,6 +491,9 @@ import {
   SessionStore,
   UiPrefsStore,
   PluginSwitchStore,
+  SmallModelStore,
+  planSmallModelMode,
+  type ChatLikeMessage,
   SwarmCoordinator,
   TaskTracker,
   loadSessionTasks,
@@ -1190,6 +1194,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   let sessionStore = new SessionStore(path.join(workspaceDir, ".harness", "sessions"));
   const uiPrefsStore = new UiPrefsStore(workspaceDir);
   const pluginSwitchStore = new PluginSwitchStore(workspaceDir);
+  // FR-L07: one persisted switch, read on every turn so the chip and the prompt
+  // can never disagree about whether the lean profile is on.
+  const smallModelStore = new SmallModelStore(workspaceDir);
   // Claude-style global Chat history: personal Chats live in ~/.lightcode4/chats/ so switching
   // coding repositories never hides or loses Chat threads, while Code sessions stay scoped per repo.
   const globalChatStore = new SessionStore(
@@ -9962,6 +9969,23 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      // FR-L07: Small-Model Mode lives next to the context chip and reports whether
+      // the lean profile can actually apply to the model this workspace runs.
+      if (
+        await handleSmallModelRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          workspaceDir: () => workspaceDir,
+          currentModel: async () => ({
+            model: String((await loadHarnessConfig(workspaceDir)).config.model || ""),
+            toolNames: [],
+          }),
+        })
+      ) {
+        return;
+      }
+
       // FR-L08: the picker is a backend switcher, so it needs each backend's
       // inline state (up/down, how many on disk, how many resident) in one read.
       if (
@@ -16577,8 +16601,28 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 recalledRefs.map((r) => `- [${r.source}] ${r.text}`).join("\n")
               : "";
 
+          /**
+           * FR-L07 · Small-Model Mode. Two real changes, both applied here and
+           * nowhere else: the tools a 3B–8B model cannot hold get deferred (so they
+           * leave the provider's schema list until `tool_search` brings them back),
+           * and the prompt gains a compact rule block plus a "Steps so far" recap
+           * read from this session's own tool calls. Outside 3B–8B it does nothing
+           * and says so.
+           */
+          const smallModelPlan = planSmallModelMode({
+            enabled: await smallModelStore.enabled(),
+            modelId: String(activeModelLabel || ""),
+            toolNames: tools.list().map((t) => t.name),
+            messages: sessionId
+              ? ((await activeSessionStore.loadMessages(sessionId).catch(() => [])) as ChatLikeMessage[])
+              : [],
+          });
+          if (smallModelPlan.applies && smallModelPlan.defer.length) {
+            tools.markDeferred(smallModelPlan.defer);
+          }
+
           const enriched = await buildEnrichedSystemPrompt(
-            basePrompt + planAddendum + langAddendum + styleAddendum + personaAddendum + reaAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + localRagBlock + recalledBlock + guardAddendum + attachedSkillsAddendum + variantAddendum + openuiAddendum,
+            basePrompt + planAddendum + langAddendum + styleAddendum + personaAddendum + reaAddendum + customAgentsAddendum + projectAddendum + ledgerBlock + localRagBlock + recalledBlock + guardAddendum + attachedSkillsAddendum + variantAddendum + openuiAddendum + smallModelPlan.promptBlock,
             sessionWorkspaceDir,
             {
               ...(scopedSkillOpts ?? {}),

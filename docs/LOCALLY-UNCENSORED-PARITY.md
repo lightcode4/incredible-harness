@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 53 implemented, 70 partial, 21 missing,
+Current baseline (2027-01-02): 54 implemented, 70 partial, 20 missing,
 11 out-of-scope, 0 unassessed — all 155 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -106,7 +106,7 @@ Current baseline (2027-01-02): 53 implemented, 70 partial, 21 missing,
 | A desktop shell (12) | 2 | 6 | 0 | 4 |
 | H operations (10) | 4 | 5 | 0 | 1 |
 | U interface (19) | 3 | 9 | 7 | 0 |
-| L settings/pickers (12) | 2 | 2 | 8 | 0 |
+| L settings/pickers (12) | 3 | 2 | 7 | 0 |
 
 The spec itself grew from 121 to 155 features this round: the attached revision
 adds the UI specification (§7: `FR-U01–U19`) and the settings/picker pass
@@ -119,6 +119,18 @@ claimed `implemented`, because claiming one would need a test that fails when th
 behaviour is removed, and none of these has one yet.
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-L07 Small-Model Mode** (`missing` → `implemented`) — `src/agent/small-model.ts`
+  with `src/ui/routes/small-model.ts` and a Lean chip next to the context chip. It is
+  two real changes, not a label: for a 3B–8B model every tool outside a core set is
+  deferred through the real `ToolRegistry.markDeferred`, so those schemas leave
+  `toProviderSpecs()` until `tool_search` (never deferred) activates one; and the
+  prompt gains a one-call-per-turn rule block plus a "Steps so far" recap built from
+  the session's own stored tool calls. Outside 3B–8B, or when the id names no size,
+  the plan is empty and says why ("llama-3.1-70b-instruct is 70B, so nothing
+  changed"), and the chip shows "Lean n/a". Switch persists in
+  `<ws>/.harness/small-model.json` via tmp+rename and survives a restart (asserted).
+  Two mutation checks (never defer anything; accept any model size) turn the tests red.
 
 - **FR-L08 picker as backend switcher** (`partial` → `implemented`) — `src/agent/model-backends.ts`
   with `src/ui/routes/model-backends.ts` and a backend strip in the composer popover.

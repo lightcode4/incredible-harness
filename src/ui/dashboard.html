@@ -9098,6 +9098,14 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                       <svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9"/><path d="M21 3v6h-6"/></svg>
                       <span id="ctxChipLabel">Context —</span>
                     </button>
+                    <!-- FR-L07: Small-Model Mode, next to the context chip because
+                         that is where the decision is made. Says when it cannot apply. -->
+                    <button type="button" class="model-pill-btn" id="smChipBtn"
+                      title="Small-Model Mode: lean profile for 3B–8B models"
+                      style="gap:5px">
+                      <svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3"/><path d="M5 8h14l-2 8H7z"/><path d="M9 20h6"/></svg>
+                      <span id="smChipLabel">Lean off</span>
+                    </button>
                     <div class="model-popover" id="composerPluginsPop" style="width:310px;padding:10px;gap:6px">
                       <label style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:8px;cursor:pointer">
                         <span style="font-size:12.5px"><strong>REA</strong> <span style="color:var(--text-3);font-size:11.5px">reverse engineering</span></span>
@@ -45153,6 +45161,54 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   });
   document.addEventListener("lc4:session-changed", () => { refreshContextChip(); });
   refreshContextChip();
+
+  // 1c. FR-L07 · Small-Model Mode chip. On/off is one click; the state line is
+  // always the server's — the chip must not claim a profile is helping when the
+  // model in use is out of range.
+  const smChipBtn = document.getElementById("smChipBtn");
+  const smChipLabel = document.getElementById("smChipLabel");
+  let smLast = null;
+  function paintSmallModelChip(d) {
+    if (!smChipLabel || !smChipBtn) return;
+    smLast = d;
+    smChipLabel.textContent = d.chipLabel || (d.enabled ? "Lean on" : "Lean off");
+    const active = Boolean(d.enabled && d.applies);
+    smChipBtn.style.borderColor = active ? "var(--accent)" : (d.enabled ? "var(--amber, #d29922)" : "");
+    smChipBtn.style.color = active ? "var(--accent)" : "";
+    smChipBtn.style.background = active ? "var(--accent-soft)" : "";
+    smChipBtn.title = "Small-Model Mode · " +
+      (d.enabled ? (d.applies ? "on: " + d.reason : "on but not applied: " + d.reason) : "off") +
+      " · range " + (d.range ? d.range.min + "B–" + d.range.max + "B" : "3B–8B") +
+      (d.deferCount ? " · " + d.deferCount + " tool(s) deferred" : "");
+  }
+  async function refreshSmallModelChip() {
+    if (!smChipBtn) return;
+    try {
+      const r = await fetch("/api/settings/small-model");
+      if (!r.ok) return;
+      paintSmallModelChip(await r.json());
+    } catch {}
+  }
+  window.refreshSmallModelChip = refreshSmallModelChip;
+  smChipBtn?.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const next = !(smLast && smLast.enabled);
+    try {
+      const r = await fetch("/api/settings/small-model", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: next }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { say("Could not change Small-Model Mode: " + (d.error || r.status)); return; }
+      paintSmallModelChip(d);
+      if (!next) say("Small-Model Mode off.");
+      else if (d.applies) say("Small-Model Mode on: lean profile for " + d.paramsBillions + "B — " + d.deferCount + " tool(s) deferred.");
+      else say("Small-Model Mode on, but it does not apply: " + (d.reason || "model out of range") + ".");
+    } catch { say("Could not reach the local server to change Small-Model Mode."); }
+  });
+  document.addEventListener("lc4:session-changed", () => { refreshSmallModelChip(); });
+  document.addEventListener("lc4:model-changed", () => { refreshSmallModelChip(); });
+  refreshSmallModelChip();
 
   // 2. Inline Plugins Switchboard (REA / Caveman Lite·Full·Ultra / Persona / Group Chat)
   const plgBtn = document.getElementById("composerPluginsBtn");
