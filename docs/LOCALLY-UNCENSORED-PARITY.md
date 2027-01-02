@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 54 implemented, 70 partial, 20 missing,
+Current baseline (2027-01-02): 55 implemented, 70 partial, 19 missing,
 11 out-of-scope, 0 unassessed — all 155 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -106,7 +106,7 @@ Current baseline (2027-01-02): 54 implemented, 70 partial, 20 missing,
 | A desktop shell (12) | 2 | 6 | 0 | 4 |
 | H operations (10) | 4 | 5 | 0 | 1 |
 | U interface (19) | 3 | 9 | 7 | 0 |
-| L settings/pickers (12) | 3 | 2 | 7 | 0 |
+| L settings/pickers (12) | 4 | 2 | 6 | 0 |
 
 The spec itself grew from 121 to 155 features this round: the attached revision
 adds the UI specification (§7: `FR-U01–U19`) and the settings/picker pass
@@ -119,6 +119,16 @@ claimed `implemented`, because claiming one would need a test that fails when th
 behaviour is removed, and none of these has one yet.
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-L12 in-lane platform help** (`missing` → `implemented`) — `src/agent/lane-help.ts`
+  with `src/ui/routes/lane-help.ts` and a "How <lane> works on a Mac" disclosure above
+  every Create lane's controls. The state line comes from the same detectors the lanes
+  run (`findEditEngine`, `findLaneEngine`), so help cannot say "Ready" while Run would
+  503; the body answers local / install / cloud in that order, with the platform's real
+  command on each OS and the operator-CLI contract where no standard binary exists.
+  An env override that is set but does not resolve is named as such. Every lane in this
+  build is local-only and the help says so — a test enforces that sentence, so a silent
+  cloud fallback cannot creep in.
 
 - **FR-L07 Small-Model Mode** (`missing` → `implemented`) — `src/agent/small-model.ts`
   with `src/ui/routes/small-model.ts` and a Lean chip next to the context chip. It is

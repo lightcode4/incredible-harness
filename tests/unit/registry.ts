@@ -72,6 +72,7 @@ import { register as registerContextBudget } from "./context-budget.ts";
 import { register as registerUnusedModels } from "./unused-models.ts";
 import { register as registerModelBackends } from "./model-backends.ts";
 import { register as registerSmallModel } from "./small-model.ts";
+import { register as registerLaneHelp } from "./lane-help.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
 import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
@@ -170,6 +171,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerUnusedModels(th);
   registerModelBackends(th);
   registerSmallModel(th);
+  registerLaneHelp(th);
   registerProcessEgress(th);
   registerMcpEgress(th);
   registerDashboardGovernance(th);

@@ -1185,9 +1185,15 @@
       "evidence": []
     },
     "FR-L12": {
-      "status": "missing",
-      "note": "No per-lane 'How <lane> works on a Mac' help.",
-      "evidence": []
+      "status": "implemented",
+      "note": "Every Create Studio lane carries a 'How <lane> works on a Mac' disclosure above its controls, filled from GET /api/create/lane-help (or ?lane=<id>). The state line is computed from the same engine detectors the lanes themselves use — findEditEngine for Cutout/Enhance/Extend, findLaneEngine for Sound/3D, built-in for Scene/Character — so a lane cannot show 'Ready — engine found at /opt/homebrew/bin/rembg' while its Run button would 503. The body answers, in the order a user asks: what runs on this machine (naming the resolved binary), what needs installing first (the platform's actual command, e.g. 'pip3 install rembg' on a Mac vs 'py -m pip install rembg' on Windows), what to expect on the first run (one-time model download for Cutout, Metal on Apple Silicon for Enhance, the operator-CLI contract for Extend/Sound/3D), and what leaves the machine. An env override that is set but does not resolve is reported as 'engine path does not resolve' rather than 'not found'. Every lane in this build is local-only, and the help says that as a promise the test enforces. Not covered: there is no help strip for the video lane (video generation is a tool, not a Create Studio tab in this build), and the help does not attempt to install anything.",
+      "evidence": [
+        "test:lane help: every Create lane answers local / install / cloud",
+        "test:lane help: over HTTP every lane reports the real probe",
+        "path:src/agent/lane-help.ts",
+        "path:src/ui/routes/lane-help.ts",
+        "path:src/ui/dashboard.html"
+      ]
     }
   }
 }

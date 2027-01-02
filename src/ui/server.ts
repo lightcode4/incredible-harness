@@ -32,6 +32,7 @@ import { handleContextBudgetRoutes } from "./routes/context-budget.ts";
 import { handleUnusedModelRoutes } from "./routes/unused-models.ts";
 import { handleModelBackendRoutes } from "./routes/model-backends.ts";
 import { handleSmallModelRoutes } from "./routes/small-model.ts";
+import { handleLaneHelpRoutes } from "./routes/lane-help.ts";
 import { handleUiPrefsRoutes } from "./routes/ui-prefs.ts";
 import { relativeTime } from "./routes/chat-rows.ts";
 import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
@@ -674,8 +675,8 @@ import { activeProfileOr, buildReceipt, issueBreakGlass, readBreakGlass, revokeB
 import { runCyberLab, parseTarget, getWifiTools, getJailbreakPrompts, getSpamSimulations, getBruteForceWordlists, getPostExploitationMethods, encodePayload, type CyberModule } from "../agent/cyber-labs.ts";
 import { detectGpu } from "../agent/providers/gpu-detect.ts";
 import { recommendModels } from "../agent/model-recommend.ts";
-import { runEdit, editOutputName, type EditKind } from "./media-edit.ts";
-import { runLane, laneOutputName } from "./media-lanes.ts";
+import { runEdit, editOutputName, findEditEngine, type EditKind } from "./media-edit.ts";
+import { runLane, laneOutputName, findLaneEngine } from "./media-lanes.ts";
 import { runScene, sceneOutputName } from "./media-scene.ts";
 import {
   buildCharacterRecord,
@@ -9964,6 +9965,26 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson,
           readJsonBody,
           isLoopback: isLoopbackAddress,
+        })
+      ) {
+        return;
+      }
+
+      // FR-L12: "How <lane> works on a Mac", answered from the same engine probes
+      // the lanes themselves run, so help and reality cannot disagree.
+      if (
+        await handleLaneHelpRoutes(req, res, url, {
+          sendJson,
+          isLoopback: isLoopbackAddress,
+          resolveEngine: async (laneId) => {
+            if (laneId === "cutout" || laneId === "enhance" || laneId === "extend") {
+              return findEditEngine(laneId as "cutout" | "enhance" | "extend");
+            }
+            if (laneId === "sound" || laneId === "threeD") {
+              return findLaneEngine(laneId === "sound" ? "sound" : "model3d");
+            }
+            return null;
+          },
         })
       ) {
         return;

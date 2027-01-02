@@ -143,6 +143,15 @@ export {
   type ChatLikeMessage,
 } from "./small-model.ts";
 export {
+  LANES,
+  laneById,
+  buildLaneHelp,
+  type LaneDef,
+  type LaneHelp,
+  type LaneHelpSection,
+  type LaneEngineKind,
+} from "./lane-help.ts";
+export {
   PluginSwitchStore,
   PLUGIN_DEFS,
   PLUGIN_IDS,

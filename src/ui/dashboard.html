@@ -43776,6 +43776,9 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
             <button type="button" data-cs-tab="threeD">3D</button>
             <button type="button" data-cs-tab="character">Character</button>
           </div>
+          <!-- FR-L12: help where the decision is made. Filled from the lane's own
+               engine probe, so "Ready" here and a 503 below cannot disagree. -->
+          <div id="csLaneHelp" data-lane-help style="display:none"></div>
           <div id="csPane" style="min-height:260px"></div>
           <div id="csStatus" class="mono" style="font-size:11.5px;color:var(--text-3);white-space:pre-wrap;overflow-wrap:anywhere"></div>
         </div>
@@ -43828,10 +43831,45 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
 
     const resultImg = (p) => `<div style="margin-top:10px"><img src="${mediaUrl(p)}" alt="result" style="max-width:100%;max-height:260px;border-radius:10px;background:#fff" /><div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:4px">${esc(p)}</div></div>`;
 
+    /* FR-L12 · "How <lane> works on a Mac", in the lane, above the controls. The
+       state line is the server's engine probe; the body answers local / install /
+       cloud in that order, because that is the order a user asks. */
+    async function paintLaneHelp(tab) {
+      const box = bg.querySelector("#csLaneHelp");
+      if (!box) return;
+      box.setAttribute("data-lane", tab);
+      box.style.display = "block";
+      box.innerHTML = '<span class="mono" style="font-size:10.5px;color:var(--text-3)">Checking what this computer has…</span>';
+      try {
+        const r = await fetch("/api/create/lane-help?lane=" + encodeURIComponent(tab));
+        if (!r.ok) { box.style.display = "none"; return; }
+        const d = await r.json();
+        const h = d.lane;
+        if (!h) { box.style.display = "none"; return; }
+        const tone = h.ready ? "var(--green, #3fb950)" : "var(--amber, #d29922)";
+        const rows = (h.sections || []).map((sec) =>
+          '<div style="display:flex;gap:8px;padding:3px 0">' +
+            '<span class="mono" style="font-size:9.5px;color:var(--text-3);min-width:74px;text-transform:uppercase">' + esc(sec.label) + '</span>' +
+            '<span style="font-size:11.5px;color:var(--text-2);line-height:1.35">' + esc(sec.text) + '</span>' +
+          '</div>').join("");
+        box.innerHTML =
+          '<details>' +
+            '<summary style="cursor:pointer;font-size:11.5px;color:var(--text-2);outline:none">' +
+              '<span style="color:' + tone + ';font-weight:600">' + esc(h.title) + '</span>' +
+              ' <span class="mono" style="font-size:10px;color:var(--text-3)">· ' + esc(h.status) + '</span>' +
+            '</summary>' +
+            '<div style="margin:6px 0 2px 2px;border-left:2px solid var(--border);padding-left:9px">' + rows + '</div>' +
+          '</details>';
+      } catch {
+        box.style.display = "none";
+      }
+    }
+
     function renderCsTab(tab) {
       bg.querySelectorAll("[data-cs-tab]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-cs-tab") === tab));
       const pane = bg.querySelector("#csPane");
       setStatus("");
+      void paintLaneHelp(tab);
       if (!pane) return;
 
       if (tab === "cutout" || tab === "enhance" || tab === "extend") {
