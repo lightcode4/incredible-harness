@@ -45081,6 +45081,102 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   // the fact that the newest version was used, and show a file picker whose pick
   // is then ignored. So the plan is requested from the server and displayed
   // before anything downloads.
+  // FR-B06 · Group chat. 2–4 local models answer one question in turn. The grey
+  // line above each answer is that speaker's own window note, so "what it actually
+  // received" is visible next to the answer it produced.
+  window.openGroupChatModal = async function openGroupChatModal() {
+    let bg = document.getElementById("groupChatBg");
+    let last = null;
+
+    function setOut(text) {
+      const out = bg.querySelector("#gcOut");
+      if (out) out.textContent = text;
+    }
+    const GREY = "border-top:1px solid var(--border);margin:10px 0 6px;font-size:10.5px;color:var(--text-3);padding-top:5px";
+    function render() {
+      const box = bg.querySelector("#gcThread");
+      if (!box) return;
+      if (!last) { box.textContent = "No round yet."; return; }
+      const q = (last.question || "").trim();
+      const rows = (last.turns || []).map((t) => {
+        const head = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
+            <strong style="font-size:12px">${t.label}</strong>
+            <span class="mono" style="font-size:10.5px;color:var(--text-3)">${t.model}</span>
+          </div>`;
+        if (t.status !== "done") {
+          return `<div style="margin-bottom:10px">${head}<div class="mono" style="font-size:11.5px;color:var(--danger)">failed: ${t.error || "no answer"}</div></div>`;
+        }
+        return `<div style="margin-bottom:10px">${head}<div style="font-size:12.5px;white-space:pre-wrap;margin-top:3px">${t.answer}</div></div>`;
+      }).join("");
+      // The dividers carry the same numbers the route returned.
+      const notes = (last.windowNotes || []).map((n) => `<div style="${GREY}">${n}</div>`).join("");
+      box.innerHTML = `<div style="margin-bottom:10px"><span class="mono" style="font-size:10.5px;color:var(--text-3)">you</span><div style="font-size:12.5px">${q}</div></div>${notes}${rows}`;
+    }
+    function participantInputs() {
+      return [...bg.querySelectorAll(".gc-row")].map((row, i) => {
+        const get = (sel) => (row.querySelector(sel)?.value || "").trim();
+        return {
+          id: get(".gc-id") || `p${i}`,
+          label: get(".gc-label") || get(".gc-model") || `p${i}`,
+          model: get(".gc-model"),
+          contextBudget: Number(get(".gc-budget")) || 4096,
+          answerReserve: Number(get(".gc-reserve")) || 512,
+        };
+      }).filter((p) => p.model);
+    }
+
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "groupChatBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:740px;width:95vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Group chat (2–4 local models)</strong>
+            <button type="button" class="btn" id="gcCloseBtn">Close</button>
+          </div>
+          <div class="mono" style="font-size:10.5px;color:var(--text-3)">Each speaker gets its own context budget minus the room reserved for its answer. The grey line above an answer is what that speaker actually received.</div>
+          ${[1, 2, 3, 4].map((n) => `<div class="gc-row" style="display:grid;grid-template-columns:52px 1fr 1.2fr 84px 84px;gap:6px;align-items:center">
+            <span class="mono" style="font-size:10.5px;color:var(--text-3)">#${n}</span>
+            <input class="gc-label" type="text" placeholder="label" value="${n <= 2 ? (n === 1 ? "Model A" : "Model B") : ""}" />
+            <input class="gc-model" type="text" placeholder="model, e.g. llama3.1:8b" />
+            <input class="gc-budget" type="number" placeholder="budget" value="4096" />
+            <input class="gc-reserve" type="number" placeholder="answer" value="512" />
+            <input class="gc-id" type="hidden" value="p${n}" />
+          </div>`).join("")}
+          <textarea id="gcQuestion" rows="2" placeholder="One question for the group"></textarea>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" class="btn primary" id="gcRunBtn">Ask the group</button>
+            <span class="mono" style="font-size:10.5px;color:var(--text-3)">engine: LC4_GROUP_ENDPOINT (default 127.0.0.1:11434/v1)</span>
+          </div>
+          <div id="gcThread" style="max-height:380px;overflow:auto;font-size:12px">No round yet.</div>
+          <div id="gcOut" class="mono" style="font-size:11px;color:var(--text-3)"></div>
+        </div>`;
+      document.body.appendChild(bg);
+      bg.querySelector("#gcCloseBtn").addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#gcRunBtn").addEventListener("click", async () => {
+        const question = bg.querySelector("#gcQuestion").value.trim();
+        if (!question) return;
+        const participants = participantInputs();
+        setOut(`Asking ${participants.length} model(s)…`);
+        const res = await fetch("/api/group-chat/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ participants, transcript: [{ role: "user", content: question }] }),
+        }).then((r) => r.json()).catch(() => null);
+        if (!res || !res.ok) {
+          setOut(`Refused: ${(res && res.error) || "no response"}${res && res.issues ? "\n" + res.issues.map((i) => `· ${i.message}`).join("\n") : ""}`);
+          return;
+        }
+        last = { question, turns: res.turns, windowNotes: res.windowNotes };
+        render();
+        setOut(`${res.turns.filter((t) => t.status === "done").length}/${res.turns.length} answered · ${res.failed} failed`);
+      });
+    }
+    bg.classList.add("open");
+    if (!last) setOut("Enter two to four models, then ask one question.");
+  };
+
   window.openModelSourceModal = async function openModelSourceModal() {
     let bg = document.getElementById("modelSourceBg");
     let catalog = null;
@@ -45417,6 +45513,14 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     srcBtn.textContent = "Source & revisions";
     srcBtn.addEventListener("click", () => window.openModelSourceModal && window.openModelSourceModal());
     libGgufBtn.parentElement.insertBefore(srcBtn, libGgufBtn);
+
+    const gcBtn = document.createElement("button");
+    gcBtn.id = "libGroupChatBtn";
+    gcBtn.type = "button";
+    gcBtn.className = "btn";
+    gcBtn.textContent = "Group chat";
+    gcBtn.addEventListener("click", () => window.openGroupChatModal && window.openGroupChatModal());
+    libGgufBtn.parentElement.insertBefore(gcBtn, libGgufBtn);
 
     const lsBtn = document.createElement("button");
     lsBtn.id = "libLoraStackBtn";

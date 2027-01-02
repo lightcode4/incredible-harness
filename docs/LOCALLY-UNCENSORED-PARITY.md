@@ -92,13 +92,13 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 36 implemented, 61 partial, 13 missing,
+Current baseline (2027-01-02): 37 implemented, 61 partial, 12 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
 |---|---|---|---|---|
 | C agent/safety (27) | 14 | 11 | 0 | 2 |
-| B chat (18) | 6 | 11 | 1 | 0 |
+| B chat (18) | 7 | 11 | 0 | 0 |
 | D models (18) | 7 | 10 | 1 | 0 |
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
@@ -107,6 +107,22 @@ Current baseline (2027-01-02): 36 implemented, 61 partial, 13 missing,
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-B06 group chat** (`missing` → `implemented`) — `src/agent/group-chat.ts`
+  with `src/ui/routes/group-chat.ts`. Two to four local models answer one question
+  in declared order, against any OpenAI-compatible engine on the machine
+  (`LC4_GROUP_ENDPOINT`, default `127.0.0.1:11434/v1`). Three spec clauses, each
+  enforced rather than illustrated: every turn carries speaker id, label and model
+  so an answer is attributable (a duplicate id is refused — two speakers sharing an
+  id would be indistinguishable); each speaker's window is its **own**
+  `contextBudget − answerReserve` with the remainder, the tokens used, the count of
+  trimmed older messages and the count of messages it joined too late to receive
+  all returned, and the grey divider renders those same numbers; and a speaker that
+  joined at index N genuinely does not receive messages before N. A message that
+  cannot fit is an overflow and that speaker fails with the arithmetic — it is not
+  sent a truncated prompt. A failing speaker fails alone: the others' answers are
+  untouched and no text is substituted. Token counts are a stated four-chars-per-
+  token estimate, not a tokenizer claim.
 
 - **FR-B15 branch and edit** (`missing` → `implemented`) —
   `src/agent/message-branch.ts` plus two session routes. Editing is in place:

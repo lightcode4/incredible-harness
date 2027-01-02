@@ -20,6 +20,7 @@ import { handleModelUninstallRoutes } from "./routes/model-uninstall.ts";
 import { handleQuantizeRoutes } from "./routes/quantize.ts";
 import { handleAbliterateRoutes } from "./routes/abliterate.ts";
 import { handleSourceRoutes } from "./routes/model-sources.ts";
+import { handleGroupChatRoutes } from "./routes/group-chat.ts";
 import { branchFrom, branchSessionId, editInPlace } from "../agent/message-branch.ts";
 import {
   loadRemoteTabName,
@@ -9965,6 +9966,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               return false;
             }
           },
+        })
+      ) {
+        return;
+      }
+
+      // FR-B06: group chat. One round, 2–4 local models in declared order, each
+      // with its own window; mutations are this-machine-only because they spend
+      // the local GPU.
+      if (
+        await handleGroupChatRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          engineBaseUrl: process.env.LC4_GROUP_ENDPOINT?.trim() || process.env.OLLAMA_HOST?.trim() || "http://127.0.0.1:11434/v1",
         })
       ) {
         return;

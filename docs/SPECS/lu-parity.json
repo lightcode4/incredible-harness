@@ -104,8 +104,17 @@
       "note": "Persona presets and lookup are tested; greeting, per-persona sampling and read-only-while-active are not."
     },
     "FR-B06": {
-      "status": "missing",
-      "note": "No multi-model group chat."
+      "status": "implemented",
+      "evidence": [
+        "test:group chat: a 3-model round answers in order, each labelled, each with its own budget minus answer room",
+        "test:group chat: a late joiner did not receive the earlier messages, and the window says how many",
+        "test:group chat: a group that cannot run says why, and a failing speaker fails instead of borrowing another answer",
+        "test:group chat: the route runs a real round against an engine, and refuses a bad group with reasons",
+        "test:group chat: token estimates and defaults are stated, not smuggled",
+        "path:src/agent/group-chat.ts",
+        "path:src/ui/routes/group-chat.ts"
+      ],
+      "note": "2–4 local models answer one question in declared order through /api/group-chat/run, against any OpenAI-compatible engine on the machine (LC4_GROUP_ENDPOINT, default 127.0.0.1:11434/v1). Every turn carries speaker id, label and model, so answers are attributable; a duplicate id is refused because two speakers with one id would be indistinguishable. Each speaker's window is computed from its own contextBudget minus its own answerReserve (default 512, stated as a constant), with the remainder, the tokens actually used, the count of trimmed older messages and the count of messages it joined too late to receive all returned — the grey divider renders those same numbers. A speaker that joined at index N does not receive messages before N. A message that cannot fit its window is an overflow and the speaker fails with the arithmetic, rather than being sent a truncated prompt. A failed speaker is failed only for itself: the others' answers are untouched and no text is substituted. Token counts are a stated 4-chars-per-token estimate, not a tokenizer claim."
     },
     "FR-B07": {
       "status": "partial",
