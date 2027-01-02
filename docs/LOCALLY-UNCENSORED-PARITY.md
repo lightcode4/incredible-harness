@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 37 implemented, 61 partial, 12 missing,
+Current baseline (2027-01-02): 40 implemented, 61 partial, 9 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -100,13 +100,27 @@ Current baseline (2027-01-02): 37 implemented, 61 partial, 12 missing,
 | C agent/safety (27) | 14 | 11 | 0 | 2 |
 | B chat (18) | 7 | 11 | 0 | 0 |
 | D models (18) | 7 | 10 | 1 | 0 |
-| E voice (12) | 1 | 5 | 5 | 1 |
+| E voice (12) | 4 | 5 | 2 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
 | G remote/cloud (9) | 3 | 4 | 0 | 2 |
 | A desktop shell (10) | 2 | 4 | 0 | 4 |
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-E03/E04/E05 voice turn** (`missing` → `implemented`) —
+  `src/agent/voice-turn.ts`, mounted at `/api/voice/turn`. Audio capture and
+  playback belong to the voice surface; what lives here are the decisions, and
+  each spec clause is one. Capture is a window, not a flag: frames before the
+  press and after the release are not counted at all, so a noisy room cannot
+  extend a turn that has ended, and a press held three seconds in silence returns
+  "No sound from mic" with nothing sent. Barge-in sets a stop request that fires
+  at the *next clause boundary*, never mid-clause, and cannot fire twice; a model
+  that cannot answer yet asks once per turn. The command grammar holds "wait" for
+  a grace window and releases it if the user keeps talking, matches commands only
+  on the whole utterance, needs an open card for yes/no, and always returns
+  needs-click for anything that sends, buys, deletes or grants — that verdict
+  outranks both an affirmative prefix and an open card.
 
 - **FR-D16 gains a convert leg** — `src/agent/gguf-convert.ts`. Abliteration ends
   with safetensors and `llama-quantize` only accepts `.gguf`, so the lane used to

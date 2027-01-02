@@ -596,16 +596,31 @@
       "note": "Only discrete synthesis/transcription calls exist; there is no streaming session with VAD turn detection."
     },
     "FR-E03": {
-      "status": "missing",
-      "note": "No push-to-talk input path."
+      "status": "implemented",
+      "evidence": [
+        "test:voice: only the audio held under the key is the turn, release ends it, and 3 s of silence says so",
+        "test:voice: the turn is served over HTTP on loopback, event by event, with the same decisions",
+        "path:src/agent/voice-turn.ts"
+      ],
+      "note": "Push-to-talk is a state machine, not a flag: press opens capture and release closes it, and frames arriving outside that window are not counted at all — asserted by feeding speech frames before the press and after the release and checking that voicedMs does not move and the state stays listening. Release ends the turn even if the room stays noisy, which is why the count lives in the capture window rather than in a running VAD. Threshold is configurable (default -45 dB) and the mic level test uses the same comparison capture uses, returning the level, the threshold and which side it fell on. A press held >= 3 s with nothing above threshold returns the 'No sound from mic' hint with sentToAsr false, so an empty turn is never submitted as if it were speech; a short press that hears nothing is deliberately not a hint. Frame size (20 ms), threshold, silence window are exported constants/options, and the clock is injected."
     },
     "FR-E04": {
-      "status": "missing",
-      "note": "No barge-in interruption handling."
+      "status": "implemented",
+      "evidence": [
+        "test:voice: barge-in stops at the next clause boundary and the new utterance becomes a new turn",
+        "test:voice: the turn is served over HTTP on loopback, event by event, with the same decisions",
+        "path:src/agent/voice-turn.ts"
+      ],
+      "note": "While the answer is speaking, microphone frames are not input: they only accumulate toward barge-in, and a short blip neither interrupts nor opens a capture. Held voice reaching the barge-in window (default 220 ms) sets a stop request that takes effect at the next clause boundary — the cut lands on a boundary, so the user hears a whole clause rather than half a word, and a second boundary call is a no-op so the stop cannot fire twice. After the cut the turn is marked cancelled and the next press opens a fresh turn whose cancelled flag is its own. When the model cannot answer yet the turn moves to hold and asks once per turn; a second ask is refused with 'already said once', so the hold line is not repeated frame after frame."
     },
     "FR-E05": {
-      "status": "missing",
-      "note": "No spoken-command grammar."
+      "status": "implemented",
+      "evidence": [
+        "test:voice: 'wait' is held and released by the next words; 'stop' alone stops; yes/no need a card",
+        "test:voice: the turn is served over HTTP on loopback, event by event, with the same decisions",
+        "path:src/agent/voice-turn.ts"
+      ],
+      "note": "The grammar is small and the precedence is deliberate. 'stop'/'stop it'/'never mind' cancel immediately. 'wait' and its variants are ambiguous, so they are held with a grace deadline (default 800 ms): the next utterance releases the word and the turn continues, while an expiring grace window turns it into an interrupt — which is exactly T-E05's 'say wait then continue: the turn is not cancelled'. Only the whole normalized utterance matches a command, so 'how do I stop the server from crashing' is a question, not a command. 'yes'/'no' answer only a card that is actually open and otherwise return none with the reason. Anything that sends, buys, pays, deletes, uninstalls, installs, grants or shares returns needs-click with the verb, and that verdict outranks an open card and an affirmative prefix, so voice alone never performs it."
     },
     "FR-E06": {
       "status": "partial",

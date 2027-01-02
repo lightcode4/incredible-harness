@@ -21,6 +21,7 @@ import { handleQuantizeRoutes } from "./routes/quantize.ts";
 import { handleAbliterateRoutes } from "./routes/abliterate.ts";
 import { handleSourceRoutes } from "./routes/model-sources.ts";
 import { handleGroupChatRoutes } from "./routes/group-chat.ts";
+import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
 import { branchFrom, branchSessionId, editInPlace } from "../agent/message-branch.ts";
 import {
   loadRemoteTabName,
@@ -1154,6 +1155,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     }
     if (restored) workspaceDir = restored;
   }
+  // FR-E03/E04/E05: one voice turn per server, driven event by event.
+  const voiceTurn = createVoiceTurnSession();
+
   const recentWorkspaces = new Set<string>([workspaceDir]);
   const persistedRecent = await loadRecentWorkspaces(options.recentWorkspacesFile).catch(
     () => [] as Array<{ dir: string; ts: number }>,
@@ -9967,6 +9971,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             }
           },
         })
+      ) {
+        return;
+      }
+
+      // FR-E03/E04/E05: the voice turn. Press-to-talk capture, barge-in at a
+      // clause boundary, and the spoken-command grammar, driven event by event.
+      if (
+        await handleVoiceTurnRoutes(req, res, url, { sendJson, readJsonBody, isLoopback: isLoopbackAddress }, voiceTurn)
       ) {
         return;
       }

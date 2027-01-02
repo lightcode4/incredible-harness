@@ -57,6 +57,7 @@ import { register as registerModelSources } from "./model-sources.ts";
 import { register as registerMessageBranch } from "./message-branch.ts";
 import { register as registerGroupChat } from "./group-chat.ts";
 import { register as registerGgufConvert } from "./gguf-convert.ts";
+import { register as registerVoiceTurn } from "./voice-turn.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
 import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
@@ -140,6 +141,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerMessageBranch(th);
   registerGroupChat(th);
   registerGgufConvert(th);
+  registerVoiceTurn(th);
   registerProcessEgress(th);
   registerMcpEgress(th);
   registerDashboardGovernance(th);
