@@ -110,6 +110,16 @@ export {
   type PythonSourceFile,
 } from "./python-agent-audit.ts";
 export {
+  collectModelReferences,
+  normalizeModelKey,
+  referenceMatches,
+  scanUnusedModels,
+  type KeptModel,
+  type ModelReference,
+  type UnusedModel,
+  type UnusedScan,
+} from "./unused-models.ts";
+export {
   PluginSwitchStore,
   PLUGIN_DEFS,
   PLUGIN_IDS,

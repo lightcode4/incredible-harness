@@ -2308,7 +2308,9 @@ async function main(): Promise<void> {
         restoreWorkspace: !flags.workspaceExplicit,
         host: flags.host,
         port: flags.port,
-        modelsDirs: config.modelsDirs,
+        // `--models-dir` has to reach the dashboard too, or the Unused-models sweep
+        // would scan folders the CLI was told about and the panel was not.
+        modelsDirs: flags.modelsDir ? Array.from(new Set([flags.modelsDir, ...(config.modelsDirs ?? [])])) : config.modelsDirs,
       });
       console.log(ansi.bold(ansi.cyan(`my-harness Web Dashboard running at ${srv.url}`)));
       console.log(ansi.dim("Press Ctrl+C to stop."));

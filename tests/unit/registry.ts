@@ -69,6 +69,7 @@ import { register as registerChatRows } from "./chat-rows.ts";
 import { register as registerUiPrefs } from "./ui-prefs.ts";
 import { register as registerPluginSwitches } from "./plugin-switches.ts";
 import { register as registerContextBudget } from "./context-budget.ts";
+import { register as registerUnusedModels } from "./unused-models.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
 import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
@@ -164,6 +165,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerUiPrefs(th);
   registerPluginSwitches(th);
   registerContextBudget(th);
+  registerUnusedModels(th);
   registerProcessEgress(th);
   registerMcpEgress(th);
   registerDashboardGovernance(th);

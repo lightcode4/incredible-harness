@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 51 implemented, 71 partial, 22 missing,
+Current baseline (2027-01-02): 52 implemented, 71 partial, 21 missing,
 11 out-of-scope, 0 unassessed — all 155 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -106,7 +106,7 @@ Current baseline (2027-01-02): 51 implemented, 71 partial, 22 missing,
 | A desktop shell (12) | 2 | 6 | 0 | 4 |
 | H operations (10) | 4 | 5 | 0 | 1 |
 | U interface (19) | 3 | 9 | 7 | 0 |
-| L settings/pickers (12) | 0 | 3 | 9 | 0 |
+| L settings/pickers (12) | 1 | 3 | 8 | 0 |
 
 The spec itself grew from 121 to 155 features this round: the attached revision
 adds the UI specification (§7: `FR-U01–U19`) and the settings/picker pass
@@ -119,6 +119,19 @@ claimed `implemented`, because claiming one would need a test that fails when th
 behaviour is removed, and none of these has one yet.
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-L10 unused-model cleanup** (`partial` → `implemented`) — `src/agent/unused-models.ts`
+  with `src/ui/routes/unused-models.ts` and a Settings → Services card. It collects
+  every reference this build can see (config, each chat's last-used model from the
+  session index, global chat, personas, group-chat participants) and lists the
+  installed weights nothing matched. Sizes are the files on disk; the freed figure
+  is FR-D04's own plan, so shared encoders are excluded exactly as Uninstall
+  excludes them. Removal has no route of its own — the button calls D04's preview
+  then apply with the fingerprint, and a stale fingerprint is refused (asserted).
+  Matching is deliberately generous (base vs quant, `ollama/qwen3:8b` vs
+  `qwen3-8b.gguf`) because a false keep costs disk and a false unused costs weights.
+  Caveat in the note: a model referenced only from a surface not in that list is not
+  protected, and the list is written down in the module as the honesty boundary.
 
 - **FR-H06 plugin switches** (`partial` → `implemented`) — `src/agent/plugin-switches.ts`
   with `src/ui/routes/plugin-switches.ts` and a Settings → Plugins panel. Six rows,

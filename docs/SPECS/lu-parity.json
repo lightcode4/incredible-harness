@@ -1156,9 +1156,16 @@
       "evidence": []
     },
     "FR-L10": {
-      "status": "missing",
-      "note": "No unused-model cleanup card.",
-      "evidence": []
+      "status": "implemented",
+      "note": "Settings → Services & Media carries an Unused models card: GET /api/settings/unused-models scans the managed model folders, collects every reference this build can see (harness.config.json model/fallbackModel/fastModel, each chat's last-used model from the session index, global chat, custom personas, group-chat participants), and lists the installed weights nothing matched — with real sizes read from disk and the freed figure taken from FR-D04's own plan, so shared encoders are excluded exactly as Uninstall excludes them. Kept models are listed with the reference that held them, so an unexplained keep cannot hide. Removal has no route of its own: the button calls D04's /api/models/uninstall/preview then /api/models/uninstall with its fingerprint, so there is one delete path. Matching is deliberately generous (base vs quant, engine-prefixed ids) because a false keep costs disk while a false unused costs weights. Not covered: models referenced only from an unlisted surface (e.g. a benchmark record or a remote device's own settings) are not seen — the source list is the honesty boundary and is documented in the module.",
+      "evidence": [
+        "test:unused models: names match generously",
+        "test:unused models: a referenced model is kept with its reason",
+        "test:unused models: over HTTP the panel's numbers match the folder",
+        "path:src/agent/unused-models.ts",
+        "path:src/ui/routes/unused-models.ts",
+        "path:src/ui/dashboard.html"
+      ]
     },
     "FR-L11": {
       "status": "missing",

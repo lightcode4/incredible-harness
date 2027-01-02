@@ -13445,6 +13445,15 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <h2 class="st-h1">Services &amp; Media</h2>
             <p class="st-sub">Configure Web Search, Image Generation &amp; Editing, S3/R2 Cloud Hosting, Playbook Skills, and built-in media tools.</p>
 
+            <!-- FR-L10: disk you can reclaim without opening the model lanes. -->
+            <div class="st-sec-title">Unused models</div>
+            <div class="st-sec-sub">Installed weights that no chat, persona, group or setting points at any more. Removing one uses the same file inventory as Uninstall, so the files it lists are the files it deletes.</div>
+            <div class="st-group" id="stUnusedModels">
+              <div class="st-row"><div class="st-row-col"><div class="st-row-desc" id="stUnusedEmpty">Open this panel to scan for unused models.</div></div>
+                <button type="button" class="btn" id="stUnusedScanBtn" style="padding:3px 10px;font-size:11px">Scan</button>
+              </div>
+            </div>
+
             <div class="st-sec-title">Web Search</div>
             <div class="st-group">
               <div class="st-row">
@@ -16075,6 +16084,82 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+
+/* ══ FR-L10 · Unused models ═════════════════════════════════════════════════
+   Which installed weights nothing still points at, with sizes, and a removal
+   that goes through FR-D04's preview/apply so the listed files are the deleted
+   files. A model any chat, persona, group or setting names is kept, and the
+   panel says what kept it. */
+window.loadUnusedModels = async () => {
+  const host = document.getElementById("stUnusedModels");
+  if (!host) return;
+  host.innerHTML = '<div class="st-row"><div class="st-row-col"><div class="st-row-desc">Scanning…</div></div></div>';
+  let d = null;
+  try {
+    const r = await fetch("/api/settings/unused-models");
+    if (r.ok) d = await r.json();
+  } catch {}
+  if (!d) {
+    host.innerHTML = '<div class="st-row"><div class="st-row-col"><div class="st-row-desc">Could not scan. This panel reads the model folders on this machine only.</div></div></div>';
+    return;
+  }
+  const rows = [];
+  rows.push('<div class="st-row"><div class="st-row-col"><div class="st-row-desc" style="font-size:11px">' +
+    (d.unused.length
+      ? d.unused.length + " unused · " + d.unusedHuman + " reclaimable · " + d.references + " reference(s) scanned"
+      : "Nothing unused. Every installed model is named by a chat, a persona, a group or a setting.") +
+    '</div></div><button type="button" class="btn" id="stUnusedScanBtn2" style="padding:3px 10px;font-size:11px">Rescan</button></div>');
+  for (const m of d.unused) {
+    rows.push('<div class="st-row" data-unused="' + esc(m.id) + '">' +
+      '<div class="st-row-col">' +
+        '<div class="st-row-title">' + esc(m.id) + '</div>' +
+        '<div class="st-row-desc">' + esc(m.freeHuman) + ' · ' + m.files.length + ' file(s) · ' + esc(m.dir.split("/").slice(-2).join("/")) + '</div>' +
+      '</div>' +
+      '<button type="button" class="btn" data-unused-remove="' + esc(m.id) + '" data-unused-dir="' + esc(m.dir) + '" style="padding:3px 10px;font-size:11px">Remove…</button>' +
+    '</div>');
+  }
+  if (d.kept && d.kept.length) {
+    rows.push('<div class="st-row"><div class="st-row-col"><div class="st-row-desc" style="font-size:11px">Kept (' + d.kept.length + '): ' +
+      d.kept.map((k) => esc(k.id) + ' — ' + esc(k.keptFor[0] || "referenced")).join(" · ") + '</div></div></div>');
+  }
+  host.innerHTML = rows.join("");
+
+  const doScan = () => window.loadUnusedModels();
+  document.getElementById("stUnusedScanBtn2")?.addEventListener("click", doScan);
+  host.querySelectorAll("[data-unused-remove]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-unused-remove");
+      const dir = btn.getAttribute("data-unused-dir");
+      btn.disabled = true;
+      try {
+        // The same preview D04 uses: every file, the space freed, a fingerprint.
+        const pv = await fetch("/api/models/uninstall/preview", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: id, dir }),
+        });
+        const plan = await pv.json().catch(() => ({}));
+        if (!pv.ok || !plan.ok) { say("Could not plan the removal: " + (plan.error || pv.status)); btn.disabled = false; return; }
+        const lines = plan.files.map((f) => (f.delete ? "delete  " : "keep    ") + f.name + "  " + f.human).join("\n");
+        const ok = window.confirm(
+          "Remove " + id + "?\n\n" + plan.files.length + " file(s) listed:\n" + lines +
+          "\n\nFrees " + plan.deleteHuman + (plan.keptBytes ? ", keeps " + plan.keptHuman : "") +
+          (plan.warnings && plan.warnings.length ? "\n\n" + plan.warnings.join("\n") : "") +
+          "\n\nThis cannot be undone."
+        );
+        if (!ok) { btn.disabled = false; return; }
+        const res = await fetch("/api/models/uninstall", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: id, dir, confirm: true, fingerprint: plan.fingerprint }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok || !out.ok) { say("Not removed: " + (out.refused || out.error || res.status)); btn.disabled = false; return; }
+        say("Removed " + id + " — freed " + (out.freedHuman || out.freedBytes + " bytes"));
+        window.loadUnusedModels();
+      } catch { say("Could not reach the local server for this removal."); btn.disabled = false; }
+    });
+  });
+};
+document.getElementById("stUnusedScanBtn")?.addEventListener("click", () => window.loadUnusedModels && window.loadUnusedModels());
 
 /* ══ FR-H06 · Plugin switches ═══════════════════════════════════════════════
    One row per plugin: a switch, and the settings that hang under it. The switch
@@ -38377,6 +38462,7 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
     if (tabName === "memory" && typeof window.loadMemoryLedger === "function") window.loadMemoryLedger();
     if (tabName === "about" && typeof window.runSystemDoctor === "function") window.runSystemDoctor();
     if (tabName === "plugins" && typeof window.loadPluginSwitches === "function") window.loadPluginSwitches();
+    if (tabName === "services" && typeof window.loadUnusedModels === "function") window.loadUnusedModels();
   }
 
   document.querySelectorAll(".st-nav-btn").forEach(b => {

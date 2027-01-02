@@ -29,6 +29,7 @@ import { handleRunLogRoutes } from "./routes/run-log.ts";
 import { handleChatRowRoutes } from "./routes/chat-rows.ts";
 import { handlePluginSwitchRoutes } from "./routes/plugin-switches.ts";
 import { handleContextBudgetRoutes } from "./routes/context-budget.ts";
+import { handleUnusedModelRoutes } from "./routes/unused-models.ts";
 import { handleUiPrefsRoutes } from "./routes/ui-prefs.ts";
 import { relativeTime } from "./routes/chat-rows.ts";
 import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
@@ -9947,6 +9948,22 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson,
           readJsonBody,
           isLoopback: isLoopbackAddress,
+        })
+      ) {
+        return;
+      }
+
+      // FR-L10: which installed weights nothing points at any more. Removal goes
+      // through FR-D04's own preview/apply below, so there is one delete path.
+      if (
+        await handleUnusedModelRoutes(req, res, url, {
+          sendJson,
+          isLoopback: isLoopbackAddress,
+          workspaceDir: () => workspaceDir,
+          modelDirs: async () => {
+            const saved = await loadLocalModelPaths();
+            return Array.from(new Set([defaultModelsDir(), ...(options.modelsDirs ?? []), ...saved.folders]));
+          },
         })
       ) {
         return;
