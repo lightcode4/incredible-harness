@@ -977,9 +977,13 @@
       ]
     },
     "FR-U02": {
-      "status": "partial",
-      "note": "The rail collapses from its own control; the collapsed state is not persisted across a restart and there is no assertion for the expand control.",
+      "status": "implemented",
+      "note": "The rail collapses from a button at each end (tab bar and the foot of the rail), and the collapsed state is stored in the workspace at .harness/ui-prefs.json, so it survives a restart and reaches a fresh window that never saw localStorage. The store is a closed vocabulary: unknown keys and non-boolean values are 400s, not silent writes. Verified by restarting the real UI process twice and reading the state back.",
       "evidence": [
+        "test:ui prefs: a rail preference is a closed vocabulary",
+        "test:ui prefs: over HTTP the T-U02 arc holds",
+        "path:src/agent/ui-prefs.ts",
+        "path:src/ui/routes/ui-prefs.ts",
         "path:src/ui/dashboard.html"
       ]
     },

@@ -110,6 +110,13 @@ export {
   type PythonSourceFile,
 } from "./python-agent-audit.ts";
 export {
+  UiPrefsStore,
+  UI_PREF_KEYS,
+  uiPrefsPath,
+  type UiPrefKey,
+  type UiPrefs,
+} from "./ui-prefs.ts";
+export {
   SessionStore,
   type SessionEntry,
   type SessionSummary,

@@ -8458,6 +8458,11 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
         </span>
         <span class="sb-acct-dot" id="ghAcctDot" style="display:none"></span>
       </button>
+      <!-- FR-U02: the rail collapses from its own button at each end, so a hand
+           that is already at the bottom of the list does not have to travel. -->
+      <button class="ic-btn" id="sbCollapseBottomBtn" title="Collapse sidebar (⌘B)" aria-label="Collapse sidebar">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M15 10l-3 2 3 2"/></svg>
+      </button>
     </div>
   </aside>
 
@@ -15942,6 +15947,27 @@ function toggleSidebarCollapsed() {
   const nowCollapsed = sidebarEl.classList.toggle("collapsed");
   try { localStorage.setItem("lightcode4-sidebar-collapsed", nowCollapsed ? "1" : "0"); } catch {}
   if (nowCollapsed) sbSuppressPeekUntilLeave = true;
+  persistRailCollapsed(nowCollapsed);
+}
+
+/* FR-U02: the collapse is a preference, so it goes where the next window can
+   read it — the workspace, not this tab's localStorage. localStorage stays as
+   the instant-paint copy; the workspace answer wins once it arrives. */
+function persistRailCollapsed(collapsed) {
+  try {
+    fetch("/api/ui-prefs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ railCollapsed: Boolean(collapsed) }),
+    }).catch(() => {});
+  } catch {}
+}
+
+function applyRailCollapsed(collapsed) {
+  if (!sidebarEl || isNarrowScreen()) return;
+  sidebarEl.classList.toggle("collapsed", Boolean(collapsed));
+  if (collapsed) sbSuppressPeekUntilLeave = true;
+  try { localStorage.setItem("lightcode4-sidebar-collapsed", collapsed ? "1" : "0"); } catch {}
 }
 
 /** Picking a destination on a phone should get out of the way. */
@@ -15992,6 +16018,7 @@ document.getElementById("sbPinBtn")?.addEventListener("click", (e) => {
   closeSidebarPeek();
   sidebarEl?.classList.remove("collapsed");
   try { localStorage.setItem("lightcode4-sidebar-collapsed", "0"); } catch {}
+  persistRailCollapsed(false);
 });
 /* Restore the rail width you left it at (phones always start expanded). */
 try {
@@ -16000,6 +16027,15 @@ try {
     sbSuppressPeekUntilLeave = true;
   }
 } catch {}
+/* FR-U02: and ask the workspace, which knows even when this browser has never
+   seen the app before — a fresh window, a pop-out, a reinstall. */
+try {
+  fetch("/api/ui-prefs").then(r => r.ok ? r.json() : null).then(d => {
+    if (d && d.prefs && typeof d.prefs.railCollapsed === "boolean") applyRailCollapsed(d.prefs.railCollapsed);
+  }).catch(() => {});
+} catch {}
+const sbCollapseBottomBtn = document.getElementById("sbCollapseBottomBtn");
+if (sbCollapseBottomBtn) sbCollapseBottomBtn.onclick = () => toggleSidebarCollapsed();
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeSidebarPeek();
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {

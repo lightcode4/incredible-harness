@@ -66,6 +66,7 @@ import { register as registerMediaGallery } from "./media-gallery.ts";
 import { register as registerLocalApi } from "./local-api.ts";
 import { register as registerRunLog } from "./run-log.ts";
 import { register as registerChatRows } from "./chat-rows.ts";
+import { register as registerUiPrefs } from "./ui-prefs.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
 import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
@@ -158,6 +159,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerLocalApi(th);
   registerRunLog(th);
   registerChatRows(th);
+  registerUiPrefs(th);
   registerProcessEgress(th);
   registerMcpEgress(th);
   registerDashboardGovernance(th);

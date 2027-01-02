@@ -27,6 +27,7 @@ import { handleMediaGalleryRoutes } from "./routes/media-gallery.ts";
 import { handleLocalApiRoutes } from "./routes/local-api.ts";
 import { handleRunLogRoutes } from "./routes/run-log.ts";
 import { handleChatRowRoutes } from "./routes/chat-rows.ts";
+import { handleUiPrefsRoutes } from "./routes/ui-prefs.ts";
 import { relativeTime } from "./routes/chat-rows.ts";
 import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
 import { handleVoiceSessionRoutes } from "./routes/voice-session.ts";
@@ -483,6 +484,7 @@ import {
   personaInstruction,
   ReminderStore,
   SessionStore,
+  UiPrefsStore,
   SwarmCoordinator,
   TaskTracker,
   loadSessionTasks,
@@ -1181,6 +1183,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     void recordRecentWorkspace(workspaceDir, options.recentWorkspacesFile).catch(() => {});
   }
   let sessionStore = new SessionStore(path.join(workspaceDir, ".harness", "sessions"));
+  const uiPrefsStore = new UiPrefsStore(workspaceDir);
   // Claude-style global Chat history: personal Chats live in ~/.lightcode4/chats/ so switching
   // coding repositories never hides or loses Chat threads, while Code sessions stay scoped per repo.
   const globalChatStore = new SessionStore(
@@ -10079,6 +10082,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           readJsonBody,
           isLoopback: isLoopbackAddress,
           workspaceDir: () => workspaceDir,
+        })
+      ) {
+        return;
+      }
+
+      // FR-U02: the rail remembers whether it was collapsed, across restarts.
+      if (
+        await handleUiPrefsRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          prefs: uiPrefsStore,
+          isLoopback: isLoopbackAddress,
         })
       ) {
         return;

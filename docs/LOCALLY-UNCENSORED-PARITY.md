@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 48 implemented, 74 partial, 22 missing,
+Current baseline (2027-01-02): 49 implemented, 73 partial, 22 missing,
 11 out-of-scope, 0 unassessed — all 155 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -105,7 +105,7 @@ Current baseline (2027-01-02): 48 implemented, 74 partial, 22 missing,
 | G remote/cloud (9) | 3 | 4 | 0 | 2 |
 | A desktop shell (12) | 2 | 6 | 0 | 4 |
 | H operations (10) | 3 | 6 | 0 | 1 |
-| U interface (19) | 1 | 11 | 7 | 0 |
+| U interface (19) | 2 | 10 | 7 | 0 |
 | L settings/pickers (12) | 0 | 3 | 9 | 0 |
 
 The spec itself grew from 121 to 155 features this round: the attached revision
@@ -119,6 +119,17 @@ claimed `implemented`, because claiming one would need a test that fails when th
 behaviour is removed, and none of these has one yet.
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-U02 collapsible rail** (`partial` → `implemented`) — `src/agent/ui-prefs.ts`
+  with `src/ui/routes/ui-prefs.ts`. The rail collapsed before, but the state lived
+  in one renderer's `localStorage`, which a fresh window, a pop-out or a reinstall
+  never sees, and nothing asserted that it came back. It is now written to
+  `.harness/ui-prefs.json` in the workspace (write-then-rename, so a crash cannot
+  leave an unreadable file that silently expands the rail), read at boot, and there
+  is a collapse button at each end of the rail instead of only in the tab bar. The
+  preference vocabulary is closed — `railCollapsedd` and `railCollapsed: "yes"` are
+  400s — because a store that accepts typos is a store that quietly forgets. The
+  test restarts the real UI process twice: collapsed survives, and so does expanded.
 
 - **FR-U03 chat rows** (`missing` → `implemented`) — `src/ui/routes/chat-rows.ts`
   plus the rail row itself. The row already opened and deleted; what it could not
