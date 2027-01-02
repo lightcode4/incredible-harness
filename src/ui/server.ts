@@ -25,6 +25,7 @@ import { handleComfyWorkflowRoutes } from "./routes/comfy-workflow.ts";
 import { handleMediaEngineRoutes } from "./routes/media-engine.ts";
 import { handleMediaGalleryRoutes } from "./routes/media-gallery.ts";
 import { handleLocalApiRoutes } from "./routes/local-api.ts";
+import { handleRunLogRoutes } from "./routes/run-log.ts";
 import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
 import { handleVoiceSessionRoutes } from "./routes/voice-session.ts";
 import { handleVoiceToolRoutes } from "./routes/voice-tools.ts";
@@ -10073,6 +10074,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           workspaceDir: () => workspaceDir,
         })
       ) {
+        return;
+      }
+
+      // FR-H05: the run log, read back with the version on every line.
+      if (await handleRunLogRoutes(req, res, url, { sendJson, workspaceDir: () => workspaceDir })) {
         return;
       }
 

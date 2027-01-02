@@ -14,6 +14,7 @@ import {
   type FilesystemAccessMode,
 } from "../filesystem-policy.ts";
 import { planShellEgress, type ShellEgressPlan } from "../process-egress.ts";
+import { runLogFor } from "../run-log.ts";
 import {
   buildImageReadResult,
   extractOfficeDocument,
@@ -653,6 +654,7 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
         return { content: error instanceof Error ? error.message : String(error), isError: true };
       }
     }
+    const startedAt = Date.now();
     try {
       const result = await new Promise<{
         content: string;
@@ -690,6 +692,7 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
                   // Structured exit status: a caller that needs the code should
                   // not have to parse it back out of "Exit code 1\n..." text.
                   exitCode: typeof error.code === "number" ? error.code : 1,
+                  durationMs: Date.now() - startedAt,
                   timedOut: error.killed === true,
                   ...(egressPlan.warning ? { egressWarning: egressPlan.warning } : {}),
                 },
@@ -701,6 +704,7 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
                 metadata: {
                   processEgress: egressPlan.mode,
                   exitCode: 0,
+                  durationMs: Date.now() - startedAt,
                   timedOut: false,
                   ...(egressPlan.warning ? { egressWarning: egressPlan.warning } : {}),
                 },
@@ -709,6 +713,21 @@ export const shellTool: ToolDefinition<{ command: string; timeoutMs?: number }> 
           },
         );
       });
+      // FR-H05: the step and its exit status go into the log with the version
+      // already on the line, so a pasted log answers "which build" without asking.
+      const exitCode = typeof result.metadata?.exitCode === "number" ? result.metadata.exitCode : null;
+      runLogFor(ctx.workspaceDir).append(
+        result.isError ? "WARN" : "INFO",
+        "tool.shell",
+        {
+          tool: "shell",
+          exitCode,
+          durationMs: typeof result.metadata?.durationMs === "number" ? result.metadata.durationMs : null,
+          timedOut: result.metadata?.timedOut === true,
+          cwd: ctx.workspaceDir,
+          command: args.command,
+        },
+      );
       return result;
     } finally {
       await egressPlan.proxy?.close().catch(() => undefined);

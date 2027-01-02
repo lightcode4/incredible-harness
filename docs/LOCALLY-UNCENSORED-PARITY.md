@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 46 implemented, 59 partial, 5 missing,
+Current baseline (2027-01-02): 47 implemented, 58 partial, 5 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -107,6 +107,24 @@ Current baseline (2027-01-02): 46 implemented, 59 partial, 5 missing,
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-H05 diagnostics** (`partial` → `implemented`) — `src/agent/run-log.ts` with
+  `src/ui/routes/run-log.ts`, wired into the real shell tool. There was no log file
+  at all before this: tracing recorded spans in memory, and nothing on disk said
+  which build produced a line. Now a failing step writes
+  `<ts> v<version> WARN tool.shell tool=shell exitCode=3 durationMs=6 …` and the
+  test reads that file back rather than trusting a formatter — `sh -c 'exit 3'`
+  through `shellTool.execute` is the same path the agent runs. The version is on
+  every line because the question a pasted log has to answer is "which build",
+  and the route reports the *set* of versions in the tail instead of one, so a log
+  written by two builds says so. Redaction runs at write and again at read (the
+  HTTP test plants a line from an older build carrying a `Bearer` token and the
+  response must not contain it) — a log that faithfully records a token is a leak
+  with a timestamp. Append-only across restarts, capped by dropping whole lines
+  behind a `log.capped` marker. The transcript half was already there (the shell
+  result now also carries `durationMs`, which is what the UI prints). Three
+  mutations (dropping the version from the line, making the redactor a no-op, and
+  truncating on write instead of appending) each turned the suite red.
 
 - **FR-H09 local API** (`partial` → `implemented`) — `src/agent/local-api-front.ts`
   with `src/ui/routes/local-api.ts`. The old `/v1/models` answered with three

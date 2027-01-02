@@ -13395,6 +13395,11 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                 <div class="doc-list" id="stDoctorList">
                   <div style="font-size:12px;color:var(--text-3)">Click <strong>Run Doctor</strong> to inspect local runtimes.</div>
                 </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:10px">
+                  <div class="st-row-title">Run log <span style="font-size:11px;color:var(--text-3)">· every line carries the build that wrote it</span></div>
+                  <button type="button" class="st-about-btn" id="stLogTailBtn">Show last 60 lines</button>
+                </div>
+                <pre id="stLogTail" class="mono" style="display:none;margin:0;font-size:10.5px;line-height:1.5;color:var(--text-2);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;max-height:240px;overflow:auto;white-space:pre-wrap"></pre>
               </div>
             </div>
           </div>
@@ -43186,6 +43191,25 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     bg.classList.add("open");
     refresh();
   };
+
+  document.addEventListener("click", async (ev) => {
+    const btn = ev.target instanceof Element ? ev.target.closest("#stLogTailBtn") : null;
+    if (!btn) return;
+    const out = document.getElementById("stLogTail");
+    if (!out) return;
+    btn.disabled = true;
+    try {
+      const r = await fetch("/api/diagnostics/log?limit=60");
+      const d = await r.json().catch(() => ({}));
+      const lines = (d.lines || []).map((l) => l.text);
+      out.style.display = "block";
+      out.textContent = lines.length
+        ? lines.join("\n")
+        : "Nothing logged yet. Run a shell step and come back — each line starts with the timestamp and v<version>.";
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   try {
     if (Array.isArray(window.PALETTE_CMDS)) {

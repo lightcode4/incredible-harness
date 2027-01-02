@@ -901,11 +901,16 @@
       ]
     },
     "FR-H05": {
-      "status": "partial",
+      "status": "implemented",
       "evidence": [
-        "path:src/agent/tracing.ts"
+        "test:diagnostics: over HTTP the T-H05 arc holds",
+        "test:diagnostics: a failing step is logged with its exit code",
+        "test:diagnostics: every log line carries the build",
+        "test:diagnostics: the log is append-only across restarts",
+        "path:src/agent/run-log.ts",
+        "path:src/ui/routes/run-log.ts"
       ],
-      "note": "Spans and tool exit codes/durations are recorded; the version stamp on every log line is not asserted."
+      "note": "A failing shell step returns its exit code and duration (what the transcript prints) and also lands in <workspace>/.harness/logs/harness.log as one line: timestamp, v<version>, level, event, then k=v fields — the version is on every line, not in a header, so a pasted log names its build. Credentials are redacted at write time and again at read time (Bearer/sk-/ghp_/xox/LC4 tokens, token=/api_key=/password= query and flag forms, PEM bodies), because old lines may predate a pattern. Append-only across restarts, capped by dropping whole lines with a log.capped marker, and readable over /api/diagnostics/log with the set of versions found in the tail."
     },
     "FR-H06": {
       "status": "partial",
