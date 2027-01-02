@@ -12722,6 +12722,10 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 3v4M21 5h-4M4 17v3M5.5 18.5h-3"/></svg>
           <span>What's New</span>
         </button>
+        <button type="button" class="st-nav-btn" data-st-tab="permissions">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6z"/><path d="M9.5 12l1.8 1.8L15 10"/></svg>
+          <span>Permissions</span>
+        </button>
         <button type="button" class="st-nav-btn" data-st-tab="plugins">
           <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M9 3v4M15 3v4"/><rect x="4" y="7" width="16" height="10" rx="2"/><path d="M9 17v4M15 17v4"/></svg>
           <span>Plugins</span>
@@ -13101,6 +13105,33 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
           </div>
 
           <!-- TAB: MEMORY LEDGER (Editable Fact-Level Memory) -->
+          <div class="st-tab" id="stTab-permissions">
+            <h2 class="st-h1">Permissions</h2>
+            <p class="st-sub">Eight categories, each Blocked, Ask First or Auto. This is the policy the tool engine reads on every call, not a second opinion next to it.</p>
+
+            <div class="st-group" style="padding:10px 12px;display:flex;flex-direction:column;gap:9px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                <div style="min-width:0">
+                  <div style="font-size:12px;font-weight:600">Bypass approvals</div>
+                  <div style="font-size:11px;color:var(--text-3)">Turns every Ask First row into Auto for this workspace. Blocked rows stay blocked.</div>
+                </div>
+                <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;text-transform:none;letter-spacing:0">
+                  <input type="checkbox" id="pmBypassChk" /> <span>On</span>
+                </label>
+              </div>
+              <div id="pmExemption" style="font-size:11px;color:var(--text-3)">A read inside this chat's working folder never asks, whatever the matrix says.</div>
+            </div>
+
+            <div class="st-sec-title">Categories</div>
+            <div id="pmRows" style="display:flex;flex-direction:column;gap:6px"></div>
+
+            <div class="st-group" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px;margin-top:10px">
+              <div id="pmSummary" class="mono" style="font-size:11.5px;color:var(--text-2)">reading the matrix…</div>
+              <div id="pmProbe" style="font-size:11px;color:var(--text-3)"></div>
+              <div id="pmStatus" style="font-size:11px;color:var(--text-3)"></div>
+            </div>
+          </div>
+
           <div class="st-tab" id="stTab-memory">
             <h2 class="st-h1">Memory Ledger</h2>
             <p class="st-sub">Inspect, edit, star, or forget every stored claim. Facts auto-extract at turn end and link back to their source chat.</p>
@@ -38710,6 +38741,7 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
     if (tabName === "memory" && typeof window.loadMemBudget === "function") window.loadMemBudget();
     if (tabName === "memory" && typeof window.loadExCadence === "function") window.loadExCadence();
     if (tabName === "about" && typeof window.runSystemDoctor === "function") window.runSystemDoctor();
+    if (tabName === "permissions" && typeof window.loadPermissionMatrix === "function") window.loadPermissionMatrix();
     if (tabName === "plugins" && typeof window.loadPluginSwitches === "function") window.loadPluginSwitches();
     if (tabName === "services" && typeof window.loadUnusedModels === "function") window.loadUnusedModels();
   }
@@ -40036,6 +40068,72 @@ document.getElementById("explorerRefreshBtn")?.addEventListener("click", () => w
 document.getElementById("explorerHiddenBtn")?.addEventListener("click", () => {
   window.explorerHiddenOpen = !window.explorerHiddenOpen;
   window.loadExplorer(false);
+});
+
+/* FR-L06: the permission matrix. Each row is a three-way control over the same
+   value the server hands the tool engine, and every save round-trips through the
+   endpoint so the card can never show a level the run would not use. */
+window.loadPermissionMatrix = async () => {
+  const host = document.getElementById("pmRows");
+  const summary = document.getElementById("pmSummary");
+  const probe = document.getElementById("pmProbe");
+  const status = document.getElementById("pmStatus");
+  const bypass = document.getElementById("pmBypassChk");
+  if (!host) return;
+  const d = await fetch("/api/settings/permission-matrix").then((r) => r.json()).catch(() => null);
+  if (!d || !d.ok) {
+    if (summary) summary.textContent = "Could not read the permission matrix.";
+    return;
+  }
+  if (bypass) bypass.checked = Boolean(d.bypassApprovals);
+  const levels = d.levels || ["blocked", "ask", "auto"];
+  const labels = { blocked: "Blocked", ask: "Ask First", auto: "Auto" };
+  host.innerHTML = (d.rows || []).map((row) => {
+    const current = d.matrix.levels[row.category];
+    const btns = levels.map((level) =>
+      '<button type="button" class="btn' + (level === current ? " primary" : "") + '" data-pm-cat="' + row.category + '" data-pm-level="' + level + '" style="padding:3px 9px;font-size:11px">' + labels[level] + '</button>'
+    ).join("");
+    return '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2)">' +
+      '<div style="min-width:0"><div style="font-size:12px;font-weight:600">' + esc(row.label) + '</div>' +
+      '<div style="font-size:10.5px;color:var(--text-3)">' + esc(row.hint) + '</div></div>' +
+      '<div style="display:flex;gap:4px;flex-shrink:0">' + btns + '</div></div>';
+  }).join("");
+  if (summary) summary.textContent = d.summary + " · " + d.ruleCount + " rules";
+  if (probe) {
+    probe.textContent = "Working-folder read exemption active: " + (d.exemption || "");
+  }
+  host.querySelectorAll("[data-pm-cat]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const category = btn.getAttribute("data-pm-cat");
+      const level = btn.getAttribute("data-pm-level");
+      const r = await fetch("/api/settings/permission-matrix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ levels: { [category]: level } }),
+      }).then((x) => x.json()).catch(() => null);
+      if (!r || !r.ok) {
+        if (status) status.textContent = (r && r.error) || "Could not save that row.";
+        return;
+      }
+      if (status) status.textContent = category + " is " + labels[level] + " now · " + r.summary;
+      window.loadPermissionMatrix();
+    });
+  });
+};
+document.getElementById("pmBypassChk")?.addEventListener("change", async (e) => {
+  const status = document.getElementById("pmStatus");
+  const r = await fetch("/api/settings/permission-matrix", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bypassApprovals: Boolean(e.target.checked) }),
+  }).then((x) => x.json()).catch(() => null);
+  if (!r || !r.ok) {
+    if (status) status.textContent = "Could not save the bypass switch.";
+    e.target.checked = !e.target.checked;
+    return;
+  }
+  if (status) status.textContent = r.bypassApprovals ? "Approvals bypassed · " + r.summary : "Approvals are asked again · " + r.summary;
+  window.loadPermissionMatrix();
 });
 
 window.loadMemBudget = async () => {
@@ -44647,10 +44745,18 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       bg.className = "modal-bg";
       bg.innerHTML = `
         <div class="modal" style="max-width:620px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
-          <div style="display:flex;align-items:center;justify-content:space-between">
-            <strong style="font-size:14.5px">Personas &amp; System-Prompt Presets</strong>
-            <button type="button" class="btn" id="perCloseBtn">Close</button>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <div style="min-width:0">
+              <strong style="font-size:14.5px">Personas &amp; System-Prompt Presets</strong>
+              <div id="perLibCount" class="mono" style="font-size:10.5px;color:var(--text-3)">reading the library…</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0">
+              <button type="button" class="btn" id="perImportBtn" title="Import a SillyTavern PNG card or a JSON character card">Import card</button>
+              <input type="file" id="perImportInput" accept="image/png,application/json,.json" style="display:none" />
+              <button type="button" class="btn" id="perCloseBtn">Close</button>
+            </div>
           </div>
+          <div id="perImportNote" style="font-size:11.5px;color:var(--text-2);display:none"></div>
           <div style="display:grid;grid-template-columns:1fr 2fr auto;gap:6px">
             <input class="inp" id="perName" placeholder="Persona name" />
             <input class="inp" id="perPrompt" placeholder="System instructions..." />
@@ -44662,6 +44768,53 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       document.body.appendChild(bg);
       bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
       bg.querySelector("#perCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      // FR-L01: import a character card. A refusal is shown as the reason it refused,
+      // not as a generic failure, because "JPEG has nowhere to store the card" is the
+      // thing the user needs to know.
+      bg.querySelector("#perImportBtn")?.addEventListener("click", () => {
+        bg.querySelector("#perImportInput")?.click();
+      });
+      bg.querySelector("#perImportInput")?.addEventListener("change", async (e) => {
+        const input = e.target;
+        const file = input?.files?.[0];
+        const note = bg.querySelector("#perImportNote");
+        if (!file || !note) return;
+        note.style.display = "block";
+        note.textContent = "Reading " + file.name + "…";
+        try {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          let binary = "";
+          for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+          const body = {
+            fileName: file.name,
+            mimeType: file.type,
+            dataBase64: btoa(binary),
+          };
+          const r = await fetch("/api/personas/import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }).then((x) => x.json()).catch(() => null);
+          if (!r) {
+            note.textContent = "The import request failed.";
+            return;
+          }
+          if (!r.ok) {
+            note.style.color = "var(--red)";
+            note.textContent = "Not imported: " + (r.reason || r.error || "unknown reason");
+            return;
+          }
+          note.style.color = "var(--green)";
+          note.textContent = "Imported " + r.persona.name + " (" + (r.fields || []).join(", ") + "). " + (r.note || "");
+          loadPersonas();
+          window.loadPersonaLibrary?.();
+        } catch (err) {
+          note.textContent = "Could not read that file: " + String(err);
+        } finally {
+          input.value = "";
+        }
+      });
+
       bg.querySelector("#perAddBtn")?.addEventListener("click", async () => {
         const name = (bg.querySelector("#perName")?.value || "").trim();
         const systemPrompt = (bg.querySelector("#perPrompt")?.value || "").trim();
@@ -44674,6 +44827,17 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
         }
       });
     }
+    // FR-L01: what the picker actually contains, stated once at the top.
+    window.loadPersonaLibrary = async () => {
+      const count = bg?.querySelector("#perLibCount");
+      if (!count) return;
+      const d = await fetch("/api/personas/library").then((r) => r.json()).catch(() => null);
+      if (!d || !d.ok) { count.textContent = "library unavailable"; return; }
+      const imported = (d.imported || []).length;
+      count.textContent = (d.count || 0) + " cards · " + imported + " imported" + ((d.handMade || []).length ? " · " + d.handMade.length + " custom" : "");
+    };
+    void window.loadPersonaLibrary();
+
     async function loadPersonas() {
       const list = bg.querySelector("#perList");
       if (!list) return;

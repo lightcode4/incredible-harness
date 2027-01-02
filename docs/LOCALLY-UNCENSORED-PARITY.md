@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 61 implemented, 70 partial, 13 missing,
+Current baseline (2027-01-02): 63 implemented, 68 partial, 13 missing,
 11 out-of-scope, 0 unassessed — all 155 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -106,7 +106,7 @@ Current baseline (2027-01-02): 61 implemented, 70 partial, 13 missing,
 | A desktop shell (12) | 2 | 6 | 0 | 4 |
 | H operations (10) | 4 | 5 | 0 | 1 |
 | U interface (19) | 3 | 9 | 7 | 0 |
-| L settings/pickers (12) | 10 | 2 | 0 | 0 |
+| L settings/pickers (12) | 12 | 0 | 0 | 0 |
 
 The spec itself grew from 121 to 155 features this round: the attached revision
 adds the UI specification (§7: `FR-U01–U19`) and the settings/picker pass
@@ -155,6 +155,36 @@ What moved this round, and why each movement is backed by something runnable:
   this lane's empty slots; `Reference images?` is a named button with a real picker that
   reports what will be attached and names refused files. Not wired yet: attaching the
   picked images to a generation request (lane engines are separate work).
+
+- **FR-L01 persona library + card import** (`partial` → `implemented`) —
+  `src/agent/persona-library.ts` with `src/ui/routes/persona-library.ts` and a card
+  picker in the composer. 25 named cards plus Custom, each with a real instruction:
+  selecting one puts that text into the turn as a `## PERSONA (<id>)` block, and the
+  live test reads the recording model's system prompt to see it arrive. Precedence
+  is legacy presets → library → imported, so an imported card is not just visible,
+  it is what the model hears. Import reads a PNG's chunk list by hand (`tEXt`/`iTXt`,
+  keyword `chara` or `ccv3`), decodes the base64 payload, and keeps the image as the
+  avatar; JSON v2/v3 (`chara_card` spec marker) and flat v1 both parse. Refusals name
+  the reason — JPEG has nowhere to store a card, a bare PNG is missing its chunk, a
+  card with no name or no prompt text says which. Two mutation checks (ignore stored
+  personas; drop the read of the chunk list) turn the tests red.
+  Caveat in the note: the avatar is a data URL inside `.harness/personas.json`, and
+  cards are not re-exported.
+
+- **FR-L06 permission matrix** (`partial` → `implemented`) — `src/agent/permission-matrix.ts`
+  with `src/ui/routes/permission-matrix.ts` and a Settings → Permissions page. Eight
+  rows set to Blocked / Ask First / Auto, stored at `.harness/permission-matrix.json`
+  and compiled into the rules the turn's real `PermissionEngine` receives — the matrix
+  is not a page nothing reads. The working-folder exemption is one allow rule per
+  read-only tool rather than a wildcard with a path predicate, so a read inside the
+  chat's folder never asks even while Filesystem is Blocked, while a write there is
+  still denied; a read outside the folder is not exempt. Bypass approvals lifts Ask
+  First to Auto and never lifts Blocked. The POST is a patch, because the page saves
+  one row at a time. Proven in a live turn: with Filesystem Blocked and Terminal Auto,
+  the model asked for `read_file`, `run_shell` and `write_file`, no approval prompt was
+  raised, the read returned the file's line, `ls` listed the workspace, and the outside
+  write came back `isError` naming Blocked with no file on disk. Two mutation checks
+  (drop the matrix from the turn; drop the exemption) turn the tests red.
 
 - **FR-L12 in-lane platform help** (`missing` → `implemented`) — `src/agent/lane-help.ts`
   with `src/ui/routes/lane-help.ts` and a "How <lane> works on a Mac" disclosure above

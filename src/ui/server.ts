@@ -35,6 +35,8 @@ import { handleSmallModelRoutes } from "./routes/small-model.ts";
 import { handleMemoryScopeRoutes } from "./routes/memory-scope.ts";
 import { handleMemoryPrefsRoutes } from "./routes/memory-prefs.ts";
 import { handleExplorerRoutes, listExplorerFiles } from "./routes/explorer.ts";
+import { handlePermissionMatrixRoutes } from "./routes/permission-matrix.ts";
+import { handlePersonaLibraryRoutes } from "./routes/persona-library.ts";
 import { handleCreateAssistRoutes } from "./routes/create-assist.ts";
 import { handlePersonaSamplingRoutes } from "./routes/persona-sampling.ts";
 import { handleLaneHelpRoutes } from "./routes/lane-help.ts";
@@ -507,6 +509,11 @@ import {
   EXTRACTION_PROMPT_PREFIX,
   mergeSampling,
   loadPersonaSampling,
+  PermissionMatrixStore,
+  buildMatrixRules,
+  resolvePersonaInstruction,
+  LIBRARY_PERSONAS,
+  CUSTOM_PERSONA,
   filterMemoriesForRequest,
   memoryMarkdownExport,
   memoryJsonExport,
@@ -10102,6 +10109,18 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      // FR-L06: the eight-category permission matrix and the global bypass.
+      if (
+        await handlePermissionMatrixRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          workspaceDir: () => workspaceDir,
+        })
+      ) {
+        return;
+      }
+
       // FR-L08: the picker is a backend switcher, so it needs each backend's
       // inline state (up/down, how many on disk, how many resident) in one read.
       if (
@@ -13919,13 +13938,35 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      // FR-L01: the 25-card library, the Custom card and the character-card importer.
+      if (
+        await handlePersonaLibraryRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          workspaceDir: () => workspaceDir,
+        })
+      ) {
+        return;
+      }
+
       /* Personas & System-Prompt Presets */
       if (req.method === "GET" && url.pathname === "/api/personas" && !(await pluginSwitchStore.isEnabled("persona"))) {
         sendJson(res, 409, { ok: false, error: "Personas are switched off in Settings → Plugins", personas: [] });
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/personas") {
+        // FR-L01: the picker shows the real library (25 cards + Custom), then the
+        // engineering presets this build already shipped, then what the user saved.
         const defaults = [
+          ...LIBRARY_PERSONAS.map((c) => ({
+            id: c.id,
+            name: c.name,
+            systemPrompt: c.instruction,
+            tagline: c.tagline,
+            builtin: true,
+          })),
+          { id: CUSTOM_PERSONA.id, name: CUSTOM_PERSONA.name, systemPrompt: "", tagline: CUSTOM_PERSONA.tagline, builtin: true },
           { id: "architect", name: "Principal Architect", systemPrompt: "Focus on clean architecture, minimal diffs, edge cases, and maintainability.", builtin: true },
           { id: "security", name: "Security Reviewer", systemPrompt: "Audit code for injection, auth bypass, path traversal, and secret leaks. Report concrete fixes.", builtin: true },
           { id: "pair", name: "Concise Pair Programmer", systemPrompt: "Be terse, direct, and ship working code with tests. Skip fluff.", builtin: true },
@@ -16084,10 +16125,23 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         autonomyProfile = await activeProfileOr(workspaceDir, autonomyProfile);
         const autonomyState = autonomyProfile ? new AutonomyRunState() : undefined;
 
+        // FR-L06: the permission matrix is a policy that emits ordinary rules, so
+        // it is enforced by this same engine. Blocked rows bind in every mode; the
+        // ask/auto rows only shape the interactive engine, because "allow all" and
+        // "read-only" are whole-run modes the user already chose deliberately.
+        const matrixState = await new PermissionMatrixStore(sessionWorkspaceDir)
+          .get()
+          .catch(() => null);
+        const matrixRules = matrixState
+          ? buildMatrixRules(matrixState, { workspaceDir: sessionWorkspaceDir }).rules
+          : [];
+        const matrixDenies = matrixRules.filter((r) => r.action === "deny");
+        const matrixInteractive = matrixRules.filter((r) => r.action !== "deny");
+
         let permissions: PermissionEngine;
         if (mode === "allow") {
           permissions = new PermissionEngine({
-            rules: folderRules,
+            rules: [...matrixDenies, ...folderRules],
             defaultAction: "allow",
             allowReadOnly: true,
             autonomyProfile,
@@ -16095,7 +16149,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           });
         } else if (mode === "readonly" || isPlanMode) {
           permissions = new PermissionEngine({
-            rules: folderRules.filter((r) => r.action === "deny"),
+            rules: [...matrixDenies, ...folderRules.filter((r) => r.action === "deny")],
             defaultAction: "deny",
             allowReadOnly: true,
             autonomyProfile,
@@ -16119,7 +16173,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             });
           };
           permissions = new PermissionEngine({
-            rules: folderRules,
+            // Matrix first: its working-folder read exemption must beat a Blocked
+            // Filesystem row, and folder rules still win over anything broader.
+            rules: [...matrixInteractive, ...matrixDenies, ...folderRules],
             defaultAction: "ask",
             allowReadOnly: mode !== "review",
             autonomyProfile,
@@ -16648,7 +16704,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           const styleInstr = RESPONSE_STYLES[styleKey]?.instruction || "";
           const styleAddendum = styleInstr ? `\n\n## RESPONSE STYLE (${styleKey})\n${styleInstr}` : "";
           // Composer quick-pick persona → real system-prompt steering.
-          const personaInstr = personaInstruction(body.persona);
+          // FR-L01: a persona may be a legacy preset, one of the 25 library cards or
+          // an imported character card saved in this workspace. Resolving only the
+          // preset table would make an imported card a label with no voice.
+          const personaInstr =
+            personaInstruction(body.persona) ||
+            (body.persona ? await resolvePersonaInstruction(sessionWorkspaceDir, body.persona).catch(() => "") : "");
           const personaAddendum = personaInstr ? `\n\n## PERSONA (${String(body.persona).trim()})\n${personaInstr}` : "";
           // REA (Reverse-Engineering Assistant) toggle.
           // FR-H06: with REA switched off the mode instruction is never assembled.

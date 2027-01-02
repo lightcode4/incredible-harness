@@ -79,6 +79,8 @@ import { register as registerExtractionCadence } from "./extraction-cadence.ts";
 import { register as registerExplorerRail } from "./explorer-rail.ts";
 import { register as registerPromptAssist } from "./prompt-assist.ts";
 import { register as registerLuLiveWiring } from "./lu-live-wiring.ts";
+import { register as registerPersonaLibrary } from "./persona-library.ts";
+import { register as registerPermissionMatrix } from "./permission-matrix.ts";
 import { register as registerLaneHelp } from "./lane-help.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
@@ -185,6 +187,8 @@ export function registerUnitSuites(th: TestHarness): void {
   registerExplorerRail(th);
   registerPromptAssist(th);
   registerLuLiveWiring(th);
+  registerPersonaLibrary(th);
+  registerPermissionMatrix(th);
   registerLaneHelp(th);
   registerProcessEgress(th);
   registerMcpEgress(th);

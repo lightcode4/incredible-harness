@@ -219,6 +219,35 @@ export {
   type PersonaSampling,
 } from "./persona-sampling.ts";
 export {
+  LIBRARY_PERSONAS,
+  CUSTOM_PERSONA,
+  LIBRARY_CARD_COUNT,
+  findLibraryPersona,
+  parseCharacterCard,
+  resolvePersonaInstruction,
+  loadStoredPersonas,
+  type LibraryPersona,
+  type ImportedCard,
+  type ImportResult,
+} from "./persona-library.ts";
+export {
+  PermissionMatrixStore,
+  buildMatrixRules,
+  validateMatrix,
+  classifyTool,
+  isReadOnlyTool,
+  isWorkingFolderRead,
+  permissionMatrixPath,
+  DEFAULT_MATRIX,
+  MATRIX_CATEGORIES,
+  MATRIX_LEVELS,
+  MATRIX_ROWS,
+  MatrixError,
+  type PermissionMatrix,
+  type MatrixCategory,
+  type MatrixLevel,
+} from "./permission-matrix.ts";
+export {
   PluginSwitchStore,
   PLUGIN_DEFS,
   PLUGIN_IDS,

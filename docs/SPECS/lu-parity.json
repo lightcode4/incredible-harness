@@ -1105,9 +1105,15 @@
       "evidence": []
     },
     "FR-L01": {
-      "status": "partial",
-      "note": "Personas exist as records used by the chat, but there is no 25-card library surface, no Custom card and no character-card importer.",
+      "status": "implemented",
+      "note": "No Persona. The library is 25 named cards (Helpful Assistant through Medieval Peasant) plus a Custom card, each carrying a real instruction rather than a label: selecting one puts that text into the turn's system prompt as a ## PERSONA block. Lookup is forgiving — id, display name or the slug a URL would carry, case and punctuation insensitive — because the picker sends ids and a user editing JSON sends names. Character cards import from PNG (a real tEXt/iTXt walk over the PNG chunk list, keyword `chara` or the newer `ccv3`, base64 payload decoded to JSON) and from JSON in both shapes (v2/v3 under `data` with a `chara_card` spec marker, and flat v1). The card's own image becomes the avatar data URL, so an imported persona looks like itself in the picker. Refusals are specific and surfaced as a reason rather than a silent failure: a JPEG is told JPEG has nowhere to store a card, a PNG with no chunk is told which chunk is missing, a card with no name or no prompt text is told which of the two it lacks, non-JSON text is told to export JSON. Instruction assembly prefers system_prompt, else description + personality + scenario + example dialogue (capped) + post-history instructions. Imported cards persist to <ws>/.harness/personas.json and resolve through the same path the chat route uses, so an imported card is not just visible in the picker — the live test asserts the card's text reached the model's system prompt. Not covered: avatar is stored as a data URL in that JSON file (no separate asset directory, and the 2 MB chunk cap is a pre-decode guard, not a re-encoder), and cards are never re-exported.",
       "evidence": [
+        "test:persona library: 25 named cards plus Custom, found by id, name or slug",
+        "test:persona library: a PNG card imports with its own avatar, and a JPEG is refused with the reason",
+        "test:persona library: an imported card is in the picker and its text is the voice on the wire",
+        "path:src/agent/persona-library.ts",
+        "path:src/ui/routes/persona-library.ts",
+        "path:src/ui/server.ts",
         "path:src/ui/dashboard.html"
       ]
     },
@@ -1164,9 +1170,15 @@
       ]
     },
     "FR-L06": {
-      "status": "partial",
-      "note": "A permission surface and approval modes exist, but not the eight-category Blocked/Ask/Auto matrix with the working-folder exemption.",
+      "status": "implemented",
+      "note": "Eight categories (Web, System info, Filesystem, Image generation, Video generation, Workflows, MCP, Terminal) each set to Blocked, Ask First or Auto, stored at <ws>/.harness/permission-matrix.json and compiled into PermissionRules that the turn's real PermissionEngine receives — the matrix is not a settings page that nothing reads. Blocked maps to deny, Ask First to ask, Auto to allow; blocked rules come first so no other category's allow can shadow a deny. The working-folder exemption is one allow rule per read-only tool, not one wildcard with a path predicate, because a wildcard would also swallow a write that happens to carry a path: a read whose resolved path lands inside the chat's working folder never asks, even while Filesystem is Blocked, while a write there is still blocked (the exemption covers reads only). 'Bypass approvals' lifts Ask First to Auto and never lifts Blocked — an unattended run may skip asking, it may not skip a refusal. The POST is a patch: the panel saves one row at a time, so a single-row save must not reset the other seven. Probe endpoint shows how six sample tools classify, so a matrix can be checked without running a turn. Not covered: this build still cannot enumerate a blocked action's alternatives (no 'what could I do instead'), and the matrix is per workspace, not per engagement.",
       "evidence": [
+        "test:permission matrix: eight categories, blocked/ask/auto, and a read in the working folder is never asked",
+        "test:permission matrix: the real engine obeys it — blocked denies, ask asks, auto allows, and the exemption still wins",
+        "test:permission matrix: in a live turn, the in-folder read and `ls` run unprompted and an outside write is refused",
+        "path:src/agent/permission-matrix.ts",
+        "path:src/ui/routes/permission-matrix.ts",
+        "path:src/ui/server.ts",
         "path:src/ui/dashboard.html"
       ]
     },
