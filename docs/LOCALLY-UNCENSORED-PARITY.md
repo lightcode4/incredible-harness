@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 32 implemented, 60 partial, 18 missing,
+Current baseline (2027-01-01): 32 implemented, 61 partial, 17 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -102,11 +102,31 @@ Current baseline (2027-01-01): 32 implemented, 60 partial, 18 missing,
 | D models (18) | 4 | 10 | 4 | 0 |
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
-| G remote/cloud (9) | 3 | 3 | 1 | 2 |
+| G remote/cloud (9) | 3 | 4 | 0 | 2 |
 | A desktop shell (10) | 2 | 4 | 0 | 4 |
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-G03 phone lanes** (`missing` → `partial`) — `src/agent/remote-lanes.ts`
+  queues what the phone sends: `{lane, prompt, rights}` into
+  `<workspace>/.lc4/rc-lane.json`, capped at 50 items, with a 2-minute claim that
+  expires back to `queued` if the desktop dies mid-run. `/api/rc/send` now returns
+  **202 queued** instead of pretending the prompt ran, and three loopback-only
+  endpoints drain the queue (`/api/rc/lane` to read, `…/claim`, `…/complete`).
+  Shell and code are off unless the request says the literal `true` — `"true"` and
+  `1` are recorded in `ignored` rather than granted, and the desktop executes with
+  `approvalMode: "readonly"` unless a right was really granted, so "off by
+  default" is enforced where the run happens, not just printed on the phone.
+  **Create** is the interesting lane: the server picks seed/steps/CFG/size itself,
+  refuses a runner that reports different values than the ones it queued, and
+  writes a `.png.json` sidecar beside the file — that is what keeps a phone picture
+  reproducible when the phone never chose a seed. It needs MLX; ComfyUI returns
+  only a prompt id, so with no MLX the item records the real error instead of
+  inventing a file. Driven for real in Chromium: prompt typed on `/rc` with the
+  lane picker → `QUEUED` on the phone, the open dashboard claims it, answers, and
+  the phone shows `DONE` with the text. It stays `partial` because **voice**
+  (hold-to-talk / hands-free) is not implemented.
 
 - **FR-B17 import** (`implemented`) — `src/agent/import-chatgpt.ts` reads
   `conversations.json`, walks `mapping`/`current_node` back to the root, keeps

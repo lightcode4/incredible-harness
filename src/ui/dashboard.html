@@ -45764,6 +45764,104 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   palCmds.push(...TABS.map((t) => ({ l: "Modules: " + t.label, k: "MOD", run: () => window.openModulesModal(t.id) })));
 })();
 
+/* FR-G03 — the desktop side of the phone lanes.
+   A prompt typed on the phone is queued; this drains the queue, because chat and
+   an agent run need the session this window owns. A create item is rendered by
+   the server instead (it has the engine and the media folder), so the claim
+   response says `ran: true` for those and there is nothing left to do here.
+
+   Rights: a lane item that never explicitly granted shell/code is run with
+   approvalMode "readonly", so "off by default" is enforced at the point of
+   execution, not just described on the phone. Granting them passes "ask", which
+   still puts each command in front of a human on this machine. */
+let laneRunnerTimer = null;
+let laneRunnerBusy = false;
+
+async function drainOneLaneItem() {
+  if (laneRunnerBusy) return;
+  laneRunnerBusy = true;
+  try {
+    const status = await fetch("/api/rc/status").then((r) => r.json()).catch(() => null);
+    if (!status || !status.enabled) return;
+    const claim = await fetch("/api/rc/lane/claim", { method: "POST" }).then((r) => r.json()).catch(() => null);
+    if (!claim || !claim.ok || !claim.item || claim.ran) return;
+    await runLaneItemOnDesktop(claim.item);
+  } catch {
+    // A failed drain is not a failed queue: the item stays claimed until its TTL.
+  } finally {
+    laneRunnerBusy = false;
+  }
+}
+
+async function runLaneItemOnDesktop(item) {
+  const rights = item.rights || {};
+  const body = {
+    prompt: item.prompt,
+    workspaceMode: "chat",
+    // Off by default means off: no rights granted → the run cannot touch the disk.
+    approvalMode: rights.shell || rights.code ? "ask" : "readonly",
+  };
+  let answer = "";
+  let failure = "";
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      failure = `HTTP ${res.status}: ${text.slice(0, 300)}`;
+    } else if (res.body) {
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf("\n\n")) >= 0) {
+          const chunk = buf.slice(0, nl);
+          buf = buf.slice(nl + 2);
+          const line = chunk.split("\n").find((l) => l.startsWith("data: "));
+          if (!line) continue;
+          let event;
+          try {
+            event = JSON.parse(line.slice(6));
+          } catch {
+            continue;
+          }
+          if (typeof event.text === "string") answer += event.text;
+          else if (typeof event.delta === "string") answer += event.delta;
+          else if (event.type === "error" || event.error) failure = String(event.error || event.message || "The run failed");
+          else if (typeof event.content === "string") answer += event.content;
+        }
+      }
+    }
+  } catch (err) {
+    failure = String(err);
+  }
+
+  const payload = failure
+    ? { id: item.id, error: failure }
+    : { id: item.id, result: answer.trim() || "(the run produced no text)" };
+  const done = await fetch("/api/rc/lane/complete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }).then((r) => r.json()).catch(() => null);
+  if (done && done.ok && typeof showToast === "function") {
+    showToast(failure ? `Phone ${item.lane} lane failed` : `Phone ${item.lane} lane done`, failure ? "error" : "info");
+  }
+}
+
+window.startLaneRunner = () => {
+  if (laneRunnerTimer) return;
+  laneRunnerTimer = setInterval(drainOneLaneItem, 4000);
+};
+window.startLaneRunner();
+
 /* ── FR-A08: first-run onboarding ────────────────────────────────────────────
    One flow, three steps, asked exactly once. Which road (this machine or a
    remote endpoint), then the engine, then a summary that writes the choice into

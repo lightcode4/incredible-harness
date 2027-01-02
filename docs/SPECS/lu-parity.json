@@ -717,8 +717,14 @@
       "note": "the phone tab opens on the harness's own server at /rc with a 12h passcode; its name defaults to \"AI Terminal\", is stored in ~/.lightcode4/remote-tab.json, escaped as text (a name of <script> shows up as characters), capped at 60 chars, and renamed from the desktop only (POST /api/rc/tab-name requires a loopback request); the token check runs before any rendering, so an unauthenticated /rc returns a 401 plain-text body with no title and no page"
     },
     "FR-G03": {
-      "status": "missing",
-      "note": "No phone lanes: chat, voice and agent runs are not exposed over the companion page with per-lane shell/code rights."
+      "status": "partial",
+      "evidence": [
+        "test:phone lanes: a create job keeps the seed and steps the phone did not choose",
+        "test:phone lanes: shell and code rights are off unless the request says true, and claims are exclusive",
+        "test:phone lanes: a real dashboard queues what the phone sends, and the desktop claims and finishes it",
+        "path:src/agent/remote-lanes.ts"
+      ],
+      "note": "Chat, agent and create lanes run for real: the phone posts a prompt, it lands in a persisted queue with off-by-default shell/code rights (only a literal true grants them), and the desktop drains it. A create job is rendered by the server, which picks seed/steps/CFG itself, rejects a runner that reports different values, and writes a sidecar so the phone's picture keeps the parameters it never chose. Voice (hold-to-talk / hands-free) is not implemented, and create needs the MLX engine: ComfyUI returns only a prompt id, so with no MLX the lane records that failure honestly instead of inventing a file."
     },
     "FR-G04": {
       "status": "partial",

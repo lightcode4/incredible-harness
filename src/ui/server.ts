@@ -348,8 +348,19 @@ import {
   generateWithMflux,
   listMediaJobs,
   normalizeLoras,
+  resolveGenerationParams,
+  waitForMediaJob,
   type GenerateRequest,
 } from "./media-generate.ts";
+import {
+  claimNextLaneItem,
+  completeLaneItem,
+  enqueueLaneItem,
+  laneItemsForPhone,
+  loadLaneQueue,
+  type CreateParams,
+  type LaneItem,
+} from "../agent/remote-lanes.ts";
 import { checkRouteAccess } from "./rbac.ts";
 import { conflictPayload, etagFor, normalizeEtag, tryThreeWayMerge } from "./conflicts.ts";
 import type { TeamRole } from "../agent/team.ts";
@@ -773,6 +784,55 @@ import {
   isLikelyMoEModel,
   type LocalEnginePerfSettings,
 } from "../agent/providers/llamacpp-runtime.ts";
+
+/**
+ * Runs one phone `create` item on this machine.
+ *
+ * Only an engine that hands the file back can serve this lane: MLX writes the
+ * image into the workspace media folder, while ComfyUI answers with a prompt id
+ * and leaves the file in its own output directory — so a phone picture that has
+ * to arrive in the gallery (with its seed) needs MLX, and says so when it is not
+ * installed instead of reporting a success that produced nothing.
+ */
+async function runCreateLaneItem(
+  item: LaneItem,
+  workspaceDir: string,
+): Promise<{ result?: string; error?: string; file?: string; params?: CreateParams }> {
+  const chosen = item.params;
+  if (!chosen) return { error: "This create item has no sampling parameters — the queue is corrupt" };
+  const request: GenerateRequest = {
+    prompt: item.prompt,
+    width: chosen.width,
+    height: chosen.height,
+    steps: chosen.steps,
+    seed: chosen.seed,
+    cfg: chosen.cfg,
+  };
+  const actual = resolveGenerationParams(request);
+  const bin = findMfluxBin();
+  if (!bin) {
+    return {
+      error: "No local engine that returns a file is set up. Run the MLX setup in Models → Library; ComfyUI only reports a prompt id, so the phone would not get a gallery entry.",
+      params: actual,
+    };
+  }
+  const reply = generateWithMflux(bin, workspaceDir, request, []);
+  const job = (reply.body as { job?: { id?: string } }).job;
+  if (!job?.id) {
+    return { error: String((reply.body as { error?: string }).error || "The engine refused the job"), params: actual };
+  }
+  const finished = await waitForMediaJob(job.id);
+  if (!finished) return { error: "The image job vanished before it finished", params: actual };
+  if (finished.status !== "done" || !finished.outputPath) {
+    return { error: `Image generation ${finished.status}: ${finished.log.slice(-300)}`, params: actual };
+  }
+  const rel = path.relative(workspaceDir, finished.outputPath);
+  return {
+    result: `Rendered ${rel} with seed ${actual.seed}, ${actual.steps} steps, CFG ${actual.cfg}`,
+    file: rel,
+    params: actual,
+  };
+}
 
 export interface DashboardServerOptions {
   workspaceDir: string;
@@ -4925,24 +4985,82 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         sendJson(res, verdict.status, verdict.body);
         return;
       }
+      /* FR-G03 phone lanes. The phone enqueues; the desktop claims and runs. */
       if (req.method === "POST" && url.pathname === "/api/rc/send") {
         const tok = url.searchParams.get("token") || String(req.headers["x-lc4-rc-token"] || "");
         if (!rcManager.isTokenValid(tok)) {
           sendJson(res, 401, { error: "Invalid Remote Control token" });
           return;
         }
-        const body = await readJsonBody<{ prompt: string }>(req);
-        if (!body.prompt?.trim()) {
-          sendJson(res, 400, { error: "Empty prompt" });
+        const body = await readJsonBody<Record<string, unknown>>(req);
+        try {
+          const item = await enqueueLaneItem(workspaceDir, {
+            lane: body.lane,
+            prompt: body.prompt,
+            rights: body.rights,
+            extra: body,
+          });
+          pushActivity({
+            kind: "automation",
+            title: `Mobile /rc ${item.lane} prompt queued`,
+            detail: item.prompt.slice(0, 140),
+            status: "ok",
+          });
+          // 202 with the item, not 200 with a promise: the id is what the phone
+          // polls, and `queued` now means a row exists on disk.
+          sendJson(res, 202, { ok: true, queued: true, item: laneItemsForPhone({ v: 1, items: [item] })[0] });
+        } catch (error) {
+          sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+        }
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/rc/lane") {
+        const tok = url.searchParams.get("token") || String(req.headers["x-lc4-rc-token"] || "");
+        if (!rcManager.isTokenValid(tok)) {
+          sendJson(res, 401, { error: "Invalid Remote Control token" });
           return;
         }
-        pushActivity({
-          kind: "automation",
-          title: "Mobile /rc prompt received",
-          detail: body.prompt.trim().slice(0, 140),
-          status: "ok",
-        });
-        sendJson(res, 200, { ok: true, queued: true });
+        const queue = await loadLaneQueue(workspaceDir);
+        sendJson(res, 200, { ok: true, items: laneItemsForPhone(queue) });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/rc/lane/claim") {
+        // Claiming is a desktop action: the phone may enqueue and read, never run.
+        if (!isLoopbackAddress(req)) {
+          sendJson(res, 403, { ok: false, error: "Lane items are claimed on the machine running the harness" });
+          return;
+        }
+        const item = await claimNextLaneItem(workspaceDir, "dashboard");
+        if (!item) {
+          sendJson(res, 200, { ok: true, item: null });
+          return;
+        }
+        if (item.lane === "create") {
+          // A create item runs here, where the engine and the media folder live.
+          const reply = await runCreateLaneItem(item, workspaceDir);
+          const done = await completeLaneItem(workspaceDir, item.id, reply);
+          sendJson(res, 200, { ok: true, item: done, ran: true });
+          return;
+        }
+        sendJson(res, 200, { ok: true, item, ran: false });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/rc/lane/complete") {
+        if (!isLoopbackAddress(req)) {
+          sendJson(res, 403, { ok: false, error: "Lane items are completed on the machine running the harness" });
+          return;
+        }
+        const body = await readJsonBody<{ id?: string; result?: string; error?: string; file?: string; params?: CreateParams }>(req);
+        if (!body.id) {
+          sendJson(res, 400, { ok: false, error: "id is required" });
+          return;
+        }
+        try {
+          const item = await completeLaneItem(workspaceDir, body.id, body);
+          sendJson(res, 200, { ok: true, item });
+        } catch (error) {
+          sendJson(res, 409, { ok: false, error: error instanceof Error ? error.message : String(error) });
+        }
         return;
       }
 

@@ -26,6 +26,31 @@ export interface GenerateRequest {
   width?: number;
   height?: number;
   steps?: number;
+  /** Sampling identity. Without these the engine picks its own and nobody can
+   *  reproduce the image — which is exactly what FR-G03 says a phone picture must
+   *  keep. */
+  seed?: number;
+  cfg?: number;
+}
+
+/** What this request will actually be sampled with, engine-independent. */
+export function resolveGenerationParams(req: GenerateRequest): {
+  seed: number;
+  steps: number;
+  cfg: number;
+  width: number;
+  height: number;
+} {
+  const seed = Number.isFinite(Number(req.seed)) && Number(req.seed) >= 0
+    ? Math.floor(Number(req.seed))
+    : Math.floor(Math.random() * 2 ** 48);
+  return {
+    seed,
+    steps: Math.max(1, Math.min(50, Number(req.steps) || 20)),
+    cfg: Number.isFinite(Number(req.cfg)) ? Math.min(30, Math.max(1, Number(req.cfg))) : 7,
+    width: clampDimension(req.width, 512),
+    height: clampDimension(req.height, 512),
+  };
 }
 
 export interface MediaReply {
@@ -127,6 +152,7 @@ export function buildComfyGraph(
       batch_size: 1,
     },
   };
+  const sampling = resolveGenerationParams(req);
   graph.sampler = {
     class_type: "KSampler",
     inputs: {
@@ -134,9 +160,9 @@ export function buildComfyGraph(
       positive: ["positive", 0],
       negative: ["negative", 0],
       latent_image: ["latent", 0],
-      seed: Math.floor(Math.random() * 2 ** 48),
-      steps: Math.max(1, Math.min(50, Number(req.steps) || 20)),
-      cfg: 7,
+      seed: sampling.seed,
+      steps: sampling.steps,
+      cfg: sampling.cfg,
       sampler_name: "euler",
       scheduler: "normal",
       denoise: 1,
@@ -229,6 +255,8 @@ export function buildMfluxArgs(req: GenerateRequest, loras: LoraItem[], outFile:
     "--steps", String(Math.max(1, Math.min(50, Number(req.steps || 4)))),
     "--output", outFile,
   ];
+  // A chosen seed has to reach the engine, or the recorded one is fiction.
+  if (Number.isFinite(Number(req.seed))) args.push("--seed", String(Math.floor(Number(req.seed))));
   // Each flag once with every value: a repeated flag replaces the earlier one.
   if (loras.length) {
     args.push("--lora-paths", ...loras.map((l) => l.path), "--lora-scales", ...loras.map((l) => String(l.strength)));
@@ -241,6 +269,18 @@ let active: { job: MediaJob; proc: ChildProcess } | null = null;
 
 export function listMediaJobs(): MediaJob[] {
   return mediaJobs.slice(-10);
+}
+
+/** Waits for one MLX job to finish, so a lane item can report a real outcome. */
+export async function waitForMediaJob(id: string, timeoutMs = 300_000): Promise<MediaJob | null> {
+  const deadline = Date.now() + Math.max(1_000, timeoutMs);
+  while (Date.now() < deadline) {
+    const job = mediaJobs.find((j) => j.id === id);
+    if (!job) return null;
+    if (job.status !== "running") return job;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return mediaJobs.find((j) => j.id === id) ?? null;
 }
 
 /** Stop the running MLX job. Returns false when nothing is running. */

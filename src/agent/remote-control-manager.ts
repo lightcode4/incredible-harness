@@ -144,6 +144,18 @@ export function renderRemoteControlHtml(
   .msg.assistant { background:#14171c; border:1px solid var(--border); }
   .composer { position:sticky; bottom:0; padding:12px 14px calc(12px + env(safe-area-inset-bottom)); background:#111318; border-top:1px solid var(--border); display:flex; gap:8px; }
   textarea { flex:1; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:12px; padding:10px 12px; font-size:15px; resize:none; min-height:44px; max-height:120px; font-family:inherit; }
+  .lane-row { display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap; }
+  .lane-pick { background:var(--card); color:var(--muted); border:1px solid var(--border); padding:7px 12px; font-size:12.5px; border-radius:999px; }
+  .lane-pick[aria-pressed="true"] { background:rgba(167,139,250,0.16); color:#e9e2ff; border-color:#5b4b8a; }
+  .rights { display:none; gap:10px; margin-bottom:8px; align-items:center; flex-wrap:wrap; font-size:12px; color:var(--muted); }
+  .rights.on { display:flex; }
+  .rights label { display:inline-flex; align-items:center; gap:5px; }
+  .lane-item { border:1px solid var(--border); border-radius:10px; padding:9px 10px; margin-bottom:8px; background:#14171c; }
+  .lane-item .lane-top { display:flex; justify-content:space-between; gap:8px; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+  .lane-item .lane-body { font-size:13px; margin-top:4px; white-space:pre-wrap; word-break:break-word; }
+  .lane-item .lane-res { font-size:12.5px; margin-top:6px; color:#c7d2fe; white-space:pre-wrap; word-break:break-word; }
+  .lane-item .lane-err { font-size:12.5px; margin-top:6px; color:var(--danger); }
+  .st-queued { color:#fbbf24; } .st-claimed { color:#a78bfa; } .st-done { color:var(--accent); } .st-failed { color:var(--danger); }
 </style>
 </head>
 <body>
@@ -157,13 +169,30 @@ export function renderRemoteControlHtml(
       <div id="permList"></div>
     </div>
     <div class="card">
+      <h3>Your Phone Lanes</h3>
+      <div id="laneList"><span style="font-size:12.5px;color:var(--muted)">Nothing sent yet — ask for something below.</span></div>
+    </div>
+    <div class="card">
       <h3>Live Feed</h3>
       <div id="feed">Connecting...</div>
     </div>
   </main>
-  <div class="composer">
-    <textarea id="promptInput" rows="1" placeholder="Steer LightCode⁴ from your phone..."></textarea>
-    <button class="btn-send" id="sendBtn">Send</button>
+  <div class="composer" style="flex-direction:column;align-items:stretch;gap:8px">
+    <div class="lane-row" id="laneRow" role="group" aria-label="Lane">
+      <button type="button" class="lane-pick" data-lane="chat" aria-pressed="true">Chat</button>
+      <button type="button" class="lane-pick" data-lane="agent" aria-pressed="false">Agent run</button>
+      <button type="button" class="lane-pick" data-lane="create" aria-pressed="false">Create image</button>
+    </div>
+    <div class="rights" id="rightsRow">
+      <span>Rights for this run:</span>
+      <label><input type="checkbox" id="rightShell" /> shell</label>
+      <label><input type="checkbox" id="rightCode" /> code</label>
+      <span style="opacity:.7">off unless you tick them</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:flex-end">
+      <textarea id="promptInput" rows="1" placeholder="Steer LightCode⁴ from your phone..."></textarea>
+      <button class="btn-send" id="sendBtn">Send</button>
+    </div>
   </div>
 <script>
 const RC_TOKEN = ${safeTok};
@@ -209,14 +238,76 @@ async function decide(id, approved, fingerprint) {
   }
   refresh();
 }
+let lane = "chat";
+document.getElementById("laneRow").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-lane]");
+  if (!btn) return;
+  lane = btn.getAttribute("data-lane");
+  document.querySelectorAll("#laneRow .lane-pick").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b === btn));
+  });
+  // Rights only exist for an agent run, and they start off every time.
+  const showRights = lane === "agent";
+  document.getElementById("rightsRow").classList.toggle("on", showRights);
+  if (!showRights) {
+    document.getElementById("rightShell").checked = false;
+    document.getElementById("rightCode").checked = false;
+  }
+  document.getElementById("promptInput").placeholder = lane === "create"
+    ? "Describe the picture. The computer picks the seed, steps and CFG."
+    : lane === "agent" ? "What should the agent do?" : "Steer LightCode⁴ from your phone...";
+});
+
+function renderLanes(items) {
+  const box = document.getElementById("laneList");
+  if (!items || !items.length) {
+    box.innerHTML = '<span style="font-size:12.5px;color:var(--muted)">Nothing sent yet — ask for something below.</span>';
+    return;
+  }
+  box.innerHTML = items.slice().reverse().map((i) =>
+    '<div class="lane-item"><div class="lane-top"><span>' + esc(i.lane) + '</span>' +
+      '<span class="st-' + esc(i.status) + '">' + esc(i.status) + '</span></div>' +
+    '<div class="lane-body">' + esc((i.prompt || "").slice(0, 400)) + '</div>' +
+    (i.params ? '<div style="font-size:11.5px;color:#9ca3af;margin-top:4px">seed ' + esc(i.params.seed) + ' · ' + esc(i.params.steps) + ' steps · CFG ' + esc(i.params.cfg) + ' · ' + esc(i.params.width) + '×' + esc(i.params.height) + '</div>' : '') +
+    (i.result ? '<div class="lane-res">' + esc(i.result.slice(0, 1200)) + '</div>' : '') +
+    (i.file ? '<div class="lane-res">' + esc(i.file) + '</div>' : '') +
+    (i.error ? '<div class="lane-err">' + esc(i.error) + '</div>' : '') +
+    ((i.ignored && i.ignored.length) ? '<div style="font-size:11px;color:#9ca3af;margin-top:4px">the computer ignored: ' + esc(i.ignored.join(", ")) + '</div>' : '') +
+    '</div>'
+  ).join("");
+}
+async function refreshLanes() {
+  try {
+    const r = await fetch("/api/rc/lane?token=" + encodeURIComponent(RC_TOKEN));
+    if (!r.ok) return;
+    const data = await r.json();
+    renderLanes(data.items || []);
+  } catch (e) {}
+}
 document.getElementById("sendBtn").onclick = async () => {
   const el = document.getElementById("promptInput");
   const prompt = el.value.trim();
   if (!prompt) return;
   el.value = "";
-  await fetch("/api/rc/send?token=" + encodeURIComponent(RC_TOKEN), {
-    method: "POST", headers, body: JSON.stringify({ prompt })
+  const payload = { prompt, lane };
+  if (lane === "agent") {
+    // Only a ticked box is sent. An unticked one is not a request that was
+    // refused later, it simply never asks for the right in the first place.
+    const rights = {};
+    if (document.getElementById("rightShell").checked) rights.shell = true;
+    if (document.getElementById("rightCode").checked) rights.code = true;
+    payload.rights = rights;
+  }
+  const r = await fetch("/api/rc/send?token=" + encodeURIComponent(RC_TOKEN), {
+    method: "POST", headers, body: JSON.stringify(payload)
   });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || !data.ok) {
+    document.getElementById("laneList").insertAdjacentHTML("afterbegin",
+      '<div class="lane-err">' + esc(data.error || "That prompt was refused") + '</div>');
+    return;
+  }
+  await refreshLanes();
   setTimeout(refresh, 500);
 };
 document.getElementById("permList").addEventListener("click", (e) => {
@@ -226,7 +317,8 @@ document.getElementById("permList").addEventListener("click", (e) => {
   else if (d) decide(d.getAttribute("data-deny"), false, d.getAttribute("data-fp"));
 });
 refresh();
-setInterval(refresh, 2500);
+refreshLanes();
+setInterval(() => { refresh(); refreshLanes(); }, 2500);
 </script>
 </body>
 </html>`;
