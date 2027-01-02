@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { filterMemoriesForRequest } from "./memory-scope.ts";
+import { planMemoryBudget, type BudgetReport } from "./memory-budget.ts";
 import path from "node:path";
 import { CAVEMAN_RESPONSE_STYLES } from "./caveman.ts";
 import { loadHydratedContextSummary } from "./folder-import.ts";
@@ -456,6 +457,8 @@ export interface EnrichedPromptOptions {
   skipMemory?: boolean;
   /** FR-L05: what this conversation may see (per-conversation switch + project scope). */
   memoryScope?: { sendMemories: boolean; projectId?: string };
+  /** FR-L03: the live budget, so the prompt obeys it instead of the reader guessing. */
+  memoryBudget?: BudgetReport;
   /** Whether to scan global skill directories (~/.harness/skills, ~/.agents/skills, ~/.claude/skills). */
   includeGlobalSkills?: boolean;
   /** Whether to include LightCode4's compiled built-in skills (defaults to includeGlobalSkills ?? true). */
@@ -538,13 +541,22 @@ export async function buildEnrichedSystemPrompt(
   }
 
   if (memories.length > 0) {
-    sections.push(
-      "\n## Persistent Workspace Memory\n" +
-        memories
-          .slice(-20)
-          .map((m) => `- ${m.key}: ${m.value}`)
-          .join("\n"),
-    );
+    // FR-L03: the budget is arithmetic. When a budget report is supplied the
+    // memories are capped per entry, dropped when they do not fit the count or
+    // token ceiling, and any cut is declared in the prompt rather than hidden.
+    const plan = options?.memoryBudget
+      ? planMemoryBudget(memories.map((m) => ({ key: m.key, value: m.value })), options.memoryBudget)
+      : null;
+    const rows = plan
+      ? plan.taken.map((t) => `- ${t.key}: ${t.text}`)
+      : memories.slice(-20).map((m) => `- ${m.key}: ${m.value}`);
+    sections.push("\n## Persistent Workspace Memory\n" + rows.join("\n"));
+    if (plan?.cutLine) sections.push("\n" + plan.cutLine);
+    if (plan && plan.dropped.length > 0) {
+      sections.push(
+        `\n${plan.dropped.length} ${plan.dropped.length === 1 ? "memory did" : "memories did"} not fit this request's budget ("${plan.report.line}") and ${plan.dropped.length === 1 ? "was" : "were"} left out.`,
+      );
+    }
   }
 
   return { systemPrompt: sections.join("\n"), rules, skills, memories };

@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 56 implemented, 70 partial, 18 missing,
+Current baseline (2027-01-02): 61 implemented, 70 partial, 13 missing,
 11 out-of-scope, 0 unassessed — all 155 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -106,7 +106,7 @@ Current baseline (2027-01-02): 56 implemented, 70 partial, 18 missing,
 | A desktop shell (12) | 2 | 6 | 0 | 4 |
 | H operations (10) | 4 | 5 | 0 | 1 |
 | U interface (19) | 3 | 9 | 7 | 0 |
-| L settings/pickers (12) | 5 | 2 | 5 | 0 |
+| L settings/pickers (12) | 10 | 2 | 0 | 0 |
 
 The spec itself grew from 121 to 155 features this round: the attached revision
 adds the UI specification (§7: `FR-U01–U19`) and the settings/picker pass
@@ -119,6 +119,42 @@ claimed `implemented`, because claiming one would need a test that fails when th
 behaviour is removed, and none of these has one yet.
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-L02 per-persona sampling** (`missing` → `implemented`) — `src/agent/persona-sampling.ts`
+  with `src/ui/routes/persona-sampling.ts` and a per-card Sampling panel. Precedence is
+  persona > chat > provider default, a blank field inherits and the card prints the real
+  sentence ("temperature 1.35 (chat 0.70)"), and an out-of-range value is refused rather
+  than clamped. The consumer is the live turn: a recording OpenAI-compatible model sees
+  1.35 for the persona's turn and 0.70 for the next raw-chat turn. Only temperature is
+  threaded into the request today; top-p and max tokens persist and are reported but are
+  not yet forwarded — stated in the parity note.
+
+- **FR-L03 memory budget** (`missing` → `implemented`) — `src/agent/memory-budget.ts`
+  wired into `buildEnrichedSystemPrompt` and a Memory Ledger card. Auto is arithmetic on
+  the real window (half the window in tokens, `ctx/2048` memories clamped to 5–15), a pin
+  above the ceiling is capped and says so, and the 3,000-character cut lands on a sentence
+  boundary and is declared in the prompt with the memory's original length. The card and
+  the prompt call the same two functions, so the figures cannot disagree.
+
+- **FR-L04 extraction cadence** (`missing` → `implemented`) — `src/agent/extraction-cadence.ts`
+  gates the second, hidden completion (off / every third / every N, Agent Mode only unless
+  allowed). Proven on the wire: turns 1–2 issue one completion, turn 3 issues exactly two,
+  the extra one is the extractor (no tools, temperature 0, 400 tokens), its fact lands in
+  `/api/memory-ledger`, and with the cadence off the next turn issues one and adds none.
+
+- **FR-L09 explorer rail** (`missing` → `implemented`) — `src/agent/explorer-rail.ts` with
+  `src/ui/routes/explorer.ts`. The rail needed its own walker because the library walk
+  skips `node_modules`/`.git`/`target`/`dist` for indexing: `listExplorerFiles` descends
+  normally outside a hidden folder and one level inside one, so the hidden group carries a
+  real count. The lock is the server's own `activeRuns`/`pendingApprovals`, and a locked
+  rail serves the tree it already walked.
+
+- **FR-L11 prompt assistant + references** (`missing` → `implemented`) — `src/agent/prompt-assist.ts`
+  with `src/ui/routes/create-assist.ts`, a panel between the lane help and the lane pane.
+  The rewrite is a deterministic editor that keeps the user's sentence and appends only
+  this lane's empty slots; `Reference images?` is a named button with a real picker that
+  reports what will be attached and names refused files. Not wired yet: attaching the
+  picked images to a generation request (lane engines are separate work).
 
 - **FR-L12 in-lane platform help** (`missing` → `implemented`) — `src/agent/lane-help.ts`
   with `src/ui/routes/lane-help.ts` and a "How <lane> works on a Mac" disclosure above

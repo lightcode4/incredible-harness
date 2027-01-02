@@ -33,6 +33,10 @@ import { handleUnusedModelRoutes } from "./routes/unused-models.ts";
 import { handleModelBackendRoutes } from "./routes/model-backends.ts";
 import { handleSmallModelRoutes } from "./routes/small-model.ts";
 import { handleMemoryScopeRoutes } from "./routes/memory-scope.ts";
+import { handleMemoryPrefsRoutes } from "./routes/memory-prefs.ts";
+import { handleExplorerRoutes, listExplorerFiles } from "./routes/explorer.ts";
+import { handleCreateAssistRoutes } from "./routes/create-assist.ts";
+import { handlePersonaSamplingRoutes } from "./routes/persona-sampling.ts";
 import { handleLaneHelpRoutes } from "./routes/lane-help.ts";
 import { handleUiPrefsRoutes } from "./routes/ui-prefs.ts";
 import { relativeTime } from "./routes/chat-rows.ts";
@@ -495,6 +499,14 @@ import {
   PluginSwitchStore,
   SmallModelStore,
   MemoryScopeStore,
+  MemoryBudgetStore,
+  budgetReport,
+  CadenceStore,
+  planExtraction,
+  parseExtractedFacts,
+  EXTRACTION_PROMPT_PREFIX,
+  mergeSampling,
+  loadPersonaSampling,
   filterMemoriesForRequest,
   memoryMarkdownExport,
   memoryJsonExport,
@@ -10029,6 +10041,67 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      // FR-L03 + FR-L04: the memory budget card and the extraction cadence, both
+      // computed from the real store, the real window and the real turn count.
+      if (
+        await handleMemoryPrefsRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          workspaceDir: () => workspaceDir,
+          memoryItems: () => memoryStore.list(),
+          contextWindow: async () => {
+            const cfg = await loadHarnessConfig(workspaceDir);
+            return Number((cfg.config as { contextWindow?: number }).contextWindow) || 8192;
+          },
+          assistantTurns: async () => {
+            const sid = url.searchParams.get("sessionId") || "";
+            if (!sid) return 0;
+            const msgs = await sessionStore.loadMessages(sid).catch(() => []);
+            return msgs.filter((m) => (m as { role?: string }).role === "assistant").length;
+          },
+          agentMode: () => (url.searchParams.get("mode") || "code") !== "chat",
+        })
+      ) {
+        return;
+      }
+
+      // FR-L09: the explorer rail, with the lock derived from runs actually in flight.
+      if (
+        await handleExplorerRoutes(req, res, url, {
+          sendJson,
+          isLoopback: isLoopbackAddress,
+          workspaceDir: () => workspaceDir,
+          listFiles: listExplorerFiles,
+          activity: () => ({ runsInFlight: activeRuns.size, awaitingApproval: pendingApprovals.size }),
+        })
+      ) {
+        return;
+      }
+
+      // FR-L11: prompt assistant + explicit reference entry point for Create.
+      if (
+        await handleCreateAssistRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+        })
+      ) {
+        return;
+      }
+
+      // FR-L02: per-persona sampling overrides and the card's one-sentence summary.
+      if (
+        await handlePersonaSamplingRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          workspaceDir: () => workspaceDir,
+        })
+      ) {
+        return;
+      }
+
       // FR-L08: the picker is a backend switcher, so it needs each backend's
       // inline state (up/down, how many on disk, how many resident) in one read.
       if (
@@ -16685,6 +16758,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               memoryScope: await memoryScopeStore
                 .forConversation(String(body.sessionId || sessionId || "default"))
                 .catch(() => ({ sendMemories: true })),
+              // FR-L03: the prompt obeys the same arithmetic the card prints.
+              memoryBudget: budgetReport(
+                Number((config as { contextWindow?: number }).contextWindow) || 8192,
+                await new MemoryBudgetStore(sessionWorkspaceDir).get().catch(() => ({})),
+              ),
             },
           );
 
@@ -16699,6 +16777,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                 : new CrashResilientMemory(sessionWorkspaceDir)
               : undefined;
 
+          // FR-L02: a persona's own sampling wins over the chat default, so a
+          // persona can be hotter or flatter than the room it runs in.
+          const personaSampling = body.persona
+            ? (await loadPersonaSampling(sessionWorkspaceDir).catch(() => ({})))[String(body.persona)] ?? {}
+            : {};
+          const personaTemperature = mergeSampling({}, personaSampling).temperature;
+
           const buildTurnHarness = (runProv: LLMProvider, runModel?: string) =>
             new AgentHarness({
               provider: runProv,
@@ -16706,11 +16791,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               toolOutputCompression:
                 body.responseStyle === "caveman" || body.responseStyle === "ultracave" ? "aggressive" : "auto",
               temperature:
-                typeof body.temperature === "number" && Number.isFinite(body.temperature)
+                personaTemperature ??
+                (typeof body.temperature === "number" && Number.isFinite(body.temperature)
                   ? Math.max(0, Math.min(1.5, body.temperature))
                   : typeof activeLocalCfg?.temperature === "number"
                     ? activeLocalCfg.temperature
-                    : undefined,
+                    : undefined),
               effort: body.effort || rtProfile.effort,
               systemPrompt: enriched.systemPrompt,
               workspaceDir: sessionWorkspaceDir,
@@ -17328,15 +17414,75 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
                       sendEvent({ type: "journal_entry", entry: journalEntry });
                     }
                   }
-                  const savedFacts = await memoryLedger
-                    .extractAndSaveFromTurn({
-                      userPrompt: body.prompt,
-                      assistantReply: ev.result.output || "",
-                      sessionId,
-                      sessionTitle: body.prompt.slice(0, 48),
-                      projectId: body.projectId,
-                    })
-                    .catch(() => []);
+                  // FR-L04: the extraction round is gated by the cadence and runs as
+                  // a second, hidden completion *after* the reply is on screen. When
+                  // the provider cannot answer, the local extractor still runs, so the
+                  // feature degrades instead of vanishing.
+                  const cadence = await new CadenceStore(sessionWorkspaceDir).get().catch(() => null);
+                  let savedFacts: Awaited<ReturnType<typeof memoryLedger.extractAndSaveFromTurn>> = [];
+                  if (cadence) {
+                    const assistantTurns = (await sessionStore.loadMessages(sessionId).catch(() => [])).filter(
+                      (m) => (m as { role?: string }).role === "assistant",
+                    ).length;
+                    const plan = planExtraction({
+                      assistantTurns,
+                      cadence,
+                      agentMode: workspaceMode !== "chat",
+                    });
+                    if (plan.run) {
+                      const extracted = await (async () => {
+                        try {
+                          // The second call: no tools, low heat, capped output — it
+                          // reads one exchange and answers with a JSON array.
+                          const reply = await provider.complete({
+                            model: effectiveBody.model || undefined,
+                            systemPrompt: plan.prompt,
+                            messages: [
+                              {
+                                role: "user",
+                                content:
+                                  "USER:\n" +
+                                  body.prompt.slice(0, 4000) +
+                                  "\n\nASSISTANT:\n" +
+                                  (ev.result.output || "").slice(0, 4000),
+                              },
+                            ],
+                            tools: [],
+                            temperature: 0,
+                            maxTokens: 400,
+                          });
+                          const text = reply?.content ?? "";
+                          return parseExtractedFacts(text);
+                        } catch {
+                          return [];
+                        }
+                      })();
+                      for (const fact of extracted) {
+                        const row = await memoryLedger
+                          .add({
+                            fact: fact.fact,
+                            category: fact.category,
+                            confidence: fact.confidence,
+                            sourceSessionId: sessionId,
+                            sourceSessionTitle: body.prompt.slice(0, 48),
+                            projectId: body.projectId,
+                          })
+                          .catch(() => null);
+                        if (row) savedFacts.push(row);
+                      }
+                      if (extracted.length === 0) {
+                        savedFacts = await memoryLedger
+                          .extractAndSaveFromTurn({
+                            userPrompt: body.prompt,
+                            assistantReply: ev.result.output || "",
+                            sessionId,
+                            sessionTitle: body.prompt.slice(0, 48),
+                            projectId: body.projectId,
+                          })
+                          .catch(() => []);
+                      }
+                    }
+                  }
                   if (savedFacts.length > 0) {
                     sendEvent({ type: "facts_saved", facts: savedFacts });
                   }

@@ -163,6 +163,62 @@ export {
   type MemoryFilterResult,
 } from "./memory-scope.ts";
 export {
+  MemoryBudgetStore,
+  budgetReport,
+  planMemoryBudget,
+  capMemoryText,
+  declaredCutLine,
+  approxTokens,
+  memoryBudgetPath,
+  MEMORY_CHAR_CAP,
+  DEFAULT_MAX_MEMORIES,
+  type MemoryBudget,
+  type BudgetReport,
+  type MemoryBudgetPlan,
+} from "./memory-budget.ts";
+export {
+  CadenceStore,
+  planExtraction,
+  parseExtractedFacts,
+  describeCadence,
+  validateCadence,
+  everyTurns,
+  extractionCadencePath,
+  DEFAULT_CADENCE,
+  EXTRACTION_PROMPT_PREFIX,
+  type ExtractionCadence,
+  type ExtractionPlan,
+  type ExtractedFact,
+} from "./extraction-cadence.ts";
+export {
+  buildExplorerTree,
+  explorerLock,
+  explorerSummary,
+  HIDDEN_DIR_NAMES,
+  type ExplorerTree,
+  type ExplorerEntry,
+} from "./explorer-rail.ts";
+export {
+  assistPrompt,
+  slotsForLane,
+  validateReferences,
+  ASSIST_SLOTS,
+  REFERENCE_ENTRY,
+  type CreateLane,
+  type PromptAssistResult,
+} from "./prompt-assist.ts";
+export {
+  loadPersonaSampling,
+  personaSamplingPath,
+  mergeSampling,
+  describeSampling,
+  validateSampling,
+  samplingDiffers,
+  SAMPLING_HELP,
+  SAMPLING_LIMITS,
+  type PersonaSampling,
+} from "./persona-sampling.ts";
+export {
   PluginSwitchStore,
   PLUGIN_DEFS,
   PLUGIN_IDS,

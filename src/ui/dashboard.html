@@ -9766,6 +9766,21 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
             <div id="libDecList"></div>
           </div>
 
+          <div id="explorerRail" style="margin-bottom:12px;border:1px solid var(--border);border-radius:10px;overflow:hidden">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px;background:var(--surface-2);border-bottom:1px solid var(--border)">
+              <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+                <span style="font-size:12px;font-weight:600">Explorer</span>
+                <span id="explorerSummary" class="mono" style="font-size:10.5px;color:var(--text-3)">walking the workspace…</span>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
+                <button type="button" class="btn" id="explorerHiddenBtn" style="padding:3px 9px;font-size:11px">Show hidden</button>
+                <button type="button" class="btn" id="explorerRefreshBtn" style="padding:3px 9px;font-size:11px" title="Re-walk the workspace">Refresh</button>
+              </div>
+            </div>
+            <div id="explorerLock" hidden style="padding:7px 11px;font-size:11.5px;color:var(--amber);border-bottom:1px solid var(--border)"></div>
+            <div id="explorerTree" style="max-height:250px;overflow:auto;padding:6px 0"></div>
+          </div>
+
           <div class="pv-list" id="libList"><div class="lib-empty">Reading the workspace…</div></div>
           <p class="lib-foot" id="libFoot"></p>
         </div></div>
@@ -13128,6 +13143,33 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               </div>
               <div id="memScopeStatus" style="font-size:11.5px;color:var(--text-2);min-height:14px"></div>
               <div id="memWorkspaceList" style="display:flex;flex-direction:column;gap:1px;border:1px solid var(--border);border-radius:9px;overflow:hidden"></div>
+              <div id="memBudgetLine" class="mono" style="font-size:11.5px;color:var(--text)">reading the live budget…</div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+                <label style="font-size:11px;color:var(--text-3);text-transform:none;letter-spacing:0">Max memories <input class="inp" id="memBudgetCount" type="number" min="1" max="15" placeholder="auto" style="width:74px;padding:3px 7px;font-size:11px" /></label>
+                <label style="font-size:11px;color:var(--text-3);text-transform:none;letter-spacing:0">Memory tokens <input class="inp" id="memBudgetTokens" type="number" min="64" step="64" placeholder="auto" style="width:92px;padding:3px 7px;font-size:11px" /></label>
+                <button type="button" class="btn" id="memBudgetSaveBtn" style="padding:4px 10px;font-size:11px">Save budget</button>
+                <button type="button" class="btn" id="memBudgetAutoBtn" style="padding:4px 10px;font-size:11px">Back to auto</button>
+              </div>
+              <div id="memBudgetNote" style="font-size:11px;color:var(--text-3);line-height:1.45"></div>
+              <div id="memBudgetFits" class="mono" style="font-size:11px;color:var(--text-2)"></div>
+            </div>
+
+            <div class="st-sec-title">Extraction cadence</div>
+            <div class="st-group" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px">
+              <div style="font-size:11px;color:var(--text-3);line-height:1.5">Auto-extraction is a second, hidden call that runs <em>after</em> your reply is on screen. It costs time and memory, not money. Outside Agent Mode it stays off unless you say otherwise.</div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+                <select class="inp" id="exCadenceMode" style="padding:4px 8px;font-size:11.5px;width:auto">
+                  <option value="everyThird">Every third turn</option>
+                  <option value="everyN">Every N turns</option>
+                  <option value="off">Off</option>
+                </select>
+                <input class="inp" id="exCadenceN" type="number" min="2" max="50" value="3" style="width:64px;padding:4px 7px;font-size:11.5px" />
+                <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text-2);text-transform:none;letter-spacing:0;cursor:pointer">
+                  <input type="checkbox" id="exCadenceOutsideChk" style="accent-color:var(--accent)" /> Also outside Agent Mode
+                </label>
+                <button type="button" class="btn" id="exCadenceSaveBtn" style="padding:4px 10px;font-size:11px">Save</button>
+              </div>
+              <div id="exCadenceLine" style="font-size:11.5px;color:var(--text-2);min-height:14px"></div>
             </div>
 
             <div class="st-sec-title" style="display:flex;justify-content:space-between;align-items:center">
@@ -25236,6 +25278,7 @@ const LIB_ARTIFACT_SVG = '<svg class="lib-ic" viewBox="0 0 24 24" fill="none" st
 const LIB_FILE_SVG = '<svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 3.4h7l5 5v12.2H6.4z"/><path d="M13.4 3.4v5h5"/></svg>';
 
 async function loadLibrary() {
+  if (typeof window.loadExplorer === "function") window.loadExplorer(true);
   const box = document.getElementById("libList");
   try {
     libCache = await fetch("/api/library").then(r => r.json());
@@ -38664,6 +38707,8 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
     document.querySelectorAll(".st-tab").forEach(t => t.classList.toggle("active", t.id === "stTab-" + tabName));
     if (tabName === "memory" && typeof window.loadMemoryLedger === "function") window.loadMemoryLedger();
     if (tabName === "memory" && typeof window.loadMemScope === "function") window.loadMemScope();
+    if (tabName === "memory" && typeof window.loadMemBudget === "function") window.loadMemBudget();
+    if (tabName === "memory" && typeof window.loadExCadence === "function") window.loadExCadence();
     if (tabName === "about" && typeof window.runSystemDoctor === "function") window.runSystemDoctor();
     if (tabName === "plugins" && typeof window.loadPluginSwitches === "function") window.loadPluginSwitches();
     if (tabName === "services" && typeof window.loadUnusedModels === "function") window.loadUnusedModels();
@@ -39898,6 +39943,180 @@ document.getElementById("memExportMdBtn")?.addEventListener("click", () => {
 document.getElementById("memExportJsonBtn")?.addEventListener("click", () => {
   window.open("/api/memory/export?format=json", "_blank");
 });
+
+/* FR-L03: the live budget line and the two pins. Everything shown here comes from
+   /api/settings/memory-budget, which computes it from the real store and window. */
+/* FR-L09: the explorer rail. Hidden folders are one group with a count; every row
+   carries its full path in the title; a run in flight locks the rail and the lock
+   is the server's, not a guess made here. */
+window.explorerHiddenOpen = false;
+window.renderExplorer = (tree) => {
+  const host = document.getElementById("explorerTree");
+  const sum = document.getElementById("explorerSummary");
+  const lock = document.getElementById("explorerLock");
+  if (!host) return;
+  if (sum) sum.textContent = (tree.visibleCount || 0) + " files · " + (tree.hidden?.count || 0) + " hidden across " + ((tree.hidden?.dirs || []).length) + " dirs";
+  if (lock) {
+    lock.hidden = !tree.locked;
+    lock.textContent = tree.locked ? tree.lockReason : "";
+  }
+  const row = (e) =>
+    '<div class="exp-row" title="' + esc(e.fullPath) + '" style="display:flex;align-items:center;gap:6px;padding:2px 11px;font-size:11.5px;color:var(--text-2);cursor:default">' +
+      '<span class="mono" style="color:var(--text-3);font-size:10px">' + esc(e.dir || ".") + '</span>' +
+      '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(e.path.split("/").pop()) + '</span>' +
+    '</div>';
+  let html = (tree.groups || []).map(g =>
+    '<div style="padding:3px 11px 1px;font-family:var(--mono);font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--text-3)">' + esc(g.dir || "(root)") + ' · ' + g.entries.length + '</div>' +
+    g.entries.slice(0, 40).map(row).join("") +
+    (g.entries.length > 40 ? '<div style="padding:0 11px 3px;font-size:10.5px;color:var(--text-3)">+' + (g.entries.length - 40) + ' more</div>' : "")
+  ).join("");
+  if (tree.hidden && tree.hidden.count) {
+    html += '<div style="padding:5px 11px 2px;border-top:1px solid var(--border);margin-top:4px;display:flex;justify-content:space-between;font-size:11px;color:var(--text-3)">' +
+      '<span>Hidden (' + tree.hidden.count + ')</span><span class="mono" style="font-size:10px">' + esc((tree.hidden.dirs || []).join(", ")) + '</span></div>';
+    if (window.explorerHiddenOpen) html += tree.hidden.entries.slice(0, 60).map(row).join("");
+  }
+  host.innerHTML = html || '<div style="padding:10px 11px;font-size:11.5px;color:var(--text-3)">No files in this workspace yet.</div>';
+};
+/* FR-L11: rewrite and reference entry point. The rewrite lands in the lane's own
+   prompt field when the lane has one (Sound today), otherwise in the panel — never
+   into thin air. */
+window.lcRunPromptAssist = async () => {
+  const inp = document.getElementById("csAssistIn");
+  const out = document.getElementById("csAssistOut");
+  const status = document.getElementById("csAssistStatus");
+  if (!inp || !out) return;
+  const lane = (typeof window.csActiveTab === "string" && window.csActiveTab) || "scene";
+  const d = await fetch("/api/create/prompt-assist", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt: inp.value, lane }),
+  }).then(r => r.json()).catch(() => null);
+  if (!d || !d.ok) {
+    if (status) status.textContent = "The assistant could not rewrite that prompt.";
+    return;
+  }
+  out.style.display = "block";
+  out.textContent = d.result.rewritten;
+  if (status) status.textContent = d.result.note;
+  // Put it where the lane will read it, when the lane has a prompt field.
+  const field = document.querySelector('#csPane textarea');
+  if (field && d.result.rewritten) field.value = d.result.rewritten;
+};
+document.getElementById("csAssistBtn")?.addEventListener("click", () => window.lcRunPromptAssist());
+document.getElementById("csRefBtn")?.addEventListener("click", () => {
+  document.getElementById("csRefInput")?.click();
+});
+document.getElementById("csRefInput")?.addEventListener("change", async (e) => {
+  const files = Array.from(e.target.files || []).map(f => ({ name: f.name, type: f.type, size: f.size }));
+  const list = document.getElementById("csRefList");
+  const d = await fetch("/api/create/references", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ files }),
+  }).then(r => r.json()).catch(() => null);
+  if (!d || !d.ok) {
+    if (list) list.textContent = "Could not read those references.";
+    return;
+  }
+  const rep = d.report || {};
+  if (list) {
+    list.textContent = (rep.count || 0) + " of " + files.length + " image(s) will be sent as references" +
+      (rep.rejected && rep.rejected.length ? " · " + rep.rejected.join("; ") : "");
+  }
+});
+
+window.loadExplorer = async (refresh) => {
+  const btn = document.getElementById("explorerHiddenBtn");
+  if (btn) btn.textContent = window.explorerHiddenOpen ? "Hide hidden" : "Show hidden";
+  const d = await fetch("/api/explorer" + (refresh ? "?refresh=1" : "")).then(r => r.json()).catch(() => null);
+  if (!d || !d.ok) return;
+  window.renderExplorer(d.tree);
+};
+document.getElementById("explorerRefreshBtn")?.addEventListener("click", () => window.loadExplorer(true));
+document.getElementById("explorerHiddenBtn")?.addEventListener("click", () => {
+  window.explorerHiddenOpen = !window.explorerHiddenOpen;
+  window.loadExplorer(false);
+});
+
+window.loadMemBudget = async () => {
+  const line = document.getElementById("memBudgetLine");
+  if (!line) return;
+  const d = await fetch("/api/settings/memory-budget").then(r => r.json()).catch(() => null);
+  if (!d || !d.ok) {
+    line.textContent = "Could not read the memory budget.";
+    return;
+  }
+  line.textContent = d.line;
+  const count = document.getElementById("memBudgetCount");
+  const tokens = document.getElementById("memBudgetTokens");
+  if (count) count.value = d.budget.maxMemories != null ? String(d.budget.maxMemories) : "";
+  if (tokens) tokens.value = d.budget.maxTokens != null ? String(d.budget.maxTokens) : "";
+  const note = document.getElementById("memBudgetNote");
+  if (note) note.textContent = d.note + " Each memory is capped at " + d.charCap.toLocaleString("en-US") + " characters, cut at a sentence end.";
+  const fits = document.getElementById("memBudgetFits");
+  if (fits) {
+    const f = d.fits || {};
+    const parts = [(f.sent || 0) + " of " + (f.stored || 0) + " memories sent", (f.tokensUsed || 0) + "/" + (f.tokenCeiling || 0) + " tokens"];
+    if (f.dropped && f.dropped.length) parts.push(f.dropped.length + " left out");
+    fits.textContent = parts.join(" · ");
+  }
+};
+
+window.saveMemBudget = async (patch) => {
+  const r = await fetch("/api/settings/memory-budget", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  }).then(x => x.json()).catch(() => null);
+  if (!r || !r.ok) window.showToast && window.showToast((r && r.error) || "Could not save the budget.", "err");
+  await window.loadMemBudget();
+};
+document.getElementById("memBudgetSaveBtn")?.addEventListener("click", () => {
+  const count = document.getElementById("memBudgetCount")?.value?.trim();
+  const tokens = document.getElementById("memBudgetTokens")?.value?.trim();
+  window.saveMemBudget({
+    maxMemories: count ? Number(count) : null,
+    maxTokens: tokens ? Number(tokens) : null,
+  });
+});
+document.getElementById("memBudgetAutoBtn")?.addEventListener("click", () => {
+  window.saveMemBudget({ maxMemories: null, maxTokens: null });
+});
+
+/* FR-L04: the cadence card. "Would run now" is computed from the real turn count. */
+window.loadExCadence = async () => {
+  const sid = String(state.activeTabId || "");
+  const mode = (state.workspaceMode === "chat") ? "chat" : "code";
+  const d = await fetch("/api/settings/extraction-cadence?sessionId=" + encodeURIComponent(sid) + "&mode=" + mode)
+    .then(r => r.json()).catch(() => null);
+  if (!d || !d.ok) return;
+  const sel = document.getElementById("exCadenceMode");
+  const nEl = document.getElementById("exCadenceN");
+  const out = document.getElementById("exCadenceOutsideChk");
+  if (sel) sel.value = d.cadence.mode;
+  if (nEl) nEl.value = String(d.cadence.everyN || 3);
+  if (out) out.checked = Boolean(d.cadence.outsideAgentMode);
+  const line = document.getElementById("exCadenceLine");
+  if (line) {
+    line.textContent = d.describe + (d.nextDueTurn ? " Next due at turn " + d.nextDueTurn + "." : "") +
+      (d.wouldRunNow ? " It would run after this turn." : " Not due this turn.");
+  }
+};
+window.saveExCadence = async () => {
+  const mode = document.getElementById("exCadenceMode")?.value || "everyThird";
+  const n = Number(document.getElementById("exCadenceN")?.value || 3);
+  const outside = Boolean(document.getElementById("exCadenceOutsideChk")?.checked);
+  const body = { mode, outsideAgentMode: outside };
+  if (mode === "everyN") body.everyN = n;
+  const r = await fetch("/api/settings/extraction-cadence", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).then(x => x.json()).catch(() => null);
+  if (!r || !r.ok) window.showToast && window.showToast((r && r.error) || "Could not save the cadence.", "err");
+  await window.loadExCadence();
+};
+document.getElementById("exCadenceSaveBtn")?.addEventListener("click", () => window.saveExCadence());
 
 window.loadMemoryLedger = async () => {
   const listEl = document.getElementById("memLedgerList");
@@ -43899,6 +44118,21 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
           <!-- FR-L12: help where the decision is made. Filled from the lane's own
                engine probe, so "Ready" here and a 503 below cannot disagree. -->
           <div id="csLaneHelp" data-lane-help style="display:none"></div>
+          <div id="csAssist" style="border:1px solid var(--border);border-radius:9px;padding:9px 10px;margin:8px 0;display:flex;flex-direction:column;gap:7px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <span style="font-size:12px;font-weight:600">Prompt assistant</span>
+              <div style="display:flex;gap:6px;align-items:center">
+                <button type="button" class="btn" id="csRefBtn" style="padding:3px 9px;font-size:11px" title="Attach reference images to the same request as the prompt">Reference images?</button>
+                <input type="file" id="csRefInput" accept="image/png,image/jpeg,image/webp" multiple style="display:none" />
+                <button type="button" class="btn primary" id="csAssistBtn" style="padding:3px 9px;font-size:11px">Rewrite prompt</button>
+              </div>
+            </div>
+            <div style="font-size:11px;color:var(--text-3);line-height:1.45">The assistant keeps your own sentence and fills only the slots this lane needs and you left empty — subject, medium, composition, light, exclude. Nothing is invented for you.</div>
+            <textarea id="csAssistIn" placeholder="Describe what you want in your own words…" style="width:100%;box-sizing:border-box;min-height:58px;font-size:12px;padding:7px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);resize:vertical"></textarea>
+            <div id="csAssistOut" class="mono" style="font-size:11.5px;color:var(--text-2);white-space:pre-wrap;display:none"></div>
+            <div id="csRefList" style="font-size:11px;color:var(--text-3)"></div>
+            <div id="csAssistStatus" style="font-size:11px;color:var(--text-3)"></div>
+          </div>
           <div id="csPane" style="min-height:260px"></div>
           <div id="csStatus" class="mono" style="font-size:11.5px;color:var(--text-3);white-space:pre-wrap;overflow-wrap:anywhere"></div>
         </div>
@@ -43986,6 +44220,7 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     }
 
     function renderCsTab(tab) {
+      window.csActiveTab = tab;
       bg.querySelectorAll("[data-cs-tab]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-cs-tab") === tab));
       const pane = bg.querySelector("#csPane");
       setStatus("");
@@ -44451,8 +44686,12 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
             <strong style="font-size:12.5px">${esc(p.name)}</strong>
             <div style="font-size:11.5px;color:var(--text-2);margin-top:2px">${esc(p.systemPrompt)}</div>
           </div>
-          <button type="button" class="btn ${p.id === activeId ? "primary" : ""}" data-per-use="${esc(p.id)}" style="padding:3px 9px;font-size:11px">${p.id === activeId ? "Active" : "Use"}</button>
+          <div style="display:flex;flex-direction:column;gap:5px;flex-shrink:0;align-items:flex-end">
+            <button type="button" class="btn ${p.id === activeId ? "primary" : ""}" data-per-use="${esc(p.id)}" style="padding:3px 9px;font-size:11px">${p.id === activeId ? "Active" : "Use"}</button>
+            <button type="button" class="btn" data-per-sampling="${esc(p.id)}" style="padding:2px 8px;font-size:10.5px" title="Per-persona sampling">Sampling</button>
+          </div>
         </div>
+        <div id="psPanel-${esc(p.id)}" hidden style="margin:-4px 0 6px;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);display:flex;flex-direction:column;gap:7px"></div>
       `).join("");
       list.querySelectorAll("[data-per-use]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -44460,7 +44699,54 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
           loadPersonas();
         });
       });
+      // FR-L02: the card's own sampling, explained in place. A blank field inherits.
+      list.querySelectorAll("[data-per-sampling]").forEach((btn) => {
+        btn.addEventListener("click", () => openPersonaSampling(btn.getAttribute("data-per-sampling")));
+      });
     }
+    // FR-L02: three fields, the popover that explains them, and a sentence saying
+    // what this persona actually differs on.
+    async function openPersonaSampling(id) {
+      const panel = bg.querySelector("#psPanel-" + id);
+      if (!panel) return;
+      panel.hidden = !panel.hidden;
+      if (panel.hidden) return;
+      const chat = Number(localStorage.getItem("lc_chat_temperature") || "");
+      const qs = new URLSearchParams({ persona: id });
+      if (Number.isFinite(chat)) qs.set("chat", String(chat));
+      const d = await fetch("/api/personas/sampling?" + qs.toString()).then(r => r.json()).catch(() => null);
+      if (!d || !d.ok) { panel.textContent = "Could not read this persona's sampling."; return; }
+      const v = d.sampling || {};
+      panel.innerHTML =
+        '<div style="font-size:11px;color:var(--text-3);line-height:1.45">' + esc(d.help) + '</div>' +
+        '<div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">' +
+          '<label style="font-size:10.5px;color:var(--text-3);text-transform:none;letter-spacing:0">Temp <input class="inp" data-ps="temperature" type="number" step="0.05" min="0" max="2" value="' + (v.temperature != null ? v.temperature : "") + '" placeholder="inherit" style="width:76px;padding:2px 6px;font-size:10.5px" /></label>' +
+          '<label style="font-size:10.5px;color:var(--text-3);text-transform:none;letter-spacing:0">Top-p <input class="inp" data-ps="topP" type="number" step="0.05" min="0" max="1" value="' + (v.topP != null ? v.topP : "") + '" placeholder="inherit" style="width:76px;padding:2px 6px;font-size:10.5px" /></label>' +
+          '<label style="font-size:10.5px;color:var(--text-3);text-transform:none;letter-spacing:0">Max tokens <input class="inp" data-ps="maxTokens" type="number" min="16" step="16" value="' + (v.maxTokens != null ? v.maxTokens : "") + '" placeholder="inherit" style="width:90px;padding:2px 6px;font-size:10.5px" /></label>' +
+          '<button type="button" class="btn primary" data-ps-save style="padding:2px 9px;font-size:10.5px">Save</button>' +
+        '</div>' +
+        '<div data-ps-status class="mono" style="font-size:10.5px;color:var(--text-2)">' + esc(d.describe) + '</div>';
+      panel.querySelector("[data-ps-save]")?.addEventListener("click", async () => {
+        const read = (key) => {
+          const raw = panel.querySelector('[data-ps="' + key + '"]')?.value?.trim();
+          return raw ? Number(raw) : null;
+        };
+        const sampling = {};
+        for (const key of ["temperature", "topP", "maxTokens"]) {
+          const value = read(key);
+          if (value != null) sampling[key] = value;
+        }
+        const r = await fetch("/api/personas/sampling", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ persona: id, sampling }),
+        }).then(x => x.json()).catch(() => null);
+        const st = panel.querySelector("[data-ps-status]");
+        if (!r || !r.ok) { if (st) st.textContent = (r && r.error) || "Could not save."; return; }
+        if (st) st.textContent = r.describe;
+      });
+    }
+
     bg.classList.add("open");
     loadPersonas();
   };

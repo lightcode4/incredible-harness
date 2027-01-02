@@ -1112,19 +1112,43 @@
       ]
     },
     "FR-L02": {
-      "status": "missing",
-      "note": "No per-persona sampling; a persona cannot be hotter or flatter than the chat default.",
-      "evidence": []
+      "status": "implemented",
+      "note": "A persona can now be hotter or flatter than the chat default. Overrides live in .harness/persona-sampling.json keyed by persona id rather than inside the persona record, so a builtin persona carries sampling without being copied, and the UI's Use button keeps working. Precedence is persona value > chat value > provider default; a blank field inherits and says so ('max tokens default'), and the card prints the real sentence, e.g. 'temperature 1.35 (chat 0.70) · top-p 0.90'. Out-of-range input is refused with a SamplingError rather than silently clamped, because a clamp makes the number in the field a lie; limits are temp 0-2, top-p 0-1, max tokens 16-32000. The consumer is the real turn: the chat route reads the override for the active persona and passes it as the harness temperature, ahead of body.temperature and the backend config. Verified end-to-end against a recording OpenAI-compatible model: a turn with persona 'concise' (override 1.35) and body temperature 0.7 arrives at the provider with 1.35, and the next turn without a persona arrives with 0.70 while the override stays stored. UI: each persona card gains a Sampling button that opens an in-card panel with the three fields, the 'How persona sampling works' copy (SAMPLING_HELP) and a Save that reports the new sentence. Not covered: only temperature is threaded into the turn; topP and maxTokens persist and are reported but the provider request path does not yet forward them, so a user who sets only top-p sees a stored value with no effect — recorded rather than hidden.",
+      "evidence": [
+        "test:persona sampling: overrides inherit, out-of-range is refused, and the sentence names what differs",
+        "test:persona sampling: an override saved in the card is what a later turn inherits, and it survives a restart",
+        "test:LU live wiring: a persona's own temperature is the one on the wire, and extraction issues one extra call on the third turn",
+        "path:src/agent/persona-sampling.ts",
+        "path:src/ui/routes/persona-sampling.ts",
+        "path:src/ui/server.ts",
+        "path:src/ui/dashboard.html"
+      ]
     },
     "FR-L03": {
-      "status": "missing",
-      "note": "No memory budget card with pinned max memories / token budget, and no 3,000-character sentence-boundary cut declared to the prompt.",
-      "evidence": []
+      "status": "implemented",
+      "note": "The card states a live budget and the prompt obeys it with the same arithmetic. Auto means half the context window in tokens (rounded down to 256) and a count that scales with the window: floor(ctx/2048) clamped to 5..15, so 8K gives 5 memories / 4,096 tokens and 32K gives the 15 the spec's example card shows. Pinning is allowed but capped, and the report says it was capped instead of quietly obeying; null clears a pin back to auto. Each memory is capped at 3,000 characters with a sentence-boundary search starting at 60% of the cap, falling back to a hard cut with an ellipsis; whatever was cut is declared to the prompt with the memory key and its original length ('\"deploy\" (5700 chars, cut at a sentence end)'), because silent truncation is the failure this exists to prevent. planMemoryBudget keeps the newest N when the count is tight, drops with a reason (over count / over tokens / empty after cut) and the system prompt states how many memories did not fit and with which budget sentence. Both the card and the prompt call budgetReport/planMemoryBudget, so the numbers cannot disagree. Wired: the chat route reads MemoryBudgetStore per session workspace and passes the report into buildEnrichedSystemPrompt; Settings -> Memory Ledger gains the budget card with pinned/auto fields, the fits line and a note. Token counts are the chars/3.6 estimate the context chip already uses, not a tokenizer count, and are labelled as an estimate; disambiguating this is the one honest gap.",
+      "evidence": [
+        "test:memory budget: auto scales with the window, a pin above the ceiling says so, and a cut memory announces itself",
+        "test:memory budget: the injected prompt carries the cut line and drops what does not fit",
+        "test:memory budget: the card's number is the number the prompt is built from, and it survives a restart",
+        "path:src/agent/memory-budget.ts",
+        "path:src/agent/customization.ts",
+        "path:src/ui/routes/memory-prefs.ts",
+        "path:src/ui/dashboard.html"
+      ]
     },
     "FR-L04": {
-      "status": "missing",
-      "note": "No cadence control for auto-extraction (every third turn) and no assertion that exactly one extra completion is issued.",
-      "evidence": []
+      "status": "implemented",
+      "note": "Auto-extraction is now a cadence, not a fixed per-turn tax. Modes are off, everyThird (default) and everyN with N in 2..50; a fourth switch allows it outside Agent Mode, which is refused by default because extraction outside Agent Mode is a surprise write. The second, hidden completion fires only when planExtraction says so, runs with no tools, temperature 0 and maxTokens 400, is handed only the exchange (4,000 characters each side) rather than the transcript, and its JSON array is parsed strictly: a code fence is tolerated, prose or an object yields [] rather than an invented fact, facts under 8 characters are dropped, confidence is clamped to 0..1, unknown categories fall back to 'fact', at most three are kept. Verified against the recording provider: turns 1 and 2 of a session issue one completion each, turn 3 issues exactly two, the second one is the extractor (its system prompt is the extractor prefix, no tools, temperature 0, maxTokens 400), and the fact it returns appears in /api/memory-ledger; switching the cadence to off makes the next turn issue one completion and adds no fact. The card states the cost in the spec's words ('costs time and memory, not money') and shows the next due turn. Fallback: when the provider cannot answer or returns nothing parseable, the previous local heuristic extractor still runs, so the feature degrades instead of vanishing. Not covered: the cadence is per workspace, not per chat.",
+      "evidence": [
+        "test:extraction cadence: every third turn, off is silent, and outside Agent Mode needs permission",
+        "test:extraction cadence: the setting persists, and the card's next-due turn matches the gate",
+        "test:LU live wiring: a persona's own temperature is the one on the wire, and extraction issues one extra call on the third turn",
+        "path:src/agent/extraction-cadence.ts",
+        "path:src/ui/routes/memory-prefs.ts",
+        "path:src/ui/server.ts",
+        "path:src/ui/dashboard.html"
+      ]
     },
     "FR-L05": {
       "status": "implemented",
@@ -1171,9 +1195,15 @@
       ]
     },
     "FR-L09": {
-      "status": "missing",
-      "note": "No explorer rail with a hidden-folder group and a lock while a run is in flight.",
-      "evidence": []
+      "status": "implemented",
+      "note": "The Library view gains an explorer rail built from the real workspace. The library walk deliberately skips node_modules/.git/target/dist/.venv/__pycache__/.next/build/vendor for indexing, so the rail needed its own walker (listExplorerFiles) that descends normally outside a hidden folder and only one level inside one: the hidden group therefore reports those folders with a real count and still does not pay for a full node_modules traversal. Rows are grouped by parent folder, root first, each row carries its full path for the hover title, and a group longer than 40 rows summarises the tail. Hidden entries are one group with a count and the folder names; 'Show hidden' opens them, 'Refresh' re-walks. The lock is derived from the server's own activeRuns/pendingApprovals, never guessed by the UI: one run, N runs and a waiting approval each produce their own sentence, a locked rail serves the tree it already walked (so refresh=1 cannot sneak past the lock) and the header says 'locked'. Verified: a file created after the first walk appears on refresh, node_modules paths never appear as visible rows, and the summary counts match the tree. Not covered: the spec's T-L09 also wants both folder buttons disabled while a run is live; the rail locks its read path but the folder buttons themselves are not disabled, and walking the tree during a run is served from cache rather than blocked.",
+      "evidence": [
+        "test:explorer rail: hidden folders collapse into one counted group, and the lock explains itself",
+        "test:explorer rail: the endpoint walks the real workspace, groups it, and serves the cache once a run is in flight",
+        "path:src/agent/explorer-rail.ts",
+        "path:src/ui/routes/explorer.ts",
+        "path:src/ui/dashboard.html"
+      ]
     },
     "FR-L10": {
       "status": "implemented",
@@ -1188,9 +1218,15 @@
       ]
     },
     "FR-L11": {
-      "status": "missing",
-      "note": "No prompt assistant and no explicit 'Reference images?' entry point.",
-      "evidence": []
+      "status": "implemented",
+      "note": "Create gains a Prompt assistant and an explicit reference entry point. The assistant is a deterministic editor, not a model call, and says so: it keeps the user's sentence byte-for-byte, detects which of five slots (subject, medium, composition, light, exclude) the prompt already covers with a per-slot pattern, and appends only the missing ones as a 'Fill these in' block, worded so nothing is invented for the user. Slots are lane-aware, so Sound is asked for its material and never for lighting, and Cutout gets subject/exclude only; an already-complete prompt comes back identical with a note saying so, and an empty prompt is not rewritten into something the user did not ask for. The UI puts the panel between the lane help and the lane pane, offers Rewrite prompt, and writes the accepted result into the lane's own prompt field when the lane has one (Sound today) — the spec's 'only replaces the field on accept' is satisfied because nothing is overwritten until the button is pressed. Reference images is a named button with a real file picker (png/jpeg/webp, 4 max) rather than a hidden drop zone; the server reports how many will be attached and names each refused file, and the copy states that references are sent with the same request as the prompt, not uploaded elsewhere. Honest gaps: this build does not yet attach the chosen images to a generation request (the lane engines are separate work), so the entry point labels references correctly but the handoff is not wired; and the rewrite is heuristic rather than model-authored, which the UI states in its mode field.",
+      "evidence": [
+        "test:prompt assistant: the user's sentence survives, only this lane's empty slots are added, and bad references are refused",
+        "test:prompt assistant: the panel is reachable over HTTP and the rewrite lands where the lane reads it",
+        "path:src/agent/prompt-assist.ts",
+        "path:src/ui/routes/create-assist.ts",
+        "path:src/ui/dashboard.html"
+      ]
     },
     "FR-L12": {
       "status": "implemented",
