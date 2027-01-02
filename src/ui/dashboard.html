@@ -16264,6 +16264,9 @@ function openLcDialog({ title, message = "", value = null, placeholder = "", okL
   const ok = document.getElementById("lcDialogOk");
   document.getElementById("lcDialogTitle").textContent = title;
   document.getElementById("lcDialogMsg").textContent = message;
+  // A file ledger is multi-line by nature; collapsing it into one paragraph is
+  // what makes "delete 3 shards" read as "delete something".
+  document.getElementById("lcDialogMsg").style.whiteSpace = message.includes("\n") ? "pre-line" : "";
   document.getElementById("lcDialogMsg").style.display = message ? "" : "none";
   ok.textContent = okLabel;
   ok.classList.toggle("danger", !!danger);
@@ -29826,8 +29829,68 @@ window.compareLocalVsCloud = (localProv, localModelOrPath) => {
   }, 40);
 };
 
+/* FR-D04 — uninstall shows the file ledger first. The old flow asked "remove
+   file X?" and then deleted whatever the server felt like; for a sharded model
+   that is one shard out of three, and for a model with a shared text encoder it
+   is the encoder the *other* model still needs. So: render the plan the server
+   computed (every file, its size, and what stays because something else uses it),
+   and only then delete, sending the plan's fingerprint so the bytes removed are
+   the bytes that were listed. */
+window.uninstallModelByPath = async (filePath) => {
+  let plan;
+  try {
+    plan = await fetch("/api/models/uninstall/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: filePath }),
+    }).then(x => x.json());
+  } catch (err) {
+    showLocalPathStatus("Could not read the file inventory: " + String(err), true);
+    return false;
+  }
+  if (!plan.ok) {
+    if (plan.notManaged) return "fallback"; // not this app's file; the old picker flow owns it
+    // A shared encoder refuses with a reason the user has to see, so say it out
+    // loud instead of writing into a status strip they may not be looking at.
+    if (typeof showToast === "function") showToast(plan.error || "Could not plan the uninstall.", "error");
+    showLocalPathStatus(plan.error || "Could not plan the uninstall.", true);
+    return false;
+  }
+
+  const lines = [];
+  for (const f of plan.files) {
+    lines.push((f.delete ? "DELETE  " : "KEEP    ") + f.name + "   " + f.human + (f.delete ? "" : ("   — still used by " + (f.keptFor || []).join(", "))));
+  }
+  lines.push("");
+  lines.push("Freed: " + plan.deleteHuman + (plan.keptBytes ? ("   ·   Kept: " + plan.keptHuman) : ""));
+  for (const w of plan.warnings || []) lines.push("· " + w);
+
+  const ok = await lcConfirm({
+    title: "Uninstall " + plan.model,
+    message: lines.join("\n"),
+    okLabel: "Delete " + plan.deleteHuman,
+    danger: true,
+  });
+  if (!ok) return false;
+
+  const r = await fetch("/api/models/uninstall", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: plan.model, confirm: true, fingerprint: plan.fingerprint }),
+  }).then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
+  if (!r.ok) { showLocalPathStatus(r.refused || r.error || "Uninstall refused.", true); return false; }
+  showLocalPathStatus("Uninstalled " + r.model + " — freed " + (r.freedHuman || fmtB(r.freedBytes)) +
+    (r.kept && r.kept.length ? (" · kept " + r.kept.length + " shared file(s)") : ""), false);
+  await loadModels();
+  return true;
+};
+
 window.deleteLocalModel = async (source, id, filePath, baseUrl) => {
   const targetName = source === "ollama" ? ("Ollama model " + id) : ("file " + (filePath || id));
+  if (source !== "ollama" && filePath) {
+    const handled = await uninstallModelByPath(filePath);
+    if (handled !== "fallback") return;
+  }
   if (!(await lcConfirm({ title: "Remove Local Model", message: "Permanently remove " + targetName + " from this machine?", okLabel: "Delete", danger: true }))) return;
   try {
     const r = await fetch("/api/local-models", {

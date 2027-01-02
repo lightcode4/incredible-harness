@@ -16,6 +16,7 @@ import {
 import { handlePrivacyRoutes } from "./routes/privacy.ts";
 import { handleOnboardingRoutes } from "./routes/onboarding.ts";
 import { handleSurfaceStateRoutes } from "./routes/surface-state.ts";
+import { handleModelUninstallRoutes } from "./routes/model-uninstall.ts";
 import {
   loadRemoteTabName,
   remoteTabResponse,
@@ -7341,7 +7342,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       /* Local hard-drive model paths: see src/agent/local-model-paths.ts */
       if (req.method === "GET" && url.pathname === "/api/models") {
         const saved = await loadLocalModelPaths();
-        const extraDirs = [...(options.modelsDirs ?? []), ...saved.folders];
+        /* The managed models directory has to be scanned too, or a model the
+           uninstall inventory can see is invisible in the Models view — and the
+           Remove button that opens its file ledger has nothing to sit on. */
+        const extraDirs = Array.from(new Set([defaultModelsDir(), ...(options.modelsDirs ?? []), ...saved.folders]));
         const [probedServers, discovered, extraStore] = await Promise.all([
           probeLocalServers(800),
           discoverLocalModelFiles(extraDirs),
@@ -7541,7 +7545,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (req.method === "GET" && url.pathname === "/api/local-models") {
         const saved = await loadLocalModelPaths();
-        const extraDirs = [...(options.modelsDirs ?? []), ...saved.folders];
+        // Same managed dir as /api/models, or a model the uninstall inventory can
+        // see never renders a card to open that inventory from.
+        const extraDirs = Array.from(new Set([defaultModelsDir(), ...(options.modelsDirs ?? []), ...saved.folders]));
         const allProvs = await providerKeys.listPublic().catch(() => []);
         const customLocalEndpoints = allProvs
           .filter((p) => p.isCustom && p.baseUrl && /(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/i.test(p.baseUrl))
@@ -9790,6 +9796,22 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       // server-side so it survives a reload, not only a view switch.
       if (
         await handleSurfaceStateRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+        })
+      ) {
+        return;
+      }
+
+      // FR-D04: uninstall with a file inventory. Only the managed model
+      // directories are reachable from here, and only from this machine.
+      if (
+        await handleModelUninstallRoutes(req, res, url, {
+          modelDirs: async () => {
+            const saved = await loadLocalModelPaths();
+            return Array.from(new Set([defaultModelsDir(), ...(options.modelsDirs ?? []), ...saved.folders]));
+          },
           sendJson,
           readJsonBody,
           isLoopback: isLoopbackAddress,

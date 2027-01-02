@@ -417,8 +417,15 @@
       "note": "No Hugging Face/CivitAI source picker or revision selection."
     },
     "FR-D04": {
-      "status": "missing",
-      "note": "No model uninstall with a shared-file inventory."
+      "status": "implemented",
+      "evidence": [
+        "test:uninstall: a model sharing a text encoder with another model keeps it, and the freed size excludes it",
+        "test:uninstall: a sharded model deletes every shard, and the last model in a folder takes its encoder with it",
+        "test:uninstall: no confirmation, a stale plan, and a path outside the models dir all refuse",
+        "test:uninstall: the dashboard lists the inventory, previews a plan, and needs its fingerprint to delete",
+        "path:src/agent/model-uninstall.ts"
+      ],
+      "note": "planUninstall() returns a per-file ledger (path, name, size, delete/keep, and which models keep it); applyUninstall() requires confirm + the plan's fingerprint (sha256 over the sorted path\\0size set it means to delete) and refuses if the inventory changed since the plan was reviewed, so the bytes removed are the bytes that were listed. Shards group by their -0000N-of-0000M suffix so a model is deleted whole; text-encoder/mmproj/projector files are shared assets that survive while another model in the folder uses them and are excluded from freedBytes; the last model takes them. Deletion is confined to the managed model dirs (~/.lightcode4/models plus configured folders) — a file elsewhere is refused as not this app's to delete, and a shared encoder named directly is refused 409 with the models that need it. Manifest entries for deleted files are dropped so the next health check says gone, not missing. Driven in real Chromium: Models → Remove opened a ledger (KEEP mmproj-model-f16.gguf 684 KB — still used by qwen-vl-b / DELETE qwen-vl-a.gguf 2.9 MB / Freed 2.9 MB · Kept 684 KB), Cancel left every file, the confirm deleted only the weights and kept the encoder + the other model, and the shared encoder's own Remove refused with its reason instead of deleting."
     },
     "FR-D05": {
       "status": "implemented",

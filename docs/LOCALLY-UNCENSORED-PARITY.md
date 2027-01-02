@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 31 implemented, 60 partial, 19 missing,
+Current baseline (2027-01-01): 32 implemented, 60 partial, 18 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -139,6 +139,30 @@ What moved this round, and why each movement is backed by something runnable:
   symlink) carries was "outside the workspace" even though it was inside. The
   lexical check now falls back to the canonical comparison before refusing, and
   traversal is still refused (the filesystem-policy suite is unchanged and green).
+- **FR-D04 uninstall with a file inventory** (`missing` → `implemented`) — new
+  `src/agent/model-uninstall.ts` and three routes. The spec's sentence "keeps
+  files another model still needs" is the whole feature: a `.gguf` usually leans
+  on a text encoder or vision projector sitting beside it, and two models in a
+  folder routinely share that one file, so the naive "delete the model's folder"
+  uninstall breaks the model the user did *not* ask about. So uninstall is a
+  **plan** first: every file with its size and a delete/keep verdict, encoders
+  kept while any sibling model still uses them and excluded from the freed
+  number, shards grouped by their `-0000N-of-0000M` suffix so a model leaves
+  whole. Applying it needs `confirm: true` **and** the plan's fingerprint (sha256
+  over the sorted path+size set it intends to delete); the server recomputes and
+  refuses if anything moved, so the bytes removed are the bytes that were shown.
+  Deletion is confined to the managed model directories — a file in `~/Downloads`
+  is the user's, not this app's to delete — and naming a shared encoder directly
+  is refused with the models that depend on it. Manifest entries for deleted files
+  are dropped, so the next health check reports them gone rather than missing.
+  Four tests, one of which drives the three routes over real HTTP against a live
+  dashboard. Also fixed two wiring gaps found while verifying: the managed models
+  directory was not being scanned by `/api/models` or `/api/local-models` (so a
+  model the inventory could see had no card to open the inventory from), and the
+  confirm button never reached the server because the route compared the
+  inventory root against the model's own folder. Verified in a real Chromium
+  session: Remove opened the ledger, Cancel changed nothing, the confirm deleted
+  only the weights, and the shared encoder plus the other model survived.
 - **FR-A03 surface state** (`missing` → `implemented`, and checked in a real
   browser this time) — new `src/agent/surface-state.ts`, `GET/POST
   /api/surface-state`, and capture/restore inside the dashboard's own
