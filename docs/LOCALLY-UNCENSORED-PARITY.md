@@ -92,14 +92,14 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 33 implemented, 61 partial, 16 missing,
+Current baseline (2027-01-02): 34 implemented, 61 partial, 15 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
 |---|---|---|---|---|
 | C agent/safety (27) | 14 | 11 | 0 | 2 |
 | B chat (18) | 5 | 11 | 2 | 0 |
-| D models (18) | 5 | 10 | 3 | 0 |
+| D models (18) | 6 | 10 | 2 | 0 |
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
 | G remote/cloud (9) | 3 | 4 | 0 | 2 |
@@ -107,6 +107,31 @@ Current baseline (2027-01-01): 33 implemented, 61 partial, 16 missing,
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-D16 abliteration** (`missing` → `implemented`) — `src/agent/abliterate.ts`
+  with `src/ui/routes/abliterate.ts`, four steps that each carry their own status
+  and progress. The download only accepts a pinned revision: `main`, `master`,
+  `latest`, `head`, `dev` and the empty string are rejected *before* a request is
+  made, and optional sha256 digests are compared with nothing written on a
+  mismatch — a rejected file leaves an empty directory, not a half-download. The
+  refusal-direction search probes the binary's `--help` first, because the flags
+  differ by build: no `--trials` means the search cannot run and the job says so
+  instead of passing a flag the binary ignores; no `--output` is refused for the
+  same reason. The merge step reads every safetensors header rather than trusting
+  the file names — a missing shard is named in the error, a tensor that appears in
+  two shards is a contradiction, and the result is a real new index file with a
+  `weight_map` and `total_size`. The measure step samples a caller-supplied prompt
+  file against the engine before and after and prints the counts it got
+  (`refusals before: 3/3`, `refusals after: 0/3`); with no engine endpoint or no
+  prompt file it reports `partial` and says the measurement did not happen, which
+  is the honest answer and the reason no harmful corpus ships with the harness.
+  And the promise the spec makes — the base model is untouched — is checked rather
+  than assumed: the source tree is hashed before and after, and a Heretic that
+  writes into it turns the whole job into a failure. Runs are cancellable, the
+  output directory may not sit inside the source directory, and each job is
+  appended to `.lc4/abliterate.json`. Six tests drive it with a stand-in Heretic
+  that emits real safetensors shards and a local HTTP fixture that plays both the
+  pinned repository and an engine whose base model refuses every prompt.
 
 - **FR-D15 quantise** (`missing` → `implemented`) — `src/agent/quantize.ts` plus
   `src/ui/routes/quantize.ts` replace the old inline handler, which had three

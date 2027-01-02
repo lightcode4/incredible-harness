@@ -52,6 +52,7 @@ import { register as registerSurfaceState } from "./surface-state.ts";
 import { register as registerModelUninstall } from "./model-uninstall.ts";
 import { register as registerRemoteLanes } from "./remote-lanes.ts";
 import { register as registerQuantize } from "./quantize.ts";
+import { register as registerAbliterate } from "./abliterate.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
 import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
@@ -130,6 +131,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerModelUninstall(th);
   registerRemoteLanes(th);
   registerQuantize(th);
+  registerAbliterate(th);
   registerProcessEgress(th);
   registerMcpEgress(th);
   registerDashboardGovernance(th);

@@ -518,8 +518,18 @@
       "note": "Wrapped for real: the type list is parsed from llama-quantize --help (numeric aliases dropped) and the built-in list is only used, and labelled, when the binary does not answer; --target-bpw is the second, mutually exclusive way to pick a size; an already-quantised input gets --allow-requantize and an engine that lacks the flag is refused instead of failing mid-run; dry run executes --dry-run or returns 409 saying the flag is absent; and success means the file exists, sits in a models directory and landed in the manifest, with a ledger entry in .lc4/quantize.json. The library tab switch that hid the whole panel was fixed with it."
     },
     "FR-D16": {
-      "status": "missing",
-      "note": "No abliteration pipeline."
+      "status": "implemented",
+      "evidence": [
+        "test:abliteration: shard names, headers and the merge index are read, not assumed",
+        "test:abliteration: a moving ref is refused and a digest mismatch leaves nothing behind",
+        "test:abliteration: four steps report progress, and the measure step counts refusals before and after",
+        "test:abliteration: a Heretic that touches the base weights fails the job, and a missing engine makes it partial",
+        "test:abliteration: cancel stops the run and the job says cancelled, not failed",
+        "test:abliteration: the HTTP surface refuses an output inside the source and serves the panel",
+        "path:src/agent/abliterate.ts",
+        "path:src/ui/routes/abliterate.ts"
+      ],
+      "note": "Four steps, each with its own status and progress: (1) download only from a pinned revision — main/master/latest/head/dev are refused before anything is fetched, and optional sha256 digests are checked with nothing written on a mismatch; (2) the refusal-direction search runs the real heretic argv, after probing --help for --trials/--output/--lora, and a build lacking --trials is refused rather than guessed at; (3) shards are merged by reading each safetensors header into a weight_map, a missing shard or a tensor present in two shards is an error, and the result is a new index file; (4) measure samples a prompt file against the engine before and after and prints the real counts (refusals before: x/y, refusals after: x/y). Without an engine endpoint or a prompt file the measure step is partial and says so instead of inventing a number. The source tree is hashed before and after: if a misbehaving heretic touched it the job fails loudly instead of returning a 'result'. The output directory may not be inside the source directory, jobs are cancellable, and every run lands in .lc4/abliterate.json."
     },
     "FR-D17": {
       "status": "partial",

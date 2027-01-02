@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { constants as fsConstants, createReadStream, existsSync } from "node:fs";
 import { access, mkdir, readdir, readFile, realpath, rm, stat, statfs, unlink, writeFile } from "node:fs/promises";
@@ -18,6 +18,7 @@ import { handleOnboardingRoutes } from "./routes/onboarding.ts";
 import { handleSurfaceStateRoutes } from "./routes/surface-state.ts";
 import { handleModelUninstallRoutes } from "./routes/model-uninstall.ts";
 import { handleQuantizeRoutes } from "./routes/quantize.ts";
+import { handleAbliterateRoutes } from "./routes/abliterate.ts";
 import {
   loadRemoteTabName,
   remoteTabResponse,
@@ -9951,7 +9952,31 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson,
           readJsonBody,
           isLoopback: isLoopbackAddress,
-          hereticInstalled: () => false, // D16 fills this in when the pipeline lands
+          hereticInstalled: () => {
+            const bin = process.env.LC4_HERETIC?.trim() ?? "heretic";
+            try {
+              // `--help` is the same probe the pipeline uses, so the status here
+              // and the search step cannot disagree about what is installed.
+              execFileSync(bin, ["--help"], { stdio: "ignore", timeout: 4000 });
+              return true;
+            } catch {
+              return false;
+            }
+          },
+        })
+      ) {
+        return;
+      }
+
+      // FR-D16: abliteration. Four steps, per-step progress, cancellable, and the
+      // base weights are read-only by construction.
+      if (
+        await handleAbliterateRoutes(req, res, url, {
+          workspaceDir,
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          hereticBin: () => process.env.LC4_HERETIC?.trim() || undefined,
         })
       ) {
         return;

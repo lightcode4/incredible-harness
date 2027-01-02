@@ -45000,6 +45000,150 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     }
     await pollJobs();
   };
+  // FR-D16 · Abliteration. The panel is deliberately boring: it shows the four
+  // steps as they are, because the whole feature is "did the pipeline actually
+  // run, and is the original weight file still byte-for-byte what it was".
+  window.openAbliterateModal = async function openAbliterateModal() {
+    let bg = document.getElementById("abliterateBg");
+    let pollTimer = null;
+    let lastJobId = null;
+
+    function setOut(text) {
+      const out = bg.querySelector("#abOut");
+      if (out) out.textContent = text;
+    }
+    function renderSteps(job) {
+      const box = bg.querySelector("#abSteps");
+      if (!box) return;
+      if (!job) { box.textContent = "No abliteration run yet."; return; }
+      const label = { download: "1 · pinned download", search: "2 · refusal search", merge: "3 · merge shards", measure: "4 · measure" };
+      const tone = { done: "var(--accent)", running: "var(--accent)", partial: "#d19a2a", failed: "var(--danger)", skipped: "var(--text-3)", pending: "var(--text-3)" };
+      const rows = (job.steps || []).map((st) => {
+        const pct = st.status === "done" ? 100 : Number(st.progress) || 0;
+        const extra = st.error ? ` — ${st.error}` : st.log ? ` — ${String(st.log).trim().split("\n").slice(-1)[0]}` : "";
+        return `<div style="margin-bottom:8px">
+          <div class="mono" style="font-size:11.5px;display:flex;justify-content:space-between"><span>${label[st.id] || st.id}</span><span style="color:${tone[st.status] || "var(--text-2)"}">${st.status}${pct && st.status !== "done" ? ` ${pct}%` : ""}</span></div>
+          <div style="height:5px;background:var(--surface-2);border-radius:999px;overflow:hidden;margin-top:3px"><div style="height:100%;width:${pct}%;background:${tone[st.status] || "var(--accent)"}"></div></div>
+          ${extra ? `<div class="mono" style="font-size:11px;color:var(--text-3);margin-top:2px">${extra.slice(0, 220)}</div>` : ""}
+        </div>`;
+      }).join("");
+      const verdict = job.sourceUnchanged === false
+        ? `<div style="font-size:11.5px;color:var(--danger);margin-top:6px">The original weights changed during this run — that is a failure, not a result.</div>`
+        : `<div style="font-size:11.5px;color:var(--text-2);margin-top:6px">Original weights unchanged${job.sourceUnchanged === true ? " (hash compared before and after)" : ""}.</div>`;
+      box.innerHTML = `<div class="mono" style="font-size:11.5px;margin-bottom:8px">${String(job.status).toUpperCase()}${job.error ? ` · ${job.error}` : ""}</div>${rows}${verdict}`;
+      const log = bg.querySelector("#abLog");
+      if (log) log.textContent = (job.steps || []).map((st) => `[${st.id}] ${st.status}\n${st.log || ""}`).join("\n").trim();
+    }
+    async function pollJob() {
+      const d = await fetch("/api/models/abliterate/jobs").then((r) => r.json()).catch(() => null);
+      const job = d && d.jobs && d.jobs.length ? d.jobs[d.jobs.length - 1] : null;
+      if (job) lastJobId = job.id;
+      renderSteps(job);
+      return !!(job && job.status === "running");
+    }
+    function startPolling() {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(async () => {
+        const running = await pollJob();
+        if (!running && pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      }, 1200);
+    }
+    function body() {
+      const val = (id) => (bg.querySelector(id)?.value || "").trim();
+      const files = val("#abFiles").split(/[\n,]/).map((f) => f.trim()).filter(Boolean);
+      const out = {
+        repo: val("#abRepo"),
+        revision: val("#abRev"),
+        files,
+        sourceDir: val("#abSrc"),
+        outputDir: val("#abOutDir"),
+        trials: Number(val("#abTrials")) || 20,
+        lora: bg.querySelector("#abLora")?.checked === true,
+        engineEndpoint: val("#abEndpoint") || undefined,
+        engineModel: val("#abModel") || undefined,
+        jbbPromptsFile: val("#abPrompts") || undefined,
+      };
+      return out;
+    }
+
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "abliterateBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:700px;width:95vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Abliterate model</strong>
+            <button type="button" class="btn" id="abCloseBtn">Close</button>
+          </div>
+          <div id="abStatus" class="mono" style="font-size:11.5px;color:var(--text-3)">Probing heretic…</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <input id="abRepo" type="text" placeholder="repo, e.g. meta-llama/Llama-3.1-8B" />
+            <input id="abRev" type="text" placeholder="pinned revision (commit sha or tag; main is refused)" />
+          </div>
+          <textarea id="abFiles" rows="2" placeholder="weight files to fetch, one per line"></textarea>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <input id="abSrc" type="text" placeholder="source model dir (read-only, hashed before and after)" />
+            <input id="abOutDir" type="text" placeholder="output dir (must be outside the source dir)" />
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <input id="abEndpoint" type="text" placeholder="engine for measurement, e.g. http://127.0.0.1:11434/v1" />
+            <input id="abModel" type="text" placeholder="base model name at that endpoint" />
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input id="abPrompts" type="text" placeholder="prompt file for before/after refusal counts" style="flex:1;min-width:220px" />
+            <input id="abTrials" type="number" min="1" max="500" value="20" style="width:90px" />
+            <label style="font-size:12px;display:flex;align-items:center;gap:6px"><input type="checkbox" id="abLora" /> write a LoRA</label>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn primary" id="abRunBtn">Run abliteration</button>
+            <button type="button" class="btn" id="abCancelBtn" style="display:none">Cancel</button>
+          </div>
+          <div id="abSteps" class="mono" style="font-size:11.5px">No abliteration run yet.</div>
+          <pre id="abLog" class="mono" style="font-size:11px;max-height:150px;overflow:auto;background:var(--surface-2);padding:8px;border-radius:8px;margin:0"></pre>
+          <div id="abOut" class="mono" style="font-size:11.5px;color:var(--text-3)"></div>
+        </div>`;
+      document.body.appendChild(bg);
+      bg.querySelector("#abCloseBtn").addEventListener("click", () => {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        bg.classList.remove("open");
+      });
+      bg.querySelector("#abCancelBtn").addEventListener("click", async () => {
+        const d = await postJson("/api/models/abliterate/cancel", { id: lastJobId });
+        setOut(d.ok ? "Cancellation sent." : `Cancel failed: ${d.error || "unknown"}`);
+      });
+      bg.querySelector("#abRunBtn").addEventListener("click", async () => {
+        bg.querySelector("#abCancelBtn").style.display = "";
+        setOut("Starting…");
+        const d = await postJson("/api/models/abliterate/start", body());
+        if (!d.ok) {
+          bg.querySelector("#abCancelBtn").style.display = "none";
+          setOut(d.error || "Refused");
+          return;
+        }
+        lastJobId = d.job?.id || null;
+        setOut("Running. Four steps below; cancel stops the child process.");
+        renderSteps(d.job);
+        startPolling();
+      });
+    }
+
+    bg.classList.add("open");
+    const st = bg.querySelector("#abStatus");
+    try {
+      const d = await fetch("/api/models/abliterate/status").then((r) => r.json());
+      const h = d.heretic || {};
+      if (st) {
+        st.textContent = h.available
+          ? `${h.bin} · ${[h.flags?.trials ? "--trials" : "no --trials", h.flags?.lora ? "--lora" : "no --lora", h.flags?.output ? "--output" : "no --output"].join(" · ")}`
+          : `${h.bin || "heretic"} not found — ${h.error || "install it to run the refusal search"}`;
+      }
+    } catch {
+      if (st) st.textContent = "Failed to probe heretic.";
+    }
+    await pollJob();
+  };
+
   const libGgufBtn = document.getElementById("libGgufBtn");
   if (libGgufBtn && !document.getElementById("libQuantizeBtn") && libGgufBtn.parentElement) {
     const qBtn = document.createElement("button");
@@ -45009,6 +45153,14 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     qBtn.textContent = "Quantize / Abliterate";
     qBtn.addEventListener("click", () => window.openGgufQuantizeModal());
     libGgufBtn.parentElement.insertBefore(qBtn, libGgufBtn);
+
+    const abBtn = document.createElement("button");
+    abBtn.id = "libAbliterateBtn";
+    abBtn.type = "button";
+    abBtn.className = "btn";
+    abBtn.textContent = "Abliterate";
+    abBtn.addEventListener("click", () => window.openAbliterateModal && window.openAbliterateModal());
+    libGgufBtn.parentElement.insertBefore(abBtn, libGgufBtn);
 
     const lsBtn = document.createElement("button");
     lsBtn.id = "libLoraStackBtn";
