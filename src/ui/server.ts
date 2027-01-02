@@ -10009,6 +10009,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           readJsonBody,
           isLoopback: isLoopbackAddress,
           hereticBin: () => process.env.LC4_HERETIC?.trim() || undefined,
+          convertScript: () => process.env.LC4_CONVERT_GGUF?.trim() || undefined,
         })
       ) {
         return;

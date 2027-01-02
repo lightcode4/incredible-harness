@@ -45360,7 +45360,7 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       const box = bg.querySelector("#abSteps");
       if (!box) return;
       if (!job) { box.textContent = "No abliteration run yet."; return; }
-      const label = { download: "1 · pinned download", search: "2 · refusal search", merge: "3 · merge shards", measure: "4 · measure" };
+      const label = { download: "1 · pinned download", search: "2 · refusal search", merge: "3 · merge shards", convert: "4 · convert to GGUF", measure: "5 · measure" };
       const tone = { done: "var(--accent)", running: "var(--accent)", partial: "#d19a2a", failed: "var(--danger)", skipped: "var(--text-3)", pending: "var(--text-3)" };
       const rows = (job.steps || []).map((st) => {
         const pct = st.status === "done" ? 100 : Number(st.progress) || 0;
@@ -45374,7 +45374,10 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       const verdict = job.sourceUnchanged === false
         ? `<div style="font-size:11.5px;color:var(--danger);margin-top:6px">The original weights changed during this run — that is a failure, not a result.</div>`
         : `<div style="font-size:11.5px;color:var(--text-2);margin-top:6px">Original weights unchanged${job.sourceUnchanged === true ? " (hash compared before and after)" : ""}.</div>`;
-      box.innerHTML = `<div class="mono" style="font-size:11.5px;margin-bottom:8px">${String(job.status).toUpperCase()}${job.error ? ` · ${job.error}` : ""}</div>${rows}${verdict}`;
+      const artifact = job.ggufPath
+        ? `<div style="font-size:11.5px;color:var(--text-2);margin-top:4px">Servable weights: <span class="mono">${job.ggufPath}</span></div>`
+        : "";
+      box.innerHTML = `<div class="mono" style="font-size:11.5px;margin-bottom:8px">${String(job.status).toUpperCase()}${job.error ? ` · ${job.error}` : ""}</div>${rows}${verdict}${artifact}`;
       const log = bg.querySelector("#abLog");
       if (log) log.textContent = (job.steps || []).map((st) => `[${st.id}] ${st.status}\n${st.log || ""}`).join("\n").trim();
     }

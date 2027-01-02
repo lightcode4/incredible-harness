@@ -6,11 +6,12 @@ import {
   probeHeretic,
   startAbliteration,
 } from "../../agent/abliterate.ts";
+import { probeConverter } from "../../agent/gguf-convert.ts";
 
 /**
  * FR-D16 · HTTP surface for abliteration.
  *
- * `start` returns the job as soon as the four steps exist, and the caller polls
+ * `start` returns the job as soon as the five steps exist, and the caller polls
  * `jobs` for per-step progress. The run is refused when the output directory is
  * inside the source directory, because the whole point is that the base weights
  * are read-only; and it is loopback-only, because this spawns a process and
@@ -23,6 +24,7 @@ export interface AbliterateRouteDeps {
   readJsonBody: <T>(req: IncomingMessage) => Promise<T>;
   isLoopback: (req: IncomingMessage) => boolean;
   hereticBin?: () => string | undefined;
+  convertScript?: () => string | undefined;
 }
 
 const PATHS = new Set([
@@ -47,9 +49,14 @@ export async function handleAbliterateRoutes(
 
   if (req.method === "GET" && url.pathname === "/api/models/abliterate/status") {
     const caps = await probeHeretic({ bin: deps.hereticBin?.() });
+    const converter = await probeConverter({ script: deps.convertScript?.() });
     deps.sendJson(res, 200, {
       ok: true,
       heretic: { ...caps, kind: "heretic" },
+      converter: { ...converter, kind: "convert_hf_to_gguf" },
+      // Without a converter the merged safetensors cannot become a servable
+      // model, so the panel says so up front instead of after a long run.
+      serveable: converter.available,
       llamaQuantize: false,
     });
     return true;
@@ -79,6 +86,7 @@ export async function handleAbliterateRoutes(
     expectedSha256?: Record<string, string>;
     sampleSize?: number;
     sourceBaseUrl?: string;
+    convertScript?: string;
     id?: string;
   };
   const body = await deps.readJsonBody<Body>(req).catch(() => ({}) as Body);
@@ -125,6 +133,7 @@ export async function handleAbliterateRoutes(
       expectedSha256: body.expectedSha256,
       sampleSize: body.sampleSize,
       sourceBaseUrl: body.sourceBaseUrl,
+      convertScript: body.convertScript,
     },
     { workspaceDir: deps.workspaceDir, hereticBin: deps.hereticBin?.() },
   );

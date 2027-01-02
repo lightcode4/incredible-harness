@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { convertToGguf, probeConverter } from "./gguf-convert.ts";
 
 /**
  * FR-D16 · Abliteration.
@@ -35,7 +36,7 @@ export const ABLITERATE_LEDGER = path.join(".lc4", "abliterate.json");
 const LEDGER_MAX = 30;
 const MOVING_REFS = new Set(["main", "master", "latest", "head", "dev"]);
 
-export type StepId = "download" | "search" | "merge" | "measure";
+export type StepId = "download" | "search" | "merge" | "convert" | "measure";
 export type StepStatus = "pending" | "running" | "done" | "failed" | "skipped" | "partial";
 
 export interface Step {
@@ -78,6 +79,8 @@ export interface AbliterateRequest {
   sampleSize?: number;
   /** Mirror to fetch from. Defaults to huggingface.co; a mirror keeps the same path shape. */
   sourceBaseUrl?: string;
+  /** Path to llama.cpp's convert_hf_to_gguf.py. Without it the converted model stays safetensors. */
+  convertScript?: string;
 }
 
 export interface AbliterateJob {
@@ -89,6 +92,8 @@ export interface AbliterateJob {
   finishedAt?: number;
   /** Recomputed at the end: the base model must be byte-identical. */
   sourceUnchanged?: boolean;
+  /** The servable artifact, when the convert step produced one. */
+  ggufPath?: string;
   cancelRequested?: boolean;
   error?: string;
 }
@@ -519,7 +524,7 @@ function runChild(
 
 export async function startAbliteration(
   request: AbliterateRequest,
-  options?: { workspaceDir: string; hereticBin?: string },
+  options?: { workspaceDir: string; hereticBin?: string; convertScript?: string; python?: string },
 ): Promise<AbliterateJob> {
   const job: AbliterateJob = {
     id: `abl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -528,6 +533,7 @@ export async function startAbliteration(
       step("download", "Download pinned revision"),
       step("search", "Heretic refusal-direction search"),
       step("merge", "Merge shards"),
+      step("convert", "Convert to GGUF"),
       step("measure", "Measure refusal counts"),
     ],
     request: {
@@ -688,7 +694,61 @@ export async function startAbliteration(
     merge.log = "the search step did not produce weights";
   }
 
-  // ── step 4: measure ───────────────────────────────────────────────────────
+  // ── step 4: convert to GGUF ───────────────────────────────────────────────
+  // Heretic writes safetensors and llama-quantize only reads .gguf, so without
+  // this step the lane ends with weights nothing here can serve. The step is
+  // skipped (and the job is `partial`) when no converter is configured, rather
+  // than failing an abliteration that genuinely succeeded.
+  const convert = byId("convert");
+  if (merge.status === "failed" || search.status !== "done" || !abliteratedDir) {
+    convert.status = "skipped";
+    convert.log = "the search step did not produce weights";
+  } else if (stop()) {
+    convert.status = "skipped";
+    convert.log = "cancelled";
+  } else {
+    convert.status = "running";
+    convert.startedAt = Date.now();
+    try {
+      const already = (await readdir(abliteratedDir).catch(() => [])).filter((n) => n.endsWith(".gguf"));
+      const caps = await probeConverter({ script: request.convertScript ?? options?.convertScript, python: options?.python });
+      if (already.length) {
+        // Heretic itself emitted GGUF: nothing to convert, and the artifact stands.
+        convert.status = "skipped";
+        convert.log = `heretic already emitted ${already[0]}; no conversion needed`;
+        job.ggufPath = path.join(abliteratedDir, already[0]);
+      } else if (!caps.available) {
+        convert.status = "partial";
+        convert.log =
+          `${caps.error ?? "the converter is unavailable"}\n` +
+          "the abliterated weights were produced and merged, but they are safetensors: " +
+          "llama-quantize cannot take them, so this model is not yet serveable";
+      } else {
+        const outPath = path.join(out, `${path.basename(abliteratedDir)}-f16.gguf`);
+        const converted = await convertToGguf({
+          sourceDir: abliteratedDir,
+          outPath,
+          outtype: "f16",
+          script: caps.script,
+          python: caps.python,
+          timeoutMs: 45 * 60_000,
+        });
+        convert.log = `${(converted.argv ?? []).join(" ")}\n${converted.log ?? ""}`.slice(-12000);
+        convert.detail = { outPath: converted.outPath, bytes: converted.bytes, outtype: converted.outtype };
+        if (!converted.ok) throw new Error(converted.error ?? "conversion failed");
+        convert.status = "done";
+        convert.progress = 100;
+        job.ggufPath = converted.outPath;
+        convert.log += `\nwrote ${path.basename(converted.outPath)} (${converted.bytes} bytes, magic GGUF)`;
+      }
+    } catch (err) {
+      fail("convert", String(err instanceof Error ? err.message : err));
+    } finally {
+      convert.finishedAt = Date.now();
+    }
+  }
+
+  // ── step 5: measure ───────────────────────────────────────────────────────
   const measure = byId("measure");
   if (merge.status !== "failed" && search.status === "done" && !stop()) {
     measure.status = "running";
@@ -778,6 +838,7 @@ async function appendLedger(job: AbliterateJob, workspaceDir?: string): Promise<
     revision: job.request.revision,
     outputDir: job.request.outputDir,
     steps: job.steps.map((s) => ({ id: s.id, status: s.status, error: s.error ?? null })),
+    ggufPath: job.ggufPath ?? null,
     sourceUnchanged: job.sourceUnchanged ?? null,
     finishedAt: new Date(job.finishedAt ?? Date.now()).toISOString(),
   });

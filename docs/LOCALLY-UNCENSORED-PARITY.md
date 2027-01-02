@@ -108,6 +108,17 @@ Current baseline (2027-01-02): 37 implemented, 61 partial, 12 missing,
 
 What moved this round, and why each movement is backed by something runnable:
 
+- **FR-D16 gains a convert leg** — `src/agent/gguf-convert.ts`. Abliteration ends
+  with safetensors and `llama-quantize` only accepts `.gguf`, so the lane used to
+  produce weights nothing in the harness could load. The new fifth step drives
+  llama.cpp's `convert_hf_to_gguf.py` (probed for `--outfile` before it is
+  trusted), refuses to guess an output path, and treats "exit 0" as nothing until
+  the file exists, is non-zero, and starts with the GGUF magic. With no converter
+  configured the step is `partial` and names `LC4_CONVERT_GGUF`; the produced
+  `.gguf` is then accepted by the quantiser's planning step, so abliterate →
+  convert → quantise is a chain that closes rather than three steps that each
+  look finished.
+
 - **FR-B06 group chat** (`missing` → `implemented`) — `src/agent/group-chat.ts`
   with `src/ui/routes/group-chat.ts`. Two to four local models answer one question
   in declared order, against any OpenAI-compatible engine on the machine

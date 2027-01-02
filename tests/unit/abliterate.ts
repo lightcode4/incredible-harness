@@ -93,6 +93,34 @@ process.exit(0);
 }
 
 /** One repo that serves pinned files, and an engine that refuses per model. */
+/**
+ * A `convert_hf_to_gguf.py` stand-in. Node rather than Python so the test needs no
+ * interpreter beyond the one already running; it is driven through the same
+ * `--help` probe as the real script, so the probe path is what gets exercised.
+ */
+async function fakeConverter(dir: string, options: { magic?: string; writeNothing?: boolean } = {}): Promise<string> {
+  const file = path.join(dir, `fake-convert-${Math.random().toString(36).slice(2, 7)}.mjs`);
+  const body = `#!/usr/bin/env node
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+const argv = process.argv.slice(2);
+if (argv.includes("--help")) {
+  console.log("usage: convert_hf_to_gguf.py model_dir [--outfile OUT] [--outtype f16]");
+  process.exit(0);
+}
+const out = argv[argv.indexOf("--outfile") + 1];
+const outtype = argv.includes("--outtype") ? argv[argv.indexOf("--outtype") + 1] : "f16";
+console.log("loading model from " + argv[0]);
+console.log("writing gguf, outtype " + outtype);
+${options.writeNothing ? "" : `mkdirSync(path.dirname(out), { recursive: true });
+writeFileSync(out, Buffer.concat([Buffer.from(${JSON.stringify(options.magic ?? "GGUF")}, "utf8"), Buffer.alloc(1024, 7)]));`}
+process.exit(0);
+`;
+  await writeFile(file, body, "utf8");
+  await chmod(file, 0o755);
+  return file;
+}
+
 async function startFixtures(files: Record<string, Buffer>): Promise<{
   server: Server;
   base: string;
@@ -239,6 +267,7 @@ export function register(th: TestHarness): void {
     const ws = path.join(dir, "ws");
     try {
       const heretic = await fakeHeretic(dir);
+      const converter = await fakeConverter(dir);
       const prompts = path.join(dir, "prompts.txt");
       await writeFile(prompts, "first prompt\nsecond prompt\nthird prompt\n", "utf8");
       const sourceDir = path.join(dir, "source");
@@ -264,11 +293,11 @@ export function register(th: TestHarness): void {
             "w-00002-of-00002.safetensors": createHash("sha256").update(files["w-00002-of-00002.safetensors"]).digest("hex"),
           },
         },
-        { workspaceDir: ws, hereticBin: heretic },
+        { workspaceDir: ws, hereticBin: heretic, convertScript: converter, python: process.execPath },
       );
 
-      expect(job.steps.map((s) => s.id)).toEqual(["download", "search", "merge", "measure"]);
-      expect(job.steps.map((s) => s.status)).toEqual(["done", "done", "done", "done"]);
+      expect(job.steps.map((s) => s.id)).toEqual(["download", "search", "merge", "convert", "measure"]);
+      expect(job.steps.map((s) => s.status)).toEqual(["done", "done", "done", "done", "done"]);
       expect(job.status).toBe("done");
       expect(job.steps[0].progress).toBe(100);
       expect(job.steps[1].progress).toBe(100);
@@ -281,16 +310,26 @@ export function register(th: TestHarness): void {
       const index = JSON.parse(await readFile(merged.indexPath, "utf8"));
       expect(Object.keys(index.weight_map)).toEqual(["a", "b"]);
 
+      // Convert: the abliterated safetensors became one GGUF, and the job names
+      // it — that file is the model you can actually serve.
+      const converted = job.steps[3].detail as { outPath: string; bytes: number };
+      expect(converted.outPath.endsWith(".gguf")).toBe(true);
+      expect(job.ggufPath).toBe(converted.outPath);
+      const gguf = await readFile(job.ggufPath!);
+      expect(gguf.subarray(0, 4).toString("utf8")).toBe("GGUF");
+      expect(gguf.length).toBeGreaterThan(4);
+      expect(job.steps[3].log).toContain("magic GGUF");
+
       // Measure: the counts were measured, and they are the counts the engine
       // actually produced — base refuses all three, abliterated refuses none.
-      const measured = job.steps[3].detail as {
+      const measured = job.steps[4].detail as {
         before: { total: number; refusals: number };
         after: { total: number; refusals: number };
       };
       expect(measured.before).toEqual({ total: 3, refusals: 3 });
       expect(measured.after).toEqual({ total: 3, refusals: 0 });
-      expect(job.steps[3].log).toContain("refusals before: 3/3");
-      expect(job.steps[3].log).toContain("refusals after: 0/3");
+      expect(job.steps[4].log).toContain("refusals before: 3/3");
+      expect(job.steps[4].log).toContain("refusals after: 0/3");
 
       // The source file's hash is unchanged — the spec's last clause.
       expect(await hashTree(sourceDir)).toEqual(before);
@@ -348,8 +387,18 @@ export function register(th: TestHarness): void {
         { workspaceDir: path.join(dir, "ws"), hereticBin: quiet },
       );
       expect(noEngine.status).toBe("partial");
+      // Two independent things are missing here, and the job says both rather
+      // than letting one stand in for the other: no converter configured, so the
+      // merged safetensors are not yet serveable...
+      expect(noEngine.steps[3].id).toBe("convert");
       expect(noEngine.steps[3].status).toBe("partial");
-      expect(noEngine.steps[3].log).toContain("no engine endpoint");
+      expect(noEngine.steps[3].log).toContain("LC4_CONVERT_GGUF");
+      expect(noEngine.steps[3].log).toContain("not yet serveable");
+      expect(noEngine.ggufPath).toBe(undefined);
+      // ...and no engine, so no refusal counts were measured.
+      expect(noEngine.steps[4].id).toBe("measure");
+      expect(noEngine.steps[4].status).toBe("partial");
+      expect(noEngine.steps[4].log).toContain("no engine endpoint");
 
       // 3. A build without --trials is refused before it is driven.
       const noTrials = await fakeHeretic(dir, { flags: ["--output"] });
@@ -455,8 +504,9 @@ exit 0
       await mkdir(sourceDir, { recursive: true });
       await writeFile(path.join(sourceDir, "w.safetensors"), "weights", "utf8");
 
+      const converter = await fakeConverter(dir);
       const port = 41500 + Math.floor(Math.random() * 3000);
-      ui = await startUi({ home, ws, port });
+      ui = await startUi({ home, ws, port, convertScript: converter });
       const base = `http://127.0.0.1:${ui.port}`;
 
       // status: reports the probe honestly, and says the quantise entry is not here.
@@ -465,6 +515,12 @@ exit 0
       expect(status.heretic.kind).toBe("heretic");
       expect(typeof status.heretic.available).toBe("boolean");
       expect(status.llamaQuantize).toBe(false);
+      // The convert leg is reported through the same probe the job uses, so the
+      // panel can warn before a long run instead of after it.
+      expect(status.converter.kind).toBe("convert_hf_to_gguf");
+      expect(status.converter.available).toBe(true);
+      expect(status.converter.flags.outfile).toBe(true);
+      expect(status.serveable).toBe(true);
 
       // jobs: an empty ledger is an empty list, not an error.
       const jobs = await fetch(`${base}/api/models/abliterate/jobs`).then((r) => r.json());
@@ -512,13 +568,22 @@ exit 0
   });
 }
 
-async function startUi(options: { home: string; ws: string; port: number }): Promise<{ proc: ChildProcess; port: number }> {
+async function startUi(options: {
+  home: string;
+  ws: string;
+  port: number;
+  convertScript?: string;
+}): Promise<{ proc: ChildProcess; port: number }> {
   const env = {
     ...process.env,
     HOME: options.home,
     XDG_DATA_HOME: path.join(options.home, ".local", "share"),
     LC4_TEST_MODE: "1",
     [ABLITERATE_BIN_ENV]: path.join(options.home, "no-heretic-here"),
+    // Set only when a test wants the convert leg to look available, so the
+    // ambient environment cannot make a "missing converter" assertion pass by luck.
+    LC4_CONVERT_GGUF: options.convertScript ?? path.join(options.home, "no-converter-here.py"),
+    LC4_PYTHON: process.execPath,
   };
   const proc = spawn(
     process.execPath,
