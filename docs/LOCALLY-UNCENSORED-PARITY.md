@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 52 implemented, 71 partial, 21 missing,
+Current baseline (2027-01-02): 53 implemented, 70 partial, 21 missing,
 11 out-of-scope, 0 unassessed — all 155 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -106,7 +106,7 @@ Current baseline (2027-01-02): 52 implemented, 71 partial, 21 missing,
 | A desktop shell (12) | 2 | 6 | 0 | 4 |
 | H operations (10) | 4 | 5 | 0 | 1 |
 | U interface (19) | 3 | 9 | 7 | 0 |
-| L settings/pickers (12) | 1 | 3 | 8 | 0 |
+| L settings/pickers (12) | 2 | 2 | 8 | 0 |
 
 The spec itself grew from 121 to 155 features this round: the attached revision
 adds the UI specification (§7: `FR-U01–U19`) and the settings/picker pass
@@ -119,6 +119,21 @@ claimed `implemented`, because claiming one would need a test that fails when th
 behaviour is removed, and none of these has one yet.
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-L08 picker as backend switcher** (`partial` → `implemented`) — `src/agent/model-backends.ts`
+  with `src/ui/routes/model-backends.ts` and a backend strip in the composer popover.
+  `GET /api/models/backends` builds one row per backend from the live local inventory
+  plus the provider registry: the built-in engine carries an ON badge and a real
+  "2 models · 1 loaded"; a runtime that is down reads "server off · N models on disk"
+  (same N the Models tab shows — the inventory builder was hoisted so the two cannot
+  drift) next to a Start; a cloud entry with no key reads "no key connected · plans"
+  and routes to Models. Models stay nested under the backend that serves them.
+  Clicking a down-but-launchable runtime starts it through the existing
+  `/api/local-models/start-runtime` and then selects it, so one click makes it the
+  local backend; "Unload all models" is the existing `/api/runtime/unload-all` and is
+  disabled with "nothing resident" when nothing is loaded. Two mutation checks (force
+  every state line to the reachable form; collapse all models under one backend) turn
+  the tests red.
 
 - **FR-L10 unused-model cleanup** (`partial` → `implemented`) — `src/agent/unused-models.ts`
   with `src/ui/routes/unused-models.ts` and a Settings → Services card. It collects

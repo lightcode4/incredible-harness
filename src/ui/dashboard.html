@@ -2276,6 +2276,61 @@
     border: 1px solid var(--border);
     border-radius: 9px;
   }
+  /* FR-L08: backend rows above the model list. A backend is a place, so it gets
+     a state line (up/down, models on disk, resident count) and its own Start. */
+  .mp-backends {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 6px;
+  }
+  .mp-backend-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    padding: 5px 7px;
+    border-radius: 7px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .mp-backend-row:hover { background: var(--hover); }
+  .mp-backend-row.on { border-color: var(--accent); background: var(--accent-soft); }
+  .mp-backend-name {
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 132px;
+  }
+  .mp-backend-state {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mp-backend-on {
+    font-family: var(--mono);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--green, #3fb950);
+    color: #08120a;
+  }
+  .mp-backend-unload {
+    margin-top: 4px;
+    border-top: 1px dashed var(--border);
+    padding-top: 5px;
+  }
   .mp-model-row {
     width: 100%;
     border: none;
@@ -9101,6 +9156,7 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
                             <span class="mv-dot is-vision"></span>Vision only
                           </button>
                         </div>
+                        <div id="popBackendList" class="mp-backends"></div>
                         <input class="model-input" id="popModelSearch" placeholder="Search models in selected provider..." />
                         <div id="popModelResults" class="mp-results"></div>
                         <div class="mv-legend" id="popModelLegend">
@@ -27549,6 +27605,127 @@ function renderPopModelSearch(q) {
     '</button>';
   }).join("");
 }
+/* ── FR-L08: the picker is a backend switcher ────────────────────────────────
+   Clicking a backend row selects that provider; a backend that is down offers
+   Start, which launches the runtime *and* makes it the local backend in one
+   move; a cloud backend with no key leads to plans rather than pretending to be
+   a model. "Unload all models" is the same /api/runtime/unload-all the Models
+   tab uses, so there is one unloader. */
+let backendPickerCache = null;
+
+async function loadBackendPicker() {
+  try {
+    const r = await fetch("/api/models/backends").then(x => x.json());
+    if (r && r.ok) backendPickerCache = r;
+  } catch {
+    backendPickerCache = null;
+  }
+  renderBackendList();
+  return backendPickerCache;
+}
+
+function backendStateTone(b) {
+  if (b.state === "on") return "var(--accent)";
+  if (b.state === "ready") return "var(--green, #3fb950)";
+  if (b.state === "unconfigured") return "var(--text-3)";
+  return "var(--amber, #d29922)";
+}
+
+function renderBackendList() {
+  const box = document.getElementById("popBackendList");
+  if (!box) return;
+  const p = backendPickerCache;
+  if (!p) { box.innerHTML = ""; return; }
+  const rows = (p.backends || []).map(b => {
+    const badge = b.on ? '<span class="mp-backend-on">ON</span>' : "";
+    const startBtn = b.state === "off" && b.startable
+      ? '<button type="button" class="btn" style="padding:1px 8px;font-size:10.5px" onclick="event.stopPropagation();startBackendFromPicker(' + jarg(b.id) + ',this)">Start</button>'
+      : "";
+    const plansBtn = b.state === "unconfigured"
+      ? '<span style="font-family:var(--mono);font-size:9.5px;color:var(--text-3)">plans →</span>'
+      : "";
+    return '<button type="button" class="mp-backend-row' + (b.on ? ' on' : '') + '" data-backend="' + esc(b.id) + '" title="' + esc(b.label + " · " + b.stateLine + (b.base ? " · " + b.base : "")) + '" onclick="clickBackendRow(' + jarg(b.id) + ')">' +
+      '<span class="pv-dot ' + (b.state === "on" || b.reachable ? 'ok' : '') + '"></span>' +
+      '<span class="mp-backend-name" style="color:' + backendStateTone(b) + '">' + esc(b.label) + '</span>' +
+      badge +
+      '<span class="mp-backend-state" style="margin-left:auto">' + esc(b.stateLine) + '</span>' +
+      startBtn + plansBtn +
+    '</button>';
+  }).join("");
+  const unload = p.unloadAll
+    ? '<button type="button" class="mp-backend-row mp-backend-unload" data-unload-all="1" onclick="unloadAllFromPicker(this)"' + (p.unloadAll.enabled ? '' : ' disabled style="opacity:.55;cursor:default"') + '>' +
+        '<span class="mp-backend-name" style="font-weight:500">' + esc(p.unloadAll.label) + '</span>' +
+      '</button>'
+    : "";
+  box.innerHTML = rows + unload;
+}
+
+window.clickBackendRow = async (id) => {
+  const p = backendPickerCache;
+  const b = p && (p.backends || []).find(x => x.id === id);
+  if (!b) return;
+  if (b.state === "unconfigured") { await showBackendPlans(b); return; }
+  if (b.state === "off" && b.startable) { await startBackendFromPicker(id, null); return; }
+  applyBackendSelection(id);
+};
+
+function applyBackendSelection(id) {
+  const sel = document.getElementById("provider");
+  if (!sel) return;
+  const has = Array.from(sel.options).some(o => o.value === id);
+  if (!has) { showBackendPlans({ id, label: id }); return; }
+  sel.value = id;
+  sel.dispatchEvent(new Event("change"));
+  renderPopModelSearch(document.getElementById("popModelSearch")?.value || "");
+  void loadBackendPicker();
+}
+
+window.startBackendFromPicker = async (id, btnEl) => {
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Starting…"; }
+  try {
+    const r = await fetch("/api/local-models/start-runtime", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ runtime: id }),
+    }).then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
+    if (!r.ok) {
+      if (typeof window.toast === "function") window.toast(r.error || ("Could not start " + id), "warn");
+      return;
+    }
+    if (typeof window.toast === "function") window.toast(r.message || ("Started " + id), "ok");
+    /* Starting also makes it the local backend: the user asked for this runtime,
+       so leaving the old provider selected would be a no-op they have to undo. */
+    applyBackendSelection(id);
+    setTimeout(() => { void loadBackendPicker(); }, 2200);
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = "Start"; }
+  }
+};
+
+async function showBackendPlans(b) {
+  if (typeof window.toast === "function") {
+    window.toast((b.label || b.id) + " has no key yet — opening Models to connect it", "warn");
+  }
+  document.getElementById("modelPopover")?.classList.remove("open");
+  if (typeof switchView === "function") switchView("models");
+}
+
+window.unloadAllFromPicker = async (btnEl) => {
+  if (btnEl && btnEl.disabled) return;
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const r = await fetch("/api/runtime/unload-all", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+      .then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
+    if (typeof window.toast === "function") {
+      window.toast(r.ok ? (r.unloaded?.length ? "Unloaded " + r.unloaded.length + " model(s)" : "All local models unloaded") : (r.error || "Unload failed"), r.ok ? "ok" : "warn");
+    }
+    await loadBackendPicker();
+    if (typeof loadModels === "function") loadModels();
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+};
+
 document.getElementById("popModelSearch").oninput = e => renderPopModelSearch(e.target.value);
 document.getElementById("popVisionOnlyBtn")?.addEventListener("click", (e) => {
   e.stopPropagation();
@@ -33228,6 +33405,9 @@ modelPopBtn.onclick = e => {
   const open = modelPopover.classList.toggle("open");
   modelPopBtn.classList.toggle("open", open);
   if (open) {
+    /* Backend state is live (a server can go down between two opens), so the
+       strip is re-read on every open rather than cached from page load. */
+    void loadBackendPicker();
     renderPopModelSearch(document.getElementById("popModelSearch")?.value || "");
   }
 };

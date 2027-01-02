@@ -30,6 +30,7 @@ import { handleChatRowRoutes } from "./routes/chat-rows.ts";
 import { handlePluginSwitchRoutes } from "./routes/plugin-switches.ts";
 import { handleContextBudgetRoutes } from "./routes/context-budget.ts";
 import { handleUnusedModelRoutes } from "./routes/unused-models.ts";
+import { handleModelBackendRoutes } from "./routes/model-backends.ts";
 import { handleUiPrefsRoutes } from "./routes/ui-prefs.ts";
 import { relativeTime } from "./routes/chat-rows.ts";
 import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
@@ -7692,7 +7693,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      if (req.method === "GET" && url.pathname === "/api/local-models") {
+      /**
+       * One inventory builder, shared by /api/local-models and the FR-L08 picker.
+       * Two builders would drift, and the picker's "0 models on disk" claim has to
+       * be the same number the Models tab shows.
+       */
+      const buildLocalInventory = async () => {
         const saved = await loadLocalModelPaths();
         // Same managed dir as /api/models, or a model the uninstall inventory can
         // see never renders a card to open that inventory from.
@@ -7701,7 +7707,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const customLocalEndpoints = allProvs
           .filter((p) => p.isCustom && p.baseUrl && /(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/i.test(p.baseUrl))
           .map((p) => ({ id: p.id, name: p.name, baseUrl: p.baseUrl }));
-        const inventory = await collectLocalInventory({
+        return collectLocalInventory({
           extraDirs,
           pinnedFiles: saved.files,
           warmModel: warmGguf
@@ -7717,7 +7723,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           settingsStore: localModelSettings,
           serviceModelsStore: serviceModels,
         });
-        sendJson(res, 200, inventory);
+      };
+
+      if (req.method === "GET" && url.pathname === "/api/local-models") {
+        sendJson(res, 200, await buildLocalInventory());
         return;
       }
 
@@ -9948,6 +9957,29 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson,
           readJsonBody,
           isLoopback: isLoopbackAddress,
+        })
+      ) {
+        return;
+      }
+
+      // FR-L08: the picker is a backend switcher, so it needs each backend's
+      // inline state (up/down, how many on disk, how many resident) in one read.
+      if (
+        await handleModelBackendRoutes(req, res, url, {
+          sendJson,
+          isLoopback: isLoopbackAddress,
+          inventory: buildLocalInventory,
+          providers: async () =>
+            (await providerKeys.listPublic().catch(() => [])).map((p) => ({
+              id: String(p.id),
+              name: p.name,
+              hasKey: p.hasKey,
+              configured: p.configured || Boolean(p.keyless),
+              models: p.models,
+            })),
+          // Read from the workspace config each time: switching provider in the
+          // composer writes it, so a cached value would badge the wrong row.
+          currentProvider: async () => String((await loadHarnessConfig(workspaceDir)).config.provider || ""),
         })
       ) {
         return;

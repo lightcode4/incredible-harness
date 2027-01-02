@@ -1144,9 +1144,14 @@
       "evidence": []
     },
     "FR-L08": {
-      "status": "partial",
-      "note": "An unload-all action exists and backends are listed, but the picker is not a backend switcher with inline state (ON badge, 'server off, 0 models on disk' plus Start).",
+      "status": "implemented",
+      "note": "The composer model popover now opens with a backend strip above the model list: GET /api/models/backends groups every backend built from the live local inventory plus the provider registry, and each row carries inline state — the built-in engine is badged ON and shows '2 models · 1 loaded', a runtime that is down reads 'server off · N models on disk' (N from the same inventory the Models tab renders) next to a Start, and a cloud provider with no key reads 'no key connected · plans' and routes to Models instead of pretending to be a model. Models stay nested under the backend that serves them, so an Ollama tag never appears under LM Studio. Clicking a live backend selects it; clicking a down-but-launchable one starts it through the existing /api/local-models/start-runtime and then selects it, so one click makes it the local backend. 'Unload all models' is the existing /api/runtime/unload-all and is disabled with 'nothing resident' when nothing is loaded. Inventory construction was hoisted into one builder shared with /api/local-models so the two numbers cannot drift. Not covered: the strip lives in the composer popover, not in the Models tab's own grid, and a runtime with no health row and no models is invisible by design (there is nothing to select).",
       "evidence": [
+        "test:model backends: the built-in engine is badged ON",
+        "test:model backends: Unload all counts what is actually resident",
+        "test:model backends: over HTTP the picker comes from the real inventory",
+        "path:src/agent/model-backends.ts",
+        "path:src/ui/routes/model-backends.ts",
         "path:src/ui/dashboard.html"
       ]
     },

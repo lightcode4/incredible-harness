@@ -120,6 +120,15 @@ export {
   type UnusedScan,
 } from "./unused-models.ts";
 export {
+  buildBackendPicker,
+  pickerActionFor,
+  formatBytes as formatModelBytes,
+  type BackendPicker,
+  type BackendPickerInput,
+  type PickerBackend,
+  type PickerModelRow,
+} from "./model-backends.ts";
+export {
   PluginSwitchStore,
   PLUGIN_DEFS,
   PLUGIN_IDS,
