@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 41 implemented, 61 partial, 8 missing,
+Current baseline (2027-01-02): 42 implemented, 61 partial, 7 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -100,13 +100,27 @@ Current baseline (2027-01-02): 41 implemented, 61 partial, 8 missing,
 | C agent/safety (27) | 14 | 11 | 0 | 2 |
 | B chat (18) | 7 | 11 | 0 | 0 |
 | D models (18) | 7 | 10 | 1 | 0 |
-| E voice (12) | 5 | 5 | 1 | 1 |
+| E voice (12) | 6 | 5 | 0 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
 | G remote/cloud (9) | 3 | 4 | 0 | 2 |
 | A desktop shell (10) | 2 | 4 | 0 | 4 |
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-E07 tools by voice** (`missing` → `implemented`) —
+  `src/agent/voice-tools.ts` with `src/ui/routes/voice-tools.ts`. The schema is
+  derived from the real registry, so voice can ask for what the agent can do, and
+  "long-running" is the registry's own time budget (`timeoutMs >= 60 s`) instead
+  of a hand-kept list — the test pins the derived set to the budgeted set. Each
+  long tool gets a `cancel_<tool>` companion, so "cancel that" is a tool call, not
+  a grammar special case. A long job answers at once with a filler line in the
+  spoken ledger, leaves `answerHeld` false, and stays in `pending` while the
+  conversation continues; cancelling aborts the underlying signal and a late
+  resolve cannot resurrect it. Short tools hold the answer, and interruption
+  cancels exactly those and clears the hold while long jobs are reported as
+  continued. The HTTP route lists the real registry and runs a real tool, and
+  distinguishes unknown tool / missing name / nothing-to-cancel by status.
 
 - **FR-E11 voice session from a chat** (`missing` → `implemented`) —
   `src/agent/voice-session.ts` with `src/ui/routes/voice-session.ts`. A voice

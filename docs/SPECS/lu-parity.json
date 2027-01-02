@@ -630,8 +630,16 @@
       "note": "TTS text is sanitised before synthesis; thought-budget retries are not implemented."
     },
     "FR-E07": {
-      "status": "missing",
-      "note": "Voice sessions cannot call tools."
+      "status": "implemented",
+      "evidence": [
+        "test:voice tools: the session carries the registry schema, and every long job gets a cancel_ companion",
+        "test:voice tools: a long job says a filler, keeps running while we talk, and 'cancel that' takes it out of pending",
+        "test:voice tools: short tools hold the answer and die on interruption; long jobs survive it",
+        "test:voice tools: the route serves the real registry, runs a real short tool, and refuses what it cannot do",
+        "path:src/agent/voice-tools.ts",
+        "path:src/ui/routes/voice-tools.ts"
+      ],
+      "note": "The session's tool schema is derived from the real registry (specsFromTools over createBuiltinTools) so voice can ask for exactly what the agent can do; 'long-running' is the registry's own budget (timeoutMs >= 60 s) rather than a hand-kept list, and the test pins the derived set to the budgeted set. Every long tool is exposed as a cancel_<tool> companion with a normal object schema, so 'cancel that' is a tool call rather than a special case in the grammar. A long job returns at once with a filler line in the spoken ledger and answerHeld false, so the conversation stays open while it runs; 'cancel that' removes it from pending and aborts the underlying signal, and a resolve arriving after the cancel does not resurrect the job. Short tools hold the answer (answerHeld true, conversationOpen false) and interruption cancels exactly those and clears the hold, while long jobs survive interruption and are reported as continued — interrupting a sentence is not cancelling a render. Over HTTP the route lists the real registry and runs a real tool (read_file against a file the test wrote), and refuses unknown tools, a missing name, and a cancel with nothing running with distinct statuses instead of a silent 200."
     },
     "FR-E08": {
       "status": "partial",

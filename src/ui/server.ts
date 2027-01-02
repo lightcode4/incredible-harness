@@ -23,6 +23,7 @@ import { handleSourceRoutes } from "./routes/model-sources.ts";
 import { handleGroupChatRoutes } from "./routes/group-chat.ts";
 import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
 import { handleVoiceSessionRoutes } from "./routes/voice-session.ts";
+import { handleVoiceToolRoutes } from "./routes/voice-tools.ts";
 import { branchFrom, branchSessionId, editInPlace } from "../agent/message-branch.ts";
 import {
   loadRemoteTabName,
@@ -9971,6 +9972,22 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               return false;
             }
           },
+        })
+      ) {
+        return;
+      }
+
+      // FR-E07: tools by voice. The schema comes from the real registry, long
+      // jobs run beside the conversation as cancel_<tool>, and interruption kills
+      // holding tools while leaving long jobs alone.
+      if (
+        await handleVoiceToolRoutes(req, res, url, {
+          workspaceDir,
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          tools: () => createBuiltinTools(),
+          sessionId: () => "voice-tools",
         })
       ) {
         return;
