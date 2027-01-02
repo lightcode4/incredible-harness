@@ -45177,6 +45177,118 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     if (!last) setOut("Enter two to four models, then ask one question.");
   };
 
+  // FR-F13: ComfyUI workflows in Create. Import maps the workflow's own
+  // parameters; Validate is the traffic light against the engine that is running
+  // now; Run waits for the engine's history to name the files it wrote.
+  window.openWorkflowModal = async function openWorkflowModal() {
+    let bg = document.getElementById("workflowBg");
+    let imported = null;
+    let validation = null;
+
+    function setOut(text) {
+      const out = bg.querySelector("#wfOut");
+      if (out) out.textContent = text;
+    }
+    const LIGHT = { green: "#3f9b4a", amber: "#c98a15", red: "#c0392b" };
+
+    function renderValidation() {
+      const box = bg.querySelector("#wfLight");
+      if (!box) return;
+      if (!validation) { box.textContent = "Not checked yet."; return; }
+      const dot = `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${LIGHT[validation.light] || "#888"}"></span>`;
+      const issues = (validation.issues || []).map((i) => {
+        const pack = i.pack ? ` · pack: <strong>${i.pack}</strong>` : "";
+        const hint = i.hint ? `<div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:2px">${i.hint}</div>` : "";
+        return `<div style="margin:5px 0">${dot} <span class="mono" style="font-size:11px">${i.level}</span> ${i.subject}${pack}${hint}</div>`;
+      }).join("");
+      const models = (validation.missingModels || []).map((m) => `<div style="margin:5px 0;color:${LIGHT.red}">missing ${m.kind}: <strong>${m.name}</strong> (node ${m.nodeId})</div>`).join("");
+      box.innerHTML = `<div style="margin-bottom:6px">${dot} <strong style="font-size:12px">${validation.light}</strong>
+        <span class="mono" style="font-size:10.5px;color:var(--text-3)">${(validation.issues || []).length} issue(s)</span></div>${issues}${models}
+        ${validation.light === "green" ? '<div style="font-size:11.5px;color:var(--text-3)">Everything this workflow needs is installed on this engine.</div>' : ""}`;
+    }
+
+    function renderParams() {
+      const box = bg.querySelector("#wfParams");
+      if (!box) return;
+      if (!imported) { box.textContent = "No workflow imported."; return; }
+      const rows = (imported.params || []).map((p) => `<div style="display:grid;grid-template-columns:120px 1fr 52px;gap:6px;font-size:11.5px;padding:2px 0;border-top:1px solid var(--border)">
+        <span class="mono" style="color:var(--text-3)">${p.field}</span>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${String(p.value)}</span>
+        <span class="mono" style="color:var(--text-3);text-align:right">#${p.nodeId}</span>
+      </div>`).join("");
+      box.innerHTML = `<div class="mono" style="font-size:10.5px;color:var(--text-3);margin-bottom:4px">${imported.format} · ${imported.nodes} nodes · ${(imported.params || []).length} parameters mapped into Create</div>${rows}`;
+    }
+
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "workflowBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:760px;width:95vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Workflows (ComfyUI)</strong>
+            <button type="button" class="btn" id="wfCloseBtn">Close</button>
+          </div>
+          <div class="mono" style="font-size:10.5px;color:var(--text-3)">Import an API or UI export. Parameters are read from the workflow's own nodes — positive and negative prompts come from the sampler's links, not from guessing. The light is about the engine running now.</div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input id="wfPath" type="text" style="flex:1" placeholder="path to workflow .json" />
+            <button type="button" class="btn" id="wfImportBtn">Import</button>
+          </div>
+          <div id="wfParams" style="max-height:190px;overflow:auto;font-size:12px">No workflow imported.</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn" id="wfValidateBtn">Validate</button>
+            <button type="button" class="btn primary" id="wfRunBtn">Run</button>
+            <input id="wfModel" type="text" placeholder="assign to model (optional)" style="width:200px" />
+            <span class="mono" style="font-size:10.5px;color:var(--text-3)">engine: COMFYUI_URL (default 127.0.0.1:8188)</span>
+          </div>
+          <div id="wfLight" style="font-size:12px">Not checked yet.</div>
+          <div id="wfOut" class="mono" style="font-size:11px;color:var(--text-3)"></div>
+        </div>`;
+      document.body.appendChild(bg);
+
+      const pathValue = () => (bg.querySelector("#wfPath").value || "").trim();
+      const post = (route, body) =>
+        fetch(route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+          .then((r) => r.json())
+          .catch(() => null);
+
+      bg.querySelector("#wfCloseBtn").addEventListener("click", () => bg.classList.remove("open"));
+
+      bg.querySelector("#wfImportBtn").addEventListener("click", async () => {
+        if (!pathValue()) { setOut("Give the path to a workflow .json."); return; }
+        setOut("Importing…");
+        const res = await post("/api/comfy/workflows/import", { path: pathValue(), model: (bg.querySelector("#wfModel").value || "").trim() || undefined });
+        if (!res || !res.ok) { setOut(`Refused: ${(res && res.error) || "no response"}`); return; }
+        imported = res;
+        renderParams();
+        setOut(`imported · ${res.params.length} parameters${res.model ? ` · assigned to ${res.model}` : ""}`);
+      });
+
+      bg.querySelector("#wfValidateBtn").addEventListener("click", async () => {
+        if (!pathValue()) { setOut("Import a workflow first."); return; }
+        setOut("Checking the engine…");
+        const res = await post("/api/comfy/workflows/validate", { path: pathValue() });
+        if (!res || !res.ok) { setOut(`Cannot check: ${(res && res.error) || "no response"}`); return; }
+        validation = res;
+        renderValidation();
+        if (!imported) { imported = { format: "api", nodes: res.params ? res.params.length : 0, params: res.params || [] }; renderParams(); }
+        setOut(`${res.light} · ${(res.issues || []).length} issue(s) · engine ${res.base}`);
+      });
+
+      bg.querySelector("#wfRunBtn").addEventListener("click", async () => {
+        if (!pathValue()) { setOut("Import a workflow first."); return; }
+        setOut("Queueing on the engine, waiting for files…");
+        const res = await post("/api/comfy/workflows/run", { path: pathValue(), clientId: "create-tab" });
+        if (!res) { setOut("No response from the harness."); return; }
+        if (!res.ok) { setOut(`Did not run: ${res.error || "unknown reason"}`); return; }
+        const files = (res.images || []).map((i) => i.filename).join(", ");
+        setOut(`ran · prompt ${res.promptId} · ${res.images.length} file(s): ${files}`);
+      });
+    }
+    bg.classList.add("open");
+    if (!imported) setOut("Import a workflow file, then validate it against the engine.");
+  };
+
   window.openModelSourceModal = async function openModelSourceModal() {
     let bg = document.getElementById("modelSourceBg");
     let catalog = null;
@@ -45524,6 +45636,14 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     gcBtn.textContent = "Group chat";
     gcBtn.addEventListener("click", () => window.openGroupChatModal && window.openGroupChatModal());
     libGgufBtn.parentElement.insertBefore(gcBtn, libGgufBtn);
+
+    const wfBtn = document.createElement("button");
+    wfBtn.id = "libWorkflowBtn";
+    wfBtn.type = "button";
+    wfBtn.className = "btn";
+    wfBtn.textContent = "Workflows";
+    wfBtn.addEventListener("click", () => window.openWorkflowModal && window.openWorkflowModal());
+    libGgufBtn.parentElement.insertBefore(wfBtn, libGgufBtn);
 
     const lsBtn = document.createElement("button");
     lsBtn.id = "libLoraStackBtn";

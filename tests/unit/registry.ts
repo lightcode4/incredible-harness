@@ -60,6 +60,7 @@ import { register as registerGgufConvert } from "./gguf-convert.ts";
 import { register as registerVoiceTurn } from "./voice-turn.ts";
 import { register as registerVoiceSession } from "./voice-session.ts";
 import { register as registerVoiceTools } from "./voice-tools.ts";
+import { register as registerComfyWorkflow } from "./comfy-workflow.ts";
 import { register as registerProcessEgress } from "./process-egress.ts";
 import { register as registerMcpEgress } from "./mcp-egress.ts";
 import { register as registerDashboardGovernance } from "./dashboard-governance.ts";
@@ -146,6 +147,7 @@ export function registerUnitSuites(th: TestHarness): void {
   registerVoiceTurn(th);
   registerVoiceSession(th);
   registerVoiceTools(th);
+  registerComfyWorkflow(th);
   registerProcessEgress(th);
   registerMcpEgress(th);
   registerDashboardGovernance(th);

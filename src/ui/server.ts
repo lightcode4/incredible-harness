@@ -21,6 +21,7 @@ import { handleQuantizeRoutes } from "./routes/quantize.ts";
 import { handleAbliterateRoutes } from "./routes/abliterate.ts";
 import { handleSourceRoutes } from "./routes/model-sources.ts";
 import { handleGroupChatRoutes } from "./routes/group-chat.ts";
+import { handleComfyWorkflowRoutes } from "./routes/comfy-workflow.ts";
 import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
 import { handleVoiceSessionRoutes } from "./routes/voice-session.ts";
 import { handleVoiceToolRoutes } from "./routes/voice-tools.ts";
@@ -10032,6 +10033,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           readJsonBody,
           isLoopback: isLoopbackAddress,
           engineBaseUrl: process.env.LC4_GROUP_ENDPOINT?.trim() || process.env.OLLAMA_HOST?.trim() || "http://127.0.0.1:11434/v1",
+        })
+      ) {
+        return;
+      }
+
+      // FR-F13: ComfyUI workflows in Create. Import maps a workflow's own
+      // parameters, validate is the traffic light against the real engine, run
+      // waits for history to name the files.
+      if (
+        await handleComfyWorkflowRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          comfyBaseUrl: () => comfyBaseUrl(),
         })
       ) {
         return;

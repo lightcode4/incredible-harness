@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 42 implemented, 61 partial, 7 missing,
+Current baseline (2027-01-02): 43 implemented, 61 partial, 6 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -101,12 +101,36 @@ Current baseline (2027-01-02): 42 implemented, 61 partial, 7 missing,
 | B chat (18) | 7 | 11 | 0 | 0 |
 | D models (18) | 7 | 10 | 1 | 0 |
 | E voice (12) | 6 | 5 | 0 | 1 |
-| F create (17) | 1 | 8 | 7 | 1 |
+| F create (17) | 2 | 8 | 6 | 1 |
 | G remote/cloud (9) | 3 | 4 | 0 | 2 |
 | A desktop shell (10) | 2 | 4 | 0 | 4 |
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-F13 workflows** (`missing` → `implemented`) —
+  `src/agent/comfy-workflow.ts` with `src/ui/routes/comfy-workflow.ts`, and a
+  Workflows panel in the Create/Library toolbar. Import reads both the API node
+  map and the UI export; in the UI export each named input's `link` id is resolved
+  through the `links` array into `[nodeId, slot]`, so one mapping path serves both
+  formats. Parameters come from the workflow's own nodes and positive/negative are
+  decided by the KSampler's `positive`/`negative` links — the fixture carries an
+  unattached style encoder specifically so "the other encoder" cannot pass; when
+  the link is ignored the test fails with the style prompt in the negative box.
+  The traffic light is about the engine that is running now: `/object_info` is
+  parsed into classes plus the checkpoint and LoRA enumerations the engine
+  reports, a missing node is red with its pack named and an install hint (a node
+  with no known pack says so rather than inventing a repo), a missing model names
+  the file and the folder it belongs in, and a graph with no sampler is amber
+  rather than red. T-F13 is walked end to end over HTTP: the same file validates
+  red naming `ComfyUI_IPAdapter_plus`, the engine then reports the class, and the
+  same request comes back green and runs. Running is the documented protocol —
+  `POST /prompt` with the API graph and a `client_id`, then polling
+  `/history/<prompt_id>`; a 200 from `/prompt` is not a result, a history entry
+  with no files is a failure with that reason, `status_str: "error"` is an error,
+  an unreachable engine says which base it could not reach, and only named output
+  files count as `ok`. The panel is asserted at served-page level only; this round
+  did not drive it in a browser, so that claim is not made.
 
 - **FR-E07 tools by voice** (`missing` → `implemented`) —
   `src/agent/voice-tools.ts` with `src/ui/routes/voice-tools.ts`. The schema is

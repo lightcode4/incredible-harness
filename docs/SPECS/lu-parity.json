@@ -749,8 +749,16 @@
       "note": "A LoRA chain is wired into image requests; a managed stack with rename/hide is absent."
     },
     "FR-F13": {
-      "status": "missing",
-      "note": "No ComfyUI workflow import with parameter mapping."
+      "status": "implemented",
+      "note": "Import of API and UI exports (UI links resolved into named inputs), parameters mapped from the workflow's own nodes with the sampler's links deciding positive/negative, red/amber/green validation against the live engine's /object_info with the pack named and an install hint, per-model binding, and a run that only counts when /history names output files.",
+      "evidence": [
+        "test:workflows: over HTTP the whole arc holds",
+        "test:workflows: a missing node pack shows red naming the pack",
+        "test:workflows: an import maps its own parameters",
+        "test:workflows: running posts the graph and waits for history",
+        "path:src/agent/comfy-workflow.ts",
+        "path:src/ui/routes/comfy-workflow.ts"
+      ]
     },
     "FR-F14": {
       "status": "partial",
