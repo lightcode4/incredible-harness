@@ -655,8 +655,15 @@
       "note": "External OpenAI-compatible speech endpoints are the supported backend path."
     },
     "FR-E11": {
-      "status": "missing",
-      "note": "No voice session bound to a chat."
+      "status": "implemented",
+      "evidence": [
+        "test:voice session: opening inside a persona chat inherits its persona and provider, and the greeting is the persona's",
+        "test:voice session: the plus button makes a new chat, and a chat with nothing on record says it fell back",
+        "test:voice session: open, turn, open-in-chat over HTTP — the same transcript comes back",
+        "path:src/agent/voice-session.ts",
+        "path:src/ui/routes/voice-session.ts"
+      ],
+      "note": "A voice session is the chat's own thread, not a copy kept in step with it: opening voice from a chat binds to that chat id, every spoken turn is appended to the same JSONL the chat reads, and 'Open in Chat' returns that id and messages. The test asserts the transcript after the fact — the chat's original message is still first, the voice turns follow in order with a [voice] marker, and closing/reopening reads the same three messages — so a copy-correctly bug fails here rather than passing a UI check. Persona, provider and model are inherited from the chat's own record, which the chat now writes when it runs (persona/provider/model in session meta); when a chat has nothing on record the session falls back to the workspace config and says so, with a per-field lineage of chat/workspace config/none and a warning line, instead of presenting a default as the chat's choice. The greeting is persona-shaped: presets get their own line (Code Expert -> 'Ready when you are. What are we building or fixing?'), an unseen custom persona is greeted in its own name, and no persona gets the neutral line — asserted by comparing two personas plus the neutral case. The plus button creates a genuinely new chat with its own voice_ id, writes meta so it appears in the session list, and inherits no persona by accident. Loopback-only because it writes into the user's chats."
     },
     "FR-E12": {
       "status": "out-of-scope",

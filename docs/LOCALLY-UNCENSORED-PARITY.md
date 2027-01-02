@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 40 implemented, 61 partial, 9 missing,
+Current baseline (2027-01-02): 41 implemented, 61 partial, 8 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -100,13 +100,27 @@ Current baseline (2027-01-02): 40 implemented, 61 partial, 9 missing,
 | C agent/safety (27) | 14 | 11 | 0 | 2 |
 | B chat (18) | 7 | 11 | 0 | 0 |
 | D models (18) | 7 | 10 | 1 | 0 |
-| E voice (12) | 4 | 5 | 2 | 1 |
+| E voice (12) | 5 | 5 | 1 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
 | G remote/cloud (9) | 3 | 4 | 0 | 2 |
 | A desktop shell (10) | 2 | 4 | 0 | 4 |
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-E11 voice session from a chat** (`missing` → `implemented`) —
+  `src/agent/voice-session.ts` with `src/ui/routes/voice-session.ts`. A voice
+  session is the chat's own thread: opening voice from a chat binds to that chat
+  id, spoken turns are appended to the same JSONL the chat reads, and "Open in
+  Chat" returns that id and those messages — which is what the test checks, so a
+  copy-correctly bug fails instead of passing. The chat now records persona,
+  provider and model in its meta when it runs, and voice inherits from that; when
+  a chat has nothing on record the session falls back to the workspace config and
+  reports a per-field lineage (`chat` / `workspace config` / `none`) with a
+  warning, rather than presenting a default as the chat's choice. Greetings are
+  persona-shaped: a preset gets its own line, an unseen persona is greeted in its
+  own name, no persona gets the neutral line. The plus button makes a genuinely
+  new chat with its own `voice_` id and no inherited persona.
 
 - **FR-E03/E04/E05 voice turn** (`missing` → `implemented`) —
   `src/agent/voice-turn.ts`, mounted at `/api/voice/turn`. Audio capture and

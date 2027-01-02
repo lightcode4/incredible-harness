@@ -46,6 +46,11 @@ export interface SessionMetaRecord {
   createdAt?: string;
   /** How many images were replaced by a placeholder during import. */
   imagePlaceholders?: number;
+  /** The persona this chat was last run with, so a voice session can inherit it. */
+  persona?: string;
+  /** Provider and model last used here, likewise inherited rather than guessed. */
+  provider?: string;
+  model?: string;
 }
 
 export interface SessionSearchHit {

@@ -22,6 +22,7 @@ import { handleAbliterateRoutes } from "./routes/abliterate.ts";
 import { handleSourceRoutes } from "./routes/model-sources.ts";
 import { handleGroupChatRoutes } from "./routes/group-chat.ts";
 import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
+import { handleVoiceSessionRoutes } from "./routes/voice-session.ts";
 import { branchFrom, branchSessionId, editInPlace } from "../agent/message-branch.ts";
 import {
   loadRemoteTabName,
@@ -9975,6 +9976,28 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      // FR-E11: voice bound to a chat — open from a chat, the plus button, spoken
+      // turns written into that chat's thread, and "Open in Chat" returning it.
+      if (
+        await handleVoiceSessionRoutes(req, res, url, {
+          workspaceDir,
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          resolveStore: async (chatId) => {
+            const resolved = await resolveStoreForSessionId(chatId ?? "", chatId ? undefined : "chat");
+            return resolved.store;
+          },
+          config: async () => {
+            const { config } = await loadHarnessConfig(workspaceDir).catch(() => ({ config: {} as Record<string, unknown> }));
+            const c = config as { provider?: string; model?: string };
+            return { provider: c.provider ?? null, model: c.model ?? null };
+          },
+        })
+      ) {
+        return;
+      }
+
       // FR-E03/E04/E05: the voice turn. Press-to-talk capture, barge-in at a
       // clause boundary, and the spoken-command grammar, driven event by event.
       if (
@@ -15362,6 +15385,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         await activeSessionStore.updateMeta(sessionId, {
           ...(existingMeta?.mode ? {} : { mode: workspaceMode }),
           ...(body.projectId ? { projectId: body.projectId } : {}),
+          // FR-E11: remember who this chat is, so a voice session opened from it
+          // inherits the persona and provider instead of guessing.
+          ...(body.persona ? { persona: body.persona } : {}),
+          ...(body.provider ? { provider: body.provider } : {}),
+          ...(body.model ? { model: body.model } : {}),
         });
         if (body.projectId) {
           await projectStore.attachSession(body.projectId, sessionId);
