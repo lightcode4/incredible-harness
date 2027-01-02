@@ -17,6 +17,7 @@ import { handlePrivacyRoutes } from "./routes/privacy.ts";
 import { handleOnboardingRoutes } from "./routes/onboarding.ts";
 import { handleSurfaceStateRoutes } from "./routes/surface-state.ts";
 import { handleModelUninstallRoutes } from "./routes/model-uninstall.ts";
+import { handleQuantizeRoutes } from "./routes/quantize.ts";
 import {
   loadRemoteTabName,
   remoteTabResponse,
@@ -9938,6 +9939,24 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      // FR-D15: quantise. The plan route is pure; run/dry-run/cancel are
+      // loopback-only and the success is only claimed when the file is on disk.
+      if (
+        await handleQuantizeRoutes(req, res, url, {
+          modelDirs: async () => {
+            const saved = await loadLocalModelPaths();
+            return Array.from(new Set([defaultModelsDir(), ...(options.modelsDirs ?? []), ...saved.folders]));
+          },
+          workspaceDir,
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          hereticInstalled: () => false, // D16 fills this in when the pipeline lands
+        })
+      ) {
+        return;
+      }
+
       // FR-A08: first-run onboarding. Mutations are this-machine-only, because
       // they decide which model the machine runs.
       if (
@@ -13803,46 +13822,6 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* In-App GGUF Quantize & Abliteration Runner Status / Plan */
-      if (req.method === "GET" && url.pathname === "/api/models/quantize/status") {
-        const { execFileSync } = await import("node:child_process");
-        const hasBin = (bin: string): boolean => {
-          try { execFileSync(process.platform === "win32" ? "where" : "which", [bin], { stdio: "ignore" }); return true; } catch { return false; }
-        };
-        sendJson(res, 200, {
-          ok: true,
-          llamaQuantize: hasBin("llama-quantize"),
-          hereticAbliterate: hasBin("heretic"),
-          supportedQuants: ["Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "IQ4_XS", "IQ2_M"],
-          voiceSidecarScript: "scripts/voice-sidecar.py",
-        });
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/models/quantize/plan") {
-        const body = await readJsonBody<{ inputPath?: string; quant?: string }>(req);
-        const inputPath = String(body.inputPath ?? "").trim();
-        const quant = String(body.quant ?? "Q4_K_M").trim().toUpperCase();
-        if (!inputPath || !inputPath.toLowerCase().endsWith(".gguf")) {
-          sendJson(res, 400, { ok: false, error: "inputPath must be a .gguf file" });
-          return;
-        }
-        if (!/^[A-Z0-9_]+$/.test(quant)) {
-          sendJson(res, 400, { ok: false, error: "Invalid quantization type" });
-          return;
-        }
-        const outPath = inputPath.replace(/\.gguf$/i, `-${quant}.gguf`);
-        sendJson(res, 200, {
-          ok: true,
-          nonDestructive: outPath !== inputPath,
-          inputPath,
-          outputPath: outPath,
-          quant,
-          command: ["llama-quantize", "--allow-requantize", inputPath, outPath, quant],
-        });
-        return;
-      }
-
       /* Computer Control Guard & Active Window Status */
       if (req.method === "GET" && url.pathname === "/api/computer-control/status") {
         const { getActiveWindowMac } = await import("../agent/computer-control-driver.ts");
@@ -14197,10 +14176,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
-      /* Live Background Executor for GGUF Quantize & Media Engine Setup */
+      /* Live Background Executor for Media Engine Setup (quantize lives in
+         routes/quantize.ts, which verifies the output and registers the model) */
       if (
-        url.pathname === "/api/models/quantize/run" ||
-        url.pathname === "/api/models/quantize/jobs" ||
         url.pathname === "/api/media/engines/setup/run" ||
         url.pathname === "/api/media/engines/setup/jobs"
       ) {
@@ -14209,45 +14187,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         };
         if (!g.__lcBgJobs) g.__lcBgJobs = [];
 
-        if (req.method === "GET" && (url.pathname === "/api/models/quantize/jobs" || url.pathname === "/api/media/engines/setup/jobs")) {
-          const filterKind = url.pathname.includes("quantize") ? "quantize" : "media-setup";
-          sendJson(res, 200, { ok: true, jobs: g.__lcBgJobs.filter((j) => j.kind === filterKind).slice(-10) });
-          return;
-        }
-
-        if (req.method === "POST" && url.pathname === "/api/models/quantize/run") {
-          const body = await readJsonBody<{ inputPath?: string; quant?: string }>(req);
-          const inputPath = String(body.inputPath ?? "").trim();
-          const quant = String(body.quant ?? "Q4_K_M").trim().toUpperCase();
-          if (!inputPath || !inputPath.toLowerCase().endsWith(".gguf") || !/^[A-Z0-9_]+$/.test(quant)) {
-            sendJson(res, 400, { ok: false, error: "Valid .gguf inputPath and quant are required" });
-            return;
-          }
-          const outPath = inputPath.replace(/\.gguf$/i, `-${quant}.gguf`);
-          const { spawn } = await import("node:child_process");
-          const job = {
-            id: `q_${Date.now()}`,
-            kind: "quantize",
-            status: "running",
-            cmd: `llama-quantize --allow-requantize ${inputPath} ${outPath} ${quant}`,
-            log: "",
-            exitCode: null as number | null,
-            startedAt: Date.now(),
-          };
-          g.__lcBgJobs.push(job);
-          try {
-            const p = spawn("llama-quantize", ["--allow-requantize", inputPath, outPath, quant], { stdio: ["ignore", "pipe", "pipe"] });
-            const append = (chunk: Buffer) => { job.log = (job.log + chunk.toString("utf8")).slice(-8000); };
-            p.stdout?.on("data", append);
-            p.stderr?.on("data", append);
-            p.on("error", (err) => { job.status = "failed"; job.log += `\n${String(err)}`; job.exitCode = -1; });
-            p.on("exit", (code) => { job.exitCode = code ?? 0; job.status = code === 0 ? "done" : "failed"; });
-          } catch (err) {
-            job.status = "failed";
-            job.log = String(err);
-            job.exitCode = -1;
-          }
-          sendJson(res, 200, { ok: true, job });
+        if (req.method === "GET" && url.pathname === "/api/media/engines/setup/jobs") {
+          sendJson(res, 200, { ok: true, jobs: g.__lcBgJobs.filter((j) => j.kind === "media-setup").slice(-10) });
           return;
         }
 

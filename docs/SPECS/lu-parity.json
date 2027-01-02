@@ -506,8 +506,16 @@
       "note": "An embeddings call is tested through the OpenAI client; the dedicated :8128 embedding engine is not provisioned."
     },
     "FR-D15": {
-      "status": "missing",
-      "note": "No quantize wrapper."
+      "status": "implemented",
+      "evidence": [
+        "test:quantize: the type list comes from the engine's help, and the fallback says it is a fallback",
+        "test:quantize: the plan refuses in-place quantising, unknown types and a taken output",
+        "test:quantize: a run that reports success without a file is a failure, and a real one is registered",
+        "test:quantize: the dashboard routes refuse off-machine, dry-run honestly and register the output",
+        "path:src/agent/quantize.ts",
+        "path:src/ui/routes/quantize.ts"
+      ],
+      "note": "Wrapped for real: the type list is parsed from llama-quantize --help (numeric aliases dropped) and the built-in list is only used, and labelled, when the binary does not answer; --target-bpw is the second, mutually exclusive way to pick a size; an already-quantised input gets --allow-requantize and an engine that lacks the flag is refused instead of failing mid-run; dry run executes --dry-run or returns 409 saying the flag is absent; and success means the file exists, sits in a models directory and landed in the manifest, with a ledger entry in .lc4/quantize.json. The library tab switch that hid the whole panel was fixed with it."
     },
     "FR-D16": {
       "status": "missing",

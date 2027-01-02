@@ -92,14 +92,14 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-01): 32 implemented, 61 partial, 17 missing,
+Current baseline (2027-01-01): 33 implemented, 61 partial, 16 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
 |---|---|---|---|---|
 | C agent/safety (27) | 14 | 11 | 0 | 2 |
 | B chat (18) | 5 | 11 | 2 | 0 |
-| D models (18) | 4 | 10 | 4 | 0 |
+| D models (18) | 5 | 10 | 3 | 0 |
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
 | G remote/cloud (9) | 3 | 4 | 0 | 2 |
@@ -107,6 +107,32 @@ Current baseline (2027-01-01): 32 implemented, 61 partial, 17 missing,
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-D15 quantise** (`missing` → `implemented`) — `src/agent/quantize.ts` plus
+  `src/ui/routes/quantize.ts` replace the old inline handler, which had three
+  bluffing habits: a hard-coded type menu, an unconditional
+  `--allow-requantize`, and a run that called itself done on exit code 0. Now the
+  type list is parsed out of `llama-quantize --help` (numeric aliases dropped), and
+  the built-in list is used **and labelled** only when the binary does not answer;
+  `--target-bpw` is the second, mutually exclusive way to choose a size, refused
+  outright on a build that lacks it; an already-quantised input (a `Q`/`IQ` tag in
+  the name — `-f16` is not one) gets `--allow-requantize` and the matching warning,
+  and an engine without the flag is refused instead of dying halfway; a dry run
+  executes `--dry-run` or returns 409 saying the flag is absent, never a real run
+  under the word "dry"; and the output path may never be the input, because
+  quantising in place destroys the source. Success is the file: `stat` has to find
+  it, it has to sit under a models directory, `checkModels` records it in the
+  manifest when it is small enough to hash, and the job carries
+  `registered.modelsDir` — an output written elsewhere says so instead of
+  pretending to be installed. Every job is appended to `.lc4/quantize.json`.
+  Found while wiring the panel: `msec-library` was never switched on by
+  `setModelsSubTab`, so the Library tab highlighted and showed nothing — the
+  section holding the GGUF and quantise buttons was unreachable. Driven through a
+  live server with a stand-in binary: status → plan → dry run → run → jobs →
+  `done`, `registered.manifestEntry: true`, the new file listed by `/api/models`,
+  and the manifest carrying `qwen2.5-coder-7b-Q4_K_M.gguf`. The dialog's own
+  rendering was only asserted on the served page, not watched — the in-app browser
+  kept timing out on the click that opens it.
 
 - **FR-G03 phone lanes** (`missing` → `partial`) — `src/agent/remote-lanes.ts`
   queues what the phone sends: `{lane, prompt, rights}` into

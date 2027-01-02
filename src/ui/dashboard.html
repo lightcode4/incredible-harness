@@ -26470,6 +26470,11 @@ function setModelsSubTab(sec) {
   document.getElementById("msec-api").style.display = sec === "api" ? "block" : "none";
   document.getElementById("msec-local").style.display = sec === "local" ? "block" : "none";
   document.getElementById("msec-hf").style.display = sec === "hf" ? "block" : "none";
+  // `msec-library` existed in the markup but was never switched on, so the
+  // Library tab highlighted and showed nothing — which is where the GGUF and
+  // quantise buttons live.
+  const lib = document.getElementById("msec-library");
+  if (lib) lib.style.display = sec === "library" ? "block" : "none";
   if (sec === "hf" && !hfLoadedOnce) loadHuggingFaceModels();
 }
 window.setModelsSubTab = setModelsSubTab;
@@ -44814,72 +44819,186 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     if (typeof window.toast === "function") window.toast("Opened local models folder — drop any .gguf file here");
   });
 
+  /* FR-D15 quantise panel. The point of this dialog is that every claim on it
+     comes from the server: the type list is what the installed binary reported
+     (or is labelled as the built-in fallback), the plan shows the exact argv,
+     the dry run says whether the engine can even do one, and a finished job only
+     appears once the file is really on disk. */
   window.openGgufQuantizeModal = async function openGgufQuantizeModal() {
     let bg = document.getElementById("ggufQuantBg");
+    let pollTimer = null;
+    let lastJobId = null;
+
+    function setOut(text) {
+      const out = bg.querySelector("#gqOut");
+      if (out) out.textContent = text;
+    }
+    function fmtBytes(n) {
+      if (!n && n !== 0) return "?";
+      const u = ["B", "KB", "MB", "GB", "TB"];
+      let i = 0;
+      let v = n;
+      while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+      return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${u[i]}`;
+    }
+    function renderJob(job) {
+      const box = bg.querySelector("#gqJob");
+      if (!box) return;
+      if (!job) { box.textContent = "No quantise job yet."; return; }
+      const pct = job.status === "done" ? 100 : job.percent || 0;
+      const bar = `<div style="height:6px;background:var(--surface-2);border-radius:999px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--accent)"></div></div>`;
+      let tail = "";
+      if (job.status === "done" && job.result) {
+        tail = `Wrote ${fmtBytes(job.result.size)} → ${job.result.outputPath}`;
+        if (job.registered && job.registered.modelsDir) {
+          tail += job.result.hashRecorded
+            ? ` · registered as an installed model in ${job.registered.modelsDir} (hash recorded)`
+            : ` · listed from ${job.registered.modelsDir}, hash is left to “Check files” (file is large)`;
+        } else {
+          tail += " · not inside a models folder, so it will not appear in the model list until you move it";
+        }
+      } else if (job.status === "failed") {
+        tail = `Failed${job.error ? `: ${job.error}` : ""}`;
+      } else if (job.status === "cancelled") {
+        tail = "Cancelled — the partial file, if any, was left where it was written.";
+      }
+      box.innerHTML = `<div class="mono" style="font-size:11.5px;display:flex;justify-content:space-between;margin-bottom:4px"><span>${job.status.toUpperCase()} · ${job.quant || (job.targetBpw != null ? `target ${job.targetBpw} bpw` : "")}</span><span>${pct}%</span></div>${bar}<div style="font-size:11.5px;color:var(--text-2);margin-top:6px">${tail}</div>`;
+      const log = bg.querySelector("#gqLog");
+      if (log) log.textContent = job.log || "";
+    }
+    async function pollJobs() {
+      const d = await fetch("/api/models/quantize/jobs").then((r) => r.json()).catch(() => null);
+      const job = d && d.jobs && d.jobs.length ? d.jobs[d.jobs.length - 1] : null;
+      if (job) lastJobId = job.id;
+      renderJob(job);
+      if (job && (job.status === "running")) return true;
+      return false;
+    }
+    function startPolling() {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(async () => {
+        const running = await pollJobs();
+        if (!running && pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      }, 1200);
+    }
+
     if (!bg) {
       bg = document.createElement("div");
       bg.id = "ggufQuantBg";
       bg.className = "modal-bg";
       bg.innerHTML = `
-        <div class="modal" style="max-width:560px;width:92vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+        <div class="modal" style="max-width:640px;width:94vw;padding:16px;display:flex;flex-direction:column;gap:10px">
           <div style="display:flex;align-items:center;justify-content:space-between">
-            <strong style="font-size:14.5px">GGUF Quantize &amp; Abliterate Planner</strong>
+            <strong style="font-size:14.5px">GGUF Quantize</strong>
             <button type="button" class="btn" id="gqCloseBtn">Close</button>
           </div>
-          <div id="gqStatus" class="mono" style="font-size:11.5px;color:var(--text-3)">Probing llama-quantize &amp; heretic…</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <input id="gqPath" type="text" placeholder="/path/to/model.gguf" style="flex:1;min-width:220px" />
-            <select id="gqQuant" style="width:120px">
-              <option value="Q4_K_M">Q4_K_M</option>
-              <option value="Q5_K_M">Q5_K_M</option>
-              <option value="Q6_K">Q6_K</option>
-              <option value="Q8_0">Q8_0</option>
-              <option value="IQ4_XS">IQ4_XS</option>
-              <option value="IQ2_M">IQ2_M</option>
-            </select>
-            <button type="button" class="btn primary" id="gqPlanBtn">Build Plan</button>
-            <button type="button" class="btn" id="gqRunBtn">Run Quantize</button>
+          <div id="gqStatus" class="mono" style="font-size:11.5px;color:var(--text-3)">Probing llama-quantize…</div>
+          <input id="gqPath" type="text" placeholder="/path/to/model.gguf" style="width:100%" />
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <label style="font-size:12px;display:flex;align-items:center;gap:6px">
+              <input type="checkbox" id="gqUseBpw" /> target bpw
+            </label>
+            <select id="gqQuant" style="min-width:140px"></select>
+            <input id="gqBpw" type="number" step="0.1" min="1.5" max="8" value="4" style="width:80px;display:none" />
+            <button type="button" class="btn" id="gqPlanBtn">Build plan</button>
+            <button type="button" class="btn" id="gqDryBtn">Dry run</button>
+            <button type="button" class="btn primary" id="gqRunBtn">Run quantize</button>
+            <button type="button" class="btn" id="gqCancelBtn" style="display:none">Cancel</button>
           </div>
-          <pre id="gqOut" class="mono" style="font-size:11.5px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px;white-space:pre-wrap;margin:0"></pre>
+          <div id="gqJob" class="mono" style="font-size:11.5px"></div>
+          <pre id="gqOut" class="mono" style="font-size:11.5px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px;white-space:pre-wrap;margin:0;max-height:180px;overflow:auto"></pre>
+          <pre id="gqLog" class="mono" style="font-size:11px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px;white-space:pre-wrap;margin:0;max-height:200px;overflow:auto"></pre>
         </div>
       `;
       document.body.appendChild(bg);
       bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
       bg.querySelector("#gqCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
-      bg.querySelector("#gqRunBtn")?.addEventListener("click", async () => {
-        const inputPath = (bg.querySelector("#gqPath")?.value || "").trim();
-        const quant = (bg.querySelector("#gqQuant")?.value || "Q4_K_M").trim();
-        const out = bg.querySelector("#gqOut");
-        const r = await fetch("/api/models/quantize/run", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ inputPath, quant }),
-        }).catch(() => null);
-        const d = r ? await r.json().catch(() => ({})) : { ok: false, error: "Request failed" };
-        if (out) out.textContent = JSON.stringify(d, null, 2);
+      bg.querySelector("#gqUseBpw")?.addEventListener("change", (e) => {
+        const on = e.target.checked;
+        bg.querySelector("#gqQuant").style.display = on ? "none" : "";
+        bg.querySelector("#gqBpw").style.display = on ? "" : "none";
       });
-      bg.querySelector("#gqPlanBtn")?.addEventListener("click", async () => {
-        const inputPath = (bg.querySelector("#gqPath")?.value || "").trim();
-        const quant = (bg.querySelector("#gqQuant")?.value || "Q4_K_M").trim();
-        const out = bg.querySelector("#gqOut");
-        const r = await fetch("/api/models/quantize/plan", {
+
+      const body = () => {
+        const useBpw = !!bg.querySelector("#gqUseBpw")?.checked;
+        const out = { inputPath: (bg.querySelector("#gqPath")?.value || "").trim() };
+        if (useBpw) out.targetBpw = Number(bg.querySelector("#gqBpw")?.value || 4);
+        else out.quant = (bg.querySelector("#gqQuant")?.value || "").trim();
+        return out;
+      };
+      const postJson = async (route, payload) => {
+        const r = await fetch(route, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ inputPath, quant }),
+          body: JSON.stringify(payload),
         }).catch(() => null);
-        const d = r ? await r.json().catch(() => ({})) : { ok: false, error: "Request failed" };
-        if (out) out.textContent = JSON.stringify(d, null, 2);
+        return r ? await r.json().catch(() => ({ ok: false, error: "Bad response" })) : { ok: false, error: "Request failed" };
+      };
+
+      bg.querySelector("#gqPlanBtn")?.addEventListener("click", async () => {
+        const d = await postJson("/api/models/quantize/plan", body());
+        const plan = d.plan || {};
+        setOut([`ok: ${d.ok}`,
+          plan.ok ? `command: ${(plan.argv || []).join(" ")}` : "",
+          plan.dryRunArgv ? `dry run: ${plan.dryRunArgv.join(" ")}` : "dry run: this engine does not support --dry-run",
+          `writes: ${plan.outputPath || "?"}`,
+          plan.outputExists ? "that output already exists (pass overwrite to replace it)" : "",
+          ...(plan.warnings || []).map((w) => `warning: ${w}`),
+          ...(plan.blockers || []).map((b) => `blocked: ${b}`),
+        ].filter(Boolean).join("\n"));
+      });
+
+      bg.querySelector("#gqDryBtn")?.addEventListener("click", async () => {
+        setOut("Running the plan with --dry-run…");
+        const d = await postJson("/api/models/quantize/dry-run", body());
+        setOut(d.ok
+          ? `${(d.executed || []).join(" ")}\n\n${d.output || ""}`
+          : `Refused: ${d.error || "unknown"}${d.plan && d.plan.dryRunArgv === null ? "\nNothing was executed — the flag is not in this build of llama-quantize." : ""}`);
+      });
+
+      bg.querySelector("#gqCancelBtn")?.addEventListener("click", async () => {
+        const d = await postJson("/api/models/quantize/cancel", { id: lastJobId });
+        setOut(d.ok ? "Cancellation sent." : `Cancel failed: ${d.error || "unknown"}`);
+      });
+
+      bg.querySelector("#gqRunBtn")?.addEventListener("click", async () => {
+        bg.querySelector("#gqCancelBtn").style.display = "";
+        setOut("Starting…");
+        const d = await postJson("/api/models/quantize/run", body());
+        if (!d.ok) {
+          bg.querySelector("#gqCancelBtn").style.display = "none";
+          setOut([...(d.plan?.blockers || []).map((b) => `blocked: ${b}`), d.error || ""].filter(Boolean).join("\n") || "Refused");
+          return;
+        }
+        lastJobId = d.job?.id || null;
+        setOut(`Running ${(d.job?.argv || []).join(" ")}\nlog follows below while it works.`);
+        startPolling();
       });
     }
+
     bg.classList.add("open");
     const st = bg.querySelector("#gqStatus");
+    const sel = bg.querySelector("#gqQuant");
     try {
-      const r = await fetch("/api/models/quantize/status");
-      const d = await r.json();
-      if (st) st.textContent = `llama-quantize: ${d.llamaQuantize ? "installed" : "not found"} · heretic: ${d.hereticAbliterate ? "installed" : "not found"}`;
+      const d = await fetch("/api/models/quantize/status").then((r) => r.json());
+      const types = Array.isArray(d.types) ? d.types : [];
+      if (sel) {
+        sel.innerHTML = types.map((t) => `<option value="${t}"${t === "Q4_K_M" ? " selected" : ""}>${t}</option>`).join("");
+        sel.disabled = !types.length;
+      }
+      if (st) {
+        st.textContent = d.available
+          ? `${d.bin} · ${types.length} types ${d.typesFromHelp ? "reported by the engine" : "from the built-in fallback — the engine did not list them"} · ${[
+              d.flags?.allowRequantize ? "--allow-requantize" : "",
+              d.flags?.dryRun ? "--dry-run" : "no --dry-run",
+              d.flags?.targetBpw ? "--target-bpw" : "no --target-bpw",
+            ].filter(Boolean).join(" · ")}`
+          : `${d.bin} not found — ${d.error || ""}`;
+      }
     } catch {
-      if (st) st.textContent = "Failed to probe local quantize binaries.";
+      if (st) st.textContent = "Failed to probe the quantise binary.";
     }
+    await pollJobs();
   };
   const libGgufBtn = document.getElementById("libGgufBtn");
   if (libGgufBtn && !document.getElementById("libQuantizeBtn") && libGgufBtn.parentElement) {
