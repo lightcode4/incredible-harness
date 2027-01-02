@@ -92,14 +92,14 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 34 implemented, 61 partial, 15 missing,
+Current baseline (2027-01-02): 35 implemented, 61 partial, 14 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
 |---|---|---|---|---|
 | C agent/safety (27) | 14 | 11 | 0 | 2 |
 | B chat (18) | 5 | 11 | 2 | 0 |
-| D models (18) | 6 | 10 | 2 | 0 |
+| D models (18) | 7 | 10 | 1 | 0 |
 | E voice (12) | 1 | 5 | 5 | 1 |
 | F create (17) | 1 | 8 | 7 | 1 |
 | G remote/cloud (9) | 3 | 4 | 0 | 2 |
@@ -107,6 +107,24 @@ Current baseline (2027-01-02): 34 implemented, 61 partial, 15 missing,
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-D03 sources and revisions** (`missing` → `implemented`) —
+  `src/agent/model-sources.ts` plus `src/ui/routes/model-sources.ts`. Both sources
+  list versions with their files, and either can be pinned: Hugging Face revisions
+  come from `/api/models/{repo}/refs`, with `main` resolved to its commit sha so
+  two downloads of "main" cannot silently differ; CivitAI versions come from
+  `/api/v1/models/{id}`, with the model description rendered before a pick so the
+  choice is informed. CivitAI cannot be browsed without a key, and the route
+  answers `428 { needsKey: true }` rather than a bare network failure. The T-D03
+  property — pick a non-default quant, get *that* file — is enforced, not assumed:
+  when a file is chosen the download URL must name it, and a source that only
+  exposes a version-level URL is **refused**, because that URL would deliver the
+  primary file instead. Downstream, nothing is re-decided: the planned URL goes to
+  the existing `/api/models/download` untouched, and a test pins that it survives
+  `resolveCuratedOrUrl` with the same filename. Precision labels are read
+  (fp16/fp8/bf16, quant tags) or reported as `default` — never guessed. Planning
+  is read-only, so the panel shows exactly which file would be fetched before any
+  bytes move.
 
 - **FR-D16 abliteration** (`missing` → `implemented`) — `src/agent/abliterate.ts`
   with `src/ui/routes/abliterate.ts`, four steps that each carry their own status

@@ -413,8 +413,17 @@
       "note": "Asset download with sha256 verification exists for updates; model downloads with resume are not implemented."
     },
     "FR-D03": {
-      "status": "missing",
-      "note": "No Hugging Face/CivitAI source picker or revision selection."
+      "status": "implemented",
+      "evidence": [
+        "test:model sources: CivitAI needs a key, and its listing keeps files, precision and the description",
+        "test:model sources: picking a non-default quant yields a URL naming that file, not the newest",
+        "test:model sources: Hugging Face revisions are listed, and a revision pins the URL",
+        "test:model sources: the HTTP surface plans without downloading, and a non-default pick survives the round trip",
+        "test:model sources: pasted identifiers resolve to a source, and precision labels are read not guessed",
+        "path:src/agent/model-sources.ts",
+        "path:src/ui/routes/model-sources.ts"
+      ],
+      "note": "Hugging Face and CivitAI both list versions with their files, and a version + file can be pinned instead of always taking the newest: HF revisions come from /api/models/{repo}/refs with main resolved to its commit sha, CivitAI versions from /api/v1/models/{id}, whose description is shown before a pick. CivitAI refuses to be browsed without a key and the route answers 428 with needsKey so the UI can ask for one instead of showing a network error. The T-D03 property is enforced rather than assumed: when a file is chosen the returned URL must name that file, and a source that only offers a version-level URL is refused rather than quietly delivering the primary file. Nothing is re-decided at download time — the planned URL is handed to /api/models/download unchanged and a test pins that it survives resolveCuratedOrUrl. Precision labels (fp16/fp8/bf16, quant tags) are read from the file name or declared metadata; a file with neither is labelled `default`, not guessed. Planning is read-only, so the panel shows exactly which file would be fetched before any bytes move."
     },
     "FR-D04": {
       "status": "implemented",

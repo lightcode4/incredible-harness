@@ -19,6 +19,7 @@ import { handleSurfaceStateRoutes } from "./routes/surface-state.ts";
 import { handleModelUninstallRoutes } from "./routes/model-uninstall.ts";
 import { handleQuantizeRoutes } from "./routes/quantize.ts";
 import { handleAbliterateRoutes } from "./routes/abliterate.ts";
+import { handleSourceRoutes } from "./routes/model-sources.ts";
 import {
   loadRemoteTabName,
   remoteTabResponse,
@@ -9963,6 +9964,21 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               return false;
             }
           },
+        })
+      ) {
+        return;
+      }
+
+      // FR-D03: sources and revisions. Planning is read-only, so it can be offered
+      // before a multi-gigabyte download starts; the chosen file is the one the
+      // URL names.
+      if (
+        await handleSourceRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          hfHost: process.env.LC4_HF_HOST?.trim() || undefined,
+          civitaiHost: process.env.LC4_CIVITAI_HOST?.trim() || undefined,
+          token: { civitai: process.env.LC4_CIVITAI_KEY?.trim() || undefined, hf: process.env.HF_TOKEN?.trim() || undefined },
         })
       ) {
         return;

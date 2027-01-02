@@ -45003,6 +45003,180 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
   // FR-D16 · Abliteration. The panel is deliberately boring: it shows the four
   // steps as they are, because the whole feature is "did the pipeline actually
   // run, and is the original weight file still byte-for-byte what it was".
+  // FR-D03 · Sources and revisions. The two things this panel must not do: bury
+  // the fact that the newest version was used, and show a file picker whose pick
+  // is then ignored. So the plan is requested from the server and displayed
+  // before anything downloads.
+  window.openModelSourceModal = async function openModelSourceModal() {
+    let bg = document.getElementById("modelSourceBg");
+    let catalog = null;
+    let lastPlan = null;
+    const selected = { versionId: null, file: null };
+
+    function setOut(text) {
+      const out = bg.querySelector("#msOut");
+      if (out) out.textContent = text;
+    }
+    function fmtBytes(n) {
+      if (!n) return "size not reported";
+      const u = ["B", "KB", "MB", "GB", "TB"];
+      let i = 0;
+      let v = Number(n);
+      while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+      return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${u[i]}`;
+    }
+    function renderCatalog() {
+      const box = bg.querySelector("#msBody");
+      if (!box) return;
+      if (!catalog) { box.textContent = "No source loaded."; return; }
+      const versions = (catalog.versions || []).map((v) => {
+        const active = v.id === selected.versionId;
+        return `<div class="ms-ver" data-version="${v.id}" style="padding:6px 8px;border-radius:8px;cursor:pointer;background:${active ? "var(--surface-2)" : "transparent"}">
+          <div style="display:flex;justify-content:space-between;gap:8px">
+            <span style="font-size:12px">${v.name}${v.newest ? ' <span class="mono" style="font-size:10.5px;color:var(--text-3)">newest</span>' : ""}</span>
+            <span class="mono" style="font-size:10.5px;color:var(--text-3)">${v.baseModel || ""}</span>
+          </div>
+        </div>`;
+      }).join("");
+      const v = (catalog.versions || []).find((x) => x.id === selected.versionId);
+      const files = !v
+        ? ""
+        : v.files.length
+          ? v.files.map((f) => `<div class="ms-file" data-file="${f.name}" style="padding:5px 8px;border-radius:8px;cursor:pointer;background:${f.name === selected.file ? "var(--surface-2)" : "transparent"}">
+              <div style="display:flex;justify-content:space-between;gap:8px">
+                <span class="mono" style="font-size:11.5px">${f.name}${f.primary ? ' <span style="color:var(--text-3)">default</span>' : ""}</span>
+                <span class="mono" style="font-size:10.5px;color:var(--text-3)">${f.precision} · ${fmtBytes(f.sizeBytes)}</span>
+              </div></div>`).join("")
+          : `<div class="mono" style="font-size:11.5px;color:var(--text-3)">this revision's files are listed when it is selected</div>`;
+      box.innerHTML = `
+        <div style="font-size:12.5px;margin-bottom:6px"><strong>${catalog.name}</strong> <span class="mono" style="font-size:10.5px;color:var(--text-3)">${catalog.source} · ${catalog.id}</span></div>
+        ${catalog.description ? `<div style="font-size:11.5px;color:var(--text-2);margin-bottom:8px;max-height:70px;overflow:auto">${catalog.description}</div>` : ""}
+        <div style="display:grid;grid-template-columns:1fr 1.2fr;gap:10px">
+          <div><div class="mono" style="font-size:10.5px;color:var(--text-3);margin-bottom:4px">versions</div>${versions || "<div class='mono'>none</div>"}</div>
+          <div><div class="mono" style="font-size:10.5px;color:var(--text-3);margin-bottom:4px">files</div>${files}</div>
+        </div>
+        ${(catalog.notes || []).map((n) => `<div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:4px">${n}</div>`).join("")}`;
+      box.querySelectorAll(".ms-ver").forEach((el) => el.addEventListener("click", () => {
+        selected.versionId = el.dataset.version;
+        selected.file = null;
+        renderCatalog();
+      }));
+      box.querySelectorAll(".ms-file").forEach((el) => el.addEventListener("click", () => {
+        selected.file = el.dataset.file;
+        renderCatalog();
+        void plan();
+      }));
+    }
+    async function loadCatalog() {
+      setOut("Loading versions…");
+      const input = bg.querySelector("#msInput").value.trim();
+      const r = await fetch("/api/models/sources/catalog", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ input }),
+      }).then((x) => x.json()).catch(() => null);
+      if (!r || !r.ok) {
+        setOut(r && r.needsKey ? `${r.error}` : `Failed: ${(r && r.error) || "no response"}`);
+        return;
+      }
+      catalog = r.catalog;
+      selected.versionId = (catalog.versions.find((v) => v.newest) || catalog.versions[0] || {}).id || null;
+      selected.file = null;
+      renderCatalog();
+      setOut("Pick a file to see the exact URL it would fetch.");
+    }
+    async function plan() {
+      if (!catalog) return;
+      setOut("Planning…");
+      const r = await fetch("/api/models/sources/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source: catalog.source,
+          id: catalog.id,
+          versionId: selected.versionId,
+          file: selected.file || undefined,
+        }),
+      }).then((x) => x.json()).catch(() => null);
+      if (!r || !r.ok) {
+        setOut(`Refused: ${(r && r.error) || "no response"}`);
+        return;
+      }
+      const p = r.plan;
+      lastPlan = p;
+      bg.querySelector("#msDlBtn").style.display = "";
+      setOut(`Would fetch: ${p.url}\n${p.filename} · ${p.versionName}${(p.warnings || []).length ? `\n${p.warnings.join("\n")}` : ""}`);
+    }
+
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "modelSourceBg";
+      bg.className = "modal-bg";
+      bg.innerHTML = `
+        <div class="modal" style="max-width:720px;width:95vw;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14.5px">Model source &amp; revision</strong>
+            <button type="button" class="btn" id="msCloseBtn">Close</button>
+          </div>
+          <div style="display:flex;gap:8px">
+            <input id="msInput" type="text" placeholder="owner/name, a Hugging Face URL, or a CivitAI model id/URL" style="flex:1" />
+            <button type="button" class="btn" id="msLoadBtn">Load</button>
+          </div>
+          <div id="msBody" class="mono" style="font-size:11.5px;max-height:300px;overflow:auto">No source loaded.</div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn primary" id="msDlBtn" style="display:none">Download this file</button>
+          </div>
+          <pre id="msOut" class="mono" style="font-size:11px;white-space:pre-wrap;max-height:120px;overflow:auto;background:var(--surface-2);padding:8px;border-radius:8px;margin:0"></pre>
+        </div>`;
+      document.body.appendChild(bg);
+      bg.querySelector("#msCloseBtn").addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#msLoadBtn").addEventListener("click", () => void loadCatalog());
+      bg.querySelector("#msDlBtn").addEventListener("click", async () => {
+        // The URL handed over is exactly the one that was planned and shown. The
+        // downloader is the same one the rest of the app uses; nothing about the
+        // file is re-decided here, so what downloads is what the panel promised.
+        if (!lastPlan) return;
+        setOut(`Downloading ${lastPlan.filename}…`);
+        const r = await fetch("/api/models/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ presetOrUrl: lastPlan.url, filename: lastPlan.filename }),
+        });
+        if (!r.ok || !r.body) {
+          setOut(`Download refused: HTTP ${r.status}`);
+          return;
+        }
+        const reader = r.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split("\n\n");
+          buf = lines.pop() || "";
+          for (const line of lines) {
+            const data = line.replace(/^data: /, "").trim();
+            if (!data) continue;
+            let ev;
+            try { ev = JSON.parse(data); } catch { continue; }
+            if (ev.type === "progress") {
+              setOut(`Downloading ${ev.filename} · ${ev.percent}% · ${Math.round((ev.bytesPerSec || 0) / 1e6)} MB/s`);
+            } else if (ev.type === "done") {
+              setOut(`Downloaded ${ev.filename || lastPlan.filename} → ${ev.path || "models folder"}`);
+            } else if (ev.type === "error") {
+              setOut(`Download failed: ${ev.error}`);
+            }
+          }
+        }
+      });
+      bg.querySelector("#msInput").addEventListener("keydown", (e) => { if (e.key === "Enter") void loadCatalog(); });
+    }
+
+    bg.classList.add("open");
+    if (!catalog) setOut("Load a source to list versions and files. CivitAI needs LC4_CIVITAI_KEY.");
+  };
+
   window.openAbliterateModal = async function openAbliterateModal() {
     let bg = document.getElementById("abliterateBg");
     let pollTimer = null;
@@ -45161,6 +45335,14 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
     abBtn.textContent = "Abliterate";
     abBtn.addEventListener("click", () => window.openAbliterateModal && window.openAbliterateModal());
     libGgufBtn.parentElement.insertBefore(abBtn, libGgufBtn);
+
+    const srcBtn = document.createElement("button");
+    srcBtn.id = "libModelSourceBtn";
+    srcBtn.type = "button";
+    srcBtn.className = "btn";
+    srcBtn.textContent = "Source & revisions";
+    srcBtn.addEventListener("click", () => window.openModelSourceModal && window.openModelSourceModal());
+    libGgufBtn.parentElement.insertBefore(srcBtn, libGgufBtn);
 
     const lsBtn = document.createElement("button");
     lsBtn.id = "libLoraStackBtn";
