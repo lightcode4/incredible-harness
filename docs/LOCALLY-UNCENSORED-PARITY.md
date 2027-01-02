@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 55 implemented, 70 partial, 19 missing,
+Current baseline (2027-01-02): 56 implemented, 70 partial, 18 missing,
 11 out-of-scope, 0 unassessed — all 155 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -106,7 +106,7 @@ Current baseline (2027-01-02): 55 implemented, 70 partial, 19 missing,
 | A desktop shell (12) | 2 | 6 | 0 | 4 |
 | H operations (10) | 4 | 5 | 0 | 1 |
 | U interface (19) | 3 | 9 | 7 | 0 |
-| L settings/pickers (12) | 4 | 2 | 6 | 0 |
+| L settings/pickers (12) | 5 | 2 | 5 | 0 |
 
 The spec itself grew from 121 to 155 features this round: the attached revision
 adds the UI specification (§7: `FR-U01–U19`) and the settings/picker pass

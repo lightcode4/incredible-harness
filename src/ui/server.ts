@@ -32,6 +32,7 @@ import { handleContextBudgetRoutes } from "./routes/context-budget.ts";
 import { handleUnusedModelRoutes } from "./routes/unused-models.ts";
 import { handleModelBackendRoutes } from "./routes/model-backends.ts";
 import { handleSmallModelRoutes } from "./routes/small-model.ts";
+import { handleMemoryScopeRoutes } from "./routes/memory-scope.ts";
 import { handleLaneHelpRoutes } from "./routes/lane-help.ts";
 import { handleUiPrefsRoutes } from "./routes/ui-prefs.ts";
 import { relativeTime } from "./routes/chat-rows.ts";
@@ -493,6 +494,10 @@ import {
   UiPrefsStore,
   PluginSwitchStore,
   SmallModelStore,
+  MemoryScopeStore,
+  filterMemoriesForRequest,
+  memoryMarkdownExport,
+  memoryJsonExport,
   planSmallModelMode,
   type ChatLikeMessage,
   SwarmCoordinator,
@@ -1198,6 +1203,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   // FR-L07: one persisted switch, read on every turn so the chip and the prompt
   // can never disagree about whether the lean profile is on.
   const smallModelStore = new SmallModelStore(workspaceDir);
+  // FR-L05: per-conversation memory switch + project scope, one small file.
+  let memoryScopeStore = new MemoryScopeStore(workspaceDir);
   // Claude-style global Chat history: personal Chats live in ~/.lightcode4/chats/ so switching
   // coding repositories never hides or loses Chat threads, while Code sessions stay scoped per repo.
   const globalChatStore = new SessionStore(
@@ -1958,6 +1965,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     crashMemory.close();
     crashMemory = new CrashResilientMemory(workspaceDir);
     memoryStore = new MemoryStore(workspaceDir);
+    memoryScopeStore = new MemoryScopeStore(workspaceDir);
     memoryLedger = new MemoryLedgerStore(workspaceDir);
     changeJournal = new ChangeJournalStore(workspaceDir);
     auditStore = new PermissionAuditStore(workspaceDir);
@@ -10007,6 +10015,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      // FR-L05: memory scope, exports and per-memory flags. Mounted before the
+      // generic /api/memory handler so /api/memory/scope isn't mistaken for a key.
+      if (
+        await handleMemoryScopeRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          isLoopback: isLoopbackAddress,
+          workspaceDir: () => workspaceDir,
+          memoryStore: () => memoryStore,
+        })
+      ) {
+        return;
+      }
+
       // FR-L08: the picker is a backend switcher, so it needs each backend's
       // inline state (up/down, how many on disk, how many resident) in one read.
       if (
@@ -16450,7 +16472,16 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
             sendEvent({ type: "tasks_updated", tasks: taskTracker.list() });
           }
           const tools = new ToolRegistry()
-            .registerAll(createMemoryTools(memoryStore))
+            // FR-L05: recall and save obey the same per-conversation scope as the
+            // prompt, read fresh per call so flipping the switch takes effect now.
+            .registerAll(
+              createMemoryTools(memoryStore, {
+                scope: () =>
+                  memoryScopeStore.forConversation(String(sessionId || "default")).catch(() => ({
+                    sendMemories: true,
+                  })),
+              }),
+            )
             .registerAll(createSkillTools(scopedSkillOpts))
             .registerAll(createReminderTools(reminderStore))
             .registerAll(createClaudeAppTools())
@@ -16649,6 +16680,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
               ...(scopedSkillOpts ?? {}),
               skillLoadDepth: effectiveSkillDepth,
               skillPreloadScope: rtProfile.skillPreloadScope,
+              // FR-L05: this conversation's switch and project scope decide what
+              // memory text is allowed into the prompt at all.
+              memoryScope: await memoryScopeStore
+                .forConversation(String(body.sessionId || sessionId || "default"))
+                .catch(() => ({ sendMemories: true })),
             },
           );
 

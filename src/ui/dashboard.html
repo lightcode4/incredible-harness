@@ -13115,6 +13115,21 @@ input.err { outline:2px solid var(--red);animation:cyberShake .3s }
               <button type="button" class="btn primary" id="memAddFactBtn" style="padding:6px 12px;font-size:12px">Save fact</button>
             </div>
 
+            <div class="st-sec-title">Scope &amp; sensitivity</div>
+            <div class="st-group" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px">
+              <div style="font-size:11px;color:var(--text-3);line-height:1.5">Controls what this chat may see from the persistent workspace memory. A project id tags what this chat saves and hides memories belonging to other projects; it applies to future requests and moves nothing already stored. Sensitive facts are never sent to a model, never embedded, and never written to the Markdown export.</div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+                <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;text-transform:none;letter-spacing:0;cursor:pointer">
+                  <input type="checkbox" id="memScopeSendChk" style="accent-color:var(--accent)" /> Send memories in this chat
+                </label>
+                <input class="inp" id="memScopeProjectId" placeholder="Project ID (optional)" style="width:190px;padding:5px 9px;font-size:11.5px;text-transform:none;letter-spacing:0" />
+                <button type="button" class="btn" id="memExportMdBtn" style="padding:5px 11px;font-size:11.5px">Export .md</button>
+                <button type="button" class="btn" id="memExportJsonBtn" style="padding:5px 11px;font-size:11.5px">Export .json</button>
+              </div>
+              <div id="memScopeStatus" style="font-size:11.5px;color:var(--text-2);min-height:14px"></div>
+              <div id="memWorkspaceList" style="display:flex;flex-direction:column;gap:1px;border:1px solid var(--border);border-radius:9px;overflow:hidden"></div>
+            </div>
+
             <div class="st-sec-title" style="display:flex;justify-content:space-between;align-items:center">
               <span>Stored Facts (<span id="memLedgerCount">0</span>)</span>
               <div style="display:flex;gap:7px;align-items:center">
@@ -38648,6 +38663,7 @@ document.getElementById("collabQuickFileIn")?.addEventListener("change", async e
     document.querySelectorAll(".st-nav-btn").forEach(b => b.classList.toggle("active", b.dataset.stTab === tabName));
     document.querySelectorAll(".st-tab").forEach(t => t.classList.toggle("active", t.id === "stTab-" + tabName));
     if (tabName === "memory" && typeof window.loadMemoryLedger === "function") window.loadMemoryLedger();
+    if (tabName === "memory" && typeof window.loadMemScope === "function") window.loadMemScope();
     if (tabName === "about" && typeof window.runSystemDoctor === "function") window.runSystemDoctor();
     if (tabName === "plugins" && typeof window.loadPluginSwitches === "function") window.loadPluginSwitches();
     if (tabName === "services" && typeof window.loadUnusedModels === "function") window.loadUnusedModels();
@@ -39777,6 +39793,110 @@ document.getElementById("factToastViewBtn")?.addEventListener("click", () => {
 });
 document.getElementById("factToastCloseBtn")?.addEventListener("click", () => {
   document.getElementById("factToast")?.classList.remove("visible");
+});
+
+/* FR-L05: the per-conversation memory switch and project scope. The report comes
+   from the server's own filter, so "3 of 5 will be sent" is the real number, not a
+   second opinion computed here. */
+window.memScopeConversationId = () => String(state.activeTabId || "default");
+
+window.loadMemScope = async () => {
+  const chk = document.getElementById("memScopeSendChk");
+  const pid = document.getElementById("memScopeProjectId");
+  const out = document.getElementById("memScopeStatus");
+  if (!chk || !pid) return;
+  const cid = window.memScopeConversationId();
+  const d = await fetch("/api/memory/scope?conversationId=" + encodeURIComponent(cid))
+    .then(r => r.json()).catch(() => null);
+  if (!d || !d.ok) {
+    if (out) out.textContent = "Could not read this chat's memory scope.";
+    return;
+  }
+  chk.checked = d.sendMemories !== false;
+  pid.value = d.projectId || "";
+  if (out) {
+    const parts = [d.included + " of " + d.total + " memories will be sent"];
+    if (d.excluded && d.excluded.length) {
+      const byReason = {};
+      d.excluded.forEach(e => { byReason[e.reason] = (byReason[e.reason] || 0) + 1; });
+      parts.push(Object.entries(byReason).map(([r, n]) => n + " " + r).join(", "));
+    }
+    if (!d.total) parts[0] = "No workspace memories stored yet";
+    out.textContent = parts.join(" · ");
+  }
+  window.renderMemWorkspaceList(d.items || []);
+};
+
+/* One row per workspace memory: the sensitive switch and the project tag are the
+   two flags that decide whether it is ever sent. Values are escaped because they
+   are user text. */
+window.renderMemWorkspaceList = (items) => {
+  const el = document.getElementById("memWorkspaceList");
+  if (!el) return;
+  if (!items || !items.length) {
+    el.innerHTML = '<div style="padding:10px 12px;font-size:11.5px;color:var(--text-3)">No workspace memories stored yet. Save one from the composer memory panel or ask the agent to remember something.</div>';
+    return;
+  }
+  el.innerHTML = items.map(it =>
+    '<div class="mem-rule-row" style="align-items:flex-start;gap:10px">' +
+      '<div style="min-width:0;display:flex;flex-direction:column;gap:3px">' +
+        '<div style="color:var(--text);font-size:12px;line-height:1.4">' + esc(it.value) + '</div>' +
+        '<div style="font-family:var(--mono);font-size:10px;color:var(--text-3)">' + esc(it.key) +
+          (it.sensitive ? ' · <span style="color:var(--amber)">sensitive</span>' : '') +
+          (it.projectId ? ' · ' + esc(it.projectId) : '') +
+        '</div>' +
+      '</div>' +
+      '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0">' +
+        '<input class="inp" value="' + esc(it.projectId || '') + '" placeholder="project" style="width:96px;padding:3px 7px;font-size:10.5px;text-transform:none;letter-spacing:0" onchange="markMemProject(' + jarg(it.key) + ', this.value)" />' +
+        '<label style="display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--text-2);cursor:pointer;text-transform:none;letter-spacing:0">' +
+          '<input type="checkbox"' + (it.sensitive ? ' checked' : '') + ' style="accent-color:var(--amber)" onchange="markMemSensitive(' + jarg(it.key) + ', this.checked)" /> Sensitive' +
+        '</label>' +
+      '</div>' +
+    '</div>'
+  ).join("");
+};
+
+window.markMemFlags = async (key, patch) => {
+  const r = await fetch("/api/memory/flags", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.assign({ key }, patch)),
+  }).then(x => x.json()).catch(() => null);
+  if (!r || !r.ok) {
+    window.showToast && window.showToast((r && r.error) || "Could not update " + key, "err");
+  }
+  await window.loadMemScope();
+};
+window.markMemSensitive = (key, on) => window.markMemFlags(key, { sensitive: Boolean(on) });
+window.markMemProject = (key, value) => window.markMemFlags(key, { projectId: String(value || "").trim() || null });
+
+window.saveMemScope = async (patch) => {
+  const cid = window.memScopeConversationId();
+  const body = Object.assign({ conversationId: cid }, patch);
+  const r = await fetch("/api/memory/scope", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).then(x => x.json()).catch(() => null);
+  if (!r || !r.ok) {
+    const out = document.getElementById("memScopeStatus");
+    if (out) out.textContent = (r && r.error) || "Could not save the memory scope.";
+    return;
+  }
+  await window.loadMemScope();
+};
+
+document.getElementById("memScopeSendChk")?.addEventListener("change", (e) => {
+  window.saveMemScope({ sendMemories: Boolean(e.target.checked) });
+});
+document.getElementById("memScopeProjectId")?.addEventListener("change", (e) => {
+  window.saveMemScope({ projectId: String(e.target.value || "").trim() || null });
+});
+document.getElementById("memExportMdBtn")?.addEventListener("click", () => {
+  window.open("/api/memory/export?format=md", "_blank");
+});
+document.getElementById("memExportJsonBtn")?.addEventListener("click", () => {
+  window.open("/api/memory/export?format=json", "_blank");
 });
 
 window.loadMemoryLedger = async () => {

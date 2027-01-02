@@ -1,4 +1,5 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { filterMemoriesForRequest } from "./memory-scope.ts";
 import path from "node:path";
 import { CAVEMAN_RESPONSE_STYLES } from "./caveman.ts";
 import { loadHydratedContextSummary } from "./folder-import.ts";
@@ -46,6 +47,10 @@ export interface MemoryItem {
   value: string;
   tags: string[];
   updatedAt: number;
+  /** FR-L05: never sent to a model, never embedded, never written to Markdown. */
+  sensitive?: boolean;
+  /** FR-L05: scopes which conversations receive this memory. */
+  projectId?: string;
 }
 
 function parseFrontmatter(raw: string): { meta: Record<string, string>; body: string } {
@@ -305,10 +310,26 @@ export class MemoryStore {
     }
   }
 
-  async save(key: string, value: string, tags: string[] = []): Promise<MemoryItem> {
+  /**
+   * Save or update a memory. Flags are *preserved* when omitted: re-saving a
+   * sensitive fact must not quietly make it sendable again, and an edit made from a
+   * project-scoped conversation must not detach it from its project.
+   */
+  async save(
+    key: string,
+    value: string,
+    tags: string[] = [],
+    opts: { sensitive?: boolean; projectId?: string | null } = {},
+  ): Promise<MemoryItem> {
     const items = await this.list();
-    const item: MemoryItem = { key, value, tags, updatedAt: Date.now() };
     const idx = items.findIndex((i) => i.key === key);
+    const previous = idx >= 0 ? items[idx] : undefined;
+    const item: MemoryItem = { key, value, tags, updatedAt: Date.now() };
+    const sensitive = opts.sensitive === undefined ? previous?.sensitive : opts.sensitive;
+    if (sensitive) item.sensitive = true;
+    const projectId =
+      opts.projectId === undefined ? previous?.projectId : (opts.projectId ?? "").trim() || undefined;
+    if (projectId) item.projectId = projectId;
     if (idx >= 0) items[idx] = item;
     else items.push(item);
 
@@ -326,6 +347,28 @@ export class MemoryStore {
     return true;
   }
 
+  /** Change only the FR-L05 flags of an existing memory. */
+  async setFlags(key: string, flags: { sensitive?: boolean; projectId?: string | null }): Promise<MemoryItem | null> {
+    const items = await this.list();
+    const idx = items.findIndex((i) => i.key === key);
+    if (idx < 0) return null;
+    const item = { ...items[idx]! };
+    if (flags.sensitive !== undefined) {
+      if (flags.sensitive) item.sensitive = true;
+      else delete item.sensitive;
+    }
+    if (flags.projectId !== undefined) {
+      const cleaned = (flags.projectId ?? "").trim();
+      if (cleaned) item.projectId = cleaned;
+      else delete item.projectId;
+    }
+    item.updatedAt = Date.now();
+    items[idx] = item;
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, JSON.stringify(items, null, 2) + "\n", "utf8");
+    return item;
+  }
+
   async search(query: string): Promise<MemoryItem[]> {
     const q = query.trim().toLowerCase();
     const items = await this.list();
@@ -340,7 +383,12 @@ export class MemoryStore {
 }
 
 /** Built-in agent tools allowing the harness to read/write persistent workspace memory. */
-export function createMemoryTools(store: MemoryStore): ToolDefinition[] {
+export interface MemoryToolScope {
+  /** What this conversation may see; called per invocation, never cached. */
+  scope?: () => Promise<{ sendMemories: boolean; projectId?: string }>;
+}
+
+export function createMemoryTools(store: MemoryStore, opts: MemoryToolScope = {}): ToolDefinition[] {
   const saveTool: ToolDefinition<{ key: string; value: string; tags?: string[] }> = {
     name: "memory_save",
     description: "Persist an important project fact, decision, or user preference to workspace memory.",
@@ -355,7 +403,13 @@ export function createMemoryTools(store: MemoryStore): ToolDefinition[] {
       required: ["key", "value"],
     },
     async execute(args) {
-      const saved = await store.save(args.key, args.value, args.tags ?? []);
+      // A memory saved inside a project-scoped conversation belongs to that project,
+      // which is what makes the scope apply to future requests without moving
+      // anything that is already stored.
+      const scope = opts.scope ? await opts.scope() : { sendMemories: true, projectId: undefined };
+      const saved = await store.save(args.key, args.value, args.tags ?? [], {
+        projectId: scope.projectId ? scope.projectId : undefined,
+      });
       return { content: `Saved memory "${saved.key}"` };
     },
   };
@@ -372,9 +426,16 @@ export function createMemoryTools(store: MemoryStore): ToolDefinition[] {
     },
     async execute(args) {
       const items = await store.search(args.query ?? "");
-      if (items.length === 0) return { content: "No matching memories found." };
+      // FR-L05: a recall is a request to the model, so it obeys the same scope the
+      // prompt does — sensitive entries and other projects never come back here.
+      const scope = opts.scope ? await opts.scope() : { sendMemories: true };
+      const visible = filterMemoriesForRequest(items, scope);
+      if (!visible.sendMemories) {
+        return { content: "Memories are switched off for this conversation, so nothing can be recalled." };
+      }
+      if (visible.included.length === 0) return { content: "No matching memories found." };
       return {
-        content: items
+        content: visible.included
           .map((m) => `- [${m.key}] ${m.value}${m.tags.length ? ` (${m.tags.join(", ")})` : ""}`)
           .join("\n"),
       };
@@ -393,6 +454,8 @@ export interface EnrichedPromptOptions {
   allowedSkills?: string[];
   /** When true, omits persistent workspace memory from the system prompt for a clean-room turn. */
   skipMemory?: boolean;
+  /** FR-L05: what this conversation may see (per-conversation switch + project scope). */
+  memoryScope?: { sendMemories: boolean; projectId?: string };
   /** Whether to scan global skill directories (~/.harness/skills, ~/.agents/skills, ~/.claude/skills). */
   includeGlobalSkills?: boolean;
   /** Whether to include LightCode4's compiled built-in skills (defaults to includeGlobalSkills ?? true). */
@@ -421,7 +484,11 @@ export async function buildEnrichedSystemPrompt(
   const [rules, skillIndex, memories, hydratedSummary] = await Promise.all([
     loadWorkspaceRules(workspaceDir),
     discoverSkillIndex(workspaceDir, { includeGlobal, includeBuiltins }),
-    options?.skipMemory ? Promise.resolve([] as MemoryItem[]) : memStore.list(),
+    options?.skipMemory
+      ? Promise.resolve([] as MemoryItem[])
+      : memStore.list().then((items) =>
+          options?.memoryScope ? filterMemoriesForRequest(items, options.memoryScope).included : items,
+        ),
     loadHydratedContextSummary(workspaceDir),
   ]);
   const allowedSkills =

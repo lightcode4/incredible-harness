@@ -1127,9 +1127,17 @@
       "evidence": []
     },
     "FR-L05": {
-      "status": "missing",
-      "note": "No project scoping, per-conversation memory switch, or sensitive flag with Markdown/JSON export divergence.",
-      "evidence": []
+      "status": "implemented",
+      "note": "Memory now carries two flags and one per-conversation switch. A project id scopes what a conversation receives and tags what it saves: setting it applies to future requests only and moves nothing already stored, and a memory with no project id belongs to every conversation (otherwise setting the first project id would silently mute a store that predates it). The switch is absolute — off means no memory text and no memory_recall payload in that conversation, while the other conversations keep theirs. Sensitive outranks scope everywhere: it is filtered out of the system prompt, out of memory_recall, and out of embeddableMemories(), the single helper any future vector index must call. The two exports diverge on purpose and the Markdown one says how many entries it dropped rather than pretending to be complete: Markdown omits sensitive and project-scoped entries, JSON keeps every entry with its flags. Re-saving an edited memory preserves flags when the caller omits them, so editing a sensitive fact never quietly makes it sendable again. Every read path (prompt, recall tool, /api/memory/scope, both exports) goes through filterMemoriesForRequest, so the panel's '3 of 5 memories will be sent' is computed by the same code that builds the prompt. UI: Settings -> Memory Ledger gains a Scope & sensitivity group (per-chat send checkbox, project id, per-memory sensitive switch and project tag, .md/.json export buttons). Not covered: this build has no memory embedding index at all (rag.ts is a document index), so 'excluded from embeddings' is enforced by embeddableMemories() and the read-path filter rather than proven against a live index; the caveat that marking sensitive does not erase earlier requests still holds and is not tracked.",
+      "evidence": [
+        "test:memory scope: sensitive and other-project memories never enter a request, and the switch is absolute",
+        "test:memory scope: Markdown omits sensitive and project entries while JSON keeps every flag",
+        "test:memory scope: scope and exports survive a restart, and the served panel uses them",
+        "path:src/agent/memory-scope.ts",
+        "path:src/agent/customization.ts",
+        "path:src/ui/routes/memory-scope.ts",
+        "path:src/ui/dashboard.html"
+      ]
     },
     "FR-L06": {
       "status": "partial",

@@ -152,6 +152,17 @@ export {
   type LaneEngineKind,
 } from "./lane-help.ts";
 export {
+  MemoryScopeStore,
+  filterMemoriesForRequest,
+  embeddableMemories,
+  memoryMarkdownExport,
+  memoryJsonExport,
+  memoryScopePath,
+  type ConversationScope,
+  type MemoryScopeState,
+  type MemoryFilterResult,
+} from "./memory-scope.ts";
+export {
   PluginSwitchStore,
   PLUGIN_DEFS,
   PLUGIN_IDS,
