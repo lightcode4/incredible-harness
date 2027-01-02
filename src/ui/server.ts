@@ -26,6 +26,8 @@ import { handleMediaEngineRoutes } from "./routes/media-engine.ts";
 import { handleMediaGalleryRoutes } from "./routes/media-gallery.ts";
 import { handleLocalApiRoutes } from "./routes/local-api.ts";
 import { handleRunLogRoutes } from "./routes/run-log.ts";
+import { handleChatRowRoutes } from "./routes/chat-rows.ts";
+import { relativeTime } from "./routes/chat-rows.ts";
 import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
 import { handleVoiceSessionRoutes } from "./routes/voice-session.ts";
 import { handleVoiceToolRoutes } from "./routes/voice-tools.ts";
@@ -1193,7 +1195,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     const byId = new Map<string, SessionSummary>();
     for (const s of wsSessions) byId.set(s.sessionId, s);
     for (const c of globalChats) byId.set(c.sessionId, { ...c, mode: "chat" });
-    return Array.from(byId.values()).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    // FR-U03: a row says when it was last touched in words a person reads, not
+    // epoch milliseconds they have to subtract from now.
+    const now = Date.now();
+    return Array.from(byId.values())
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+      .map((s) => ({ ...s, relativeTime: relativeTime(Number(s.updatedAt ?? 0), now) })) as SessionSummary[];
   };
 
   const resolveStoreForSessionId = async (
@@ -10072,6 +10079,21 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           readJsonBody,
           isLoopback: isLoopbackAddress,
           workspaceDir: () => workspaceDir,
+        })
+      ) {
+        return;
+      }
+
+      // FR-U03: row actions. Duplicate copies the conversation and leaves the
+      // original alone; the row also carries relative time (added at list time).
+      if (
+        await handleChatRowRoutes(req, res, url, {
+          sendJson,
+          resolveStore: async (sessionId: string) => {
+            const r = await resolveStoreForSessionId(sessionId);
+            return { store: r.store, isGlobalChat: r.isGlobalChat };
+          },
+          listSessions: () => listMergedSessions() as unknown as Promise<Array<Record<string, unknown>>>,
         })
       ) {
         return;

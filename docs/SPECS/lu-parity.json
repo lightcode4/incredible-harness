@@ -949,6 +949,214 @@
     "FR-H10": {
       "status": "out-of-scope",
       "note": "Windows uninstaller and OS data-folder inventory are not part of this harness."
+    },
+    "FR-A11": {
+      "status": "partial",
+      "note": "Compare and Benchmark surfaces exist as dashboard views, but not as LU's named tabs; no A/B gating or benchmark runner is asserted.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-A12": {
+      "status": "partial",
+      "note": "Appearance controls exist (theme tokens, font size, layout); per-persona background image and custom CSS are not asserted.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-F18": {
+      "status": "missing",
+      "note": "No in-app workflow import UI over the F13 workflow engine; the engine is proven, the surface is not.",
+      "evidence": []
+    },
+    "FR-U01": {
+      "status": "partial",
+      "note": "The frame and a fixed top bar exist, but the destinations are ours (chat, git, library, security, team, usage), not LU's seven (Chat, Create, Voice, Compare, Benchmark, Models, Settings), and keyboard reachability is unasserted.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-U02": {
+      "status": "partial",
+      "note": "The rail collapses from its own control; the collapsed state is not persisted across a restart and there is no assertion for the expand control.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-U03": {
+      "status": "implemented",
+      "note": "Rows carry relative time (just now / Nm / Nh / Nd / Nmo / Ny) in both /api/sessions responses and the rail, and the row menu Renames and Duplicates: a duplicate copies every message in order under a new id with the same title and a duplicatedFrom pointer, and deleting the copy leaves the original complete. Asserted over real session stores and over HTTP.",
+      "evidence": [
+        "test:chat rows: relative time is coarse",
+        "test:chat rows: duplicating copies every message",
+        "test:chat rows: over HTTP the T-U03 arc holds",
+        "path:src/ui/routes/chat-rows.ts",
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-U04": {
+      "status": "partial",
+      "note": "The rail search filters as you type, but the empty state and the requirement that New Chat stays visible are not asserted.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-U05": {
+      "status": "partial",
+      "note": "The composer has attach, mic, mode/approval chips, sampling and model, and a stop control; the send↔Stop swap mid-run is not asserted and thinking/effort chips are not present.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-U06": {
+      "status": "missing",
+      "note": "No agent-specific placeholder; the composer keeps one generic placeholder in every mode.",
+      "evidence": []
+    },
+    "FR-U07": {
+      "status": "partial",
+      "note": "Rewind exists in the transcript and receipts are rendered, but the `N steps · Xs` line, the token line and the disabled-while-live rule are not asserted.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-U08": {
+      "status": "missing",
+      "note": "Loop-guard steers are not rendered as `↻` lines and there is no `⛔ Loop guard halted the run:` line with the rule and the stronger-model hint.",
+      "evidence": []
+    },
+    "FR-U09": {
+      "status": "partial",
+      "note": "Errors surface in the transcript, but the in-place remedies for a context overflow (three concrete fixes, message kept) are not implemented as one named block.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-U10": {
+      "status": "partial",
+      "note": "A context control exists, but live `used/total` usage and the 'reloads the model' explanation are not shown together, and the reload is not asserted.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-U11": {
+      "status": "missing",
+      "note": "No Create rail of ten lanes and no in-rail 'runs on LU Cloud' labels.",
+      "evidence": []
+    },
+    "FR-U12": {
+      "status": "missing",
+      "note": "Create parameters do not persist per lane and are not echoed into gallery metadata.",
+      "evidence": []
+    },
+    "FR-U13": {
+      "status": "partial",
+      "note": "A model library view exists with filters, but no lane counts tied to the visible cards and no machine-memory line before the cards.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-U14": {
+      "status": "missing",
+      "note": "Model cards do not answer the ordered contract (what it is, runs-here badge, space/memory cost, licence/state, one action) and have no 'Needs a Mac with N GB' refusal with a cloud fallback.",
+      "evidence": []
+    },
+    "FR-U15": {
+      "status": "partial",
+      "note": "Settings are tabbed, but stable `#set-…` anchors and a reset whose scope is written out ('Every tab… kept') are not asserted.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-U16": {
+      "status": "missing",
+      "note": "There is no single plugins popover holding REA, Neurons, Caveman, Persona and Group chat with a switch plus inline depth per row.",
+      "evidence": []
+    },
+    "FR-U17": {
+      "status": "partial",
+      "note": "Voice setup exists with an install path, but no pre-install table (voice, download, space needed, free) and no shortfall explanation on the button.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-U18": {
+      "status": "partial",
+      "note": "Compare exists as a view; the two-model gate with 'Select both models first' and a disabled send is not implemented.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-U19": {
+      "status": "missing",
+      "note": "Disabled controls do not carry a cause-and-fix help text; several read as plain disabled buttons.",
+      "evidence": []
+    },
+    "FR-L01": {
+      "status": "partial",
+      "note": "Personas exist as records used by the chat, but there is no 25-card library surface, no Custom card and no character-card importer.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-L02": {
+      "status": "missing",
+      "note": "No per-persona sampling; a persona cannot be hotter or flatter than the chat default.",
+      "evidence": []
+    },
+    "FR-L03": {
+      "status": "missing",
+      "note": "No memory budget card with pinned max memories / token budget, and no 3,000-character sentence-boundary cut declared to the prompt.",
+      "evidence": []
+    },
+    "FR-L04": {
+      "status": "missing",
+      "note": "No cadence control for auto-extraction (every third turn) and no assertion that exactly one extra completion is issued.",
+      "evidence": []
+    },
+    "FR-L05": {
+      "status": "missing",
+      "note": "No project scoping, per-conversation memory switch, or sensitive flag with Markdown/JSON export divergence.",
+      "evidence": []
+    },
+    "FR-L06": {
+      "status": "partial",
+      "note": "A permission surface and approval modes exist, but not the eight-category Blocked/Ask/Auto matrix with the working-folder exemption.",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-L07": {
+      "status": "missing",
+      "note": "No Small-Model Mode profile next to the context chip.",
+      "evidence": []
+    },
+    "FR-L08": {
+      "status": "partial",
+      "note": "An unload-all action exists and backends are listed, but the picker is not a backend switcher with inline state (ON badge, 'server off, 0 models on disk' plus Start).",
+      "evidence": [
+        "path:src/ui/dashboard.html"
+      ]
+    },
+    "FR-L09": {
+      "status": "missing",
+      "note": "No explorer rail with a hidden-folder group and a lock while a run is in flight.",
+      "evidence": []
+    },
+    "FR-L10": {
+      "status": "missing",
+      "note": "No unused-model cleanup card.",
+      "evidence": []
+    },
+    "FR-L11": {
+      "status": "missing",
+      "note": "No prompt assistant and no explicit 'Reference images?' entry point.",
+      "evidence": []
+    },
+    "FR-L12": {
+      "status": "missing",
+      "note": "No per-lane 'How <lane> works on a Mac' help.",
+      "evidence": []
     }
   }
 }

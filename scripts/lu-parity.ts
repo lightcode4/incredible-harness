@@ -2,7 +2,7 @@
 /**
  * LU parity sweep.
  *
- * `docs/SPECS/LU-BEHAVIOURAL-SPEC.md` claims 121 features, each with exactly one
+ * `docs/SPECS/LU-BEHAVIOURAL-SPEC.md` claims 155 features, each with exactly one
  * acceptance test. A claim like that rots the moment nobody checks it, so this
  * tool makes coverage falsifiable: it parses the spec, reads a per-feature map,
  * and refuses any entry whose evidence does not resolve to something real —
@@ -40,7 +40,7 @@ interface ParityMap {
 function specFeatures(): Array<{ id: string; title: string; group: string }> {
   const text = readFileSync(SPEC, "utf8");
   const out: Array<{ id: string; title: string; group: string }> = [];
-  const re = /\*\*(FR-([A-H])\d{2}) · ([^*\n]+?)\*\*/g;
+  const re = /\*\*(FR-([A-Z])\d{2}) · ([^*\n]+?)\*\*/g;
   for (const match of text.matchAll(re)) {
     out.push({ id: match[1]!, title: match[3]!.trim(), group: match[2]! });
   }

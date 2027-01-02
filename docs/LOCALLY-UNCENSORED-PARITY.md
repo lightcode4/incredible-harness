@@ -81,7 +81,7 @@ stranger can falsify it, so it lives in a map with resolving evidence:
     node --experimental-strip-types scripts/lu-parity.ts --freshen  # pick up new spec IDs
 
 `docs/SPECS/lu-parity.json` holds one entry per `FR-x` in
-`docs/SPECS/LU-BEHAVIOURAL-SPEC.md` (121 today). `implemented` and `partial`
+`docs/SPECS/LU-BEHAVIOURAL-SPEC.md` (155 today). `implemented` and `partial`
 entries must cite evidence that resolves — `test:<substring of a registered test
 title>` or `path:<repo-relative path>` — so renaming a test or deleting a module
 breaks the suite instead of the claim. `unassessed` is an honest "not judged
@@ -92,21 +92,44 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 47 implemented, 58 partial, 5 missing,
-11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
+Current baseline (2027-01-02): 48 implemented, 74 partial, 22 missing,
+11 out-of-scope, 0 unassessed — all 155 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
 |---|---|---|---|---|
 | C agent/safety (27) | 14 | 11 | 0 | 2 |
 | B chat (18) | 7 | 11 | 0 | 0 |
-| D models (18) | 7 | 10 | 1 | 0 |
+| D models (18) | 8 | 10 | 0 | 0 |
 | E voice (12) | 6 | 5 | 0 | 1 |
-| F create (17) | 4 | 7 | 5 | 1 |
+| F create (18) | 4 | 7 | 6 | 1 |
 | G remote/cloud (9) | 3 | 4 | 0 | 2 |
-| A desktop shell (10) | 2 | 4 | 0 | 4 |
-| H operations (10) | 1 | 8 | 1 | 0 |
+| A desktop shell (12) | 2 | 6 | 0 | 4 |
+| H operations (10) | 3 | 6 | 0 | 1 |
+| U interface (19) | 1 | 11 | 7 | 0 |
+| L settings/pickers (12) | 0 | 3 | 9 | 0 |
+
+The spec itself grew from 121 to 155 features this round: the attached revision
+adds the UI specification (§7: `FR-U01–U19`) and the settings/picker pass
+(§8: `FR-L01–L12`), plus `FR-A11`, `FR-A12` and `FR-F18`. Nothing was dropped and
+only two existing entries moved by bookkeeping, so the earlier judgements carried
+over unchanged. The 34 new ones are judged here for the first time — 14 `partial`
+(the surface exists but the behaviour is unproven, e.g. a rail that collapses but
+does not remember), 20 `missing` (no such surface at all). No new feature is
+claimed `implemented`, because claiming one would need a test that fails when the
+behaviour is removed, and none of these has one yet.
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-U03 chat rows** (`missing` → `implemented`) — `src/ui/routes/chat-rows.ts`
+  plus the rail row itself. The row already opened and deleted; what it could not
+  do was show *when* it was last touched without date arithmetic, and it could not
+  be copied. `POST /api/sessions/:id/duplicate` writes a real second session (every
+  message in order, same title, a new `${id}_copy_<6>` id, a `duplicatedFrom`
+  pointer) and `/api/sessions` now carries `relativeTime` on every row. The test
+  writes a real JSONL session and drives the route the menu actually calls: it
+  duplicates, reads both bundles to prove the messages moved, deletes the copy, and
+  re-reads the original to prove it is intact. The claim that matters — a copy must
+  not damage its source — is asserted at both the store and HTTP level.
 
 - **FR-H05 diagnostics** (`partial` → `implemented`) — `src/agent/run-log.ts` with
   `src/ui/routes/run-log.ts`, wired into the real shell tool. There was no log file

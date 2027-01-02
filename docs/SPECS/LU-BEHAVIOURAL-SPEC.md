@@ -28,8 +28,10 @@ REA ships inside LU as an agent plugin (`REA: Reverse Engineer Anything`, MIT, v
 | E14 | Agent tool names in shipped code: `file_read file_write file_edit file_list file_search image_read shell_execute shell_execute_background shell_task_{list,status,kill} run_tests code_execute web_search web_fetch web_research image_generate video_generate video_upscale music image_enhancement computer_use browser_{open,click,click_link,type,select,submit} todo_write memory_save system_info` | chunk scan | verified |
 | E15 | Tauri plugins in use: `shell` (execute/spawn/kill/stdin_write), `updater` (check/download/install), `image`, `webview`, `window`, `event`, `resources` | IPC call sites | verified |
 | E16 | Approval semantics: modes `bypass > ask > plan` (numeric order in code), read-only turns, "Always allow covers only plain commands", refused paths in every mode | chunk scan | verified |
+| E17 | Live GUI pass via the accessibility tree: top bar (Chat, Create, Voice, Compare, Benchmark, Models, Settings, Cloud switch, Downloads, theme), collapsible left rail, chat list with Rename/Duplicate/Delete, composer control set, run receipts, Create rail, Models lanes and catalogue cards, all four Settings tabs with their sub-sections, Voice setup card, A/B Compare, Benchmark, Plugins popover | GUI capture (`getState`) | verified |
+| E18 | Second live pass, settings and pickers: Agent tab cards (Persona library of 23 built-ins + Custom + character-card import, Memory budget fields, Agent permission matrix), model picker grouped by backend, Context window popup, Small-Model toggle | GUI read (`getState`, expanders) | verified |
 
-**Limitation, stated up front:** the desktop session was locked during the study, so no GUI walkthrough (screenshots, tab-by-tab clicks) was possible. Every UI structure below is derived from shipped strings, chunk names and persisted state, and is marked accordingly. Anything not nailed down is listed in §5 rather than guessed.
+**Method note:** the first pass was static (bundle, sources, persisted state, live engine). The desktop session was locked then, so the interface was reconstructed from strings; it has since been walked surface by surface through the accessibility tree, and that live pass is recorded as evidence E17 and specified in §7. Where the running app and the strings disagree, the running app wins and the disagreement is noted.
 
 Strength tags used per feature:
 `[V]` verified in code or at runtime · `[D]` stated by shipped UI copy / release notes, consistent with code · `[I]` inferred structure (chunk/state shape only).
@@ -92,6 +94,8 @@ Grouped: engine, downloads, GPU, filesystem, shell, network fetch, media/comfy, 
 
 Every feature has exactly one acceptance test. Tests are written to be run by hand in the built app or by a scripted harness against the same contracts. `T-x` IDs mirror `FR-x` IDs.
 
+The interface is specified separately in §7 (screen inventory, layout rules, and one test per UI behaviour).
+
 ### A · Shell, navigation, platform
 
 **FR-A01 · Single-window Tauri app.** One webview window hosts all surfaces; Rust owns lifecycle, engine supervision and privileged I/O. `[V]` E2/E3/E15.
@@ -125,6 +129,12 @@ Every feature has exactly one acceptance test. Tests are written to be run by ha
 *Test T-A10:* Trigger a model load failure, open the log: each line includes `3.1.9`, and no bearer token or absolute home path of a key file appears.
 
 ### B · Chat
+
+**FR-A11 · A/B Compare.** A Compare surface puts Model A against Model B with one shared prompt, a VS divider, and a send button that stays disabled until both models are chosen. `[V]` E17.
+*Test T-A11:* Choose only Model A and type: the send button stays disabled with "Select both models first"; choosing B enables one send that answers on both sides.
+
+**FR-A12 · Refusal benchmark.** A Benchmark surface lists installed text models that have no measurement yet, runs them one after another, and stores a refusal rate that the model picker and the cloud switch then quote ("N of the M models we measured answer without refusing"). `[V]` E17, E12.
+*Test T-A12:* Run the benchmark on a freshly installed model: a result row appears, and the same number shows up in the model picker's refusal note.
 
 **FR-B01 · Streaming chat with any backend.** Chat streams tokens from the LU Engine, Ollama, LM Studio or a configured OpenAI-compatible endpoint; qualified model IDs pick the route. `[V]` E7, `lu-providers`, E12 #88.
 *Test T-B01:* Send "count to 20" three times, once per backend family; first token arrives before completion in each, and the transcript records which route served it.
@@ -410,6 +420,9 @@ Every feature has exactly one acceptance test. Tests are written to be run by ha
 **FR-F17 · Local media engines.** ComfyUI install/attach/repair, separate install next to a found one, GPU selection per engine, split across two cards (NVIDIA), CPU fallback with a stated reason, and "ComfyUI started by LU answers only to LU". `[V]` `start_comfyui`, `set_comfyui_path`, `comfyui_status`, `comfy-split`, settings `comfyGpuMode`; `[D]` #91-#92, #251.
 *Test T-F17:* Install a separate ComfyUI next to a detected one: the path field applies only on Connect, the engine starts, and a curl to its port without LU's token is refused.
 
+**FR-F18 · Sound effects (Sound lane).** A Sound lane generates short audio (effects, ambience) next to Music, and results land in the same gallery as clips with their own player. `[V]` E17 (lane present), `[D]` E12.
+*Test T-F18:* Generate a 5 s effect from the Sound lane: it plays inline from the job card and again from the gallery entry, with its duration and seed recorded.
+
 ### G · Remote, cloud, privacy
 
 **FR-G01 · Pairing.** A phone in the same network pairs with a code and gets a device entry with explicit rights; paired devices are listed and revocable. `[V]` `remoteStore`, strings `paired_devices/rights/last_seen`; `[D]` #226.
@@ -554,15 +567,19 @@ Three shippable parts, each independently demoable and each gated by its own tes
 
 | Group | Features | Part |
 |---|---|---|
-| A Shell/platform | 10 | 1 |
+| A Shell/platform | 12 | 1 (Compare, Benchmark surfaces) |
 | B Chat | 18 | 1 |
 | C Agent/Code/safety | 27 | 2 |
 | D Models/engine | 18 | 1 (D01–D12, D14, D17) · 2 (D13, D15, D16, D18) |
 | E Voice | 12 | 3 |
-| F Create | 17 | 3 |
+| F Create | 18 | 3 |
 | G Remote/cloud | 9 | 3 |
 | H Settings/ops | 10 | 1 (H01, H04, H08, H09) · 2 (H02, H05, H07, H10) · 3 (H03, H06) |
-| **Total** | **121** | |
+| U Interface | 19 | 1 (U01–U05, U07–U10, U13–U15, U19) · 2 (U06, U08, U16) · 3 (U11, U12, U17, U18) |
+| L Settings/picker closures | 12 | 1 (L01–L05, L08, L10) · 2 (L06, L07, L09) · 3 (L11, L12) |
+| **Total** | **155** | 121 behaviour + 19 interface + 3 surfaces + 12 settings closures, each with one test |
+
+UI work is not a separate phase. The interface tests split as follows: Part 1 carries the frame, rail, chat rows, composer, receipts, errors, context chip, models lanes/cards, settings navigation and the disabled-control rule (U01–U05, U07–U10, U13–U15, U19); Part 2 adds the agent placeholder, the steer rendering and the plugin popover (U06, U08, U16); Part 3 adds the Create rail and parameters, the voice setup card and gated sends (U11, U12, U17, U18). Two interface decisions must be made before Part 1's gate, because they are expensive to change later: the composer's chip set (mode, thinking, effort, sampling, model) and the receipt line's information budget (steps, seconds, tokens, rewind target).
 
 Sequencing rule: freeze two contracts before Part 2 starts — the **tool result envelope** (call id, name, args, exit code, seconds, artifact refs) and the **approval token** (hash-bound to tool+args+target+workspace+session+expiry). Everything in Part 2 and Part 3 depends on those two shapes, and changing them later costs a rewrite of the receipts and the whole review UI.
 
@@ -573,7 +590,7 @@ Sequencing rule: freeze two contracts before Part 2 starts — the **tool result
 Listed rather than guessed:
 
 1. **Chat export format.** Import from ChatGPT is verified; an export/backup of a single chat as a file is not evidenced (only the automatic backup store). If parity needs it, design it, don't claim it.
-2. **Exact navigation labels and per-tab layout.** The session was screen-locked, so no GUI capture. Surface names come from strings and chunk names (`VoiceView`, `ModelManager`, `SettingsPage`, `BenchmarkView`); a built-app click-through would settle tab order and icons.
+2. **Inner dialogs and empty states.** The live pass settled the frame, the seven surfaces, all four Settings tabs and the Create/Models/Voice layouts (§7). Still unclicked: the Downloads drawer, the approval card, install/progress dialogs, gallery and character studio, workflow import, remote/phone UI, the LU browser window, onboarding order, and mobile breakpoints — see §7.5.
 3. **`Persona` plugin vs `personasEnabled`.** Both exist as switches; whether the plugin row is only a shortcut to the same flag or a separate layer is unresolved.
 4. **Credit rates and the cloud model catalogue.** Read from shipped strings only (`credit-rates` chunk, plan copy); rates live server-side and were not exercised.
 5. **Group chat context arithmetic.** "chosen window minus room for the answer" is documented; the exact reserve formula is in code that was not decompiled.
@@ -622,3 +639,166 @@ Two properties to keep: read-only tools may run in parallel, mutating tools are 
 ### 6.4 Parity note (if this spec feeds LightCode⁴ or a similar harness)
 
 The honest delta between this behaviour set and a coding-agent harness is not the chat UI — it is the **supervision economy**: one bundled engine with slot reuse and KV cache on disk, calibrated VRAM with unload-before-render handoffs, resumable pinned downloads, and a sidecar voice process that is token-gated and dies with its parent. Those four are cheap to build and expensive to retrofit; everything else in this document is ordinary product surface.
+
+---
+
+## 7. UI specification
+
+Verified by walking the running app (E17). This is not a re-skin of a chat client: the interface is built around three persistent questions — *what is running*, *what may it touch*, and *what did it just do*.
+
+### 7.1 Layout model
+
+```
+┌───────────────────────────────────────────────────────────────────────┐
+│ LU   Chat  Create  Voice  Compare  Benchmark  Models  Settings   ...  │  top bar
+│      [Cloud switch]                    [Downloads] [theme]            │
+├───────────┬───────────────────────────────────────────────┬───────────┤
+│ toggle    │                                               │ (Code:    │
+│ Chat      │                 main surface                  │  explorer │
+│ Code      │                                               │  rail)    │
+│ Remote    │                                               │           │
+│ Search…   │                                               │           │
+│ chats     │                                               │           │
+│  ├ Rename │                                               │           │
+│  ├ Dupl.  │                                               │           │
+│  └ Delete │                                               │           │
+│ + New Chat│                                               │           │
+├───────────┴───────────────────────────────────────────────┴───────────┤
+│ [composer: attach · mic · mode chips · entry · Think · effort ·        │
+│  approval · sampling · model · Stop]                                   │
+└───────────────────────────────────────────────────────────────────────┘
+```
+
+Two rails, one composer, popovers for anything modal-ish. Nothing is a separate window except the LU browser, the 3D viewer and settings sub-dialogs, which keeps the engine and the run visible while you work.
+
+### 7.2 Screen inventory (as observed)
+
+| Surface | Verified elements | Notes |
+|---|---|---|
+| Frame | `Toggle sidebar`, `LU`, seven destinations, Cloud switch with a measured-refusal help text, `Downloads`, theme toggle | Top bar does not scroll with content |
+| Left rail | `Collapse sidebar`, Chat/Code/Remote, `Search…`, conversation list with selected row and per-row `Rename chat` / `Duplicate chat` / `Delete chat`, `New Chat` | Rail is mode-switch **and** chat list in one column |
+| Chat / Code | working-folder chip + `New` + remove, `Plugins`, `Context window 22.1K/32K`, `Small-Model`, entry with agent placeholder, attach, mic, `Think`, reasoning-effort chip, approval popup (`Bypass`), `Sampling: temperature 0.7`, model chip, `Stop generation`, explorer rail with hidden-folder note | Code reuses Chat with an explorer and run receipts |
+| Receipts | `12 steps • 4.0s`, `28,471 in • 706 out`, `Rewind` (disabled during a run), collapsible `Plan` | A run is legible without opening a log |
+| Create | rail: `Image`, `Remove Background`, `Enhance Image`, `Video`, `Scene to Video`, `Character`, `Music`, `Sound`, `Extend Video`, `3D Model`; prompt example chips; `Reference images?`; `How Image works on a Mac`; gallery drawer; `QUALITY` Draft/Standard/High; `ASPECT` 1:1/3:4/4:3/16:9; `Prompt assistant`; `Negative`; model popup; `Images per run`; `Advanced settings` | Cloud-only lanes carry the words "runs on LU Cloud" **in the rail**, not in a dialog |
+| Models | lanes `Chat`/`Image`/`Video`/`Music`/`LoRAs`; memory card ("Apple M1 Pro: 14.1 / 16 GB in use", "Graphics 9.1 GB"); `Models run 100% on this Mac`; search; `Refresh`; `Get new` / `Installed`; `Mainstream` / `Unfiltered`; memory bands `All` / `Fits my Mac 16 GB` / `Light ≤16` / `Medium 24–32` / `Heavy 48+`; cards with needs/runs-on, size · need, badges, `Get` / `Get anyway` / `Try LU Cloud` / `Remove … and free X GB` / `Details` | The card answers "will it run here" before "download" |
+| Settings | four tabs General / AI Backends / Agent / Voice & Remote; each a list of collapsible cards, deep-linkable (`#set-…`); `Reset <tab> to defaults`, `Reset all settings`, plus "Every tab, not just X." and "Personas, memories, conversations, workflows and MCP servers are kept." | Reset scope is stated in the UI, not the docs |
+| Voice | `Beta` chip, `Voice settings`, "Talk to your model", voice picker (`Anna`), `Install`, setup table (download ≈700.7 MB, space ≈2.0 GB, free 44.3 GB), `What is downloaded` | Numbers before the button, not after |
+| Compare | `A/B Compare`, `Model A` / `VS` / `Model B`, prompt disabled until both chosen, `Send to both models` | — |
+| Benchmark | `Benchmark N remaining`, model groups, per-model `Run Benchmark` | Feeds the refusal figure quoted in the Cloud switch |
+| Plugins popover | `REA: Reverse Engineer Anything` (off) with one-line purpose, `Neurons` (on) + `Open`, `Caveman Mode` with Lite/Full/Ultra, `Persona` (per chat, shows persona name), `Group chat` | Everything optional lives behind one chip |
+
+Naming drift worth deciding in a rebuild: the rail calls the matting lane **Remove Background** while the docs and code call it **Cutout**; the audio lanes split **Music** and **Sound** although the shipped copy mostly discusses Music.
+
+### 7.3 Interface rules
+
+1. **State before capability.** A control that cannot act now is disabled *and* explains why in its help text (`Rewind` → "Stop the run first"; mic → "Speech-to-text is not installed. Install faster-whisper in Settings → Voice & Remote."). No silent disabled buttons.
+2. **Mode is always visible.** Approval mode sits in the composer next to sampling and model, and says "A run is in flight. A change here applies to the next message." — never a hidden setting.
+3. **Every run leaves a receipt.** Step count, duration, token line, plan, and a rewind target, in the transcript next to the message that caused it.
+4. **Failures are inline and actionable.** A context overflow names three concrete fixes in the chat, in place of a toast that disappears.
+5. **Cost and reach are labelled at the point of choice.** Cloud lanes, cloud models, prices and "runs on LU Cloud" appear in the picker or the rail, not only at checkout.
+6. **The corpus is data, not instructions.** Pages, files and tool output render as content; fetched text never becomes a system line.
+
+### 7.4 UI features
+
+**FR-U01 · One frame, seven destinations.** Chat, Create, Voice, Compare, Benchmark, Models, Settings are one click away in a non-scrolling top bar; the app mark doubles as home. `[V]` E17.
+*Test T-U01:* Starting from Models, reach every surface with one click each, and scroll a long chat: the top bar stays fixed and all seven stay focusable by keyboard.
+
+**FR-U02 · Collapsible rail.** The left rail collapses and expands from its own buttons at both ends, and the collapsed state survives a restart. `[V]` E17.
+*Test T-U02:* Collapse the rail, quit and relaunch: it is still collapsed, and the expand control is still reachable without a menu.
+
+**FR-U03 · Chat rows.** Every conversation row exposes Rename, Duplicate and Delete, shows relative time, and marks the open chat as selected while the rest keep order. `[V]` E17.
+*Test T-U03:* Duplicate a chat: a new row appears next to it with the same title and a distinct id; delete it and the original is untouched.
+
+**FR-U04 · Chat search.** The rail's search filters the list as you type and shows a plain empty state when nothing matches, without hiding `New Chat`. `[V]` E17.
+*Test T-U04:* Type a string that matches nothing: an empty-state line appears, `New Chat` remains visible, and clearing restores the full list.
+
+**FR-U05 · Composer contract.** The composer holds attachments, dictation, thinking toggle, reasoning effort, approval mode, sampling, model and the send/stop swap; the send button becomes `Stop generation` while a run is in flight. `[V]` E17.
+*Test T-U05:* Send a message that streams for more than two seconds: the button turns into Stop, pressing it ends the run, and the composer's other chips stay in their previous state.
+
+**FR-U06 · Agent placeholder.** In an agent or code chat the entry says what will happen to the text — "Add to the task, the agent reads it after this step…" — instead of a generic placeholder. `[V]` E17.
+*Test T-U06:* Type during a run: the placeholder text is the agent-specific one, and the typed text is queued, not sent into the running step.
+
+**FR-U07 · Run receipts and rewind.** Each assistant turn shows `N steps • Xs`, an input/output token line, a collapsible `Plan`, and a `Rewind` control that is disabled while the run is live. `[V]` E17.
+*Test T-U07:* Run a task, then rewind: the confirmation names the message to return to and, after it, the files and the transcript both match that point.
+
+**FR-U08 · System steers are visible.** Loop-guard steers render as transcript lines marked `↻`, halts as `⛔ Loop guard halted the run:` followed by the exact rule, and halted runs carry the plain-language hint about a stronger model. `[V]` E17.
+*Test T-U08:* Force a repeated identical tool call: a `↻` line appears before the stop, the halt line states the rule ("repeated 5× with identical arguments"), and the hint is present.
+
+**FR-U09 · Errors in place.** A failed turn shows the reason and the remedies where the answer would have been, e.g. "This chat is more than the model can read at once… attach long text with Docs instead of pasting it, or raise the Context window". `[V]` E17.
+*Test T-U09:* Paste 40k tokens into a 32k chat: the error appears in the transcript with the three remedies, and the entered message is not lost.
+
+**FR-U10 · Context control.** The composer's `Context window 22.1K/32K` chip shows live usage and says that changing it reloads the model so it takes effect now. `[V]` E17.
+*Test T-U10:* Raise the context from the chip: the engine reloads, `/props` reports the new value, and the chip's denominator changes without losing the chat.
+
+**FR-U11 · Create rail.** The Create rail is a single radio column (Image, Remove Background, Enhance Image, Video, Scene to Video, Character, Music, Sound, Extend Video, 3D Model) and cloud-only lanes say so in the rail. `[V]` E17.
+*Test T-U11:* Select each lane once: exactly one stays selected, and every cloud lane carries its "runs on LU Cloud" label before any click into the lane.
+
+**FR-U12 · Create parameters.** Quality (Draft/Standard/High), aspect, negative prompt, images per run and the model choice persist per lane and are echoed in the gallery metadata. `[V]` E17.
+*Test T-U12:* Set High + 16:9 + 2 images, leave Create, return: the same values are selected and the gallery entry records them.
+
+**FR-U13 · Models lanes and memory.** Models is split into lanes with counts, and always shows the machine's memory reality ("14.1 / 16 GB in use", "Models run 100% on this Mac") before any model card. `[V]` E17.
+*Test T-U13:* Switch lanes: counts match the visible cards, and the memory line reflects the same figure the OS reports within one refresh.
+
+**FR-U14 · Model card contract.** A card answers, in this order: what it is (one line), whether it runs here (badge), what it costs in space and memory, what licence or state applies (`Experimental`, `Non-commercial`, `Krea 2 license`), and the single action (`Get`, `Get anyway`, `Try LU Cloud`, `Remove … and free X GB`). `[V]` E17.
+*Test T-U14:* Open a card too large for the machine: it says "Needs a Mac with 24 GB memory", offers `Try LU Cloud` and still offers `Get anyway` with the exact size — never a dead end.
+
+**FR-U15 · Settings navigation.** Four tabs, collapsible sections with stable anchors, and reset controls whose scope is written out ("Every tab… Personas, memories, conversations, workflows and MCP servers are kept."). `[V]` E17.
+*Test T-U15:* Deep-link to `#set-agent-permissions`, then press Reset Agent: you land on the right section, only that tab resets, and personas plus chats survive.
+
+**FR-U16 · Plugins popover.** One chip opens the plugin list; each row has a switch, a one-line purpose, and inline depth where needed (Caveman strength, `Open` for Neurons, persona name, group-chat scope). `[V]` E17.
+*Test T-U16:* Toggle Caveman to Lite inside the popover: the label updates, the popover stays open, and the next answer gets shorter without touching Settings.
+
+**FR-U17 · Voice setup card.** Before installing, Voice shows the chosen voice, download size, space needed and free space as a table, plus `What is downloaded`; the `Beta` chip is present. `[V]` E17.
+*Test T-U17:* On a machine with less free space than needed, the card shows the shortfall in the table and the `Install` button explains the blocker instead of failing mid-download.
+
+**FR-U18 · Gated sends.** Compare keeps `Send to both models` disabled until both models are chosen, and says "Select both models first" in the prompt field. `[V]` E17.
+*Test T-U18:* Pick one model: both the prompt and the send button stay disabled with that exact hint; pick the second and both enable.
+
+**FR-U19 · Disabled controls explain themselves.** Every disabled control the user can reach has a help text naming the cause and, where possible, the fix. `[V]` E17 (mic, rewind, folder chip, attach).
+*Test T-U19:* Tab through a running agent chat: each disabled control's tooltip names a cause; none reads only "disabled".
+
+### 7.5 Not captured in the GUI pass
+
+Downloads drawer, approval card in the flesh, install/progress dialogs, empty states for a fresh profile, gallery and character studio, workflow import, remote/phone UI, the LU browser window, onboarding copy order, and every mobile breakpoint. These stay string-derived (§3) until someone clicks them; a second pass with a scratch chat — not the user's live coding session — is the right way to finish them.
+
+---
+
+## 8. Features found in the settings/picker pass
+
+The first feature inventory was built from strings and code. Reading the live Settings cards and pickers (E18) exposed behaviour that is real but effectively undocumented in the app's own copy — the parts a user only finds by opening a card. They are numbered separately so earlier IDs stay stable, and each one extends an existing feature.
+
+**FR-L01 · Persona library (extends FR-B05).** 25 built-in persona cards (Helpful Assistant, Code Expert, Writing Coach, Research Analyst, Translator, No Filter, Devil's Advocate, Sigma Grindset, Roast Master, Conspiracy Brain, Drunk Professor, Supervillain, Time Traveler, Maximum Sarcasm, ChadGPT, Unhinged Therapist, AI Pirate, Existential Crisis, Gen Alpha Brain, Morgan Freeman, L33T H4X0R, Chef Ramsay, Confused Alien, Rizz Coach, Medieval Peasant) plus Custom and a character-card importer that accepts PNG or JSON. `[V]` E18.
+*Test T-L01:* Import a SillyTavern-style PNG card: it appears as a persona with name, avatar and prompt, and selecting it starts a chat in that voice; importing a JPEG without a card block is refused with a reason.
+
+**FR-L02 · Per-persona sampling (extends FR-B05).** The persona card carries its own sampling, explained by an in-card "How persona sampling works" popover, so a persona can be hotter or flatter than the chat default. `[V]` E18.
+*Test T-L02:* Give a persona temperature 1.3 while the chat default is 0.7: the request for that persona carries 1.3, and switching back to raw chat returns to 0.7 without changing the chat setting.
+
+**FR-L03 · Memory budget is arithmetic, not vibes (extends FR-B12).** The card states the live budget ("32K ctx, up to 15 memories and 1,000 tokens per request"), lets you pin max memories and total memory tokens (blank = auto, capped at half the context), and caps each memory at 3,000 characters with a sentence-boundary cut that the prompt then declares. `[V]` E18.
+*Test T-L03:* Save a 5,000-character memory: it is cut at a sentence end near 3,000, the injected prompt says it was cut, and the count/token figures on the card match the request body.
+
+**FR-L04 · Extraction cadence (extends FR-B12).** Auto-extraction runs a second, hidden model call every third turn — described as costing time and memory, not money — can be extended outside Agent Mode, and can be switched off entirely. `[V]` E18.
+*Test T-L04:* With auto-extract on, hold a three-turn conversation containing one durable fact: exactly one extra completion is issued on the third turn and the fact appears in the memory list; switching it off issues none.
+
+**FR-L05 · Memory scoping and sensitivity (extends FR-B12).** A project ID string scopes memories per conversation (applies to future requests only, moves nothing), a per-conversation checkbox decides whether memories are sent at all, and marking a memory sensitive excludes it from requests and embeddings — with the caveat that it does not erase earlier requests, Markdown export omits sensitive and project-scoped entries while JSON keeps the flags. `[V]` E18.
+*Test T-L05:* Mark a memory sensitive and send a message: the prompt contains no trace of it; export as Markdown and it is absent, export as JSON and it is present with `sensitive:true`.
+
+**FR-L06 · Permission matrix (extends FR-C03/C04).** Eight categories — Web Access, System Info, Filesystem, Image Generation, Video Generation, Workflows, MCP / External Tools, Terminal / Shell — each with Blocked / Ask First / Auto, plus one global "Bypass approvals". Reading inside the chat's working folder never asks, whatever the matrix says. `[V]` E18.
+*Test T-L06:* Set Filesystem to Blocked and Terminal to Auto, then ask the agent to read a file in the folder and run `ls`: the read still works without a prompt, `ls` runs without a prompt, and a write outside the folder is refused.
+
+**FR-L07 · Small-Model Mode (extends FR-C02).** A one-click lean profile for 3B–8B models that helps them emit valid tool calls and remember earlier steps, shown next to the context chip. `[V]` E18.
+*Test T-L07:* Run the same three-step task on a 4B model with and without Small-Model Mode: without it the run drops or malforms at least one tool call, with it every call is well-formed and step context survives.
+
+**FR-L08 · Picker is a backend switcher (extends FR-D10/D11/D12).** The model picker groups models by backend and shows state inline: the LU Engine entry carries an ON badge, LM Studio shows "server off, 0 models on disk" with a `Start` that also makes it the local backend, the cloud entry leads to plans, and `Unload all models` frees everything. `[V]` E18.
+*Test T-L08:* With LM Studio installed but stopped, press `Start` in the picker: the LM Studio models appear, the LU Engine stops being the local backend, and `Unload all models` leaves every backend at zero loaded models.
+
+**FR-L09 · Explorer rail (extends FR-C21).** The Code surface has a folder tree with a hidden-folder group (node_modules, .git, target, dist) and a count, refresh, hide, full path per entry on hover, and a lock while a run is in flight. `[V]` E18.
+*Test T-L09:* Hide the explorer, change folders, show it again: the tree reflects the new folder, the hidden group still reports the same four names, and both folder buttons are disabled while a run is live.
+
+**FR-L10 · Unused-model cleanup (extends FR-D04).** Settings → AI Backends → Unused models lists installed models that nothing references, so disk can be reclaimed without opening the model lanes; its removal path should be the same inventory as FR-D04. `[I]` E18 (card present, contents not opened).
+*Test T-L10:* Install a model, never reference it, open Unused models: it is listed with its size, removal reports the same file list FR-D04 would, and a model used by any chat is not listed.
+
+**FR-L11 · Prompt assistant and references (extends FR-F01).** Create offers a `Prompt assistant` that rewrites the user's prompt before rendering, and an explicit `Reference images?` entry point rather than a hidden drop zone. `[V]` E18 (controls), `[D]` E12.
+*Test T-L11:* Type a vague prompt and press Prompt assistant: a richer prompt is proposed and only replaces the field on accept; `Reference images?` opens the picker and the chosen image is labelled as a reference, not a source.
+
+**FR-L12 · In-lane platform help (extends FR-F17).** Every lane carries a "How <lane> works on a Mac" (or platform equivalent) popover that explains what runs locally, what needs a download, and what goes to LU Cloud — help where the decision is made, not in a manual. `[V]` E18.
+*Test T-L12:* On a Mac open "How Image works on a Mac" in a cloud-capable lane: it names the local engine, the download it needs, and the cloud fallback, and the text matches what the lane actually does in a run.

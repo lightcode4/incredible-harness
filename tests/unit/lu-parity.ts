@@ -24,7 +24,7 @@ export function register(th: TestHarness): void {
     const out = `${run.stdout}${run.stderr}`;
     expect(out).toContain("every claimed feature resolves");
     // A silently empty map would also "pass"; the sweep must actually see the spec.
-    expect(out).toContain("121 features tracked");
+    expect(out).toContain("155 features tracked");
   });
 
   th.test("LU parity: the map covers the spec one-to-one, with nothing invented", () => {
@@ -40,7 +40,7 @@ export function register(th: TestHarness): void {
         .filter((line) => line.startsWith("FR-"))
         .map((line) => line.slice(0, 6)),
     );
-    expect(ids.size).toBe(121);
+    expect(ids.size).toBe(155);
     // Rotation spot-check: the security spine must not drift back to "unassessed".
     const line = run.stdout.split("\n").find((l) => l.startsWith("FR-C07")) ?? "";
     expect(line.includes("implemented")).toBe(true);

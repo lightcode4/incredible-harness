@@ -312,6 +312,9 @@
   .sb-thread:hover, .sb-thread.active { background: var(--hover); color: var(--text); }
   .sb-thread span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sb-thread .pin-ic { flex: 0 0 auto; color: var(--amber); font-size: 11px; }
+  /* FR-U03: a row says when it was last touched, quietly, until you hover it. */
+  .sb-thread .row-when { flex: 0 0 auto; font-family: var(--mono); font-size: 9.5px; color: var(--text-3); opacity: .55; transition: opacity .12s; }
+  .sb-thread:hover .row-when { opacity: .95; }
   .sb-thread button { display: none; flex-shrink: 0; border: none; background: transparent; color: var(--text-3); cursor: pointer; padding: 2px; border-radius: 5px; align-items: center; justify-content: center; outline: none; transition: color .12s, background .12s; }
   .sb-thread:hover button { display: inline-flex; }
   .sb-thread button:hover { color: var(--accent); background: var(--surface); }
@@ -17272,6 +17275,7 @@ async function loadSavedHistory() {
       statusMarkHtml(s.sessionId) +
       (s.pinned ? '<span class="pin-ic" title="Pinned">★</span>' : '') +
       '<span title="Click to open · Right-click for menu · Hold to select">' + esc(s.title || s.sessionId) + '</span>' +
+      (s.relativeTime ? '<span class="row-when" title="Last touched">' + esc(s.relativeTime) + '</span>' : '') +
       '<button class="sb-more" title="Session options" aria-label="Session options" onclick="event.stopPropagation();openSessionCtxMenu(event,' + jarg(s.sessionId) + ',this)">' +
         '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>' +
       '</button>' +
@@ -17367,6 +17371,7 @@ window.openSessionCtxMenu = (ev, id, anchorEl, dir) => {
   menu.innerHTML =
     '<button type="button" class="sctx-item" data-sctx="pin" role="menuitem">' + (s.pinned ? ACT_STAR_FILL_SVG : ACT_STAR_SVG) + '<span class="sctx-lbl">' + (s.pinned ? "Unpin" : "Pin") + '</span><span class="sctx-kbd">⇧⌘P</span></button>' +
     '<button type="button" class="sctx-item" data-sctx="rename" role="menuitem">' + ACT_EDIT_SVG + '<span class="sctx-lbl">Rename</span><span class="sctx-kbd">⇧⌘R</span></button>' +
+    '<button type="button" class="sctx-item" data-sctx="duplicate" role="menuitem">' + ACT_FORK_SVG + '<span class="sctx-lbl">Duplicate chat</span></button>' +
     '<button type="button" class="sctx-item" data-sctx="archive" role="menuitem">' + ACT_ARCHIVE_SVG + '<span class="sctx-lbl">' + (s.archived ? "Unarchive" : "Archive") + '</span></button>' +
     '<button type="button" class="sctx-item" data-sctx="dismiss" role="menuitem">' + ACT_EYE_OFF_SVG + '<span class="sctx-lbl">' + (s.dismissed ? "Restore to recents" : "Remove from recents") + '</span></button>' +
     '<button type="button" class="sctx-item" data-sctx="fork" role="menuitem">' + ACT_FORK_SVG + '<span class="sctx-lbl">Fork branch</span></button>' +
@@ -17400,6 +17405,13 @@ window.openSessionCtxMenu = (ev, id, anchorEl, dir) => {
 
   menu.querySelector('[data-sctx="pin"]').onclick = () => runOn(() => togglePinSession(id, !s.pinned));
   menu.querySelector('[data-sctx="rename"]').onclick = () => runOn(() => renameSession(id, s.title || id));
+  menu.querySelector('[data-sctx="duplicate"]').onclick = () => runOn(async () => {
+    const r = await fetch("/api/sessions/" + encodeURIComponent(id) + "/duplicate", { method: "POST" });
+    const d = await r.json().catch(() => ({}));
+    if (!d.ok) { say("Could not duplicate this chat: " + (d.error || "unknown error")); return; }
+    await loadSavedHistory();
+    say("Duplicated \u201c" + (d.title || id) + "\u201d \u2014 " + (d.messageCount || 0) + " messages copied, new id " + d.sessionId);
+  });
   menu.querySelector('[data-sctx="archive"]').onclick = () => runOn(() => toggleArchiveSession(id, !s.archived));
   menu.querySelector('[data-sctx="dismiss"]').onclick = () => runOn(async () => {
     await fetch("/api/sessions/" + encodeURIComponent(id) + "/meta", {
