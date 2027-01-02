@@ -24,6 +24,7 @@ import { handleGroupChatRoutes } from "./routes/group-chat.ts";
 import { handleComfyWorkflowRoutes } from "./routes/comfy-workflow.ts";
 import { handleMediaEngineRoutes } from "./routes/media-engine.ts";
 import { handleMediaGalleryRoutes } from "./routes/media-gallery.ts";
+import { handleLocalApiRoutes } from "./routes/local-api.ts";
 import { createVoiceTurnSession, handleVoiceTurnRoutes } from "../agent/voice-turn.ts";
 import { handleVoiceSessionRoutes } from "./routes/voice-session.ts";
 import { handleVoiceToolRoutes } from "./routes/voice-tools.ts";
@@ -10075,6 +10076,20 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         return;
       }
 
+      // FR-H09: one OpenAI-compatible address in front of every local engine.
+      // The model list is what the engines actually have, and asking for an
+      // installed-but-unloaded model loads it before answering.
+      if (
+        await handleLocalApiRoutes(req, res, url, {
+          sendJson,
+          readJsonBody,
+          workspaceDir: () => workspaceDir,
+          secretEquals,
+        })
+      ) {
+        return;
+      }
+
       // FR-D03: sources and revisions. Planning is read-only, so it can be offered
       // before a multi-gigabyte download starts; the chosen file is the one the
       // URL names.
@@ -13289,43 +13304,6 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         await sessionStore.saveMessages(newId, body.session.messages as Parameters<typeof sessionStore.saveMessages>[1]);
         await sessionStore.updateMeta(newId, { title: String(body.session.title || "Imported Session") });
         sendJson(res, 200, { ok: true, id: newId, messageCount: body.session.messages.length });
-        return;
-      }
-
-      /* Qualified OpenAI-Compatible Local Model Router (always-on token auth) */
-      if (req.method === "GET" && url.pathname === "/api/local-router/status") {
-        const { randomBytes } = await import("node:crypto");
-        const g = globalThis as Record<string, unknown>;
-        if (!g.__lcLocalRouterToken) {
-          g.__lcLocalRouterToken = process.env.LIGHTCODE_LOCAL_API_TOKEN?.trim() || `lc_${randomBytes(18).toString("hex")}`;
-        }
-        sendJson(res, 200, {
-          ok: true,
-          bind: "127.0.0.1",
-          tokenPrefix: `${String(g.__lcLocalRouterToken).slice(0, 8)}…`,
-          token: String(g.__lcLocalRouterToken),
-          endpoints: { models: "/v1/models", chatCompletions: "/v1/chat/completions" },
-          namespaces: ["strata/*", "llamacpp/*", "ollama/*", "lmstudio/*"],
-        });
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/v1/models") {
-        const g = globalThis as Record<string, unknown>;
-        const expected = String(g.__lcLocalRouterToken || process.env.LIGHTCODE_LOCAL_API_TOKEN || "").trim();
-        const auth = String(req.headers.authorization || "");
-        if (!expected || !secretEquals(auth, `Bearer ${expected}`)) {
-          sendJson(res, 401, { error: { message: "Invalid or missing Bearer token for local router", type: "auth_error" } });
-          return;
-        }
-        sendJson(res, 200, {
-          object: "list",
-          data: [
-            { id: "strata/local", object: "model", owned_by: "strata" },
-            { id: "llamacpp/local", object: "model", owned_by: "llamacpp" },
-            { id: "ollama/local", object: "model", owned_by: "ollama" },
-          ],
-        });
         return;
       }
 

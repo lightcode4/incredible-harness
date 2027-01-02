@@ -43102,15 +43102,25 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
             <div id="rpCodeBox" class="mono" style="font-size:13px;color:var(--accent)"></div>
             <div id="rpDevices" style="display:flex;flex-direction:column;gap:5px"></div>
           </div>
-          <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px">
-            <strong style="font-size:13px">OpenAI-Compatible Local Model Router</strong>
+          <div style="border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <strong style="font-size:13px">Local API — one address for other apps</strong>
+              <button type="button" class="btn" id="lrRotateBtn" style="padding:2px 9px;font-size:11px">Rotate token</button>
+            </div>
             <div id="lrInfo" class="mono" style="font-size:11.5px;color:var(--text-2);white-space:pre-wrap"></div>
+            <div id="lrEngines" style="display:flex;flex-direction:column;gap:4px"></div>
+            <div id="lrModels" style="display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto"></div>
+            <div id="lrGuide" style="font-size:11.5px;color:var(--text-3);line-height:1.55"></div>
           </div>
         </div>
       `;
       document.body.appendChild(bg);
       bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.remove("open"); });
       bg.querySelector("#rpCloseBtn")?.addEventListener("click", () => bg.classList.remove("open"));
+      bg.querySelector("#lrRotateBtn")?.addEventListener("click", async () => {
+        await fetch("/api/local-api/token/rotate", { method: "POST" });
+        refresh();
+      });
       bg.querySelector("#rpToggleBtn")?.addEventListener("click", async () => {
         const cur = bg.getAttribute("data-enabled") === "1";
         await fetch("/api/remote/pairing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !cur }) });
@@ -43118,9 +43128,14 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       });
     }
     async function refresh() {
-      const [pr, lr] = await Promise.all([fetch("/api/remote/pairing"), fetch("/api/local-router/status")]);
+      const [pr, lr, lm] = await Promise.all([
+        fetch("/api/remote/pairing"),
+        fetch("/api/local-api/status"),
+        fetch("/api/local-api/models"),
+      ]);
       const pd = await pr.json().catch(() => ({}));
       const ld = await lr.json().catch(() => ({}));
+      const lmd = await lm.json().catch(() => ({}));
       bg.setAttribute("data-enabled", pd.enabled ? "1" : "0");
       const tbtn = bg.querySelector("#rpToggleBtn");
       if (tbtn) tbtn.textContent = pd.enabled ? "Disable Pairing" : "Enable Pairing";
@@ -43143,7 +43158,29 @@ document.getElementById("planCanvasBg")?.addEventListener("click", e => {
       }
       const linfo = bg.querySelector("#lrInfo");
       if (linfo && ld.ok) {
-        linfo.textContent = `Endpoint: http://127.0.0.1:4474/v1/models\nAuth: Bearer ${ld.token}\nNamespaces: ${(ld.namespaces || []).join(", ")}`;
+        const base = location.origin;
+        linfo.textContent = `GET  ${base}/v1/models\nPOST ${base}/v1/chat/completions\nAuth: Bearer ${ld.token}`;
+      }
+      const engbox = bg.querySelector("#lrEngines");
+      if (engbox) {
+        const eps = (ld.endpoints || []).map((e) => `<div style="font-size:11.5px;color:var(--text-2)">${esc(e.label)} · ${esc(e.baseUrl)}</div>`);
+        const down = (lmd.unreachable || []).map((u) => `<div style="font-size:11.5px;color:var(--amber)">${esc(u.label)} not answering — ${esc(String(u.error || "").slice(0, 90))}</div>`);
+        engbox.innerHTML = eps.concat(down).join("") || `<div style="font-size:11.5px;color:var(--text-3)">No engines configured.</div>`;
+      }
+      const mbox = bg.querySelector("#lrModels");
+      if (mbox) {
+        const rows = (lmd.models || []).map((m) => {
+          const state = m.resident === true ? "running" : m.resident === false ? "installed, unloaded" : "installed";
+          return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;padding:3px 0">
+            <span class="mono" style="color:var(--text)">${esc(m.id)}</span>
+            <span style="color:var(--text-3)">${esc(state)}</span>
+          </div>`;
+        });
+        mbox.innerHTML = rows.join("") || `<div style="font-size:11.5px;color:var(--text-3)">No engine model is installed yet.</div>`;
+      }
+      const gbox = bg.querySelector("#lrGuide");
+      if (gbox && Array.isArray(ld.guide)) {
+        gbox.innerHTML = ld.guide.map((g) => `<div>· ${esc(String(g).replace("<port>", String(location.port || "4181")))}</div>`).join("");
       }
     }
     bg.classList.add("open");

@@ -930,11 +930,16 @@
       "note": "The local gateway exists; per-key UI management and the 'token never in exports' rule are not asserted."
     },
     "FR-H09": {
-      "status": "partial",
+      "status": "implemented",
       "evidence": [
-        "path:src/agent/gateway.ts"
+        "test:local api: over HTTP the T-H09 arc holds",
+        "test:local api: a model that is installed but not loaded is loaded",
+        "test:local api: every engine's models are listed",
+        "test:local api: a model that is already running is not loaded again",
+        "path:src/agent/local-api-front.ts",
+        "path:src/ui/routes/local-api.ts"
       ],
-      "note": "An OpenAI-compatible gateway fronts local engines; on-demand model load and /v1/models completeness are untested."
+      "note": "One address (`/v1/models`, `/v1/chat/completions`) in front of the LU engine, Ollama and LM Studio. The list is each engine's real inventory — Ollama's /api/tags for installs joined with /api/ps for residency, LM Studio's loaded_instances, the LU engine's own /v1/models — and an engine that is down is reported as unreachable instead of disappearing. Asking for an installed-but-unloaded model loads it first: Ollama through a generate with an empty prompt plus keep_alive and a wait on /api/ps, LM Studio through its REST load — then the request is forwarded with the engine's own model name. A resident model is never reloaded. The token is required on both routes, lives in the workspace, and rotating it invalidates the old one. Settings carries the client guide (SillyTavern steps)."
     },
     "FR-H10": {
       "status": "out-of-scope",

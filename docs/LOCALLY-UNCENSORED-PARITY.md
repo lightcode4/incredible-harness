@@ -92,7 +92,7 @@ evidence, or in `partial`/`missing`/`out-of-scope` without a note saying what is
 absent. That last gate means `--freshen` on a spec that grew new features turns
 the suite red until each new feature is judged.
 
-Current baseline (2027-01-02): 45 implemented, 60 partial, 5 missing,
+Current baseline (2027-01-02): 46 implemented, 59 partial, 5 missing,
 11 out-of-scope, 0 unassessed — all 121 features are judged. Per group:
 
 | Group | Implemented | Partial | Missing | Out-of-scope |
@@ -107,6 +107,28 @@ Current baseline (2027-01-02): 45 implemented, 60 partial, 5 missing,
 | H operations (10) | 1 | 8 | 1 | 0 |
 
 What moved this round, and why each movement is backed by something runnable:
+
+- **FR-H09 local API** (`partial` → `implemented`) — `src/agent/local-api-front.ts`
+  with `src/ui/routes/local-api.ts`. The old `/v1/models` answered with three
+  hardcoded ids (`strata/local`, `llamacpp/local`, `ollama/local`) whether or not
+  any engine existed — a list you could curl and a lie you could read. It now asks
+  each engine: Ollama's `/api/tags` for installs joined with `/api/ps` for what is
+  actually in memory, LM Studio's `loaded_instances`, the LU engine's own
+  `/v1/models`; an engine that is down is returned as `unreachable` with its error
+  instead of being dropped. The load-on-demand half is real because the fixture
+  refuses chat with 503 while the model is not resident: the test's request only
+  succeeds because the front loaded it first, with Ollama's own load call (empty
+  prompt, `keep_alive: 15m`, not streamed) and a wait on `/api/ps` rather than an
+  assumption from the 200. LM Studio loads through its REST `models/load`. A
+  resident model is never reloaded — the second turn carries no
+  `x-lightcode4-loaded-on-demand` header and the fixture sees one generate call,
+  not two. The qualifier is stripped before forwarding, because no engine knows
+  what `ollama/` means, and an unknown model comes back 404 naming what *is*
+  installed. The token now lives in the workspace, is required on both `/v1`
+  routes (401 otherwise), and rotating it invalidates the previous one. Three
+  mutations (skipping the residency check, forwarding the qualified name, accepting
+  any Authorization header) each turned the suite red. The panel is asserted at
+  served-page level only.
 
 - **FR-F14 gallery** (`partial` → `implemented`) —
   `src/agent/media-gallery.ts` with `src/ui/routes/media-gallery.ts` and a Gallery
